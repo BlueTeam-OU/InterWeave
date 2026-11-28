@@ -931,7 +931,8 @@ where
         // of them. A session close that failed is told with its own code,
         // whether or not the hand-over was complete -- and it wins over a
         // cut-short hand-over's `Timeout`, which says only that the bounds
-        // ended it; `handed.left` still counts what was not written. A
+        // ended it (`a_clients_failed_close_cut_short_ends_with_the_failures_code`);
+        // `handed.left` still counts what was not written. A
         // complete hand-over of a close that succeeded ends with no
         // `close`: its permit is dropped.
         let close = match (leaving, failed) {

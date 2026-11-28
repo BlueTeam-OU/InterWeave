@@ -1273,6 +1273,62 @@ mod tests {
         assert_eq!(counters.events_dropped_at_stop(), 0, "not a stop's");
     }
 
+    /// A leaving client whose session close FAILED and whose hand-over its
+    /// grace then cut short is told the failure's code, not `Timeout`: the
+    /// failure is the cause, the bounds only ended the hand-over, and the
+    /// count is exact as for any cut-short one. The control for the code is
+    /// `a_clients_close_cut_short_ends_with_a_timeout_close`, the same cut
+    /// with a close that succeeded; the control for the complete failed
+    /// hand-over is
+    /// `a_clients_failed_close_is_written_its_remainder_then_closed_with_its_code`.
+    /// As #791's review found (F6), nothing pinned the failure's code on a
+    /// cut-short hand-over, so a guard sending `Timeout` there passed.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_clients_failed_close_cut_short_ends_with_the_failures_code() {
+        const QUEUED: usize = 1000;
+        const GRACE: Duration = Duration::from_millis(300);
+        let fake = Fake::default();
+        fake.script().close_failed = Some(TransportError::BackendUnavailable);
+        let mut short = config();
+        short.shutdown_grace = GRACE;
+        let harness = Harness::start(&fake, short);
+        let mut client = Client::connect(&harness.paths.data).await;
+        client.hello(DATA).await;
+        let held = stuff(&fake, QUEUED).await;
+        leave(&mut client).await;
+        // Past the grace, well inside the writer's CLOSE_GRACE after it.
+        tokio::time::sleep(GRACE + Duration::from_millis(400)).await;
+        let mut read = 0;
+        let mut close = None;
+        while let Some(frame) = client.next().await {
+            match frame {
+                Frame::Event(event) => {
+                    assert_eq!(event.sequence, read as u64, "in sequence");
+                    read += 1;
+                }
+                Frame::Close(frame) => {
+                    close = Some(frame.code);
+                    break;
+                }
+                _ => {}
+            }
+        }
+        assert_eq!(
+            close,
+            Some(TransportError::BackendUnavailable),
+            "the failure's code after {read} events"
+        );
+        assert!(read < QUEUED, "cut short: {read} of {QUEUED}, {held} held");
+        let counters = harness.stop().await;
+        let dropped = usize::try_from(counters.events_dropped_at_close()).expect("fits");
+        assert_eq!(
+            read + dropped,
+            QUEUED,
+            "read {read} + counted {dropped} is the queue of {QUEUED}"
+        );
+        assert_eq!(counters.events_dropped_at_stop(), 0, "not a stop's");
+    }
+
     /// `admin.status` serves what a leaving client did not read as
     /// `ipc.events_dropped_at_close_total`: 0 before, then the queue it
     /// left, while the session-queue overflow count (the fake's 2) and
