@@ -755,6 +755,21 @@ A photo wait before the key pair is generated would add a third timed
 state to the form, with its own failure line, and the person would
 gain only one tap.
 
+**With the store degraded** (`StorageDegraded` shown; rust-ui-dev-02's
+REQUEST 01a22366, (b)), the card editor's Add another identity is
+disabled, as Your identities' Add an identity is (cards §5.1). It is
+the same act reached from the card editor, and its form could only
+end refused: Create's first write is the pending-add record, which a
+store that refuses writes does not take (step 2 below, "Refused, with
+nothing created"). The item stays in the overflow, shown disabled, and
+is enabled again once the store takes writes, as Add an identity is. A
+disabled item is still an item, so the overflow button stays drawn
+(F28's "holds no item" counts only items not offered). The card editor
+gives no reason of its own: the app's `StorageDegraded` notice, shown
+once, names the cause, as for a refused Save (§15, "A card's Save while
+the store is degraded"). A form that is already open when the store
+becomes degraded is not closed: its Create ends as step 2 says.
+
 **Create**, on a valid form (cards §5.2's input rules):
 
 1. Create shows a progress indicator in itself and the form stops
@@ -2320,6 +2335,9 @@ are on `main` (§1), so no case waits on one.
     chosen there leaves the editor open with its fields as they were,
     shows nothing that says the card was saved, and shows
     `CardNotSaved`, focused (cards §5.2, its acceptance 28 (a)).
+    In a second run with one identity held, the card editor's overflow
+    shows Add another identity disabled, and choosing it opens no form;
+    once the store takes writes again, it is enabled and opens the form.
 11e. Add with a picture whose preparation is held (a seam, or a large
     picture on the Pixel 9a), on a form whose seed was answered:
     while it is prepared, Create shows, choosing it does nothing (no
