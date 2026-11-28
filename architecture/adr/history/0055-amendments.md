@@ -310,16 +310,27 @@ reader of 5b believes an overlay is in the path.
 
 Decision 5c states the shape. The mechanism is 5b's; the path differs.
 The port is open to any source, so what stands at it is the
-pre-authentication admission layer and, after Noise, the allowlist.
+pre-authentication admission layer and, after Noise, the allowlist;
+the record carries `transport/libp2p/SECURITY.md`'s own limit on that
+layer, that application-layer limits cannot eliminate handshake CPU
+exhaustion or distributed-source attacks, and its advice of deployment
+controls.
 ADR-0034 §7 is not consumed, no Kademlia being composed. The limits are
 accepted and not discharged: three of the four deferred are not relied
 on without relay, DCUtR and AutoNAT, while a public listener and an
-interface change on hardware are live and unmeasured. The Revisit
+interface change on hardware are live and unmeasured. The two lists
+the plan's closing record carries by pointer are named by neither the
+owner's word nor this decision and stand as their sources state them.
+The Revisit
 condition as first written read as if reaching such a host cleared the
 gate and consumed the limits; it is restated as the two things still
 ahead, a standing account on that host and a connectivity role or
-Kademlia turned on for it. The reminder the owner asked for on
-2026-10-27 (A 2026-10-27 (iii)) was given with the question.
+Kademlia turned on for it; neither consumes ADR-0034 §7, which is the
+release decision's gate, and decision 5's sentence that the gate and
+the limits "wait for a host reached across the open Internet" was
+reworded with it. The reminder the owner asked for on
+2026-10-27 (A 2026-10-27 (iii)) was given with the question, and decision 5b's sentence now names a
+second host under 5b, not the fleet's.
 
 Not established by this amendment: any measurement on that host. No
 daemon had run there as it was written, and no case in this repository
@@ -327,6 +338,8 @@ crosses a public path. `packaging/linux/DEPLOYING.md` still describes
 reaching another host only over a private overlay; its text is
 p2p-network-dev's and was asked of them.
 
-Propagation: decision 5's last sentence; decision 5c; the Security
-paragraph; the Revisit conditions; this note; the log row; the digest
-entry and keyword row; the index row.
+Propagation: decision 5's last sentence; decision 5b's last sentence;
+decision 5c; the Security paragraph; the Revisit conditions; this note;
+the log row; the digest entry and keyword row; the index row;
+`clients/automated/AUTOMATED-CLIENT.md` §5; plan §28's carried-limits
+sentence.
