@@ -369,6 +369,13 @@ impl Window<'_> {
             .contains(State::Focused)
     }
 
+    /// [`Self::focused`], `None` when the element is gone since it was
+    /// read: the tree is live, and a wait that reads it again asks again.
+    pub(crate) async fn focused_now(&self, element: &Element) -> Option<bool> {
+        let node = element.at.as_accessible_proxy(&self.bus.conn).await.ok()?;
+        Some(node.get_state().await.ok()?.contains(State::Focused))
+    }
+
     /// Press `element` through its named accessible action, as a screen
     /// reader's activate command does.
     pub(crate) async fn activate(&self, element: &Element, action: &str) {
