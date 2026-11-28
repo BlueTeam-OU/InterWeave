@@ -1874,6 +1874,33 @@ async fn a_lost_session_whose_remainder_fails_its_commit_degrades_on_a_healthy_s
     );
 }
 
+/// The close that ends the client, on a store that cannot take all of
+/// what the close hands back: there is no state left to degrade, so what
+/// the store refused is counted unstored and the client ends `Closed`
+/// (`RETENTION.md` §4). The first message fits and is its one unread
+/// row; the second meets the full store and has none. Mutation: the
+/// commit's refusal not counted in `dropped_unstored` -- zero.
+#[tokio::test]
+async fn the_final_close_on_a_full_store_counts_the_refused_remainder_and_ends_closed() {
+    let dir = common::private_tempdir();
+    let (a, b) = FakeNetwork::pair(node_config(), node_config());
+    let mut receiver = client(&b, human(), store_with_room_for_one(dir.path()));
+    ready(&mut receiver, 0).await;
+    let from = raw(&a, Some(agent())).await;
+    deliver(&from, b.peer(), 1, "first").await;
+    deliver(&from, b.peer(), 2, "second").await;
+    assert_eq!(receiver.diagnostics().dropped_unstored, 0, "none before");
+    receiver.close().await;
+    assert_eq!(receiver.session_state(), &SessionState::Closed);
+    assert_eq!(
+        receiver.diagnostics().dropped_unstored,
+        1,
+        "the refused message counted unstored"
+    );
+    let unread = receiver.store_mut().unread_inbound().expect("unread");
+    assert_eq!(unread.len(), 1, "only what fitted is a row: {unread:?}");
+}
+
 /// A close commits unread what its session's queue still held, which the
 /// close hands back (`RETENTION.md` §4, `LOCAL-CLIENT.md`): a stop is no
 /// place to drop an admitted message. Nothing is drained before the
