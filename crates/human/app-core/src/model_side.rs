@@ -104,9 +104,11 @@ struct AddSide {
     out: Vec<AddAct>,
     /// Done, until the held list names its identity.
     done: Option<AddDone>,
-    /// The clock as the root last gave it, for a form opened by an
-    /// identity act, which carries none.
-    now: u64,
+    /// The last photo choice's number any form of the run gave: a form
+    /// numbers its choices after it, so an answer for a form already left
+    /// never matches a later form's choice
+    /// (`a_photo_answer_for_a_form_left_changes_nothing_on_the_next`).
+    photo_seq: u64,
 }
 
 impl AddSide {
@@ -359,6 +361,10 @@ pub struct ModelSide<S: Surface, O: Opener> {
     facts: RootFacts,
     /// The add form and the list's acts.
     add: AddSide,
+    /// The root carries the pages of identities behind the front: it
+    /// calls [`Self::page_turn`], which draws them and takes what the
+    /// person did on them. False until it says so ([`Self::carries_pages`]).
+    pages: bool,
 }
 
 impl<S: Surface, O: Opener> ModelSide<S, O> {
@@ -380,6 +386,7 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
             behind: Vec::new(),
             facts: RootFacts::default(),
             add: AddSide::default(),
+            pages: false,
         }
     }
 
@@ -527,6 +534,12 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
     /// on from the ones the view last drew, so the view announces the new
     /// snackbar and moves focus once.
     fn identity_act(&mut self, intent: IdentityIntent, send: &mut impl FnMut(Crossing)) {
+        if let IdentityIntent::OpenRow(key) = &intent
+            && !self.pages
+            && self.identity.as_ref().map(EndpointId::as_str) != Some(key.as_str())
+        {
+            return;
+        }
         let mut decided = self.model.identities().clone();
         let was_listed = decided.identities_open();
         // No identity's page with unsaved changes reaches the model on
@@ -549,7 +562,7 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
                     && self.add.adds
                     && self.add.form.is_none()
                 {
-                    self.add.form = Some(AddForm::open(from, self.add.seeded, self.add.now));
+                    self.add.form = Some(AddForm::open(from, self.add.seeded, self.add.photo_seq));
                     self.add.out.push(AddAct::Opened);
                     self.tell_add();
                 }
@@ -649,16 +662,25 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
         self.tell_add();
     }
 
-    /// What the person did on the add form since the last call, at `now`
-    /// (ms), and what the list's acts asked: the acts for the facade side
+    /// Whether this root carries the pages of identities behind the front
+    /// by calling [`Self::page_turn`]. Until it says so, a row of Your
+    /// identities opens a page only for the identity in front: one behind
+    /// would be drawn from no model of its own, and what the person did
+    /// on it would wait for a page turn that never comes
+    /// (`a_root_that_carries_no_pages_opens_none_behind_the_front`).
+    pub const fn carries_pages(&mut self, pages: bool) {
+        self.pages = pages;
+    }
+
+    /// What the person did on the add form since the last call, and what
+    /// the list's acts asked: the acts for the facade side
     /// ([`crate::Roster::add`]), in the person's order
     /// (`the_forms_acts_reach_the_facade_in_the_persons_order`). Create
     /// goes once the form's own rules let it, carrying the form's card;
     /// Try again is the form opened again, which asks the seed once more;
     /// a leaving goes once it no longer asks. A root that cannot add takes
     /// nothing.
-    pub fn take_add_acts(&mut self, now: u64) -> Vec<AddAct> {
-        self.add.now = now;
+    pub fn take_add_acts(&mut self) -> Vec<AddAct> {
         let intents = self.surface.take_add_intents();
         if !self.add.adds {
             return Vec::new();
@@ -682,6 +704,7 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
                 AddIntent::Focused(at) => form.focused(at),
                 AddIntent::ChoosePhoto(chosen) => {
                     if let Some(seq) = form.photo_chosen() {
+                        self.add.photo_seq = seq;
                         self.add.out.push(AddAct::PreparePhoto { chosen, seq });
                     }
                 }
@@ -717,15 +740,14 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
         std::mem::take(&mut self.add.out)
     }
 
-    /// What became of an add act or a settle, at `now` (ms), for the form
-    /// and the list to show. A told for a form already left, or closed at
+    /// What became of an add act or a settle, for the form and the list
+    /// to show. A told for a form already left, or closed at
     /// Done, changes nothing (`a_told_for_a_form_already_left_changes_nothing`);
     /// Done closes the form, and Your identities opens on the new row
     /// once the held list names it
     /// (`done_opens_the_list_and_focuses_the_new_row_once_the_held_list_names_it`),
     /// or at once when its identity could not be held yet (Q-U5).
-    pub fn add_told(&mut self, told: AddTold, now: u64) {
-        self.add.now = now;
+    pub fn add_told(&mut self, told: AddTold) {
         if told == AddTold::Offered {
             self.add.seeded = true;
         }
@@ -2812,7 +2834,7 @@ mod tests {
     /// The person's acts on the add form, then the add acts they asked.
     fn form_acts(side: &mut ModelSide<Person, Nothing>, intents: Vec<AddIntent>) -> Vec<AddAct> {
         side.surface_mut().add_intents = intents;
-        side.take_add_acts(0)
+        side.take_add_acts()
     }
 
     /// A side of two identities that can add, with Your identities open
@@ -2824,7 +2846,7 @@ mod tests {
             &mut side,
             vec![IdentityIntent::OpenIdentities, IdentityIntent::Add],
         );
-        let acts = side.take_add_acts(0);
+        let acts = side.take_add_acts();
         (side, acts)
     }
 
@@ -2855,16 +2877,16 @@ mod tests {
         let mut side = person_side(&log);
         side.can_add(true);
         act(&mut side, vec![IdentityIntent::OpenIdentities]);
-        assert_eq!(side.take_add_acts(0), [AddAct::ListOpened]);
+        assert_eq!(side.take_add_acts(), [AddAct::ListOpened]);
         act(&mut side, vec![IdentityIntent::OpenIdentities]);
         act(&mut side, vec![IdentityIntent::OpenRow(key_of(&second()))]);
-        assert!(side.take_add_acts(0).is_empty(), "already open");
+        assert!(side.take_add_acts().is_empty(), "already open");
         act(
             &mut side,
             vec![IdentityIntent::ClosePage, IdentityIntent::CloseIdentities],
         );
         act(&mut side, vec![IdentityIntent::OpenIdentities]);
-        assert_eq!(side.take_add_acts(0), [AddAct::ListOpened], "opened again");
+        assert_eq!(side.take_add_acts(), [AddAct::ListOpened], "opened again");
         assert!(log.borrow().is_empty(), "no crossing: {:?}", log.borrow());
     }
 
@@ -2878,18 +2900,15 @@ mod tests {
     fn the_forms_acts_reach_the_facade_in_the_persons_order() {
         let log: Log = std::rc::Rc::default();
         let (mut side, mut acts) = adding_side(&log);
-        side.add_told(AddTold::WaitsSeed, 0);
-        side.add_told(AddTold::NoSeed, 0);
+        side.add_told(AddTold::WaitsSeed);
+        side.add_told(AddTold::NoSeed);
         acts.extend(form_acts(&mut side, vec![AddIntent::TryAgain]));
-        side.add_told(AddTold::Offered, 0);
+        side.add_told(AddTold::Offered);
         acts.extend(form_acts(&mut side, vec![anna(), AddIntent::Create]));
-        side.add_told(
-            AddTold::Ended {
-                outcome: AddOutcome::Failed,
-                card: None,
-            },
-            0,
-        );
+        side.add_told(AddTold::Ended {
+            outcome: AddOutcome::Failed,
+            card: None,
+        });
         acts.extend(form_acts(&mut side, vec![AddIntent::Leave]));
         assert!(
             side.model()
@@ -2927,10 +2946,10 @@ mod tests {
         use interweave_human_ui_model::IdentityFocus;
         let log: Log = std::rc::Rc::default();
         let (mut side, _) = adding_side(&log);
-        side.add_told(AddTold::Offered, 0);
+        side.add_told(AddTold::Offered);
         form_acts(&mut side, vec![anna(), AddIntent::Create]);
-        side.add_told(created(&third(), CardSaved::Saved), 0);
-        side.add_told(AddTold::Held(third()), 0);
+        side.add_told(created(&third(), CardSaved::Saved));
+        side.add_told(AddTold::Held(third()));
         assert!(side.model().identities().add_form().is_none(), "closed");
         assert_eq!(side.model().identities().added_snackbar(), None, "not yet");
 
@@ -2956,11 +2975,11 @@ mod tests {
 
         // Done with its identity not held yet: the list's title.
         act(&mut side, vec![IdentityIntent::Add]);
-        side.take_add_acts(0);
+        side.take_add_acts();
         form_acts(&mut side, vec![anna(), AddIntent::Create]);
         let gone = endpoint_id("not-held");
-        side.add_told(created(&gone, CardSaved::NotSaved), 0);
-        side.add_told(AddTold::NotHeld(gone), 0);
+        side.add_told(created(&gone, CardSaved::NotSaved));
+        side.add_told(AddTold::NotHeld(gone));
         assert_eq!(
             side.model().identities().focus_request().map(|(_, f)| f),
             Some(IdentityFocus::IdentitiesTitle)
@@ -2977,15 +2996,12 @@ mod tests {
         act(&mut side, vec![IdentityIntent::CloseIdentities]);
         assert_eq!(form_acts(&mut side, vec![AddIntent::Leave]), [AddAct::Left]);
         let before = side.model().identities().focus_request();
-        side.add_told(AddTold::Offered, 0);
-        side.add_told(created(&third(), CardSaved::NotSaved), 0);
-        side.add_told(
-            AddTold::PhotoPrepared {
-                seq: 1,
-                photo: None,
-            },
-            0,
-        );
+        side.add_told(AddTold::Offered);
+        side.add_told(created(&third(), CardSaved::NotSaved));
+        side.add_told(AddTold::PhotoPrepared {
+            seq: 1,
+            photo: None,
+        });
         assert!(side.hold_more(&[third()]));
         side.held_changed(&[
             held(first().as_str(), true),
@@ -2998,6 +3014,49 @@ mod tests {
         assert!(!ids.identities_open(), "no list opened");
         assert_eq!(ids.focus_request(), before);
         assert_eq!(ids.added_snackbar(), None);
+    }
+
+    /// Photo choices are numbered across the forms of a run: form A's
+    /// choice is answered only after A was left and form B chose its own,
+    /// and that answer, numbered for A's choice, changes nothing on B.
+    /// Mutation: each form numbering its choices from one.
+    #[test]
+    fn a_photo_answer_for_a_form_left_changes_nothing_on_the_next() {
+        let log: Log = std::rc::Rc::default();
+        let (mut side, _) = adding_side(&log);
+        side.add_told(AddTold::Offered);
+        let prepared = |acts: Vec<AddAct>| {
+            acts.into_iter()
+                .find_map(|act| match act {
+                    AddAct::PreparePhoto { seq, .. } => Some(seq),
+                    _ => None,
+                })
+                .expect("a photo to prepare")
+        };
+        let a = prepared(form_acts(&mut side, vec![AddIntent::ChoosePhoto(vec![1])]));
+        let left = form_acts(&mut side, vec![AddIntent::Leave, AddIntent::Discard(true)]);
+        assert_eq!(left, [AddAct::Left], "a photo is a change: asked, left");
+        act(&mut side, vec![IdentityIntent::Add]);
+        let b = prepared(form_acts(&mut side, vec![AddIntent::ChoosePhoto(vec![2])]));
+        assert_ne!(a, b, "numbered across forms");
+        side.add_told(AddTold::PhotoPrepared {
+            seq: a,
+            photo: Some(crate::protocol::FormPhoto {
+                bytes: vec![1],
+                shown: interweave_human_ui_model::Photo {
+                    width: 1,
+                    height: 1,
+                    rgba: vec![0; 4],
+                },
+            }),
+        });
+        let view = side.model().identities().add_form().expect("B open").view();
+        assert_eq!(view.photo, None, "A's photo not on B");
+        assert_eq!(
+            view.photo_line,
+            Some(interweave_human_ui_model::UiText::CardPhotoPreparing),
+            "B's own still prepared"
+        );
     }
 
     /// Android composes its roster with no add (plan §1.1): a root that
@@ -3128,6 +3187,7 @@ mod tests {
     /// the page of `page` opened from Your identities.
     fn paged_side(page: &EndpointId) -> ModelSide<Paged, Nothing> {
         let mut side = ModelSide::new(Paged::default(), Nothing);
+        side.carries_pages(true);
         side.hold(&[first(), second(), third()], &first());
         side.held_changed(&[
             held(first().as_str(), true),
@@ -3144,6 +3204,35 @@ mod tests {
         ];
         side.take_identity_acts(|_| {});
         side
+    }
+
+    /// A root that does not carry pages -- Android's activity, which
+    /// calls no `page_turn` -- opens no page of an identity behind the
+    /// front, so nothing on such a page waits for a turn that never
+    /// comes; the front's own row still opens its page, and a root that
+    /// says it carries pages opens either. Mutation: the gate removed.
+    #[test]
+    fn a_root_that_carries_no_pages_opens_none_behind_the_front() {
+        let mut side = ModelSide::new(Paged::default(), Nothing);
+        side.hold(&[first(), second()], &first());
+        side.held_changed(&[held(first().as_str(), true), held(second().as_str(), false)])
+            .expect("two held");
+        let open = |side: &mut ModelSide<Paged, Nothing>, key: &EndpointId| {
+            side.surface_mut().intents = vec![
+                IdentityIntent::OpenIdentities,
+                IdentityIntent::OpenRow(key_of(key)),
+            ];
+            side.take_identity_acts(|_| {});
+            side.model().identities().identity_page().map(|p| p.key)
+        };
+        assert_eq!(open(&mut side, &second()), None, "none behind");
+        side.page_turn(|_| panic!("nothing to carry"));
+        assert!(side.surface().drawn.is_empty(), "no page drawn");
+        assert_eq!(open(&mut side, &first()), Some(key_of(&first())), "its own");
+        side.surface_mut().intents = vec![IdentityIntent::ClosePage];
+        side.take_identity_acts(|_| {});
+        side.carries_pages(true);
+        assert_eq!(open(&mut side, &second()), Some(key_of(&second())));
     }
 
     fn save(name: &str) -> ViewEvent {
@@ -3262,9 +3351,9 @@ mod tests {
     fn a_save_that_lands_clears_the_rows_not_saved_line() {
         let log: Log = std::rc::Rc::default();
         let (mut side, _) = adding_side(&log);
-        side.add_told(AddTold::Offered, 0);
+        side.add_told(AddTold::Offered);
         form_acts(&mut side, vec![anna(), AddIntent::Create]);
-        side.add_told(created(&third(), CardSaved::NotSaved), 0);
+        side.add_told(created(&third(), CardSaved::NotSaved));
         assert!(side.hold_more(&[third()]));
         let mut list = vec![
             held(first().as_str(), true),
@@ -3280,6 +3369,7 @@ mod tests {
                 .expect("its row")
         };
         assert!(row(&side).card_not_saved.is_some());
+        side.carries_pages(true);
         act(&mut side, vec![IdentityIntent::OpenRow(key_of(&third()))]);
         assert!(
             side.model()

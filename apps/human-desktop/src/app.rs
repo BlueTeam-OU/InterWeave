@@ -237,8 +237,7 @@ impl<S: Surface, O: Opener> App<S, O> {
                 // never the identity, its alias or the card's name.
                 FromFacade::Add(told) => {
                     log(&format!("add: {}", told.class()));
-                    let now = self.now_ms();
-                    self.side.add_told(told, now);
+                    self.side.add_told(told);
                 }
                 FromFacade::ListingFailed => {
                     self.listing_failed = true;
@@ -268,8 +267,7 @@ impl<S: Surface, O: Opener> App<S, O> {
         // The list's and the form's acts, in the person's order -- the
         // list's Add just taken among them -- before the turn, whose
         // render then shows what they did to the form.
-        let now = self.now_ms();
-        for act in self.side.take_add_acts(now) {
+        for act in self.side.take_add_acts() {
             if !stopped && !facade.add(act) {
                 log("the transport side has stopped");
                 stopped = true;
@@ -417,12 +415,6 @@ const fn command_name(command: &interweave_human_app_core::Command) -> &'static 
 impl<S: Surface, O: Opener> App<S, O> {
     fn elapsed_ms(&self) -> u128 {
         self.started.elapsed().as_millis()
-    }
-
-    /// The model side's clock: ms since the root was made, which only a
-    /// form's own times are measured against.
-    fn now_ms(&self) -> u64 {
-        u64::try_from(self.elapsed_ms()).unwrap_or(u64::MAX)
     }
 }
 
