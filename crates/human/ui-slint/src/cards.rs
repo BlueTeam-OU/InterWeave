@@ -1256,7 +1256,27 @@ impl View {
             view.page == crate::Page::Cards && view.cards.page == Some(page.cards_page())
         };
         self.cards.opened_now = None;
-        match ModelPage::wanted(model) {
+        let wanted = ModelPage::wanted(model);
+        if let Some(form @ ModelPage::AddForm(_)) = self.cards.model_shown
+            && !matches!(wanted, Some(ModelPage::AddForm(_)))
+            && self.add_form_went_onward()
+            && showing(self, form)
+            && window.invoke_add_form_went()
+        {
+            // The form was let go after a way of leaving that puts another
+            // page in its place, which is now going on: the list it was
+            // opened over is left with it, as the list is when any page
+            // takes the pane, and not opened for the renders before the
+            // way's page is taken
+            // (`another_page_from_a_filled_add_form_asks_and_goes_on_after_close_without_saving`).
+            self.cards.model_shown = wanted;
+            self.cards.model_leaving = wanted.is_some();
+            if let Some(page) = wanted {
+                self.tell_left(page);
+            }
+            return;
+        }
+        match wanted {
             None => {
                 match self.cards.model_shown.take() {
                     // A form opened from the card editor returns to it
@@ -1286,7 +1306,16 @@ impl View {
                 self.cards.model_leaving = false;
                 self.cards.model_shown = Some(page);
             }
-            Some(page) if self.cards.model_shown == Some(page) => {
+            // The add form is never marked left here: a way off it asks
+            // the model first (app.slint's `ask-before-leaving`), and a
+            // page that took the pane without asking gives it back to the
+            // form while the model holds it, which the arm below opens
+            // again with what it held, so it is never held unseen
+            // (`a_page_taking_the_pane_unasked_gives_it_back_to_the_add_form`).
+            Some(page)
+                if self.cards.model_shown == Some(page)
+                    && !matches!(page, ModelPage::AddForm(_)) =>
+            {
                 if !std::mem::replace(&mut self.cards.model_leaving, true) {
                     self.tell_left(page);
                 }

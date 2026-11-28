@@ -5419,6 +5419,193 @@ fn back_escape_and_the_arrow_ask_before_leaving_a_filled_form() {
     assert!(root.form.is_none(), "empty: left");
 }
 
+/// Contacts from the app options, in the add form's place.
+fn contacts_from_the_app_options(view: &View) {
+    press(view, text(UiText::AppOptions));
+    press(view, text(UiText::ContactsTitle));
+}
+
+fn cards_page(view: &View) -> interweave_human_ui_slint::CardsPage {
+    view.window().get_cards_page()
+}
+
+/// Cards §5.2 and identities §6.2, "Leaving asks first": a page from the
+/// app options in a filled add form's place asks first. Continue editing
+/// keeps the form as it was, focus on the app options button; Close
+/// without saving discards the form and THEN opens the page picked, the
+/// list the form was opened over left with it; a later Add opens a fresh
+/// form. Mutations: the add form not asked by the app options' pages
+/// (`ask-before-leaving`); the way taken not going on once the form is
+/// let go; the list shown again after it.
+#[test]
+fn another_page_from_a_filled_add_form_asks_and_goes_on_after_close_without_saving() {
+    use interweave_human_ui_model::AddFrom;
+    use interweave_human_ui_slint::CardsPage;
+    let (mut view, mut model, mut root) = add_form(AddFrom::Identities, true, 1200.0);
+    type_text(&view, "Anna");
+    form_turn(&mut view, &mut model, &mut root);
+    contacts_from_the_app_options(&view);
+    form_turn(&mut view, &mut model, &mut root);
+    assert!(view.window().get_own_discard_open(), "asks");
+    assert_eq!(cards_page(&view), CardsPage::AddIdentity, "stays");
+    press(&view, text(UiText::KeepEditing));
+    form_turn(&mut view, &mut model, &mut root);
+    assert!(!view.window().get_own_discard_open());
+    assert!(root.form.is_some(), "kept");
+    assert_eq!(cards_page(&view), CardsPage::AddIdentity, "still shown");
+    assert_eq!(view.window().get_add_name(), "Anna");
+    assert_eq!(focus(&view), "app-options", "the menu item went with it");
+
+    contacts_from_the_app_options(&view);
+    form_turn(&mut view, &mut model, &mut root);
+    assert!(view.window().get_own_discard_open(), "asks again");
+    press(&view, text(UiText::DiscardChanges));
+    form_turn(&mut view, &mut model, &mut root);
+    // The page picked opens at the take after the form is let go, which
+    // a root makes at once (its wake); the list is not opened meanwhile.
+    assert!(root.form.is_none(), "discarded");
+    assert_ne!(
+        cards_page(&view),
+        CardsPage::Identities,
+        "no list meanwhile"
+    );
+    form_turn(&mut view, &mut model, &mut root);
+    assert_eq!(cards_page(&view), CardsPage::Contacts, "then Contacts");
+    assert!(!model.identities().identities_open(), "the list left too");
+    assert!(!view.window().get_own_discard_open());
+
+    press(&view, text(UiText::AppOptions));
+    press_last(&view, text(UiText::IdentitiesTitle));
+    form_turn(&mut view, &mut model, &mut root);
+    assert_eq!(cards_page(&view), CardsPage::Identities);
+    press(&view, text(UiText::AddIdentity));
+    form_turn(&mut view, &mut model, &mut root);
+    assert_eq!(cards_page(&view), CardsPage::AddIdentity, "Add opens");
+    assert!(
+        root.form
+            .as_ref()
+            .is_some_and(|f| f.values().name.is_empty()),
+        "a fresh form"
+    );
+    assert_eq!(view.window().get_add_name(), "");
+}
+
+/// The same for a conversation picked in the list beside the form: it
+/// asks, and Close without saving opens the conversation. Mutation: the
+/// pick not asked of the add form.
+#[test]
+fn a_conversation_picked_beside_a_filled_add_form_asks_first() {
+    use interweave_human_ui_model::AddFrom;
+    use interweave_human_ui_slint::CardsPage;
+    let (mut view, mut model, mut root) = add_form(AddFrom::Identities, true, 1200.0);
+    model.received(message(10, "hello", NOW - MINUTE));
+    type_text(&view, "Anna");
+    form_turn(&mut view, &mut model, &mut root);
+    let title = view
+        .window()
+        .get_conversations()
+        .row_data(0)
+        .expect("a conversation")
+        .title
+        .to_string();
+    labelled(&view, &title)[0].invoke_accessible_default_action();
+    form_turn(&mut view, &mut model, &mut root);
+    assert!(view.window().get_own_discard_open(), "asks");
+    assert_eq!(cards_page(&view), CardsPage::AddIdentity, "stays");
+    assert!(root.form.is_some());
+    press(&view, text(UiText::DiscardChanges));
+    form_turn(&mut view, &mut model, &mut root);
+    form_turn(&mut view, &mut model, &mut root);
+    assert!(root.form.is_none(), "discarded");
+    assert_eq!(cards_page(&view), CardsPage::None, "the form left");
+    assert_eq!(
+        view.window().get_header_title().as_str(),
+        title,
+        "the conversation open"
+    );
+}
+
+/// While Create runs, a page from the app options does nothing, as Back
+/// does: the form stays, nothing is asked, and the way taken is not
+/// carried out later when the form goes at Done. Mutations: the form not
+/// shown again; the way kept past the running Create.
+#[test]
+fn another_page_from_a_running_add_form_does_nothing() {
+    use interweave_human_ui_model::{AddEnding, AddFrom, IdentityKey};
+    use interweave_human_ui_slint::CardsPage;
+    let (mut view, mut model, mut root) = add_form(AddFrom::Identities, true, 1200.0);
+    type_text(&view, "Anna");
+    form_turn(&mut view, &mut model, &mut root);
+    press(&view, text(UiText::CreateIdentity));
+    form_turn(&mut view, &mut model, &mut root);
+    assert!(
+        root.form
+            .as_ref()
+            .is_some_and(interweave_human_ui_model::AddForm::running),
+        "control"
+    );
+    contacts_from_the_app_options(&view);
+    form_turn(&mut view, &mut model, &mut root);
+    form_turn(&mut view, &mut model, &mut root);
+    assert!(!view.window().get_own_discard_open(), "nothing asked");
+    assert_eq!(cards_page(&view), CardsPage::AddIdentity, "the form stays");
+    assert!(
+        root.form
+            .as_ref()
+            .is_some_and(interweave_human_ui_model::AddForm::running)
+    );
+    // Done: the form goes, and the list it was opened over shows.
+    let done = root.form.as_mut().expect("open").ended(AddEnding::Done {
+        key: IdentityKey::new("new"),
+        card_saved: true,
+    });
+    assert!(done.is_some(), "control: Done");
+    root.form = None;
+    form_turn(&mut view, &mut model, &mut root);
+    form_turn(&mut view, &mut model, &mut root);
+    assert_eq!(cards_page(&view), CardsPage::Identities, "not Contacts");
+}
+
+/// A blank form asks nothing: Contacts from the app options shows
+/// Contacts, not Your identities under the form. Mutation: the way taken
+/// not going on once the model lets the form go.
+#[test]
+fn another_page_from_a_blank_add_form_shows_that_page() {
+    use interweave_human_ui_model::AddFrom;
+    use interweave_human_ui_slint::CardsPage;
+    let (mut view, mut model, mut root) = add_form(AddFrom::Identities, true, 1200.0);
+    contacts_from_the_app_options(&view);
+    form_turn(&mut view, &mut model, &mut root);
+    form_turn(&mut view, &mut model, &mut root);
+    assert!(!view.window().get_own_discard_open(), "nothing asked");
+    assert!(root.form.is_none(), "left");
+    assert_eq!(cards_page(&view), CardsPage::Contacts);
+    assert!(!model.identities().identities_open(), "the list left too");
+}
+
+/// A page that takes the pane by no way that asks gives it back to the
+/// form while the model holds it, drawn with what it held: the form is
+/// never held unseen. Mutation: the form marked left as the list is.
+#[test]
+fn a_page_taking_the_pane_unasked_gives_it_back_to_the_add_form() {
+    use interweave_human_ui_model::AddFrom;
+    use interweave_human_ui_slint::CardsPage;
+    let (mut view, mut model, mut root) = add_form(AddFrom::Identities, true, 1200.0);
+    type_text(&view, "Anna");
+    form_turn(&mut view, &mut model, &mut root);
+    // The window's callback itself, as no control on the form calls it.
+    view.window().invoke_open_contacts();
+    form_turn(&mut view, &mut model, &mut root);
+    form_turn(&mut view, &mut model, &mut root);
+    assert!(root.form.is_some(), "held");
+    assert_eq!(cards_page(&view), CardsPage::AddIdentity, "shown again");
+    assert_eq!(view.window().get_add_name(), "Anna", "with what it held");
+    // And its leaving still asks.
+    key(&view, slint::platform::Key::Escape);
+    form_turn(&mut view, &mut model, &mut root);
+    assert!(view.window().get_own_discard_open(), "asks");
+}
+
 /// Identities §6.2 run (x): the form's back arrow is read as
 /// `BackToIdentities` when it was opened from Your identities and as
 /// `BackToCard` from the card editor, which Back returns to. Mutation:

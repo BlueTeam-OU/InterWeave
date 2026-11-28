@@ -5202,6 +5202,10 @@ export component AppWindow inherits Window {
     callback add-choose-photo();
     callback add-remove-photo();
     callback add-leave();
+    // A way of leaving that puts another page in the form's place: the
+    // form is asked as Back asks it, and that way goes on once the model
+    // lets the form go (`add-form-went`).
+    callback add-leave-onward();
     callback add-discard(bool);
     callback add-focused(string);
     changed add-name => { root.add-edited(); }
@@ -5954,17 +5958,37 @@ export component AppWindow inherits Window {
     // Details: whether this identity's card was shared here, and when.
     in property <string> details-card;
     // Contact-cards design 5.2, "Leaving with unsaved changes": every way
-    // off the own card's editor with an unsaved change asks first, and on
+    // off the own card's editor, or off the add form (identities 6.2,
+    // "Leaving asks first"), with an unsaved change asks first, and on
     // Close without saving the way taken goes on -- 0 Back, 1 the
     // conversation picked (its handle below), 2 Trust, 3 Peers, 4
     // Contacts
     // (`a_conversation_picked_beside_the_editor_with_a_change_asks_first`,
-    // `a_page_from_the_app_options_with_a_change_asks_first`).
+    // `a_page_from_the_app_options_with_a_change_asks_first`,
+    // `another_page_from_a_filled_add_form_asks_and_goes_on_after_close_without_saving`).
     property <int> own-discard-then;
     property <int> own-discard-then-handle;
     // Whether this way off the editor must ask first; if so, the dialog
-    // opens, holding the way taken and where focus goes back to.
+    // opens, holding the way taken and where focus goes back to. The add
+    // form's leaving is the model's to decide -- inert while Create runs,
+    // asking first with unsaved changes, else going -- so every way off
+    // it is held here and asked of the model, and the page stays until
+    // the model answers: the dialog, or the form let go and the way taken
+    // going on (`add-form-went`).
     function ask-before-leaving(then: int, handle: int, back-to: string) -> bool {
+        if (root.cards-page == CardsPage.add-identity) {
+            if (!root.own-discard-open) {
+                root.own-discard-then = then;
+                root.own-discard-then-handle = handle;
+                root.own-discard-return = back-to;
+                if (then == 0) {
+                    root.add-leave();
+                } else {
+                    root.add-leave-onward();
+                }
+            }
+            return true;
+        }
         if (root.cards-page != CardsPage.own-card || root.own-discard-open
             || !root.own-card-unsaved(root.own-given, root.own-surname)) {
             return false;
@@ -5978,15 +6002,10 @@ export component AppWindow inherits Window {
     // Back on a card page: the own card's editor with unsaved changes
     // asks first (contact-cards design 5.2), else the page closes.
     function close-cards-page() {
-        // The add form's leaving is the model's to decide -- inert while
-        // Create runs, asking first with unsaved changes -- so it is only
-        // asked here; the control that had focus is where Continue
-        // editing returns (F26).
+        // The add form's leaving is asked of the model; the control that
+        // had focus is where Continue editing returns (F26).
         if (root.cards-page == CardsPage.add-identity) {
-            if (!root.own-discard-open) {
-                root.own-discard-return = root.focus-id;
-                root.add-leave();
-            }
+            root.ask-before-leaving(0, -1, root.focus-id);
             return;
         }
         // Back to the page's control that had focus -- its title or the
@@ -6017,7 +6036,10 @@ export component AppWindow inherits Window {
     // options item being gone with its menu, the app options button.
     function keep-editing() {
         root.own-discard-open = false;
-        if (root.cards-page == CardsPage.add-identity) { root.add-discard(false); }
+        if (root.cards-page == CardsPage.add-identity) {
+            root.own-discard-then = 0;
+            root.add-discard(false);
+        }
         if (root.own-discard-return == "app-options") {
             root.chats-menu-closed-seq += 1;
             return;
@@ -6029,7 +6051,8 @@ export component AppWindow inherits Window {
     // way taken goes on.
     function discard-changes() {
         root.own-discard-open = false;
-        // The add form: the model leaves it, and Rust shows what is next.
+        // The add form: the model leaves it, and Rust shows what is next,
+        // the way taken going on by `add-form-went`.
         if (root.cards-page == CardsPage.add-identity) {
             root.add-discard(true);
             return;
@@ -6038,6 +6061,22 @@ export component AppWindow inherits Window {
             root.leave-cards-page();
             return;
         }
+        root.go-on();
+    }
+    // The add form was let go after a way of leaving other than Back:
+    // that way goes on, as Close without saving's does on the own card.
+    // Rust calls it once, when the model no longer holds the form, and
+    // shows what Back shows when it is false.
+    public function add-form-went() -> bool {
+        if (root.own-discard-then == 0) {
+            return false;
+        }
+        root.go-on();
+        root.own-discard-then = 0;
+        return true;
+    }
+    // The way taken off the editor or the add form, other than Back.
+    function go-on() {
         // Another page opens: the editor's way back -- to a share sheet,
         // to a proposal's link -- is Back's alone
         // (`closing_without_saving_after_a_pick_opens_no_share_sheet`).
@@ -10804,11 +10843,18 @@ export component AppWindow inherits Window {
                     rtl: root.rtl;
                     pressed => {
                         root.chats-menu-open = false;
-                        root.list-shown = false;
-                        if (root.id-listed) {
-                            root.id-your-identities();
+                        // Off the add form this is its Back: it leads to
+                        // the page the form was opened over, the list or
+                        // the card editor, so it is asked as Back is.
+                        if (root.cards-page == CardsPage.add-identity) {
+                            root.ask-before-leaving(0, -1, "app-options");
                         } else {
-                            root.open-own-card();
+                            root.list-shown = false;
+                            if (root.id-listed) {
+                                root.id-your-identities();
+                            } else {
+                                root.open-own-card();
+                            }
                         }
                     }
                     closed => { root.close-chats-menu(); }

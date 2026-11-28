@@ -20,7 +20,7 @@ use interweave_human_ui_model::{
     AddFocus, AddForm, AddFormView, AddIntent, PROGRESS_AFTER_MS, Said, UiModel, UiText,
     placeholder_en,
 };
-use slint::{ComponentHandle as _, SharedString};
+use slint::ComponentHandle as _;
 
 use crate::generated::{AddFormShown, AppWindow};
 use crate::{Shared, View};
@@ -38,6 +38,13 @@ const ACT_CAP: usize = crate::INPUT_CAP;
 pub(crate) struct Acts {
     queue: VecDeque<AddIntent>,
     refused: u64,
+    /// The last leaving asked was by a way that puts another page in the
+    /// form's place, and nothing since took it back -- Back, Continue
+    /// editing, a Create running -- so once the model lets the form go,
+    /// that way goes on rather than Back's page showing
+    /// (`another_page_from_a_filled_add_form_asks_and_goes_on_after_close_without_saving`,
+    /// `another_page_from_a_running_add_form_does_nothing`).
+    onward: bool,
 }
 
 impl Acts {
@@ -106,6 +113,16 @@ fn queue(acts: &RefCell<Acts>, shared: &RefCell<Shared>, intent: AddIntent) {
     }
 }
 
+/// Ask the form to be left, by Back (`onward` false) or by a way that
+/// puts another page in its place.
+fn leave(acts: &RefCell<Acts>, shared: &RefCell<Shared>, onward: bool) {
+    queue(acts, shared, AddIntent::Leave);
+    let mut acts = acts.borrow_mut();
+    // Only a leaving that was queued goes on: one refused at the cap
+    // never reaches the model, so nothing lets the form go for it.
+    acts.onward = onward && acts.queue.back() == Some(&AddIntent::Leave);
+}
+
 /// Wire the form's callbacks on `window`.
 pub(crate) fn wire(window: &AppWindow, shared: &Rc<RefCell<Shared>>, forms: &AddForms) {
     let on = |intent: AddIntent| {
@@ -115,9 +132,18 @@ pub(crate) fn wire(window: &AppWindow, shared: &Rc<RefCell<Shared>>, forms: &Add
     window.on_add_create(on(AddIntent::Create));
     window.on_add_try_again(on(AddIntent::TryAgain));
     window.on_add_remove_photo(on(AddIntent::RemovePhoto));
-    window.on_add_leave(on(AddIntent::Leave));
     let (acts, s) = (Rc::clone(&forms.acts), Rc::clone(shared));
-    window.on_add_discard(move |close| queue(&acts, &s, AddIntent::Discard(close)));
+    window.on_add_leave(move || leave(&acts, &s, false));
+    let (acts, s) = (Rc::clone(&forms.acts), Rc::clone(shared));
+    window.on_add_leave_onward(move || leave(&acts, &s, true));
+    let (acts, s) = (Rc::clone(&forms.acts), Rc::clone(shared));
+    window.on_add_discard(move |close| {
+        // Continue editing: the way that asked does not go on.
+        if !close {
+            acts.borrow_mut().onward = false;
+        }
+        queue(&acts, &s, AddIntent::Discard(close));
+    });
     let (acts, s) = (Rc::clone(&forms.acts), Rc::clone(shared));
     window.on_add_focused(move |key| queue(&acts, &s, AddIntent::Focused(focus_of(&key))));
     let (acts, s) = (Rc::clone(&forms.acts), Rc::clone(shared));
@@ -197,6 +223,12 @@ impl View {
         self.add_forms.acts.borrow_mut().queue.drain(..).collect()
     }
 
+    /// Whether the form, let go now, was left by a way that puts another
+    /// page in its place: once, and then forgotten.
+    pub(crate) fn add_form_went_onward(&self) -> bool {
+        std::mem::take(&mut self.add_forms.acts.borrow_mut().onward)
+    }
+
     /// How many add form acts were refused at the cap since the view was
     /// made.
     #[must_use]
@@ -219,10 +251,16 @@ impl View {
             }
             return;
         };
+        // While Create runs a leaving does nothing (§6.2), so the way
+        // that asked it never goes on, not even when the form goes at
+        // Done.
+        if form.running() {
+            self.add_forms.acts.borrow_mut().onward = false;
+        }
         if !std::mem::replace(&mut self.add_forms.open, true) {
             // A form opens empty (§6.2): its fields are set once, here.
-            window.set_add_name(SharedString::new());
-            window.set_add_surname(SharedString::new());
+            window.set_add_name(slint::SharedString::new());
+            window.set_add_surname(slint::SharedString::new());
             // Each form counts its focus requests from one.
             self.add_forms.focus_seen = None;
         }
