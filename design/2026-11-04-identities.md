@@ -714,6 +714,47 @@ Rejected: a line that changes by itself, while the person writes, moves
 focus that the person did not move; with Try again, the person decides
 when to ask again.
 
+**A photo still being prepared** (rust-ui-dev-02's REQUEST 01a22366,
+(a)). The form's photo step is cards §5.2's, so a picture chosen on the
+form is prepared before it shows, the circle showing the progress.
+While it is prepared:
+
+- Create shows but is inert, as while the seed is asked: choosing it
+  does nothing, so no key pair is generated, no pending-add record is
+  written and no add is sent. Its accessible name is
+  `IdentityAddPhotoPreparing`, and past 300 ms it shows its progress
+  indicator (cards §7.2's threshold), so that a person who chooses it
+  sees that Create waits and is not broken (heuristic: visibility of
+  system status). Focus stays where it was (§11 F32). While the seed
+  is also being asked, Create's name is `IdentityAddChecking`, and it
+  becomes `IdentityAddPhotoPreparing` when a seed is answered. A seed
+  that is not answered puts `IdentityAddWaitsSeed` in Create's place
+  as the seed's bullets say, whatever the photo is doing.
+- The wait ends with the preparation, in any of the ways cards §5.2's
+  photo step gives: the photo is prepared and shows; the picture is
+  found unusable, `PhotoUnusable` shows under the circle and the form
+  is as it was before that picture; or Remove photo, where offered,
+  cancels the preparation. Create then takes input again, with no
+  announcement of its own (the photo step announces `PhotoAdded` when
+  the photo is prepared, and nothing in the other two cases). Choosing
+  another picture while one is prepared keeps Create inert, since the
+  last picture chosen is the one prepared.
+- The form puts no time bound on this wait. A bound decides an outcome
+  that is still pending, as cards §5.2's 30 s bound ends a Save already
+  chosen. Here nothing has been chosen: the person has not committed
+  anything, the fields take input throughout, and Back leaves the form
+  as "Leaving asks first" says, dropping the picture with the form.
+  (Hypothesis: preparing a photo takes well under cards §5.2's 30 s.
+  It is falsified, and this rule is revisited, if a camera photograph's
+  preparation on the Pixel 9a reaches 30 s.)
+
+**Alternative named:** Create chosen while the photo is prepared
+waits for it, as cards §5.2's Save does, with the same 30 s bound.
+Rejected: Create has a wait and an unknown outcome of its own (below).
+A photo wait before the key pair is generated would add a third timed
+state to the form, with its own failure line, and the person would
+gain only one tap.
+
 **Create**, on a valid form (cards §5.2's input rules):
 
 1. Create shows a progress indicator in itself and the form stops
@@ -1717,6 +1758,7 @@ can, and the TalkBack rows of §14 are blocked until it does.
 | F29 | Remove chosen in the identity Remove dialog (§7, "While Remove runs") | stays on Remove, its accessible name `IdentityRemoving`, while it runs; Tab and Shift+Tab do not reach the disabled Cancel; when it ends done, F11; when it ends with `IdentityChangeFailed`, `IdentityRemoveUnfinished` or `IdentityRemoveUnfinishedRows`, the overflow button of the identity's page | keyboard, with acceptance 13's refusal run, its run with the unlink made to fail, and a run whose remove answer is held past the add's wait; desktop screen reader: Remove read as "Removing {identity}" while it runs |
 | F30 | Create ends Done with the identity made and not held yet (§6.2) | the title of the screen Done lands on: Your identities with two or more held before, the card editor with one; when the identity is held later, F28 in the card editor, and otherwise focus stays where it was | keyboard, with acceptance 11b's runs |
 | F31 | Make default leaves the identity page's overflow with no item (§6.2's settle, the overflow button's rule) | the page's title; on its Undo, as cards §9 item 1's focus table gives it (the overflow button, back with Make default); on an Undo the device refuses, the page's title, with no button drawn | keyboard, with acceptance 14a and its refused-Undo run |
+| F32 | Create is inert while the form's photo is being prepared, and the preparation ends (§6.2, "A photo still being prepared") | stays where it was throughout: on Create, Create stays focused while inert and after it takes input again; on a photo button, as cards §5.2's photo step gives it | keyboard, with acceptance 11e: focus on Create while the picture is prepared, once to each of its three ends; desktop screen reader: Create read as `IdentityAddPhotoPreparing` while inert |
 
 ## 12. Accessibility beyond focus
 
@@ -1857,6 +1899,7 @@ front.
 | `IdentityCardNotSaved` | The name and photo were not saved. Open this identity to try again. | a row | name and photo not saved; open it to try again |
 | `IdentityAddWaitsSeed` | InterWeave cannot create an identity yet. Choose Try again to check again. What you entered stays on this form. | the add form, in Create's place, with Try again under it (§6.2, "Create waits for the first identity's seed") | new text, proposal; creating is not possible yet; Try again checks again; what was entered stays. Must not promise a moment it cannot keep, nor name the seed or the daemon |
 | `IdentityAddChecking` | Checking whether an identity can be created | Create's accessible name while the form asks the seed (§6.2); never visible text | new text, proposal; the app is checking, and Create cannot be chosen yet |
+| `IdentityAddPhotoPreparing` | Create, after the photo is ready | Create's accessible name while the form's photo is being prepared and no seed is being asked (§6.2, "A photo still being prepared"); never visible text | new text, proposal; Create cannot be chosen until the photo is ready; must name both the control and why it waits |
 | `IdentityCreating` | Creating {name} | Create's accessible name while it runs (§6.2 step 1); never visible text | new text, proposal; the identity is being made now, and the button is not waiting to be pressed |
 | `BackToIdentities` | Back to your identities | the back arrow's accessible name on the add form opened from Your identities, and on an identity's page opened from its row (§6.2) | new text, proposal; where the arrow returns |
 | `BackToCard` | Back to your card | the add form's back arrow when it was opened from the card editor's Add another identity (§6.2) | new text, proposal; where the arrow returns |
@@ -2277,6 +2320,19 @@ are on `main` (§1), so no case waits on one.
     chosen there leaves the editor open with its fields as they were,
     shows nothing that says the card was saved, and shows
     `CardNotSaved`, focused (cards §5.2, its acceptance 28 (a)).
+11e. Add with a picture whose preparation is held (a seam, or a large
+    picture on the Pixel 9a), on a form whose seed was answered:
+    while it is prepared, Create shows, choosing it does nothing (no
+    key file under `endpoint-keys/`, no pending-add record, no add in
+    the daemon's audit), and past 300 ms it shows its progress
+    indicator. Three runs end the preparation: the photo prepared, the
+    picture unusable, and Remove photo on a form whose circle showed a
+    photo before. In each, Create then takes input, and a Create
+    chosen then runs as §6.2's Create. A fourth run chooses a second
+    picture while the first is prepared: Create stays inert until the
+    second is ready. A fifth run holds the seed too: Create is read as
+    `IdentityAddChecking`, then as `IdentityAddPhotoPreparing` once the
+    seed is answered.
 12. Add offers no configured endpoint that is not an identity (an
     agent's), and lists none as an identity. *(`human-client-ui.md` §13 bullet 18.)*
 13. Remove: the dialog lists §7's items in order, with the key and
