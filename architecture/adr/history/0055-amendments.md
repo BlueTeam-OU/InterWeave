@@ -334,9 +334,12 @@ second host under 5b, not the fleet's.
 
 Not established by this amendment: any measurement on that host. No
 daemon had run there as it was written, and no case in this repository
-crosses a public path. `packaging/linux/DEPLOYING.md` still describes
-reaching another host only over a private overlay; its text is
-p2p-network-dev's and was asked of them.
+crosses a public path. `packaging/linux/DEPLOYING.md` still described
+reaching another host only over a private overlay as this was written,
+and two of its sentences advised against 5c's shape: that reaching a
+host across NAT is AutoNAT, relay and hole punching, and that any peer
+on another host but 5b's is better added at run time. Its text is
+p2p-network-dev's and was asked of them, those two sentences by name.
 
 Propagation: decision 5's last sentence; decision 5b's last sentence;
 decision 5c; the Security paragraph; the Revisit conditions; this note;
