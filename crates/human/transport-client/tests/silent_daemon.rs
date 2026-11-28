@@ -4,7 +4,8 @@
 //! so a connection opens and a call is taken, and nothing comes back --
 //! holds no tick of the facade, and each wait the facade makes on it
 //! ends at its own bound: a status read at `STATUS_WAIT_MS`, a data
-//! session's open at `OPEN_WAIT_MS`. Each tick here runs under a
+//! session's open at `OPEN_WAIT_MS`, and the final close's wait for an
+//! open on its way at that bound too. Each tick here runs under a
 //! test-side time-out, so a mutant that awaits the daemon inside the
 //! tick fails on it rather than hanging the suite.
 
@@ -22,13 +23,17 @@ use interweave_human_transport_client::{
     TransportClient,
 };
 use interweave_local_client_api::{
-    AdminBinding, AdminCapability, AdminPort, AdminStatus, DataSessionBinding, EndpointAdminView,
-    Generation, LocalAdminPort, SessionRequest, TrustAdminView, TrustChange,
+    AdminBinding, AdminCapability, AdminPort, AdminStatus, CloseError, DataSessionBinding,
+    DataSessionPort, EndpointAdminView, Generation, LocalAdminPort, LocalDataSession, SessionEvent,
+    SessionLosses, SessionRequest, TrustAdminView, TrustChange,
 };
 use interweave_local_client_fake::{FakeAdmin, FakeConfig, FakeEndpoint, FakeNetwork, FakeNode};
 use interweave_profile_identity::ProfileIdentity;
 use interweave_test_support::endpoint_keys::endpoint_id;
-use interweave_transport_api::{EndpointId, TransportError, TransportIdentity};
+use interweave_transport_api::{
+    BroadcastMessageV1, ChannelId, DirectDestination, EndpointDirectoryV1, EndpointId, MessageId,
+    Payload, TransportError, TransportIdentity,
+};
 
 fn human() -> EndpointId {
     endpoint_id("human")
@@ -49,6 +54,14 @@ struct Silence {
     opens: AtomicUsize,
     /// Data opens dropped before they answered.
     opens_dropped: AtomicUsize,
+    /// A data session's open answers, but not on its first poll: the
+    /// lease is the daemon's before the facade has read the answer.
+    open_late: AtomicBool,
+    /// A data session's close -- its lease's release -- is taken and
+    /// never answered.
+    close: AtomicBool,
+    /// Data sessions' closes asked.
+    closes: AtomicUsize,
 }
 
 #[derive(Clone)]
@@ -171,15 +184,17 @@ impl Drop for Dropped {
 }
 
 impl DataSessionBinding for Daemon {
-    type Session = <FakeNode as DataSessionBinding>::Session;
+    type Session = Session;
 
     fn open(
         &self,
         request: SessionRequest,
-    ) -> impl Future<Output = Result<Self::Session, TransportError>> + Send {
+    ) -> impl Future<Output = Result<Session, TransportError>> + Send {
         self.silence.opens.fetch_add(1, Ordering::SeqCst);
         let silent = self.silence.open.load(Ordering::SeqCst);
+        let late = self.silence.open_late.load(Ordering::SeqCst);
         let node = self.node.clone();
+        let silence = Arc::clone(&self.silence);
         let guard = Dropped(Arc::clone(&self.silence), false);
         async move {
             // Moved whole: a field assigned in the block would be
@@ -188,10 +203,95 @@ impl DataSessionBinding for Daemon {
             if silent {
                 std::future::pending::<()>().await;
             }
+            // Leased here, answered at the next poll.
             let session = node.open(request).await;
+            if late {
+                Later(false).await;
+            }
             guard.1 = true;
-            session
+            Ok(Session {
+                inner: session?,
+                silence,
+            })
         }
+    }
+}
+
+/// Pending once, then ready: an answer that has arrived and is not yet
+/// read.
+struct Later(bool);
+
+impl Future for Later {
+    type Output = ();
+
+    fn poll(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<()> {
+        if self.0 {
+            return std::task::Poll::Ready(());
+        }
+        self.0 = true;
+        cx.waker().wake_by_ref();
+        std::task::Poll::Pending
+    }
+}
+
+/// The fake node's session, but for `close`, which the stopped daemon
+/// takes and never answers.
+struct Session {
+    inner: <FakeNode as DataSessionBinding>::Session,
+    silence: Arc<Silence>,
+}
+
+impl DataSessionPort for Session {
+    fn session(&self) -> &LocalDataSession {
+        self.inner.session()
+    }
+    async fn join(&self, channel: ChannelId) -> Result<(), TransportError> {
+        self.inner.join(channel).await
+    }
+    async fn leave(&self, channel: ChannelId) -> Result<(), TransportError> {
+        self.inner.leave(channel).await
+    }
+    async fn broadcast(
+        &self,
+        channel: ChannelId,
+        message: BroadcastMessageV1,
+    ) -> Result<(), TransportError> {
+        self.inner.broadcast(channel, message).await
+    }
+    async fn send_direct(
+        &self,
+        destination: DirectDestination,
+        message_id: MessageId,
+        payload: Payload,
+    ) -> Result<EndpointId, TransportError> {
+        self.inner
+            .send_direct(destination, message_id, payload)
+            .await
+    }
+    async fn events(&self, max: usize) -> Result<Vec<SessionEvent>, TransportError> {
+        self.inner.events(max).await
+    }
+    async fn ready(&self) -> Result<(), TransportError> {
+        self.inner.ready().await
+    }
+    async fn query_endpoints(
+        &self,
+        peer: TransportIdentity,
+    ) -> Result<EndpointDirectoryV1, TransportError> {
+        self.inner.query_endpoints(peer).await
+    }
+    async fn losses(&self) -> Result<SessionLosses, TransportError> {
+        self.inner.losses().await
+    }
+    async fn close(self) -> Result<Vec<SessionEvent>, CloseError> {
+        self.silence.closes.fetch_add(1, Ordering::SeqCst);
+        if self.silence.close.load(Ordering::SeqCst) {
+            std::future::pending::<()>().await;
+        }
+        self.inner.close().await
     }
 }
 
@@ -342,4 +442,60 @@ async fn an_open_never_answered_holds_no_tick_and_reopens_at_its_bound() {
         client.session_state()
     );
     assert_eq!(daemon.silence.opens.load(Ordering::SeqCst), 2);
+}
+
+/// An open the daemon has answered -- the lease is its own, and seen by
+/// anyone who asks -- but that no tick has read yet is waited for by the
+/// close, and the session it yields is closed: its release asked of the
+/// daemon and waited for, never dropped unasked. Here the release is
+/// never answered, so the close is still waiting at the test's time-out.
+/// Mutation: the close drops the open in flight, as before this rule
+/// (the close ends at once, no release asked).
+#[tokio::test]
+async fn an_open_answered_unread_at_the_close_is_read_and_its_session_closed() {
+    let daemon = daemon();
+    daemon.silence.open_late.store(true, Ordering::SeqCst);
+    daemon.silence.close.store(true, Ordering::SeqCst);
+    let mut client = client(&daemon).without_status();
+    tick(&mut client, 0).await;
+    assert!(
+        matches!(
+            client.session_state(),
+            SessionState::Reconnecting { attempt: 0, .. }
+        ),
+        "control: the open is still in flight: {:?}",
+        client.session_state()
+    );
+    assert_eq!(daemon.silence.opens.load(Ordering::SeqCst), 1);
+    let closed = tokio::time::timeout(Duration::from_secs(1), client.close()).await;
+    assert!(
+        closed.is_err(),
+        "the close waits for the daemon's answer to the release"
+    );
+    assert_eq!(
+        daemon.silence.closes.load(Ordering::SeqCst),
+        1,
+        "the session the open made is closed"
+    );
+    assert_eq!(daemon.silence.opens_dropped.load(Ordering::SeqCst), 0);
+}
+
+/// An open the daemon never answers is waited for by the close no
+/// longer than its bound, and then dropped. Mutation: no bound (the
+/// close never ends).
+#[tokio::test]
+async fn an_open_never_answered_at_the_close_is_dropped_at_its_bound() {
+    let daemon = daemon();
+    daemon.silence.open.store(true, Ordering::SeqCst);
+    let wait = Duration::from_millis(200);
+    let mut client = client(&daemon).without_status().waiting_at_close(wait);
+    tick(&mut client, 0).await;
+    let started = std::time::Instant::now();
+    tokio::time::timeout(Duration::from_secs(5), client.close())
+        .await
+        .expect("the close ends at its bound");
+    assert!(started.elapsed() >= wait, "waited for the open first");
+    assert_eq!(daemon.silence.opens_dropped.load(Ordering::SeqCst), 1);
+    assert_eq!(daemon.silence.closes.load(Ordering::SeqCst), 0);
+    assert_eq!(client.session_state(), &SessionState::Closed);
 }

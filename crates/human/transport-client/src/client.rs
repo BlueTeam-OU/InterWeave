@@ -5,7 +5,8 @@
 //! for connectivity (plan §17 (1), (5)).
 //!
 //! Poll-driven, on purpose: [`TransportClient::tick`] runs what is due,
-//! and nothing is spawned -- so the same code runs in-process on Android,
+//! and no task is spawned (the one thread is the final close's sleeping
+//! bound, `deadline`) -- so the same code runs in-process on Android,
 //! which has no shell loop to drive one, and a test replays a schedule
 //! exactly.
 //!
@@ -21,8 +22,12 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
+use std::sync::mpsc::RecvTimeoutError;
+use std::time::Duration;
 
 use futures::FutureExt as _;
+use futures::channel::oneshot;
+use futures::future::{Either, select};
 use futures::stream::{FuturesUnordered, StreamExt as _};
 
 use interweave_human_chat_protocol::{
@@ -250,6 +255,31 @@ fn status_reader<A: AssertingBinding>(binding: &Arc<A>) -> ReadStatus<A::Admin> 
 type Opening<S> =
     Pin<Box<dyn Future<Output = Result<(S, Option<EndpointId>), TransportError>> + Send>>;
 
+/// A future that ends `after` from now: the final close's bound on an
+/// open on its way, the one wait here measured on no caller's clock,
+/// since the close is given none. A thread sleeps it out and wakes the
+/// future; dropping the future ends the thread early. Not a runtime
+/// timer: the facade reaches no runtime (the headless root it sits under
+/// chooses none, `check_human_layering.sh` rule 5). A thread that cannot
+/// be started drops its waker unsent, which ends the future at once, so
+/// the close then waits no longer than one poll of the open.
+fn deadline(after: Duration) -> impl Future<Output = ()> + Send {
+    let (wake, woken) = oneshot::channel::<()>();
+    let (stop, stopped) = std::sync::mpsc::channel::<()>();
+    let _ = std::thread::Builder::new()
+        .name("close-deadline".to_owned())
+        .spawn(move || {
+            if stopped.recv_timeout(after) == Err(RecvTimeoutError::Timeout) {
+                let _ = wake.send(());
+            }
+        });
+    async move {
+        // Held until the future ends; its drop wakes the thread.
+        let _stop = stop;
+        let _ = woken.await;
+    }
+}
+
 /// The wall clock in Unix milliseconds.
 pub type WallClock = Box<dyn Fn() -> u64 + Send + Sync>;
 
@@ -396,8 +426,13 @@ pub struct TransportClient<B: DataSessionBinding, A: AdminBinding> {
     /// stays `Reconnecting` meanwhile, and no lease is asked.
     asserting: Option<(EndpointId, u64, Asserting)>,
     /// The data session's open on its way, and when it was asked: polled
-    /// at each tick as the assertion is, and dropped at [`OPEN_WAIT_MS`].
+    /// at each tick as the assertion is, and dropped at [`OPEN_WAIT_MS`];
+    /// the final close waits for it instead, at most `close_open_wait`
+    /// ([`Self::close`]).
     opening: Option<(u64, Opening<B::Session>)>,
+    /// How long the final close waits for an open on its way:
+    /// [`OPEN_WAIT_MS`] but in a test.
+    close_open_wait: Duration,
     store: HumanStore,
     config: ClientConfig,
     wall: WallClock,
@@ -549,6 +584,7 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
             hiding,
             asserting: None,
             opening: None,
+            close_open_wait: Duration::from_millis(OPEN_WAIT_MS),
             store,
             config,
             wall,
@@ -1327,6 +1363,16 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
         self
     }
 
+    /// A facade whose final close waits at most `wait` for an open on its
+    /// way, rather than [`OPEN_WAIT_MS`]: for a test of that bound, which
+    /// is real time ([`Self::close`]).
+    #[doc(hidden)]
+    #[must_use]
+    pub const fn waiting_at_close(mut self, wait: Duration) -> Self {
+        self.close_open_wait = wait;
+        self
+    }
+
     /// A facade that asks `seed` -- the authored first identity's -- on
     /// each trust connection it opens, before that connection's first
     /// read or write, whichever identity this client speaks as
@@ -1359,12 +1405,38 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
     /// `a_close_commits_what_the_session_still_held_unread`). A caller
     /// that stops the runtime puts it into its drain before this, so the
     /// read is the queue's last.
+    ///
+    /// An open on its way is waited for first, at most [`OPEN_WAIT_MS`],
+    /// and the session it yields closed as a held one is. The daemon may
+    /// have granted its lease already -- anyone asking sees it the moment
+    /// it is granted, and the facade reads the answer only at its next
+    /// tick -- so dropping the open would end a leased session with no release
+    /// asked and none waited for. Waited for here and nowhere else: a
+    /// tick never waits for the daemon
+    /// (`an_open_answered_unread_at_the_close_is_read_and_its_session_closed`,
+    /// `an_open_never_answered_at_the_close_is_dropped_at_its_bound`).
     pub async fn close(&mut self) {
+        self.finish_opening().await;
         self.take_the_rest().await;
         self.close_session(None).await;
         self.reading = None;
         self.admin = None;
         self.set_state(SessionState::Closed);
+    }
+
+    /// The open on its way, if any, waited for at most `close_open_wait`:
+    /// the session it yields is held, as a tick holds it, for the close
+    /// to take the rest of and release; one past its bound is dropped.
+    async fn finish_opening(&mut self) {
+        let Some((_, opening)) = self.opening.take() else {
+            return;
+        };
+        let bound = Box::pin(deadline(self.close_open_wait));
+        if let Either::Left((Ok((session, endpoint)), _)) = select(opening, bound).await {
+            self.node_peer.learn(session.session().local_peer().clone());
+            self.session = Some(Arc::new(session));
+            self.leased = endpoint;
+        }
     }
 
     // --- the tick's parts ------------------------------------------------
