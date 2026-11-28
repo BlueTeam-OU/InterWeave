@@ -173,10 +173,14 @@ fn shown(view: &AddFormView) -> AddFormShown {
         create_shown: create.is_some(),
         create_label: create.map_or("", |c| text(c.text)).into(),
         create_name: said(create.and_then(|c| c.name.as_ref())).into(),
-        // Inert with no progress yet: the seed is asked, and the window
-        // shows the progress once its threshold passes.
+        // Inert with no progress yet: the seed is asked, or the photo is
+        // prepared, and the window shows the progress once its threshold
+        // passes (`create_waits_for_a_photo_being_prepared`).
         create_checking: create
             .is_some_and(|c| c.name.as_ref().map(|n| n.text) == Some(UiText::IdentityAddChecking)),
+        create_preparing: create.is_some_and(|c| {
+            c.name.as_ref().map(|n| n.text) == Some(UiText::IdentityAddPhotoPreparing)
+        }),
         create_running: create
             .is_some_and(|c| c.name.as_ref().map(|n| n.text) == Some(UiText::IdentityCreating)),
         in_place: said(in_place.map(|p| &p.said)).into(),

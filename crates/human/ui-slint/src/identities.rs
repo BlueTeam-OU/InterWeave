@@ -265,6 +265,7 @@ impl IdentityViews {
                 .map_or("", placeholder_en::text)
                 .into(),
         );
+        window.set_own_overflow_disabled(ids.editor_overflow_disabled());
         window.set_identity_options_label(placeholder_en::text(UiText::IdentityOptions).into());
         window.set_identities_title(placeholder_en::text(UiText::IdentitiesTitle).into());
         let page = ids.your_identities();

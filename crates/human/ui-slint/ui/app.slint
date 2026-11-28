@@ -83,9 +83,11 @@ export struct AddFormShown {
     create-shown: bool,
     create-label: string,
     // Create's accessible name in place of its label: IdentityAddChecking
-    // while the seed is asked, IdentityCreating while it runs.
+    // while the seed is asked, IdentityAddPhotoPreparing while the
+    // photo is prepared, IdentityCreating while it runs.
     create-name: string,
     create-checking: bool,
+    create-preparing: bool,
     create-running: bool,
     // What stands in Create's place, and Try again under it.
     in-place: string,
@@ -1997,16 +1999,23 @@ component MenuItem inherits FocusScope {
     // The menu's first entry takes focus when the menu opens.
     in property <bool> first;
     in property <bool> rtl;
+    // A disabled entry stays in its menu, dimmed and still a focus stop,
+    // and choosing it does nothing (the card editor's Add another
+    // identity with the store degraded, identities section 6.2).
+    in property <bool> enabled-action: true;
     callback pressed();
     callback closed();
     callback focused(string);
     accessible-role: button;
     accessible-label: Drawn.spoken(root.text);
     accessible-description: Drawn.spoken(root.detail);
-    accessible-action-default => { root.pressed(); }
+    accessible-enabled: root.enabled-action;
+    accessible-action-default => {
+        if (root.enabled-action) { root.pressed(); }
+    }
     key-pressed(event) => {
         if (event.text == Key.Return || event.text == " ") {
-            root.pressed();
+            if (root.enabled-action) { root.pressed(); }
             return accept;
         }
         if (event.text == Key.Escape) {
@@ -2059,6 +2068,7 @@ component MenuItem inherits FocusScope {
             min-height: self.preferred-height;
             horizontal-stretch: 1;
             horizontal-alignment: root.rtl ? TextHorizontalAlignment.right : TextHorizontalAlignment.left;
+            opacity: root.enabled-action ? 1 : 0.38;
             accessible-role: none;
         }
         if root.iconed && root.rtl: VerticalLayout {
@@ -2077,7 +2087,11 @@ component MenuItem inherits FocusScope {
             }
         }
     }
-    TapArea { tapped => { root.pressed(); } }
+    TapArea {
+        tapped => {
+            if (root.enabled-action) { root.pressed(); }
+        }
+    }
     FocusRing {
         x: -5px;
         y: -5px;
@@ -4130,9 +4144,12 @@ component ProgressRing inherits Rectangle {
 }
 
 // The add form's Create (identities section 6.2): a filled button that
-// shows its progress in itself. While the seed is asked it is inert and
-// shows its progress only past `progress-after` ms (cards section 7.2's
-// threshold); while Create runs, at once. Its accessible name is `name`
+// shows its progress in itself. While it waits -- the seed asked, or the
+// form's photo prepared -- it is inert and shows its progress only past
+// `progress-after` ms of waiting (cards section 7.2's threshold); while
+// Create runs, at once. A seed answered while the photo is still prepared
+// is one wait, so the indicator does not go and come again. Its
+// accessible name is `name`
 // when one is given, the state it is in; choosing it while inert does
 // nothing, which the model judges.
 component CreateButton inherits FocusScope {
@@ -4145,7 +4162,7 @@ component CreateButton inherits FocusScope {
     in property <string> focus-key;
     in property <int> focus-seq;
     in property <bool> focus-wanted;
-    in property <bool> checking;
+    in property <bool> waiting;
     in property <bool> running;
     in property <int> progress-after;
     in property <bool> reduced-motion;
@@ -4154,18 +4171,18 @@ component CreateButton inherits FocusScope {
     changed focus-seq => {
         if (root.focus-wanted) { root.focus(); }
     }
-    // The asking has run past the threshold. A flag the timer sets, so
+    // The wait has run past the threshold. A flag the timer sets, so
     // its `running` binding is never assigned.
     property <bool> late;
-    changed checking => {
-        if (!root.checking) { root.late = false; }
+    changed waiting => {
+        if (!root.waiting) { root.late = false; }
     }
     Timer {
         interval: root.progress-after * 1ms;
-        running: root.checking && !root.late;
+        running: root.waiting && !root.late;
         triggered => { root.late = true; }
     }
-    out property <bool> progress: root.running || (root.checking && root.late);
+    out property <bool> progress: root.running || (root.waiting && root.late);
     accessible-role: button;
     accessible-label: Drawn.spoken(root.name != "" ? root.name : root.text);
     accessible-action-default => { root.pressed(); }
@@ -5193,6 +5210,10 @@ export component AppWindow inherits Window {
     // one identity is held on a root that can add, AddAnotherIdentity;
     // empty, no button is drawn (identities F28).
     in property <string> own-overflow;
+    // The item drawn disabled while the store cannot write; still an
+    // item, so the button stays drawn (identities section 6.2, "With the
+    // store degraded").
+    in property <bool> own-overflow-disabled;
     in property <string> identity-options-label;
     // The card pages' back arrow's name: where it leads (identities
     // section 6.2, WCAG 2.4.6).
@@ -8393,7 +8414,7 @@ export component AppWindow inherits Window {
                                 CreateButton {
                                     text: root.add-form.create-label;
                                     name: root.add-form.create-name;
-                                    checking: root.add-form.create-checking;
+                                    waiting: root.add-form.create-checking || root.add-form.create-preparing;
                                     running: root.add-form.create-running;
                                     progress-after: root.add-progress-after;
                                     reduced-motion: root.reduced-motion;
@@ -10826,6 +10847,7 @@ export component AppWindow inherits Window {
                 MenuItem {
                     text: root.own-overflow;
                     focus-key: "own-add-another";
+                    enabled-action: !root.own-overflow-disabled;
                     first: true;
                     rtl: root.rtl;
                     pressed => {

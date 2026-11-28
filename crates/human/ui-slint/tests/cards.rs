@@ -5211,6 +5211,83 @@ fn create_is_read_as_checking_then_as_creating_by_name() {
     assert!(view.window().get_add_form().create_running);
 }
 
+/// Whether Create's progress indicator is drawn: a progress ring inside
+/// the form's Create.
+fn create_progress(view: &View) -> bool {
+    let create: Vec<_> = ElementHandle::find_by_element_type_name(view.window(), "CreateButton")
+        .map(|e| (e.absolute_position(), e.size()))
+        .collect();
+    assert_eq!(create.len(), 1, "one Create drawn");
+    let (at, size) = create[0];
+    ElementHandle::find_by_element_type_name(view.window(), "ProgressRing").any(|r| {
+        let p = r.absolute_position();
+        let s = r.size();
+        s.width > 0.0
+            && p.x >= at.x
+            && p.y >= at.y
+            && p.x + s.width <= at.x + size.width
+            && p.y + s.height <= at.y + size.height
+    })
+}
+
+/// Identities §6.2, "A photo still being prepared", and F32 (acceptance
+/// 11e's view half): while the form's photo is prepared Create is drawn,
+/// read as `IdentityAddPhotoPreparing`, with no progress at once and its
+/// progress past 300 ms; Enter on it starts nothing and focus stays on
+/// it; once the photo is prepared Create is read as Create again, its
+/// progress gone, focus still on it. Mutations: the name not given while
+/// preparing; the indicator at once; the indicator never; focus moved.
+#[test]
+fn create_waits_for_a_photo_being_prepared() {
+    use interweave_human_ui_model::{AddFrom, AddIntent, AddValues};
+    let (mut view, mut model, mut root) = add_form(AddFrom::Identities, true, 1000.0);
+    let form = root.form.as_mut().expect("open");
+    form.edit(AddValues {
+        name: "Anna".to_owned(),
+        surname: String::new(),
+        photo: false,
+    });
+    form_turn(&mut view, &mut model, &mut root);
+    for _ in 0..3 {
+        key(&view, slint::platform::Key::Tab);
+    }
+    settle();
+    assert_eq!(focus(&view), "add-create");
+    assert!(!create_progress(&view), "Create takes input");
+
+    let seq = root
+        .form
+        .as_mut()
+        .expect("open")
+        .photo_chosen()
+        .expect("a choice");
+    form_turn(&mut view, &mut model, &mut root);
+    assert!(shows(&view, text(UiText::IdentityAddPhotoPreparing)));
+    assert!(!shows(&view, text(UiText::CreateIdentity)));
+    assert!(!create_progress(&view), "no progress at once");
+    assert_eq!(focus(&view), "add-create", "F32");
+    key(&view, slint::platform::Key::Return);
+    let acts = form_turn(&mut view, &mut model, &mut root);
+    assert!(acts.contains(&AddIntent::Create), "{acts:?}");
+    assert!(!root.form.as_ref().expect("open").running(), "inert");
+    assert_eq!(focus(&view), "add-create", "F32: stays");
+    assert!(!create_progress(&view), "under 300 ms");
+    i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(300));
+    slint::platform::update_timers_and_animations();
+    assert!(create_progress(&view), "past 300 ms");
+    assert!(shows(&view, text(UiText::IdentityAddPhotoPreparing)));
+
+    root.form
+        .as_mut()
+        .expect("open")
+        .photo_prepared(seq, Some((vec![1], photo())));
+    form_turn(&mut view, &mut model, &mut root);
+    assert!(shows(&view, text(UiText::CreateIdentity)));
+    assert!(!shows(&view, text(UiText::IdentityAddPhotoPreparing)));
+    assert!(!create_progress(&view), "the wait ended");
+    assert_eq!(focus(&view), "add-create", "F32: after");
+}
+
 /// Identities §11 and §12: each line -- the line above Create, the line
 /// in its place -- is a focus stop that takes focus when it shows (F7,
 /// F8), is read by its text, and keeps its ring whole: the page's body
@@ -5472,6 +5549,52 @@ fn the_editors_overflow_offers_add_another_identity_with_one_held_alone() {
     assert!(!shows(&view, text(UiText::IdentityOptions)), "no button");
     assert!(!shows(&view, text(UiText::AddAnotherIdentity)));
     assert_eq!(focus(&view), "cards-title", "F28");
+}
+
+/// Identities §6.2, "With the store degraded", acceptance 11d's second
+/// run: with one identity held and the store degraded the card editor's
+/// overflow button stays drawn and its menu shows Add another identity
+/// disabled -- read as not enabled, and choosing it by press or by key
+/// asks nothing and leaves the menu open; once the store takes writes
+/// it is enabled and asks Add another. Mutations: the item enabled while
+/// degraded; the item removed instead of disabled; not enabled again
+/// after.
+#[test]
+fn add_another_is_drawn_disabled_while_the_store_is_degraded() {
+    use interweave_human_ui_model::IdentityIntent;
+    let mut view = view();
+    let mut model = held_model(1);
+    model.identity_shown(ada(
+        false,
+        interweave_human_ui_model::OwnKey::Ready {
+            fingerprint: "0123456789abcdef".to_owned(),
+        },
+    ));
+    own_card(&mut view, &mut model);
+    model.identities_mut().set_store_degraded(true);
+    view.render(&model);
+    settle();
+    assert!(shows(&view, text(UiText::IdentityOptions)), "F28: drawn");
+    press(&view, text(UiText::IdentityOptions));
+    settle();
+    assert!(view.window().get_own_menu_open());
+    let item = |v: &View| labelled(v, text(UiText::AddAnotherIdentity));
+    assert_eq!(item(&view).len(), 1, "still an item");
+    assert_eq!(item(&view)[0].accessible_enabled(), Some(false));
+    item(&view)[0].invoke_accessible_default_action();
+    settle();
+    assert_eq!(focus(&view), "own-add-another", "the first entry");
+    key(&view, slint::platform::Key::Return);
+    settle();
+    assert!(view.take_identity_intents().is_empty(), "nothing asked");
+    assert!(view.window().get_own_menu_open(), "the menu stays");
+
+    model.identities_mut().set_store_degraded(false);
+    view.render(&model);
+    settle();
+    assert_eq!(item(&view)[0].accessible_enabled(), Some(true));
+    press(&view, text(UiText::AddAnotherIdentity));
+    assert_eq!(view.take_identity_intents(), [IdentityIntent::AddAnother]);
 }
 
 // The page of an identity not in front (identities §6.2 step 4, plan §30
