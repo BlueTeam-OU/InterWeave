@@ -319,7 +319,7 @@ ADR-0034 §7 is not consumed, no Kademlia being composed. The limits are
 accepted and not discharged: three of the four deferred are not relied
 on without relay, DCUtR and AutoNAT, while a public listener and an
 interface change on hardware are live and unmeasured. The two lists
-the plan's closing record carries by pointer are named by neither the
+the plan's closing record carries by pointer are accepted by neither the
 owner's word nor this decision and stand as their sources state them.
 The Revisit
 condition as first written read as if reaching such a host cleared the
@@ -342,4 +342,6 @@ Propagation: decision 5's last sentence; decision 5b's last sentence;
 decision 5c; the Security paragraph; the Revisit conditions; this note;
 the log row; the digest entry and keyword row; the index row;
 `clients/automated/AUTOMATED-CLIENT.md` §5; plan §28's carried-limits
-sentence.
+sentence; the log rows of 2026-10-27 (ii) and (iii), which said in the
+present tense what decision 5 and the Revisit conditions no longer say
+and now read in the past tense and name this amendment.
