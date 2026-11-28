@@ -285,3 +285,48 @@ this amendment. Propagation: the decision 5 and 5b sentences; this
 note; the log row and the two earlier rows; the digest entry;
 `clients/automated/AUTOMATED-CLIENT.md` §2's row and §5; plan §28's
 carried-limits sentence.
+
+### Amendment 2026-11-28 — A second host reached at a public address
+
+The fleet's second host was planned under decision 5b, and the fabric's
+operator found, before any daemon ran there, that it is not a 5b host:
+its InterWeave port is forwarded from a public address and open to any
+source, and the first host dials it across the open Internet with no
+overlay (fabric-coordinator's OBSERVATION 01a22234-5daa, its forward
+and firewall read back by its own live checks of 2026-11-27 and
+2026-11-28, which this repository did not repeat). Decision 5b covers a
+private overlay only, and the Revisit conditions named this host as a
+separate case: "A second host reached across the open Internet
+(ADR-0034 §7 cleared, SPIKE-004's limits consumed; decision 5b's
+private overlay is not one)".
+
+The owner had answered the fabric's question the same day: all five of
+SPIKE-004's limits, the four deferred and the open fifth, are known
+limits for that host, for the throwaway account of the two-host check
+only (agent-fabric ADR-069, A 2026-11-28). The owner then approved a
+decision of its own here, in architect-cto's session on 2026-11-28:
+"yes, write the 5c amendment". Stretching 5b was rejected, since a
+reader of 5b believes an overlay is in the path.
+
+Decision 5c states the shape. The mechanism is 5b's; the path differs.
+The port is open to any source, so what stands at it is the
+pre-authentication admission layer and, after Noise, the allowlist.
+ADR-0034 §7 is not consumed, no Kademlia being composed. The limits are
+accepted and not discharged: three of the four deferred are not relied
+on without relay, DCUtR and AutoNAT, while a public listener and an
+interface change on hardware are live and unmeasured. The Revisit
+condition as first written read as if reaching such a host cleared the
+gate and consumed the limits; it is restated as the two things still
+ahead, a standing account on that host and a connectivity role or
+Kademlia turned on for it. The reminder the owner asked for on
+2026-10-27 (A 2026-10-27 (iii)) was given with the question.
+
+Not established by this amendment: any measurement on that host. No
+daemon had run there as it was written, and no case in this repository
+crosses a public path. `packaging/linux/DEPLOYING.md` still describes
+reaching another host only over a private overlay; its text is
+p2p-network-dev's and was asked of them.
+
+Propagation: decision 5's last sentence; decision 5c; the Security
+paragraph; the Revisit conditions; this note; the log row; the digest
+entry and keyword row; the index row.
