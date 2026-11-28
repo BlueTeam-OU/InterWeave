@@ -23,7 +23,7 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::mpsc::RecvTimeoutError;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use futures::FutureExt as _;
 use futures::channel::oneshot;
@@ -425,13 +425,15 @@ pub struct TransportClient<B: DataSessionBinding, A: AdminBinding> {
     /// `tests/hiding.rs`), and dropped at [`OPEN_WAIT_MS`]. The session
     /// stays `Reconnecting` meanwhile, and no lease is asked.
     asserting: Option<(EndpointId, u64, Asserting)>,
-    /// The data session's open on its way, and when it was asked: polled
-    /// at each tick as the assertion is, and dropped at [`OPEN_WAIT_MS`];
-    /// the final close waits for it instead, at most `close_open_wait`
+    /// The data session's open on its way, and when it was asked, on the
+    /// caller's clock and on the process's: polled at each tick as the
+    /// assertion is, and dropped at [`OPEN_WAIT_MS`] of the caller's
+    /// clock; the final close, given no clock, waits for it instead for
+    /// what is left of `close_open_wait` since the second
     /// ([`Self::close`]).
-    opening: Option<(u64, Opening<B::Session>)>,
-    /// How long the final close waits for an open on its way:
-    /// [`OPEN_WAIT_MS`] but in a test.
+    opening: Option<(u64, Instant, Opening<B::Session>)>,
+    /// How long an open on its way is waited for in all, by the final
+    /// close: [`OPEN_WAIT_MS`] but in a test.
     close_open_wait: Duration,
     store: HumanStore,
     config: ClientConfig,
@@ -1406,15 +1408,17 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
     /// that stops the runtime puts it into its drain before this, so the
     /// read is the queue's last.
     ///
-    /// An open on its way is waited for first, at most [`OPEN_WAIT_MS`],
-    /// and the session it yields closed as a held one is. The daemon may
+    /// An open on its way is waited for first, for what is left of
+    /// [`OPEN_WAIT_MS`] since it was asked -- never a fresh wait at the
+    /// close -- and the session it yields closed as a held one is. The daemon may
     /// have granted its lease already -- anyone asking sees it the moment
     /// it is granted, and the facade reads the answer only at its next
     /// tick -- so dropping the open would end a leased session with no release
     /// asked and none waited for. Waited for here and nowhere else: a
     /// tick never waits for the daemon
     /// (`an_open_answered_unread_at_the_close_is_read_and_its_session_closed`,
-    /// `an_open_never_answered_at_the_close_is_dropped_at_its_bound`).
+    /// `an_open_never_answered_at_the_close_is_dropped_at_its_bound`,
+    /// `an_open_asked_long_ago_is_waited_for_only_what_is_left_of_its_bound`).
     pub async fn close(&mut self) {
         self.finish_opening().await;
         self.take_the_rest().await;
@@ -1424,14 +1428,18 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
         self.set_state(SessionState::Closed);
     }
 
-    /// The open on its way, if any, waited for at most `close_open_wait`:
-    /// the session it yields is held, as a tick holds it, for the close
-    /// to take the rest of and release; one past its bound is dropped.
+    /// The open on its way, if any, waited for until `close_open_wait`
+    /// after it was asked: the session it yields is held, as a tick holds
+    /// it, for the close to take the rest of and release; one past its
+    /// bound is dropped. Counted from the asking, so a close after a long
+    /// silence waits only for the rest of the bound, and one past it not
+    /// at all.
     async fn finish_opening(&mut self) {
-        let Some((_, opening)) = self.opening.take() else {
+        let Some((_, asked, opening)) = self.opening.take() else {
             return;
         };
-        let bound = Box::pin(deadline(self.close_open_wait));
+        let left = self.close_open_wait.saturating_sub(asked.elapsed());
+        let bound = Box::pin(deadline(left));
         if let Either::Left((Ok((session, endpoint)), _)) = select(opening, bound).await {
             self.node_peer.learn(session.session().local_peer().clone());
             self.session = Some(Arc::new(session));
@@ -1517,7 +1525,7 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
                 }
             }
         }
-        let Some((since, opening)) = self.opening.as_mut() else {
+        let Some((since, _, opening)) = self.opening.as_mut() else {
             return;
         };
         let Some(answer) = opening.as_mut().now_or_never() else {
@@ -1547,7 +1555,7 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
     /// polled by this tick and the next ones.
     fn start_open(&mut self, endpoint: Option<EndpointId>, now: u64) {
         match self.opening(endpoint) {
-            Ok(opening) => self.opening = Some((now, opening)),
+            Ok(opening) => self.opening = Some((now, Instant::now(), opening)),
             Err(e) => self.open_failed(e, classify_open(e), now),
         }
     }

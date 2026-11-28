@@ -5,7 +5,8 @@
 //! holds no tick of the facade, and each wait the facade makes on it
 //! ends at its own bound: a status read at `STATUS_WAIT_MS`, a data
 //! session's open at `OPEN_WAIT_MS`, and the final close's wait for an
-//! open on its way at that bound too. Each tick here runs under a
+//! open on its way at what is left of that bound since the open was
+//! asked. Each tick here runs under a
 //! test-side time-out, so a mutant that awaits the daemon inside the
 //! tick fails on it rather than hanging the suite.
 
@@ -497,5 +498,37 @@ async fn an_open_never_answered_at_the_close_is_dropped_at_its_bound() {
     assert!(started.elapsed() >= wait, "waited for the open first");
     assert_eq!(daemon.silence.opens_dropped.load(Ordering::SeqCst), 1);
     assert_eq!(daemon.silence.closes.load(Ordering::SeqCst), 0);
+    assert_eq!(client.session_state(), &SessionState::Closed);
+}
+
+/// The close's wait for an open on its way counts from when that open
+/// was asked, not from the close: an open asked most of its bound ago is
+/// waited for only what is left of it, so several identities closed in
+/// turn never wait a fresh bound each. Mutation: the close waits its
+/// whole bound from the close.
+#[tokio::test]
+async fn an_open_asked_long_ago_is_waited_for_only_what_is_left_of_its_bound() {
+    let daemon = daemon();
+    daemon.silence.open.store(true, Ordering::SeqCst);
+    let wait = Duration::from_millis(1_500);
+    let mut client = client(&daemon).without_status().waiting_at_close(wait);
+    tick(&mut client, 0).await;
+    let asked = std::time::Instant::now();
+    tokio::time::sleep(Duration::from_millis(1_000)).await;
+    let started = std::time::Instant::now();
+    tokio::time::timeout(Duration::from_secs(5), client.close())
+        .await
+        .expect("the close ends at its bound");
+    let closing = started.elapsed();
+    assert!(
+        asked.elapsed() >= wait,
+        "waited for the open until its bound: {:?}",
+        asked.elapsed()
+    );
+    assert!(
+        closing < Duration::from_millis(1_200),
+        "only what was left of the bound, not a fresh one: {closing:?}"
+    );
+    assert_eq!(daemon.silence.opens_dropped.load(Ordering::SeqCst), 1);
     assert_eq!(client.session_state(), &SessionState::Closed);
 }
