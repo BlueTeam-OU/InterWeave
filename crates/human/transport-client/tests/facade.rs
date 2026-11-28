@@ -1871,18 +1871,21 @@ async fn a_close_for_remove_commits_none_of_what_it_is_handed() {
     );
 }
 
-/// A binding whose sessions fail their join, a message from `sender`
-/// having been accepted into the session's queue first: the session the
-/// facade closes on a failed join holds something worth keeping.
+/// A binding whose sessions fail their join, `accepted` messages from
+/// `sender` having been accepted into the session's queue first: the
+/// session the facade closes on a failed join holds something worth
+/// keeping.
 struct JoinFails {
     node: FakeNode,
     sender: Arc<interweave_local_client_fake::FakeSession>,
+    accepted: u8,
 }
 
 struct JoinFailsSession {
     inner: interweave_local_client_fake::FakeSession,
     sender: Arc<interweave_local_client_fake::FakeSession>,
     to: TransportIdentity,
+    accepted: u8,
 }
 
 impl DataSessionBinding for JoinFails {
@@ -1893,6 +1896,7 @@ impl DataSessionBinding for JoinFails {
             inner: self.node.open(request).await?,
             sender: Arc::clone(&self.sender),
             to: self.node.peer().clone(),
+            accepted: self.accepted,
         })
     }
 }
@@ -1903,13 +1907,15 @@ impl DataSessionPort for JoinFailsSession {
     }
 
     async fn join(&self, _channel: ChannelId) -> Result<(), TransportError> {
-        deliver(
-            &*self.sender,
-            &self.to,
-            7,
-            "accepted before the join failed",
-        )
-        .await;
+        for id in 0..self.accepted {
+            deliver(
+                &*self.sender,
+                &self.to,
+                0x70 + id,
+                "accepted before the join failed",
+            )
+            .await;
+        }
         Err(TransportError::BackendUnavailable)
     }
 
@@ -1956,22 +1962,22 @@ impl DataSessionPort for JoinFailsSession {
     }
 }
 
-/// A session closed on a failed join had leased the endpoint, so its
-/// queue can hold a message accepted between the lease and the failure:
-/// that close's remainder is committed unread too, and handed over at the
-/// next drain. Mutation: the failed join's close discarding what it is
-/// handed -- no row.
-#[tokio::test]
-async fn a_session_closed_on_a_failed_join_commits_what_its_close_hands_back() {
+/// A receiver on [`JoinFails`] over `store`, its join failing after
+/// `accepted` messages reached its queue.
+async fn on_a_failing_join(
+    accepted: u8,
+    store: HumanStore,
+) -> TransportClient<JoinFails, FakeNode> {
     let (a, b) = FakeNetwork::pair(node_config(), node_config());
     let sender = Arc::new(raw(&a, Some(agent())).await);
-    let mut receiver = TransportClient::new(
+    TransportClient::new(
         JoinFails {
             node: b.clone(),
             sender,
+            accepted,
         },
-        b.clone(),
-        memory().speaking_as(human()),
+        b,
+        store.speaking_as(human()),
         ClientConfig {
             client_kind: "human-client".to_owned(),
             endpoints: vec![human()],
@@ -1981,16 +1987,47 @@ async fn a_session_closed_on_a_failed_join_commits_what_its_close_hands_back() {
         wall(),
         0,
     )
-    .expect("pending rows read");
+    .expect("pending rows read")
+}
+
+/// A session closed on a failed join had leased the endpoint, so its
+/// queue can hold a message accepted between the lease and the failure:
+/// that close's remainder is committed unread too, and handed over at the
+/// next drain. Mutation: the failed join's close discarding what it is
+/// handed -- no row.
+#[tokio::test]
+async fn a_session_closed_on_a_failed_join_commits_what_its_close_hands_back() {
+    let mut receiver = on_a_failing_join(1, memory()).await;
     receiver.tick(0).await;
     assert!(
-        !matches!(receiver.session_state(), SessionState::Ready { .. }),
+        matches!(receiver.session_state(), SessionState::Reconnecting { .. }),
         "the join failed: {:?}",
         receiver.session_state()
     );
     let unread = receiver.store_mut().unread_inbound().expect("unread");
     assert_eq!(unread.len(), 1, "the accepted message kept: {unread:?}");
     assert_eq!(receiver.drain(16, 1).await.len(), 1, "and handed over");
+}
+
+/// A failed join whose close hands back more than the store can commit
+/// degrades on that tick, as any other inbound the store cannot take
+/// does (`RETENTION.md` §4), and is not merely retried. Mutation: the
+/// open's store failure ignored -- `Reconnecting` with the join's cause.
+#[tokio::test]
+async fn a_failed_join_whose_remainder_meets_a_full_store_degrades_at_once() {
+    let dir = common::private_tempdir();
+    let mut receiver = on_a_failing_join(2, store_with_room_for_one(dir.path())).await;
+    receiver.tick(0).await;
+    assert_eq!(
+        receiver.session_state(),
+        &SessionState::StorageDegraded,
+        "degraded, not reconnecting"
+    );
+    assert_eq!(
+        receiver.diagnostics().dropped_unstored,
+        1,
+        "the one the store could not take is counted"
+    );
 }
 
 #[tokio::test]
