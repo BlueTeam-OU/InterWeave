@@ -45,6 +45,8 @@ pub(crate) struct Script {
     pub(crate) hold_send: Option<Arc<tokio::sync::Notify>>,
     /// The status `admin.status` reports.
     pub(crate) health: Option<Health>,
+    /// The session-queue drop count the port reports; `None` keeps none.
+    pub(crate) events_dropped: Option<u64>,
     /// Lease epochs minted.
     pub(crate) epochs: u32,
     /// When set, `join` panics: a binding bug the server must survive.
@@ -61,6 +63,9 @@ pub(crate) struct Script {
     pub(crate) add_refused: Option<interweave_local_client_api::AddressRefusal>,
     /// When set, `set_trust` refuses with it rather than setting.
     pub(crate) trust_refused: Option<interweave_local_client_api::TrustRefusal>,
+    /// When set, a session's `close` fails with it, carrying what it
+    /// would have answered: a runtime gone under the close.
+    pub(crate) close_failed: Option<TransportError>,
     /// When set, `shutdown` stops the server with it before answering,
     /// as the daemon's port does through its owner.
     pub(crate) stop_on_shutdown: Option<tokio::sync::oneshot::Sender<()>>,
@@ -248,7 +253,10 @@ impl DataSessionPort for FakeSession {
         })
     }
 
-    async fn close(self) -> Result<(), TransportError> {
+    /// The lease is released and what the script still holds is taken in
+    /// one step, under the script's lock, as the runtime's one command
+    /// does (`LOCAL-CLIENT.md`, A 2026-11-28).
+    async fn close(self) -> Result<Vec<SessionEvent>, interweave_local_client_api::CloseError> {
         let delay = self.fake.script().close_delay;
         tokio::time::sleep(delay).await;
         let mut script = self.fake.script();
@@ -256,7 +264,21 @@ impl DataSessionPort for FakeSession {
         if let Some(lease) = self.session.endpoint_lease() {
             script.leased.remove(&name(&lease.endpoint));
         }
-        Ok(())
+        let taken = if self
+            .session
+            .holds(interweave_local_client_api::DataCapability::Events)
+        {
+            script.events.drain(..).collect()
+        } else {
+            Vec::new()
+        };
+        match script.close_failed {
+            Some(code) => Err(interweave_local_client_api::CloseError {
+                code,
+                remainder: taken,
+            }),
+            None => Ok(taken),
+        }
     }
 }
 
@@ -289,15 +311,23 @@ impl AdminPort for FakeAdmin {
     }
 
     async fn status(&self) -> Result<AdminStatus, TransportError> {
-        let health = self.fake.script().health.unwrap_or(Health::Healthy);
+        // One lock: a second guard in the struct literal below deadlocks.
+        let (health, leased, events_dropped) = {
+            let script = self.fake.script();
+            (
+                script.health.unwrap_or(Health::Healthy),
+                script.leased.len(),
+                script.events_dropped,
+            )
+        };
         Ok(AdminStatus {
             health,
             peer: peer(),
             connectivity: connectivity(),
-            active_leases: self.fake.script().leased.len(),
+            active_leases: leased,
             pre_auth: None,
             ingress: None,
-            events_dropped: None,
+            events_dropped,
             events_refused: Some(9),
         })
     }
