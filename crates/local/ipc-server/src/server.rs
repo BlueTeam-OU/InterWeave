@@ -1099,6 +1099,56 @@ mod tests {
         assert_eq!(counters.events_dropped_at_stop(), 0, "not a stop");
     }
 
+    /// A leaving client whose session's close FAILS -- the runtime gone
+    /// under it, `BackendUnavailable`, as the in-process port answers --
+    /// is written every event that failed close had been handed, in
+    /// sequence, and then `close{BackendUnavailable}`, not the clean end
+    /// that says the remainder is complete; nothing is counted, since the
+    /// hand-over was complete. The control is
+    /// `a_clients_close_is_written_what_the_session_held_before_the_stream_ends`.
+    /// As #791's review found (F5), a failed close was read as an empty
+    /// remainder: what it had been handed was dropped uncounted and the
+    /// stream ended clean, so the client read a failure as success.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_clients_failed_close_is_written_its_remainder_then_closed_with_its_code() {
+        const QUEUED: usize = 1000;
+        let fake = Fake::default();
+        fake.script().close_failed = Some(TransportError::BackendUnavailable);
+        let harness = Harness::start(&fake, config());
+        let mut client = Client::connect(&harness.paths.data).await;
+        client.hello(DATA).await;
+        let held = stuff(&fake, QUEUED).await;
+        assert!(held > 0, "the failed close has a remainder to hand over");
+        leave(&mut client).await;
+        let mut read = 0;
+        let mut close = None;
+        while let Some(frame) = client.next().await {
+            match frame {
+                Frame::Event(event) => {
+                    assert_eq!(event.sequence, read as u64, "in sequence, none lost");
+                    read += 1;
+                }
+                Frame::Close(frame) => {
+                    close = Some(frame.code);
+                    break;
+                }
+                _ => {}
+            }
+        }
+        assert_eq!(
+            read, QUEUED,
+            "every event, the {held} of the failed close's remainder included, before the close"
+        );
+        assert_eq!(
+            close,
+            Some(TransportError::BackendUnavailable),
+            "the close's own failure, not a clean end"
+        );
+        let counters = harness.stop().await;
+        assert_eq!(counters.events_dropped_at_close(), 0, "nothing to count");
+        assert_eq!(counters.events_dropped_at_stop(), 0, "not a stop");
+    }
+
     /// A leaving client that does not read is ended when the grace from
     /// its end of stream runs out, its slot freed by then and the writer's
     /// `CLOSE_GRACE`, and what it did not take is counted as dropped at a

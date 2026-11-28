@@ -37,7 +37,10 @@
 //! the stream ends, under the same bounds, and what it did not take is
 //! counted apart ([`Counters::events_dropped_at_close`]; `LOCAL-IPC.md`
 //! §Disconnect/reconnect, A 2026-11-28): a hand-over its bounds cut short
-//! ends with `close{Timeout}`, a complete one with no `close` at all. A
+//! ends with `close{Timeout}`, a complete one with no `close` at all, and
+//! one whose session close FAILED -- what that close had been handed is
+//! written all the same -- with a `close` carrying the code the close
+//! failed with (`BackendUnavailable` when the runtime is gone). A
 //! connection lost any other way
 //! -- a stream cut inside a frame, a read error, a violation, a stall --
 //! is handed nothing.
@@ -112,7 +115,9 @@ enum End {
     /// The client left: a clean end of stream between frames, its write
     /// half shut. The session is closed first, then what its close
     /// returned is written, and the stream ends with no `close` frame --
-    /// or with `close{Timeout}` when the hand-over's bounds cut it short.
+    /// or with `close{Timeout}` when the hand-over's bounds cut it short,
+    /// or with `close` carrying the session close's own code when that
+    /// close failed (written what it had been handed, all the same).
     Left,
     /// Close with this code.
     Close(TransportError),
@@ -278,7 +283,8 @@ struct Handed {
     /// lane: `run` counts them with what the writer left in it.
     left: usize,
     /// Whether the writer took every event within the bounds. One that
-    /// did not is told so with `close{Timeout}` ([`Connection::end`]).
+    /// did not is told so with `close{Timeout}`, unless the session's
+    /// close failed, whose code it is told instead ([`Connection::end`]).
     complete: bool,
 }
 
@@ -824,7 +830,13 @@ where
     /// client that does not read, which then reads no `close` either
     /// (`a_clients_close_cut_short_ends_with_a_timeout_close`, and
     /// `a_clients_close_is_written_what_the_session_held_before_the_stream_ends`
-    /// for the complete one). Answers how many of the remainder were
+    /// for the complete one). When the session's close FAILED, the client
+    /// is written what that close had been handed, under the same bounds,
+    /// and then sent `close` with the code it failed with, whether or not
+    /// the hand-over was complete, in place of the clean end or the
+    /// `Timeout` (#791 review, F5:
+    /// `a_clients_failed_close_is_written_its_remainder_then_closed_with_its_code`).
+    /// Answers how many of the remainder were
     /// never put in the lane, for `run` to count. Any other end drops what
     /// the close returned, as before A 2026-11-28; a stop has handed it
     /// over first.
@@ -841,7 +853,8 @@ where
         let leaving = matches!(end, End::Left);
         let close = match end {
             End::Gone | End::Stalled => None,
-            // Sent only if the hand-over is cut short, below.
+            // Sent only if the hand-over is cut short, below; a failed
+            // session close sends its own code in this slot instead.
             End::Left => {
                 Some(Close::new(TransportError::Timeout).with_message("hand-over cut short"))
             }
@@ -866,15 +879,27 @@ where
             }
         }
         let mut remainder = Vec::new();
+        // The code the session's close failed with, if it did: a leaving
+        // client is told it in place of the clean end, since the close
+        // that failed may not have been handed all the session held
+        // (`a_clients_failed_close_is_written_its_remainder_then_closed_with_its_code`).
+        let mut failed = None;
         if let Port::Data(session) = self.port
             && let Ok(session) = Arc::try_unwrap(session)
         {
             // Read before the close consumes it: a session without
             // `events` is handed nothing (`hand_over` does the same).
             let reads = session.session().holds(DataCapability::Events);
-            if let Ok(taken) = session.close().await
-                && reads
-            {
+            // A failed close keeps what it had been handed: it is the
+            // client's as an Ok remainder is.
+            let taken = match session.close().await {
+                Ok(taken) => taken,
+                Err(error) => {
+                    failed = Some(error.code);
+                    error.remainder
+                }
+            };
+            if reads {
                 remainder = taken;
             }
         }
@@ -900,10 +925,26 @@ where
                 break;
             }
         }
-        // A complete hand-over ends with no `close`: its permit is dropped.
-        if let Some((permit, close)) = reserved
-            && !(leaving && handed.complete)
-        {
+        // A leaving client's close is decided only now, after the hand-over
+        // has given the writer its events: the control lane overtakes the
+        // event lane, so a close queued earlier would end the stream ahead
+        // of them. A session close that failed is told with its own code,
+        // whether or not the hand-over was complete -- and it wins over a
+        // cut-short hand-over's `Timeout`, which says only that the bounds
+        // ended it; `handed.left` still counts what was not written. A
+        // complete hand-over of a close that succeeded ends with no
+        // `close`: its permit is dropped.
+        let close = match (leaving, failed) {
+            (true, Some(code)) => reserved.map(|(permit, _)| {
+                (
+                    permit,
+                    Close::new(code).with_message("session close failed"),
+                )
+            }),
+            (true, None) if handed.complete => None,
+            _ => reserved,
+        };
+        if let Some((permit, close)) = close {
             permit.send(Frame::Close(close));
         }
         handed.left

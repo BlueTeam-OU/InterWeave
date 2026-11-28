@@ -63,6 +63,9 @@ pub(crate) struct Script {
     pub(crate) add_refused: Option<interweave_local_client_api::AddressRefusal>,
     /// When set, `set_trust` refuses with it rather than setting.
     pub(crate) trust_refused: Option<interweave_local_client_api::TrustRefusal>,
+    /// When set, a session's `close` fails with it, carrying what it
+    /// would have answered: a runtime gone under the close.
+    pub(crate) close_failed: Option<TransportError>,
     /// When set, `shutdown` stops the server with it before answering,
     /// as the daemon's port does through its owner.
     pub(crate) stop_on_shutdown: Option<tokio::sync::oneshot::Sender<()>>,
@@ -261,13 +264,20 @@ impl DataSessionPort for FakeSession {
         if let Some(lease) = self.session.endpoint_lease() {
             script.leased.remove(&name(&lease.endpoint));
         }
-        if self
+        let taken = if self
             .session
             .holds(interweave_local_client_api::DataCapability::Events)
         {
-            Ok(script.events.drain(..).collect())
+            script.events.drain(..).collect()
         } else {
-            Ok(Vec::new())
+            Vec::new()
+        };
+        match script.close_failed {
+            Some(code) => Err(interweave_local_client_api::CloseError {
+                code,
+                remainder: taken,
+            }),
+            None => Ok(taken),
         }
     }
 }
