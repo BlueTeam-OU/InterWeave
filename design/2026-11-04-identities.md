@@ -31,9 +31,10 @@ card's name, else the alias, as the name, and `ShortEndpoint` where a
 second line shows the route. And wherever they say trust is the
 device's — cards §5.1's shared-device statement, §5.7.2's Trust row,
 `IdentitiesShareDevice`'s last sentence and `TrustAllIdentities` —
-read §5.1 and §6.1: since ADR-0067 d. 6 trust is the identity's (and
-#553 has `human-client-ui.md` name these four as overridden until
-contact-cards is revised: a dependency until #553 is on `main`). What this note does not mention there
+read §5.1 and §6.1: since ADR-0067 d. 6 trust is the identity's, and
+`human-client-ui.md` names these four as overridden until contact-cards
+is revised (its §13 block, A 2026-11-04, landed with #553). What this
+note does not mention there
 stands as written: the editor's photo step and unsaved-changes dialog
 (cards §5.2); the switch and its switcher (cards §5.7.1), except for
 that rule and for §6.1's order of the rows and the switcher's Your
@@ -80,15 +81,19 @@ them:
   §13 (the Stage 22 criteria, bullets 7 and 13 to 19 and 36 by that
   section's own count).
 
-**Dependencies, not facts.** None of these is on `main`, and every
-acceptance case in §14 that needs one says so:
+**Dependencies, now on `main`.** When this note was written, none of
+these was on `main`. Each one is now, in the contract and in the code
+(checked on `main` 2026-11-28), and from rust-ui-dev-02's j152, which
+builds the add screens, a client calls D1. Every acceptance case in
+§14 that rests on one still names it, to record what the case tests:
 
 - **D1** `admin.endpoints.add`, `admin.endpoints.remove` and
   `admin.endpoints.set_advertise` (p2p-network-dev, plan §30 Activate;
-  `LOCAL-IPC.md` lists only `list`, `revoke`, `set_enabled` and
-  `set_default` today), and the embedded host's configuration path for
-  the same three on Android. §6.2 relies on the following behaviours of
-  the add and the remove, which D1 must name. An add sent again with the
+  `LOCAL-IPC.md`, the endpoint set's methods, which listed only `list`,
+  `revoke`, `set_enabled` and `set_default` when this note was
+  written), and the embedded host's configuration path, which calls the
+  same function on Android. §6.2 relies on the following behaviours of
+  the add and the remove, which `LOCAL-IPC.md` names. An add sent again with the
   key, alias and client kinds of an entry the profile already holds
   answers `unchanged`, creates nothing new and leaves the endpoint
   registered, registering it if it was not registered yet (as after an
@@ -125,20 +130,21 @@ acceptance case in §14 that needs one says so:
 - **D2** the endpoint dimension of `admin.trust.set` and
   `admin.trust.list` (p2p-network-dev's IPC minor, contract text
   architect-cto's; ADR-0067 d. 6).
-- **D3** the alias's grammar and uniqueness rule. `ENDPOINTS.md` on
-  `main` names the alias and gives it no grammar. architect-cto ruled it
+- **D3** the alias's grammar and uniqueness rule. When this note was
+  written, `ENDPOINTS.md` named the alias and gave it no grammar.
+  architect-cto ruled it
   (§16 Q4): the retired label grammar `^[a-z][a-z0-9._-]{0,63}$`,
   unique within the profile over authored and added entries, refused by
-  name (`AliasInvalid`, `AliasTaken`); the text is on their PR
-  BlueTeam-OU/InterWeave#553, and enforcement is p2p-network-dev's
-  Stage 22 batch.
+  name (`AliasInvalid`, `AliasTaken`). The text landed with
+  BlueTeam-OU/InterWeave#553 (merged 2026-11-04), and the enforcement
+  with p2p-network-dev's Stage 22 batch.
 
 **architect-cto's rulings of 2026-11-04** (REPLY 01a1a69f, answering
 §16) are cited below as "ruled"; they land as amendments dated A
 2026-11-04 in ADR-0061 (decisions 7 and 9), ADR-0067 (decision 3),
-`human-client-ui.md` and `ENDPOINTS.md` on PR #553.
-Until it is on `main` they are a dependency of the
-same kind as D1–D3, and the cases that rest on them say so.
+`human-client-ui.md` and `ENDPOINTS.md` on PR #553. Until #553 merged
+(2026-11-04), they were a dependency of the same kind as D1–D3, and the
+cases that rest on them still say so.
 
 ## 2. What the owner asked, and how it is read
 
@@ -707,6 +713,62 @@ status). On the form, the person can also write the card while waiting.
 Rejected: a line that changes by itself, while the person writes, moves
 focus that the person did not move; with Try again, the person decides
 when to ask again.
+
+**A photo still being prepared** (rust-ui-dev-02's REQUEST 01a22366,
+(a)). The form's photo step is cards §5.2's, so a picture chosen on the
+form is prepared before it shows, the circle showing the progress.
+While it is prepared:
+
+- Create shows but is inert, as while the seed is asked: choosing it
+  does nothing, so no key pair is generated, no pending-add record is
+  written and no add is sent. Its accessible name is
+  `IdentityAddPhotoPreparing`, and past 300 ms it shows its progress
+  indicator (cards §7.2's threshold), so that a person who chooses it
+  sees that Create waits and is not broken (heuristic: visibility of
+  system status). Focus stays where it was (§11 F32). While the seed
+  is also being asked, Create's name is `IdentityAddChecking`, and it
+  becomes `IdentityAddPhotoPreparing` when a seed is answered. A seed
+  that is not answered puts `IdentityAddWaitsSeed` in Create's place
+  as the seed's bullets say, whatever the photo is doing.
+- The wait ends with the preparation, in any of the ways cards §5.2's
+  photo step gives: the photo is prepared and shows; the picture is
+  found unusable, `PhotoUnusable` shows under the circle and the form
+  is as it was before that picture; or Remove photo, where offered,
+  cancels the preparation. Create then takes input again, with no
+  announcement of its own (the photo step announces `PhotoAdded` when
+  the photo is prepared, and nothing in the other two cases). Choosing
+  another picture while one is prepared keeps Create inert, since the
+  last picture chosen is the one prepared.
+- The form puts no time bound on this wait. A bound decides an outcome
+  that is still pending, as cards §5.2's 30 s bound ends a Save already
+  chosen. Here nothing has been chosen: the person has not committed
+  anything, the fields take input throughout, and Back leaves the form
+  as "Leaving asks first" says, dropping the picture with the form.
+  (Hypothesis: preparing a photo takes well under cards §5.2's 30 s.
+  It is falsified, and this rule is revisited, if a camera photograph's
+  preparation on the Pixel 9a reaches 30 s.)
+
+**Alternative named:** Create chosen while the photo is prepared
+waits for it, as cards §5.2's Save does, with the same 30 s bound.
+Rejected: Create has a wait and an unknown outcome of its own (below).
+A photo wait before the key pair is generated would add a third timed
+state to the form, with its own failure line, and the person would
+gain only one tap.
+
+**With the store degraded** (`StorageDegraded` shown; rust-ui-dev-02's
+REQUEST 01a22366, (b)), the card editor's Add another identity is
+disabled, as Your identities' Add an identity is (cards §5.1). It is
+the same act reached from the card editor, and its form could only
+end refused: Create's first write is the pending-add record, which a
+store that refuses writes does not take (step 2 below, "Refused, with
+nothing created"). The item stays in the overflow, shown disabled, and
+is enabled again once the store takes writes, as Add an identity is. A
+disabled item is still an item, so the overflow button stays drawn
+(F28's "holds no item" counts only items not offered). The card editor
+gives no reason of its own: the app's `StorageDegraded` notice, shown
+once, names the cause, as for a refused Save (§15, "A card's Save while
+the store is degraded"). A form that is already open when the store
+becomes degraded is not closed: its Create ends as step 2 says.
 
 **Create**, on a valid form (cards §5.2's input rules):
 
@@ -1711,6 +1773,7 @@ can, and the TalkBack rows of §14 are blocked until it does.
 | F29 | Remove chosen in the identity Remove dialog (§7, "While Remove runs") | stays on Remove, its accessible name `IdentityRemoving`, while it runs; Tab and Shift+Tab do not reach the disabled Cancel; when it ends done, F11; when it ends with `IdentityChangeFailed`, `IdentityRemoveUnfinished` or `IdentityRemoveUnfinishedRows`, the overflow button of the identity's page | keyboard, with acceptance 13's refusal run, its run with the unlink made to fail, and a run whose remove answer is held past the add's wait; desktop screen reader: Remove read as "Removing {identity}" while it runs |
 | F30 | Create ends Done with the identity made and not held yet (§6.2) | the title of the screen Done lands on: Your identities with two or more held before, the card editor with one; when the identity is held later, F28 in the card editor, and otherwise focus stays where it was | keyboard, with acceptance 11b's runs |
 | F31 | Make default leaves the identity page's overflow with no item (§6.2's settle, the overflow button's rule) | the page's title; on its Undo, as cards §9 item 1's focus table gives it (the overflow button, back with Make default); on an Undo the device refuses, the page's title, with no button drawn | keyboard, with acceptance 14a and its refused-Undo run |
+| F32 | Create is inert while the form's photo is being prepared, and the preparation ends (§6.2, "A photo still being prepared") | stays where it was throughout: on Create, Create stays focused while inert and after it takes input again; on a photo button, as cards §5.2's photo step gives it | keyboard, with acceptance 11e: focus on Create while the picture is prepared, once to each of its three ends; desktop screen reader: Create read as `IdentityAddPhotoPreparing` while inert |
 
 ## 12. Accessibility beyond focus
 
@@ -1851,6 +1914,7 @@ front.
 | `IdentityCardNotSaved` | The name and photo were not saved. Open this identity to try again. | a row | name and photo not saved; open it to try again |
 | `IdentityAddWaitsSeed` | InterWeave cannot create an identity yet. Choose Try again to check again. What you entered stays on this form. | the add form, in Create's place, with Try again under it (§6.2, "Create waits for the first identity's seed") | new text, proposal; creating is not possible yet; Try again checks again; what was entered stays. Must not promise a moment it cannot keep, nor name the seed or the daemon |
 | `IdentityAddChecking` | Checking whether an identity can be created | Create's accessible name while the form asks the seed (§6.2); never visible text | new text, proposal; the app is checking, and Create cannot be chosen yet |
+| `IdentityAddPhotoPreparing` | Create, after the photo is ready | Create's accessible name while the form's photo is being prepared and no seed is being asked (§6.2, "A photo still being prepared"); never visible text | new text, proposal; Create cannot be chosen until the photo is ready; must name both the control and why it waits |
 | `IdentityCreating` | Creating {name} | Create's accessible name while it runs (§6.2 step 1); never visible text | new text, proposal; the identity is being made now, and the button is not waiting to be pressed |
 | `BackToIdentities` | Back to your identities | the back arrow's accessible name on the add form opened from Your identities, and on an identity's page opened from its row (§6.2) | new text, proposal; where the arrow returns |
 | `BackToCard` | Back to your card | the add form's back arrow when it was opened from the card editor's Add another identity (§6.2) | new text, proposal; where the arrow returns |
@@ -1947,8 +2011,8 @@ by the two whole templates of `ConfirmRouteRemovedTrusted`.
 ## 14. Acceptance
 
 Each case is observable on the running build. "Two identities" means the
-first and one added. Cases that need D1, D2 or D3 say so; they cannot
-pass before it lands.
+first and one added. Cases that need D1, D2 or D3 say so. All three
+are on `main` (§1), so no case waits on one.
 
 1. With one identity held, no switch, no "as" line, no identity subtitle,
    no `TrustScope`, `PeersShared` or `ChannelTrustNode`
@@ -2271,6 +2335,22 @@ pass before it lands.
     chosen there leaves the editor open with its fields as they were,
     shows nothing that says the card was saved, and shows
     `CardNotSaved`, focused (cards §5.2, its acceptance 28 (a)).
+    In a second run with one identity held, the card editor's overflow
+    shows Add another identity disabled, and choosing it opens no form;
+    once the store takes writes again, it is enabled and opens the form.
+11e. Add with a picture whose preparation is held (a seam, or a large
+    picture on the Pixel 9a), on a form whose seed was answered:
+    while it is prepared, Create shows, choosing it does nothing (no
+    key file under `endpoint-keys/`, no pending-add record, no add in
+    the daemon's audit), and past 300 ms it shows its progress
+    indicator. Three runs end the preparation: the photo prepared, the
+    picture unusable, and Remove photo on a form whose circle showed a
+    photo before. In each, Create then takes input, and a Create
+    chosen then runs as §6.2's Create. A fourth run chooses a second
+    picture while the first is prepared: Create stays inert until the
+    second is ready. A fifth run holds the seed too: Create is read as
+    `IdentityAddChecking`, then as `IdentityAddPhotoPreparing` once the
+    seed is answered.
 12. Add offers no configured endpoint that is not an identity (an
     agent's), and lists none as an identity. *(`human-client-ui.md` §13 bullet 18.)*
 13. Remove: the dialog lists §7's items in order, with the key and
