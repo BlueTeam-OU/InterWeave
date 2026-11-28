@@ -751,8 +751,10 @@ fn disconnects(events: &[SessionEvent]) -> usize {
 
 /// A close the server ends with a `close` frame after its Finish -- a
 /// stop racing the close (`ShuttingDown`, after the stop's own
-/// hand-over), or a hand-over its bounds cut short (`Timeout`) -- is an
-/// error, and the error carries everything the close received: the
+/// hand-over), a hand-over its bounds cut short (`Timeout`), or the
+/// server's own session close failing (that failure's code,
+/// `BackendUnavailable` when the runtime is gone: the reader takes any
+/// code from the frame) -- is an error, and the error carries everything the close received: the
 /// server's state first, what the buffer held and what was written after
 /// the Finish, more than the buffer's bound. The control is the clean
 /// end, which answers the same events as `Ok`. As the gap was found, an
@@ -761,7 +763,12 @@ fn disconnects(events: &[SessionEvent]) -> usize {
 async fn a_close_ended_another_way_carries_what_it_read() {
     const BEFORE: u64 = 2;
     const AFTER: u64 = 10;
-    for code in [None, Some("ShuttingDown"), Some("Timeout")] {
+    for code in [
+        None,
+        Some("ShuttingDown"),
+        Some("Timeout"),
+        Some("BackendUnavailable"),
+    ] {
         let script = Script::new();
         let (session, mut server) = opened(&script, 2, &["events", "commands"]).await;
         server
@@ -786,6 +793,7 @@ async fn a_close_ended_another_way_carries_what_it_read() {
         };
         let want = code.map(|code| match code {
             "ShuttingDown" => TransportError::ShuttingDown,
+            "BackendUnavailable" => TransportError::BackendUnavailable,
             _ => TransportError::Timeout,
         });
         assert_eq!(failed, want, "the server's code, or Ok at a clean end");

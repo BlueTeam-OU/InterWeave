@@ -92,8 +92,9 @@ struct Shared {
     /// The end was not the answer to `close`: anything but a clean end of
     /// stream read after `closing` was set. The server answers a client's
     /// Finish with a clean end of stream when it handed the whole
-    /// remainder over, and with `close{Timeout}` when its bounds cut the
-    /// hand-over short, so a `close` frame -- that one included -- a
+    /// remainder over, with `close{Timeout}` when its bounds cut the
+    /// hand-over short, and with `close` carrying its own session close's
+    /// code when that close failed, so a `close` frame -- those included -- a
     /// protocol error or a read error is never the complete answer, and
     /// `close` reports it as an error carrying what it read. A bare end of
     /// stream is ambiguous: a server that gave up on a client that stopped
@@ -460,7 +461,9 @@ impl Connection {
     /// The connection's end code when it had already ended -- there is no
     /// server left to release anything -- or when the server ended it
     /// another way: `Timeout` for a hand-over its bounds cut short (its
-    /// `close{Timeout}`), `ShuttingDown` for a stop racing the close.
+    /// `close{Timeout}`), `ShuttingDown` for a stop racing the close,
+    /// `BackendUnavailable` (or whatever code it failed with) when the
+    /// server's own close of the session failed.
     /// `Timeout` when the server did not end within [`CLOSE_WAIT`].
     pub(crate) async fn close(
         mut self,
