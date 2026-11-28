@@ -742,6 +742,33 @@ fn create_through_the_window_ends_on_the_new_row_with_the_front_unchanged() {
     assert!(desk.app.close(Duration::from_secs(5)));
 }
 
+/// The desktop carries the pages of identities behind the front: the new
+/// identity's row, behind the one in front, opens its page, which says
+/// whose it is, and Back from it returns to the list. Mutation: the root
+/// not saying it carries pages (`ModelSide::carries_pages`) -- the row
+/// opens nothing.
+#[test]
+fn the_new_identitys_row_opens_its_page_behind_the_front() {
+    let mut desk = Desk::open(|_, _| {});
+    desk.form_with("Zelinda");
+    desk.create_offered();
+    desk.press(text(UiText::CreateIdentity));
+    desk.until("Your identities on the new row", |d| {
+        d.window().get_cards_page() == CardsPage::Identities && d.focus() == "identities-row:1"
+    });
+    desk.window().invoke_id_list_chosen(1);
+    desk.until("the new identity's page", |d| {
+        d.window().get_cards_page() == CardsPage::OwnCard
+            && !d.window().get_page_not_in_front().is_empty()
+    });
+    assert_eq!(desk.app.side().front(), Some(&human()), "front unchanged");
+    desk.press(text(UiText::BackToIdentities));
+    desk.until("back on the list", |d| {
+        d.window().get_cards_page() == CardsPage::Identities
+    });
+    assert!(desk.app.close(Duration::from_secs(5)));
+}
+
 /// Run (t)'s tail: an add whose answer is lost ends
 /// `IdentityAddUnknown`; Back asks first (the Name holds text) and Close
 /// without saving leaves with the key and the record kept, so the

@@ -151,6 +151,9 @@ impl<S: Surface, O: Opener> App<S, O> {
         // (`ipc.rs`, `Roster::adding`), so this root can add: Add and Add
         // another identity are drawn, and their acts reach the roster.
         side.can_add(true);
+        // Each pump ends with `page_turn` (below), which draws the page of
+        // an identity behind the front and carries out what is done on it.
+        side.carries_pages(true);
         Self {
             side,
             facade: Some(facade),
