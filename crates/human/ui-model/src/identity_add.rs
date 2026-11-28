@@ -134,11 +134,18 @@ pub struct CreateControl {
     /// `CreateIdentity`.
     pub text: UiText,
     /// Its accessible name in place of its text: `IdentityAddChecking`
-    /// while the seed is asked, `IdentityCreating` while it runs.
+    /// while the seed is asked, `IdentityAddPhotoPreparing` while the
+    /// form's photo is prepared and no seed is asked, `IdentityCreating`
+    /// while it runs.
     pub name: Option<Said>,
     /// Choosing it does nothing.
     pub inert: bool,
-    /// Its progress indicator shows.
+    /// Its progress indicator shows: while it runs, and past
+    /// [`PROGRESS_AFTER_MS`] of the seed's ask. The photo's wait shows it
+    /// past the same threshold, but the form is told no time for a photo
+    /// choice, so it is `false` here and the view times that wait from
+    /// when it draws Create named `IdentityAddPhotoPreparing` (ui-slint's
+    /// `create_waits_for_a_photo_being_prepared`).
     pub progress: bool,
 }
 
@@ -404,8 +411,9 @@ impl AddForm {
     /// on any card, and a field they refuse says why and takes focus
     /// with nothing started; otherwise as [`Self::create`]. Inert too
     /// while the photo is still prepared, so a Create never leaves a
-    /// chosen photo behind
-    /// (`a_create_refused_by_the_input_rules_names_the_field_and_starts_nothing`).
+    /// chosen photo behind, and focus stays where it was (F32;
+    /// `a_create_refused_by_the_input_rules_names_the_field_and_starts_nothing`,
+    /// `create_waits_for_the_photo_being_prepared_named_and_unbounded`).
     pub fn create_checked(&mut self) -> bool {
         if self.closed || self.running || matches!(self.photo, FormPhoto::Preparing(_)) {
             return false;
@@ -616,6 +624,14 @@ impl AddForm {
                 name: Some(self.named(UiText::IdentityCreating)),
                 inert: true,
                 progress: true,
+            },
+            // §6.2, "A photo still being prepared": inert with no bound,
+            // until the preparation ends in any of its three ways.
+            _ if matches!(self.photo, FormPhoto::Preparing(_)) => CreateControl {
+                text: UiText::CreateIdentity,
+                name: Some(Said::of(UiText::IdentityAddPhotoPreparing)),
+                inert: true,
+                progress: false,
             },
             _ => CreateControl {
                 text: UiText::CreateIdentity,
@@ -1168,6 +1184,87 @@ mod tests {
         assert!(form.photo_removed());
         form.photo_prepared(fourth, Some((vec![4], photo(4))));
         assert_eq!(form.view(0).photo, None, "removed before its answer");
+    }
+
+    /// Identities §6.2, "A photo still being prepared", and F32
+    /// (acceptance 11e as the form holds it): while the form's photo is
+    /// prepared Create shows, inert, read `IdentityAddPhotoPreparing`,
+    /// with no time bound; choosing it starts nothing and moves no focus.
+    /// Each of the three ends -- prepared, unusable, Remove photo -- lets
+    /// Create run again; a second picture keeps it inert until it is
+    /// ready. With the seed also asked Create reads `IdentityAddChecking`
+    /// first and `IdentityAddPhotoPreparing` once a seed is answered; an
+    /// unanswered seed puts `IdentityAddWaitsSeed` in its place whatever
+    /// the photo does. Mutations: the name not given while preparing;
+    /// Create let through while preparing; focus moved to Create.
+    #[test]
+    fn create_waits_for_the_photo_being_prepared_named_and_unbounded() {
+        type End = fn(&mut AddForm, u64);
+        let preparing = Some(CreateControl {
+            text: UiText::CreateIdentity,
+            name: Some(Said::of(UiText::IdentityAddPhotoPreparing)),
+            inert: true,
+            progress: false,
+        });
+        let takes_input = Some(CreateControl {
+            text: UiText::CreateIdentity,
+            name: None,
+            inert: false,
+            progress: false,
+        });
+        let ends: [(&str, End); 3] = [
+            ("prepared", |f, s| {
+                f.photo_prepared(s, Some((vec![1], photo(1))));
+            }),
+            ("unusable", |f, s| f.photo_prepared(s, None)),
+            ("removed", |f, _| assert!(f.photo_removed())),
+        ];
+        for (end, finish) in ends {
+            let mut form = ready();
+            form.focused(AddFocus::Create);
+            let asked = form.focus_request();
+            let seq = form.photo_chosen().expect("a choice");
+            assert_eq!(form.view(0).create, preparing, "{end}");
+            // No bound: an hour on, it still waits.
+            assert_eq!(form.view(3_600_000).create, preparing, "{end}");
+            assert_eq!(form.next_change(0), None, "{end}: nothing timed");
+            assert!(!form.create_checked(), "{end}: choosing it");
+            assert!(!form.running(), "{end}");
+            assert_eq!(form.focus_request(), asked, "{end}: F32");
+            finish(&mut form, seq);
+            assert_eq!(form.view(0).create, takes_input, "{end}");
+            assert_eq!(form.focus_request(), asked, "{end}: F32 after");
+            assert!(form.create_checked(), "{end}: Create runs then");
+        }
+
+        let mut two = ready();
+        let first = two.photo_chosen().expect("a first picture");
+        let second = two.photo_chosen().expect("a second picture");
+        two.photo_prepared(first, Some((vec![1], photo(1))));
+        assert_eq!(two.view(0).create, preparing, "the last chosen waits");
+        assert!(!two.create_checked());
+        two.photo_prepared(second, Some((vec![2], photo(2))));
+        assert_eq!(two.view(0).create, takes_input);
+
+        let mut held = AddForm::open(AddFrom::Identities, false, 0);
+        assert!(held.edit(ada()));
+        let seq = held.photo_chosen().expect("a choice");
+        let name = |f: &AddForm| f.view(0).create.and_then(|c| c.name).map(|n| n.text);
+        assert_eq!(name(&held), Some(UiText::IdentityAddChecking));
+        held.seed_told(true);
+        assert_eq!(name(&held), Some(UiText::IdentityAddPhotoPreparing));
+        held.photo_prepared(seq, None);
+        assert_eq!(name(&held), None);
+
+        let mut unanswered = AddForm::open(AddFrom::Identities, false, 0);
+        let _seq = unanswered.photo_chosen().expect("a choice");
+        unanswered.seed_told(false);
+        let view = unanswered.view(0);
+        assert_eq!(view.create, None);
+        assert_eq!(
+            view.in_place.map(|p| p.said.text),
+            Some(UiText::IdentityAddWaitsSeed)
+        );
     }
 
     /// Identities §6.2, "Leaving asks first", as the form holds it: a

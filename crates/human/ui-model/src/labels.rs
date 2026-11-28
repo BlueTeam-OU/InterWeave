@@ -1680,6 +1680,11 @@ ui_texts! {
     /// shown as text.
     // PLACEHOLDER (en)
     IdentityAddChecking => "Checking whether an identity can be created",
+    /// Create's accessible name while the form's photo is being prepared
+    /// and no seed is asked; not shown as text. Names both the control
+    /// and why it waits.
+    // PLACEHOLDER (en)
+    IdentityAddPhotoPreparing => "Create, after the photo is ready",
     /// Create's accessible name while it runs; not shown as text.
     // PLACEHOLDER (en)
     IdentityCreating => "Creating {name}",
@@ -2470,6 +2475,7 @@ mod tests {
             UiText::IdentityCardNotSaved,
             UiText::IdentityAddWaitsSeed,
             UiText::IdentityAddChecking,
+            UiText::IdentityAddPhotoPreparing,
             UiText::IdentityCreating,
             UiText::BackToIdentities,
             UiText::BackToCard,

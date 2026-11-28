@@ -682,7 +682,8 @@ struct AddGate {
     /// The root can add an identity: false until it says so.
     adds: bool,
     /// The store cannot write now: Add is disabled (cards §5.1, "Store
-    /// degraded").
+    /// degraded"), and the card editor's Add another identity (identities
+    /// §6.2, "With the store degraded").
     store_degraded: bool,
 }
 
@@ -954,7 +955,9 @@ impl Identities {
                 FrontOutcome::Unchanged
             }
             IdentityIntent::AddAnother => {
-                if self.editor_overflow().is_some() {
+                // Disabled while the store cannot write: it opens nothing
+                // (`add_another_is_disabled_while_the_store_is_degraded`).
+                if self.editor_overflow().is_some() && !self.editor_overflow_disabled() {
                     FrontOutcome::OpenAdd(AddFrom::Card)
                 } else {
                     FrontOutcome::Unchanged
@@ -1034,7 +1037,9 @@ impl Identities {
 
     /// The store can write, or cannot, as the session says: while it
     /// cannot, Add is disabled with the degraded notice as its reason
-    /// (`add_is_disabled_while_the_store_is_degraded`).
+    /// (`add_is_disabled_while_the_store_is_degraded`), and so is the
+    /// card editor's Add another identity
+    /// (`add_another_is_disabled_while_the_store_is_degraded`).
     pub const fn set_store_degraded(&mut self, degraded: bool) {
         self.add_gate.store_degraded = degraded;
     }
@@ -1081,6 +1086,18 @@ impl Identities {
         } else {
             None
         }
+    }
+
+    /// Whether the card editor's `AddAnotherIdentity` is drawn disabled:
+    /// while the store cannot write, as Your identities' Add (identities
+    /// §6.2, "With the store degraded"). It stays an item of
+    /// [`Self::editor_overflow`], so the overflow button stays drawn
+    /// (F28), and it gives no reason of its own: the app's
+    /// `StorageDegraded` notice names it
+    /// (`add_another_is_disabled_while_the_store_is_degraded`).
+    #[must_use]
+    pub const fn editor_overflow_disabled(&self) -> bool {
+        self.add_gate.store_degraded
     }
 
     /// A Create ended Done with `key` (identities §6.2 step 4): Your
@@ -3079,6 +3096,39 @@ mod tests {
         assert_eq!(
             m.act(IdentityIntent::AddAnother, false),
             FrontOutcome::Unchanged
+        );
+    }
+
+    /// Identities §6.2, "With the store degraded" (acceptance 11d's
+    /// second run): with one identity held the card editor's Add another
+    /// identity stays an item, disabled, and choosing it opens nothing
+    /// and moves no focus; once the store writes again it is enabled and
+    /// opens the form. Mutations: the item enabled while degraded; the
+    /// item removed instead of disabled; not enabled again after.
+    #[test]
+    fn add_another_is_disabled_while_the_store_is_degraded() {
+        let mut m = model(&["a"]);
+        m.set_adds(true);
+        assert!(!m.editor_overflow_disabled());
+        m.set_store_degraded(true);
+        assert_eq!(
+            m.editor_overflow(),
+            Some(UiText::AddAnotherIdentity),
+            "still an item"
+        );
+        assert!(m.editor_overflow_disabled());
+        let before = m.focus_request();
+        assert_eq!(
+            m.act(IdentityIntent::AddAnother, false),
+            FrontOutcome::Unchanged
+        );
+        assert_eq!(m.focus_request(), before);
+
+        m.set_store_degraded(false);
+        assert!(!m.editor_overflow_disabled());
+        assert_eq!(
+            m.act(IdentityIntent::AddAnother, false),
+            FrontOutcome::OpenAdd(AddFrom::Card)
         );
     }
 
