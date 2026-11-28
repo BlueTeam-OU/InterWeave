@@ -46,7 +46,16 @@ interweave-human-core = { path = "../../crates/human/core" }
 interweave-human-transport-client = { path = "../../crates/human/transport-client" }
 interweave-local-client-api = { path = "../../crates/api/local-client-api" }
 interweave-local-client-fake = { path = "../local-client-fake" }
+# RETENTION.md section 4 over the real bindings (`tests/close_remainder.rs`):
+# two composed runtimes, the facade on one's in-process binding or over
+# ipc-client -> ipc-server to it.
+interweave-ipc-client = { path = "../../crates/local/ipc-client" }
+interweave-ipc-server = { path = "../../crates/local/ipc-server" }
+interweave-profile-config = { path = "../../crates/config/profile-config" }
 interweave-profile-identity = { path = "../../crates/identity/profile-identity" }
+interweave-transport-composition = { path = "../../crates/transport/composition" }
+serde_json = { workspace = true }
+serde_norway = "0.9.42"
 rusqlite = { workspace = true }
 tempfile = { workspace = true }
-tokio = { workspace = true, features = ["macros", "rt"] }
+tokio = { workspace = true, features = ["macros", "rt", "rt-multi-thread", "time"] }
