@@ -707,7 +707,11 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
     /// every identity is told is the first identity's: the others read no
     /// status. Then an add form's Create, its seed ask and the settle go
     /// as far as they go without waiting ([`Self::add`]); the first turn
-    /// is a settle moment.
+    /// is a settle moment. No identity's turn waits for the daemon either
+    /// -- its status read, assertion and open are polled, each to its own
+    /// bound (`TransportClient::tick`) -- so a daemon that stops answering
+    /// tells an add its `Unknown` at the first turn past `ADD_WAIT_MS`
+    /// (`a_status_read_never_answered_holds_no_add_past_its_bound`).
     pub async fn turn(&mut self, now: u64) -> Routed
     where
         A: AssertingBinding,

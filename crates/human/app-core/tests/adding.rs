@@ -82,6 +82,8 @@ enum Step {
     Advertised(EndpointId, bool),
     /// A session open naming this endpoint.
     Open(EndpointId),
+    /// `admin.status` asked.
+    Status,
 }
 
 /// How the next call of a kind is answered.
@@ -101,6 +103,8 @@ struct Script {
     adds: VecDeque<Reply<Result<EndpointAddChange, TransportError>>>,
     /// The next seeds' answers; once empty, `seeded`.
     seeds: VecDeque<Reply<Result<TrustSeed, TransportError>>>,
+    /// `admin.status` is taken and never answered: the daemon stopped.
+    status_holds: bool,
 }
 
 #[derive(Clone, Default)]
@@ -179,6 +183,13 @@ impl AdminPort for Port {
         self.inner.port()
     }
     async fn status(&self) -> Result<AdminStatus, TransportError> {
+        let holds = self.log.with(|s| {
+            s.steps.push(Step::Status);
+            s.status_holds
+        });
+        if holds {
+            std::future::pending::<()>().await;
+        }
         self.inner.status().await
     }
     fn leases(
@@ -734,6 +745,68 @@ fn a_create_never_holds_another_identitys_turn() {
     finished
         .recv_timeout(Duration::from_secs(60))
         .expect("the turns ran while the add was waited for");
+}
+
+/// A daemon that stops answering holds no add past its own bound: with
+/// the first identity's status read taken and never answered, and the
+/// add taken and never answered too, the add is told `Unknown` at the
+/// first turn at or past `ADD_WAIT_MS` from its Create, not later. Every
+/// wait the turn could make on the daemon is held across turns and
+/// polled, never awaited, so no turn waits for one; the worst case is
+/// that bound plus the step between two turns. Run on a thread of its
+/// own and waited for with `recv_timeout`. Mutation: the status read
+/// awaited inside the turn (`TransportClient::tick_connectivity`) -- the
+/// turn never returns.
+#[test]
+fn a_status_read_never_answered_holds_no_add_past_its_bound() {
+    let (done, finished) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("a runtime");
+        runtime.block_on(async {
+            let mut device = Device::new();
+            let mut roster = device.roster(memory(), Vec::new());
+            started(&mut roster).await;
+            device.script(|s| {
+                s.status_holds = true;
+                s.adds.push_back(Reply::Holds);
+            });
+            let asked = device.log.count(|s| *s == Step::Status);
+            offered(&mut roster, 5);
+            roster.add(create("Anna"), 5);
+            let ended = |told: &[AddTold]| told.iter().any(|t| matches!(t, AddTold::Ended { .. }));
+            let first = roster.take_add_told();
+            assert!(!ended(&first), "the add waited for: {first:?}");
+            let mut now = 6;
+            let told = loop {
+                roster.turn(now).await;
+                let told = roster.take_add_told();
+                if ended(&told) {
+                    break told;
+                }
+                assert!(now < 5 + ADD_WAIT_MS, "told by its bound: {now}");
+                now += 1_000;
+            };
+            assert!(now >= 5 + ADD_WAIT_MS, "not before its bound: {now}");
+            assert!(
+                told.contains(&AddTold::Ended {
+                    outcome: AddOutcome::Unknown,
+                    card: None
+                }),
+                "{told:?}"
+            );
+            assert!(
+                device.log.count(|s| *s == Step::Status) > asked,
+                "the premise: a status read was asked of the stopped daemon"
+            );
+        });
+        let _ = done.send(());
+    });
+    finished
+        .recv_timeout(Duration::from_secs(60))
+        .expect("the turns ran while the status read was waited for");
 }
 
 /// The settle runs at the first turn, at the list's opening and at a
