@@ -699,7 +699,7 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
                     }
                 }
                 AddIntent::TryAgain => {
-                    if form.try_again(now) {
+                    if form.try_again() {
                         self.add.out.push(AddAct::Opened);
                     }
                 }
@@ -2895,7 +2895,7 @@ mod tests {
             side.model()
                 .identities()
                 .add_form()
-                .is_some_and(|f| f.view(0).discard.is_some()),
+                .is_some_and(|f| f.view().discard.is_some()),
             "asked first"
         );
         acts.extend(form_acts(&mut side, vec![AddIntent::Discard(true)]));

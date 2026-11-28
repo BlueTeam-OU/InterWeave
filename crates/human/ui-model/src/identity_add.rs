@@ -12,9 +12,13 @@ use crate::identities::{IdentityKey, Said, TryAgainControl};
 use crate::labels::{UiText, isolated};
 use crate::model::cards::{NameProblem, Photo, name_problem};
 
-/// How long Create, inert while the form asks the seed, waits before it
-/// shows its progress indicator (cards §7.2's threshold, which identities
-/// §6.2 takes).
+/// How long Create, inert while the form asks the seed or prepares its
+/// photo, waits before it shows its progress indicator (cards §7.2's
+/// threshold, which identities §6.2 takes). The view times it, from when
+/// it draws Create named `IdentityAddChecking` or
+/// `IdentityAddPhotoPreparing`; the form keeps no clock (ui-slint's
+/// `create_waits_for_a_photo_being_prepared`,
+/// `create_shows_its_progress_after_the_threshold_of_the_seeds_ask`).
 pub const PROGRESS_AFTER_MS: u64 = 300;
 
 /// Where the add form was opened from, which its back arrow names
@@ -136,17 +140,11 @@ pub struct CreateControl {
     /// Its accessible name in place of its text: `IdentityAddChecking`
     /// while the seed is asked, `IdentityAddPhotoPreparing` while the
     /// form's photo is prepared and no seed is asked, `IdentityCreating`
-    /// while it runs.
+    /// while it runs. The view draws its progress indicator from it:
+    /// while it runs, and past [`PROGRESS_AFTER_MS`] of the other two.
     pub name: Option<Said>,
     /// Choosing it does nothing.
     pub inert: bool,
-    /// Its progress indicator shows: while it runs, and past
-    /// [`PROGRESS_AFTER_MS`] of the seed's ask. The photo's wait shows it
-    /// past the same threshold, but the form is told no time for a photo
-    /// choice, so it is `false` here and the view times that wait from
-    /// when it draws Create named `IdentityAddPhotoPreparing` (ui-slint's
-    /// `create_waits_for_a_photo_being_prepared`).
-    pub progress: bool,
 }
 
 /// What stands in Create's place.
@@ -235,7 +233,7 @@ pub struct AddDone {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Seed {
     /// Asked; `again` when Try again asked it.
-    Asking { since: u64, again: bool },
+    Asking { again: bool },
     /// The ask ended unanswered.
     NotAnswered,
     /// Answered in this run.
@@ -265,7 +263,9 @@ pub struct AddForm {
     focus_at: AddFocus,
     focus: Option<(u64, AddFocus)>,
     photo: FormPhoto,
-    /// The last photo choice's number.
+    /// The last photo choice's number: counted on from the number the
+    /// form was opened after, so no two forms of a run share one
+    /// ([`Self::open`]).
     photo_seq: u64,
     /// The fields' problems a Create found, until the field changes.
     problems: (Option<UiText>, Option<UiText>),
@@ -274,20 +274,20 @@ pub struct AddForm {
 }
 
 impl AddForm {
-    /// The form opens at `now` (ms), focus on the Name field (F5). When
-    /// no seed was answered in this run the form asks one, and the root
-    /// asks it ([`Self::asks_seed`]).
+    /// The form opens, focus on the Name field (F5). When no seed was
+    /// answered in this run the form asks one, and the root asks it
+    /// ([`Self::asks_seed`]). Its photo choices are numbered after
+    /// `photo_after`, the last number any earlier form of the run gave
+    /// ([`Self::photo_chosen`]), so an answer for an earlier form's
+    /// choice never matches this one's.
     #[must_use]
-    pub fn open(from: AddFrom, seed_answered: bool, now: u64) -> Self {
+    pub fn open(from: AddFrom, seed_answered: bool, photo_after: u64) -> Self {
         let mut form = Self {
             from,
             seed: if seed_answered {
                 Seed::Answered
             } else {
-                Seed::Asking {
-                    since: now,
-                    again: false,
-                }
+                Seed::Asking { again: false }
             },
             running: false,
             shown: None,
@@ -296,7 +296,7 @@ impl AddForm {
             focus_at: AddFocus::Name,
             focus: None,
             photo: FormPhoto::None,
-            photo_seq: 0,
+            photo_seq: photo_after,
             problems: (None, None),
             asking: false,
         };
@@ -492,17 +492,14 @@ impl AddForm {
         }
     }
 
-    /// Try again under `IdentityAddWaitsSeed`, at `now` (ms): the root
-    /// asks the seed again when this answers `true`. Inert while it asks,
-    /// focus staying on it (F27).
-    pub fn try_again(&mut self, now: u64) -> bool {
+    /// Try again under `IdentityAddWaitsSeed`: the root asks the seed
+    /// again when this answers `true`. Inert while it asks, focus staying
+    /// on it (F27).
+    pub fn try_again(&mut self) -> bool {
         if self.seed != Seed::NotAnswered || self.closed {
             return false;
         }
-        self.seed = Seed::Asking {
-            since: now,
-            again: true,
-        };
+        self.seed = Seed::Asking { again: true };
         true
     }
 
@@ -576,9 +573,9 @@ impl AddForm {
         Said::of(text).with("name", isolated(&self.values.shown()))
     }
 
-    /// The form at `now` (ms).
+    /// The form as it is drawn.
     #[must_use]
-    pub fn view(&self, now: u64) -> AddFormView {
+    pub fn view(&self) -> AddFormView {
         let line_above = match self.shown {
             Some(Shown::Failed) => Some(Said::of(UiText::IdentityAddFailed)),
             Some(Shown::Unknown) => Some(self.named(UiText::IdentityAddUnknown)),
@@ -613,17 +610,15 @@ impl AddForm {
             _ => None,
         };
         let create = in_place.is_none().then(|| match self.seed {
-            Seed::Asking { since, .. } => CreateControl {
+            Seed::Asking { .. } => CreateControl {
                 text: UiText::CreateIdentity,
                 name: Some(Said::of(UiText::IdentityAddChecking)),
                 inert: true,
-                progress: now.saturating_sub(since) >= PROGRESS_AFTER_MS,
             },
             _ if self.running => CreateControl {
                 text: UiText::CreateIdentity,
                 name: Some(self.named(UiText::IdentityCreating)),
                 inert: true,
-                progress: true,
             },
             // §6.2, "A photo still being prepared": inert with no bound,
             // until the preparation ends in any of its three ways.
@@ -631,13 +626,11 @@ impl AddForm {
                 text: UiText::CreateIdentity,
                 name: Some(Said::of(UiText::IdentityAddPhotoPreparing)),
                 inert: true,
-                progress: false,
             },
             _ => CreateControl {
                 text: UiText::CreateIdentity,
                 name: None,
                 inert: false,
-                progress: false,
             },
         });
         AddFormView {
@@ -663,22 +656,6 @@ impl AddForm {
             line_above,
             create,
             in_place,
-        }
-    }
-
-    /// When the inert Create's progress indicator next shows, for the
-    /// root's timer.
-    #[must_use]
-    pub fn next_change(&self, now: u64) -> Option<u64> {
-        match self.seed {
-            Seed::Asking {
-                since,
-                again: false,
-            } => {
-                let at = since.saturating_add(PROGRESS_AFTER_MS);
-                (at > now).then_some(at)
-            }
-            _ => None,
         }
     }
 }
@@ -734,7 +711,7 @@ mod tests {
     fn the_form_opens_on_the_name_field() {
         let form = AddForm::open(AddFrom::Identities, true, 0);
         assert_eq!(focus(&form), Some(AddFocus::Name));
-        let view = form.view(0);
+        let view = form.view();
         assert_eq!(view.title, UiText::AddIdentityTitle);
         assert_eq!(view.note, UiText::IdentityNewNote);
         assert!(!view.fields_inert);
@@ -746,7 +723,6 @@ mod tests {
                 text: UiText::CreateIdentity,
                 name: None,
                 inert: false,
-                progress: false,
             })
         );
         assert!(!form.asks_seed());
@@ -756,24 +732,19 @@ mod tests {
 
     /// Identities §6.2, "The form asks": with no seed answered in this
     /// run the form asks one; Create shows, inert, read
-    /// `IdentityAddChecking`, its progress from 300 ms (cards §7.2).
+    /// `IdentityAddChecking`, whose progress the view times (cards §7.2).
     /// Mutation: Create let through while the seed is asked.
     #[test]
     fn create_is_inert_and_reads_checking_while_the_seed_is_asked() {
-        let mut form = AddForm::open(AddFrom::Identities, false, 1_000);
+        let mut form = AddForm::open(AddFrom::Identities, false, 0);
         assert!(form.edit(ada()));
         assert!(form.asks_seed());
-        let create = |form: &AddForm, now| form.view(now).create.expect("Create shows");
-        let at_once = create(&form, 1_000);
+        let at_once = form.view().create.expect("Create shows");
         assert!(at_once.inert);
         assert_eq!(
             at_once.name.map(|s| s.text),
             Some(UiText::IdentityAddChecking)
         );
-        assert!(!at_once.progress);
-        assert!(!create(&form, 1_000 + PROGRESS_AFTER_MS - 1).progress);
-        assert!(create(&form, 1_000 + PROGRESS_AFTER_MS).progress);
-        assert_eq!(form.next_change(1_000), Some(1_000 + PROGRESS_AFTER_MS));
         assert!(!form.create(), "choosing it does nothing");
         assert!(!form.running());
     }
@@ -787,7 +758,7 @@ mod tests {
         let mut on_create = AddForm::open(AddFrom::Identities, false, 0);
         on_create.focused(AddFocus::Create);
         on_create.seed_told(false);
-        let view = on_create.view(0);
+        let view = on_create.view();
         assert_eq!(view.create, None);
         let in_place = view.in_place.expect("in Create's place");
         assert_eq!(in_place.said.text, UiText::IdentityAddWaitsSeed);
@@ -819,9 +790,9 @@ mod tests {
         let mut form = unanswered();
         form.focused(AddFocus::TryAgain);
         let before = seq(&form);
-        assert!(form.try_again(10));
+        assert!(form.try_again());
         assert!(form.asks_seed());
-        let again = form.view(10).in_place.expect("the line stays");
+        let again = form.view().in_place.expect("the line stays");
         assert_eq!(again.said.text, UiText::IdentityAddWaitsSeed);
         assert_eq!(
             again.try_again,
@@ -831,12 +802,12 @@ mod tests {
                 progress: true,
             })
         );
-        assert!(!form.try_again(20), "inert while it asks");
+        assert!(!form.try_again(), "inert while it asks");
         assert_eq!(seq(&form), before);
 
         form.seed_told(false);
         assert_eq!(
-            form.view(30)
+            form.view()
                 .in_place
                 .and_then(|p| p.try_again)
                 .map(|t| t.enabled),
@@ -856,14 +827,14 @@ mod tests {
         let mut elsewhere = unanswered();
         elsewhere.focused(AddFocus::InPlace);
         elsewhere.seed_told(true);
-        let view = elsewhere.view(0);
+        let view = elsewhere.view();
         assert_eq!(view.in_place, None);
         assert!(view.create.is_some_and(|c| !c.inert));
         assert_eq!(focus(&elsewhere), Some(AddFocus::Create));
 
         let mut retried = unanswered();
         retried.focused(AddFocus::TryAgain);
-        assert!(retried.try_again(5));
+        assert!(retried.try_again());
         retried.seed_told(true);
         assert_eq!(focus(&retried), Some(AddFocus::Create));
 
@@ -881,8 +852,8 @@ mod tests {
         assert_eq!(seq(&first), before, "no line showed");
     }
 
-    /// Identities §6.2 step 1: Create runs once, its progress in itself
-    /// and read `IdentityCreating`, the fields inert, and Back and Escape
+    /// Identities §6.2 step 1: Create runs once, read `IdentityCreating`
+    /// (the view's progress in itself), the fields inert, and Back and Escape
     /// do nothing while it runs. Mutation: leaving while it runs.
     #[test]
     fn create_runs_once_and_back_and_escape_do_nothing_while_it_runs() {
@@ -892,10 +863,10 @@ mod tests {
         assert!(form.running());
         assert_eq!(form.leave(), Leave::Inert);
         assert!(!form.edit(AddValues::default()), "no input");
-        let view = form.view(0);
+        let view = form.view();
         assert!(view.fields_inert);
         let create = view.create.expect("Create shows");
-        assert!(create.inert && create.progress);
+        assert!(create.inert);
         let name = create.name.expect("its accessible name");
         assert_eq!(name.text, UiText::IdentityCreating);
         assert_eq!(name.values, [("name", isolated("Ada Lovelace"))]);
@@ -920,7 +891,7 @@ mod tests {
         ] {
             let mut form = ready();
             ended(&mut form, ending.clone());
-            let view = form.view(0);
+            let view = form.view();
             assert_eq!(view.line_above.map(|s| s.text), above, "{ending:?}");
             assert_eq!(view.in_place.map(|p| p.said.text), place, "{ending:?}");
             assert_eq!(
@@ -945,7 +916,7 @@ mod tests {
     fn an_unknown_outcome_is_never_shown_as_failed_or_as_done() {
         let mut form = ready();
         ended(&mut form, AddEnding::Unknown);
-        let line = form.view(0).line_above.expect("a line");
+        let line = form.view().line_above.expect("a line");
         assert_eq!(line.text, UiText::IdentityAddUnknown);
         assert_ne!(line.text, UiText::IdentityAddFailed);
         assert_eq!(line.values, [("name", isolated("Ada Lovelace"))]);
@@ -961,7 +932,7 @@ mod tests {
         for ending in [AddEnding::Limit, AddEnding::KeyGone] {
             let mut form = ready();
             ended(&mut form, ending.clone());
-            let view = form.view(0);
+            let view = form.view();
             assert_eq!(view.create, None, "{ending:?}");
             let place = view.in_place.expect("in Create's place");
             assert_eq!(place.try_again, None, "{ending:?}");
@@ -1097,11 +1068,11 @@ mod tests {
     #[test]
     fn the_back_arrow_names_where_it_leads() {
         assert_eq!(
-            AddForm::open(AddFrom::Identities, true, 0).view(0).back,
+            AddForm::open(AddFrom::Identities, true, 0).view().back,
             UiText::BackToIdentities
         );
         assert_eq!(
-            AddForm::open(AddFrom::Card, true, 0).view(0).back,
+            AddForm::open(AddFrom::Card, true, 0).view().back,
             UiText::BackToCard
         );
     }
@@ -1125,7 +1096,7 @@ mod tests {
         let mut form = AddForm::open(AddFrom::Identities, true, 0);
         assert!(!form.create_checked(), "an empty name");
         assert!(!form.running());
-        assert_eq!(form.view(0).name_problem, Some(UiText::CardNameNeeded));
+        assert_eq!(form.view().name_problem, Some(UiText::CardNameNeeded));
         assert_eq!(focus(&form), Some(AddFocus::Name));
 
         assert!(form.edit(AddValues {
@@ -1133,9 +1104,9 @@ mod tests {
             surname: "Love\u{2028}lace".to_owned(),
             photo: false,
         }));
-        assert_eq!(form.view(0).name_problem, None, "its field changed");
+        assert_eq!(form.view().name_problem, None, "its field changed");
         assert!(!form.create_checked(), "a family name refused");
-        let view = form.view(0);
+        let view = form.view();
         assert_eq!(view.name_problem, None);
         assert_eq!(view.surname_problem, Some(UiText::CardNameBadCharacters));
         assert_eq!(focus(&form), Some(AddFocus::Surname));
@@ -1163,27 +1134,43 @@ mod tests {
     fn a_photo_answer_for_a_replaced_choice_changes_nothing() {
         let mut form = AddForm::open(AddFrom::Identities, true, 0);
         let first = form.photo_chosen().expect("a choice");
-        assert_eq!(form.view(0).photo_line, Some(UiText::CardPhotoPreparing));
+        assert_eq!(form.view().photo_line, Some(UiText::CardPhotoPreparing));
         assert!(form.values().changed(), "a photo is a change");
         let second = form.photo_chosen().expect("another");
         form.photo_prepared(first, Some((vec![1], photo(1))));
-        assert_eq!(form.view(0).photo, None, "the replaced choice's answer");
+        assert_eq!(form.view().photo, None, "the replaced choice's answer");
         form.photo_prepared(second, Some((vec![2], photo(2))));
-        let view = form.view(0);
+        let view = form.view();
         assert_eq!(view.photo, Some(photo(2)));
         assert_eq!(view.photo_line, None);
         assert_eq!(form.card().2, Some(vec![2]));
 
         let third = form.photo_chosen().expect("a third");
         form.photo_prepared(third, None);
-        assert_eq!(form.view(0).photo_line, Some(UiText::PhotoUnusable));
+        assert_eq!(form.view().photo_line, Some(UiText::PhotoUnusable));
         assert_eq!(form.card().2, None);
         assert!(!form.values().changed(), "no photo held");
 
         let fourth = form.photo_chosen().expect("a fourth");
         assert!(form.photo_removed());
         form.photo_prepared(fourth, Some((vec![4], photo(4))));
-        assert_eq!(form.view(0).photo, None, "removed before its answer");
+        assert_eq!(form.view().photo, None, "removed before its answer");
+    }
+
+    /// A form numbers its photo choices after the number it was opened
+    /// after, so an answer numbered for an earlier form's choice --
+    /// whose first choice was 1 -- is not this form's. Mutation: each
+    /// form numbering from one.
+    #[test]
+    fn a_form_numbers_its_photo_choices_after_the_number_it_opened_after() {
+        let mut form = AddForm::open(AddFrom::Identities, true, 7);
+        let chosen = form.photo_chosen().expect("a choice");
+        assert_eq!(chosen, 8);
+        form.photo_prepared(1, Some((vec![1], photo(1))));
+        assert_eq!(form.view().photo, None, "an earlier form's answer");
+        assert_eq!(form.view().photo_line, Some(UiText::CardPhotoPreparing));
+        form.photo_prepared(chosen, Some((vec![8], photo(8))));
+        assert_eq!(form.view().photo, Some(photo(8)));
     }
 
     /// Identities §6.2, "A photo still being prepared", and F32
@@ -1204,13 +1191,11 @@ mod tests {
             text: UiText::CreateIdentity,
             name: Some(Said::of(UiText::IdentityAddPhotoPreparing)),
             inert: true,
-            progress: false,
         });
         let takes_input = Some(CreateControl {
             text: UiText::CreateIdentity,
             name: None,
             inert: false,
-            progress: false,
         });
         let ends: [(&str, End); 3] = [
             ("prepared", |f, s| {
@@ -1224,15 +1209,13 @@ mod tests {
             form.focused(AddFocus::Create);
             let asked = form.focus_request();
             let seq = form.photo_chosen().expect("a choice");
-            assert_eq!(form.view(0).create, preparing, "{end}");
+            assert_eq!(form.view().create, preparing, "{end}");
             // No bound: an hour on, it still waits.
-            assert_eq!(form.view(3_600_000).create, preparing, "{end}");
-            assert_eq!(form.next_change(0), None, "{end}: nothing timed");
             assert!(!form.create_checked(), "{end}: choosing it");
             assert!(!form.running(), "{end}");
             assert_eq!(form.focus_request(), asked, "{end}: F32");
             finish(&mut form, seq);
-            assert_eq!(form.view(0).create, takes_input, "{end}");
+            assert_eq!(form.view().create, takes_input, "{end}");
             assert_eq!(form.focus_request(), asked, "{end}: F32 after");
             assert!(form.create_checked(), "{end}: Create runs then");
         }
@@ -1241,15 +1224,15 @@ mod tests {
         let first = two.photo_chosen().expect("a first picture");
         let second = two.photo_chosen().expect("a second picture");
         two.photo_prepared(first, Some((vec![1], photo(1))));
-        assert_eq!(two.view(0).create, preparing, "the last chosen waits");
+        assert_eq!(two.view().create, preparing, "the last chosen waits");
         assert!(!two.create_checked());
         two.photo_prepared(second, Some((vec![2], photo(2))));
-        assert_eq!(two.view(0).create, takes_input);
+        assert_eq!(two.view().create, takes_input);
 
         let mut held = AddForm::open(AddFrom::Identities, false, 0);
         assert!(held.edit(ada()));
         let seq = held.photo_chosen().expect("a choice");
-        let name = |f: &AddForm| f.view(0).create.and_then(|c| c.name).map(|n| n.text);
+        let name = |f: &AddForm| f.view().create.and_then(|c| c.name).map(|n| n.text);
         assert_eq!(name(&held), Some(UiText::IdentityAddChecking));
         held.seed_told(true);
         assert_eq!(name(&held), Some(UiText::IdentityAddPhotoPreparing));
@@ -1259,7 +1242,7 @@ mod tests {
         let mut unanswered = AddForm::open(AddFrom::Identities, false, 0);
         let _seq = unanswered.photo_chosen().expect("a choice");
         unanswered.seed_told(false);
-        let view = unanswered.view(0);
+        let view = unanswered.view();
         assert_eq!(view.create, None);
         assert_eq!(
             view.in_place.map(|p| p.said.text),
@@ -1276,16 +1259,16 @@ mod tests {
     fn a_leaving_that_asks_holds_the_question_until_it_is_answered() {
         let mut form = ready();
         assert_eq!(form.ask_leave(), Leave::Ask);
-        assert_eq!(form.view(0).discard, Some(UiText::CardDiscardChanges));
+        assert_eq!(form.view().discard, Some(UiText::CardDiscardChanges));
         assert!(!form.discard_answered(false), "Continue editing");
-        assert_eq!(form.view(0).discard, None);
+        assert_eq!(form.view().discard, None);
         assert!(!form.discard_answered(true), "nothing asked now");
         assert_eq!(form.ask_leave(), Leave::Ask);
         assert!(form.discard_answered(true), "Close without saving");
 
         let mut empty = AddForm::open(AddFrom::Card, true, 0);
         assert_eq!(empty.ask_leave(), Leave::Go);
-        assert_eq!(empty.view(0).discard, None);
+        assert_eq!(empty.view().discard, None);
         assert_eq!(empty.from(), AddFrom::Card);
     }
 }

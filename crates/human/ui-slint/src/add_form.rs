@@ -264,9 +264,9 @@ impl View {
             // Each form counts its focus requests from one.
             self.add_forms.focus_seen = None;
         }
-        // The time only decides an inert Create's progress, which the
-        // window times itself from what is drawn here.
-        let view = form.view(0);
+        // An inert Create's progress is the window's to time, from what
+        // is drawn here (`PROGRESS_AFTER_MS`).
+        let view = form.view();
         if self.add_forms.drawn.as_ref() != Some(&view) {
             window.set_add_form(shown(&view));
             window.set_discard_title(text(UiText::CardDiscardChanges).into());

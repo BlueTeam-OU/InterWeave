@@ -4997,7 +4997,7 @@ fn form_turn(
                     false
                 }
                 AddIntent::TryAgain => {
-                    form.try_again(0);
+                    form.try_again();
                     false
                 }
                 AddIntent::Leave => form.ask_leave() == Leave::Go,
@@ -5312,7 +5312,7 @@ fn each_line_is_a_focus_stop_revealed_and_read() {
         });
         assert!(form.create());
         form.ended(ending.clone());
-        let drawn = form.view(0);
+        let drawn = form.view();
         form_turn(&mut view, &mut model, &mut root);
         assert_eq!(focus(&view), key_id, "{ending:?}");
         let said = drawn
@@ -5650,7 +5650,7 @@ fn a_long_name_and_200_percent_text_wrap_at_360_px() {
     });
     assert!(form.create());
     form.ended(AddEnding::Unknown);
-    let said = form.view(0).line_above.expect("a line").english();
+    let said = form.view().line_above.expect("a line").english();
     form_turn(&mut view, &mut model, &mut root);
     for label in [
         said.as_str(),
