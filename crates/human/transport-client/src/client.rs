@@ -35,8 +35,8 @@ use interweave_human_store::{
 };
 use interweave_local_client_api::{
     AddressChange, AddressRefusal, AddressSource, AddressesChange, AdminBinding, AdminCapability,
-    AdminPort, DataCapability, DataSessionBinding, DataSessionPort, LineChange, LocalSessionEvent,
-    SessionEvent, SessionRequest, TrustChange, TrustRefusal,
+    AdminPort, AdminStatus, DataCapability, DataSessionBinding, DataSessionPort, LineChange,
+    LocalSessionEvent, SessionEvent, SessionRequest, TrustChange, TrustRefusal,
 };
 use interweave_transport_api::{
     BroadcastMessageV1, ChannelId, ConnectivitySummary, DirectDestination, DirectInboundState,
@@ -194,6 +194,62 @@ async fn assert_hidden<A: AdminBinding>(
 /// How often a healthy admin connection is asked for status.
 const STATUS_INTERVAL_MS: u64 = 5_000;
 
+/// How long a status read -- the standing admin connection's opening, if
+/// none is held, and its `admin.status` -- waits for the daemon's answer.
+/// Past it the read is dropped with its connection and connectivity is
+/// `Unknown`, as for a read that failed
+/// (`a_status_read_never_answered_holds_no_tick_and_reads_unknown_at_its_bound`).
+pub const STATUS_WAIT_MS: u64 = 10_000;
+
+/// How long an acquisition waits for the daemon's answer at each of its
+/// two steps: the advertise assertion, and the data session's open with
+/// its joins. Past it the step is dropped and the session re-opens on
+/// its timer, as for one answered `Timeout`
+/// (`an_open_never_answered_holds_no_tick_and_reopens_at_its_bound`,
+/// `an_assertion_never_answered_is_dropped_at_its_bound_and_made_again`).
+pub const OPEN_WAIT_MS: u64 = 30_000;
+
+/// A status read on its way: the standing admin connection -- opened in
+/// it when none is held -- asked `admin.status`, and handed back beside
+/// the answer for the next read to ask on. Owned, so a tick that finds it
+/// unanswered leaves it held and returns; dropped at [`STATUS_WAIT_MS`],
+/// which closes the connection with it.
+type Reading<P> =
+    Pin<Box<dyn Future<Output = (Option<P>, Result<AdminStatus, TransportError>)> + Send>>;
+
+/// What starts a [`Reading`], given the connection held, if any: made by
+/// the constructor, where the binding is known to be shareable.
+type ReadStatus<P> = Box<dyn Fn(Option<P>) -> Reading<P> + Send + Sync>;
+
+/// The status reader over `binding`: each read asks on the connection it
+/// is given, or opens one holding `admin.status` alone.
+fn status_reader<A: AssertingBinding>(binding: &Arc<A>) -> ReadStatus<A::Admin> {
+    let binding = Arc::clone(binding);
+    Box::new(move |held| {
+        let binding = Arc::clone(&binding);
+        Box::pin(async move {
+            let admin = match held {
+                Some(admin) => admin,
+                None => match binding
+                    .admin(BTreeSet::from([AdminCapability::Status]))
+                    .await
+                {
+                    Ok(admin) => admin,
+                    Err(e) => return (None, Err(e)),
+                },
+            };
+            let answer = admin.status().await;
+            (Some(admin), answer)
+        })
+    })
+}
+
+/// A data session's open on its way, its joins made in it: owned, so a
+/// tick that finds it unanswered leaves it held and returns; dropped at
+/// [`OPEN_WAIT_MS`], which drops the session half made with it.
+type Opening<S> =
+    Pin<Box<dyn Future<Output = Result<(S, Option<EndpointId>), TransportError>> + Send>>;
+
 /// The wall clock in Unix milliseconds.
 pub type WallClock = Box<dyn Fn() -> u64 + Send + Sync>;
 
@@ -301,12 +357,19 @@ impl std::fmt::Debug for CancelledSend {
 }
 
 /// A binding whose sessions the facade's send attempts may share while
-/// they are on the wire (each holds the session until it lands): every
-/// [`DataSessionBinding`] whose session is `Send + Sync + 'static`, which
-/// the platform bindings' are.
-pub trait SessionBinding: DataSessionBinding<Session: Send + Sync + 'static> {}
+/// they are on the wire (each holds the session until it lands), and
+/// that a session's open, held across ticks ([`Opening`]), shares: every
+/// [`DataSessionBinding`] that is `Send + Sync + 'static` and whose
+/// session is too, which the platform bindings are.
+pub trait SessionBinding:
+    DataSessionBinding<Session: Send + Sync + 'static> + Send + Sync + 'static
+{
+}
 
-impl<T> SessionBinding for T where T: DataSessionBinding<Session: Send + Sync + 'static> {}
+impl<T> SessionBinding for T where
+    T: DataSessionBinding<Session: Send + Sync + 'static> + Send + Sync + 'static
+{
+}
 
 /// An admin binding a graphical client's facade asserts through: its
 /// assertions are owned futures held across ticks
@@ -318,18 +381,23 @@ impl<T> AssertingBinding for T where T: AdminBinding<Admin: Send> + Send + Sync 
 
 /// The human client's transport facade.
 pub struct TransportClient<B: DataSessionBinding, A: AdminBinding> {
-    binding: B,
+    /// Shared with the [`Opening`] held, which opens on it.
+    binding: Arc<B>,
     /// Shared with [`Hiding::BeforeEveryLease`]'s assertions, which each
     /// open their own port on it.
     admin_binding: Arc<A>,
     hiding: Hiding,
-    /// The assertion made for this acquisition, and the endpoint it is
-    /// for, while the daemon has not answered it: polled at each tick and
-    /// never awaited, so a call that blocks holds no other identity's
-    /// turn (`an_assertion_that_blocks_takes_no_lease_until_it_answers`,
-    /// `tests/hiding.rs`). The session
+    /// The assertion made for this acquisition, the endpoint it is for
+    /// and when it was made, while the daemon has not answered it: polled
+    /// at each tick and never awaited, so a call that blocks holds no
+    /// other identity's turn
+    /// (`an_assertion_that_blocks_takes_no_lease_until_it_answers`,
+    /// `tests/hiding.rs`), and dropped at [`OPEN_WAIT_MS`]. The session
     /// stays `Reconnecting` meanwhile, and no lease is asked.
-    asserting: Option<(EndpointId, Asserting)>,
+    asserting: Option<(EndpointId, u64, Asserting)>,
+    /// The data session's open on its way, and when it was asked: polled
+    /// at each tick as the assertion is, and dropped at [`OPEN_WAIT_MS`].
+    opening: Option<(u64, Opening<B::Session>)>,
     store: HumanStore,
     config: ClientConfig,
     wall: WallClock,
@@ -343,7 +411,12 @@ pub struct TransportClient<B: DataSessionBinding, A: AdminBinding> {
     /// The endpoint the last open leased: what a sent message names as
     /// its own until another open leases a different one.
     leased: Option<EndpointId>,
+    /// The standing status connection, between reads; a read on its way
+    /// holds it (`reading`).
     admin: Option<A::Admin>,
+    read_status: ReadStatus<A::Admin>,
+    /// The status read on its way, and when it was asked.
+    reading: Option<(u64, Reading<A::Admin>)>,
     state: SessionState,
     /// Where a degrade came from, if it was `Refused`: a recovered store
     /// returns there rather than re-opening on a timer.
@@ -413,7 +486,16 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
             let binding = Arc::clone(&asserts);
             Box::pin(async move { assert_hidden(&*binding, endpoint).await })
         }));
-        Self::build(binding, admin_binding, hiding, store, config, wall, now)
+        let read_status = status_reader(&admin_binding);
+        Self::build(
+            binding,
+            admin_binding,
+            (hiding, read_status),
+            store,
+            config,
+            wall,
+            now,
+        )
     }
 
     /// The command-line client's facade: as [`Self::new`], except that it
@@ -435,11 +517,16 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
         config: ClientConfig,
         wall: WallClock,
         now: u64,
-    ) -> Result<Self, StoreError> {
+    ) -> Result<Self, StoreError>
+    where
+        A: AssertingBinding,
+    {
+        let admin_binding = Arc::new(admin_binding);
+        let read_status = status_reader(&admin_binding);
         Self::build(
             binding,
-            Arc::new(admin_binding),
-            Hiding::NotAsserted,
+            admin_binding,
+            (Hiding::NotAsserted, read_status),
             store,
             config,
             wall,
@@ -450,17 +537,18 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
     fn build(
         binding: B,
         admin_binding: Arc<A>,
-        hiding: Hiding,
+        (hiding, read_status): (Hiding, ReadStatus<A::Admin>),
         store: HumanStore,
         config: ClientConfig,
         wall: WallClock,
         now: u64,
     ) -> Result<Self, StoreError> {
         let mut client = Self {
-            binding,
+            binding: Arc::new(binding),
             admin_binding,
             hiding,
             asserting: None,
+            opening: None,
             store,
             config,
             wall,
@@ -469,6 +557,8 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
             flying: BTreeMap::new(),
             leased: None,
             admin: None,
+            read_status,
+            reading: None,
             state: SessionState::Reconnecting {
                 attempt: 0,
                 next_at: now,
@@ -593,8 +683,8 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
             self.enter_degraded(now).await;
         }
         self.tick_storage(now);
-        self.tick_session(now).await;
-        self.tick_connectivity(now).await;
+        self.tick_session(now);
+        self.tick_connectivity(now);
         self.land_ready(now).await;
         if matches!(self.state, SessionState::Ready { .. }) {
             self.retry_due(now).await;
@@ -1272,6 +1362,7 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
     pub async fn close(&mut self) {
         self.take_the_rest().await;
         self.close_session(None).await;
+        self.reading = None;
         self.admin = None;
         self.set_state(SessionState::Closed);
     }
@@ -1301,11 +1392,15 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
         }
     }
 
-    async fn tick_session(&mut self, now: u64) {
+    /// Re-open a session on its timer. Nothing here waits for the
+    /// daemon: the assertion and the open are each held across ticks,
+    /// polled at each, and dropped at [`OPEN_WAIT_MS`]
+    /// (`an_open_never_answered_holds_no_tick_and_reopens_at_its_bound`).
+    fn tick_session(&mut self, now: u64) {
         let SessionState::Reconnecting { next_at, .. } = self.state else {
             return;
         };
-        if self.asserting.is_none() {
+        if self.asserting.is_none() && self.opening.is_none() {
             if now < next_at {
                 return;
             }
@@ -1319,35 +1414,52 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
             match (endpoint, &self.hiding) {
                 (Some(endpoint), Hiding::BeforeEveryLease(assert)) => {
                     let asserting = assert(endpoint.clone());
-                    self.asserting = Some((endpoint, asserting));
+                    self.asserting = Some((endpoint, now, asserting));
                 }
-                (endpoint, _) => {
-                    self.open_and_settle(endpoint, now).await;
-                    return;
-                }
+                (endpoint, _) => self.start_open(endpoint, now),
             }
         }
         // THE LEASE WAITS FOR THE ANSWER: an assertion still unanswered
         // leaves the session `Reconnecting` and asks nothing more this
         // tick; only `Ok` reaches the open below
         // (`an_assertion_that_blocks_takes_no_lease_until_it_answers`).
-        let Some((_, asserting)) = self.asserting.as_mut() else {
-            return;
-        };
-        let Some(answer) = asserting.as_mut().now_or_never() else {
-            return;
-        };
-        let Some((endpoint, _)) = self.asserting.take() else {
-            return;
-        };
-        match answer {
-            Ok(()) => self.open_and_settle(Some(endpoint), now).await,
-            Err(e) => self.open_failed(e, classify_assertion(e), now),
+        if let Some((_, since, asserting)) = self.asserting.as_mut() {
+            let Some(answer) = asserting.as_mut().now_or_never() else {
+                if now.saturating_sub(*since) >= OPEN_WAIT_MS {
+                    // Dropped, and its connection with it; the next
+                    // acquisition asserts again.
+                    self.asserting = None;
+                    let e = TransportError::Timeout;
+                    self.open_failed(e, classify_assertion(e), now);
+                }
+                return;
+            };
+            let Some((endpoint, _, _)) = self.asserting.take() else {
+                return;
+            };
+            match answer {
+                Ok(()) => self.start_open(Some(endpoint), now),
+                Err(e) => {
+                    self.open_failed(e, classify_assertion(e), now);
+                    return;
+                }
+            }
         }
-    }
-
-    async fn open_and_settle(&mut self, endpoint: Option<EndpointId>, now: u64) {
-        match self.open(endpoint).await {
+        let Some((since, opening)) = self.opening.as_mut() else {
+            return;
+        };
+        let Some(answer) = opening.as_mut().now_or_never() else {
+            if now.saturating_sub(*since) >= OPEN_WAIT_MS {
+                // Dropped with whatever it had opened: a session dropped
+                // before it is closed ends at once.
+                self.opening = None;
+                let e = TransportError::Timeout;
+                self.open_failed(e, classify_open(e), now);
+            }
+            return;
+        };
+        self.opening = None;
+        match answer {
             Ok((session, endpoint)) => {
                 self.node_peer.learn(session.session().local_peer().clone());
                 self.session = Some(Arc::new(session));
@@ -1355,6 +1467,15 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
                 self.leased.clone_from(&endpoint);
                 self.set_state(SessionState::Ready { endpoint });
             }
+            Err(e) => self.open_failed(e, classify_open(e), now),
+        }
+    }
+
+    /// Ask for a session leasing `endpoint`: held as the open on its way,
+    /// polled by this tick and the next ones.
+    fn start_open(&mut self, endpoint: Option<EndpointId>, now: u64) {
+        match self.opening(endpoint) {
+            Ok(opening) => self.opening = Some((now, opening)),
             Err(e) => self.open_failed(e, classify_open(e), now),
         }
     }
@@ -1410,51 +1531,62 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
         Ok(Some(identity.clone()))
     }
 
-    /// Open a session leasing `endpoint`, and make its joins; a join that
-    /// fails closes it. Answers the session and the endpoint it leased.
-    async fn open(
-        &self,
-        endpoint: Option<EndpointId>,
-    ) -> Result<(B::Session, Option<EndpointId>), TransportError> {
+    /// The open of a session leasing `endpoint`, with its joins; a join
+    /// that fails closes it. Answers the session and the endpoint it
+    /// leased. Owned, so it is held across ticks rather than awaited.
+    fn opening(&self, endpoint: Option<EndpointId>) -> Result<Opening<B::Session>, TransportError> {
         let request = SessionRequest::new(
             self.config.client_kind.clone(),
             endpoint.clone(),
             [DataCapability::Commands, DataCapability::Events],
         )
         .map_err(|_| TransportError::InvalidArgument)?;
-        let session = self.binding.open(request).await?;
-        for channel in &self.config.channels {
-            if let Err(e) = session.join(channel.clone()).await {
-                let _ = session.close().await;
-                return Err(e);
+        let binding = Arc::clone(&self.binding);
+        let channels = self.config.channels.clone();
+        Ok(Box::pin(async move {
+            let session = binding.open(request).await?;
+            for channel in channels {
+                if let Err(e) = session.join(channel).await {
+                    let _ = session.close().await;
+                    return Err(e);
+                }
             }
-        }
-        Ok((session, endpoint))
+            Ok((session, endpoint))
+        }))
     }
 
-    async fn tick_connectivity(&mut self, now: u64) {
-        if !self.reads_status || now < self.next_status_at || self.state == SessionState::Closed {
+    /// Read status on its timer. Nothing here waits for the daemon: the
+    /// read is held across ticks, polled at each, and dropped at
+    /// [`STATUS_WAIT_MS`] with the connection it was asked on, so the
+    /// next read opens a fresh one.
+    fn tick_connectivity(&mut self, now: u64) {
+        if !self.reads_status || self.state == SessionState::Closed {
             return;
         }
-        if self.admin.is_none() {
-            let Ok(admin) = self
-                .admin_binding
-                .admin(BTreeSet::from([AdminCapability::Status]))
-                .await
-            else {
-                self.admin_failed(now);
+        if self.reading.is_none() {
+            if now < self.next_status_at {
                 return;
-            };
-            self.admin = Some(admin);
+            }
+            let reading = (self.read_status)(self.admin.take());
+            self.reading = Some((now, reading));
         }
-        let Some(admin) = self.admin.as_ref() else {
+        let Some((since, reading)) = self.reading.as_mut() else {
             return;
         };
-        let Ok(status) = admin.status().await else {
-            self.admin = None;
+        let Some((admin, answer)) = reading.as_mut().now_or_never() else {
+            if now.saturating_sub(*since) >= STATUS_WAIT_MS {
+                self.reading = None;
+                self.admin_failed(now);
+            }
+            return;
+        };
+        self.reading = None;
+        // A read that failed drops its connection; the next opens anew.
+        let Ok(status) = answer else {
             self.admin_failed(now);
             return;
         };
+        self.admin = admin;
         self.admin_attempt = 0;
         self.next_status_at = now + STATUS_INTERVAL_MS;
         self.node_peer.learn(status.peer);
@@ -1603,9 +1735,10 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
     /// it is retried on the next session. `None` on the final close, which
     /// reports nothing more.
     async fn close_session(&mut self, now: Option<u64>) {
-        // An assertion not yet answered belongs to an acquisition this
-        // close ends; the next one asserts again.
+        // An assertion or an open not yet answered belongs to an
+        // acquisition this close ends; the next one asserts again.
         self.asserting = None;
+        self.opening = None;
         // What has answered is settled first, an acceptance included: only
         // what is still on the wire is taken off it. Settled, not landed --
         // the session is closing already.

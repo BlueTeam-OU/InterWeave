@@ -23,7 +23,8 @@ mod queue;
 mod trust;
 
 pub use client::{
-    AssertingBinding, CancelledSend, ClientConfig, SessionBinding, TransportClient, WallClock,
+    AssertingBinding, CancelledSend, ClientConfig, OPEN_WAIT_MS, STATUS_WAIT_MS, SessionBinding,
+    TransportClient, WallClock,
 };
 pub use identity_add::{
     ADD_WAIT_MS, AddOutcome, AliasRule, Ended, FormAdd, KeptBecause, Left, Local, PendingAddStore,

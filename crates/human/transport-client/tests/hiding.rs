@@ -17,7 +17,7 @@ use std::time::Duration;
 
 use interweave_human_store::{HumanStore, StoreOptions};
 use interweave_human_transport_client::{
-    ClientConfig, SessionProblem, SessionState, TransportClient,
+    ClientConfig, OPEN_WAIT_MS, SessionProblem, SessionState, TransportClient,
 };
 use interweave_local_client_api::{
     AdminBinding, AdminCapability, AdminPort, AdminStatus, DataSessionBinding, EndpointAdminView,
@@ -462,6 +462,43 @@ async fn an_assertion_that_blocks_takes_no_lease_until_it_answers() {
     held.tick(20_000).await;
     assert_eq!(held_log.steps(), asserted_then_leased(1));
     assert!(matches!(held.session_state(), SessionState::Ready { .. }));
+}
+
+/// An assertion the daemon never answers is waited for until
+/// `OPEN_WAIT_MS`, no longer: then it is dropped with its connection, the
+/// session re-opens on its timer as for one answered `Timeout`, and the
+/// next acquisition asserts again on a connection of its own before it
+/// leases. Mutation: the bound removed (no close, no second assertion).
+#[tokio::test]
+async fn an_assertion_never_answered_is_dropped_at_its_bound_and_made_again() {
+    let node = node();
+    let log = Log::default();
+    log.with(|s| s.answers.push_back(Answer::Holds));
+    let mut client = graphical(&node, &log);
+    let mut now = 0;
+    while now < OPEN_WAIT_MS {
+        tokio::time::timeout(Duration::from_secs(5), client.tick(now))
+            .await
+            .expect("a tick never waits for the assertion's answer");
+        now += 1_000;
+    }
+    assert_eq!(
+        log.take(),
+        [
+            Step::Opened(1, BTreeSet::from([AdminCapability::Endpoints])),
+            Step::Asserted(1, human(), false),
+        ],
+        "waited for until its bound"
+    );
+    client.tick(OPEN_WAIT_MS).await;
+    assert_eq!(log.take(), [Step::Closed(1)], "dropped at its bound");
+    let SessionState::Reconnecting { attempt, next_at } = client.session_state().clone() else {
+        panic!("re-opening: {:?}", client.session_state());
+    };
+    assert_eq!(attempt, 1, "on the re-open timer");
+    client.tick(next_at).await;
+    assert_eq!(log.steps(), asserted_then_leased(2));
+    assert!(matches!(client.session_state(), SessionState::Ready { .. }));
 }
 
 /// A daemon restart ends the session; the re-lease asserts again before
