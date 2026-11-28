@@ -248,7 +248,11 @@ impl View {
         {
             self.add_forms.focus_seen = Some(seq);
             if let Some(key) = focus_key(at) {
-                self.focus_page_control(key.to_owned());
+                // Name and Surname exist whenever the form is shown; the
+                // rest come with the render that asks their focus.
+                let appears = !matches!(at, AddFocus::Name | AddFocus::Surname)
+                    || self.cards.opened_now.is_some();
+                self.focus_new_control(key.to_owned(), appears);
             }
         }
     }

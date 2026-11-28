@@ -5014,6 +5014,7 @@ export component AppWindow inherits Window {
     // changed handler, so both ride this one.
     callback focus-traced(string);
     changed focus-id => {
+        root.focus-moves += 1;
         if (root.windowed) { root.focus-moved(); }
         root.focus-traced(self.focus-id);
         // The add form is told where focus is: a seed's answer moves it
@@ -5104,6 +5105,10 @@ export component AppWindow inherits Window {
     // In-out so Rust can clear a stale "undo": nothing reports the Undo
     // losing focus when its snackbar goes.
     in-out property <string> focus-id;
+    // How many times `focus-id` has changed: a timed focus retry goes on
+    // only while focus has not moved since its request, even back to
+    // where it was (lib.rs `retry_page_focus`).
+    out property <int> focus-moves;
 
     // The one row a swipe moves ("m:" and an item's handle, "c:" and a
     // conversation's), how far, whether it is armed, and whether it

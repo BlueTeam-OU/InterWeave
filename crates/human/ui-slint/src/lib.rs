@@ -1239,16 +1239,18 @@ const PAGE_FOCUS_RETRY: Duration = Duration::from_millis(30);
 const PAGE_FOCUS_TRIES: u32 = 10;
 
 /// Bump the focus request for `target` after [`PAGE_FOCUS_RETRY`], `tries`
-/// times at most, while focus is still where it was when the request was
-/// made (`before`, the `focus-id` then) and the request is the newest.
-/// Focus anywhere else ends it: on the target, the request landed; on
-/// any other control, the person moved it, and it is never taken back
-/// (`a_page_focus_retry_never_takes_focus_back_from_the_person`).
+/// times at most, while focus has not moved since the request was made
+/// (`before`, the `focus-id` then, and `moves`, the window's count of
+/// its changes) and the request is the newest. Any move ends it: to the
+/// target, the request landed; anywhere else, back to `before` too, the
+/// person moved it, and it is never taken back
+/// (`a_page_focus_retry_never_takes_focus_back_from_the_person`,
+/// `the_add_form_tab_order_is_the_designs`).
 fn retry_page_focus(
     window: slint::Weak<AppWindow>,
     wanted: Rc<RefCell<Option<String>>>,
     target: String,
-    before: SharedString,
+    (before, moves): (SharedString, i32),
     tries: u32,
 ) {
     if tries == 0 {
@@ -1261,11 +1263,12 @@ fn retry_page_focus(
         if wanted.borrow().is_some()
             || shown.get_focus_target().as_str() != target
             || shown.get_focus_id() != before
+            || shown.get_focus_moves() != moves
         {
             return;
         }
         shown.set_focus_seq(shown.get_focus_seq().wrapping_add(1));
-        retry_page_focus(window, wanted, target, before, tries - 1);
+        retry_page_focus(window, wanted, target, (before, moves), tries - 1);
     });
 }
 
@@ -1929,17 +1932,31 @@ impl View {
     /// out, and the field asked stayed unfocused (desktop-e2e `adding.rs`,
     /// F5; the software renderer gives no notice of a frame drawn).
     pub(crate) fn focus_page_control(&mut self, target: String) {
-        self.focus_key_after_draw(target.clone());
         // Only a page this render opened can lack its controls yet; on a
         // page already laid out the two bumps land, and a retry could
         // take focus back from where the person moved it since.
-        if self.cards.opened_now.is_none() {
+        let opened = self.cards.opened_now.is_some();
+        self.focus_new_control(target, opened);
+    }
+
+    /// [`Self::focus_page_control`] for a control that may be
+    /// instantiated by the render asking its focus, on a page already
+    /// shown, when `appears`: the add form's line above Create, its
+    /// in-place note, Create and Try again each come with the ending or
+    /// the Try again that asks their focus, and the bumps could pass
+    /// before the control existed (desktop-e2e `adding.rs`, F7: the
+    /// refusal's line shown, focus left on Name). Without `appears`, the
+    /// two bumps alone.
+    pub(crate) fn focus_new_control(&mut self, target: String, appears: bool) {
+        self.focus_key_after_draw(target.clone());
+        if !appears {
             return;
         }
         let (window, wanted) = (swipe::weak(&self.window), Rc::clone(&self.focus_wanted));
         let before = self.window.get_focus_id();
         if before.as_str() != target {
-            retry_page_focus(window, wanted, target, before, PAGE_FOCUS_TRIES);
+            let moves = self.window.get_focus_moves();
+            retry_page_focus(window, wanted, target, (before, moves), PAGE_FOCUS_TRIES);
         }
     }
 
