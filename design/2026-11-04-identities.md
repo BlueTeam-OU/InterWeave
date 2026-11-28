@@ -31,9 +31,10 @@ card's name, else the alias, as the name, and `ShortEndpoint` where a
 second line shows the route. And wherever they say trust is the
 device's — cards §5.1's shared-device statement, §5.7.2's Trust row,
 `IdentitiesShareDevice`'s last sentence and `TrustAllIdentities` —
-read §5.1 and §6.1: since ADR-0067 d. 6 trust is the identity's (and
-#553 has `human-client-ui.md` name these four as overridden until
-contact-cards is revised: a dependency until #553 is on `main`). What this note does not mention there
+read §5.1 and §6.1: since ADR-0067 d. 6 trust is the identity's, and
+`human-client-ui.md` names these four as overridden until contact-cards
+is revised (its §13 block, A 2026-11-04, landed with #553). What this
+note does not mention there
 stands as written: the editor's photo step and unsaved-changes dialog
 (cards §5.2); the switch and its switcher (cards §5.7.1), except for
 that rule and for §6.1's order of the rows and the switcher's Your
@@ -80,15 +81,19 @@ them:
   §13 (the Stage 22 criteria, bullets 7 and 13 to 19 and 36 by that
   section's own count).
 
-**Dependencies, not facts.** None of these is on `main`, and every
-acceptance case in §14 that needs one says so:
+**Dependencies, now on `main`.** When this note was written, none of
+these was on `main`. Each one is now, in the contract and in the code
+(checked on `main` 2026-11-28), and from rust-ui-dev-02's j152, which
+builds the add screens, a client calls D1. Every acceptance case in
+§14 that rests on one still names it, to record what the case tests:
 
 - **D1** `admin.endpoints.add`, `admin.endpoints.remove` and
   `admin.endpoints.set_advertise` (p2p-network-dev, plan §30 Activate;
-  `LOCAL-IPC.md` lists only `list`, `revoke`, `set_enabled` and
-  `set_default` today), and the embedded host's configuration path for
-  the same three on Android. §6.2 relies on the following behaviours of
-  the add and the remove, which D1 must name. An add sent again with the
+  `LOCAL-IPC.md`, the endpoint set's methods, which listed only `list`,
+  `revoke`, `set_enabled` and `set_default` when this note was
+  written), and the embedded host's configuration path, which calls the
+  same function on Android. §6.2 relies on the following behaviours of
+  the add and the remove, which `LOCAL-IPC.md` names. An add sent again with the
   key, alias and client kinds of an entry the profile already holds
   answers `unchanged`, creates nothing new and leaves the endpoint
   registered, registering it if it was not registered yet (as after an
@@ -125,20 +130,21 @@ acceptance case in §14 that needs one says so:
 - **D2** the endpoint dimension of `admin.trust.set` and
   `admin.trust.list` (p2p-network-dev's IPC minor, contract text
   architect-cto's; ADR-0067 d. 6).
-- **D3** the alias's grammar and uniqueness rule. `ENDPOINTS.md` on
-  `main` names the alias and gives it no grammar. architect-cto ruled it
+- **D3** the alias's grammar and uniqueness rule. When this note was
+  written, `ENDPOINTS.md` named the alias and gave it no grammar.
+  architect-cto ruled it
   (§16 Q4): the retired label grammar `^[a-z][a-z0-9._-]{0,63}$`,
   unique within the profile over authored and added entries, refused by
-  name (`AliasInvalid`, `AliasTaken`); the text is on their PR
-  BlueTeam-OU/InterWeave#553, and enforcement is p2p-network-dev's
-  Stage 22 batch.
+  name (`AliasInvalid`, `AliasTaken`). The text landed with
+  BlueTeam-OU/InterWeave#553 (merged 2026-11-04), and the enforcement
+  with p2p-network-dev's Stage 22 batch.
 
 **architect-cto's rulings of 2026-11-04** (REPLY 01a1a69f, answering
 §16) are cited below as "ruled"; they land as amendments dated A
 2026-11-04 in ADR-0061 (decisions 7 and 9), ADR-0067 (decision 3),
-`human-client-ui.md` and `ENDPOINTS.md` on PR #553.
-Until it is on `main` they are a dependency of the
-same kind as D1–D3, and the cases that rest on them say so.
+`human-client-ui.md` and `ENDPOINTS.md` on PR #553. Until #553 merged
+(2026-11-04), they were a dependency of the same kind as D1–D3, and the
+cases that rest on them still say so.
 
 ## 2. What the owner asked, and how it is read
 
@@ -1947,8 +1953,8 @@ by the two whole templates of `ConfirmRouteRemovedTrusted`.
 ## 14. Acceptance
 
 Each case is observable on the running build. "Two identities" means the
-first and one added. Cases that need D1, D2 or D3 say so; they cannot
-pass before it lands.
+first and one added. Cases that need D1, D2 or D3 say so. All three
+are on `main` (§1), so no case waits on one.
 
 1. With one identity held, no switch, no "as" line, no identity subtitle,
    no `TrustScope`, `PeersShared` or `ChannelTrustNode`
