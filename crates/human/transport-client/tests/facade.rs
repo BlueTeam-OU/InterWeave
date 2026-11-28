@@ -153,7 +153,10 @@ async fn ready(c: &mut Client, now: u64) {
 
 /// A raw session on `node` holding `endpoint`, for the network around
 /// the facade under test.
-async fn raw(node: &FakeNode, endpoint: Option<EndpointId>) -> impl DataSessionPort {
+async fn raw(
+    node: &FakeNode,
+    endpoint: Option<EndpointId>,
+) -> interweave_local_client_fake::FakeSession {
     node.open(
         SessionRequest::new(
             "raw",
@@ -1700,8 +1703,8 @@ async fn a_snapshot_past_the_cap_is_kept_in_the_store_and_announced() {
         .expect("broadcast published");
     }
     events(&mut receiver);
-    // A lost lease: the facade closes the session, taking its snapshot
-    // first. (Not BackendUnavailable: on a live session that is a remote
+    // A lost lease: the facade closes the session, committing what the
+    // close hands back. (Not BackendUnavailable: on a live session that is a remote
     // shutdown and closes nothing, j288.)
     b.inject_send(TransportError::EndpointNotRegistered);
     receiver
@@ -1799,8 +1802,8 @@ async fn a_close_whose_take_meets_a_full_store_degrades_rather_than_reconnects()
     let from = raw(&a, Some(agent())).await;
     deliver(&from, b.peer(), 1, "first").await;
     deliver(&from, b.peer(), 2, "second").await;
-    // Neither drained: the close's take -- for a lost lease -- commits the
-    // first and meets a full store on the second.
+    // Neither drained: what the close hands back -- for a lost lease --
+    // commits the first and meets a full store on the second.
     b.inject_send(TransportError::EndpointNotRegistered);
     receiver
         .send(to(a.peer()), &envelope("x"), 1)
@@ -1814,11 +1817,13 @@ async fn a_close_whose_take_meets_a_full_store_degrades_rather_than_reconnects()
     );
 }
 
-/// A close takes what its session's queue still holds and commits it
-/// unread before it releases the queue (`DIRECT.md` §Graceful shutdown,
-/// A 2026-11-17): a stop is no place to drop an admitted message. As the
-/// gap was found a close released the queue unread. Mutation: the close
-/// not taking the rest.
+/// A close commits unread what its session's queue still held, which the
+/// close hands back (`RETENTION.md` §4, `LOCAL-CLIENT.md`): a stop is no
+/// place to drop an admitted message. Nothing is drained before the
+/// close, so both messages reach the client only as the close's
+/// remainder. As the gap was found a close released the queue unread,
+/// and as the hand-over was built the client discarded what its close
+/// returned. Mutation: the close's remainder not committed.
 #[tokio::test]
 async fn a_close_commits_what_the_session_still_held_unread() {
     let (a, b) = FakeNetwork::pair(node_config(), node_config());
@@ -1834,6 +1839,194 @@ async fn a_close_commits_what_the_session_still_held_unread() {
         unread.len(),
         2,
         "both held messages kept unread: {unread:?}"
+    );
+}
+
+/// An identity's Remove closes its session committing none of what the
+/// close hands back: the Remove deletes that identity's messages on the
+/// person's confirmed choice (ADR-0061 decision 7; `RETENTION.md` §4).
+/// Mutation: `close_for_remove` committing the remainder -- two rows.
+#[tokio::test]
+async fn a_close_for_remove_commits_none_of_what_it_is_handed() {
+    let (a, b) = FakeNetwork::pair(node_config(), node_config());
+    let mut receiver = client(&b, human(), memory());
+    ready(&mut receiver, 0).await;
+    let from = raw(&a, Some(agent())).await;
+    deliver(&from, b.peer(), 1, "first").await;
+    deliver(&from, b.peer(), 2, "second").await;
+    receiver.close_for_remove().await;
+    assert_eq!(receiver.session_state(), &SessionState::Closed);
+    let unread = receiver.store_mut().unread_inbound().expect("unread");
+    assert!(unread.is_empty(), "nothing committed: {unread:?}");
+    assert!(
+        receiver.drain(16, 1).await.is_empty(),
+        "nothing handed over"
+    );
+    // The lease is free: what the close took is gone, and the endpoint
+    // takes a new session.
+    let again = raw(&b, Some(human())).await;
+    assert!(
+        raw_direct_ids(&again).await.is_empty(),
+        "the remainder went to the closer, not to the next lease"
+    );
+}
+
+/// A binding whose sessions fail their join, `accepted` messages from
+/// `sender` having been accepted into the session's queue first: the
+/// session the facade closes on a failed join holds something worth
+/// keeping.
+struct JoinFails {
+    node: FakeNode,
+    sender: Arc<interweave_local_client_fake::FakeSession>,
+    accepted: u8,
+}
+
+struct JoinFailsSession {
+    inner: interweave_local_client_fake::FakeSession,
+    sender: Arc<interweave_local_client_fake::FakeSession>,
+    to: TransportIdentity,
+    accepted: u8,
+}
+
+impl DataSessionBinding for JoinFails {
+    type Session = JoinFailsSession;
+
+    async fn open(&self, request: SessionRequest) -> Result<JoinFailsSession, TransportError> {
+        Ok(JoinFailsSession {
+            inner: self.node.open(request).await?,
+            sender: Arc::clone(&self.sender),
+            to: self.node.peer().clone(),
+            accepted: self.accepted,
+        })
+    }
+}
+
+impl DataSessionPort for JoinFailsSession {
+    fn session(&self) -> &interweave_local_client_api::LocalDataSession {
+        self.inner.session()
+    }
+
+    async fn join(&self, _channel: ChannelId) -> Result<(), TransportError> {
+        for id in 0..self.accepted {
+            deliver(
+                &*self.sender,
+                &self.to,
+                0x70 + id,
+                "accepted before the join failed",
+            )
+            .await;
+        }
+        Err(TransportError::BackendUnavailable)
+    }
+
+    async fn leave(&self, channel: ChannelId) -> Result<(), TransportError> {
+        self.inner.leave(channel).await
+    }
+
+    async fn broadcast(
+        &self,
+        channel: ChannelId,
+        message: BroadcastMessageV1,
+    ) -> Result<(), TransportError> {
+        self.inner.broadcast(channel, message).await
+    }
+
+    async fn send_direct(
+        &self,
+        destination: DirectDestination,
+        message_id: MessageId,
+        payload: Payload,
+    ) -> Result<EndpointId, TransportError> {
+        self.inner
+            .send_direct(destination, message_id, payload)
+            .await
+    }
+
+    async fn events(&self, max: usize) -> Result<Vec<SessionEvent>, TransportError> {
+        self.inner.events(max).await
+    }
+
+    async fn ready(&self) -> Result<(), TransportError> {
+        self.inner.ready().await
+    }
+
+    async fn query_endpoints(
+        &self,
+        peer: TransportIdentity,
+    ) -> Result<interweave_transport_api::EndpointDirectoryV1, TransportError> {
+        self.inner.query_endpoints(peer).await
+    }
+
+    async fn close(self) -> Result<Vec<SessionEvent>, interweave_local_client_api::CloseError> {
+        self.inner.close().await
+    }
+}
+
+/// A receiver on [`JoinFails`] over `store`, its join failing after
+/// `accepted` messages reached its queue.
+async fn on_a_failing_join(
+    accepted: u8,
+    store: HumanStore,
+) -> TransportClient<JoinFails, FakeNode> {
+    let (a, b) = FakeNetwork::pair(node_config(), node_config());
+    let sender = Arc::new(raw(&a, Some(agent())).await);
+    TransportClient::new(
+        JoinFails {
+            node: b.clone(),
+            sender,
+            accepted,
+        },
+        b,
+        store.speaking_as(human()),
+        ClientConfig {
+            client_kind: "human-client".to_owned(),
+            endpoints: vec![human()],
+            channels: vec![room()],
+            max_payload_bytes: LIMIT,
+        },
+        wall(),
+        0,
+    )
+    .expect("pending rows read")
+}
+
+/// A session closed on a failed join had leased the endpoint, so its
+/// queue can hold a message accepted between the lease and the failure:
+/// that close's remainder is committed unread too, and handed over at the
+/// next drain. Mutation: the failed join's close discarding what it is
+/// handed -- no row.
+#[tokio::test]
+async fn a_session_closed_on_a_failed_join_commits_what_its_close_hands_back() {
+    let mut receiver = on_a_failing_join(1, memory()).await;
+    receiver.tick(0).await;
+    assert!(
+        matches!(receiver.session_state(), SessionState::Reconnecting { .. }),
+        "the join failed: {:?}",
+        receiver.session_state()
+    );
+    let unread = receiver.store_mut().unread_inbound().expect("unread");
+    assert_eq!(unread.len(), 1, "the accepted message kept: {unread:?}");
+    assert_eq!(receiver.drain(16, 1).await.len(), 1, "and handed over");
+}
+
+/// A failed join whose close hands back more than the store can commit
+/// degrades on that tick, as any other inbound the store cannot take
+/// does (`RETENTION.md` §4), and is not merely retried. Mutation: the
+/// open's store failure ignored -- `Reconnecting` with the join's cause.
+#[tokio::test]
+async fn a_failed_join_whose_remainder_meets_a_full_store_degrades_at_once() {
+    let dir = common::private_tempdir();
+    let mut receiver = on_a_failing_join(2, store_with_room_for_one(dir.path())).await;
+    receiver.tick(0).await;
+    assert_eq!(
+        receiver.session_state(),
+        &SessionState::StorageDegraded,
+        "degraded, not reconnecting"
+    );
+    assert_eq!(
+        receiver.diagnostics().dropped_unstored,
+        1,
+        "the one the store could not take is counted"
     );
 }
 
