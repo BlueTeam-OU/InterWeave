@@ -6204,6 +6204,192 @@ fn a_save_held_then_contacts_saves_and_keeps_contacts() {
     );
 }
 
+/// Two held, "Ada" in front, the page of the identity in front opened
+/// from its row of Your identities, in a window wide enough to draw the
+/// conversations beside it, one conversation held. Returns that
+/// conversation's title.
+fn front_page() -> (View, UiModel, UiModel, String) {
+    use interweave_human_ui_model::{IdentityIntent, IdentityKey};
+    let mut view = second_view();
+    record_picks(&mut view);
+    view.window()
+        .window()
+        .set_size(slint::LogicalSize::new(1200.0, 1600.0));
+    let mut model = held_model(2);
+    model.identity_shown(ada(
+        false,
+        interweave_human_ui_model::OwnKey::Ready {
+            fingerprint: "0123456789abcdef".to_owned(),
+        },
+    ));
+    model.received(message(10, "hello", NOW - MINUTE));
+    let behind = behind_model();
+    model
+        .identities_mut()
+        .act(IdentityIntent::OpenIdentities, false);
+    model.identities_mut().act(
+        IdentityIntent::OpenRow(IdentityKey::new(endpoint_id("id0").as_str())),
+        false,
+    );
+    page_turn(&mut view, &mut model, &behind);
+    let page = model.identities().identity_page().expect("a page");
+    assert!(page.not_in_front.is_none(), "control: the front's own page");
+    assert_eq!(
+        cards_page(&view),
+        interweave_human_ui_slint::CardsPage::OwnCard
+    );
+    assert_eq!(view.window().get_own_given(), "Ada", "control: its card");
+    let title = view
+        .window()
+        .get_conversations()
+        .row_data(0)
+        .expect("a conversation")
+        .title
+        .to_string();
+    (view, model, behind, title)
+}
+
+/// Back on Your identities, on the row of `id`, no page over it.
+fn on_the_list_at(view: &View, model: &UiModel, id: &str) {
+    use interweave_human_ui_model::IdentityKey;
+    assert_eq!(
+        cards_page(view),
+        interweave_human_ui_slint::CardsPage::Identities,
+        "back on the list"
+    );
+    let ids = model.identities();
+    assert!(ids.identities_open(), "the list open");
+    assert!(ids.identity_page().is_none(), "no page over it");
+    assert_eq!(
+        ids.focus_row(),
+        Some(&IdentityKey::new(endpoint_id(id).as_str())),
+        "focus asked on its row"
+    );
+    assert!(
+        focus(view).starts_with("identities-row:"),
+        "{}",
+        focus(view)
+    );
+}
+
+/// Cards §5.2, identities §6.2: a valid Save on an identity's page closes
+/// it back to where it was opened from, as its Back does -- Your
+/// identities, on that identity's row -- here the page of an identity
+/// behind the front (#795 R2 F8).
+/// Mutation: the Save's close not told the model, which the render then
+/// takes for another page taking the pane, and closes the list.
+#[test]
+fn a_valid_save_on_a_page_behind_returns_to_its_row() {
+    let (mut view, mut model, behind) = behind_page();
+    view.window().set_own_given("Bruna".into());
+    press(&view, text(UiText::Save));
+    let (page, _front) = page_turn(&mut view, &mut model, &behind);
+    assert!(
+        page.iter()
+            .any(|i| matches!(i, Intent::SetOwnCard { name, .. } if name == "Bruna")),
+        "saved: {page:?}"
+    );
+    on_the_list_at(&view, &model, "id1");
+}
+
+/// The same for the page of the identity in front, whose Save is the
+/// front's own. Mutation: as above.
+#[test]
+fn a_valid_save_on_the_front_identitys_page_returns_to_its_row() {
+    let (mut view, mut model, behind, _) = front_page();
+    view.window().set_own_given("Augusta".into());
+    press(&view, text(UiText::Save));
+    let (_page, front) = page_turn(&mut view, &mut model, &behind);
+    assert!(
+        front
+            .iter()
+            .any(|i| matches!(i, Intent::SetOwnCard { name, .. } if name == "Augusta")),
+        "saved: {front:?}"
+    );
+    on_the_list_at(&view, &model, "id0");
+}
+
+/// The same Save on Your card opened from the app options, Your
+/// identities never opened: the editor closes to Chats, no card page and
+/// no list opened by it: a guard that the Save's tell to the identities'
+/// model leaves a card no model page shows where it was.
+#[test]
+fn a_save_on_your_card_from_the_app_options_closes_to_chats() {
+    let mut view = second_view();
+    // One held: the app options offer Your card itself.
+    let mut model = held_model(1);
+    model.identity_shown(ada(
+        false,
+        interweave_human_ui_model::OwnKey::Ready {
+            fingerprint: "0123456789abcdef".to_owned(),
+        },
+    ));
+    let behind = behind_model();
+    own_card(&mut view, &mut model);
+    assert_eq!(
+        cards_page(&view),
+        interweave_human_ui_slint::CardsPage::OwnCard
+    );
+    view.window().set_own_given("Augusta".into());
+    press(&view, text(UiText::Save));
+    let (_page, front) = page_turn(&mut view, &mut model, &behind);
+    assert!(
+        front
+            .iter()
+            .any(|i| matches!(i, Intent::SetOwnCard { name, .. } if name == "Augusta")),
+        "saved: {front:?}"
+    );
+    assert_eq!(
+        cards_page(&view),
+        interweave_human_ui_slint::CardsPage::None
+    );
+    assert!(!model.identities().identities_open(), "no list");
+    assert!(view.window().get_list_shown(), "the Chats list");
+}
+
+/// Cards §5.2, "Leaving with unsaved changes": on the page of the
+/// identity in front, holding a change, a conversation picked and Close
+/// without saving goes on to that conversation, Your identities left with
+/// the page (#795 R2 P-1). Mutation: the onward close told the model as the page's Back,
+/// which returns to the list, opened again over the conversation.
+#[test]
+fn close_without_saving_on_the_front_page_goes_on_to_the_conversation() {
+    let (mut view, mut model, behind, title) = front_page();
+    view.window().set_own_given("Grace".into());
+    labelled(&view, &title)[0].invoke_accessible_default_action();
+    settle();
+    assert!(view.window().get_own_discard_open(), "asked");
+    press(&view, text(UiText::DiscardChanges));
+    page_turn(&mut view, &mut model, &behind);
+    assert_eq!(
+        cards_page(&view),
+        interweave_human_ui_slint::CardsPage::None
+    );
+    assert_eq!(
+        view.window().get_header_title().as_str(),
+        title,
+        "the conversation open"
+    );
+    assert!(!model.identities().identities_open(), "the list left too");
+    assert!(model.identities().identity_page().is_none());
+}
+
+/// The root's Chats ([`View::show_chats`], after a store discard) from
+/// the page of the identity in front is an onward way too: no list
+/// opened again over Chats. Mutation: as above.
+#[test]
+fn chats_from_the_front_identitys_page_opens_no_list() {
+    let (mut view, mut model, behind, _) = front_page();
+    view.show_chats();
+    page_turn(&mut view, &mut model, &behind);
+    assert_eq!(
+        cards_page(&view),
+        interweave_human_ui_slint::CardsPage::None
+    );
+    assert!(!model.identities().identities_open(), "no list reopened");
+    assert!(model.identities().identity_page().is_none());
+}
+
 /// Identities §6.2 "Its Copy" and acceptance 8: Copy, named
 /// `CopyAliasName`, puts the alias alone on the clipboard and says
 /// `AliasCopied`, focus staying on Copy; a copy the platform refuses says

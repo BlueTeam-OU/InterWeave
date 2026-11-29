@@ -658,9 +658,10 @@ pub(crate) struct CardScreens {
     deleted: Option<String>,
     /// The page the identities' model shows that this view last opened.
     model_shown: Option<ModelPage>,
-    /// That page was left by the view -- its Back, or another page taking
-    /// the pane -- and its close was asked of the model, which has not
-    /// applied it yet: it is not opened again meanwhile.
+    /// That page was left by the view -- its Back or a Save, an onward
+    /// way, or another page taking the pane -- and its close was asked of
+    /// the model, which has not applied it yet: it is not opened again
+    /// meanwhile.
     model_leaving: bool,
     /// The page shown is an identity's behind the front: its editor is
     /// drawn from that identity's model ([`View::render_page`]), and what
@@ -787,11 +788,12 @@ impl ModelPage {
         }
     }
 
-    /// What tells the model another page took the pane from it: an
-    /// identity's page, over Your identities, leaves the list with it,
-    /// since its own close returns to the list, which would then be
-    /// opened again over the page the person went to
-    /// (`a_save_held_then_contacts_saves_and_keeps_contacts`).
+    /// What tells the model another page took the pane from it, or the
+    /// person left it onward: an identity's page, over Your identities,
+    /// leaves the list with it, since its own close returns to the list,
+    /// which would then be opened again over the page the person went to
+    /// (`a_save_held_then_contacts_saves_and_keeps_contacts`,
+    /// `close_without_saving_on_the_front_page_goes_on_to_the_conversation`).
     const fn taken_over(self) -> Leaving {
         match self {
             Self::Page => Leaving::Identity(IdentityIntent::CloseIdentities),
@@ -925,23 +927,15 @@ impl View {
                 }
             }
             input @ (CardsInput::Close | CardsInput::CloseOnward) => {
-                if matches!(input, CardsInput::CloseOnward) {
+                let onward = matches!(input, CardsInput::CloseOnward);
+                if onward {
                     self.cards.forget_returns();
                 }
-                // A page the identities' model shows: the model is told,
-                // and is not shown it again meanwhile.
-                if let Some(page) = self.cards.model_shown
-                    && self.cards.page == Some(page.cards_page())
-                {
-                    // The form's leaving is the form's: it may ask first,
-                    // or do nothing while Create runs, so the page stays
-                    // until the model closes it.
-                    if matches!(page, ModelPage::AddForm(_)) {
-                        self.tell_left(page);
-                        return Vec::new();
-                    }
-                    self.cards.model_leaving = true;
-                    self.tell_left(page);
+                // The form's leaving is the form's: it may ask first, or
+                // do nothing while Create runs, so the page stays until
+                // the model closes it.
+                if let Some(ModelPage::AddForm(_)) = self.leave_model_page(onward) {
+                    return Vec::new();
                 }
                 let own = self.cards.page == Some(CardsPage::OwnCard);
                 self.close_cards(&window);
@@ -1156,6 +1150,10 @@ impl View {
             return Vec::new();
         }
         if shown {
+            // A back way: an identity's page returns to Your identities on
+            // its row, as its Back does
+            // (`a_valid_save_on_a_page_behind_returns_to_its_row`).
+            self.leave_model_page(false);
             window.invoke_cards_left();
             self.close_cards(&window);
             self.return_from_cards(&window);
@@ -1334,6 +1332,30 @@ impl View {
         self.tell(page.close());
     }
 
+    /// The view closing the card page it shows: when that page is one the
+    /// identities' model shows, the model is told now which way the
+    /// person went -- a back way (the back arrow, Back, Escape, a valid
+    /// Save) as the page's close, an onward way (Close without saving's
+    /// go-on, the root's Chats) as another page taking the pane -- and,
+    /// but for the add form, whose leaving is the form's, is not shown it
+    /// again meanwhile. The render's take-over arm is left only the
+    /// take-overs no close told. Returns the page told, if any.
+    fn leave_model_page(&mut self, onward: bool) -> Option<ModelPage> {
+        let page = self
+            .cards
+            .model_shown
+            .filter(|page| self.cards.page == Some(page.cards_page()))?;
+        if !matches!(page, ModelPage::AddForm(_)) {
+            self.cards.model_leaving = true;
+        }
+        if onward {
+            self.tell_taken_over(page);
+        } else {
+            self.tell_left(page);
+        }
+        Some(page)
+    }
+
     /// Tell the model another page took the pane from `page`.
     fn tell_taken_over(&self, page: ModelPage) {
         self.tell(page.taken_over());
@@ -1367,7 +1389,7 @@ impl View {
             self.cards.model_shown = wanted;
             self.cards.model_leaving = wanted.is_some();
             if let Some(page) = wanted {
-                self.tell_left(page);
+                self.tell_taken_over(page);
             }
             return;
         }
@@ -1417,6 +1439,9 @@ impl View {
                 if self.cards.model_shown == Some(page)
                     && !matches!(page, ModelPage::AddForm(_)) =>
             {
+                // Not shown and not told: every close the view makes tells
+                // its way at once (`View::leave_model_page`), so what is
+                // left is another page that took the pane, an onward way.
                 if !std::mem::replace(&mut self.cards.model_leaving, true) {
                     self.tell_taken_over(page);
                 }
