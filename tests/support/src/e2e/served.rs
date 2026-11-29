@@ -174,7 +174,7 @@ impl ServedRuntime {
     /// uses. The row comes from the substrate's endpoint registry
     /// through its commander, not from the composition's driver, so it
     /// answers while a publish is held
-    /// (`served_runtime::a_lease_is_read_while_a_publish_is_held`).
+    /// (`served_runtime::a_held_publish_holds_the_answer_and_the_lease_is_read_during_it`).
     ///
     /// # Panics
     /// When `endpoint` is not in the runtime's list.
