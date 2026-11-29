@@ -177,11 +177,18 @@ observability: { log_level: info }
   any source: what stands at it is the transport's pre-authentication
   admission on every accepted connection and, once Noise has named the
   peer, the allowlist. A firewall or OS control narrowing the port is
-  the deployment's to add, and
-  `architecture/transport/libp2p/SECURITY.md` advises one for an
-  Internet-facing listener, since application-layer limits cannot stop
-  handshake CPU exhaustion or many-source floods. Never listen on the
-  overlay address alone:
+  the deployment's to add. `architecture/transport/libp2p/SECURITY.md`
+  advises such controls for Internet-facing infrastructure deployments,
+  because application-layer limits cannot eliminate handshake CPU
+  exhaustion or distributed-source attacks, and that reason holds for
+  this listener too. Either shape may be one-sided: the host the other
+  dials may hold no entry for it, and then it sends only over the
+  connection the other host dialled, which the daemon holds past the
+  idle timeout. Until that connection exists, and after it closes, a
+  send from that host is answered `PeerUnknown`, `PeerUnreachable` or
+  `Timeout`, and its client retries
+  (`architecture/clients/automated/AUTOMATED-CLIENT.md`). Never listen
+  on the overlay address alone:
   a listener bound to one address reports nothing when its interface
   goes, so the daemon keeps a dead connection open past the seconds in
   which a wildcard listener closes and redials it
@@ -273,7 +280,8 @@ transportctl --profile <profile> endpoints list
 
 `peers list` shows each allowed peer the daemon is connected to; a peer
 in `allowed_peers` whose bootstrap entry is right and whose daemon runs
-appears within seconds of both starting.
+appears within seconds of both starting. On a one-sided pair the host
+that holds no entry shows the peer only once the peer has dialled it.
 
 ## 6. Logs
 
@@ -328,8 +336,9 @@ journal.
   a private overlay (ADR-0055 decision 5b) or at a forwarded public
   address (decision 5c). The mechanism is proved between two network
   namespaces on one host, not two machines, and nothing here is
-  measured on a public path: no test crosses one, and no host reached
-  that way has recorded a figure. The owner's word for decision 5c
+  measured on a public path: no test crosses one, and as this was
+  written no host reached that way had recorded a figure (the two-host
+  check's figures go into ADR-0055's history). The owner's word for decision 5c
   covers one throwaway account for a two-host check, not a standing
   one. The overlay itself, the port forward, the firewall, and the
   connectivity block for NAT are not covered. What has been measured
