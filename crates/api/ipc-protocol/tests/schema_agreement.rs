@@ -1006,6 +1006,7 @@ fn every_result() -> Vec<(&'static str, Value)> {
             }),
             events_dropped: Some(4),
             events_refused: Some(5),
+            relay_server: None,
         },
         ServerCounters {
             events_dropped_at_close: Some(6),

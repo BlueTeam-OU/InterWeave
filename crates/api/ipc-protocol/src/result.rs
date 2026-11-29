@@ -219,6 +219,7 @@ impl From<AdminStatusResult> for AdminStatus {
             active_leases: usize::try_from(result.ipc.active_leases).unwrap_or(usize::MAX),
             events_dropped: result.ipc.events_dropped_total,
             events_refused: result.ipc.events_refused_total,
+            relay_server: None,
             // A block missing either count is not the funnel's view.
             pre_auth: result.pre_auth.and_then(|counters| {
                 Some(PreAuthCounts {
@@ -2129,6 +2130,7 @@ mod tests {
             }),
             events_dropped: Some(7),
             events_refused: Some(8),
+            relay_server: None,
         };
         let result = AdminStatusResult::new(status.clone(), ServerCounters::default());
         let wire = serde_json::to_value(&result).expect("ser");
@@ -2281,6 +2283,7 @@ mod tests {
             ingress: None,
             events_dropped: None,
             events_refused: None,
+            relay_server: None,
         };
         let json = |status: &AdminStatus| {
             serde_json::to_value(AdminStatusResult::new(
@@ -2339,6 +2342,7 @@ mod tests {
             ingress: None,
             events_dropped: Some(2),
             events_refused: Some(5),
+            relay_server: None,
         };
         let wire = |kept: Option<u64>| {
             serde_json::to_value(AdminStatusResult::new(
@@ -2395,6 +2399,7 @@ mod tests {
             ingress: None,
             events_dropped: Some(2),
             events_refused: None,
+            relay_server: None,
         };
         let wire = |status: &AdminStatus| {
             serde_json::to_value(AdminStatusResult::new(

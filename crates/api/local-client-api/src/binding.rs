@@ -1096,6 +1096,47 @@ pub struct AdminStatus {
     /// for a binding that keeps no such count, or one read over a
     /// connection below 2.13, which is absent on the wire, never `0`.
     pub events_refused: Option<u64>,
+    /// The relay server role's served addresses (`ipc/admin-status`
+    /// 1.4.0's `relay_server`, ADR-0035's operator-declared relay
+    /// address): `None` while the profile's relay server role is off,
+    /// which is absent on the wire.
+    pub relay_server: Option<RelayServerView>,
+}
+
+/// The relay server's hop gate at one instant (`RELAY.md` §8): whether
+/// it offers the hop protocol, and every direct address a reservation it
+/// grants may carry. Addresses as text: this contract names no backend
+/// type, and none of them is a peer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RelayServerView {
+    /// Whether the hop protocol is offered now: some row of `served` is
+    /// not withheld.
+    pub hop_offered: bool,
+    /// The verified addresses, then the declared ones not also verified,
+    /// in declaration order.
+    pub served: Vec<ServedAddress>,
+}
+
+/// One direct address of the relay server's served set.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ServedAddress {
+    /// The multiaddr, as text.
+    pub address: String,
+    /// Where the address came from.
+    pub source: ServedSource,
+    /// A declared address with fresh failure evidence of its own that is
+    /// not verified: listed, and not served (ADR-0035 rule 4). Always
+    /// `false` for a verified one.
+    pub withheld: bool,
+}
+
+/// Where a served address came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ServedSource {
+    /// The operator's declaration, never verified-public evidence.
+    Declared,
+    /// AutoNAT-verified, the verdict's own.
+    Verified,
 }
 
 /// The pre-authentication funnel at one instant (`resource-limits.md`

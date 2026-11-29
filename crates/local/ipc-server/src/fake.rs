@@ -329,6 +329,7 @@ impl AdminPort for FakeAdmin {
             ingress: None,
             events_dropped,
             events_refused: Some(9),
+            relay_server: None,
         })
     }
 

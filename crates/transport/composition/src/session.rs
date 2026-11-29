@@ -816,6 +816,7 @@ impl AdminPort for InProcessAdmin {
             }),
             events_dropped: Some(events_dropped),
             events_refused: Some(events_refused),
+            relay_server: None,
         })
     }
 
