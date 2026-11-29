@@ -5777,6 +5777,35 @@ fn the_back_arrow_reads_where_it_leads() {
     );
 }
 
+/// A pick asked on a form opened from the card editor is the form's:
+/// Back from the form, the picker still open, abandons it, and its later
+/// answer reaches no editor -- never the card editor Back returns to as
+/// its own photo change. Mutation: the return arm not abandoning.
+#[test]
+fn a_pick_left_on_a_form_from_the_card_editor_is_abandoned() {
+    use interweave_human_ui_model::AddFrom;
+    let (mut view, mut model, mut root) = add_form(AddFrom::Card, true, 1000.0);
+    press(&view, text(UiText::AddPhoto));
+    form_turn(&mut view, &mut model, &mut root);
+    let request = last_request();
+    let before = picks().len();
+    press(&view, text(UiText::BackToCard));
+    form_turn(&mut view, &mut model, &mut root);
+    assert!(root.form.is_none(), "a blank form leaves at once");
+    assert_eq!(
+        cards_page(&view),
+        interweave_human_ui_slint::CardsPage::OwnCard
+    );
+    assert_eq!(picks()[before..], [PhotoPick::Abandon], "abandoned");
+    view.photo_picked(request, Some(vec![7, 7]));
+    let late = intents(&mut view, &mut model);
+    assert!(
+        !late.iter().any(|i| matches!(i, Intent::ChooseOwnPhoto(_))),
+        "{late:?}"
+    );
+    assert!(view.take_add_intents().is_empty(), "no form takes it");
+}
+
 /// Identities §12: at 360 px and 200 % text, with a long name whose
 /// lines carry it, every line of the form wraps inside the window.
 /// Mutation: the line above Create set not to wrap.

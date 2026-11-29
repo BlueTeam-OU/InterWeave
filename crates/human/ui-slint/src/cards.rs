@@ -1310,6 +1310,12 @@ impl View {
                     // (`BackToCard`), focus on the overflow that opened
                     // it, or on the title once that holds no item (F28).
                     Some(page @ ModelPage::AddForm(AddFrom::Card)) if showing(self, page) => {
+                        // A pick the form waits on is the form's, never
+                        // the editor's it returns to: its answer reaches
+                        // no editor (`a_pick_left_on_a_form_from_the_card_editor_is_abandoned`).
+                        // Not `forget_page`: Back keeps the editor's ways
+                        // back.
+                        self.abandon_photo_pick();
                         self.cards.page = Some(CardsPage::OwnCard);
                         self.cards.own_drawn = None;
                         self.cards.own_errors = (String::new(), String::new());
