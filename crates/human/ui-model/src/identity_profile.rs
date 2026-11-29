@@ -258,7 +258,7 @@ mod tests {
         assert!(
             b.overflow
                 .iter()
-                .all(|i: &OverflowItem| i.item == PageItem::Remove),
+                .all(|i: &OverflowItem| i.item != PageItem::MakeDefault),
             "no Make default"
         );
         assert_eq!(page_of(&mut m, "a").needs_on, None, "on");

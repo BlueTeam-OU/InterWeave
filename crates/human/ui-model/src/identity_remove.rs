@@ -269,6 +269,14 @@ mod tests {
         disabled: false,
     };
 
+    /// Make default, first in the overflow of an identity on and not the
+    /// default.
+    const MAKE: OverflowItem = OverflowItem {
+        item: PageItem::MakeDefault,
+        text: UiText::MakeDefault,
+        disabled: false,
+    };
+
     #[test]
     fn the_defaults_page_says_why_and_the_firsts_says_nothing() {
         let mut held = holding(&["a", "b", "c"]);
@@ -283,13 +291,13 @@ mod tests {
             m.identity_page().unwrap()
         };
         let first = page(&mut m, "a");
-        assert!(first.overflow.is_empty(), "the first: no Remove");
+        assert_eq!(first.overflow, vec![MAKE], "the first: no Remove");
         assert_eq!(first.remove_default, None, "and no line");
         let default = page(&mut m, "b");
         assert!(default.overflow.is_empty(), "the default: no Remove");
         assert_eq!(default.remove_default, Some(UiText::IdentityRemoveDefault));
         let added = page(&mut m, "c");
-        assert_eq!(added.overflow, vec![REMOVE]);
+        assert_eq!(added.overflow, vec![MAKE, REMOVE]);
         assert_eq!(added.remove_default, None);
         assert_eq!(
             act(&mut m, IdentityIntent::Remove(key("b"))),
@@ -315,7 +323,7 @@ mod tests {
         );
         assert_eq!(m.remove_dialog(), None, "no dialog opens");
         m.set_changes(true);
-        assert_eq!(m.identity_page().unwrap().overflow, vec![REMOVE]);
+        assert_eq!(m.identity_page().unwrap().overflow, vec![MAKE, REMOVE]);
     }
 
     #[test]
@@ -324,7 +332,7 @@ mod tests {
         assert!(m.editor_items().is_empty(), "the first in front");
         act(&mut m, IdentityIntent::OpenSwitcher);
         act(&mut m, IdentityIntent::Choose(key("b")));
-        assert_eq!(m.editor_items(), vec![REMOVE]);
+        assert_eq!(m.editor_items(), vec![MAKE, REMOVE]);
         assert_eq!(
             act(&mut m, IdentityIntent::Remove(key("b"))),
             FrontOutcome::RemoveAsked(key("b"))
@@ -679,11 +687,14 @@ mod tests {
         open_page(&mut m, "b");
         assert_eq!(
             m.identity_page().unwrap().overflow,
-            vec![OverflowItem {
-                disabled: true,
-                ..REMOVE
-            }],
-            "drawn, disabled"
+            vec![
+                MAKE,
+                OverflowItem {
+                    disabled: true,
+                    ..REMOVE
+                }
+            ],
+            "drawn, disabled; Make default writes no store and stays"
         );
         let asked = m.focus_request();
         assert_eq!(

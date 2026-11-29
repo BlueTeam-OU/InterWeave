@@ -23,6 +23,9 @@
 use unicode_segmentation::UnicodeSegmentation as _;
 
 use crate::identity_add::{AddForm, AddFrom, AddValues};
+use crate::identity_default::{
+    ChangeKind, DefaultEnding, Previous, RunningChange, SnackbarUndo, UndoOffer,
+};
 use crate::identity_profile::ProfileFacts;
 use crate::identity_remove::{RemoveDialog, RemoveDialogView, RemoveEnding};
 use crate::labels::{HostText, UiText, by_count, fill, isolated, placeholder_en};
@@ -328,6 +331,11 @@ pub enum FrontOutcome {
     /// The dialog's Remove was pressed: the root runs Remove and tells
     /// how it ended ([`Identities::remove_ended`]).
     Removing(IdentityKey),
+    /// Make default, or the Undo of one, was chosen: the root makes this
+    /// endpoint the profile's default -- on an Undo, possibly a route
+    /// that is no identity, by its `EndpointId` -- and tells how it ended
+    /// ([`Identities::default_ended`]). Nothing switches.
+    SettingDefault(IdentityKey),
 }
 
 /// Which notification was opened (identities §9).
@@ -394,6 +402,11 @@ pub enum IdentityIntent {
     RemoveCancel,
     /// The Remove dialog's Remove: it runs, once.
     RemoveConfirm,
+    /// Make default, chosen in the overflow of that identity's page, or
+    /// of the card editor while it is in front: it runs at once.
+    MakeDefault(IdentityKey),
+    /// Undo on a change's snackbar, by the snackbar's id.
+    UndoChange(u64),
 }
 
 /// Where an act asks focus to go (identities §11's focus table).
@@ -416,8 +429,16 @@ pub enum IdentityFocus {
     RemoveCancel,
     /// The overflow button of the page the Remove dialog was opened from:
     /// the dialog was cancelled, or Remove ended refused or not finished
-    /// (cards §9's focus table, F29).
+    /// (cards §9's focus table, F29); or of the page a change of the
+    /// default runs on ([`Identities::changed_page`]): its Undo was
+    /// chosen.
     OverflowButton,
+    /// The title of the page a change of the default ran on
+    /// ([`Identities::changed_page`]), when focus is still on its
+    /// overflow button: the change ended and left that page's overflow
+    /// with no item, so no button is drawn (identities F31). Focus
+    /// anywhere else stays (cards §5.2, "While a change runs").
+    TitleIfOnOverflow,
     /// Chats' title: a Remove left one identity (F11, F22).
     ChatsTitle,
     /// An identity left the list by the rule (F22): focus goes to the row
@@ -627,6 +648,8 @@ pub struct AliasLine {
 /// What an item of an identity's overflow does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PageItem {
+    /// `MakeDefault`: [`IdentityIntent::MakeDefault`].
+    MakeDefault,
     /// `RemoveIdentity`: [`IdentityIntent::Remove`].
     Remove,
 }
@@ -638,19 +661,22 @@ pub struct OverflowItem {
     pub item: PageItem,
     /// Its label.
     pub text: UiText,
-    /// Drawn disabled, opening nothing: while the store cannot write
-    /// (identities acceptance 11d;
-    /// `remove_is_disabled_while_the_store_is_degraded_and_opens_no_dialog`).
+    /// Drawn disabled, opening nothing: Remove while the store cannot
+    /// write (identities acceptance 11d;
+    /// `remove_is_disabled_while_the_store_is_degraded_and_opens_no_dialog`),
+    /// and every item while a change of the default runs (cards §5.2,
+    /// "While a change runs";
+    /// `while_a_change_runs_its_items_remove_everywhere_and_undo_are_disabled`).
     pub disabled: bool,
 }
 
 /// The page of an identity, opened from its row of Your identities
 /// (cards §5.2; identities §6.2 step 4), apart from its card's fields,
-/// which are that identity's own model's. Its overflow holds Remove
-/// where Remove is offered, on a root that changes identities
-/// ([`Identities::set_changes`]); Make default joins it with its own
-/// commit. A partly removed identity's page is the app bar, `KeyMissing`,
-/// the alias line and an overflow of Remove alone (identities §7).
+/// which are that identity's own model's. Its overflow holds Make default
+/// and Remove where each is offered, on a root that changes identities
+/// ([`Identities::set_changes`]). A partly removed identity's page is the
+/// app bar, `KeyMissing`, the alias line and an overflow of Remove alone
+/// (identities §7).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IdentityPageView {
     /// Whose page it is.
@@ -669,8 +695,17 @@ pub struct IdentityPageView {
     /// partly removed identity's page, which has no card field.
     pub unsaved: Option<AddValues>,
     /// Its overflow's items, in their order; none draws no overflow
-    /// button.
+    /// button, unless a change runs on this page (`changing`).
     pub overflow: Vec<OverflowItem>,
+    /// While a change of the default chosen on this page runs: the
+    /// overflow button's accessible name, `IdentityChanging`, the button
+    /// drawn with a progress indicator in place of its icon (cards §5.2,
+    /// "While a change runs").
+    pub changing: Option<Said>,
+    /// `IdentityIsDefault`, on the default identity's page.
+    pub is_default: Option<UiText>,
+    /// `IdentityDefaultHelp` under it.
+    pub default_help: Option<UiText>,
     /// `IdentityRemoveDefault`, on an added identity that is the default:
     /// why it offers no Remove. Never on the first identity, which Remove
     /// is not offered on for another reason.
@@ -771,8 +806,8 @@ pub struct Identities {
     change: Box<ChangeState>,
 }
 
-/// What Remove keeps between the person's acts and the root's answers,
-/// and what the endpoint list told.
+/// What Remove and a change of the default keep between the person's
+/// acts and the root's answers, and what the endpoint list told.
 #[derive(Debug, Clone, Default)]
 struct ChangeState {
     /// The Remove dialog, while it is open.
@@ -787,6 +822,13 @@ struct ChangeState {
     focus_from: Option<IdentityKey>,
     /// The newest endpoint list that answered; `None` before one has.
     profile: Option<ProfileFacts>,
+    /// A change of the default, from its choice until its end.
+    running: Option<RunningChange>,
+    /// The Undo the change's snackbar offers, while it is up.
+    undo: Option<UndoOffer>,
+    /// The page the newest change of the default ran on, which a focus
+    /// request of it names.
+    changed_page: Option<IdentityKey>,
 }
 
 /// An identity a held list dropped, as things stood before it was.
@@ -977,7 +1019,28 @@ impl Identities {
         {
             self.change.remove = None;
         }
+        // An Undo that would make a removed identity the default again
+        // is withdrawn (cards §5.2;
+        // `undo_is_withdrawn_when_the_previous_default_is_removed`).
+        if self
+            .change
+            .undo
+            .as_ref()
+            .is_some_and(|u| u.previous.name.is_some() && self.get(&u.previous.key).is_none())
+        {
+            self.withdraw_undo();
+        }
         Ok(change)
+    }
+
+    /// The Undo of the change's snackbar is withdrawn: its snackbar
+    /// closes.
+    fn withdraw_undo(&mut self) {
+        if let Some(undo) = self.change.undo.take()
+            && self.change.snackbar.as_ref().map(|(id, _)| *id) == Some(undo.snackbar)
+        {
+            self.change.snackbar = None;
+        }
     }
 
     /// Keep what each identity `next` drops was, before it is dropped.
@@ -1022,6 +1085,8 @@ impl Identities {
         self.snackbar = None;
         self.page = None;
         self.change.remove = None;
+        self.change.running = None;
+        self.change.undo = None;
         self.front.as_ref()
     }
 
@@ -1142,9 +1207,12 @@ impl Identities {
                 }
                 if self.change.snackbar.as_ref().map(|(seq, _)| *seq) == Some(id) {
                     self.change.snackbar = None;
+                    self.change.undo = None;
                 }
                 FrontOutcome::Unchanged
             }
+            IdentityIntent::MakeDefault(key) => self.make_default(key),
+            IdentityIntent::UndoChange(id) => self.undo_change(id),
             IdentityIntent::Remove(key) => self.open_remove(key),
             IdentityIntent::RemoveCancel => {
                 // While Remove runs nothing closes the dialog: its first
@@ -1298,41 +1366,203 @@ impl Identities {
 
     /// Whether the card editor's `AddAnotherIdentity` is drawn disabled:
     /// while the store cannot write, as Your identities' Add (identities
-    /// §6.2, "With the store degraded"). It stays an item of
+    /// §6.2, "With the store degraded"), and while a change of the
+    /// default runs, as every item of the menu it shares (cards §5.2,
+    /// "While a change runs"). It stays an item of
     /// [`Self::editor_overflow`], so the overflow button stays drawn
     /// (F28), and it gives no reason of its own: the app's
     /// `StorageDegraded` notice names it
     /// (`add_another_is_disabled_while_the_store_is_degraded`).
     #[must_use]
-    pub const fn editor_overflow_disabled(&self) -> bool {
-        self.add_gate.store_degraded
+    pub fn editor_overflow_disabled(&self) -> bool {
+        self.add_gate.store_degraded || self.change.running.is_some()
     }
 
-    /// The root says whether it changes identities -- Remove here: until
-    /// it does, no page offers an item of it and no act of it does
-    /// anything (`a_root_that_changes_no_identity_draws_no_overflow_item`).
+    /// The root says whether it changes identities -- Remove and Make
+    /// default here: until it does, no page offers an item of them and no
+    /// act of them does anything
+    /// (`a_root_that_changes_no_identity_draws_no_overflow_item`).
     pub const fn set_changes(&mut self, changes: bool) {
         self.changes = changes;
     }
 
-    /// The items of `key`'s overflow, with two or more held on a root
-    /// that changes identities: Remove, where it is offered
-    /// ([`Self::can_remove`]), disabled while the store cannot write. A
-    /// partly removed identity's is Remove alone (identities §7).
+    /// The items of `key`'s overflow on a root that changes identities,
+    /// in cards §5.2's order: Make default where it is offered
+    /// ([`Self::can_make_default`]), with one identity held as with two;
+    /// Remove where it is offered ([`Self::can_remove`]), with two or more
+    /// held, disabled while the store cannot write. Every item is disabled
+    /// while a change of the default runs. A partly removed identity's is
+    /// Remove alone (identities §7).
     #[must_use]
     pub fn overflow(&self, key: &IdentityKey) -> Vec<OverflowItem> {
-        if !self.changes || !self.shows_identity() || !self.can_remove(key) {
+        if !self.changes {
             return Vec::new();
         }
-        vec![OverflowItem {
-            item: PageItem::Remove,
-            text: UiText::RemoveIdentity,
-            disabled: self.add_gate.store_degraded,
-        }]
+        let running = self.change.running.is_some();
+        let mut items = Vec::new();
+        if self.can_make_default(key) {
+            items.push(OverflowItem {
+                item: PageItem::MakeDefault,
+                text: UiText::MakeDefault,
+                disabled: running,
+            });
+        }
+        if self.shows_identity() && self.can_remove(key) {
+            items.push(OverflowItem {
+                item: PageItem::Remove,
+                text: UiText::RemoveIdentity,
+                disabled: self.add_gate.store_degraded || running,
+            });
+        }
+        items
     }
 
-    /// The card editor's items with two or more held: the overflow of the
-    /// identity in front, whose page the editor is (cards §5.2).
+    /// Whether Make default is offered on `key`: an identity that is
+    /// turned on and is not the default (cards §5.2); with one identity
+    /// held, that is while the profile has no default.
+    #[must_use]
+    pub fn can_make_default(&self, key: &IdentityKey) -> bool {
+        self.get(key)
+            .is_some_and(|h| !h.is_default && self.is_on(h))
+    }
+
+    /// Make default chosen on `key`: it runs at once, with no dialog, if
+    /// it is offered and enabled. Focus stays on the overflow button.
+    fn make_default(&mut self, key: IdentityKey) -> FrontOutcome {
+        let offered = self
+            .overflow(&key)
+            .iter()
+            .any(|i| i.item == PageItem::MakeDefault && !i.disabled);
+        let Some(name) = self.get(&key).map(|h| isolated(&h.name())) else {
+            return FrontOutcome::Unchanged;
+        };
+        if !offered {
+            return FrontOutcome::Unchanged;
+        }
+        // What the Undo gives back: the default identity, else the
+        // profile's default endpoint, a route that is no identity (Q-B3),
+        // which nothing names; from no default, nothing.
+        let previous = self
+            .held
+            .iter()
+            .find(|h| h.is_default)
+            .map(|h| h.key.clone())
+            .or_else(|| self.change.profile.as_ref().and_then(|p| p.default.clone()))
+            .map(|k| Previous {
+                name: self.get(&k).map(|h| isolated(&h.name())),
+                key: k,
+            });
+        self.change.changed_page = Some(key.clone());
+        self.change.running = Some(RunningChange {
+            page: key.clone(),
+            name,
+            kind: ChangeKind::Make { previous },
+        });
+        FrontOutcome::SettingDefault(key)
+    }
+
+    /// Undo on the change's snackbar `id`: the default moves back, the
+    /// snackbar closes, and focus goes to the page's overflow button (F31).
+    /// Nothing while a change runs or once the Undo was withdrawn.
+    fn undo_change(&mut self, id: u64) -> FrontOutcome {
+        let shown = self.change.snackbar.as_ref().map(|(s, _)| *s) == Some(id);
+        if !shown || self.change.running.is_some() {
+            return FrontOutcome::Unchanged;
+        }
+        let Some(undo) = self.change.undo.take_if(|u| u.snackbar == id) else {
+            return FrontOutcome::Unchanged;
+        };
+        self.change.snackbar = None;
+        let to = undo.previous.key.clone();
+        self.change.changed_page = Some(undo.page.clone());
+        self.change.running = Some(RunningChange {
+            page: undo.page,
+            name: undo.name,
+            kind: ChangeKind::Undo {
+                previous: undo.previous,
+            },
+        });
+        self.ask_focus(IdentityFocus::OverflowButton);
+        FrontOutcome::SettingDefault(to)
+    }
+
+    /// How the running change that makes `to` the default ended. Done is
+    /// told after the held list that shows the new default. Its snackbar
+    /// replaces whatever is up, naming the identity while two or more are
+    /// held; a Make default done from a default offers Undo. When the end
+    /// leaves the page's overflow with no item, focus is asked for the
+    /// page's title (F31), else it stays. An end of no change running for
+    /// `to` does nothing.
+    pub fn default_ended(&mut self, to: &IdentityKey, ending: DefaultEnding) {
+        let Some(change) = self.change.running.take_if(|r| r.to() == to) else {
+            return;
+        };
+        let one_held = self.held.len() == 1;
+        if let Some(said) = change.end_said(ending, one_held) {
+            self.show_change(said);
+            if let (DefaultEnding::Done, ChangeKind::Make { previous: Some(p) }) =
+                (ending, &change.kind)
+            {
+                self.change.undo = Some(UndoOffer {
+                    snackbar: self.snackbar_seq,
+                    page: change.page.clone(),
+                    name: change.name.clone(),
+                    previous: p.clone(),
+                });
+            }
+        }
+        let button_left = if one_held {
+            self.editor_overflow().is_some() || !self.overflow(&change.page).is_empty()
+        } else {
+            !self.overflow(&change.page).is_empty()
+        };
+        if !button_left {
+            self.ask_focus(IdentityFocus::TitleIfOnOverflow);
+        }
+    }
+
+    /// The Undo of the change's snackbar, while it offers one: disabled
+    /// while a change runs.
+    #[must_use]
+    pub fn change_undo(&self) -> Option<SnackbarUndo> {
+        let undo = self.change.undo.as_ref()?;
+        (self.change.snackbar.as_ref().map(|(id, _)| *id) == Some(undo.snackbar)).then(|| {
+            SnackbarUndo {
+                text: UiText::Undo,
+                enabled: self.change.running.is_none(),
+            }
+        })
+    }
+
+    /// The page the newest change of the default ran on, which
+    /// [`IdentityFocus::OverflowButton`] after an Undo and
+    /// [`IdentityFocus::TitleIfOnOverflow`] name.
+    #[must_use]
+    pub fn changed_page(&self) -> Option<&IdentityKey> {
+        self.change.changed_page.as_ref()
+    }
+
+    /// `IdentityChanging`, while a change runs on `key`'s page.
+    fn changing_on(&self, key: &IdentityKey) -> Option<Said> {
+        self.change
+            .running
+            .as_ref()
+            .filter(|r| &r.page == key)
+            .map(|r| r.changing(self.held.len() == 1))
+    }
+
+    /// The card editor's overflow button's accessible name while a change
+    /// of the default runs on the identity in front: `IdentityChanging`,
+    /// its one-identity form with one held.
+    #[must_use]
+    pub fn editor_changing(&self) -> Option<Said> {
+        self.changing_on(self.front.as_ref()?)
+    }
+
+    /// The card editor's items: the overflow of the identity in front,
+    /// whose page the editor is (cards §5.2); with one identity held,
+    /// Make default while the profile has no default, after
+    /// [`Self::editor_overflow`]'s Add another identity.
     #[must_use]
     pub fn editor_items(&self) -> Vec<OverflowItem> {
         self.front
@@ -1482,12 +1712,14 @@ impl Identities {
         self.snackbar_seq = self.snackbar_seq.wrapping_add(1);
         self.snackbar = None;
         self.confirm = None;
+        self.change.undo = None;
         self.change.snackbar = Some((self.snackbar_seq, said));
     }
 
-    /// The snackbar of how a Remove ended, or of the identity in front
-    /// leaving, while it is up, by its id: `SnackbarClosed` with that id
-    /// closes it. None has an action.
+    /// The snackbar of how a Remove or a change of the default ended, or
+    /// of the identity in front leaving, while it is up, by its id:
+    /// `SnackbarClosed` with that id closes it. Only a Make default done
+    /// has an action, [`Self::change_undo`].
     #[must_use]
     pub fn change_snackbar(&self) -> Option<(u64, &Said)> {
         self.change.snackbar.as_ref().map(|(id, said)| (*id, said))
@@ -1617,6 +1849,9 @@ impl Identities {
                 .then(|| self.kept_values(&h.key).cloned())
                 .flatten(),
             overflow: self.overflow(&h.key),
+            changing: self.changing_on(&h.key),
+            is_default: (self.changes && h.is_default).then_some(UiText::IdentityIsDefault),
+            default_help: (self.changes && h.is_default).then_some(UiText::IdentityDefaultHelp),
             remove_default: self.remove_default_line(h),
             needs_on: self.needs_on_line(h),
             key_missing: partly.then_some(UiText::KeyMissing),
@@ -2057,7 +2292,19 @@ impl Identities {
         {
             return Err(HeldProblem::DuplicateKey);
         }
+        // An Undo whose endpoint this list does not hold turned on is
+        // withdrawn: it would make a default that is off or gone (cards
+        // §5.2; `undo_is_withdrawn_when_the_previous_default_is_removed`).
+        let withdrawn = self.change.undo.as_ref().is_some_and(|u| {
+            !facts
+                .endpoints
+                .iter()
+                .any(|e| e.key == u.previous.key && e.on)
+        });
         self.change.profile = Some(facts);
+        if withdrawn {
+            self.withdraw_undo();
+        }
         Ok(())
     }
 

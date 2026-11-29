@@ -20,6 +20,7 @@ mod connect;
 pub mod cut;
 mod identities;
 mod identity_add;
+mod identity_default;
 mod identity_flow;
 mod identity_profile;
 mod identity_remove;
@@ -49,6 +50,7 @@ pub use identity_add::{
     AddDone, AddEnding, AddFocus, AddForm, AddFormView, AddFrom, AddIntent, AddValues,
     CreateControl, InPlace, Leave, PROGRESS_AFTER_MS,
 };
+pub use identity_default::{DefaultEnding, SnackbarUndo};
 pub use identity_flow::{
     Effect, IdentityFlow, Notice, RecoveryReason, ScreenId, Start, StepFailed, UncheckedRefused,
     Words,
