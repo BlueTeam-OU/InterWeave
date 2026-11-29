@@ -16,7 +16,13 @@
 //! `admin.shutdown`: an `admin.shutdown` over the admin socket is
 //! answered and then waits for [`ServedRuntime::stop`], which nothing
 //! here calls on its own.
+//!
+//! Each await here on the runtime or the IPC server is bounded by
+//! [`PATIENCE`] and panics naming its step past it, so a driver or
+//! stop-order regression fails the case by name rather than hanging it
+//! until the CI job is killed (`within`'s tests).
 
+use std::future::Future;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -36,7 +42,7 @@ pub use interweave_transport_composition::{OverlayFault, PublishHold};
 use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
 
-use super::Home;
+use super::{Home, PATIENCE};
 
 /// The daemon's request deadline when a request names none
 /// (`TRANSPORT.md`: 10 s), as `apps/transport-daemon` sets it.
@@ -67,7 +73,8 @@ impl ServedRuntime {
     ///
     /// # Panics
     /// At the first step that refuses, naming it: a held lock (the home
-    /// is served already), a missing key, a socket that will not bind.
+    /// is served already), a missing key, a socket that will not bind,
+    /// a bind or a composition not done within [`PATIENCE`].
     pub async fn start(home: &Home) -> Self {
         let paths = &home.paths;
         let profile = ProfileConfig::load(paths)
@@ -79,7 +86,7 @@ impl ServedRuntime {
             .expect("the home's identity key (Home::write_key)");
         let peer = identity.transport_identity().expect("a peer id");
         let sockets = socket_paths(home);
-        let listeners = bind_replacing_stale(&sockets)
+        let listeners = within("the IPC sockets bind", bind_replacing_stale(&sockets))
             .await
             .expect("the home's IPC sockets bind");
         assert!(
@@ -87,10 +94,13 @@ impl ServedRuntime {
             "the admin socket binds: {:?}",
             listeners.admin_error()
         );
-        let runtime = ComposedRuntime::start(
-            &identity,
-            &profile,
-            CompositionOptions::from_profile(&profile, paths),
+        let runtime = within(
+            "the runtime composes",
+            Box::pin(ComposedRuntime::start(
+                &identity,
+                &profile,
+                CompositionOptions::from_profile(&profile, paths),
+            )),
         )
         .await
         .expect("the runtime composes");
@@ -137,9 +147,11 @@ impl ServedRuntime {
     /// that changes the value is then answered with an error over the
     /// admin socket. A set to the value already in effect writes and
     /// publishes nothing, so it takes no failure.
+    ///
+    /// # Panics
+    /// When the runtime refuses it or does not take it within [`PATIENCE`].
     pub async fn fail_publishes(&self, count: usize) {
-        self.runtime
-            .fail_publishes(count)
+        within("fail_publishes", self.runtime.fail_publishes(count))
             .await
             .expect("the runtime takes the failure");
     }
@@ -150,11 +162,16 @@ impl ServedRuntime {
     /// `admin.endpoints.set_advertise` is answered for each fault over
     /// the admin socket is `served_runtime`'s
     /// `a_failed_overlay_write_answers_set_advertise_over_the_admin_socket`.
+    ///
+    /// # Panics
+    /// As [`Self::fail_publishes`].
     pub async fn fail_overlay_writes(&self, faults: Vec<OverlayFault>) {
-        self.runtime
-            .fail_overlay_writes(faults)
-            .await
-            .expect("the runtime takes the faults");
+        within(
+            "fail_overlay_writes",
+            self.runtime.fail_overlay_writes(faults),
+        )
+        .await
+        .expect("the runtime takes the faults");
     }
 
     /// Hold the publish of the next endpoint-set write -- a changing
@@ -162,11 +179,16 @@ impl ServedRuntime {
     /// before its answer, until the hold is released or dropped
     /// ([`ComposedRuntime::hold_next_endpoint_publish`]).
     /// [`PublishHold::reached`] says the write is held.
+    ///
+    /// # Panics
+    /// As [`Self::fail_publishes`].
     pub async fn hold_next_endpoint_publish(&self) -> PublishHold {
-        self.runtime
-            .hold_next_endpoint_publish()
-            .await
-            .expect("the runtime takes the hold")
+        within(
+            "hold_next_endpoint_publish",
+            self.runtime.hold_next_endpoint_publish(),
+        )
+        .await
+        .expect("the runtime takes the hold")
     }
 
     /// Whether `endpoint` is leased, read on the runtime's side: its own
@@ -174,10 +196,11 @@ impl ServedRuntime {
     /// uses. The row comes from the substrate's endpoint registry
     /// through its commander, not from the composition's driver, so it
     /// answers while a publish is held
-    /// (`served_runtime::a_lease_is_read_while_a_publish_is_held`).
+    /// (`served_runtime::a_held_publish_holds_the_answer_and_the_lease_is_read_during_it`).
     ///
     /// # Panics
-    /// When `endpoint` is not in the runtime's list.
+    /// When `endpoint` is not in the runtime's list, or the list is not
+    /// read within [`PATIENCE`].
     pub async fn lease_held(&self, endpoint: &EndpointId) -> bool {
         self.try_lease_held(endpoint)
             .await
@@ -189,6 +212,10 @@ impl ServedRuntime {
     ///
     /// # Errors
     /// The admin port's or the list's.
+    ///
+    /// # Panics
+    /// When `endpoint` is not in the runtime's list, or the list is not
+    /// read within [`PATIENCE`]: a hang is not the runtime's refusal.
     pub async fn try_lease_held(&self, endpoint: &EndpointId) -> Result<bool, TransportError> {
         Ok(self.try_row(endpoint).await?.lease.is_some())
     }
@@ -206,16 +233,19 @@ impl ServedRuntime {
             .advertise
     }
 
-    /// `endpoint`'s row in the runtime's own list.
+    /// `endpoint`'s row in the runtime's own list, the admin port and its
+    /// `leases()` within [`PATIENCE`].
     async fn try_row(&self, endpoint: &EndpointId) -> Result<EndpointAdminView, TransportError> {
-        let port = self
-            .runtime
-            .sessions()
-            .admin([AdminCapability::Endpoints].into())
-            .await?;
-        Ok(port
-            .leases()
-            .await?
+        let rows = within("the runtime's endpoint list", async {
+            self.runtime
+                .sessions()
+                .admin([AdminCapability::Endpoints].into())
+                .await?
+                .leases()
+                .await
+        })
+        .await?;
+        Ok(rows
             .into_iter()
             .find(|r| &r.endpoint == endpoint)
             .unwrap_or_else(|| panic!("{} is not in the runtime's list", endpoint.as_str())))
@@ -233,7 +263,9 @@ impl ServedRuntime {
     /// same overlays and key.
     ///
     /// # Panics
-    /// When the server task panicked or the runtime's stop failed.
+    /// When the server task panicked or the runtime's stop failed, or a
+    /// step -- the drain, the server's close, the runtime's stop -- is not
+    /// done within [`PATIENCE`], naming it.
     pub async fn stop(self) {
         let Self {
             runtime,
@@ -244,15 +276,34 @@ impl ServedRuntime {
         } = self;
         // A runtime that ended on its own cannot drain; the stop below
         // still runs, as the daemon's does.
-        let _ = runtime.drain().await;
+        let _ = within("stop: the runtime drains", runtime.drain()).await;
         let _ = stop_server.send(SHUTDOWN_GRACE);
-        server.await.expect("the IPC server stops");
-        runtime.stop().await.expect("the runtime stops");
+        within("stop: the IPC server closes", server)
+            .await
+            .expect("the IPC server stops");
+        within("stop: the runtime stops", runtime.stop())
+            .await
+            .expect("the runtime stops");
         for socket in [&sockets.data, &sockets.admin] {
             let _ = std::fs::remove_file(socket);
         }
         drop(lock);
     }
+}
+
+/// `work` within [`PATIENCE`].
+///
+/// # Panics
+/// Past it, naming `what`.
+async fn within<T>(what: &str, work: impl Future<Output = T>) -> T {
+    within_for(PATIENCE, what, work).await
+}
+
+/// `work` within `bound`; [`within`] with the bound a test can shorten.
+async fn within_for<T>(bound: Duration, what: &str, work: impl Future<Output = T>) -> T {
+    tokio::time::timeout(bound, work)
+        .await
+        .unwrap_or_else(|_| panic!("{what}: not done within {bound:?}"))
 }
 
 /// Drop `endpoint`'s `advertise` delta from `home`'s endpoint overlay, so
@@ -319,5 +370,32 @@ fn socket_paths(home: &Home) -> SocketPaths {
         run_dir,
         data,
         admin: home.admin_socket(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::within_for;
+
+    #[tokio::test]
+    #[should_panic(expected = "a step that hangs: not done within 50ms")]
+    async fn a_step_not_done_within_its_bound_panics_naming_it() {
+        within_for(
+            Duration::from_millis(50),
+            "a step that hangs",
+            std::future::pending::<()>(),
+        )
+        .await;
+    }
+
+    /// The control: a step done in time is answered its value.
+    #[tokio::test]
+    async fn a_step_done_within_its_bound_is_answered_its_value() {
+        assert_eq!(
+            within_for(Duration::from_millis(50), "a step", async { 7 }).await,
+            7
+        );
     }
 }
