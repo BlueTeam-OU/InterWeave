@@ -370,6 +370,14 @@ pub enum IdentityTold {
         /// How it ended.
         ending: interweave_human_ui_model::RemoveEnding,
     },
+    /// The profile's endpoint list answered
+    /// ([`interweave_human_ui_model::Identities::profile_told`]).
+    Profile(interweave_human_ui_model::ProfileFacts),
+    /// An identity left by the rule "An identity that cannot come back
+    /// leaves with nothing of it left" (identities §7): told after the
+    /// held list without it
+    /// ([`interweave_human_ui_model::Identities::left`]).
+    Left(EndpointId),
 }
 
 impl IdentityTold {
@@ -389,6 +397,8 @@ impl IdentityTold {
                 RemoveEnding::Unfinished => "remove not finished, the rows kept",
                 RemoveEnding::UnfinishedRows => "remove not finished, the rows deleted",
             },
+            Self::Profile(_) => "the endpoint list answered",
+            Self::Left(_) => "an identity that cannot come back left",
         }
     }
 }
@@ -831,6 +841,8 @@ mod tests {
             ended(RemoveEnding::Refused),
             ended(RemoveEnding::Unfinished),
             ended(RemoveEnding::UnfinishedRows),
+            IdentityTold::Profile(interweave_human_ui_model::ProfileFacts::default()),
+            IdentityTold::Left(id.clone()),
         ];
         let planted = [
             id.as_str().to_lowercase(),
