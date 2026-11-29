@@ -681,7 +681,16 @@ impl Desk {
         let options = self.window().get_app_options_label().to_string();
         self.press(&options);
         self.press(text(UiText::OwnCardTitle));
+        // The editor's overflow is drawn once the card's page has its
+        // first render with the root's can-add told; pressing before it
+        // found nothing on a slower CI runner.
+        self.until("the editor's overflow", |d| {
+            d.shows(text(UiText::IdentityOptions))
+        });
         self.press(text(UiText::IdentityOptions));
+        self.until("the overflow's menu", |d| {
+            d.shows(text(UiText::AddAnotherIdentity))
+        });
         self.press(text(UiText::AddAnotherIdentity));
         self.until("the form, its Name focused", |d| {
             d.window().get_cards_page() == CardsPage::AddIdentity && d.focus() == "add-name"
