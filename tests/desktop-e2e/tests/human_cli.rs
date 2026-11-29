@@ -1871,3 +1871,144 @@ async fn listen_with_endpoint_leases_the_one_named() {
     listener.stop();
     a_daemon.terminate().await;
 }
+
+/// A profile whose daemon serves, with an identity added over the admin
+/// socket as the desktop's add form adds one -- its key made in
+/// `endpoint-keys/`, the daemon writing the entry to the overlay -- and a
+/// pending-add record naming it in the store: what an add that was
+/// answered `added` leaves when the record's delete then failed. No
+/// desktop runs, since its start would settle the record (plan §30's
+/// settlement bullet); the store is opened here as the desktop opens it.
+async fn added_with_its_record() -> (Home, Daemon, EndpointId) {
+    use interweave_human_store::key_custody::FilesystemCustody;
+    use interweave_local_client_api::{
+        AdminBinding as _, AdminCapability, AdminPort as _, EndpointAddChange,
+    };
+
+    let home = Home::new("human-desktop");
+    let peer = Home::new("human-desktop").write_key();
+    home.write_key();
+    let ip = interweave_test_support::net::require_private_interface_v4();
+    home.write_config(&example(
+        "human-desktop.yaml",
+        &peer,
+        &format!("/ip4/{ip}/tcp/{}", free_port(ip)),
+        None,
+    ));
+    let mut daemon = home.start(&[]);
+    daemon.serving(&home).await;
+    runtime_up(&mut daemon).await;
+
+    let key = interweave_human_store::identity_key::create(&home.paths, &FilesystemCustody)
+        .expect("a key, as the form makes it");
+    let added = key.endpoint().clone();
+    let admin = home
+        .binding()
+        .admin([AdminCapability::Endpoints].into())
+        .await
+        .expect("an admin port");
+    assert_eq!(
+        admin
+            .add_endpoint(
+                interweave_profile_config::endpoint_key::key_file_name(&added),
+                "zelinda".to_owned(),
+                vec!["human-client".to_owned()],
+            )
+            .await,
+        Ok(EndpointAddChange::Added(added.clone()))
+    );
+    drop(admin);
+    let mut store = interweave_human_store::HumanStore::open_profile(
+        &home.paths,
+        &FilesystemCustody,
+        &human_endpoint(),
+        interweave_human_store::StoreOptions::default(),
+    )
+    .expect("the store, as the desktop opens it");
+    store.add_pending_add(&added).expect("the record");
+    drop(store);
+    (home, daemon, added)
+}
+
+/// The endpoints `identities list --json` printed, in order.
+fn listed_ids(out: &Output) -> Vec<String> {
+    lines(out)
+        .iter()
+        .map(|row| row["endpoint"].as_str().expect("an id").to_owned())
+        .collect()
+}
+
+/// The note `identities list` says when the record could not be read.
+const UNCHECKED: &str = "the message store could not be read";
+
+/// Ruling 4 of 2026-11-28, its first half against the shipped daemon:
+/// an identity the overlay added, which the daemon lists, is not printed
+/// while a pending-add record names it, and no note is said. The control:
+/// the record deleted, the same list prints it after the first identity,
+/// with no `--endpoint` naming it. Mutation: `admin::listed` without its
+/// filter -- the added id is printed with the record there.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn identities_list_prints_no_id_a_pending_add_record_names() {
+    let (home, mut daemon, added) = added_with_its_record().await;
+
+    let out = human(&home, &["identities", "list", "--json"], "");
+    assert_eq!(code(&out), Some(0), "{}", said(&out));
+    assert_eq!(listed_ids(&out), [human_id()], "{}", said(&out));
+    assert!(
+        !String::from_utf8_lossy(&out.stderr).contains(UNCHECKED),
+        "{}",
+        said(&out)
+    );
+
+    let mut store = interweave_human_store::HumanStore::open_profile(
+        &home.paths,
+        &interweave_human_store::key_custody::FilesystemCustody,
+        &human_endpoint(),
+        interweave_human_store::StoreOptions::default(),
+    )
+    .expect("the store");
+    assert!(store.forget_pending_add(&added).expect("deleted"));
+    drop(store);
+    let out = human(&home, &["identities", "list", "--json"], "");
+    assert_eq!(code(&out), Some(0), "{}", said(&out));
+    assert_eq!(
+        listed_ids(&out),
+        [human_id(), added.as_str().to_owned()],
+        "the control: the added identity, once no record names it: {}",
+        said(&out)
+    );
+    assert!(daemon.terminate().await.success(), "{}", daemon.log());
+}
+
+/// Ruling 4's third condition against the shipped daemon: a store that is
+/// there and does not open -- its key file moved away -- is said on
+/// stderr, the daemon's rows for the held identities are printed as it
+/// holds them, the one case in which an id a record names may be, and the
+/// exit is the list's: 0 with the daemon, 3 without it, as before.
+/// Mutations: the read's error taken as no record -- the note is missing;
+/// the read's error refusing the list -- exit 5 and no rows.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_store_that_does_not_open_prints_a_note_and_the_daemons_list_with_the_exit_unchanged() {
+    let (home, mut daemon, added) = added_with_its_record().await;
+    let key = interweave_human_store::store_key::key_path(&home.paths);
+    std::fs::rename(&key, key.with_extension("moved")).expect("the store key moved away");
+
+    let out = human(&home, &["identities", "list", "--json"], "");
+    assert_eq!(code(&out), Some(0), "{}", said(&out));
+    assert_eq!(
+        listed_ids(&out),
+        [human_id(), added.as_str().to_owned()],
+        "{}",
+        said(&out)
+    );
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains(UNCHECKED) && stderr.contains("key file is missing"),
+        "{}",
+        said(&out)
+    );
+
+    assert!(daemon.terminate().await.success(), "{}", daemon.log());
+    let out = human(&home, &["identities", "list", "--json"], "");
+    assert_eq!(code(&out), Some(3), "no daemon, as before: {}", said(&out));
+}
