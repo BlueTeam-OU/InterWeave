@@ -143,9 +143,14 @@ that supplies `RelayReservation` or `AutonatProbe` reaches it.
    connection the destination already holds — so it is class-gated
    for the infrastructure service and not wrapped in `Attributing`;
    and since 2026-09-26 it offers the hop protocol only while it
-   holds a verified direct address (`RELAY.md` §8's hop gate,
-   `hop_gate.rs`), refused PER REQUEST below the class gate, a
-   renewal on an open connection included;
+   serves a direct address (`RELAY.md` §8's hop gate, `hop_gate.rs`):
+   as first built a verified one alone, and since ADR-0035's
+   amendment of 2026-11-29 also one the operator declared
+   (`relay.server.declared_addresses`) that the AutoNAT driver does
+   not withhold -- the gate, not the Swarm, decides what the crate is
+   told, and a declaration is never an external address -- refused
+   PER REQUEST below the class gate, a renewal on an open connection
+   included;
    `tests/connectivity/tests/relay_server.rs` pins the retention,
    the gate shut on loopback (a reservation and a circuit refused as
    an unsupported protocol, the connection kept) and the stranger
