@@ -22,7 +22,8 @@
 
 use unicode_segmentation::UnicodeSegmentation as _;
 
-use crate::labels::{UiText, by_count, fill, isolated, placeholder_en};
+use crate::identity_add::{AddForm, AddFrom, AddValues};
+use crate::labels::{HostText, UiText, by_count, fill, isolated, placeholder_en};
 
 /// How many identities a profile holds at most: the profile's endpoint
 /// bound (`interweave-profile-config`'s `MAX_ENDPOINTS`), which this crate
@@ -134,14 +135,14 @@ pub struct Said {
 }
 
 impl Said {
-    const fn of(text: UiText) -> Self {
+    pub(crate) const fn of(text: UiText) -> Self {
         Self {
             text,
             values: Vec::new(),
         }
     }
 
-    fn with(mut self, name: &'static str, value: String) -> Self {
+    pub(crate) fn with(mut self, name: &'static str, value: String) -> Self {
         self.values.push((name, value));
         self
     }
@@ -299,6 +300,13 @@ pub enum FrontOutcome {
     /// it, switching nothing (identities §9, §16 Q7 a;
     /// `a_notification_of_no_one_identity_switches_only_to_the_one_with_news`).
     OpenSwitcher,
+    /// A row of Your identities was chosen: that identity's page opens
+    /// ([`Identities::identity_page`]), switching nothing (cards §5.1).
+    OpenPage(IdentityKey),
+    /// Your identities' Add an identity, or the card editor's Add another
+    /// identity: the root opens the add form, whose back arrow returns to
+    /// where it was opened from (identities §6.2).
+    OpenAdd(AddFrom),
 }
 
 /// Which notification was opened (identities §9).
@@ -316,10 +324,10 @@ pub enum NotificationOpened {
 /// snackbar, as a view returns it (cards §5.7.1, §5.7.3; identities §11),
 /// applied by [`Identities::act`].
 ///
-/// A type of its own rather than [`crate::Intent`] variants until a
-/// composition root carries identities out: every root matches `Intent`
-/// exhaustively, and nothing feeds a second identity in production yet
-/// (plan §30 step 1).
+/// A type of its own rather than [`crate::Intent`] variants: every root
+/// matches `Intent` exhaustively, so a variant there would change each
+/// of them, while these are carried out by app-core's model side alone
+/// (`ModelSide::take_identity_acts`; plan §30 step 1).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum IdentityIntent {
     /// The switch was activated: the switcher opens.
@@ -334,13 +342,28 @@ pub enum IdentityIntent {
     /// The switch's snackbar closed without its action: its time, a
     /// swipe, or another snackbar taking its place.
     SnackbarClosed(u64),
-    /// Your identities at the switcher's bottom: the switcher closes and
-    /// the root opens the page, switching nothing.
+    /// Your identities at the switcher's bottom, or in the app options:
+    /// the switcher closes and, with two or more held, the list opens,
+    /// switching nothing.
     OpenIdentities,
     /// Try again on a Could not start identity (identities §5.2): the
     /// root runs the assertion and the lease again; the model waits for
     /// the state the root reads back.
     TryAgain(IdentityKey),
+    /// Your identities was left by its back arrow, Escape or Back; or
+    /// the list, or an identity's page over it, was left by a way that
+    /// goes on to another page (another page taking the pane, Close
+    /// without saving onward, Chats), which closes the list under it too.
+    CloseIdentities,
+    /// A row of Your identities was chosen, by the identity it showed.
+    OpenRow(IdentityKey),
+    /// Your identities' Add an identity.
+    Add,
+    /// An identity's page was left by its back arrow, Escape, Back or a
+    /// valid Save: Your identities shows again, on that identity's row.
+    ClosePage,
+    /// The card editor's Add another identity, with one identity held.
+    AddAnother,
 }
 
 /// Where an act asks focus to go (identities §11's focus table).
@@ -351,6 +374,14 @@ pub enum IdentityFocus {
     Switch,
     /// The switcher's title: it opened (F1).
     SwitcherTitle,
+    /// Your identities' title: it opened (F4), or Done named a row that
+    /// is not held yet (the plan's answer to Q-U5).
+    IdentitiesTitle,
+    /// A row of Your identities, the one [`Identities::focus_row`]
+    /// names: Create ended Done (F6), with its card not saved too (F9).
+    Row,
+    /// `IdentityLimit` under Add: Add was chosen at the bound (F8).
+    Limit,
 }
 
 /// The switch's snackbar while it is up, by its id: a Switch back or a
@@ -489,6 +520,105 @@ pub struct ComposerLine {
     pub try_again: Option<TryAgainControl>,
 }
 
+/// One row of Your identities (cards §5.1, identities §6.1).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IdentityRow {
+    /// The identity whose page it opens.
+    pub key: IdentityKey,
+    /// Its name: its card's, else its alias.
+    pub name: String,
+    /// Its second line, the short `EndpointId`.
+    pub second_line: String,
+    /// That line's accessible name, `IdentityIdLabel`.
+    pub second_line_label: Said,
+    /// `IdentityDefault`, on the default identity's row alone.
+    pub default: Option<UiText>,
+    /// It is the identity in front: the check mark.
+    pub in_front: bool,
+    /// `IdentityInFront` in its accessible description, with the check
+    /// mark.
+    pub description: Option<UiText>,
+    /// Its state's line, when it cannot act now, where the switcher's row
+    /// shows it.
+    pub state: Option<Said>,
+    /// Try again, on a Could not start identity.
+    pub try_again: Option<TryAgainControl>,
+    /// `IdentityCardNotSaved`: Done made it and did not write its card.
+    pub card_not_saved: Option<UiText>,
+}
+
+/// Your identities' primary and what stands under it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AddControl {
+    /// `AddIdentity`.
+    pub text: UiText,
+    /// `IdentityLimit` under it, at the bound: Add then opens nothing.
+    pub limit: Option<UiText>,
+    /// Why Add is disabled, when it is: `StorageDegraded`, the notice the
+    /// app already shows above it while the store cannot write (cards
+    /// §5.1, "Store degraded"). Add then opens nothing.
+    pub disabled: Option<UiText>,
+}
+
+/// The alias line under an identity's card fields (identities §6.2,
+/// "The alias" and "Its Copy").
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AliasLine {
+    /// `IdentityAlias`, the alias its last value, bare: the alias grammar
+    /// is lowercase ASCII, and nothing touches it, so the line ends with
+    /// the alias a person copies by hand
+    /// (`the_alias_line_ends_with_the_alias_and_is_absent_without_one`).
+    pub said: Said,
+    /// The alias alone: what Copy puts on the clipboard, without the
+    /// line's words.
+    pub alias: String,
+    /// Copy's visible label, `CopyAlias`.
+    pub copy: UiText,
+    /// Copy's accessible name, `CopyAliasName`.
+    pub copy_name: UiText,
+    /// The snackbar once copied, where the platform confirms nothing
+    /// itself: `AliasCopied`.
+    pub copied: UiText,
+}
+
+/// The page of an identity, opened from its row of Your identities
+/// (cards §5.2; identities §6.2 step 4), apart from its card's fields,
+/// which are that identity's own model's. It has no overflow while two
+/// or more are held: Make default and Remove land together, later
+/// (architect-cto's ruling of 2026-11-28, plan §30; Q-A1 (a)).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IdentityPageView {
+    /// Whose page it is.
+    pub key: IdentityKey,
+    /// The app bar's subtitle: that identity's name (N10).
+    pub subtitle: String,
+    /// `IdentityNotInFront` under the app bar, when it is not the
+    /// identity in front.
+    pub not_in_front: Option<Said>,
+    /// The alias line and its Copy, for an identity with an alias.
+    pub alias: Option<AliasLine>,
+    /// The back arrow's accessible name, `BackToIdentities`.
+    pub back: UiText,
+    /// The add form's values that Done did not write: the editor opens
+    /// holding them as unsaved changes, for this session (F9).
+    pub unsaved: Option<AddValues>,
+}
+
+/// Your identities (cards §5.1, identities §6.1), top to bottom.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IdentitiesPage {
+    /// `IdentitiesTitle`.
+    pub title: UiText,
+    /// The shared-device statement, in the root's host's words.
+    pub statement: HostText,
+    /// `IdentitiesUnlisted`.
+    pub unlisted: UiText,
+    /// Every held identity, in the order held.
+    pub rows: Vec<IdentityRow>,
+    /// Add an identity, on a root that can add.
+    pub add: Option<AddControl>,
+}
+
 /// The lock screen's one entry (identities §9): the app's name and
 /// `MessagesChannel` ("New messages", the text `MessagesWaitingLocked`
 /// asks for). It has no field for a name or a count, whatever the number
@@ -531,6 +661,33 @@ pub struct Identities {
     snackbar_seq: u64,
     /// The newest focus request, by its own count.
     focus: Option<(u64, IdentityFocus)>,
+    /// The row the newest [`IdentityFocus::Row`] request names.
+    focus_row: Option<IdentityKey>,
+    /// Your identities is shown.
+    list_open: bool,
+    /// Whether Add is drawn and whether it opens the form.
+    add_gate: AddGate,
+    /// The identities whose card Done did not write, each with the form's
+    /// values, until a held list gives each a card's name: kept for the
+    /// session.
+    cards_not_saved: Vec<(IdentityKey, AddValues)>,
+    /// The identity whose page is shown, opened from its row.
+    page: Option<IdentityKey>,
+    /// The add form open, as the root holds it.
+    form: Option<AddForm>,
+    /// `ConfirmIdentityAdded` while it is up, by its snackbar id.
+    confirm: Option<(u64, Said)>,
+}
+
+/// What Your identities' Add depends on besides the bound.
+#[derive(Debug, Clone, Copy, Default)]
+struct AddGate {
+    /// The root can add an identity: false until it says so.
+    adds: bool,
+    /// The store cannot write now: Add is disabled (cards §5.1, "Store
+    /// degraded"), and the card editor's Add another identity (identities
+    /// §6.2, "With the store degraded").
+    store_degraded: bool,
 }
 
 impl Identities {
@@ -606,7 +763,15 @@ impl Identities {
         let was_sending = self
             .front_held()
             .map(|h| (h.key.clone(), h.state == IdentityState::Ready));
+        let was_named = self.shows_identity();
         self.held = held;
+        // A card saved since: its row no longer says that it was not.
+        let held = &self.held;
+        self.cards_not_saved.retain(|(key, _)| {
+            !held
+                .iter()
+                .any(|h| &h.key == key && h.card_name.as_deref().is_some_and(|n| !n.is_empty()))
+        });
         let mut change = HeldChange::default();
         if self.front_held().is_none() {
             self.front = self.fallback();
@@ -643,6 +808,17 @@ impl Identities {
         if !self.shows_identity() {
             self.switcher_open = false;
         }
+        // Back to one, there is no list. Only on the way down: Done may
+        // open it before the new identity is held, which then shows it
+        // (`done_before_the_new_identity_is_held_shows_the_list_when_it_is`).
+        if was_named && !self.shows_identity() {
+            self.list_open = false;
+        }
+        // A page of an identity no longer held has nothing to show, and
+        // with one held the card editor is that identity's page.
+        if !self.shows_identity() || self.page.as_ref().is_some_and(|p| self.get(p).is_none()) {
+            self.page = None;
+        }
         if !self.shows_identity() || self.previous.is_none() {
             self.snackbar = None;
         }
@@ -662,6 +838,7 @@ impl Identities {
         self.opening = None;
         self.switcher_open = false;
         self.snackbar = None;
+        self.page = None;
         self.front.as_ref()
     }
 
@@ -692,6 +869,9 @@ impl Identities {
             return FrontOutcome::Unchanged;
         };
         self.previous = Some(previous.clone());
+        // An identity's page is one identity's pane, which a switch
+        // closes (`Pane::IdentityPage`; `a_switch_closes_an_identitys_page`).
+        self.page = None;
         let switched = self.switched(to, previous, true, false);
         self.shown(&switched);
         FrontOutcome::Switched(switched)
@@ -701,6 +881,8 @@ impl Identities {
     /// to the switch unless a notification's Chats takes it.
     fn shown(&mut self, switched: &Switched) {
         self.snackbar_seq = self.snackbar_seq.wrapping_add(1);
+        // One snackbar at a time: the switch's replaces Done's.
+        self.confirm = None;
         self.snackbar = Some(ShownSwitchSnackbar {
             id: self.snackbar_seq,
             snackbar: switched.snackbar.clone(),
@@ -725,8 +907,11 @@ impl Identities {
     /// (`a_choice_is_taken_from_the_open_switcher_alone`); choosing the
     /// row in front closes it with nothing changed
     /// (`choosing_the_chosen_row_closes_the_switcher_with_nothing_changed`).
-    /// Your identities and Try again change nothing here: the root opens
-    /// the page or runs the retry.
+    /// Your identities, its rows and Add, and Try again switch nothing:
+    /// the list opens and closes here
+    /// (`your_identities_opens_from_the_switcher_and_focuses_its_title`),
+    /// and the root opens a row's page or the add form, or runs the
+    /// retry.
     pub fn act(&mut self, intent: IdentityIntent, unsaved_edit: bool) -> FrontOutcome {
         match intent {
             IdentityIntent::OpenSwitcher => {
@@ -767,14 +952,258 @@ impl Identities {
                 if self.snackbar.as_ref().map(|s| s.id) == Some(id) {
                     self.snackbar = None;
                 }
+                if self.confirm.as_ref().map(|(seq, _)| *seq) == Some(id) {
+                    self.confirm = None;
+                }
                 FrontOutcome::Unchanged
+            }
+            IdentityIntent::AddAnother => {
+                // Disabled while the store cannot write: it opens nothing
+                // (`add_another_is_disabled_while_the_store_is_degraded`).
+                if self.editor_overflow().is_some() && !self.editor_overflow_disabled() {
+                    FrontOutcome::OpenAdd(AddFrom::Card)
+                } else {
+                    FrontOutcome::Unchanged
+                }
             }
             IdentityIntent::OpenIdentities => {
                 self.switcher_open = false;
+                // With one identity there is no list: the root opens that
+                // identity's card (cards §5.1).
+                if self.shows_identity() {
+                    self.list_open = true;
+                    self.ask_focus(IdentityFocus::IdentitiesTitle);
+                }
                 FrontOutcome::Unchanged
             }
             IdentityIntent::TryAgain(_) => FrontOutcome::Unchanged,
+            IdentityIntent::CloseIdentities => {
+                self.list_open = false;
+                self.page = None;
+                FrontOutcome::Unchanged
+            }
+            IdentityIntent::OpenRow(key) => {
+                if self.identities_open() && self.get(&key).is_some() {
+                    // The page opens over the list; the identity in front
+                    // stays (`a_row_opens_that_identitys_page_and_switches_nothing`).
+                    self.page = Some(key.clone());
+                    FrontOutcome::OpenPage(key)
+                } else {
+                    FrontOutcome::Unchanged
+                }
+            }
+            IdentityIntent::ClosePage => {
+                // Back on the row it was opened from
+                // (`back_from_a_rows_page_returns_to_the_list_on_that_row`).
+                if let Some(key) = self.page.take()
+                    && self.identities_open()
+                {
+                    self.focus_row = Some(key);
+                    self.ask_focus(IdentityFocus::Row);
+                }
+                FrontOutcome::Unchanged
+            }
+            IdentityIntent::Add => {
+                // Disabled while the store cannot write: it opens nothing
+                // and moves no focus
+                // (`add_is_disabled_while_the_store_is_degraded`).
+                if !self.identities_open() || !self.add_gate.adds || self.add_gate.store_degraded {
+                    return FrontOutcome::Unchanged;
+                }
+                // Interim, Q-A2 (a), until the endpoint list's read lands
+                // (the plan's PR 4): the list knows no bound but the
+                // identities it holds, so below 64 held Add always opens
+                // the form, and an add refused `bound` shows
+                // `IdentityLimit` there in Create's place. No endpoint
+                // list is read here.
+                if self.can_add() {
+                    FrontOutcome::OpenAdd(AddFrom::Identities)
+                } else {
+                    self.ask_focus(IdentityFocus::Limit);
+                    FrontOutcome::Unchanged
+                }
+            }
         }
+    }
+
+    /// Whether Your identities is shown: opened, and two or more held.
+    #[must_use]
+    pub const fn identities_open(&self) -> bool {
+        self.list_open && self.shows_identity()
+    }
+
+    /// The root says whether it can add an identity: Add is drawn only
+    /// where it can (`add_is_drawn_only_on_a_root_that_can_add`).
+    pub const fn set_adds(&mut self, adds: bool) {
+        self.add_gate.adds = adds;
+    }
+
+    /// The store can write, or cannot, as the session says: while it
+    /// cannot, Add is disabled with the degraded notice as its reason
+    /// (`add_is_disabled_while_the_store_is_degraded`), and so is the
+    /// card editor's Add another identity
+    /// (`add_another_is_disabled_while_the_store_is_degraded`).
+    pub const fn set_store_degraded(&mut self, degraded: bool) {
+        self.add_gate.store_degraded = degraded;
+    }
+
+    /// The add form as the root holds it now, which a view draws: the
+    /// root tells every identity's model the same form, so a switch does
+    /// not lose it.
+    pub fn set_form(&mut self, form: Option<AddForm>) {
+        self.form = form;
+    }
+
+    /// The add form open, if one is.
+    #[must_use]
+    pub const fn add_form(&self) -> Option<&AddForm> {
+        self.form.as_ref()
+    }
+
+    /// Done's `ConfirmIdentityAdded` (identities §6.2 step 4): it
+    /// replaces the switch's snackbar, and a view announces it once by
+    /// its id ([`Self::added_snackbar`]); `SnackbarClosed` with that id
+    /// closes it.
+    pub fn confirm_added(&mut self, said: Said) {
+        self.snackbar_seq = self.snackbar_seq.wrapping_add(1);
+        self.snackbar = None;
+        self.confirm = Some((self.snackbar_seq, said));
+    }
+
+    /// `ConfirmIdentityAdded`, while it is up, by its id.
+    #[must_use]
+    pub fn added_snackbar(&self) -> Option<(u64, &Said)> {
+        self.confirm.as_ref().map(|(id, said)| (*id, said))
+    }
+
+    /// The card editor's overflow item while one identity is held on a
+    /// root that can add: `AddAnotherIdentity` (cards §5.2). With two or
+    /// more held the editor is the first identity's page, whose overflow
+    /// holds nothing until Make default lands with Remove (Q-A1 (a)), so
+    /// no overflow is drawn (identities F28;
+    /// `the_editors_overflow_offers_add_another_with_one_held_alone`).
+    #[must_use]
+    pub const fn editor_overflow(&self) -> Option<UiText> {
+        if self.held.len() == 1 && self.add_gate.adds {
+            Some(UiText::AddAnotherIdentity)
+        } else {
+            None
+        }
+    }
+
+    /// Whether the card editor's `AddAnotherIdentity` is drawn disabled:
+    /// while the store cannot write, as Your identities' Add (identities
+    /// §6.2, "With the store degraded"). It stays an item of
+    /// [`Self::editor_overflow`], so the overflow button stays drawn
+    /// (F28), and it gives no reason of its own: the app's
+    /// `StorageDegraded` notice names it
+    /// (`add_another_is_disabled_while_the_store_is_degraded`).
+    #[must_use]
+    pub const fn editor_overflow_disabled(&self) -> bool {
+        self.add_gate.store_degraded
+    }
+
+    /// A Create ended Done with `key` (identities §6.2 step 4): Your
+    /// identities opens on its row (F6). `kept` is the form's values when
+    /// its card was not saved: the row then says so (F9) and its page
+    /// opens holding them, until a held list gives it a card's name;
+    /// `None` when the card was saved. A row not held yet is not waited
+    /// for: the title takes focus.
+    pub fn added(&mut self, key: &IdentityKey, kept: Option<AddValues>) {
+        self.switcher_open = false;
+        self.list_open = true;
+        if let Some(values) = kept {
+            if let Some((_, held)) = self.cards_not_saved.iter_mut().find(|(k, _)| k == key) {
+                *held = values;
+            } else {
+                // As many as a profile holds; a mark past that is dropped,
+                // the oldest first, so the list stays bounded.
+                if self.cards_not_saved.len() >= IDENTITY_CAP {
+                    self.cards_not_saved.remove(0);
+                }
+                self.cards_not_saved.push((key.clone(), values));
+            }
+        }
+        if self.get(key).is_some() {
+            self.focus_row = Some(key.clone());
+            self.ask_focus(IdentityFocus::Row);
+        } else {
+            self.ask_focus(IdentityFocus::IdentitiesTitle);
+        }
+    }
+
+    /// Your identities, while it is shown.
+    #[must_use]
+    pub fn your_identities(&self) -> Option<IdentitiesPage> {
+        if !self.identities_open() {
+            return None;
+        }
+        let rows = self
+            .held
+            .iter()
+            .map(|h| {
+                let in_front = self.front.as_ref() == Some(&h.key);
+                IdentityRow {
+                    key: h.key.clone(),
+                    name: h.name().into_owned(),
+                    second_line: h.key.short(),
+                    second_line_label: Self::id_label_of(&h.key),
+                    default: h.is_default.then_some(UiText::IdentityDefault),
+                    in_front,
+                    description: in_front.then_some(UiText::IdentityInFront),
+                    state: self.state_line(h),
+                    try_again: try_again(h.state),
+                    card_not_saved: self
+                        .kept_values(&h.key)
+                        .map(|_| UiText::IdentityCardNotSaved),
+                }
+            })
+            .collect();
+        Some(IdentitiesPage {
+            title: UiText::IdentitiesTitle,
+            statement: HostText::IdentitiesShareDevice,
+            unlisted: UiText::IdentitiesUnlisted,
+            rows,
+            add: self.add_gate.adds.then(|| AddControl {
+                text: UiText::AddIdentity,
+                limit: (!self.can_add()).then_some(UiText::IdentityLimit),
+                disabled: self
+                    .add_gate
+                    .store_degraded
+                    .then_some(UiText::StorageDegraded),
+            }),
+        })
+    }
+
+    /// The form's values Done kept for `key`, its card not saved.
+    fn kept_values(&self, key: &IdentityKey) -> Option<&AddValues> {
+        self.cards_not_saved
+            .iter()
+            .find(|(k, _)| k == key)
+            .map(|(_, values)| values)
+    }
+
+    /// The page of the identity opened from its row, while it is shown:
+    /// with two or more held, the identity held.
+    #[must_use]
+    pub fn identity_page(&self) -> Option<IdentityPageView> {
+        let h = self.named(self.page.as_ref()?)?;
+        Some(IdentityPageView {
+            key: h.key.clone(),
+            subtitle: h.name().into_owned(),
+            not_in_front: self.not_in_front_line(&h.key),
+            alias: (!h.alias.is_empty()).then(|| AliasLine {
+                // Bare, not isolated: an isolate's closing mark would be
+                // the line's last character, after the alias.
+                said: Said::of(UiText::IdentityAlias).with("alias", h.alias.clone()),
+                alias: h.alias.clone(),
+                copy: UiText::CopyAlias,
+                copy_name: UiText::CopyAliasName,
+                copied: UiText::AliasCopied,
+            }),
+            back: UiText::BackToIdentities,
+            unsaved: self.kept_values(&h.key).cloned(),
+        })
     }
 
     /// Whether the switcher is open: with two or more held alone.
@@ -794,6 +1223,12 @@ impl Identities {
     #[must_use]
     pub const fn focus_request(&self) -> Option<(u64, IdentityFocus)> {
         self.focus
+    }
+
+    /// The row an [`IdentityFocus::Row`] request names.
+    #[must_use]
+    pub const fn focus_row(&self) -> Option<&IdentityKey> {
+        self.focus_row.as_ref()
     }
 
     fn switched(
@@ -873,6 +1308,7 @@ impl Identities {
         };
         self.previous = Some(previous.clone());
         self.switcher_open = false;
+        self.page = None;
         self.opening = Some(Opening {
             to: to.clone(),
             previous,
@@ -1162,7 +1598,10 @@ impl Identities {
         })
     }
 
-    /// Whether Add is offered: below [`IDENTITY_CAP`].
+    /// Whether Add opens the form: below [`IDENTITY_CAP`] held. Interim,
+    /// Q-A2 (a): the identities held are the one count the list has until
+    /// the endpoint list's read lands, which counts every endpoint of the
+    /// profile (cards §5.1, "At the bound").
     #[must_use]
     pub const fn can_add(&self) -> bool {
         self.held.len() < IDENTITY_CAP
@@ -2174,5 +2613,548 @@ mod tests {
         let after = m.switch_view().expect("two or more held");
         assert_eq!(after.least, "Wol", "the premise: another in front");
         assert_eq!(after.leasts, every, "the same, whoever is in front");
+    }
+
+    fn page(m: &Identities) -> IdentitiesPage {
+        m.your_identities().expect("Your identities shown")
+    }
+
+    fn row<'a>(page: &'a IdentitiesPage, tag: &str) -> &'a IdentityRow {
+        page.rows
+            .iter()
+            .find(|r| r.key == key(tag))
+            .expect("the row")
+    }
+
+    /// F4: Your identities at the switcher's bottom closes the switcher,
+    /// opens the list -- it opened nothing before (identities §6.1, U3)
+    /// -- and its title takes focus; nothing switches. Mutation: the
+    /// act left as it was, closing the switcher alone.
+    #[test]
+    fn your_identities_opens_from_the_switcher_and_focuses_its_title() {
+        let mut m = model(&["a", "b"]);
+        m.act(IdentityIntent::OpenSwitcher, false);
+        assert_eq!(
+            m.act(IdentityIntent::OpenIdentities, false),
+            FrontOutcome::Unchanged
+        );
+        assert!(!m.switcher_open());
+        assert!(m.identities_open());
+        assert_eq!(focus(&m), Some(IdentityFocus::IdentitiesTitle));
+        assert_eq!(m.front(), Some(&key("a")), "nothing switched");
+        let p = page(&m);
+        assert_eq!(p.title, UiText::IdentitiesTitle);
+        assert_eq!(p.statement, HostText::IdentitiesShareDevice);
+        assert_eq!(p.unlisted, UiText::IdentitiesUnlisted);
+
+        assert_eq!(
+            m.act(IdentityIntent::CloseIdentities, false),
+            FrontOutcome::Unchanged
+        );
+        assert!(m.your_identities().is_none(), "closed");
+    }
+
+    /// Cards §5.1: the list is shown while two or more are held; with
+    /// one, the root opens that identity's card and the list opens
+    /// nothing, then or when a second identity arrives unasked. Back to
+    /// one, an open list closes. Mutation: the list opened whatever is
+    /// held.
+    #[test]
+    fn with_one_identity_there_is_no_list() {
+        let mut m = model(&["a"]);
+        m.act(IdentityIntent::OpenIdentities, false);
+        assert!(m.your_identities().is_none());
+        assert_eq!(focus(&m), None, "no title to focus");
+        m.held_changed(holding(&["a", "b"])).expect("held");
+        assert!(m.your_identities().is_none(), "not opened by the arrival");
+
+        m.act(IdentityIntent::OpenIdentities, false);
+        assert!(m.your_identities().is_some());
+        m.held_changed(holding(&["a"])).expect("held");
+        assert!(m.your_identities().is_none());
+        m.held_changed(holding(&["a", "b"])).expect("held");
+        assert!(m.your_identities().is_none(), "closed on the way to one");
+    }
+
+    /// Cards §5.1 and identities §6.1: each row, in the order held,
+    /// reads its name -- the card's, else the alias -- its short
+    /// `EndpointId` with `IdentityIdLabel`, `IdentityDefault` on the
+    /// default's row alone, and the check mark with `IdentityInFront` on
+    /// the identity in front alone; a row that cannot act shows its
+    /// state and Try again as the switcher's does. A row opens its page
+    /// and switches nothing. Mutation: every row marked in use.
+    #[test]
+    fn a_row_reads_its_name_its_short_id_default_and_in_use() {
+        let mut m = Identities::new();
+        let mut held = holding(&["a", "b", "c"]);
+        held[1].card_name = None;
+        held[2].state = IdentityState::NotHidden;
+        m.held_changed(held).expect("held");
+        m.start(Some(key("c")));
+        m.act(IdentityIntent::OpenIdentities, false);
+        let p = page(&m);
+        let keys: Vec<_> = p.rows.iter().map(|r| r.key.clone()).collect();
+        assert_eq!(keys, [key("a"), key("b"), key("c")], "the held order");
+
+        let first = row(&p, "a");
+        assert_eq!(first.name, "Name a");
+        assert_eq!(first.second_line, key("a").short());
+        assert_eq!(first.second_line_label.text, UiText::IdentityIdLabel);
+        assert_eq!(
+            first.second_line_label.values,
+            [("short", key("a").short())]
+        );
+        assert_eq!(first.default, Some(UiText::IdentityDefault));
+        assert!(!first.in_front);
+        assert_eq!(first.description, None);
+        assert_eq!(first.state, None);
+
+        let second = row(&p, "b");
+        assert_eq!(second.name, "alias-b", "no card: the alias");
+        assert_eq!(second.default, None);
+        assert!(!second.in_front);
+
+        let third = row(&p, "c");
+        assert!(third.in_front);
+        assert_eq!(third.description, Some(UiText::IdentityInFront));
+        assert_eq!(
+            third.state.as_ref().map(|s| s.text),
+            Some(UiText::IdentityNotHidden)
+        );
+        assert_eq!(third.try_again.map(|t| t.enabled), Some(true));
+        assert_eq!(p.rows.iter().filter(|r| r.in_front).count(), 1);
+
+        assert_eq!(
+            m.act(IdentityIntent::OpenRow(key("b")), false),
+            FrontOutcome::OpenPage(key("b"))
+        );
+        assert_eq!(m.front(), Some(&key("c")), "opening switched nothing");
+        assert_eq!(
+            m.act(IdentityIntent::OpenRow(key("z")), false),
+            FrontOutcome::Unchanged,
+            "not held"
+        );
+    }
+
+    /// Android composes its roster with no add (plan §1.1, "Root can
+    /// add"): Add is drawn only where the root said it can add, and is
+    /// not drawn until it says so. Mutation: a root that can add by
+    /// default.
+    #[test]
+    fn add_is_drawn_only_on_a_root_that_can_add() {
+        let mut m = model(&["a", "b"]);
+        m.act(IdentityIntent::OpenIdentities, false);
+        assert_eq!(page(&m).add, None);
+        assert_eq!(m.act(IdentityIntent::Add, false), FrontOutcome::Unchanged);
+
+        m.set_adds(true);
+        assert_eq!(
+            page(&m).add,
+            Some(AddControl {
+                text: UiText::AddIdentity,
+                limit: None,
+                disabled: None,
+            })
+        );
+        assert_eq!(
+            m.act(IdentityIntent::Add, false),
+            FrontOutcome::OpenAdd(AddFrom::Identities)
+        );
+
+        m.set_adds(false);
+        assert_eq!(page(&m).add, None);
+    }
+
+    /// F8 and cards §5.1, "At the bound", in the interim of Q-A2 (a): the
+    /// list counts the identities held, so with 63 held Add opens the
+    /// form, and with 64 -- `IDENTITY_CAP`, the profile's bound -- it
+    /// opens nothing, `IdentityLimit` stands under it and takes focus.
+    /// Mutation: `<=` for `<` in `can_add`.
+    #[test]
+    fn at_the_bound_add_opens_nothing_and_the_limit_takes_focus() {
+        let tags: Vec<String> = (0..IDENTITY_CAP).map(|n| format!("i{n}")).collect();
+        let tags: Vec<&str> = tags.iter().map(String::as_str).collect();
+        let mut m = model(&tags[..IDENTITY_CAP - 1]);
+        m.set_adds(true);
+        m.act(IdentityIntent::OpenIdentities, false);
+        assert_eq!(page(&m).add.and_then(|a| a.limit), None);
+        assert_eq!(
+            m.act(IdentityIntent::Add, false),
+            FrontOutcome::OpenAdd(AddFrom::Identities)
+        );
+
+        m.held_changed(holding(&tags)).expect("64 held");
+        assert_eq!(
+            page(&m).add.and_then(|a| a.limit),
+            Some(UiText::IdentityLimit)
+        );
+        assert_eq!(m.act(IdentityIntent::Add, false), FrontOutcome::Unchanged);
+        assert_eq!(focus(&m), Some(IdentityFocus::Limit));
+    }
+
+    /// F6 and F9, identities §6.2's last outcome: Done opens the list on
+    /// the new row; with its card not saved the row is named by its
+    /// alias and says `IdentityCardNotSaved` until a held list gives it a
+    /// card's name, whatever else that list changes. A row not held yet
+    /// sends focus to the title (Q-U5). The marks are as many as a
+    /// profile holds. Mutation: the mark kept when the card is saved.
+    #[test]
+    fn a_row_whose_card_was_not_saved_says_so_until_its_card_is_saved() {
+        let mut m = model(&["a", "b"]);
+        let mut held = holding(&["a", "b", "c"]);
+        held[2].card_name = None;
+        m.held_changed(held.clone()).expect("held");
+        m.added(&key("c"), Some(AddValues::default()));
+        assert_eq!(focus(&m), Some(IdentityFocus::Row));
+        assert_eq!(m.focus_row(), Some(&key("c")));
+        let p = page(&m);
+        let c = row(&p, "c");
+        assert_eq!(c.name, "alias-c");
+        assert_eq!(c.card_not_saved, Some(UiText::IdentityCardNotSaved));
+        assert_eq!(row(&p, "b").card_not_saved, None);
+
+        held[2].unread = 3;
+        m.held_changed(held.clone()).expect("held");
+        assert_eq!(
+            row(&page(&m), "c").card_not_saved,
+            Some(UiText::IdentityCardNotSaved),
+            "still no card"
+        );
+        held[2].card_name = Some("Name c".to_owned());
+        m.held_changed(held).expect("held");
+        assert_eq!(row(&page(&m), "c").card_not_saved, None, "saved");
+
+        m.added(&key("b"), None);
+        assert_eq!(row(&page(&m), "b").card_not_saved, None);
+        assert_eq!(focus(&m), Some(IdentityFocus::Row));
+        assert_eq!(m.focus_row(), Some(&key("b")));
+        m.added(&key("not-held"), None);
+        assert_eq!(focus(&m), Some(IdentityFocus::IdentitiesTitle));
+
+        for n in 0..=IDENTITY_CAP {
+            m.added(&key(&format!("x{n}")), Some(AddValues::default()));
+        }
+        assert_eq!(m.cards_not_saved.len(), IDENTITY_CAP);
+        assert!(m.kept_values(&key("x0")).is_none(), "the oldest went");
+    }
+
+    /// With one identity held before, Done may come before the new
+    /// identity is held: the list it opened shows once that identity is,
+    /// a held list of one in between closing nothing (identities §6.2
+    /// step 4, Q-U5). Mutation: any held list of one closing the list.
+    #[test]
+    fn done_before_the_new_identity_is_held_shows_the_list_when_it_is() {
+        let mut m = model(&["a"]);
+        m.added(&key("c"), Some(AddValues::default()));
+        assert!(m.your_identities().is_none(), "one held: no list yet");
+        assert_eq!(focus(&m), Some(IdentityFocus::IdentitiesTitle));
+        let mut one = holding(&["a"]);
+        one[0].unread = 1;
+        m.held_changed(one).expect("held");
+        let mut held = holding(&["a", "c"]);
+        held[1].card_name = None;
+        m.held_changed(held).expect("held");
+        let p = page(&m);
+        assert_eq!(
+            row(&p, "c").card_not_saved,
+            Some(UiText::IdentityCardNotSaved)
+        );
+    }
+
+    /// Cards §5.7.3 and `Pane::YourIdentities`: Your identities belongs
+    /// to no identity, so a switch leaves it open and its check mark
+    /// moves to the new identity in front. Mutation: a switch closing
+    /// the list.
+    #[test]
+    fn the_list_stays_across_a_switch_and_its_check_mark_moves() {
+        let mut m = model(&["a", "b"]);
+        m.act(IdentityIntent::OpenIdentities, false);
+        assert!(row(&page(&m), "a").in_front);
+        assert!(!Pane::YourIdentities.closes_on_switch());
+
+        switched(m.switch(&key("b"), false));
+        let p = page(&m);
+        assert!(!row(&p, "a").in_front);
+        assert!(row(&p, "b").in_front);
+        assert_eq!(row(&p, "b").description, Some(UiText::IdentityInFront));
+    }
+
+    fn opened_page(m: &Identities) -> IdentityPageView {
+        m.identity_page().expect("an identity's page shown")
+    }
+
+    /// Cards §5.1 and identities §6.2 step 4: a row of Your identities
+    /// opens that identity's page, the identity in front unchanged and
+    /// nothing switched; a row chosen with the list closed opens nothing.
+    /// Mutation: opening the row switches to it.
+    #[test]
+    fn a_row_opens_that_identitys_page_and_switches_nothing() {
+        let mut m = model(&["a", "b"]);
+        m.act(IdentityIntent::OpenIdentities, false);
+        assert_eq!(
+            m.act(IdentityIntent::OpenRow(key("b")), false),
+            FrontOutcome::OpenPage(key("b"))
+        );
+        assert_eq!(m.front(), Some(&key("a")), "nothing switched");
+        assert_eq!(m.previous(), None);
+        assert_eq!(m.switch_snackbar(), None);
+        assert_eq!(opened_page(&m).key, key("b"));
+
+        m.act(IdentityIntent::CloseIdentities, false);
+        assert_eq!(m.identity_page(), None, "the list's close closes it");
+        assert_eq!(
+            m.act(IdentityIntent::OpenRow(key("b")), false),
+            FrontOutcome::Unchanged,
+            "no list, no row to choose"
+        );
+        assert_eq!(m.identity_page(), None);
+    }
+
+    /// Identities §5's N10 and cards §5.7.2: the page names its identity
+    /// as its subtitle and, when it is not the identity in front, says so
+    /// with `IdentityNotInFront`, naming both; the page of the identity in
+    /// front does not. Mutation: the line given on the front's page too.
+    #[test]
+    fn a_page_not_in_front_says_whose_it_is_and_the_fronts_page_does_not() {
+        let mut m = model(&["a", "b"]);
+        m.act(IdentityIntent::OpenIdentities, false);
+        m.act(IdentityIntent::OpenRow(key("b")), false);
+        let p = opened_page(&m);
+        assert_eq!(p.subtitle, "Name b");
+        let line = p.not_in_front.expect("not in front");
+        assert_eq!(line.text, UiText::IdentityNotInFront);
+        assert_eq!(
+            line.english(),
+            format!(
+                "You are using {}. What you change on this page applies to {}.",
+                name("a"),
+                name("b")
+            )
+        );
+        assert_eq!(p.back, UiText::BackToIdentities);
+
+        m.act(IdentityIntent::ClosePage, false);
+        m.act(IdentityIntent::OpenRow(key("a")), false);
+        let p = opened_page(&m);
+        assert_eq!(p.subtitle, "Name a");
+        assert_eq!(p.not_in_front, None, "the front's own page");
+    }
+
+    /// Identities §6.2, "The alias" and "Its Copy": the page shows
+    /// `IdentityAlias` with the alias its last characters, bare -- no
+    /// isolate or punctuation after it -- and Copy, labelled `CopyAlias`,
+    /// named `CopyAliasName`, putting the alias alone on the clipboard
+    /// and confirmed by `AliasCopied`; an identity with no alias (a first
+    /// identity authored without one) has no line. Mutation: the alias
+    /// isolated as a name is.
+    #[test]
+    fn the_alias_line_ends_with_the_alias_and_is_absent_without_one() {
+        let mut held = holding(&["a", "b"]);
+        held[1].alias = "anna-rossi".to_owned();
+        held[0].alias = String::new();
+        let mut m = Identities::new();
+        m.held_changed(held).expect("held");
+        m.start(None);
+        m.act(IdentityIntent::OpenIdentities, false);
+        m.act(IdentityIntent::OpenRow(key("b")), false);
+        let alias = opened_page(&m).alias.expect("an alias line");
+        assert_eq!(alias.said.text, UiText::IdentityAlias);
+        let line = alias.said.english();
+        assert!(line.ends_with(": anna-rossi"), "{line:?}");
+        assert_eq!(alias.alias, "anna-rossi", "the alias alone");
+        assert_eq!(alias.copy, UiText::CopyAlias);
+        assert_eq!(alias.copy_name, UiText::CopyAliasName);
+        assert_eq!(alias.copied, UiText::AliasCopied);
+        assert!(
+            placeholder_en::text(alias.copy_name).starts_with(placeholder_en::text(alias.copy)),
+            "the accessible name begins with the visible label (WCAG 2.5.3)"
+        );
+
+        m.act(IdentityIntent::ClosePage, false);
+        m.act(IdentityIntent::OpenRow(key("a")), false);
+        assert_eq!(opened_page(&m).alias, None, "no alias, no line");
+    }
+
+    /// Identities §6.2: Back from a row's page returns to Your
+    /// identities, focus on that row; Back with no page open moves
+    /// nothing. Mutation: focus sent to the list's title.
+    #[test]
+    fn back_from_a_rows_page_returns_to_the_list_on_that_row() {
+        let mut m = model(&["a", "b", "c"]);
+        m.act(IdentityIntent::OpenIdentities, false);
+        m.act(IdentityIntent::OpenRow(key("c")), false);
+        assert_eq!(
+            m.act(IdentityIntent::ClosePage, false),
+            FrontOutcome::Unchanged
+        );
+        assert_eq!(m.identity_page(), None);
+        assert!(m.identities_open(), "the list shows again");
+        assert_eq!(focus(&m), Some(IdentityFocus::Row));
+        assert_eq!(m.focus_row(), Some(&key("c")));
+
+        let before = m.focus_request();
+        m.act(IdentityIntent::ClosePage, false);
+        assert_eq!(m.focus_request(), before, "no page, nothing moves");
+    }
+
+    /// F9 and cards §5.2: the page of a row whose card Done did not write
+    /// opens holding the form's values, as unsaved changes; another
+    /// row's page holds none, and once a held list gives that identity a
+    /// card's name its page holds none either. Mutation: the values not
+    /// kept by `added`.
+    #[test]
+    fn a_page_opened_from_a_card_not_saved_row_holds_the_forms_values_unsaved() {
+        let mut m = model(&["a", "b"]);
+        let mut held = holding(&["a", "b", "c"]);
+        held[2].card_name = None;
+        m.held_changed(held.clone()).expect("held");
+        let values = AddValues {
+            name: "Anna".to_owned(),
+            surname: "Rossi".to_owned(),
+            photo: false,
+        };
+        m.added(&key("c"), Some(values.clone()));
+        m.act(IdentityIntent::OpenRow(key("c")), false);
+        assert_eq!(opened_page(&m).unsaved, Some(values));
+        m.act(IdentityIntent::ClosePage, false);
+        m.act(IdentityIntent::OpenRow(key("b")), false);
+        assert_eq!(opened_page(&m).unsaved, None, "another identity's");
+
+        m.act(IdentityIntent::ClosePage, false);
+        held[2].card_name = Some("Anna Rossi".to_owned());
+        m.held_changed(held).expect("held");
+        m.act(IdentityIntent::OpenRow(key("c")), false);
+        assert_eq!(opened_page(&m).unsaved, None, "its card saved since");
+    }
+
+    /// Identities §5.3 and `Pane::IdentityPage`: an identity's page is one
+    /// identity's pane, so a switch closes it, as does a notification's
+    /// switch; the list under it stays. A page whose identity is no longer
+    /// held closes too. Mutation: a switch leaving the page open.
+    #[test]
+    fn a_switch_closes_an_identitys_page() {
+        assert!(Pane::IdentityPage.closes_on_switch());
+        let mut m = model(&["a", "b", "c"]);
+        m.act(IdentityIntent::OpenIdentities, false);
+        m.act(IdentityIntent::OpenRow(key("b")), false);
+        switched(m.switch(&key("c"), false));
+        assert_eq!(m.identity_page(), None);
+        assert!(m.identities_open(), "the list stays");
+
+        m.act(IdentityIntent::OpenRow(key("b")), false);
+        let opened = m.open_notification(NotificationOpened::Identity(key("a")), false, 0);
+        assert!(matches!(opened, FrontOutcome::Opening(_)), "{opened:?}");
+        assert_eq!(m.identity_page(), None, "a notification's switch");
+
+        m.act(IdentityIntent::OpenRow(key("b")), false);
+        m.held_changed(holding(&["a", "c"])).expect("held");
+        assert_eq!(m.identity_page(), None, "b no longer held");
+    }
+
+    /// Cards §5.1, "Store degraded": while the store cannot write, Add is
+    /// drawn disabled with the degraded notice, `StorageDegraded`, as its
+    /// reason, and choosing it opens nothing and moves no focus; once the
+    /// store writes again Add opens the form. Mutation: the fact ignored
+    /// by `act` and by the view.
+    #[test]
+    fn add_is_disabled_while_the_store_is_degraded() {
+        let mut m = model(&["a", "b"]);
+        m.set_adds(true);
+        m.act(IdentityIntent::OpenIdentities, false);
+        m.set_store_degraded(true);
+        assert_eq!(
+            page(&m).add.and_then(|a| a.disabled),
+            Some(UiText::StorageDegraded)
+        );
+        let before = m.focus_request();
+        assert_eq!(m.act(IdentityIntent::Add, false), FrontOutcome::Unchanged);
+        assert_eq!(m.focus_request(), before);
+
+        m.set_store_degraded(false);
+        assert_eq!(page(&m).add.and_then(|a| a.disabled), None);
+        assert_eq!(
+            m.act(IdentityIntent::Add, false),
+            FrontOutcome::OpenAdd(AddFrom::Identities)
+        );
+    }
+
+    /// Cards §5.2 and identities F28: the card editor's overflow offers
+    /// Add another identity with one identity held on a root that can add,
+    /// and it opens the form from the card; with two or more held the
+    /// first identity's overflow holds nothing in this build (Q-A1 (a)),
+    /// so none is drawn and the act opens nothing. Mutation: the item
+    /// offered whatever the number held.
+    #[test]
+    fn the_editors_overflow_offers_add_another_with_one_held_alone() {
+        let mut m = model(&["a"]);
+        assert_eq!(m.editor_overflow(), None, "a root that cannot add");
+        m.set_adds(true);
+        assert_eq!(m.editor_overflow(), Some(UiText::AddAnotherIdentity));
+        assert_eq!(
+            m.act(IdentityIntent::AddAnother, false),
+            FrontOutcome::OpenAdd(AddFrom::Card)
+        );
+        m.held_changed(holding(&["a", "b"])).expect("held");
+        assert_eq!(m.editor_overflow(), None);
+        assert_eq!(
+            m.act(IdentityIntent::AddAnother, false),
+            FrontOutcome::Unchanged
+        );
+    }
+
+    /// Identities §6.2, "With the store degraded" (acceptance 11d's
+    /// second run): with one identity held the card editor's Add another
+    /// identity stays an item, disabled, and choosing it opens nothing
+    /// and moves no focus; once the store writes again it is enabled and
+    /// opens the form. Mutations: the item enabled while degraded; the
+    /// item removed instead of disabled; not enabled again after.
+    #[test]
+    fn add_another_is_disabled_while_the_store_is_degraded() {
+        let mut m = model(&["a"]);
+        m.set_adds(true);
+        assert!(!m.editor_overflow_disabled());
+        m.set_store_degraded(true);
+        assert_eq!(
+            m.editor_overflow(),
+            Some(UiText::AddAnotherIdentity),
+            "still an item"
+        );
+        assert!(m.editor_overflow_disabled());
+        let before = m.focus_request();
+        assert_eq!(
+            m.act(IdentityIntent::AddAnother, false),
+            FrontOutcome::Unchanged
+        );
+        assert_eq!(m.focus_request(), before);
+
+        m.set_store_degraded(false);
+        assert!(!m.editor_overflow_disabled());
+        assert_eq!(
+            m.act(IdentityIntent::AddAnother, false),
+            FrontOutcome::OpenAdd(AddFrom::Card)
+        );
+    }
+
+    /// Identities §6.2 step 4: Done's `ConfirmIdentityAdded` is the one
+    /// snackbar, replacing the switch's, and closes by its own id; a
+    /// switch's snackbar replaces it in turn. Mutation: the close taken
+    /// whatever its id.
+    #[test]
+    fn dones_snackbar_is_the_one_snackbar_and_closes_by_its_id() {
+        let mut m = model(&["a", "b"]);
+        switched(m.switch(&key("b"), false));
+        assert!(m.switch_snackbar().is_some());
+        m.confirm_added(Said::of(UiText::ConfirmIdentityAdded));
+        assert_eq!(m.switch_snackbar(), None, "replaced");
+        let (id, said) = m.added_snackbar().expect("up");
+        assert_eq!(said.text, UiText::ConfirmIdentityAdded);
+        m.act(IdentityIntent::SnackbarClosed(id.wrapping_add(1)), false);
+        assert!(m.added_snackbar().is_some(), "another id");
+        m.act(IdentityIntent::SnackbarClosed(id), false);
+        assert_eq!(m.added_snackbar(), None);
+
+        m.confirm_added(Said::of(UiText::ConfirmIdentityAdded));
+        switched(m.switch(&key("a"), false));
+        assert_eq!(m.added_snackbar(), None, "the switch's replaces it");
     }
 }

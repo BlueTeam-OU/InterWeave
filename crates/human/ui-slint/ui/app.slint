@@ -15,7 +15,7 @@
 // take focus and does not report it would leave a stale row named there.
 
 import { Palette as Style } from "std-widgets.slint";
-import { IdLook, IdSwitch, IdSwitcherView, IdComposer, IdentitySwitch, IdentitySwitcher, ComposerAs } from "identities.slint";
+import { IdLook, IdSwitch, IdSwitcherView, IdComposer, IdListView, IdentitySwitch, IdentitySwitcher, ComposerAs, YourIdentities } from "identities.slint";
 
 // What a row's swipe does in one direction (design/2026-10-16-message-
 // swipe.md section 3): `none` when it does nothing that way, and then the
@@ -54,7 +54,47 @@ export struct ActionRow {
 
 // Contact cards (plan section 29 step 4; design/2026-10-21-contact-cards.md):
 // which card page the right-hand pane shows in the conversation's place.
-export enum CardsPage { none, contacts, contact, own-card }
+// Your identities (cards section 5.1) and the add form (identities section
+// 6.2) are among them: the identities' model opens and closes each, and
+// Rust shows it while the model does.
+export enum CardsPage { none, contacts, contact, own-card, identities, add-identity }
+
+// The add form as drawn (identities section 6.2), every string from Rust.
+// The fields' text is `add-name` and `add-surname`, which the person edits.
+export struct AddFormShown {
+    title: string,
+    // The back arrow's name: BackToIdentities or BackToCard.
+    back: string,
+    note: string,
+    // Create runs: the fields take no input.
+    inert: bool,
+    has-photo: bool,
+    photo: image,
+    // The photo circle's accessible name.
+    circle: string,
+    photo-preparing: bool,
+    // PhotoUnusable, under the photo's buttons.
+    photo-unusable: string,
+    name-error: string,
+    surname-error: string,
+    // The line above Create, and whether it says a failure.
+    line-above: string,
+    line-error: bool,
+    create-shown: bool,
+    create-label: string,
+    // Create's accessible name in place of its label: IdentityAddChecking
+    // while the seed is asked, IdentityAddPhotoPreparing while the
+    // photo is prepared, IdentityCreating while it runs.
+    create-name: string,
+    create-checking: bool,
+    create-preparing: bool,
+    create-running: bool,
+    // What stands in Create's place, and Try again under it.
+    in-place: string,
+    try-again: string,
+    try-enabled: bool,
+    try-progress: bool,
+}
 
 // A note a proposal shows before Accept; a warning is drawn in `error`
 // and says so in its words, never by colour alone.
@@ -902,6 +942,9 @@ component ActionButton inherits FocusScope {
         if (reason == FocusReason.pointer-click) { FocusMode.keyboard = false; }
     }
     in property <string> text;
+    // Its accessible name, when it differs from what it shows: one that
+    // begins with the visible text (WCAG 2.5.3), the alias Copy's.
+    in property <string> name;
     in property <string> focus-key;
     // The least touch target: 48 on a message row and the snackbar,
     // Android's and WCAG 2.5.8's (swipe spec section 7).
@@ -927,7 +970,7 @@ component ActionButton inherits FocusScope {
     // as typing, and a press by Enter or Space as navigating.
     out property <bool> by-tap;
     accessible-role: button;
-    accessible-label: Drawn.spoken(text);
+    accessible-label: Drawn.spoken(root.name != "" ? root.name : root.text);
     accessible-description: Drawn.spoken(detail);
     accessible-enabled: root.enabled-action;
     accessible-action-default => {
@@ -1956,16 +1999,23 @@ component MenuItem inherits FocusScope {
     // The menu's first entry takes focus when the menu opens.
     in property <bool> first;
     in property <bool> rtl;
+    // A disabled entry stays in its menu, dimmed and still a focus stop,
+    // and choosing it does nothing (the card editor's Add another
+    // identity with the store degraded, identities section 6.2).
+    in property <bool> enabled-action: true;
     callback pressed();
     callback closed();
     callback focused(string);
     accessible-role: button;
     accessible-label: Drawn.spoken(root.text);
     accessible-description: Drawn.spoken(root.detail);
-    accessible-action-default => { root.pressed(); }
+    accessible-enabled: root.enabled-action;
+    accessible-action-default => {
+        if (root.enabled-action) { root.pressed(); }
+    }
     key-pressed(event) => {
         if (event.text == Key.Return || event.text == " ") {
-            root.pressed();
+            if (root.enabled-action) { root.pressed(); }
             return accept;
         }
         if (event.text == Key.Escape) {
@@ -2018,6 +2068,7 @@ component MenuItem inherits FocusScope {
             min-height: self.preferred-height;
             horizontal-stretch: 1;
             horizontal-alignment: root.rtl ? TextHorizontalAlignment.right : TextHorizontalAlignment.left;
+            opacity: root.enabled-action ? 1 : 0.38;
             accessible-role: none;
         }
         if root.iconed && root.rtl: VerticalLayout {
@@ -2036,7 +2087,11 @@ component MenuItem inherits FocusScope {
             }
         }
     }
-    TapArea { tapped => { root.pressed(); } }
+    TapArea {
+        tapped => {
+            if (root.enabled-action) { root.pressed(); }
+        }
+    }
     FocusRing {
         x: -5px;
         y: -5px;
@@ -3998,6 +4053,8 @@ component NameField inherits VerticalLayout {
     in property <int> focus-seq;
     in property <bool> focus-wanted;
     in-out property <string> value;
+    // Takes no input while what it fills runs (the add form's Create).
+    in property <bool> read-only;
     callback focused(string);
     callback accepted();
     changed focus-seq => {
@@ -4028,6 +4085,7 @@ component NameField inherits VerticalLayout {
             color: Palette.on-surface;
             vertical-alignment: center;
             single-line: true;
+            read-only: root.read-only;
             text <=> root.value;
             accessible-label: Drawn.spoken(root.label);
             accessible-description: Drawn.spoken(root.error);
@@ -4082,6 +4140,100 @@ component ProgressRing inherits Rectangle {
         stroke-width: 4px;
         transform-rotation: root.reduced-motion ? 0deg : animation-tick() * 360deg / 1000ms;
         commands: "M 1 0.1 A 0.9 0.9 0 0 1 1.9 1";
+    }
+}
+
+// The add form's Create (identities section 6.2): a filled button that
+// shows its progress in itself. While it waits -- the seed asked, or the
+// form's photo prepared -- it is inert and shows its progress only past
+// `progress-after` ms of waiting (cards section 7.2's threshold); while
+// Create runs, at once. A seed answered while the photo is still prepared
+// is one wait, so the indicator does not go and come again. Its
+// accessible name is `name`
+// when one is given, the state it is in; choosing it while inert does
+// nothing, which the model judges.
+component CreateButton inherits FocusScope {
+    focus-gained(reason) => {
+        if (reason == FocusReason.tab-navigation) { FocusMode.keyboard = true; }
+        if (reason == FocusReason.pointer-click) { FocusMode.keyboard = false; }
+    }
+    in property <string> text;
+    in property <string> name;
+    in property <string> focus-key;
+    in property <int> focus-seq;
+    in property <bool> focus-wanted;
+    in property <bool> waiting;
+    in property <bool> running;
+    in property <int> progress-after;
+    in property <bool> reduced-motion;
+    callback pressed();
+    callback focused(string);
+    changed focus-seq => {
+        if (root.focus-wanted) { root.focus(); }
+    }
+    // The wait has run past the threshold. A flag the timer sets, so
+    // its `running` binding is never assigned.
+    property <bool> late;
+    changed waiting => {
+        if (!root.waiting) { root.late = false; }
+    }
+    Timer {
+        interval: root.progress-after * 1ms;
+        running: root.waiting && !root.late;
+        triggered => { root.late = true; }
+    }
+    out property <bool> progress: root.running || (root.waiting && root.late);
+    accessible-role: button;
+    accessible-label: Drawn.spoken(root.name != "" ? root.name : root.text);
+    accessible-action-default => { root.pressed(); }
+    key-pressed(event) => {
+        if (event.text == Key.Return || event.text == " ") {
+            root.pressed();
+            return accept;
+        }
+        reject
+    }
+    changed has-focus => {
+        if (self.has-focus) { root.focused(root.focus-key); }
+    }
+    min-height: 48px;
+    min-width: label.preferred-width + 48px + (root.progress ? 28px : 0px);
+    Rectangle {
+        background: Palette.primary;
+        border-radius: self.height / 2;
+        HorizontalLayout {
+            padding-left: 24px;
+            padding-right: 24px;
+            spacing: 8px;
+            alignment: center;
+            if root.progress: VerticalLayout {
+                alignment: center;
+                ProgressRing {
+                    size: 20px;
+                    ink: Palette.on-primary;
+                    reduced-motion: root.reduced-motion;
+                }
+            }
+            label := Text {
+                text: root.text;
+                font-size: Type.label-large;
+                font-weight: 500;
+                color: Palette.on-primary;
+                vertical-alignment: center;
+                accessible-role: none;
+            }
+        }
+    }
+    TapArea {
+        tapped => { root.pressed(); }
+    }
+    FocusRing {
+        x: -5px;
+        y: -5px;
+        width: root.width + 10px;
+        height: root.height + 10px;
+        radius: root.height / 2;
+        shown: root.has-focus;
     }
 }
 
@@ -4879,8 +5031,12 @@ export component AppWindow inherits Window {
     // changed handler, so both ride this one.
     callback focus-traced(string);
     changed focus-id => {
+        root.focus-moves += 1;
         if (root.windowed) { root.focus-moved(); }
         root.focus-traced(self.focus-id);
+        // The add form is told where focus is: a seed's answer moves it
+        // only from where F25 says.
+        if (root.cards-page == CardsPage.add-identity) { root.add-focused(root.focus-id); }
     }
     in property <string> header-title;
     // The full PeerId of a direct conversation, or the channel id (U5a).
@@ -4966,6 +5122,10 @@ export component AppWindow inherits Window {
     // In-out so Rust can clear a stale "undo": nothing reports the Undo
     // losing focus when its snackbar goes.
     in-out property <string> focus-id;
+    // How many times `focus-id` has changed: a timed focus retry goes on
+    // only while focus has not moved since its request, even back to
+    // where it was (lib.rs `retry_page_focus`).
+    out property <int> focus-moves;
 
     // The one row a swipe moves ("m:" and an item's handle, "c:" and a
     // conversation's), how far, whether it is armed, and whether it
@@ -5019,6 +5179,92 @@ export component AppWindow inherits Window {
     callback id-your-identities();
     callback id-snack-pressed(int);
     callback id-snack-closed(int);
+    // Your identities (cards section 5.1), drawn as a card page: the app
+    // options' item reads its title and opens it while two or more are
+    // held (`id-listed`), and Your card with one.
+    in property <bool> id-listed;
+    in property <string> identities-title;
+    in property <IdListView> id-list;
+    callback id-list-chosen(int);
+    callback id-list-try-again(int);
+    callback id-list-add();
+    // The add form (identities section 6.2): what Rust draws, the fields
+    // the person edits, and each act back to Rust, which the model judges.
+    in property <AddFormShown> add-form;
+    in-out property <string> add-name;
+    in-out property <string> add-surname;
+    // How long an inert Create waits before it shows its progress, ms
+    // (ui-model's PROGRESS_AFTER_MS).
+    in property <int> add-progress-after;
+    callback add-edited();
+    callback add-create();
+    callback add-try-again();
+    callback add-choose-photo();
+    callback add-remove-photo();
+    callback add-leave();
+    // A way of leaving that puts another page in the form's place: the
+    // form is asked as Back asks it, and that way goes on once the model
+    // lets the form go (`add-form-went`).
+    callback add-leave-onward();
+    callback add-discard(bool);
+    callback add-focused(string);
+    changed add-name => { root.add-edited(); }
+    changed add-surname => { root.add-edited(); }
+    // The card editor's overflow (cards section 5.2): its one item while
+    // one identity is held on a root that can add, AddAnotherIdentity;
+    // empty, no button is drawn (identities F28).
+    in property <string> own-overflow;
+    // The item drawn disabled while the store cannot write; still an
+    // item, so the button stays drawn (identities section 6.2, "With the
+    // store degraded").
+    in property <bool> own-overflow-disabled;
+    in property <string> identity-options-label;
+    // The card pages' back arrow's name: where it leads (identities
+    // section 6.2, WCAG 2.4.6).
+    out property <string> cards-back: root.cards-page == CardsPage.add-identity
+        ? root.add-form.back
+        : root.cards-page == CardsPage.own-card && root.page-back != "" ? root.page-back
+        : root.back-label;
+    // The page of an identity opened from its row of Your identities
+    // (identities section 6.2 step 4), over the card editor: whose it is
+    // (the subtitle, and IdentityNotInFront when it is not in front), the
+    // back arrow's name, and the alias line with its Copy. Empty when the
+    // editor is the card's alone.
+    in property <string> page-back;
+    in property <string> page-subtitle;
+    in property <string> page-not-in-front;
+    in property <string> page-alias-line;
+    in property <string> page-copy;
+    in property <string> page-copy-name;
+    // AliasCopied or AliasNotCopied, while it shows; no action.
+    in property <string> page-snack;
+    callback page-alias-copy();
+    // The alias alone to the clipboard, through the field Peers' Copy
+    // uses.
+    public function copy-alias(alias: string) {
+        root.copy-text = alias;
+        peers-copy.select-all();
+        peers-copy.copy();
+        peers-copy.clear-selection();
+        root.copy-text = "";
+    }
+    in-out property <bool> own-menu-open;
+    callback id-add-another();
+    function close-own-menu() {
+        root.own-menu-open = false;
+        root.focus-target = "own-options";
+        root.focus-seq += 1;
+    }
+    // F28: the item gone while its menu is open -- a second identity
+    // found -- closes the menu, and focus goes to the page's title, the
+    // button being gone with its item.
+    changed own-overflow => {
+        if (root.own-overflow == "" && root.own-menu-open) {
+            root.own-menu-open = false;
+            root.focus-target = "cards-title";
+            root.focus-seq += 1;
+        }
+    }
     // What identities.slint draws with, which cannot import this file.
     property <IdLook> id-look: {
         surface: Palette.surface,
@@ -5712,17 +5958,37 @@ export component AppWindow inherits Window {
     // Details: whether this identity's card was shared here, and when.
     in property <string> details-card;
     // Contact-cards design 5.2, "Leaving with unsaved changes": every way
-    // off the own card's editor with an unsaved change asks first, and on
+    // off the own card's editor, or off the add form (identities 6.2,
+    // "Leaving asks first"), with an unsaved change asks first, and on
     // Close without saving the way taken goes on -- 0 Back, 1 the
     // conversation picked (its handle below), 2 Trust, 3 Peers, 4
     // Contacts
     // (`a_conversation_picked_beside_the_editor_with_a_change_asks_first`,
-    // `a_page_from_the_app_options_with_a_change_asks_first`).
+    // `a_page_from_the_app_options_with_a_change_asks_first`,
+    // `another_page_from_a_filled_add_form_asks_and_goes_on_after_close_without_saving`).
     property <int> own-discard-then;
     property <int> own-discard-then-handle;
     // Whether this way off the editor must ask first; if so, the dialog
-    // opens, holding the way taken and where focus goes back to.
+    // opens, holding the way taken and where focus goes back to. The add
+    // form's leaving is the model's to decide -- inert while Create runs,
+    // asking first with unsaved changes, else going -- so every way off
+    // it is held here and asked of the model, and the page stays until
+    // the model answers: the dialog, or the form let go and the way taken
+    // going on (`add-form-went`).
     function ask-before-leaving(then: int, handle: int, back-to: string) -> bool {
+        if (root.cards-page == CardsPage.add-identity) {
+            if (!root.own-discard-open) {
+                root.own-discard-then = then;
+                root.own-discard-then-handle = handle;
+                root.own-discard-return = back-to;
+                if (then == 0) {
+                    root.add-leave();
+                } else {
+                    root.add-leave-onward();
+                }
+            }
+            return true;
+        }
         if (root.cards-page != CardsPage.own-card || root.own-discard-open
             || !root.own-card-unsaved(root.own-given, root.own-surname)) {
             return false;
@@ -5736,6 +6002,12 @@ export component AppWindow inherits Window {
     // Back on a card page: the own card's editor with unsaved changes
     // asks first (contact-cards design 5.2), else the page closes.
     function close-cards-page() {
+        // The add form's leaving is asked of the model; the control that
+        // had focus is where Continue editing returns (F26).
+        if (root.cards-page == CardsPage.add-identity) {
+            root.ask-before-leaving(0, -1, root.focus-id);
+            return;
+        }
         // Back to the page's control that had focus -- its title or the
         // editor's controls, each taking a focus request -- else, focus
         // beside the editor on a wide window, to its first field
@@ -5764,6 +6036,10 @@ export component AppWindow inherits Window {
     // options item being gone with its menu, the app options button.
     function keep-editing() {
         root.own-discard-open = false;
+        if (root.cards-page == CardsPage.add-identity) {
+            root.own-discard-then = 0;
+            root.add-discard(false);
+        }
         if (root.own-discard-return == "app-options") {
             root.chats-menu-closed-seq += 1;
             return;
@@ -5775,10 +6051,32 @@ export component AppWindow inherits Window {
     // way taken goes on.
     function discard-changes() {
         root.own-discard-open = false;
+        // The add form: the model leaves it, and Rust shows what is next,
+        // the way taken going on by `add-form-went`.
+        if (root.cards-page == CardsPage.add-identity) {
+            root.add-discard(true);
+            return;
+        }
         if (root.own-discard-then == 0) {
             root.leave-cards-page();
             return;
         }
+        root.go-on();
+    }
+    // The add form was let go after a way of leaving other than Back:
+    // that way goes on, as Close without saving's does on the own card.
+    // Rust calls it once, when the model no longer holds the form, and
+    // shows what Back shows when it is false.
+    public function add-form-went() -> bool {
+        if (root.own-discard-then == 0) {
+            return false;
+        }
+        root.go-on();
+        root.own-discard-then = 0;
+        return true;
+    }
+    // The way taken off the editor or the add form, other than Back.
+    function go-on() {
         // Another page opens: the editor's way back -- to a share sheet,
         // to a proposal's link -- is Back's alone
         // (`closing_without_saving_after_a_pick_opens_no_share_sheet`).
@@ -5874,6 +6172,10 @@ export component AppWindow inherits Window {
         }
         if (root.share-open) {
             root.close-share();
+            return true;
+        }
+        if (root.own-menu-open && root.own-overflow != "") {
+            root.close-own-menu();
             return true;
         }
         // A dialog over a card page answers Back before the page does.
@@ -6486,7 +6788,8 @@ export component AppWindow inherits Window {
                     padding-bottom: 12px;
                 Snackbar {
                     text: root.id-snack-text;
-                    undo: true;
+                    // ConfirmIdentityAdded has no action (identities 6.2).
+                    undo: root.id-snack-action != "";
                     undo-label: root.id-snack-action;
                     snack-id: root.id-snack-id;
                     action-key: "identity-switch-back";
@@ -7638,7 +7941,7 @@ export component AppWindow inherits Window {
                             glyph: Glyph.back;
                             rtl: root.rtl;
                             ink: Palette.on-surface;
-                            label: root.back-label;
+                            label: root.cards-back;
                             focus-key: "close-cards";
                             focus-seq: root.focus-seq;
                             focus-wanted: root.focus-target == "close-cards";
@@ -7655,13 +7958,45 @@ export component AppWindow inherits Window {
                         FocusHeading {
                             text: root.cards-page == CardsPage.contacts ? root.contacts-title
                                 : root.cards-page == CardsPage.contact ? root.contact-title
+                                : root.cards-page == CardsPage.identities ? root.identities-title
+                                : root.cards-page == CardsPage.add-identity ? root.add-form.title
                                 : root.own-card-title;
+                            wraps: root.cards-page == CardsPage.identities
+                                || root.cards-page == CardsPage.add-identity;
+                            // An identity's page names whose it is.
+                            description: root.cards-page == CardsPage.own-card ? root.page-subtitle : "";
                             font-size: Type.title-large;
                             font-weight: 400;
                             rtl: root.rtl;
                             focus-key: "cards-title";
                             focus-seq: root.focus-seq;
                             focus-wanted: root.focus-target == "cards-title";
+                            focused(k) => { root.focus-id = k; }
+                        }
+                        // An identity's page: its name under the title (N10).
+                        if root.cards-page == CardsPage.own-card && root.page-subtitle != "": Text {
+                            text: root.page-subtitle;
+                            font-size: Type.body-medium;
+                            color: Palette.on-surface-variant;
+                            wrap: word-wrap;
+                            min-width: 0px;
+                            min-height: self.preferred-height;
+                            horizontal-alignment: root.rtl ? TextHorizontalAlignment.right : TextHorizontalAlignment.left;
+                            accessible-role: none;
+                        }
+                    }
+                    // The card editor's overflow, drawn only while it
+                    // holds an item (identities F28), at the bar's end.
+                    if root.cards-page == CardsPage.own-card && root.own-overflow != "": VerticalLayout {
+                        alignment: center;
+                        IconButton {
+                            glyph: Glyph.more;
+                            rtl: root.rtl;
+                            label: root.identity-options-label;
+                            focus-key: "own-options";
+                            focus-seq: root.focus-seq;
+                            focus-wanted: root.focus-target == "own-options";
+                            pressed => { root.own-menu-open = true; }
                             focused(k) => { root.focus-id = k; }
                         }
                     }
@@ -7671,7 +8006,7 @@ export component AppWindow inherits Window {
                             glyph: Glyph.back;
                             rtl: root.rtl;
                             ink: Palette.on-surface;
-                            label: root.back-label;
+                            label: root.cards-back;
                             focus-key: "close-cards";
                             focus-seq: root.focus-seq;
                             focus-wanted: root.focus-target == "close-cards";
@@ -7982,9 +8317,199 @@ export component AppWindow inherits Window {
                                 }
                             }
                         }
+                        // Your identities (cards section 5.1), in the column
+                        // padded by the rings' reach, so no ring is cut.
+                        if root.cards-page == CardsPage.identities: YourIdentities {
+                            look: root.id-look;
+                            view: root.id-list;
+                            rtl: root.rtl;
+                            focus-seq: root.focus-seq;
+                            focus-target: root.focus-target;
+                            chosen(i) => { root.id-list-chosen(i); }
+                            try-again(i) => { root.id-list-try-again(i); }
+                            add => { root.id-list-add(); }
+                            focused(k) => { root.focus-id = k; }
+                            keyboard-mode(on) => { FocusMode.keyboard = on; }
+                        }
+                        // The add form (identities section 6.2): the card
+                        // editor's fields for a card that does not exist
+                        // yet, IdentityNewNote, the line above Create, then
+                        // Create or what stands in its place. Its Tab
+                        // order is the design's (section 11): the photo's
+                        // buttons, Name, Family name, the note, the line,
+                        // then Create, or the line in its place and Try
+                        // again. Each line is a focus stop.
+                        if root.cards-page == CardsPage.add-identity: VerticalLayout {
+                            spacing: 12px;
+                            VerticalLayout {
+                                spacing: 8px;
+                                HorizontalLayout {
+                                    alignment: start;
+                                    Rectangle {
+                                        width: 96px;
+                                        height: 96px;
+                                        accessible-role: image;
+                                        accessible-label: Drawn.spoken(root.add-form.circle);
+                                        PhotoCircle {
+                                            size: 96px;
+                                            has-photo: root.add-form.has-photo;
+                                            photo: root.add-form.photo;
+                                        }
+                                        if root.add-form.photo-preparing: Rectangle {
+                                            width: 96px;
+                                            height: 96px;
+                                            border-radius: 48px;
+                                            background: Palette.surface.with-alpha(0.7);
+                                        }
+                                        if root.add-form.photo-preparing: ProgressRing {
+                                            size: 64px;
+                                            reduced-motion: root.reduced-motion;
+                                        }
+                                    }
+                                }
+                                if root.own-photo-choosable: HorizontalLayout {
+                                    alignment: start;
+                                    ActionButton {
+                                        text: root.add-form.has-photo ? root.change-photo-label : root.add-photo-label;
+                                        text-button: true;
+                                        wraps: true;
+                                        target: 48px;
+                                        enabled-action: !root.add-form.inert;
+                                        focus-key: "add-choose-photo";
+                                        focus-seq: root.focus-seq;
+                                        focus-wanted: root.focus-target == "add-choose-photo";
+                                        pressed => { root.add-choose-photo(); }
+                                        focused(k) => { root.focus-id = k; }
+                                    }
+                                }
+                                if root.add-form.has-photo: HorizontalLayout {
+                                    alignment: start;
+                                    ActionButton {
+                                        text: root.remove-photo-label;
+                                        text-button: true;
+                                        wraps: true;
+                                        target: 48px;
+                                        enabled-action: !root.add-form.inert;
+                                        focus-key: "add-remove-photo";
+                                        focus-seq: root.focus-seq;
+                                        focus-wanted: root.focus-target == "add-remove-photo";
+                                        pressed => { root.add-remove-photo(); }
+                                        focused(k) => { root.focus-id = k; }
+                                    }
+                                }
+                                if root.add-form.photo-unusable != "": Text {
+                                    text: root.add-form.photo-unusable;
+                                    wrap: word-wrap;
+                                    min-height: self.preferred-height;
+                                    min-width: 0px;
+                                    font-size: Type.body-medium;
+                                    color: Palette.error;
+                                    accessible-role: text;
+                                    accessible-label: Drawn.spoken(self.text);
+                                }
+                            }
+                            NameField {
+                                label: root.name-label;
+                                error: root.add-form.name-error;
+                                value <=> root.add-name;
+                                read-only: root.add-form.inert;
+                                focus-key: "add-name";
+                                focus-seq: root.focus-seq;
+                                focus-wanted: root.focus-target == "add-name";
+                                accepted => { root.add-create(); }
+                                focused(k) => { root.focus-id = k; }
+                            }
+                            NameField {
+                                label: root.surname-label;
+                                error: root.add-form.surname-error;
+                                value <=> root.add-surname;
+                                read-only: root.add-form.inert;
+                                focus-key: "add-surname";
+                                focus-seq: root.focus-seq;
+                                focus-wanted: root.focus-target == "add-surname";
+                                accepted => { root.add-create(); }
+                                focused(k) => { root.focus-id = k; }
+                            }
+                            FocusNote {
+                                text: root.add-form.note;
+                                ink: Palette.on-surface-variant;
+                                rtl: root.rtl;
+                                focus-key: "add-note";
+                                focus-seq: root.focus-seq;
+                                focus-wanted: root.focus-target == "add-note";
+                                focused(k) => { root.focus-id = k; }
+                            }
+                            if root.add-form.line-above != "": FocusNote {
+                                text: root.add-form.line-above;
+                                ink: root.add-form.line-error ? Palette.error : Palette.on-surface;
+                                rtl: root.rtl;
+                                focus-key: "add-line-above";
+                                focus-seq: root.focus-seq;
+                                focus-wanted: root.focus-target == "add-line-above";
+                                focused(k) => { root.focus-id = k; }
+                            }
+                            if root.add-form.create-shown: HorizontalLayout {
+                                alignment: start;
+                                CreateButton {
+                                    text: root.add-form.create-label;
+                                    name: root.add-form.create-name;
+                                    waiting: root.add-form.create-checking || root.add-form.create-preparing;
+                                    running: root.add-form.create-running;
+                                    progress-after: root.add-progress-after;
+                                    reduced-motion: root.reduced-motion;
+                                    focus-key: "add-create";
+                                    focus-seq: root.focus-seq;
+                                    focus-wanted: root.focus-target == "add-create";
+                                    pressed => { root.add-create(); }
+                                    focused(k) => { root.focus-id = k; }
+                                }
+                            }
+                            if root.add-form.in-place != "": FocusNote {
+                                text: root.add-form.in-place;
+                                rtl: root.rtl;
+                                focus-key: "add-in-place";
+                                focus-seq: root.focus-seq;
+                                focus-wanted: root.focus-target == "add-in-place";
+                                focused(k) => { root.focus-id = k; }
+                            }
+                            if root.add-form.try-again != "": HorizontalLayout {
+                                alignment: start;
+                                spacing: 8px;
+                                ActionButton {
+                                    text: root.add-form.try-again;
+                                    detail: root.add-form.in-place;
+                                    text-button: true;
+                                    target: 48px;
+                                    enabled-action: root.add-form.try-enabled;
+                                    focus-key: "add-try-again";
+                                    focus-seq: root.focus-seq;
+                                    focus-wanted: root.focus-target == "add-try-again";
+                                    pressed => { root.add-try-again(); }
+                                    focused(k) => { root.focus-id = k; }
+                                }
+                                if root.add-form.try-progress: VerticalLayout {
+                                    alignment: center;
+                                    ProgressRing {
+                                        size: 20px;
+                                        reduced-motion: root.reduced-motion;
+                                    }
+                                }
+                            }
+                        }
                         // The own card: what a share sends, edited here.
                         if root.cards-page == CardsPage.own-card: VerticalLayout {
                             spacing: 12px;
+                            // The page of an identity not in front says so
+                            // under the app bar (cards section 5.7.2), a
+                            // stop read before the editor.
+                            if root.page-not-in-front != "": FocusNote {
+                                text: root.page-not-in-front;
+                                rtl: root.rtl;
+                                focus-key: "page-not-in-front";
+                                focus-seq: root.focus-seq;
+                                focus-wanted: root.focus-target == "page-not-in-front";
+                                focused(k) => { root.focus-id = k; }
+                            }
                             // Field 1 (design 5.2): the circle, and under it its
                             // buttons, one a line, then what could not be used.
                             VerticalLayout {
@@ -8254,6 +8779,35 @@ export component AppWindow inherits Window {
                                     accessible-label: Drawn.spoken(self.text);
                                 }
                             }
+                            // An identity's alias, read-only, with its Copy,
+                            // after the card's fields (identities section
+                            // 6.2, "The alias"): the line, then Copy, each a
+                            // stop; the alias is the line's last word.
+                            if root.page-alias-line != "": VerticalLayout {
+                                spacing: FocusMode.ring-reach;
+                                FocusNote {
+                                    text: root.page-alias-line;
+                                    rtl: root.rtl;
+                                    focus-key: "page-alias-line";
+                                    focus-seq: root.focus-seq;
+                                    focus-wanted: root.focus-target == "page-alias-line";
+                                    focused(k) => { root.focus-id = k; }
+                                }
+                                HorizontalLayout {
+                                    alignment: start;
+                                    ActionButton {
+                                        text: root.page-copy;
+                                        name: root.page-copy-name;
+                                        text-button: true;
+                                        target: 48px;
+                                        focus-key: "page-alias-copy";
+                                        focus-seq: root.focus-seq;
+                                        focus-wanted: root.focus-target == "page-alias-copy";
+                                        pressed => { root.page-alias-copy(); }
+                                        focused(k) => { root.focus-id = k; }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -8268,6 +8822,12 @@ export component AppWindow inherits Window {
                     undo-pressed(id) => { root.undo(id); }
                     dismissed(id) => { root.snack-closed(id); }
                     focused(k) => { root.focus-id = k; }
+                }
+                // The alias Copy's AliasCopied or AliasNotCopied, no action.
+                if root.page-snack != "": Snackbar {
+                    text: root.page-snack;
+                    undo: false;
+                    rtl: root.rtl;
                 }
             }
             }
@@ -10274,16 +10834,73 @@ export component AppWindow inherits Window {
                     closed => { root.close-chats-menu(); }
                     focused(k) => { root.focus-id = k; }
                 }
+                // Your card with one identity held; with two or more, Your
+                // identities, whose row of the identity in front is its
+                // card (cards section 4).
                 MenuItem {
-                    text: root.own-card-title;
+                    text: root.id-listed ? root.identities-title : root.own-card-title;
                     focus-key: "app-own-card";
                     rtl: root.rtl;
                     pressed => {
                         root.chats-menu-open = false;
-                        root.list-shown = false;
-                        root.open-own-card();
+                        // Off the add form this is its Back: it leads to
+                        // the page the form was opened over, the list or
+                        // the card editor, so it is asked as Back is.
+                        if (root.cards-page == CardsPage.add-identity) {
+                            root.ask-before-leaving(0, -1, "app-options");
+                        } else {
+                            root.list-shown = false;
+                            if (root.id-listed) {
+                                root.id-your-identities();
+                            } else {
+                                root.open-own-card();
+                            }
+                        }
                     }
                     closed => { root.close-chats-menu(); }
+                    focused(k) => { root.focus-id = k; }
+                }
+            }
+        }
+        // The card editor's overflow menu (cards section 5.2), under its
+        // button at the pane's top end. Escape or a press outside closes
+        // it, focus back on its button.
+        if root.own-menu-open && root.own-overflow != "": TouchArea {
+            x: 0;
+            y: 0;
+            width: root.width;
+            height: root.height;
+            clicked => {
+                FocusMode.keyboard = false;
+                root.close-own-menu();
+            }
+        }
+        if root.own-menu-open && root.own-overflow != "": Rectangle {
+            x: root.rtl ? root.safe-area-insets.left + 8px
+                : root.width - self.width - root.safe-area-insets.right - 8px;
+            y: root.safe-area-insets.top + 72px;
+            width: max(200px, own-menu-items.preferred-width);
+            height: own-menu-items.preferred-height;
+            background: Palette.surface-container-high;
+            border-radius: 4px;
+            drop-shadow-blur: 8px;
+            drop-shadow-offset-y: 2px;
+            drop-shadow-color: #00000052;
+            TouchArea {}
+            own-menu-items := VerticalLayout {
+                padding-top: 8px;
+                padding-bottom: 8px;
+                MenuItem {
+                    text: root.own-overflow;
+                    focus-key: "own-add-another";
+                    enabled-action: !root.own-overflow-disabled;
+                    first: true;
+                    rtl: root.rtl;
+                    pressed => {
+                        root.own-menu-open = false;
+                        root.id-add-another();
+                    }
+                    closed => { root.close-own-menu(); }
                     focused(k) => { root.focus-id = k; }
                 }
             }

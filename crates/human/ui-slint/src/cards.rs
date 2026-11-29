@@ -19,10 +19,11 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use interweave_human_ui_model::{
-    AcceptLine, Avatar, AvatarHue, CardAnswer, ContactView, ContactsState, ConversationKey,
-    FocusTarget, Intent, KeyProblem, KeyStep, KeyView, OwnPhotoStep, Photo, PhotoChange, PhotoEdit,
-    PhotoState, ProposalItem, ProposalNote, RowId, UiModel, UiText, fill, isolated, name_problem,
-    placeholder_en, short_peer,
+    AcceptLine, AddFrom, AddIntent, AddValues, Avatar, AvatarHue, CardAnswer, ContactView,
+    ContactsState, ConversationKey, FocusTarget, IdentityIntent, IdentityKey, Intent, KeyProblem,
+    KeyStep, KeyView, OwnPhotoStep, Photo, PhotoChange, PhotoEdit, PhotoState, ProposalItem,
+    ProposalNote, RowId, UiModel, UiText, ViewEvent, fill, isolated, name_problem, placeholder_en,
+    short_peer,
 };
 
 use interweave_transport_api::EndpointId;
@@ -84,6 +85,8 @@ pub(crate) enum CardsInput {
     KeyTryAgain,
     /// The share sheet's Open your card, while the key cannot be used.
     OpenCardFromShare,
+    /// An identity's page's Copy beside its alias.
+    CopyAlias,
 }
 
 /// One opening of the photo picker, minted by the editor before the
@@ -203,6 +206,9 @@ pub(crate) fn wire(window: &AppWindow, shared: &Rc<RefCell<Shared>>) {
     window.on_close_cards_onward(on(shared, CardsInput::CloseOnward));
     window.on_own_card_remove_photo(on(shared, CardsInput::RemoveOwnPhoto));
     window.on_own_card_choose_photo(on(shared, CardsInput::ChoosePhoto));
+    // The add form's Add a photo opens the same picker, for the form.
+    window.on_add_choose_photo(on(shared, CardsInput::ChoosePhoto));
+    window.on_page_alias_copy(on(shared, CardsInput::CopyAlias));
     // Unsaved, as Save would write it: names trimmed, an empty surname
     // none, and the photo as the model judges it (design 5.2).
     let s = Rc::clone(shared);
@@ -573,6 +579,9 @@ impl Entry {
     }
 }
 
+/// A clipboard that copies a text and says whether the platform took it.
+pub(crate) type AliasBoard = Rc<dyn Fn(&str) -> bool>;
+
 /// The view's card state: the page open and what was last drawn, so a
 /// list is replaced only when what it shows changed (a fresh model would
 /// rebuild a focused button and drop its focus).
@@ -647,6 +656,150 @@ pub(crate) struct CardScreens {
     /// A contact deleted from its page: the list's first row takes focus
     /// once the list is drawn without it (design section 9's focus table).
     deleted: Option<String>,
+    /// The page the identities' model shows that this view last opened.
+    model_shown: Option<ModelPage>,
+    /// That page was left by the view -- its Back or a Save, an onward
+    /// way, or another page taking the pane -- and its close was asked of
+    /// the model, which has not applied it yet: it is not opened again
+    /// meanwhile.
+    model_leaving: bool,
+    /// The page shown is an identity's behind the front: its editor is
+    /// drawn from that identity's model ([`View::render_page`]), and what
+    /// the person does on it waits for [`View::take_page_events`].
+    pub(crate) behind: bool,
+    /// Whose that page is, while [`Self::behind`].
+    pub(crate) behind_key: Option<IdentityKey>,
+    /// What the person did on that page, held for its own model.
+    pub(crate) page_inputs: PageInputs,
+    /// The add form's values a page opens holding, its card not saved
+    /// (F9): put in the fields once they are drawn.
+    page_unsaved: Option<AddValues>,
+    /// The alias the page's Copy copies, as drawn.
+    page_alias: Option<String>,
+    /// The platform's clipboard for that Copy, when the root gives one
+    /// that says whether it took the copy; else the window's field.
+    pub(crate) alias_board: Option<AliasBoard>,
+    /// The Copy's snackbar's time.
+    page_snack_timer: Option<slint::Timer>,
+    /// The page the identities' model shows that this render opened,
+    /// whose controls may not be laid out yet (`View::focus_page_control`).
+    pub(crate) opened_now: Option<ModelPage>,
+}
+
+/// The most inputs held for the page of an identity behind the front
+/// between two page turns: as many as the view's own input queue; one
+/// past it is refused (`page_inputs_past_the_cap_are_refused`). Only a
+/// root that carries such pages opens one (app-core's
+/// `ModelSide::carries_pages`); its `page_turn` drains them while the
+/// page is that identity's, and a render that finds the model showing no
+/// page of that identity drops them (`PageInputs::owner`).
+const PAGE_INPUT_CAP: usize = crate::INPUT_CAP;
+
+/// What the person did on the page of an identity behind the front,
+/// waiting for [`View::take_page_events`].
+#[derive(Debug, Default)]
+pub(crate) struct PageInputs {
+    queue: std::collections::VecDeque<CardsInput>,
+    refused: u64,
+    /// Whose page the inputs were made on: they are resolved only
+    /// against that identity's model, and dropped once the model shows
+    /// no page of it behind the front -- a switch, or the page closed
+    /// before a page turn took them -- so another identity's page never
+    /// takes them (`inputs_held_for_a_page_that_went_reach_no_other_page`).
+    owner: Option<IdentityKey>,
+}
+
+impl PageInputs {
+    /// Hold `input`, made on `owner`'s page, or refuse it at the cap.
+    /// Inputs held for another identity's page are dropped first.
+    pub(crate) fn push(&mut self, owner: &IdentityKey, input: CardsInput) -> bool {
+        if self.owner.as_ref() != Some(owner) {
+            self.queue.clear();
+            self.owner = Some(owner.clone());
+        }
+        if self.queue.len() >= PAGE_INPUT_CAP {
+            self.refused = self.refused.saturating_add(1);
+            return false;
+        }
+        self.queue.push_back(input);
+        true
+    }
+
+    /// The model shows `page`'s identity's page behind the front, or no
+    /// such page: inputs held for any other are dropped.
+    fn keep_for(&mut self, page: Option<&IdentityKey>) {
+        if self.owner.is_some() && self.owner.as_ref() != page {
+            self.queue.clear();
+            self.owner = None;
+        }
+    }
+}
+
+/// A card page the identities' model opens and closes, rather than the
+/// view: shown while the model says it is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ModelPage {
+    /// Your identities (cards §5.1).
+    Identities,
+    /// The add form (identities §6.2), by where it was opened from.
+    AddForm(AddFrom),
+    /// An identity's page, opened from its row (identities §6.2 step 4):
+    /// the card editor, for that identity.
+    Page,
+}
+
+/// What tells the model the person left a page it shows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Leaving {
+    /// An act of the identities.
+    Identity(IdentityIntent),
+    /// An act of the add form, which the form judges: leaving may ask
+    /// first, or do nothing while Create runs.
+    Add(AddIntent),
+}
+
+impl ModelPage {
+    /// The page the model shows now, if any: the form over the list.
+    fn wanted(model: &UiModel) -> Option<Self> {
+        let ids = model.identities();
+        if let Some(form) = ids.add_form() {
+            return Some(Self::AddForm(form.from()));
+        }
+        if ids.identity_page().is_some() {
+            return Some(Self::Page);
+        }
+        ids.your_identities().map(|_| Self::Identities)
+    }
+
+    const fn cards_page(self) -> CardsPage {
+        match self {
+            Self::Identities => CardsPage::Identities,
+            Self::AddForm(_) => CardsPage::AddIdentity,
+            Self::Page => CardsPage::OwnCard,
+        }
+    }
+
+    /// What tells the model the person left it.
+    const fn close(self) -> Leaving {
+        match self {
+            Self::Identities => Leaving::Identity(IdentityIntent::CloseIdentities),
+            Self::AddForm(_) => Leaving::Add(AddIntent::Leave),
+            Self::Page => Leaving::Identity(IdentityIntent::ClosePage),
+        }
+    }
+
+    /// What tells the model another page took the pane from it, or the
+    /// person left it onward: an identity's page, over Your identities,
+    /// leaves the list with it, since its own close returns to the list,
+    /// which would then be opened again over the page the person went to
+    /// (`a_save_held_then_contacts_saves_and_keeps_contacts`,
+    /// `close_without_saving_on_the_front_page_goes_on_to_the_conversation`).
+    const fn taken_over(self) -> Leaving {
+        match self {
+            Self::Page => Leaving::Identity(IdentityIntent::CloseIdentities),
+            page => page.close(),
+        }
+    }
 }
 
 impl CardScreens {
@@ -737,6 +890,7 @@ impl View {
                 self.cards.retrying = model.key_problem().cloned();
                 return model.retry_key().into_iter().collect();
             }
+            CardsInput::CopyAlias => self.copy_alias(),
             CardsInput::OpenCardFromShare => {
                 let raised = self.take_cards(model, CardsInput::Open(Opened::OwnCard));
                 // After the open, which forgets every earlier way back.
@@ -773,8 +927,15 @@ impl View {
                 }
             }
             input @ (CardsInput::Close | CardsInput::CloseOnward) => {
-                if matches!(input, CardsInput::CloseOnward) {
+                let onward = matches!(input, CardsInput::CloseOnward);
+                if onward {
                     self.cards.forget_returns();
+                }
+                // The form's leaving is the form's: it may ask first, or
+                // do nothing while Create runs, so the page stays until
+                // the model closes it.
+                if let Some(ModelPage::AddForm(_)) = self.leave_model_page(onward) {
+                    return Vec::new();
                 }
                 let own = self.cards.page == Some(CardsPage::OwnCard);
                 self.close_cards(&window);
@@ -840,43 +1001,7 @@ impl View {
                 }
             }
             CardsInput::SaveOwn(given, surname) => {
-                let given = given.trim().to_owned();
-                let surname = surname.trim().to_owned();
-                let given_problem = name_problem(&given);
-                let surname_problem = (!surname.is_empty())
-                    .then(|| name_problem(&surname))
-                    .flatten();
-                self.cards.own_errors = (
-                    given_problem.map_or_else(String::new, |p| text(p.text()).to_owned()),
-                    surname_problem.map_or_else(String::new, |p| text(p.text()).to_owned()),
-                );
-                if given_problem.is_some() || surname_problem.is_some() {
-                    let first = if given_problem.is_some() {
-                        "own-given"
-                    } else {
-                        "own-surname"
-                    };
-                    self.focus_key(first.to_owned());
-                    return Vec::new();
-                }
-                if model.identity().is_none() {
-                    return Vec::new();
-                }
-                // Closed back to where it was opened from, as Back closes
-                // it (design 5.2).
-                window.invoke_cards_left();
-                self.close_cards(&window);
-                self.return_from_cards(&window);
-                // Its key step closes with the page, as on Back; the photo
-                // chosen goes with the save itself.
-                return vec![
-                    Intent::SetOwnCard {
-                        name: given,
-                        surname: (!surname.is_empty()).then_some(surname),
-                        photo: model.own_photo_edit(),
-                    },
-                    Intent::CloseKeyStep,
-                ];
+                return self.save_own(model, &given, &surname, true);
             }
             photo @ (CardsInput::RemoveOwnPhoto
             | CardsInput::ChoosePhoto
@@ -913,6 +1038,28 @@ impl View {
                 input => input,
             }
         };
+        // The add form's photo is the form's: the picker's answer goes to
+        // it as an act, prepared by the root for no identity (§6.2).
+        if self.cards.page == Some(CardsPage::AddIdentity) {
+            match input {
+                CardsInput::PhotoPicked(_, picked) => {
+                    self.focus_key("add-choose-photo".to_owned());
+                    if let Some(chosen) = picked {
+                        self.add_forms
+                            .queue(&self.shared, AddIntent::ChoosePhoto(chosen));
+                    }
+                }
+                CardsInput::ChoosePhoto => {
+                    let request = PhotoRequest(
+                        PHOTO_REQUESTS.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1,
+                    );
+                    self.shared.borrow_mut().cards.photo_request = Some(request);
+                    self.pick_photo(request);
+                }
+                _ => {}
+            }
+            return Vec::new();
+        }
         if self.cards.page != Some(CardsPage::OwnCard) {
             return Vec::new();
         }
@@ -961,6 +1108,68 @@ impl View {
         self.cards.forget_returns();
     }
 
+    /// The editor's Save: the card's input rules first, whose problems
+    /// show under their fields when the editor is `shown`; then the
+    /// editor, if `shown`, closes back to where it was opened from, as
+    /// Back closes it (design 5.2). Not shown -- a Save held for a page
+    /// the person has since left -- the save goes on and nothing the
+    /// person sees now is closed.
+    fn save_own(
+        &mut self,
+        model: &UiModel,
+        given: &str,
+        surname: &str,
+        shown: bool,
+    ) -> Vec<Intent> {
+        let window = self.window.clone_strong();
+        let given = given.trim().to_owned();
+        let surname = surname.trim().to_owned();
+        let given_problem = name_problem(&given);
+        let surname_problem = (!surname.is_empty())
+            .then(|| name_problem(&surname))
+            .flatten();
+        if given_problem.is_some() || surname_problem.is_some() {
+            if shown {
+                self.cards.own_errors = (
+                    given_problem.map_or_else(String::new, |p| text(p.text()).to_owned()),
+                    surname_problem.map_or_else(String::new, |p| text(p.text()).to_owned()),
+                );
+                let first = if given_problem.is_some() {
+                    "own-given"
+                } else {
+                    "own-surname"
+                };
+                self.focus_key(first.to_owned());
+            }
+            return Vec::new();
+        }
+        if shown {
+            self.cards.own_errors = (String::new(), String::new());
+        }
+        if model.identity().is_none() {
+            return Vec::new();
+        }
+        if shown {
+            // A back way: an identity's page returns to Your identities on
+            // its row, as its Back does
+            // (`a_valid_save_on_a_page_behind_returns_to_its_row`).
+            self.leave_model_page(false);
+            window.invoke_cards_left();
+            self.close_cards(&window);
+            self.return_from_cards(&window);
+        }
+        // Its key step closes with the page, as on Back; the photo chosen
+        // goes with the save itself.
+        vec![
+            Intent::SetOwnCard {
+                name: given,
+                surname: (!surname.is_empty()).then_some(surname),
+                photo: model.own_photo_edit(),
+            },
+            Intent::CloseKeyStep,
+        ]
+    }
+
     /// The editor closing: the request it waits on, if any, is no longer
     /// wanted. The desktop's file dialog cannot be called back; its answer
     /// is dropped when it comes.
@@ -1005,7 +1214,7 @@ impl View {
 
     /// Whether this build can choose a photo: the root's picker, or the
     /// desktop's file dialog.
-    fn photo_choosable(&self) -> bool {
+    pub(crate) fn photo_choosable(&self) -> bool {
         self.cards.photo_picker.is_some() || cfg!(feature = "desktop")
     }
 
@@ -1113,9 +1322,323 @@ impl View {
         }
     }
 
+    /// Show the card page the identities' model shows, and close one it no
+    /// longer does. A page the person left by the view -- its Back, or
+    /// another page taking the pane -- has its close asked of the model
+    /// once, and is not opened again until the model shows another
+    /// (`the_list_closes_when_another_page_takes_the_pane`).
+    /// Tell the model the person left `page`.
+    fn tell_left(&self, page: ModelPage) {
+        self.tell(page.close());
+    }
+
+    /// The view closing the card page it shows: when that page is one the
+    /// identities' model shows, the model is told now which way the
+    /// person went -- a back way (the back arrow, Back, Escape, a valid
+    /// Save) as the page's close, an onward way (Close without saving's
+    /// go-on, the root's Chats) as another page taking the pane -- and,
+    /// but for the add form, whose leaving is the form's, is not shown it
+    /// again meanwhile. The render's take-over arm is left only the
+    /// take-overs no close told. Returns the page told, if any.
+    fn leave_model_page(&mut self, onward: bool) -> Option<ModelPage> {
+        let page = self
+            .cards
+            .model_shown
+            .filter(|page| self.cards.page == Some(page.cards_page()))?;
+        if !matches!(page, ModelPage::AddForm(_)) {
+            self.cards.model_leaving = true;
+        }
+        if onward {
+            self.tell_taken_over(page);
+        } else {
+            self.tell_left(page);
+        }
+        Some(page)
+    }
+
+    /// Tell the model another page took the pane from `page`.
+    fn tell_taken_over(&self, page: ModelPage) {
+        self.tell(page.taken_over());
+    }
+
+    fn tell(&self, leaving: Leaving) {
+        match leaving {
+            Leaving::Identity(intent) => self.identities.queue(&self.shared, intent),
+            Leaving::Add(intent) => self.add_forms.queue(&self.shared, intent),
+        }
+    }
+
+    fn render_model_pages(&mut self, model: &UiModel, window: &AppWindow) {
+        let showing = |view: &Self, page: ModelPage| {
+            view.page == crate::Page::Cards && view.cards.page == Some(page.cards_page())
+        };
+        self.cards.opened_now = None;
+        let wanted = ModelPage::wanted(model);
+        if let Some(form @ ModelPage::AddForm(_)) = self.cards.model_shown
+            && !matches!(wanted, Some(ModelPage::AddForm(_)))
+            && self.add_form_went_onward()
+            && showing(self, form)
+            && window.invoke_add_form_went()
+        {
+            // The form was let go after a way of leaving that puts another
+            // page in its place, which is now going on: the list it was
+            // opened over is left with it, as the list is when any page
+            // takes the pane, and not opened for the renders before the
+            // way's page is taken
+            // (`another_page_from_a_filled_add_form_asks_and_goes_on_after_close_without_saving`).
+            self.cards.model_shown = wanted;
+            self.cards.model_leaving = wanted.is_some();
+            if let Some(page) = wanted {
+                self.tell_taken_over(page);
+            }
+            return;
+        }
+        match wanted {
+            None => {
+                match self.cards.model_shown.take() {
+                    // A form opened from the card editor returns to it
+                    // (`BackToCard`), focus on the overflow that opened
+                    // it, or on the title once that holds no item (F28).
+                    Some(page @ ModelPage::AddForm(AddFrom::Card)) if showing(self, page) => {
+                        // A pick the form waits on is the form's, never
+                        // the editor's it returns to: its answer reaches
+                        // no editor (`a_pick_left_on_a_form_from_the_card_editor_is_abandoned`).
+                        // Not `forget_page`: Back keeps the editor's ways
+                        // back.
+                        self.abandon_photo_pick();
+                        self.cards.page = Some(CardsPage::OwnCard);
+                        self.cards.own_drawn = None;
+                        self.cards.own_errors = (String::new(), String::new());
+                        window.set_cards_page(CardsPage::OwnCard);
+                        let to = if model.identities().editor_overflow().is_some() {
+                            "own-options"
+                        } else {
+                            CARDS_TITLE_FOCUS
+                        };
+                        self.focus_key_after_draw(to.to_owned());
+                    }
+                    Some(page) if showing(self, page) => {
+                        window.invoke_cards_left();
+                        self.close_cards(window);
+                    }
+                    _ => {}
+                }
+                self.cards.model_leaving = false;
+            }
+            Some(page) if showing(self, page) => {
+                self.cards.model_leaving = false;
+                self.cards.model_shown = Some(page);
+            }
+            // The add form is never marked left here: a way off it asks
+            // the model first (app.slint's `ask-before-leaving`), and a
+            // page that took the pane without asking gives it back to the
+            // form while the model holds it, which the arm below opens
+            // again with what it held, so it is never held unseen
+            // (`a_page_taking_the_pane_unasked_gives_it_back_to_the_add_form`).
+            Some(page)
+                if self.cards.model_shown == Some(page)
+                    && !matches!(page, ModelPage::AddForm(_)) =>
+            {
+                // Not shown and not told: every close the view makes tells
+                // its way at once (`View::leave_model_page`), so what is
+                // left is another page that took the pane, an onward way.
+                if !std::mem::replace(&mut self.cards.model_leaving, true) {
+                    self.tell_taken_over(page);
+                }
+            }
+            Some(page) => {
+                // Back from a form opened from the list: on Add, which
+                // opened it; Done's own focus request comes after this
+                // and replaces it (F6).
+                if self.cards.model_shown == Some(ModelPage::AddForm(AddFrom::Identities))
+                    && page == ModelPage::Identities
+                {
+                    self.focus_key_after_draw("identities-add".to_owned());
+                }
+                self.forget_page();
+                self.page = crate::Page::Cards;
+                self.cards.page = Some(page.cards_page());
+                self.cards.contact = None;
+                self.cards.contact_drawn = None;
+                self.cards.own_drawn = None;
+                window.set_cards_page(page.cards_page());
+                window.set_list_shown(false);
+                self.cards.model_shown = Some(page);
+                self.cards.model_leaving = false;
+                self.cards.opened_now = Some(page);
+                if page == ModelPage::Page {
+                    // The page opens on its title, as Your card does, and
+                    // with the form's values Done did not save (F9).
+                    self.cards.own_errors = (String::new(), String::new());
+                    self.cards.page_unsaved =
+                        model.identities().identity_page().and_then(|p| p.unsaved);
+                    self.focus_key_after_draw(CARDS_TITLE_FOCUS.to_owned());
+                }
+            }
+        }
+    }
+
+    /// What an identity's page shows over the editor (identities §6.2
+    /// step 4): whose it is, its back arrow's name, its alias and Copy.
+    /// Whether the page is of an identity behind the front, whose editor
+    /// [`View::render_page`] draws from its own model.
+    fn render_page_extras(&mut self, model: &UiModel, window: &AppWindow) {
+        let modelled = model.identities().identity_page();
+        // Held inputs wait for the page they were made on while the model
+        // still shows it, though the view may have left it meanwhile
+        // (its close is told the model only now): a Save made before
+        // another page took the pane is still that identity's.
+        self.cards.page_inputs.keep_for(
+            modelled
+                .as_ref()
+                .filter(|p| p.not_in_front.is_some())
+                .map(|p| &p.key),
+        );
+        let page = modelled.filter(|_| self.cards.page == Some(CardsPage::OwnCard));
+        self.cards.behind = page.as_ref().is_some_and(|p| p.not_in_front.is_some());
+        self.cards.behind_key = page
+            .as_ref()
+            .filter(|_| self.cards.behind)
+            .map(|p| p.key.clone());
+        self.cards.page_alias = page
+            .as_ref()
+            .and_then(|p| p.alias.as_ref().map(|a| a.alias.clone()));
+        let said = |s: Option<&interweave_human_ui_model::Said>| {
+            s.map(interweave_human_ui_model::Said::english)
+                .unwrap_or_default()
+        };
+        window.set_page_back(page.as_ref().map_or("", |p| text(p.back)).into());
+        window.set_page_subtitle(page.as_ref().map_or("", |p| p.subtitle.as_str()).into());
+        window.set_page_not_in_front(
+            said(page.as_ref().and_then(|p| p.not_in_front.as_ref())).into(),
+        );
+        let alias = page.as_ref().and_then(|p| p.alias.as_ref());
+        window.set_page_alias_line(said(alias.map(|a| &a.said)).into());
+        window.set_page_copy(alias.map_or("", |a| text(a.copy)).into());
+        window.set_page_copy_name(alias.map_or("", |a| text(a.copy_name)).into());
+    }
+
+    /// The form's values a page opens holding, put in the fields once the
+    /// card's own are drawn: unsaved changes, which Back asks about.
+    fn apply_page_unsaved(&mut self, window: &AppWindow) {
+        if self.cards.own_drawn.is_none() {
+            return;
+        }
+        if let Some(values) = self.cards.page_unsaved.take() {
+            window.set_own_given(values.name.into());
+            window.set_own_surname(values.surname.into());
+        }
+    }
+
+    /// The page's Copy (identities §6.2, "Its Copy"): the alias alone to
+    /// the clipboard; `AliasCopied` where the platform confirms nothing
+    /// itself, `AliasNotCopied` when the copy is refused. Focus stays on
+    /// Copy: nothing here moves it.
+    fn copy_alias(&mut self) {
+        let Some(alias) = self.cards.page_alias.clone() else {
+            return;
+        };
+        let copied = if let Some(board) = self.cards.alias_board.as_ref() {
+            board(&alias)
+        } else {
+            self.window.invoke_copy_alias(alias.into());
+            true
+        };
+        let said = if !copied {
+            Some(UiText::AliasNotCopied)
+        } else if self.copy_feedback.get() == crate::CopyFeedback::Snackbar {
+            Some(UiText::AliasCopied)
+        } else {
+            None
+        };
+        let Some(said) = said else {
+            return;
+        };
+        self.window.set_page_snack(text(said).into());
+        self.announce(text(said).to_owned());
+        let timer = slint::Timer::default();
+        let weak = slint::ComponentHandle::as_weak(&self.window);
+        let ms = self.shared.borrow().touch.snackbar_ms;
+        timer.start(
+            slint::TimerMode::SingleShot,
+            std::time::Duration::from_millis(ms),
+            move || {
+                if let Some(w) = weak.upgrade() {
+                    w.set_page_snack(SharedString::new());
+                }
+            },
+        );
+        self.cards.page_snack_timer = Some(timer);
+    }
+
+    /// The root's clipboard for an identity's page's Copy, which says
+    /// whether the platform took the copy: a refusal shows
+    /// `AliasNotCopied`. Without one the window's field copies, and no
+    /// refusal can be seen.
+    pub fn set_alias_clipboard(&mut self, board: AliasBoard) {
+        self.cards.alias_board = Some(board);
+    }
+
+    /// Draw the page of an identity behind the front from `model`, THAT
+    /// identity's (app-core's `ModelSide::page_turn`): its card in the
+    /// editor, its photo and its key. Nothing when no such page shows.
+    pub fn render_page(&mut self, model: &UiModel) {
+        if !self.cards.behind || self.cards.page != Some(CardsPage::OwnCard) {
+            return;
+        }
+        let window = self.window.clone_strong();
+        self.render_own(model, &window);
+        let said = self.render_own_photo(model, &window);
+        self.render_key(model, &window);
+        self.apply_page_unsaved(&window);
+        if let Some(said) = said {
+            self.announce(said);
+        }
+    }
+
+    /// What the person did on the page of an identity behind the front
+    /// since the last take, resolved against `model`, that identity's:
+    /// its Save, its photo, its key, its closing. Held from the front's
+    /// own take, so no act of it is made as the identity in front
+    /// (`save_on_a_page_behind_waits_for_its_own_model`).
+    /// When the view left the page before this take -- another page took
+    /// the pane in the same pump -- only a Save made on it is carried out,
+    /// and nothing closes the page the person went to
+    /// (`a_save_held_then_contacts_saves_and_keeps_contacts`).
+    pub fn take_page_events(&mut self, model: &UiModel) -> Vec<ViewEvent> {
+        let mut out = Vec::new();
+        let shown = self.page == crate::Page::Cards && self.cards.page == Some(CardsPage::OwnCard);
+        while let Some(input) = self.cards.page_inputs.queue.pop_front() {
+            if !shown {
+                if let CardsInput::SaveOwn(given, surname) = input {
+                    out.extend(
+                        self.save_own(model, &given, &surname, false)
+                            .into_iter()
+                            .map(ViewEvent::Intent),
+                    );
+                }
+                continue;
+            }
+            out.extend(
+                self.take_cards(model, input)
+                    .into_iter()
+                    .map(ViewEvent::Intent),
+            );
+        }
+        out
+    }
+
+    /// How many inputs on a page of an identity behind the front were
+    /// refused at the cap since the view was made.
+    #[must_use]
+    pub fn refused_page_inputs(&self) -> u64 {
+        self.cards.page_inputs.refused
+    }
+
     /// Draw the card screens from `model`.
     pub(crate) fn render_cards(&mut self, model: &UiModel) -> Option<String> {
         let window = self.window.clone_strong();
+        self.render_model_pages(model, &window);
         // Another page took the pane -- the trust settings, Peers, a
         // conversation picked from the list -- so no card page is open.
         if self.page != crate::Page::Cards && self.cards.page.is_some() {
@@ -1129,7 +1652,10 @@ impl View {
         // the editor went -- Back, another card page, another page taking
         // the pane -- the platform is told its read is no longer wanted
         // (#483 F3).
-        if self.cards.page != Some(CardsPage::OwnCard) {
+        if !matches!(
+            self.cards.page,
+            Some(CardsPage::OwnCard | CardsPage::AddIdentity)
+        ) {
             self.abandon_photo_pick();
         }
         self.render_proposals(model, &window);
@@ -1158,9 +1684,20 @@ impl View {
         }
         let contacts_said = self.render_contacts(model, &window);
         self.render_contact(model, &window);
-        self.render_own(model, &window);
-        let photo_said = self.render_own_photo(model, &window);
-        self.render_key(model, &window);
+        self.render_page_extras(model, &window);
+        // The page of an identity behind the front edits THAT identity's
+        // card: its editor is drawn from its own model (`render_page`),
+        // never from the front's, which would write the front's card into
+        // the fields.
+        let photo_said = if self.cards.behind {
+            None
+        } else {
+            self.render_own(model, &window);
+            let said = self.render_own_photo(model, &window);
+            self.render_key(model, &window);
+            self.apply_page_unsaved(&window);
+            said
+        };
         let said = photo_said.or(contacts_said);
         self.render_share(model, &window);
         said
@@ -1930,3 +2467,40 @@ fn shown_by<'a>(step: Option<&'a OwnPhotoStep>, saved: Option<&'a Photo>) -> Opt
 
 /// The photo the editor's circle was given: a photo, or none.
 struct DrawnPhoto(Option<Photo>);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn page_inputs_past_the_cap_are_refused() {
+        let b = IdentityKey::new("b");
+        let mut inputs = PageInputs::default();
+        for _ in 0..PAGE_INPUT_CAP {
+            assert!(inputs.push(&b, CardsInput::Close));
+        }
+        assert!(!inputs.push(&b, CardsInput::ChoosePhoto));
+        assert_eq!(inputs.queue.len(), PAGE_INPUT_CAP);
+        assert_eq!(inputs.refused, 1);
+        assert!(matches!(inputs.queue.back(), Some(CardsInput::Close)));
+    }
+
+    /// Inputs held for one identity's page are dropped when another's
+    /// page holds one, and when the model shows no page of theirs.
+    /// Mutation: `keep_for` keeping whatever page shows.
+    #[test]
+    fn page_inputs_are_held_for_their_own_page_alone() {
+        let (a, b) = (IdentityKey::new("a"), IdentityKey::new("b"));
+        let mut inputs = PageInputs::default();
+        assert!(inputs.push(&b, CardsInput::Close));
+        inputs.keep_for(Some(&b));
+        assert_eq!(inputs.queue.len(), 1, "its own page kept");
+        assert!(inputs.push(&a, CardsInput::ChoosePhoto));
+        assert_eq!(inputs.queue.len(), 1, "b's dropped for a's");
+        inputs.keep_for(Some(&b));
+        assert!(inputs.queue.is_empty(), "a's dropped on b's page");
+        assert!(inputs.push(&a, CardsInput::Close));
+        inputs.keep_for(None);
+        assert!(inputs.queue.is_empty(), "no page");
+    }
+}

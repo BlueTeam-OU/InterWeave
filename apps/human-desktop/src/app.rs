@@ -5,11 +5,9 @@
 //! takes what the person did -- draining the view's queue, which its bound
 //! depends on -- and hands the commands over.
 
-use interweave_human_app_core::{
-    AddAct, AddTold, CardSaved, ModelSide, Opener, Problem, Surface, Update,
-};
-use interweave_human_transport_client::{AddOutcome, ClientEvent, SessionState};
-use interweave_human_ui_model::{IdentityIntent, UiModel, ViewEvent, WindowEvent};
+use interweave_human_app_core::{AddAct, ModelSide, Opener, Problem, Surface, Update};
+use interweave_human_transport_client::{ClientEvent, SessionState};
+use interweave_human_ui_model::{AddIntent, IdentityIntent, UiModel, ViewEvent, WindowEvent};
 use interweave_human_ui_slint::View;
 use interweave_transport_api::EndpointId;
 
@@ -33,6 +31,18 @@ impl Surface for SlintSurface {
 
     fn take_identity_intents(&mut self) -> Vec<IdentityIntent> {
         self.0.take_identity_intents()
+    }
+
+    fn take_add_intents(&mut self) -> Vec<AddIntent> {
+        self.0.take_add_intents()
+    }
+
+    fn render_page(&mut self, model: &UiModel) {
+        self.0.render_page(model);
+    }
+
+    fn take_page_events(&mut self, model: &UiModel) -> Vec<ViewEvent> {
+        self.0.take_page_events(model)
     }
 }
 
@@ -136,8 +146,16 @@ pub struct App<S: Surface, O: Opener> {
 impl<S: Surface, O: Opener> App<S, O> {
     /// The root over `surface`, fed by `facade`.
     pub fn new(surface: S, opener: O, facade: FacadeThread) -> Self {
+        let mut side = ModelSide::new(surface, opener);
+        // The desktop's roster is always given its add factory
+        // (`ipc.rs`, `Roster::adding`), so this root can add: Add and Add
+        // another identity are drawn, and their acts reach the roster.
+        side.can_add(true);
+        // Each pump ends with `page_turn` (below), which draws the page of
+        // an identity behind the front and carries out what is done on it.
+        side.carries_pages(true);
         Self {
-            side: ModelSide::new(surface, opener),
+            side,
             facade: Some(facade),
             listing_failed: false,
             started: std::time::Instant::now(),
@@ -218,9 +236,12 @@ impl<S: Surface, O: Opener> App<S, O> {
                         log("the identities held later were not taken");
                     }
                 }
-                // No screen shows it yet: the class goes to the log, never
-                // the identity, its alias or the card's name.
-                FromFacade::Add(told) => log(&format!("add: {}", add_class(&told))),
+                // The form and the list show it; the log takes its class,
+                // never the identity, its alias or the card's name.
+                FromFacade::Add(told) => {
+                    log(&format!("add: {}", told.class()));
+                    self.side.add_told(told);
+                }
                 FromFacade::ListingFailed => {
                     self.listing_failed = true;
                     log("the message store could not be listed");
@@ -246,6 +267,15 @@ impl<S: Surface, O: Opener> App<S, O> {
                 stopped = true;
             }
         });
+        // The list's and the form's acts, in the person's order -- the
+        // list's Add just taken among them -- before the turn, whose
+        // render then shows what they did to the form.
+        for act in self.side.take_add_acts() {
+            if !stopped && !facade.add(act) {
+                log("the transport side has stopped");
+                stopped = true;
+            }
+        }
         // The front's, by name once the facade said what it holds: before
         // that the one model is the front's, whichever it is.
         let front = self.side.front().cloned();
@@ -258,6 +288,14 @@ impl<S: Surface, O: Opener> App<S, O> {
                 stopped = true;
             }
         }
+        // The page of an identity behind the front, drawn from its own
+        // model; what the person did there is carried out as it.
+        self.side.page_turn(|crossing| {
+            if !stopped && !facade.cross(crossing) {
+                log("the transport side has stopped");
+                stopped = true;
+            }
+        });
         self.log_problems();
     }
 
@@ -374,31 +412,6 @@ const fn command_name(command: &interweave_human_app_core::Command) -> &'static 
         Command::UndoContact { .. } => "undo contact",
         Command::DeleteRoute { .. } => "delete route",
         Command::SetContactPhoto { .. } => "set contact photo",
-    }
-}
-
-/// What came of an add act or a settle, as the log names it: its class,
-/// never the identity, its alias or anything its card says.
-const fn add_class(told: &AddTold) -> &'static str {
-    match told {
-        AddTold::Offered => "create offered",
-        AddTold::WaitsSeed => "create waits for the first identity's seed",
-        AddTold::NoSeed => "the first identity's seed was not answered",
-        AddTold::OutOfBounds => "the card is outside a card's bounds",
-        AddTold::NotStarted => "create did not start",
-        AddTold::Ended { outcome, card } => match (outcome, card) {
-            (AddOutcome::Created { .. }, Some(CardSaved::Saved)) => "created, card saved",
-            (AddOutcome::Created { .. }, Some(CardSaved::NotSaved)) => "created, card not saved",
-            (AddOutcome::Created { .. }, None) => "created",
-            (AddOutcome::NotFinished, _) => "created, not finished",
-            (AddOutcome::Failed, _) => "refused, nothing created",
-            (AddOutcome::Unknown, _) => "outcome unknown",
-            (AddOutcome::Limit, _) => "refused at the limit",
-            (AddOutcome::KeyGone, _) => "the form's key is gone",
-        },
-        AddTold::Held(_) => "an identity is held from now on",
-        AddTold::NotHeld(_) => "an identity is not held yet, tried again",
-        AddTold::NotHeldUntilRestart(_) => "an identity is not held, not tried again until restart",
     }
 }
 

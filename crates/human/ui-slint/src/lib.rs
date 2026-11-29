@@ -36,6 +36,7 @@ use interweave_transport_api::TransportIdentity;
 use slint::{Model as _, ModelRc, SharedString, VecModel};
 
 use interweave_human_ui_model::{body, cluster, cut};
+mod add_form;
 mod cards;
 #[cfg(all(feature = "desktop", target_os = "linux"))]
 mod clipboard;
@@ -1191,6 +1192,8 @@ pub struct View {
     frame_tasks: Option<FrameTasks>,
     /// The identity switch, the switcher and the line above Send.
     identities: identities::IdentityViews,
+    /// The add form's acts and what it last drew.
+    add_forms: add_form::AddForms,
 }
 
 /// What showing `key` reads: its unread messages, and the card
@@ -1227,6 +1230,47 @@ pub enum CopyFeedback {
 /// The tasks [`View::after_next_frame`] queued, which the window's
 /// rendering notifier runs.
 type FrameTasks = Rc<RefCell<Vec<Box<dyn FnOnce()>>>>;
+
+/// How long [`View::focus_page_control`] waits between its bumps.
+const PAGE_FOCUS_RETRY: Duration = Duration::from_millis(30);
+
+/// How many bumps [`View::focus_page_control`] makes at most after its
+/// own two: about a third of a second, a page's layout many times over.
+const PAGE_FOCUS_TRIES: u32 = 10;
+
+/// Bump the focus request for `target` after [`PAGE_FOCUS_RETRY`], `tries`
+/// times at most, while focus has not moved since the request was made
+/// (`before`, the `focus-id` then, and `moves`, the window's count of
+/// its changes) and the request is the newest. Any move ends it: to the
+/// target, the request landed; anywhere else, back to `before` too, the
+/// person moved it, and it is never taken back
+/// (`a_page_focus_retry_never_takes_focus_back_from_the_person`,
+/// `the_add_form_tab_order_is_the_designs`).
+fn retry_page_focus(
+    window: slint::Weak<AppWindow>,
+    wanted: Rc<RefCell<Option<String>>>,
+    target: String,
+    (before, moves): (SharedString, i32),
+    tries: u32,
+) {
+    if tries == 0 {
+        return;
+    }
+    slint::Timer::single_shot(PAGE_FOCUS_RETRY, move || {
+        let Some(shown) = window.upgrade() else {
+            return;
+        };
+        if wanted.borrow().is_some()
+            || shown.get_focus_target().as_str() != target
+            || shown.get_focus_id() != before
+            || shown.get_focus_moves() != moves
+        {
+            return;
+        }
+        shown.set_focus_seq(shown.get_focus_seq().wrapping_add(1));
+        retry_page_focus(window, wanted, target, (before, moves), tries - 1);
+    });
+}
 
 /// Run `task` once a frame rendered after this call is drawn, a redraw
 /// asked for ([`View::after_next_frame`]).
@@ -1499,6 +1543,8 @@ impl View {
         wire_swipe(&window, &shared);
         wire_conversation_pane(&window, &shared);
         let identities = identities::IdentityViews::wire(&window, &shared);
+        let add_forms = add_form::AddForms::default();
+        add_form::wire(&window, &shared, &add_forms);
 
         Ok(Self {
             window,
@@ -1533,6 +1579,7 @@ impl View {
             },
             frame_tasks: None,
             identities,
+            add_forms,
             seen: Seen::default(),
             next_slot_b,
             selection_unrendered: false,
@@ -1873,6 +1920,44 @@ impl View {
     /// snackbar (the default).
     pub fn set_copy_feedback(&mut self, feedback: CopyFeedback) {
         self.copy_feedback.set(feedback);
+    }
+
+    /// Focus `target`, a control of a page the same render opens, as
+    /// [`Self::focus_key_after_draw`] does, then again every
+    /// [`PAGE_FOCUS_RETRY`] while focus stays where it was, until a newer
+    /// request comes or [`PAGE_FOCUS_TRIES`] have passed. A control
+    /// instantiated after a bump takes that value as its first and sees no
+    /// change; on the desktop's real event loop both of
+    /// `focus_key_after_draw`'s bumps could pass before the page was laid
+    /// out, and the field asked stayed unfocused (desktop-e2e `adding.rs`,
+    /// F5; the software renderer gives no notice of a frame drawn).
+    pub(crate) fn focus_page_control(&mut self, target: String) {
+        // Only a page this render opened can lack its controls yet; on a
+        // page already laid out the two bumps land, and a retry could
+        // take focus back from where the person moved it since.
+        let opened = self.cards.opened_now.is_some();
+        self.focus_new_control(target, opened);
+    }
+
+    /// [`Self::focus_page_control`] for a control that may be
+    /// instantiated by the render asking its focus, on a page already
+    /// shown, when `appears`: the add form's line above Create, its
+    /// in-place note, Create and Try again each come with the ending or
+    /// the Try again that asks their focus, and the bumps could pass
+    /// before the control existed (desktop-e2e `adding.rs`, F7: the
+    /// refusal's line shown, focus left on Name). Without `appears`, the
+    /// two bumps alone.
+    pub(crate) fn focus_new_control(&mut self, target: String, appears: bool) {
+        self.focus_key_after_draw(target.clone());
+        if !appears {
+            return;
+        }
+        let (window, wanted) = (swipe::weak(&self.window), Rc::clone(&self.focus_wanted));
+        let before = self.window.get_focus_id();
+        if before.as_str() != target {
+            let moves = self.window.get_focus_moves();
+            retry_page_focus(window, wanted, target, (before, moves), PAGE_FOCUS_TRIES);
+        }
     }
 
     /// Run `task` once a frame rendered after this call has been handed to
@@ -2746,6 +2831,25 @@ impl View {
         input: cards::CardsInput,
         out: &mut Vec<ViewEvent>,
     ) -> bool {
+        // On the page of an identity behind the front, the editor's acts
+        // are that identity's: held for `take_page_events`, which resolves
+        // them against its own model, never taken as the front's.
+        if let Some(owner) = self.cards.behind_key.clone()
+            && self.cards.behind
+            && matches!(
+                input,
+                cards::CardsInput::Close
+                    | cards::CardsInput::CloseOnward
+                    | cards::CardsInput::SaveOwn(..)
+                    | cards::CardsInput::ChoosePhoto
+                    | cards::CardsInput::PhotoPicked(..)
+                    | cards::CardsInput::RemoveOwnPhoto
+                    | cards::CardsInput::KeyTryAgain
+            )
+        {
+            self.cards.page_inputs.push(&owner, input);
+            return false;
+        }
         let opens = matches!(input, cards::CardsInput::Open(_));
         let leaving = self.page == Page::Trust;
         let leaving_peers = self.page == Page::Peers;
@@ -3038,12 +3142,22 @@ impl View {
         let connect = self.render_connect(model);
         let peers = self.render_peers(model);
         let cards = self.render_cards(model);
+        let add_form = self.render_add_form(model);
         let window = self.render_window();
         let outcome = self.render_swipe(model, focused.as_ref(), on_undo);
-        let (identities, identity_focus) =
-            self.identities.render(&self.window, model, &self.shared);
+        let identities::Rendered {
+            said: identities,
+            focus: identity_focus,
+            page_focus,
+        } = self
+            .identities
+            .render(&self.window, model, &self.shared, self.host);
         if let Some(target) = identity_focus {
             self.focus_key(target.to_owned());
+        }
+        // A control of a page this render may have made.
+        if let Some(target) = page_focus {
+            self.focus_page_control(target);
         }
         let said = [
             conversation,
@@ -3052,6 +3166,7 @@ impl View {
             connect,
             peers,
             cards,
+            add_form,
             window,
             outcome,
             identities,

@@ -25,7 +25,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use interweave_human_app_core::{
-    AddAct, AddFactory, AddTold, CardSaved, Roster, RosterConfig, Update,
+    AddAct, AddFactory, AddTold, CardSaved, Command, Roster, RosterConfig, Update,
 };
 use interweave_human_store::identity_key::{self, FilesystemCustody};
 use interweave_human_store::{HumanStore, PENDING_ADD_CAP, StoreOptions};
@@ -82,6 +82,8 @@ enum Step {
     Advertised(EndpointId, bool),
     /// A session open naming this endpoint.
     Open(EndpointId),
+    /// `admin.status` asked.
+    Status,
 }
 
 /// How the next call of a kind is answered.
@@ -101,6 +103,8 @@ struct Script {
     adds: VecDeque<Reply<Result<EndpointAddChange, TransportError>>>,
     /// The next seeds' answers; once empty, `seeded`.
     seeds: VecDeque<Reply<Result<TrustSeed, TransportError>>>,
+    /// `admin.status` is taken and never answered: the daemon stopped.
+    status_holds: bool,
 }
 
 #[derive(Clone, Default)]
@@ -179,6 +183,13 @@ impl AdminPort for Port {
         self.inner.port()
     }
     async fn status(&self) -> Result<AdminStatus, TransportError> {
+        let holds = self.log.with(|s| {
+            s.steps.push(Step::Status);
+            s.status_holds
+        });
+        if holds {
+            std::future::pending::<()>().await;
+        }
         self.inner.status().await
     }
     fn leases(
@@ -491,6 +502,49 @@ async fn add_is_offered_only_once_the_first_seed_answered() {
     assert!(roster.held().any(|e| e == &endpoint));
 }
 
+/// F25's second case at the engine (identities §6.2, "Create waits for
+/// the first identity's seed"): after the form's own ask ended `NoSeed`,
+/// a trust act of the first identity answers the seed on its own
+/// connection, and the next poll tells `Offered`, once -- later polls
+/// tell nothing more -- with no second ask of the form's; a Create then
+/// runs. Mutation: the check for a seed answered elsewhere removed --
+/// nothing is told after the trust act.
+#[tokio::test]
+async fn a_seed_answered_on_another_connection_offers_create_on_the_open_form() {
+    let mut device = Device::new();
+    device.script(|s| s.seeds.push_back(Reply::Holds));
+    let mut roster = device.roster(memory(), Vec::new());
+    started(&mut roster).await;
+    roster.add(AddAct::Opened, 10);
+    assert_eq!(roster.take_add_told(), [AddTold::WaitsSeed]);
+    roster.turn(10 + ADD_WAIT_MS).await;
+    assert_eq!(roster.take_add_told(), [AddTold::NoSeed]);
+    assert!(!roster.first_seeded(), "the premise: nothing answered yet");
+
+    let now = 20 + ADD_WAIT_MS;
+    roster
+        .execute(&human(), Command::ReadTrust, now)
+        .await
+        .expect("held");
+    assert!(
+        roster.first_seeded(),
+        "answered on the trust act's connection"
+    );
+    let seeds = device.log.count(|s| matches!(s, Step::Seeded(_)));
+    roster.turn(now + 1).await;
+    assert_eq!(roster.take_add_told(), [AddTold::Offered]);
+    roster.turn(now + 2).await;
+    assert!(roster.take_add_told().is_empty(), "told once");
+    assert_eq!(
+        device.log.count(|s| matches!(s, Step::Seeded(_))),
+        seeds,
+        "the form asked nothing more"
+    );
+    roster.add(create("Anna"), now + 3);
+    let (endpoint, _, _) = created(&roster.take_add_told());
+    assert!(roster.held().any(|e| e == &endpoint));
+}
+
 /// A Create the daemon answers `added` deletes the record, writes the new
 /// identity's card -- name, surname -- holds it at once and leaves the
 /// front as it was; the add sent the alias the name makes and the
@@ -691,6 +745,68 @@ fn a_create_never_holds_another_identitys_turn() {
     finished
         .recv_timeout(Duration::from_secs(60))
         .expect("the turns ran while the add was waited for");
+}
+
+/// A daemon that stops answering holds no add past its own bound: with
+/// the first identity's status read taken and never answered, and the
+/// add taken and never answered too, the add is told `Unknown` at the
+/// first turn at or past `ADD_WAIT_MS` from its Create, not later. Every
+/// wait the turn could make on the daemon is held across turns and
+/// polled, never awaited, so no turn waits for one; the worst case is
+/// that bound plus the step between two turns. Run on a thread of its
+/// own and waited for with `recv_timeout`. Mutation: the status read
+/// awaited inside the turn (`TransportClient::tick_connectivity`) -- the
+/// turn never returns.
+#[test]
+fn a_status_read_never_answered_holds_no_add_past_its_bound() {
+    let (done, finished) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("a runtime");
+        runtime.block_on(async {
+            let mut device = Device::new();
+            let mut roster = device.roster(memory(), Vec::new());
+            started(&mut roster).await;
+            device.script(|s| {
+                s.status_holds = true;
+                s.adds.push_back(Reply::Holds);
+            });
+            let asked = device.log.count(|s| *s == Step::Status);
+            offered(&mut roster, 5);
+            roster.add(create("Anna"), 5);
+            let ended = |told: &[AddTold]| told.iter().any(|t| matches!(t, AddTold::Ended { .. }));
+            let first = roster.take_add_told();
+            assert!(!ended(&first), "the add waited for: {first:?}");
+            let mut now = 6;
+            let told = loop {
+                roster.turn(now).await;
+                let told = roster.take_add_told();
+                if ended(&told) {
+                    break told;
+                }
+                assert!(now < 5 + ADD_WAIT_MS, "told by its bound: {now}");
+                now += 1_000;
+            };
+            assert!(now >= 5 + ADD_WAIT_MS, "not before its bound: {now}");
+            assert!(
+                told.contains(&AddTold::Ended {
+                    outcome: AddOutcome::Unknown,
+                    card: None
+                }),
+                "{told:?}"
+            );
+            assert!(
+                device.log.count(|s| *s == Step::Status) > asked,
+                "the premise: a status read was asked of the stopped daemon"
+            );
+        });
+        let _ = done.send(());
+    });
+    finished
+        .recv_timeout(Duration::from_secs(60))
+        .expect("the turns ran while the status read was waited for");
 }
 
 /// The settle runs at the first turn, at the list's opening and at a
@@ -945,4 +1061,124 @@ async fn done_closes_the_form_and_the_next_opens_a_new_one() {
     assert!(device.key_file(&first) && device.key_file(&second));
     assert_eq!(device.log.count(|s| matches!(s, Step::Added { .. })), 2);
     assert_eq!(roster.held().len(), 3);
+}
+
+/// A PNG of `w` × `h`, as a person's file might hold one.
+fn png(w: u32, h: u32) -> Vec<u8> {
+    let image = image::RgbImage::from_fn(w, h, |x, y| {
+        image::Rgb([
+            u8::try_from(x % 256).unwrap_or(0),
+            u8::try_from(y % 256).unwrap_or(0),
+            90,
+        ])
+    });
+    let mut out = Vec::new();
+    image::DynamicImage::ImageRgb8(image)
+        .write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)
+        .expect("a PNG");
+    out
+}
+
+/// Turns until the form's photo is told, every update they routed kept.
+async fn photo_told(roster: &mut Roster<Data, Admins>, from: u64) -> (Vec<AddTold>, Vec<Update>) {
+    let mut routed = Vec::new();
+    for now in from..from + 500 {
+        for (_, updates) in roster.turn(now).await {
+            routed.extend(updates);
+        }
+        let told = roster.take_add_told();
+        if told
+            .iter()
+            .any(|t| matches!(t, AddTold::PhotoPrepared { .. }))
+        {
+            return (told, routed);
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("the photo was never told");
+}
+
+/// The add form's photo is the roster's to prepare, for no identity
+/// (identities §6.2; cards §5.2's photo rules): told by its number with
+/// the re-encoded bytes and their decoded square, while no update reaches
+/// any held identity -- no own photo prepared -- and the first identity's
+/// own card is as it was. A Create then carries those bytes, and they are
+/// the new identity's card's photo. Mutations: the photo written to the
+/// first identity's own card; the photo told to the front as its own
+/// photo's update.
+#[tokio::test]
+async fn a_forms_photo_is_prepared_and_touches_no_identitys_card() {
+    let mut device = Device::new();
+    let mut roster = device.roster(memory(), Vec::new());
+    started(&mut roster).await;
+    let before = device.card(&human()).expect("the card reads");
+    roster.add(
+        AddAct::PreparePhoto {
+            chosen: png(40, 30),
+            seq: 7,
+        },
+        5,
+    );
+    let (told, routed) = photo_told(&mut roster, 6).await;
+    let photo = match told.as_slice() {
+        [
+            AddTold::PhotoPrepared {
+                seq: 7,
+                photo: Some(photo),
+            },
+        ] => photo.clone(),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!((photo.shown.width, photo.shown.height), (30, 30), "square");
+    assert_eq!(&photo.bytes[..2], &[0xFF, 0xD8], "re-encoded as JPEG");
+    assert!(
+        !routed
+            .iter()
+            .any(|u| matches!(u, Update::OwnPhotoPrepared { .. })),
+        "{routed:?}"
+    );
+    assert_eq!(device.card(&human()).expect("the card reads"), before);
+
+    offered(&mut roster, 2_000);
+    roster.add(
+        AddAct::Create {
+            name: "Anna".to_owned(),
+            surname: None,
+            photo: Some(photo.bytes.clone()),
+        },
+        2_000,
+    );
+    let (endpoint, _, card) = created(&roster.take_add_told());
+    assert_eq!(card, Some(CardSaved::Saved));
+    let card = device
+        .card(&endpoint)
+        .expect("the card reads")
+        .expect("a card");
+    assert_eq!(card.photo, Some(photo.bytes));
+    assert_eq!(device.card(&human()).expect("the card reads"), before);
+}
+
+/// A file that is no image a card can carry is told so -- the form shows
+/// `PhotoUnusable` -- by its own number, and nothing else is told.
+/// Mutation: an unusable file told as prepared.
+#[tokio::test]
+async fn a_photo_that_cannot_be_used_is_told_so() {
+    let mut device = Device::new();
+    let mut roster = device.roster(memory(), Vec::new());
+    started(&mut roster).await;
+    roster.add(
+        AddAct::PreparePhoto {
+            chosen: b"not an image".to_vec(),
+            seq: 3,
+        },
+        5,
+    );
+    let (told, _) = photo_told(&mut roster, 6).await;
+    assert_eq!(
+        told,
+        [AddTold::PhotoPrepared {
+            seq: 3,
+            photo: None
+        }]
+    );
 }

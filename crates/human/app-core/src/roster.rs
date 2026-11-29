@@ -260,6 +260,10 @@ struct Adding<A> {
     /// refused after their record was deleted, with their alias: held
     /// at a later poll. At most [`IDENTITY_CAP`]: no more can be held.
     unheld: Vec<(EndpointId, Option<String>)>,
+    /// The add form's photo being prepared, by its choice's number: one
+    /// at a time, a later choice replacing it, so that its thread runs
+    /// out and its answer goes nowhere.
+    photo: Option<(u64, std::sync::mpsc::Receiver<Option<Vec<u8>>>)>,
     told: Vec<AddTold>,
 }
 
@@ -271,8 +275,29 @@ impl<A> Adding<A> {
             owed: false,
             started: false,
             unheld: Vec::new(),
+            photo: None,
             told: Vec::new(),
         }
+    }
+
+    /// The photo's answer, once its thread gave one: told, and the
+    /// preparation done. A thread that ended with no answer is a photo
+    /// that cannot be used.
+    fn poll_photo(&mut self) {
+        let Some((seq, done)) = &self.photo else {
+            return;
+        };
+        let prepared = match done.try_recv() {
+            Ok(prepared) => prepared,
+            Err(std::sync::mpsc::TryRecvError::Empty) => return,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => None,
+        };
+        let seq = *seq;
+        self.photo = None;
+        let photo = prepared.and_then(|bytes| {
+            crate::cards::shown(&bytes).map(|shown| crate::protocol::FormPhoto { bytes, shown })
+        });
+        self.told.push(AddTold::PhotoPrepared { seq, photo });
     }
 
     /// Queue `endpoint` for a later hold. Whether it is queued: an id
@@ -307,6 +332,10 @@ struct OpenForm<A> {
     add: FormAdd<A>,
     card: Option<NewCard>,
     seed: Option<SeedAsk>,
+    /// [`AddTold::Offered`] was told since the form last waited for the
+    /// seed: a seed answered on another connection is told once
+    /// (`a_seed_answered_on_another_connection_offers_create_on_the_open_form`).
+    offered: bool,
 }
 
 /// The card a Create gives the identity it makes.
@@ -678,7 +707,11 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
     /// every identity is told is the first identity's: the others read no
     /// status. Then an add form's Create, its seed ask and the settle go
     /// as far as they go without waiting ([`Self::add`]); the first turn
-    /// is a settle moment.
+    /// is a settle moment. No identity's turn waits for the daemon either
+    /// -- its status read, assertion and open are polled, each to its own
+    /// bound (`TransportClient::tick`) -- so a daemon that stops answering
+    /// tells an add its `Unknown` at the first turn past `ADD_WAIT_MS`
+    /// (`a_status_read_never_answered_holds_no_add_past_its_bound`).
     pub async fn turn(&mut self, now: u64) -> Routed
     where
         A: AssertingBinding,
@@ -709,7 +742,10 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
     ///   ([`Self::first_seeded`]); until then the form asks for the seed
     ///   on a connection of its own, waiting at most `ADD_WAIT_MS`, and
     ///   the answer is the run's
-    ///   (`add_is_offered_only_once_the_first_seed_answered`).
+    ///   (`add_is_offered_only_once_the_first_seed_answered`); a seed
+    ///   answered on another connection while the form waits is told
+    ///   `Offered` once at the next poll
+    ///   (`a_seed_answered_on_another_connection_offers_create_on_the_open_form`).
     /// - [`AddAct::Create`] runs the form's add with the card held to a
     ///   card's bounds, never while Create is not offered. An identity it
     ///   makes is given its card -- one that cannot be written still ends
@@ -736,6 +772,12 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
     ///   (`a_forms_closing_settles_its_own_record_with_one_identity_held`),
     ///   and an identity it finds is held at once
     ///   (`an_identity_the_start_settle_finds_is_held_without_a_restart`).
+    /// - [`AddAct::PreparePhoto`] re-encodes the form's photo on a thread
+    ///   of its own, polled at each turn, and tells it by its number; it
+    ///   writes nothing and reaches no held identity
+    ///   (`a_forms_photo_is_prepared_and_touches_no_identitys_card`,
+    ///   `a_photo_that_cannot_be_used_is_told_so`). The form keeps the
+    ///   bytes, and its Create carries them.
     pub fn add(&mut self, act: AddAct, now: u64)
     where
         A: AssertingBinding,
@@ -753,10 +795,13 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
                     ),
                     card: None,
                     seed: None,
+                    offered: false,
                 });
                 if self.seed.answered() {
+                    form.offered = true;
                     self.adding.told.push(AddTold::Offered);
                 } else {
+                    form.offered = false;
                     form.seed
                         .get_or_insert_with(|| SeedAsk::new(&factory.admin, &self.seed, now));
                     self.adding.told.push(AddTold::WaitsSeed);
@@ -813,6 +858,28 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
                 self.adding.owed = true;
             }
             AddAct::ListOpened => self.adding.owed = true,
+            AddAct::PreparePhoto { chosen, seq } => {
+                // Off the turn, as the own card's photo is: a large file
+                // takes its decode's time, and no identity's turn waits
+                // for it. Nothing here touches a held identity's card or
+                // photo (`a_forms_photo_is_prepared_and_touches_no_identitys_card`).
+                let (answer, done) = std::sync::mpsc::channel();
+                let spawned = std::thread::Builder::new()
+                    .name("form-photo".to_owned())
+                    .spawn(move || {
+                        let prepared = crate::card_photo::prepare_photo(&chosen).ok();
+                        let _ = answer.send(prepared.map(|p| p.bytes));
+                    });
+                if spawned.is_ok() {
+                    self.adding.photo = Some((seq, done));
+                } else {
+                    // No thread: as a file that could not be prepared.
+                    self.adding.photo = None;
+                    self.adding
+                        .told
+                        .push(AddTold::PhotoPrepared { seq, photo: None });
+                }
+            }
         }
         self.poll_adding(now);
     }
@@ -832,6 +899,7 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
         if self.factory.is_none() {
             return;
         }
+        self.adding.poll_photo();
         for (endpoint, alias) in std::mem::take(&mut self.adding.unheld) {
             self.hold_again(endpoint, alias);
         }
@@ -850,11 +918,22 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
                 && let Some(answered) = ask.poll(now)
             {
                 form.seed = None;
-                self.adding.told.push(if answered {
-                    AddTold::Offered
+                // A seed answered elsewhere while this ask ran unanswered
+                // is answered all the same: the run's record is shared.
+                if answered || self.seed.answered() {
+                    form.offered = true;
+                    self.adding.told.push(AddTold::Offered);
                 } else {
-                    AddTold::NoSeed
-                });
+                    self.adding.told.push(AddTold::NoSeed);
+                }
+            }
+            // The form told NoSeed waits for nothing of its own, and a
+            // trust act of any identity may answer the seed meanwhile on
+            // its own connection (identities §6.2, F25): Create is offered
+            // at the next poll, once.
+            if form.seed.is_none() && !form.offered && self.seed.answered() {
+                form.offered = true;
+                self.adding.told.push(AddTold::Offered);
             }
             if let Some(end) = form.add.poll(now, &mut local) {
                 found.extend(identities(end.settled));
