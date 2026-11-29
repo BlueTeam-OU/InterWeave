@@ -350,14 +350,17 @@ pub enum IdentityIntent {
     /// root runs the assertion and the lease again; the model waits for
     /// the state the root reads back.
     TryAgain(IdentityKey),
-    /// Your identities was left by its back arrow, Escape or Back.
+    /// Your identities was left by its back arrow, Escape or Back; or
+    /// the list, or an identity's page over it, was left by a way that
+    /// goes on to another page (another page taking the pane, Close
+    /// without saving onward, Chats), which closes the list under it too.
     CloseIdentities,
     /// A row of Your identities was chosen, by the identity it showed.
     OpenRow(IdentityKey),
     /// Your identities' Add an identity.
     Add,
-    /// An identity's page was left by its back arrow, Escape or Back:
-    /// Your identities shows again, on that identity's row.
+    /// An identity's page was left by its back arrow, Escape, Back or a
+    /// valid Save: Your identities shows again, on that identity's row.
     ClosePage,
     /// The card editor's Add another identity, with one identity held.
     AddAnother,
