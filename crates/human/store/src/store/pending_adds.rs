@@ -64,6 +64,17 @@ impl HumanStore {
     }
 }
 
+/// Every id the record on `conn` names, in the order they were written:
+/// the one statement both the open store and the read-only read
+/// (`at_rest::pending_adds_read_only`) run, so the two never read the
+/// record differently.
+pub(crate) fn read(conn: &rusqlite::Connection) -> Result<Vec<EndpointId>, StoreError> {
+    let mut stmt = conn.prepare("SELECT endpoint_id FROM pending_adds ORDER BY rowid")?;
+    let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+    rows.map(|row| EndpointId::parse_derived(row?).map_err(|e| StoreError::Corrupt(e.to_string())))
+        .collect()
+}
+
 impl Core {
     pub(crate) fn add_pending_add(&mut self, endpoint: &EndpointId) -> Result<(), StoreError> {
         let written = (|| -> Result<bool, rusqlite::Error> {
@@ -95,14 +106,7 @@ impl Core {
     }
 
     pub(crate) fn pending_adds(&self) -> Result<Vec<EndpointId>, StoreError> {
-        let mut stmt = self
-            .conn
-            .prepare("SELECT endpoint_id FROM pending_adds ORDER BY rowid")?;
-        let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
-        rows.map(|row| {
-            EndpointId::parse_derived(row?).map_err(|e| StoreError::Corrupt(e.to_string()))
-        })
-        .collect()
+        read(&self.conn)
     }
 
     pub(crate) fn forget_pending_add(&mut self, endpoint: &EndpointId) -> Result<bool, StoreError> {

@@ -395,7 +395,9 @@ pub fn inspect(paths: &ProfilePaths, cipher: &dyn KeyCipher) -> Result<AtRestRep
 }
 
 /// A read-only connection to the profile's encrypted store under its key,
-/// for diagnostics and for tests that count what a running client holds:
+/// for diagnostics, for tests that count what a running client holds,
+/// and for the command line's read of the pending-add record
+/// ([`pending_adds_read_only`]):
 /// no migration, no rewrite, no write, and no marker raised. A store that
 /// is not yet encrypted, or whose key does not open it, is refused as the
 /// open would refuse it.
@@ -416,6 +418,65 @@ pub fn open_read_only(
     apply_key(&conn, &key)?;
     conn.query_row("SELECT count(*) FROM sqlite_master", [], |_| Ok(()))?;
     Ok(conn)
+}
+
+/// The ids the pending-add record names, read as [`open_read_only`]
+/// reads: no client lock taken, nothing migrated, no row written and no
+/// marker raised, so a client that holds the store and writes it is
+/// neither refused nor failed by the read (plan §30's note of
+/// 2026-11-28; `the_record_is_read_while_a_client_holds_the_store_and_writes_and_neither_is_refused`,
+/// `the_read_changes_no_byte_of_the_database_and_raises_no_marker`).
+/// For the command line's `identities list`, which prints no id a record
+/// names and runs no SQL of its own.
+///
+/// No store at all -- no human directory, or one holding no store -- is
+/// no record, and so is a store from before the record's table
+/// (`a_store_with_no_pending_adds_table_reads_no_record`); where there is
+/// no store the read creates nothing. Beside a store that is there it
+/// may leave the `-wal` and `-shm` SQLite reads a WAL store through,
+/// with the database's own mode, and a client's next open takes them
+/// (measured in `the_read_changes_no_byte_of_the_database_and_raises_no_marker`).
+///
+/// # Errors
+/// [`StoreError`] for a store that is there and does not open: no key, a
+/// key that does not open it, the engine's refusal, a header newer than
+/// this build, or a row that is not a derived `EndpointId`. Never an
+/// empty record in its place
+/// (`a_store_that_does_not_open_is_an_error_and_never_an_empty_record`).
+pub fn pending_adds_read_only(
+    paths: &ProfilePaths,
+    cipher: &dyn KeyCipher,
+) -> Result<Vec<EndpointId>, StoreError> {
+    let names = Names::of(paths);
+    if !present(&names.dir)? {
+        return Ok(Vec::new());
+    }
+    let dir = profile_config::resolve_owned_private_dir_within(&names.dir, paths.boundary())
+        .map_err(|e| StoreError::from_persist(&names.dir, e))?;
+    if survey(&Names { dir })? == StoreFiles::None {
+        return Ok(Vec::new());
+    }
+    let mut conn = open_read_only(paths, cipher)?;
+    // The version, the table and the rows read in one transaction, so
+    // they are of one snapshot of the store, whatever a client commits
+    // meanwhile.
+    let tx = conn.transaction()?;
+    let version: i64 = tx.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+    if version > crate::schema::SCHEMA_VERSION {
+        return Err(StoreError::Migration(format!(
+            "database is at schema version {version}, newer than this build's {}",
+            crate::schema::SCHEMA_VERSION
+        )));
+    }
+    let table: bool = tx.query_row(
+        "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'pending_adds')",
+        [],
+        |r| r.get(0),
+    )?;
+    if !table {
+        return Ok(Vec::new());
+    }
+    crate::store::pending_adds::read(&tx)
 }
 
 /// A WRITABLE connection to the encrypted store under its key, bypassing

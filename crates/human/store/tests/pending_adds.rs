@@ -13,10 +13,16 @@
 
 mod common;
 
+use interweave_human_store::at_rest;
+use interweave_human_store::key_custody::FilesystemCustody;
 use interweave_human_store::{
-    HumanStore, PENDING_ADD_CAP, SCHEMA_VERSION, StorageHealth, StoreError, StoreOptions,
+    HumanStore, PENDING_ADD_CAP, SCHEMA_VERSION, STORE_FILE, StorageHealth, StoreError,
+    StoreOptions,
 };
+use interweave_profile_config::paths::ProfilePaths;
+use interweave_profile_config::{HumanClientLock, TrustBoundary, profile_format};
 use interweave_test_support::endpoint_keys::endpoint_id;
+use interweave_transport_api::EndpointId;
 
 fn open(path: &std::path::Path) -> HumanStore {
     HumanStore::open(path, &endpoint_id("human"), StoreOptions::default()).expect("opens")
@@ -218,4 +224,273 @@ fn a_pending_add_row_that_is_no_endpoint_is_corrupt() {
         "{:?}",
         store.pending_adds()
     );
+}
+
+// ----- the read-only read (`at_rest::pending_adds_read_only`) -----
+//
+// The command line's `identities list` reads the record while the
+// desktop holds the store (plan §30's note of 2026-11-28): no client
+// lock, no migration, no row written, no marker raised.
+
+/// A profile under a private directory, its human directory made
+/// owner-only as the clients make it.
+fn profile() -> (tempfile::TempDir, ProfilePaths) {
+    let dir = common::private_tempdir();
+    let boundary = TrustBoundary::new(dir.path()).expect("a boundary");
+    let paths = ProfilePaths::resolve_embedded("default", boundary).expect("paths");
+    std::os::unix::fs::DirBuilderExt::mode(std::fs::DirBuilder::new().recursive(true), 0o700)
+        .create(paths.human_dir())
+        .expect("the human directory");
+    (dir, paths)
+}
+
+/// The profile's encrypted store, opened as a client opens it.
+fn open_profile(paths: &ProfilePaths) -> HumanStore {
+    HumanStore::open_profile(
+        paths,
+        &FilesystemCustody,
+        &endpoint_id("human"),
+        StoreOptions::default(),
+    )
+    .expect("opens")
+}
+
+fn read_only(paths: &ProfilePaths) -> Result<Vec<EndpointId>, StoreError> {
+    at_rest::pending_adds_read_only(paths, &FilesystemCustody)
+}
+
+fn db_path(paths: &ProfilePaths) -> std::path::PathBuf {
+    paths.human_dir().join(STORE_FILE)
+}
+
+/// A client holds the store -- its instance lock and an open store --
+/// and another connection holds a write transaction: the read is
+/// answered, with what is committed and nothing of what is not, and the
+/// write then commits and the client writes again, so neither side was
+/// refused or failed. Mutations: the read through `HumanStore::open_profile`
+/// -- it waits out the busy timeout on the held write (10 s, measured);
+/// the read taking the client's lock -- refused, the lock being held.
+#[test]
+fn the_record_is_read_while_a_client_holds_the_store_and_writes_and_neither_is_refused() {
+    let (_dir, paths) = profile();
+    let _lock = HumanClientLock::acquire(&paths, std::time::Duration::ZERO).expect("the lock");
+    let mut store = open_profile(&paths);
+    store
+        .add_pending_add(&endpoint_id("committed"))
+        .expect("written");
+    let writer = at_rest::open_writable_for_tests(&paths, &FilesystemCustody).expect("a writer");
+    writer
+        .execute_batch(&format!(
+            "BEGIN IMMEDIATE; INSERT INTO pending_adds (endpoint_id) VALUES ('{}');",
+            endpoint_id("uncommitted").as_str()
+        ))
+        .expect("a write transaction held");
+
+    let asked = std::time::Instant::now();
+    assert_eq!(
+        read_only(&paths).expect("read while the write is held"),
+        [endpoint_id("committed")],
+        "what is committed, and nothing of the held write"
+    );
+    assert!(
+        asked.elapsed() < std::time::Duration::from_secs(2),
+        "answered without waiting on the write: {:?}",
+        asked.elapsed()
+    );
+
+    writer.execute_batch("COMMIT").expect("the write commits");
+    store
+        .add_pending_add(&endpoint_id("after"))
+        .expect("the client writes again");
+    assert_eq!(store.health(), StorageHealth::Healthy);
+    assert_eq!(
+        read_only(&paths).expect("read"),
+        [
+            endpoint_id("committed"),
+            endpoint_id("uncommitted"),
+            endpoint_id("after")
+        ]
+    );
+}
+
+/// A store from before the record's table (v14) holds no record: the
+/// read answers none, and opens nothing that would migrate it. A profile
+/// with no store at all reads none and is left with nothing created.
+/// Mutations: the rows selected with no check of the table -- `no such
+/// table: pending_adds`; no check for the directory or for no store --
+/// an error where there is none.
+#[test]
+fn a_store_with_no_pending_adds_table_reads_no_record() {
+    let (_dir, paths) = profile();
+    assert_eq!(read_only(&paths).expect("no store"), Vec::new());
+    assert_eq!(
+        std::fs::read_dir(paths.human_dir())
+            .expect("the directory")
+            .count(),
+        0,
+        "the read made no file"
+    );
+    std::fs::remove_dir(paths.human_dir()).expect("no human directory");
+    assert_eq!(read_only(&paths).expect("no directory"), Vec::new());
+    assert!(!paths.human_dir().exists(), "the read made no directory");
+
+    std::os::unix::fs::DirBuilderExt::mode(std::fs::DirBuilder::new().recursive(true), 0o700)
+        .create(paths.human_dir())
+        .expect("the human directory");
+    drop(open_profile(&paths));
+    at_rest::open_writable_for_tests(&paths, &FilesystemCustody)
+        .expect("a writer")
+        .execute_batch(common::UNDO_V15)
+        .expect("back to v14");
+    assert_eq!(read_only(&paths).expect("a v14 store"), Vec::new());
+    let version: i64 = at_rest::open_read_only(&paths, &FilesystemCustody)
+        .expect("a reader")
+        .query_row("PRAGMA user_version", [], |r| r.get(0))
+        .expect("the version");
+    assert_eq!(version, 14, "left at v14");
+}
+
+/// The database's bytes and modification time.
+fn database_now(db: &std::path::Path) -> (Vec<u8>, std::time::SystemTime) {
+    (
+        std::fs::read(db).expect("the database"),
+        std::fs::metadata(db)
+            .expect("stat")
+            .modified()
+            .expect("a time"),
+    )
+}
+
+/// What the read may leave beside the database: SQLite's read-only
+/// connection makes the `-wal` and `-shm` a WAL store reads through when
+/// they are absent, and leaves them at its close. Each is owner-only --
+/// SQLite gives a companion the database's mode -- since the store's open
+/// refuses a wider one (`store.rs`, the companions' checks), and a client
+/// then starts on them unrefused and healthy.
+fn left_for_the_next_open(paths: &ProfilePaths) {
+    use std::os::unix::fs::PermissionsExt as _;
+    for suffix in ["-wal", "-shm"] {
+        let companion = paths.human_dir().join(format!("{STORE_FILE}{suffix}"));
+        if let Ok(meta) = std::fs::symlink_metadata(&companion) {
+            assert_eq!(
+                meta.permissions().mode() & 0o777,
+                0o600,
+                "{} owner-only",
+                companion.display()
+            );
+        }
+    }
+    let store = open_profile(paths);
+    assert_eq!(store.health(), StorageHealth::Healthy, "the next open");
+}
+
+/// The read changes no byte of the database and raises no
+/// profile-format marker, on a store closed cleanly and on one whose
+/// last session ended before a checkpoint -- its record in the
+/// write-ahead log alone, as a killed client leaves it, read through the
+/// log, whose bytes stay as they were; and a client then opens what the
+/// read left, unrefused (`left_for_the_next_open`). Measured here: on the
+/// cleanly closed store the read makes an empty `-wal` and a 32 KiB
+/// `-shm`, both mode 0600, and leaves them. Mutations: the connection
+/// opened read-write -- its close, the last, checkpoints the log into
+/// the database; the read through `HumanStore::open_profile` -- it raises
+/// the marker.
+#[test]
+fn the_read_changes_no_byte_of_the_database_and_raises_no_marker() {
+    let (_dir, paths) = profile();
+    let db = db_path(&paths);
+    let wal = paths.human_dir().join(format!("{STORE_FILE}-wal"));
+    let shm = paths.human_dir().join(format!("{STORE_FILE}-shm"));
+    let marker = profile_format::path_for(&paths);
+
+    open_profile(&paths)
+        .add_pending_add(&endpoint_id("closed"))
+        .expect("written");
+    assert!(!wal.exists() && !shm.exists(), "a clean close");
+    std::fs::remove_file(&marker).expect("the marker, raised by the open");
+    let before = database_now(&db);
+    // A write inside the time's granularity would leave it unchanged.
+    std::thread::sleep(std::time::Duration::from_millis(50));
+    assert_eq!(read_only(&paths).expect("read"), [endpoint_id("closed")]);
+    assert_eq!(
+        database_now(&db),
+        before,
+        "the closed store: no byte, same time"
+    );
+    assert!(!marker.exists(), "no marker raised");
+    left_for_the_next_open(&paths);
+
+    let mut store = open_profile(&paths);
+    store
+        .forget_pending_add(&endpoint_id("closed"))
+        .expect("forgotten");
+    store
+        .add_pending_add(&endpoint_id("in-the-log"))
+        .expect("written");
+    // The files as a kill would leave them: copied while the store is
+    // open, put back once its close has checkpointed and removed the log.
+    let held_db = std::fs::read(&db).expect("the database");
+    let held_wal = std::fs::read(&wal).expect("the log");
+    assert!(!held_wal.is_empty(), "the record is in the log");
+    drop(store);
+    assert!(!wal.exists(), "the close removed the log");
+    std::fs::write(&db, &held_db).expect("the database put back");
+    std::fs::write(&wal, &held_wal).expect("the log put back");
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::set_permissions(&wal, std::fs::Permissions::from_mode(0o600))
+            .expect("owner-only, as SQLite made it");
+    }
+    let _ = std::fs::remove_file(&shm);
+    std::fs::remove_file(&marker).expect("the marker, raised by the open");
+    let before = database_now(&db);
+    std::thread::sleep(std::time::Duration::from_millis(50));
+
+    assert_eq!(
+        read_only(&paths).expect("read"),
+        [endpoint_id("in-the-log")],
+        "read through the log"
+    );
+
+    assert_eq!(
+        database_now(&db),
+        before,
+        "the killed store: no byte, same time"
+    );
+    assert_eq!(
+        std::fs::read(&wal).expect("the log"),
+        held_wal,
+        "the log unchanged"
+    );
+    assert!(!marker.exists(), "no marker raised");
+    left_for_the_next_open(&paths);
+}
+
+/// A store that is there and does not open is an error, never an empty
+/// record: its key file moved away, and a header newer than this build.
+/// Mutation: an error read as no record -- the read answers `Ok([])`.
+#[test]
+fn a_store_that_does_not_open_is_an_error_and_never_an_empty_record() {
+    let (_dir, paths) = profile();
+    open_profile(&paths)
+        .add_pending_add(&endpoint_id("named"))
+        .expect("written");
+    let key = interweave_human_store::store_key::key_path(&paths);
+    let moved = key.with_extension("moved");
+    std::fs::rename(&key, &moved).expect("the key moved away");
+    match read_only(&paths) {
+        Err(StoreError::AtRest(at_rest::AtRestRecovery::KeyMissing)) => {}
+        other => panic!("no key is an error: {other:?}"),
+    }
+    std::fs::rename(&moved, &key).expect("the key back");
+    assert_eq!(read_only(&paths).expect("read"), [endpoint_id("named")]);
+
+    at_rest::open_writable_for_tests(&paths, &FilesystemCustody)
+        .expect("a writer")
+        .execute_batch(&format!("PRAGMA user_version = {};", SCHEMA_VERSION + 1))
+        .expect("a newer header");
+    match read_only(&paths) {
+        Err(StoreError::Migration(why)) => assert!(why.contains("newer"), "{why}"),
+        other => panic!("a newer store is an error: {other:?}"),
+    }
 }
