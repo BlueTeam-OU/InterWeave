@@ -100,12 +100,57 @@
         }
       },
       "description": "Post-authentication ingress rate state: the peers each limiter currently tracks (IngressLimiter::tracked_peers, one per lane). Admin socket only."
+    },
+    "relay_server": {
+      "type": "object",
+      "required": [
+        "hop_offered",
+        "served"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "hop_offered": {
+          "type": "boolean",
+          "description": "Whether the relay server offers the hop protocol now (RELAY.md section 8's hop gate): true while at least one address in `served` is served, that is, one not withheld."
+        },
+        "served": {
+          "type": "array",
+          "maxItems": 68,
+          "description": "Every direct address the relay server may hand a client in a reservation: each AutoNAT-verified external address (`verified`), then each operator-declared address that is not also verified (`declared`, ADR-0035, A 2026-11-29), in declaration order. A declared address with fresh failure evidence of its own that is not verified is listed `withheld: true` and is not served. At most the 64 tracked AutoNAT candidates plus the 4 declared.",
+          "items": {
+            "type": "object",
+            "required": [
+              "address",
+              "source",
+              "withheld"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "address": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1024
+              },
+              "source": {
+                "enum": [
+                  "declared",
+                  "verified"
+                ]
+              },
+              "withheld": {
+                "type": "boolean"
+              }
+            }
+          }
+        }
+      },
+      "description": "The relay server role's served addresses (ADR-0035, A 2026-11-29; architect-cto's acceptance, REPLY 01a226e1). ABSENT while the profile's relay server role is off. Admin socket only: no data-plane surface carries it, and it names no peer."
     }
   },
   "x-contract": {
     "name": "ipc.admin-status",
     "status": "active",
-    "version": "1.3.0",
+    "version": "1.4.0",
     "adr": [
       "0017",
       "0037",
