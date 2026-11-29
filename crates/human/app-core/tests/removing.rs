@@ -1,0 +1,634 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Andrea Benetton
+//! The roster removes an identity (`design/2026-11-04-identities.md` §7;
+//! ADR-0061 decision 7, A 2026-11-23, A 2026-11-24 and A 2026-11-28;
+//! ADR-0063 decision 2): over the fake network for the sessions, an admin
+//! binding whose remove and list are scripted beside the fake's own, a
+//! real store on disk and a real `endpoint-keys/` under a private
+//! directory (`changes/mod.rs`).
+//!
+//! What this does NOT prove: the daemon's remove (the scripted port
+//! answers as the contract says; `crates/transport/composition` proves
+//! the daemon's), the platform's Keystore (a custody whose retire is
+//! refused stands for it), a window, the desktop's facade thread.
+
+#![allow(clippy::expect_used, clippy::panic, clippy::unwrap_used)]
+
+mod changes;
+mod common;
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use changes::{Device, Reply, RetireRefused, Step, human, started, view};
+use interweave_human_app_core::{
+    CHANGE_QUEUE_WAIT_MS, Command, Failure, IdentityAct, IdentityTold, Roster, Update,
+};
+use interweave_human_store::StoreOptions;
+use interweave_human_transport_client::ADD_WAIT_MS;
+use interweave_human_ui_model::{ConversationKey, IdentityState, PhotoEdit, RemoveEnding};
+use interweave_local_client_api::{EndpointRemoveChange, EndpointRemoveRefusal};
+use interweave_transport_api::{EndpointId, TransportError};
+
+fn ended(identity: &EndpointId, ending: RemoveEnding) -> IdentityTold {
+    IdentityTold::RemoveEnded {
+        identity: identity.clone(),
+        ending,
+    }
+}
+
+fn refused_default() -> Reply<Result<EndpointRemoveChange, TransportError>> {
+    Reply::Now(Ok(EndpointRemoveChange::Refused {
+        reason: EndpointRemoveRefusal::Default,
+        detail: "the default".to_owned(),
+    }))
+}
+
+/// Remove `identity`, pressed at `now` and taken up at once.
+async fn remove(
+    roster: &mut Roster<changes::Data, changes::Admins>,
+    identity: &EndpointId,
+    now: u64,
+) {
+    roster
+        .change(IdentityAct::Remove(identity.clone()), now, now)
+        .await;
+}
+
+fn state_of(
+    roster: &mut Roster<changes::Data, changes::Admins>,
+    identity: &EndpointId,
+) -> Option<IdentityState> {
+    roster.held_if_changed().and_then(|held| {
+        held.iter()
+            .find(|h| h.key.as_str() == identity.as_str())
+            .map(|h| h.state)
+    })
+}
+
+/// Every guard refuses with nothing touched, and ends `Refused`: the
+/// first identity, the default, an identity not held, a Remove already
+/// running and a store that cannot write. The key file is at its path,
+/// the identity's rows are there, its session is leased and no remove
+/// is sent. Mutations: each guard dropped in turn -- the first's Remove
+/// runs (its key path holds nothing, so it reaches the remove); the
+/// default's key is taken; the second Remove's key is taken while the
+/// first runs; the degraded store's identity's key is taken.
+#[tokio::test]
+async fn remove_is_refused_on_the_first_the_default_and_a_degraded_store_with_nothing_touched() {
+    let device = Device::new(3);
+    let (a, b, c) = (device.added(0), device.added(1), device.added(2));
+    device.script(|s| s.removes.push_back(Reply::Holds));
+    let mut roster = device.roster(Some(b.clone()));
+    started(&mut roster).await;
+
+    remove(&mut roster, &human(), 10).await;
+    remove(&mut roster, &b, 11).await;
+    let stranger = interweave_test_support::endpoint_keys::endpoint_id("stranger");
+    remove(&mut roster, &stranger, 12).await;
+    assert_eq!(
+        roster.take_change_told(),
+        [
+            ended(&human(), RemoveEnding::Refused),
+            ended(&b, RemoveEnding::Refused),
+            ended(&stranger, RemoveEnding::Refused),
+        ]
+    );
+    // One running, held unanswered: the next is refused.
+    remove(&mut roster, &a, 13).await;
+    assert!(roster.take_change_told().is_empty(), "a's remove waits");
+    remove(&mut roster, &c, 14).await;
+    assert_eq!(
+        roster.take_change_told(),
+        [ended(&c, RemoveEnding::Refused)]
+    );
+    for e in [&b, &c] {
+        assert!(device.key_file(e), "{e:?}'s key is at its path");
+        assert!(device.rows_of(e), "{e:?}'s rows are there");
+        assert!(device.leased(e).await, "{e:?} is leased");
+    }
+    assert!(device.leased(&human()).await, "the first is leased");
+    assert_eq!(
+        device.log.count(|s| matches!(s, Step::Removed { .. })),
+        1,
+        "a's alone: {:?}",
+        device.log.steps()
+    );
+
+    // A store that cannot write.
+    let device = Device::new(1);
+    let a = device.added(0);
+    let tight = device.open(StoreOptions { max_pages: Some(1) });
+    let mut roster = device.roster_with(
+        tight,
+        None,
+        Arc::new(interweave_human_store::identity_key::FilesystemCustody),
+    );
+    started(&mut roster).await;
+    remove(&mut roster, &a, 10).await;
+    assert_eq!(
+        roster.take_change_told(),
+        [ended(&a, RemoveEnding::Refused)]
+    );
+    assert!(device.key_file(&a), "the key is at its path");
+    assert!(device.rows_of(&a), "the rows are there");
+    assert_eq!(device.log.count(|s| matches!(s, Step::Removed { .. })), 0);
+}
+
+/// Remove's order at the session: its rows are deleted, then its
+/// session is closed -- the store holding no row of it as it closes --
+/// and the remove is sent after the close, the endpoint no longer
+/// leased when it arrives; done, the key file is gone. Mutation: the
+/// session closed before the rows' delete -- the close finds the rows.
+#[tokio::test]
+async fn the_session_closes_after_the_rows_are_gone_and_the_remove_is_sent_after_it() {
+    let device = Device::new(1);
+    let a = device.added(0);
+    let mut roster = device.roster(None);
+    started(&mut roster).await;
+    assert!(device.rows_of(&a), "the premise: a's card is a row");
+    remove(&mut roster, &a, 10).await;
+    assert_eq!(roster.take_change_told(), [ended(&a, RemoveEnding::Done)]);
+    let order: Vec<Step> = device
+        .log
+        .steps()
+        .into_iter()
+        .filter(|s| matches!(s, Step::Close { .. } | Step::Removed { .. }))
+        .collect();
+    assert_eq!(
+        order,
+        [
+            Step::Close {
+                endpoint: a.clone(),
+                rows_there: false
+            },
+            Step::Removed {
+                endpoint: a.clone(),
+                leased: false
+            },
+        ]
+    );
+    assert!(!device.key_file(&a), "the key file is gone");
+    assert!(!device.rows_of(&a), "no row of it");
+}
+
+/// A delete the store refuses -- a refusal planted at its own card's
+/// delete -- ends `Unfinished`: every row kept, the session untouched
+/// and still leased, and a message sent to it afterwards is committed
+/// unread under it; its row is never told partly removed. The key path
+/// was taken first, as the order says. Mutation: the session closed
+/// before the delete -- it is not leased.
+#[tokio::test]
+async fn a_failed_delete_leaves_the_session_leased_and_the_identity_receiving() {
+    let device = Device::new(1);
+    let a = device.added(0);
+    let mut roster = device.roster(None);
+    started(&mut roster).await;
+    device
+        .sql()
+        .execute_batch(
+            "CREATE TRIGGER planted_refusal BEFORE DELETE ON own_cards \
+             BEGIN SELECT RAISE(ABORT, 'planted'); END;",
+        )
+        .expect("planted");
+    remove(&mut roster, &a, 10).await;
+    assert_eq!(
+        roster.take_change_told(),
+        [ended(&a, RemoveEnding::Unfinished)]
+    );
+    // Taken out before the store is opened again past the roster, whose
+    // open checks the schema.
+    device
+        .sql()
+        .execute_batch("DROP TRIGGER planted_refusal;")
+        .expect("dropped");
+    assert!(!device.key_file(&a), "the key path was taken first");
+    assert!(device.rows_of(&a), "every row kept");
+    assert!(device.leased(&a).await, "the session is untouched");
+    assert_eq!(device.log.count(|s| matches!(s, Step::Close { .. })), 0);
+    assert_eq!(device.log.count(|s| matches!(s, Step::Removed { .. })), 0);
+
+    device.deliver(&a, 1).await;
+    for now in 11..20 {
+        roster.turn(now).await;
+        if device.unread_of(&a) > 0 {
+            break;
+        }
+    }
+    assert_eq!(device.unread_of(&a), 1, "it receives with no break");
+    assert_ne!(
+        state_of(&mut roster, &a),
+        Some(IdentityState::PartlyRemoved)
+    );
+}
+
+/// What the session still held when it closed is committed nowhere and
+/// told to no view: a message queued at the node for the identity when
+/// Remove is pressed leaves no row under its id, and no turn after it
+/// hands anything of it over. Mutation: the side closed by its ordinary
+/// close, which commits what it is handed -- the message is a row.
+#[tokio::test]
+async fn what_the_close_hands_back_is_committed_nowhere_and_told_to_no_view() {
+    let device = Device::new(1);
+    let a = device.added(0);
+    device.script(|s| s.removes.push_back(refused_default()));
+    let mut roster = device.roster(None);
+    started(&mut roster).await;
+    device.deliver(&a, 1).await;
+    remove(&mut roster, &a, 10).await;
+    assert_eq!(
+        roster.take_change_told(),
+        [ended(&a, RemoveEnding::UnfinishedRows)]
+    );
+    assert!(!device.rows_of(&a), "no row under its id");
+    for now in 11..20 {
+        for (identity, updates) in roster.turn(now).await {
+            assert!(
+                identity != a
+                    || updates
+                        .iter()
+                        .all(|u| !matches!(u, Update::Received(_) | Update::ReceivedCard(_))),
+                "{updates:?}"
+            );
+        }
+    }
+    assert!(!device.rows_of(&a), "still none");
+}
+
+/// A partly removed identity: its Remove ended not finished, its rows
+/// deleted.
+async fn partly_removed() -> (Device, Roster<changes::Data, changes::Admins>, EndpointId) {
+    let device = Device::new(1);
+    let a = device.added(0);
+    device.script(|s| s.removes.push_back(refused_default()));
+    let mut roster = device.roster(None);
+    started(&mut roster).await;
+    remove(&mut roster, &a, 10).await;
+    assert_eq!(
+        roster.take_change_told(),
+        [ended(&a, RemoveEnding::UnfinishedRows)]
+    );
+    assert!(!device.rows_of(&a), "the premise: its rows are gone");
+    (device, roster, a)
+}
+
+/// The refusal a command for a partly removed identity is answered.
+fn refused_as(identity: &EndpointId, command: Command) -> Vec<(EndpointId, Vec<Update>)> {
+    vec![(
+        identity.clone(),
+        vec![Update::Failed {
+            command,
+            why: Failure::StorageUnavailable,
+        }],
+    )]
+}
+
+/// A Save of a partly removed identity's card is refused before its
+/// facade side, and writes no card row under its id. Mutation: the
+/// command handed to the side -- the card is written.
+#[tokio::test]
+async fn from_the_deletion_no_save_writes_under_the_id() {
+    let (device, mut roster, a) = partly_removed().await;
+    let save = Command::SetOwnCard {
+        name: "Anna".to_owned(),
+        surname: None,
+        photo: PhotoEdit::Keep,
+    };
+    let answered = roster.execute(&a, save.clone(), 20).await;
+    assert_eq!(answered, Some(refused_as(&a, save)));
+    assert!(!device.rows_of(&a), "no row under its id");
+}
+
+/// A send as a partly removed identity is refused before its facade
+/// side, and commits no pending row under its id. Mutation: the command
+/// handed to the side -- its pending row is committed.
+#[tokio::test]
+async fn from_the_deletion_no_send_writes_under_the_id() {
+    let (device, mut roster, a) = partly_removed().await;
+    let send = Command::Send {
+        key: ConversationKey::Direct {
+            peer: device.peer.peer().clone(),
+            endpoint: Some(human()),
+        },
+        draft: "hi".to_owned(),
+    };
+    let answered = roster.execute(&a, send.clone(), 20).await;
+    assert_eq!(answered, Some(refused_as(&a, send)));
+    assert!(!device.rows_of(&a), "no row under its id");
+}
+
+/// A contact change routed as a partly removed identity is refused
+/// before its facade side, which answers it otherwise. Mutation: the
+/// command handed to the side -- it answers it as its own.
+#[tokio::test]
+async fn from_the_deletion_no_contact_change_writes_under_the_id() {
+    let (device, mut roster, a) = partly_removed().await;
+    let rename = Command::RenameContact {
+        contact_id: "contact".to_owned(),
+        name: "Bea".to_owned(),
+    };
+    let answered = roster.execute(&a, rename.clone(), 20).await;
+    assert_eq!(answered, Some(refused_as(&a, rename)));
+    assert!(!device.rows_of(&a), "no row under its id");
+}
+
+/// A partly removed identity is never leased again in this run: not at
+/// the daemon's restart and the reconnection after it, not at a Try
+/// again, not over many turns; the fake never leases it, and no open
+/// names it after the Remove. Its row reads partly removed, and no turn
+/// routes anything of it -- not even its closed session's own event.
+/// Mutation: its side turned as any other's -- that event is routed.
+#[tokio::test]
+async fn a_partly_removed_identity_is_never_leased_again_in_this_run() {
+    let (device, mut roster, a) = partly_removed().await;
+    let opens = device.log.count(|s| *s == Step::Open(a.clone()));
+    assert_eq!(
+        state_of(&mut roster, &a),
+        Some(IdentityState::PartlyRemoved)
+    );
+    let mut now = 20;
+    for _ in 0..5 {
+        let routed = roster.turn(now).await;
+        assert!(
+            routed.iter().all(|(e, u)| e != &a || u.is_empty()),
+            "nothing of it routed: {routed:?}"
+        );
+        now += 1_000;
+    }
+    device.node.restart();
+    for _ in 0..40 {
+        roster.turn(now).await;
+        now += 1_000;
+    }
+    let again = roster.execute(&a, Command::Reopen, now).await;
+    assert_eq!(again, Some(refused_as(&a, Command::Reopen)));
+    for _ in 0..40 {
+        roster.turn(now).await;
+        assert!(!device.leased(&a).await, "never leased at {now}");
+        now += 1_000;
+    }
+    assert!(device.leased(&human()).await, "the first came back");
+    assert_eq!(
+        device.log.count(|s| *s == Step::Open(a.clone())),
+        opens,
+        "no open names it"
+    );
+}
+
+/// A Remove stopped at the platform key ends `Unfinished`: the key file
+/// is gone, the rows are there, the session untouched, and a message
+/// sent to it afterwards is committed unread under it.
+#[tokio::test]
+async fn a_remove_stopped_at_the_platform_key_leaves_the_identity_receiving() {
+    let device = Device::new(1);
+    let a = device.added(0);
+    let mut roster = device.roster_with(
+        device.open(StoreOptions::default()),
+        None,
+        Arc::new(RetireRefused),
+    );
+    started(&mut roster).await;
+    remove(&mut roster, &a, 10).await;
+    assert_eq!(
+        roster.take_change_told(),
+        [ended(&a, RemoveEnding::Unfinished)]
+    );
+    assert!(!device.key_file(&a), "the key path was taken");
+    assert!(device.rows_of(&a), "the rows are there");
+    assert!(device.leased(&a).await, "the session is untouched");
+    device.deliver(&a, 1).await;
+    for now in 11..20 {
+        roster.turn(now).await;
+        if device.unread_of(&a) > 0 {
+            break;
+        }
+    }
+    assert_eq!(device.unread_of(&a), 1, "it receives");
+}
+
+/// The 5 s bound on the facade's queue: a Remove taken up 5,000 ms after
+/// its press takes nothing -- the key at its path, the rows there, the
+/// session leased, no remove sent -- and ends `Refused`; one taken up
+/// 4,999 ms after runs. Mutation: `>=` made `>` -- the first runs.
+#[tokio::test]
+async fn a_deletion_that_waited_past_its_bound_is_dropped() {
+    let device = Device::new(1);
+    let a = device.added(0);
+    let mut roster = device.roster(None);
+    started(&mut roster).await;
+    let late = 10 + CHANGE_QUEUE_WAIT_MS;
+    roster
+        .change(IdentityAct::Remove(a.clone()), 10, late)
+        .await;
+    assert_eq!(
+        roster.take_change_told(),
+        [ended(&a, RemoveEnding::Refused)]
+    );
+    assert!(device.key_file(&a), "the key is at its path");
+    assert!(device.rows_of(&a), "the rows are there");
+    assert!(device.leased(&a).await, "the session is leased");
+    assert_eq!(device.log.count(|s| matches!(s, Step::Removed { .. })), 0);
+
+    roster
+        .change(
+            IdentityAct::Remove(a.clone()),
+            late - (CHANGE_QUEUE_WAIT_MS - 1),
+            late,
+        )
+        .await;
+    assert_eq!(roster.take_change_told(), [ended(&a, RemoveEnding::Done)]);
+    assert!(!device.key_file(&a));
+}
+
+/// While a Remove's remove is waited for, its identity's row is told as
+/// it was before the press; partly removed only once the Remove ends not
+/// finished -- the remove dropped at the add's wait and the list read
+/// back still holding the id. Mutation: the state told from the
+/// deletion -- partly removed while it runs.
+#[tokio::test]
+async fn while_a_remove_runs_its_row_is_told_as_before_and_partly_removed_only_at_its_end() {
+    let device = Device::new(1);
+    let a = device.added(0);
+    device.script(|s| {
+        s.removes.push_back(Reply::Holds);
+        s.listed = vec![view(&human()), view(&a)];
+    });
+    let mut roster = device.roster(None);
+    started(&mut roster).await;
+    assert_eq!(state_of(&mut roster, &a), Some(IdentityState::Ready));
+    remove(&mut roster, &a, 10).await;
+    assert!(roster.take_change_told().is_empty(), "it runs");
+    roster.turn(11).await;
+    let held = roster.held_if_changed();
+    assert!(
+        held.as_ref().is_none_or(|held| held
+            .iter()
+            .any(|h| h.key.as_str() == a.as_str() && h.state == IdentityState::Ready)),
+        "told as before: {held:?}"
+    );
+    roster.turn(10 + ADD_WAIT_MS).await;
+    assert_eq!(
+        roster.take_change_told(),
+        [ended(&a, RemoveEnding::UnfinishedRows)]
+    );
+    assert_eq!(
+        state_of(&mut roster, &a),
+        Some(IdentityState::PartlyRemoved)
+    );
+}
+
+/// A Remove done un-holds the identity: it leaves the held list, the
+/// open order and what the view is told, its alias with it; the one in
+/// front, it brings the default in front, and no last-front row is
+/// written (Q-N6), the delete having taken the one that named it.
+/// Mutation: the front left as it was -- the front names no held
+/// identity.
+#[tokio::test]
+async fn a_remove_done_unholds_it_and_brings_the_default_in_front_when_it_was_in_front() {
+    let device = Device::new(2);
+    let (a, b) = (device.added(0), device.added(1));
+    let mut roster = device.roster(Some(b.clone()));
+    started(&mut roster).await;
+    assert!(matches!(
+        roster.set_front(&a),
+        interweave_human_app_core::SwitchOutcome::Switched { remembered: Ok(()) }
+    ));
+    let _ = roster.held_if_changed();
+    remove(&mut roster, &a, 10).await;
+    assert_eq!(roster.take_change_told(), [ended(&a, RemoveEnding::Done)]);
+    assert!(!roster.held().any(|e| e == &a), "not held");
+    assert!(!roster.open_order().contains(&a));
+    assert_eq!(roster.front(), &b, "the default in front");
+    let told = roster.held_if_changed().expect("told again");
+    assert!(told.iter().all(|h| h.key.as_str() != a.as_str()));
+    assert!(told.iter().all(|h| h.alias != "added-0"), "its alias went");
+    assert_eq!(
+        device
+            .open(StoreOptions::default())
+            .last_front()
+            .expect("the row reads"),
+        None,
+        "no last-front row written"
+    );
+    // Its turns are over: nothing of it is routed.
+    for now in 11..15 {
+        assert!(roster.turn(now).await.iter().all(|(e, _)| e != &a));
+    }
+}
+
+/// A Remove again of a partly removed identity completes: its key path
+/// holds nothing, its rows are gone, its session is not closed a second
+/// time, and the remove answered `removed` un-holds it.
+#[tokio::test]
+async fn a_remove_again_on_a_partly_removed_identity_completes() {
+    let (device, mut roster, a) = partly_removed().await;
+    remove(&mut roster, &a, 30).await;
+    assert_eq!(roster.take_change_told(), [ended(&a, RemoveEnding::Done)]);
+    assert!(!roster.held().any(|e| e == &a));
+    assert_eq!(
+        device
+            .log
+            .count(|s| matches!(s, Step::Close { endpoint, .. } if endpoint == &a)),
+        1,
+        "closed once"
+    );
+    assert_eq!(
+        device
+            .log
+            .count(|s| matches!(s, Step::Removed { endpoint, .. } if endpoint == &a)),
+        2
+    );
+}
+
+/// The remove's call holds no other identity's turn: while it is never
+/// answered, a message to the first identity is drained and committed
+/// unread, and the Remove has not ended. Run on a thread of its own and
+/// waited for with `recv_timeout`, so a Remove that blocks fails here
+/// instead of hanging the suite. Mutation: the remove polled until it
+/// ends inside the act -- the act never returns.
+#[test]
+fn the_calls_of_a_remove_hold_no_other_identitys_turn() {
+    let (done, finished) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("a runtime");
+        runtime.block_on(async {
+            let device = Device::new(1);
+            let a = device.added(0);
+            device.script(|s| s.removes.push_back(Reply::Holds));
+            let mut roster = device.roster(None);
+            started(&mut roster).await;
+            remove(&mut roster, &a, 10).await;
+            device.deliver(&human(), 1).await;
+            for now in 11..40 {
+                roster.turn(now).await;
+                if device.unread_of(&human()) > 0 {
+                    break;
+                }
+            }
+            assert_eq!(device.unread_of(&human()), 1, "the first drained it");
+            assert!(roster.take_change_told().is_empty(), "the remove waits");
+        });
+        let _ = done.send(());
+    });
+    finished
+        .recv_timeout(Duration::from_secs(60))
+        .expect("the turns ran while the remove was waited for");
+}
+
+/// The dialog's count is the identity's own: a send of the added
+/// identity that timed out may have reached, and the first identity's
+/// count is none; a partly removed identity's is none. Mutation: the
+/// first identity's count told for every identity.
+#[tokio::test]
+async fn the_count_the_dialog_asks_is_that_identitys_alone() {
+    let device = Device::new(1);
+    let a = device.added(0);
+    device.script(|s| s.removes.push_back(refused_default()));
+    let mut roster = device.roster(None);
+    started(&mut roster).await;
+    device.node.inject_send(TransportError::Timeout);
+    let send = Command::Send {
+        key: ConversationKey::Direct {
+            peer: device.peer.peer().clone(),
+            endpoint: Some(human()),
+        },
+        draft: "hi".to_owned(),
+    };
+    roster.execute(&a, send, 5).await.expect("held");
+    for now in 6..10 {
+        roster.turn(now).await;
+    }
+    for identity in [&a, &human()] {
+        roster
+            .change(IdentityAct::RemoveAsked(identity.clone()), 10, 10)
+            .await;
+    }
+    assert_eq!(
+        roster.take_change_told(),
+        [
+            IdentityTold::RemoveCount {
+                identity: a.clone(),
+                count: 1
+            },
+            IdentityTold::RemoveCount {
+                identity: human(),
+                count: 0
+            },
+        ]
+    );
+    remove(&mut roster, &a, 11).await;
+    let _ = roster.take_change_told();
+    roster
+        .change(IdentityAct::RemoveAsked(a.clone()), 12, 12)
+        .await;
+    assert_eq!(
+        roster.take_change_told(),
+        [IdentityTold::RemoveCount {
+            identity: a,
+            count: 0
+        }]
+    );
+}

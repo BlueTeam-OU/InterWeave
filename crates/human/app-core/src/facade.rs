@@ -106,6 +106,10 @@ pub struct FacadeSide<B: interweave_human_transport_client::SessionBinding, A: A
     /// asserted and leased as any other, and only sharing its card stops
     /// (ADR-0067 decisions 3 and 5;
     /// `an_added_identity_without_its_key_is_leased_and_given_no_key`).
+    /// Not so once a Remove of it deleted its rows: the roster then
+    /// closes this side for good ([`Self::close_for_remove`]), turns it
+    /// no more and hands it no command
+    /// (`a_partly_removed_identity_is_never_leased_again_in_this_run`).
     key_problem: Option<interweave_human_ui_model::KeyProblem>,
     /// The last Accept or Decline, held for its Undo until its snackbar
     /// closes ([`Command::ForgetCard`]) or the next one replaces it: one
@@ -1677,6 +1681,17 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
     /// (ADR-0040).
     pub async fn close(&mut self) {
         Box::pin(self.client.close()).await;
+    }
+
+    /// Close the session for its identity's Remove, once the Remove
+    /// deleted its rows: what the close hands back is committed nowhere
+    /// and reported to no view, and the lease is released
+    /// (`TransportClient::close_for_remove`; ADR-0061 decision 7,
+    /// A 2026-11-28;
+    /// `what_the_close_hands_back_is_committed_nowhere_and_told_to_no_view`).
+    /// The side does nothing more until dropped.
+    pub async fn close_for_remove(&mut self) {
+        Box::pin(self.client.close_for_remove()).await;
     }
 
     async fn send(&mut self, key: &ConversationKey, draft: &str, now: u64) -> Update {
