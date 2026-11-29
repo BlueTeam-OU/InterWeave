@@ -568,6 +568,29 @@ this device's PeerId without using one of the person's labels reach the
 default; ADR-0061
 Operational implications). It does not put the identity in front.
 
+**A default that is no identity** (rust-ui-dev-02's QUESTION 01a22645,
+Q-B3). The profile's default endpoint can be a route that is no
+identity (an agent's endpoint, "Which identities can be removed",
+below). For every rule here the client then has no default: no row
+carries Default, `IdentityNoDefault` shows in its form for the number
+held, whose words stay true (people who write without a label reach
+none of the person's identities), and Make default is offered on any
+identity that is on. Unlike a profile with no default, a record names
+the way back: the endpoint that the list named the default. So its
+snackbar has Undo, `ConfirmDefaultSet` with its action, and with one
+identity `ConfirmDefaultSetOne` with Undo; the Undo makes that
+endpoint, by its EndpointId, the default again, and the snackbar
+names no identity for it. The Undo is withdrawn, its snackbar closed,
+as soon as a list that answers no longer holds that endpoint or holds
+it turned off, as it is when a previous default that is an identity
+is turned off or removed. Nothing on these screens names the route:
+the client shows none of the profile's own routes anywhere.
+**Left out deliberately:** a line saying that people who write
+without a label now reach that route. Whether the person may take the
+default from a route at all is architect-cto's (asked in the same
+QUESTION); if they rule that Make default is not offered then, this
+paragraph is revised and acceptance 25's run with it.
+
 **Which identities can be removed.** An identity is an endpoint the
 person holds as one: the first identity, the profile's authored `human`
 endpoint (`human-client-ui.md` §2 step 4), or one the client added (the
@@ -2311,7 +2334,11 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
     it shows the new default and `IdentityChangeFailed` when it does
     not; with the list held past the add's wait as well,
     `IdentityChangeUnknown` shows, the page as before, and the next
-    list that answers shows the true default with no snackbar; with one identity and
+    list that answers shows the true default with no snackbar; with
+    the profile's default on an agent's endpoint, `IdentityNoDefault`
+    shows, Make default is offered on an identity that is on, its
+    snackbar has Undo, and the Undo makes the agent's endpoint the
+    default again (the list read back names it); with one identity and
     no default, its card page shows `IdentityNoDefault` and Make
     default, which then has no Undo,
     and its snackbar and any refusal use their one-identity
@@ -2564,8 +2591,8 @@ and are for them to write.
 | `MakeDefault` | Make default | §5.2 overflow |
 | `IdentityIsDefault` | This is your default identity. | §5.2 line |
 | `IdentityDefaultHelp` | People who write to your PeerId without using one of your labels reach your default identity. | §5.2 helper, with two or more identities only; ADR-0061: "which identity a stranger reaches" |
-| `ConfirmDefaultSet` | {identity} is now your default identity | snackbar, with Undo; without Undo when there was no default before |
-| `ConfirmDefaultSetOne` | People who write to your PeerId without using your label now reach you. | snackbar after Make default with one identity held, no Undo; must not use the word "identity" |
+| `ConfirmDefaultSet` | {identity} is now your default identity | snackbar, with Undo; without Undo when there was no default before (a default on a route that is no identity counts as one before, so the snackbar then has Undo, §5.2) |
+| `ConfirmDefaultSetOne` | People who write to your PeerId without using your label now reach you. | snackbar after Make default with one identity held, no Undo, except after a default on a route that is no identity, when it has Undo (§5.2, "A default that is no identity"); must not use the word "identity" |
 | `RemoveIdentity` | Remove this identity | §5.2 overflow |
 | `IdentityRemoveDefault` | To remove this identity, first make another identity the default. | §5.2, on the default identity |
 | `IdentityRemoveTitle` | Remove {identity}? | dialog title |
