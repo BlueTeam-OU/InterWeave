@@ -2,9 +2,17 @@
 // Copyright 2026 Andrea Benetton
 //! The advertise assertion made before every lease (ADR-0061 decision 5),
 //! made by the desktop's own session code against the runtime the daemon
-//! runs, over its two sockets: plan §30 exit gate (b)'s desktop half for
-//! a publish made to fail and made to hold, at the first lease and at the
-//! re-lease after a restart (the note of 2026-11-29).
+//! runs, over its two sockets: plan §30 exit gate (b)'s desktop half, at
+//! the first lease and at the re-lease after a restart (the notes of
+//! 2026-11-29), in three kinds of case:
+//!
+//! - a publish the runtime did not take is RETRIED: answered
+//!   `BackendUnavailable`, read as reconnecting, asked again on the
+//!   client's timer, no lease at any attempt;
+//! - a publish held is waited for, no lease until it is released;
+//! - a failed overlay write is REFUSED with the client's notice -- "the
+//!   client says why": answered `Internal`, the identity shown not
+//!   hidden with Try again, and nothing asked again on a timer.
 //!
 //! The desktop is composed as `window.rs` composes it -- the profile
 //! resolved by `startup::resolve`, the store opened by
@@ -13,7 +21,7 @@
 //! is told is read off that thread's queue. The runtime is the home's
 //! profile served in this process (`interweave_test_support::e2e::served`)
 //! with the composition's `test-hooks` on, which is what makes its publish
-//! fail or hold. That no lease is held is read on the runtime's side
+//! fail or hold and its overlay write fail. That no lease is held is read on the runtime's side
 //! (`ServedRuntime::try_lease_held`), never from what the window is told.
 //!
 //! The same cases over a scripted admin port are
@@ -24,6 +32,9 @@
 //! "as if the substrate were gone"), which the IPC binding cannot tell
 //! from a daemon that is not there: the client retries it on its timer
 //! (`classify_assertion`), and the row reads `Starting`, not `NotHidden`.
+//! A failed overlay write is an error the daemon answers, `Internal`,
+//! which `classify_assertion` refuses as `NotHidden`: the row reads
+//! `NotHidden` and its notice is the composer's line with Try again.
 //!
 //! What this does NOT prove: a window, a screen reader, the daemon
 //! program's own start and stop around the runtime.
@@ -38,15 +49,18 @@ mod common;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use interweave_human_app_core::Update;
+use interweave_human_app_core::{Command, Update};
 use interweave_human_desktop::daemon;
 use interweave_human_desktop::facade_thread::{FacadeThread, FromFacade};
 use interweave_human_desktop::ipc::facade_over_ipc;
 use interweave_human_desktop::startup::{Launch, Opened, open_store, resolve};
-use interweave_human_transport_client::{ClientEvent, SessionState};
-use interweave_human_ui_model::{IdentityKey, IdentityState};
+use interweave_human_transport_client::{ClientEvent, SessionProblem, SessionState};
+use interweave_human_ui_model::{
+    ComposerLine, HeldIdentity, Identities, IdentityKey, IdentityState, Said, TryAgainControl,
+    UiText,
+};
 use interweave_test_support::e2e::served::{
-    PublishHold, ServedRuntime, example_human_advertised, reset_advertise,
+    OverlayFault, PublishHold, ServedRuntime, example_human_advertised, reset_advertise,
 };
 use interweave_test_support::e2e::{Home, PATIENCE, free_port, human, stranger};
 
@@ -101,6 +115,8 @@ struct Desktop {
     sessions: Vec<(Instant, SessionState)>,
     /// The identity row's state, as last told.
     row: Option<IdentityState>,
+    /// The held identities, as last told.
+    held: Option<Vec<HeldIdentity>>,
 }
 
 impl Desktop {
@@ -126,6 +142,7 @@ impl Desktop {
             thread: Some(thread),
             sessions: Vec::new(),
             row: None,
+            held: None,
         }
     }
 
@@ -144,6 +161,7 @@ impl Desktop {
                     if let Some(h) = held.iter().find(|h| h.key == key) {
                         self.row = Some(h.state);
                     }
+                    self.held = Some(held);
                 }
                 FromFacade::FacadeFailed(fault) => panic!("the facade failed: {fault:?}"),
                 _ => {}
@@ -165,6 +183,32 @@ impl Desktop {
             Some((at, SessionState::Reconnecting { attempt, .. })) => (*attempt, Some(*at)),
             _ => (0, None),
         }
+    }
+
+    fn refused(&self) -> bool {
+        matches!(self.session(), Some(SessionState::Refused { .. }))
+    }
+
+    /// The notice the window shows for `human` as its model reads the
+    /// held list last told: the composer's line and its Try again.
+    fn notice(&self) -> ComposerLine {
+        let mut identities = Identities::new();
+        identities
+            .held_changed(self.held.clone().expect("the held list was told"))
+            .expect("the model takes the held list");
+        identities
+            .composer(&IdentityKey::new(human().as_str()))
+            .expect("human is held")
+    }
+
+    /// The person's Try again on `human`'s row, as the model side sends
+    /// it across (`IdentityIntent::TryAgain`).
+    fn try_again(&self) {
+        let thread = self.thread.as_ref().expect("running");
+        assert!(
+            thread.command(Some(human()), Command::Reopen),
+            "the facade thread takes Try again"
+        );
     }
 
     fn told(&self) -> String {
@@ -267,6 +311,66 @@ async fn leased_at_last(desktop: &mut Desktop, served: &ServedRuntime) {
     );
 }
 
+/// Until the desktop is refused, then for [`HELD_FOR`] after it, looking
+/// on the runtime's side at each look that no lease is held: refused
+/// `NotHidden`, shown with the notice for an assertion that failed, and
+/// no re-open attempt told after the refusal -- nothing asked again on a
+/// timer. The stretch watched is six times the least delay of a first
+/// re-open (`least_reopen_delay(1)`), so a refusal that retried shows.
+async fn refused_and_not_retried(desktop: &mut Desktop, served: &ServedRuntime, what: &str) {
+    no_lease_until(desktop, served, what, Desktop::refused).await;
+    assert_eq!(
+        desktop.session(),
+        Some(&SessionState::Refused {
+            problem: SessionProblem::NotHidden
+        }),
+        "{what}: {}",
+        desktop.told()
+    );
+    let told = desktop.sessions.len();
+    let since = Instant::now();
+    no_lease_until(desktop, served, "the refusal stands", |_| {
+        since.elapsed() >= HELD_FOR
+    })
+    .await;
+    assert!(
+        !desktop.sessions[told..]
+            .iter()
+            .any(|(_, s)| matches!(s, SessionState::Reconnecting { .. })),
+        "{what}: no re-open attempt after the refusal: {}",
+        desktop.told()
+    );
+    assert!(
+        desktop.refused(),
+        "{what}: still refused: {}",
+        desktop.told()
+    );
+    assert_eq!(
+        desktop.row,
+        Some(IdentityState::NotHidden),
+        "{what}: {}",
+        desktop.told()
+    );
+    let notice = desktop.notice();
+    assert_eq!(
+        notice.line,
+        Some(Said {
+            text: UiText::IdentityNotHiddenOne,
+            values: Vec::new()
+        }),
+        "{what}: the notice says why"
+    );
+    assert_eq!(
+        notice.try_again,
+        Some(TryAgainControl {
+            text: UiText::TryAgain,
+            enabled: true,
+            progress: false
+        }),
+        "{what}: Try again is offered"
+    );
+}
+
 /// The least delay `REOPEN` waits after `attempt` failures (base 500 ms,
 /// in `[ceiling / 2, ceiling]`; `backoff.rs`).
 fn least_reopen_delay(attempt: u32) -> Duration {
@@ -328,13 +432,14 @@ async fn restarted<T>(
 }
 
 /// The publish of the desktop's assertion made to fail at the first
-/// lease: the runtime grants no lease while every attempt fails, and the
-/// desktop is told why -- a re-open on its timer, each attempt counted,
-/// its row `Starting` -- with the authored value restored in force. The
+/// lease, the runtime not taking it: the runtime grants no lease while
+/// every attempt fails, and the desktop retries -- a re-open on its
+/// timer, each attempt counted, its row `Starting`, no notice owed --
+/// with the authored value restored in force. The
 /// CONTROL is the failure taken off: the next attempt leases. Mutation:
 /// the assertion removed from `tick_session` (the lease taken at once).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_failed_assertion_at_the_first_lease_takes_no_lease() {
+async fn a_publish_not_taken_at_the_first_lease_is_retried_with_no_lease() {
     let home = home();
     let served = serve(&home).await;
     served.fail_publishes(usize::MAX).await;
@@ -369,7 +474,7 @@ async fn a_failed_assertion_at_the_first_lease_takes_no_lease() {
 /// taken unheld, read on the runtime's side before anything reaches the
 /// publish).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_held_assertion_at_the_first_lease_takes_no_lease_until_released() {
+async fn a_publish_held_at_the_first_lease_is_waited_for_with_no_lease_until_released() {
     let home = home();
     let served = serve(&home).await;
     let mut hold = served.hold_next_endpoint_publish().await;
@@ -388,12 +493,12 @@ async fn a_held_assertion_at_the_first_lease_takes_no_lease_until_released() {
     stop(served).await;
 }
 
-/// [`a_failed_assertion_at_the_first_lease_takes_no_lease`] at the
+/// [`a_publish_not_taken_at_the_first_lease_is_retried_with_no_lease`] at the
 /// re-lease after a restart, the overlay's delta dropped in between: the
 /// restarted runtime grants no lease while the assertion fails, and
 /// leases once the failure is taken off. Mutation: as there.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_failed_assertion_at_the_release_after_a_restart_takes_no_lease() {
+async fn a_publish_not_taken_at_the_re_lease_after_a_restart_is_retried_with_no_lease() {
     let home = home();
     let (mut desktop, served, ()) = restarted(&home, async |served| {
         served.fail_publishes(usize::MAX).await;
@@ -426,11 +531,12 @@ async fn a_failed_assertion_at_the_release_after_a_restart_takes_no_lease() {
     stop(served).await;
 }
 
-/// [`a_held_assertion_at_the_first_lease_takes_no_lease_until_released`]
+/// [`a_publish_held_at_the_first_lease_is_waited_for_with_no_lease_until_released`]
 /// at the re-lease after a restart, the overlay's delta dropped in
 /// between. Mutation: as there.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_held_assertion_at_the_release_after_a_restart_takes_no_lease_until_released() {
+async fn a_publish_held_at_the_re_lease_after_a_restart_is_waited_for_with_no_lease_until_released()
+{
     let home = home();
     let (mut desktop, served, mut hold) = restarted(&home, async |served| {
         served.hold_next_endpoint_publish().await
@@ -449,4 +555,72 @@ async fn a_held_assertion_at_the_release_after_a_restart_takes_no_lease_until_re
     leased_at_last(&mut desktop, &served).await;
     desktop.close().await;
     stop(served).await;
+}
+
+/// The overlay write of the desktop's assertion made to fail at the
+/// first lease, one fault of each kind: answered `Internal`, an error the
+/// daemon answers, so the desktop is refused `NotHidden` with its notice
+/// and Try again, no lease at any look and nothing asked again on a
+/// timer, the authored value still in force. The CONTROL is the fault
+/// cleared and the person's Try again: it leases, unlisted in force.
+/// Mutations: the assertion removed from `tick_session` (a lease read on
+/// the runtime's side); `classify_assertion` mapping `Internal` to a
+/// retry (the timer asks again, the one fault spent, and the lease it
+/// takes is read on the runtime's side).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_failed_overlay_write_at_the_first_lease_is_refused_with_its_notice_and_not_retried() {
+    for fault in [OverlayFault::BeforeRename, OverlayFault::AfterRename] {
+        let home = home();
+        let served = serve(&home).await;
+        served.fail_overlay_writes(vec![fault]).await;
+        let mut desktop = Desktop::start(&home);
+        refused_and_not_retried(
+            &mut desktop,
+            &served,
+            &format!("the overlay write fails {fault:?}"),
+        )
+        .await;
+        assert!(
+            served.advertised(&human()).await,
+            "{fault:?}: the authored value stays in force"
+        );
+
+        served.fail_overlay_writes(Vec::new()).await;
+        desktop.try_again();
+        leased_at_last(&mut desktop, &served).await;
+        desktop.close().await;
+        stop(served).await;
+    }
+}
+
+/// [`a_failed_overlay_write_at_the_first_lease_is_refused_with_its_notice_and_not_retried`]
+/// at the re-lease after a restart, the overlay's delta dropped in
+/// between: the restarted runtime's overlay write fails at the desktop's
+/// next re-open. Mutations: as there.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_failed_overlay_write_at_the_re_lease_after_a_restart_is_refused_with_its_notice_and_not_retried()
+ {
+    for fault in [OverlayFault::BeforeRename, OverlayFault::AfterRename] {
+        let home = home();
+        let (mut desktop, served, ()) = restarted(&home, async |served| {
+            served.fail_overlay_writes(vec![fault]).await;
+        })
+        .await;
+        refused_and_not_retried(
+            &mut desktop,
+            &served,
+            &format!("the restarted runtime's overlay write fails {fault:?}"),
+        )
+        .await;
+        assert!(
+            served.advertised(&human()).await,
+            "{fault:?}: the authored value stays in force"
+        );
+
+        served.fail_overlay_writes(Vec::new()).await;
+        desktop.try_again();
+        leased_at_last(&mut desktop, &served).await;
+        desktop.close().await;
+        stop(served).await;
+    }
 }
