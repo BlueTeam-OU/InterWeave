@@ -25,6 +25,11 @@ workspace = true
 
 [dependencies]
 interweave-ipc-client = { path = "../../crates/local/ipc-client" }
+# The `admin-status` result's types, which `admin status` renders as text
+# (the relay server's source enum is named there); also the frame codec
+# the scripted admin socket of `tests/endpoint.rs` reads with. A
+# types-and-codec crate, already in the graph through ipc-client.
+interweave-ipc-protocol = { path = "../../crates/api/ipc-protocol" }
 interweave-local-client-api = { path = "../../crates/api/local-client-api" }
 interweave-profile-config = { path = "../../crates/config/profile-config" }
 interweave-profile-identity = { path = "../../crates/identity/profile-identity" }
@@ -46,9 +51,6 @@ ed25519-dalek = { workspace = true, features = ["zeroize"] }
 
 [dev-dependencies]
 tempfile = { workspace = true }
-# The scripted admin socket of `tests/endpoint.rs`: the frame codec, so
-# the script reads what the client really wrote. A types-and-codec crate.
-interweave-ipc-protocol = { path = "../../crates/api/ipc-protocol" }
 # TEST-ONLY: the old identity-key records `tests/endpoint.rs` plants are
 # encoded byte by byte, as the human store wrote them, not through the
 # encoder under test.
