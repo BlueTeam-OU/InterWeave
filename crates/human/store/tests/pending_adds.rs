@@ -652,3 +652,53 @@ fn a_store_whose_rewrite_stopped_before_the_rename_reads_no_record() {
 
     assert_eq!(read_only(&paths).expect("an unfinished rename"), Vec::new());
 }
+
+/// A rewrite a crash stopped during its export leaves the plaintext and
+/// a partial `.encrypting` beside it: neither holds a pending-add row,
+/// and the read answers no record rather than an error naming a key the
+/// plaintext never had. Mutation: no `ExportUnfinished` arm at the
+/// survey -- `Err(AtRest(KeyMissing))`.
+#[test]
+fn a_store_whose_rewrite_stopped_during_the_export_reads_no_record() {
+    let (_dir, paths) = profile();
+    drop(open(&db_path(&paths)));
+    std::os::unix::fs::OpenOptionsExt::mode(
+        std::fs::OpenOptions::new().write(true).create_new(true),
+        0o600,
+    )
+    .open(paths.human_dir().join(at_rest::ENCRYPTING))
+    .expect("an export a crash stopped");
+    assert_eq!(
+        at_rest::inspect(&paths, &FilesystemCustody)
+            .expect("a report")
+            .files,
+        at_rest::StoreFiles::ExportUnfinished,
+        "the premise"
+    );
+
+    assert_eq!(read_only(&paths).expect("an unfinished export"), Vec::new());
+}
+
+/// A rewrite a crash stopped during its scrub leaves the complete
+/// encrypted copy beside the plaintext: the copy is of the empty table
+/// and the plaintext holds no row, so the read answers no record rather
+/// than the engine's refusal of a plaintext opened under a key. The
+/// copy is a real keyed store renamed, and a plaintext put back beside
+/// it. Mutation: no `ScrubUnfinished` arm at the survey -- an error.
+#[test]
+fn a_store_whose_rewrite_stopped_during_the_scrub_reads_no_record() {
+    let (_dir, paths) = profile();
+    drop(open_profile(&paths));
+    std::fs::rename(db_path(&paths), paths.human_dir().join(at_rest::ENCRYPTED))
+        .expect("the store under the copy's name");
+    drop(open(&db_path(&paths)));
+    assert_eq!(
+        at_rest::inspect(&paths, &FilesystemCustody)
+            .expect("a report")
+            .files,
+        at_rest::StoreFiles::ScrubUnfinished,
+        "the premise"
+    );
+
+    assert_eq!(read_only(&paths).expect("an unfinished scrub"), Vec::new());
+}

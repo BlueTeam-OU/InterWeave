@@ -481,6 +481,8 @@ pub fn pending_adds_read_only(
         // or the engine's refusal of a plaintext file, for a record that
         // cannot exist (#797 review, F2;
         // `a_plaintext_store_reads_no_record_and_is_left_as_it_was`,
+        // `a_store_whose_rewrite_stopped_during_the_export_reads_no_record`,
+        // `a_store_whose_rewrite_stopped_during_the_scrub_reads_no_record`,
         // `a_store_whose_rewrite_stopped_before_the_rename_reads_no_record`).
         StoreFiles::None
         | StoreFiles::Plaintext
