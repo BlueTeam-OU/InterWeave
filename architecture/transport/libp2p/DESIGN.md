@@ -75,7 +75,7 @@ Revoking a data-plane or infrastructure authorization causes the relevant connec
 
 DiscoveryManager candidates, trusted/authorized Identify observations, AutoNAT-v2 evidence, and active relay reservations feed the backend address registry through explicit adapters. Discovery providers do not mutate Swarm directly.
 
-Internet-facing advertised addresses are restricted to fresh AutoNAT-verified direct addresses and active relay-reservation addresses by default. Merely observed/configured public addresses remain candidates/diagnostics unless verified.
+Internet-facing advertised addresses are restricted to fresh AutoNAT-verified direct addresses and active relay-reservation addresses by default. Merely observed/configured public addresses remain candidates/diagnostics unless verified. One exception is decided and not built (ADR-0035, Amendment 2026-11-29; `RELAY.md` §8's note of that date): a public address a relay-server profile's operator declares is also served inside the reservations that relay grants.
 
 ## Kademlia driver
 
