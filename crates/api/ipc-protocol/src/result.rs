@@ -18,8 +18,8 @@ use interweave_local_client_api::{
     EndpointRemoveChange, EndpointRemoveRefusal, EndpointSetKind, EndpointSource,
     EndpointTrustView, Generation, IngressCounts, LeaseRecord, LineChange, MAX_ADDRESSES_PER_ADD,
     MAX_CLIENT_KIND_CHARS, MAX_OWN_ADDRESSES, OwnAddress, OwnAddressKind, OwnAddresses,
-    PeerGateView, PeerLastSeen, PeerOutcome, PreAuthCounts, TrustAdminView, TrustChange,
-    TrustRefusal, TrustSeed, TrustSource,
+    PeerGateView, PeerLastSeen, PeerOutcome, PreAuthCounts, RelayServerView, ServedAddress,
+    ServedSource, TrustAdminView, TrustChange, TrustRefusal, TrustSeed, TrustSource,
 };
 use interweave_transport_api::{
     ConnectivitySummary, EndpointDirectoryV1, EndpointId, Health, MAX_DIRECTORY_ENTRIES,
@@ -168,6 +168,110 @@ pub struct AdminStatusResult {
         deserialize_with = "absent_or_ingress"
     )]
     pub ingress: Option<IngressCounters>,
+    /// The relay server's served addresses (`ipc/admin-status` 1.4.0):
+    /// absent while the profile's relay server role is off.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "absent_or_relay_server"
+    )]
+    pub relay_server: Option<RelayServerRow>,
+}
+
+/// The most rows `admin-status.relay_server.served` carries: the 64
+/// tracked AutoNAT candidates a verified address is drawn from, and the
+/// 4 a profile may declare (`ipc/admin-status`'s `maxItems`).
+pub const MAX_SERVED_ADDRESSES: usize = 68;
+
+/// `admin-status.relay_server`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RelayServerRow {
+    /// Whether the hop protocol is offered now.
+    pub hop_offered: bool,
+    /// The served addresses, at most [`MAX_SERVED_ADDRESSES`]: a longer
+    /// list is cut on the way out and refused on the way in.
+    #[serde(deserialize_with = "bounded_served")]
+    pub served: Vec<ServedRow>,
+}
+
+/// One `admin-status.relay_server.served` row.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ServedRow {
+    /// The multiaddr, as text.
+    pub address: String,
+    /// `declared` or `verified`.
+    pub source: ServedSourceWire,
+    /// A declared address withheld on its own fresh failure.
+    pub withheld: bool,
+}
+
+/// `admin-status.relay_server.served[].source`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ServedSourceWire {
+    /// The operator's declaration.
+    Declared,
+    /// AutoNAT-verified.
+    Verified,
+}
+
+impl From<&RelayServerView> for RelayServerRow {
+    fn from(view: &RelayServerView) -> Self {
+        Self {
+            hop_offered: view.hop_offered,
+            served: view
+                .served
+                .iter()
+                .take(MAX_SERVED_ADDRESSES)
+                .map(|row| ServedRow {
+                    address: row.address.clone(),
+                    source: match row.source {
+                        ServedSource::Declared => ServedSourceWire::Declared,
+                        ServedSource::Verified => ServedSourceWire::Verified,
+                    },
+                    withheld: row.withheld,
+                })
+                .collect(),
+        }
+    }
+}
+
+impl From<RelayServerRow> for RelayServerView {
+    fn from(row: RelayServerRow) -> Self {
+        Self {
+            hop_offered: row.hop_offered,
+            served: row
+                .served
+                .into_iter()
+                .map(|r| ServedAddress {
+                    address: r.address,
+                    source: match r.source {
+                        ServedSourceWire::Declared => ServedSource::Declared,
+                        ServedSourceWire::Verified => ServedSource::Verified,
+                    },
+                    withheld: r.withheld,
+                })
+                .collect(),
+        }
+    }
+}
+
+fn absent_or_relay_server<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<Option<RelayServerRow>, D::Error> {
+    RelayServerRow::deserialize(d).map(Some)
+}
+
+fn bounded_served<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<ServedRow>, D::Error> {
+    let rows = Vec::<ServedRow>::deserialize(d)?;
+    if rows.len() > MAX_SERVED_ADDRESSES {
+        return Err(serde::de::Error::custom(format!(
+            "at most {MAX_SERVED_ADDRESSES} served addresses"
+        )));
+    }
+    Ok(rows)
 }
 
 impl AdminStatusResult {
@@ -203,6 +307,7 @@ impl AdminStatusResult {
                     u64::try_from(counts.broadcast_tracked_peers).unwrap_or(u64::MAX),
                 ),
             }),
+            relay_server: status.relay_server.as_ref().map(RelayServerRow::from),
         }
     }
 }
@@ -219,7 +324,7 @@ impl From<AdminStatusResult> for AdminStatus {
             active_leases: usize::try_from(result.ipc.active_leases).unwrap_or(usize::MAX),
             events_dropped: result.ipc.events_dropped_total,
             events_refused: result.ipc.events_refused_total,
-            relay_server: None,
+            relay_server: result.relay_server.map(RelayServerView::from),
             // A block missing either count is not the funnel's view.
             pre_auth: result.pre_auth.and_then(|counters| {
                 Some(PreAuthCounts {
@@ -2426,6 +2531,100 @@ mod tests {
         );
         let back: AdminStatusResult = serde_json::from_value(none).expect("de");
         assert_eq!(AdminStatus::from(back).events_refused, None, "never 0");
+    }
+
+    /// `relay_server` is absent while the role is off, and otherwise
+    /// carries every row as the port gave it, cut at
+    /// [`MAX_SERVED_ADDRESSES`] on the way out and refused past it on
+    /// the way in.
+    #[test]
+    fn the_relay_server_member_is_absent_while_off_and_bounded() {
+        use interweave_transport_api::{
+            DirectInboundState, PathReadiness, PreferredPathPolicy, TransportIdentity,
+        };
+        let off = AdminStatus {
+            health: Health::Healthy,
+            peer: TransportIdentity::parse("12D3KooWDpJ7As7BWAwRMfu1VU2WCqNjvq387JEYKDBj4kx6nXTN")
+                .expect("peer"),
+            connectivity: ConnectivitySummary {
+                direct_inbound: DirectInboundState::Unknown,
+                relay_inbound: PathReadiness::Unavailable,
+                active_relay_reservations: 0,
+                target_relay_reservations: 0,
+                active_relayed_peer_paths: 0,
+                hole_punch_inflight: 0,
+                preferred_path_policy: PreferredPathPolicy::DirectFirst,
+                updated_at: 0,
+            },
+            active_leases: 0,
+            pre_auth: None,
+            ingress: None,
+            events_dropped: None,
+            events_refused: None,
+            relay_server: None,
+        };
+        let wire = |status: &AdminStatus| {
+            serde_json::to_value(AdminStatusResult::new(
+                status.clone(),
+                ServerCounters::default(),
+            ))
+            .expect("ser")
+        };
+        assert!(wire(&off).get("relay_server").is_none(), "absent while off");
+        let row = |i: usize, source| ServedAddress {
+            address: format!("/ip4/8.8.8.{}/tcp/4001", i % 250),
+            source,
+            withheld: false,
+        };
+        let on = AdminStatus {
+            relay_server: Some(RelayServerView {
+                hop_offered: false,
+                served: vec![
+                    row(1, ServedSource::Verified),
+                    ServedAddress {
+                        withheld: true,
+                        ..row(2, ServedSource::Declared)
+                    },
+                ],
+            }),
+            ..off.clone()
+        };
+        let json = wire(&on);
+        assert_eq!(
+            json["relay_server"],
+            json!({"hop_offered": false, "served": [
+                {"address": "/ip4/8.8.8.1/tcp/4001", "source": "verified", "withheld": false},
+                {"address": "/ip4/8.8.8.2/tcp/4001", "source": "declared", "withheld": true}
+            ]})
+        );
+        let back: AdminStatusResult = serde_json::from_value(json).expect("de");
+        assert_eq!(AdminStatus::from(back), on);
+        // Cut on the way out at the bound...
+        let many = AdminStatus {
+            relay_server: Some(RelayServerView {
+                hop_offered: true,
+                served: (0..=MAX_SERVED_ADDRESSES)
+                    .map(|i| row(i, ServedSource::Verified))
+                    .collect(),
+            }),
+            ..off.clone()
+        };
+        let mut json = wire(&many);
+        assert_eq!(
+            json["relay_server"]["served"]
+                .as_array()
+                .expect("rows")
+                .len(),
+            MAX_SERVED_ADDRESSES
+        );
+        // ...and refused past it on the way in.
+        json["relay_server"]["served"]
+            .as_array_mut()
+            .expect("rows")
+            .push(
+                json!({"address": "/ip4/8.8.8.8/tcp/1", "source": "declared", "withheld": false}),
+            );
+        assert!(serde_json::from_value::<AdminStatusResult>(json).is_err());
     }
 
     #[test]
