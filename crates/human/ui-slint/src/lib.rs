@@ -3141,7 +3141,7 @@ impl View {
         let connect = self.render_connect(model);
         let peers = self.render_peers(model);
         let cards = self.render_cards(model);
-        self.render_add_form(model);
+        let add_form = self.render_add_form(model);
         let window = self.render_window();
         let outcome = self.render_swipe(model, focused.as_ref(), on_undo);
         let identities::Rendered {
@@ -3165,6 +3165,7 @@ impl View {
             connect,
             peers,
             cards,
+            add_form,
             window,
             outcome,
             identities,

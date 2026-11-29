@@ -237,8 +237,10 @@ impl View {
     }
 
     /// Draw the form the model holds, if it is the card page shown; the
-    /// form's focus request is carried out once, after the draw.
-    pub(crate) fn render_add_form(&mut self, model: &UiModel) {
+    /// form's focus request is carried out once, after the draw. What
+    /// the photo step announces is returned, for the render's live
+    /// region ([`photo_said`]).
+    pub(crate) fn render_add_form(&mut self, model: &UiModel) -> Option<String> {
         let window = self.window.clone_strong();
         let shown_page = self.page == crate::Page::Cards
             && self.cards.page == Some(crate::generated::CardsPage::AddIdentity);
@@ -249,7 +251,7 @@ impl View {
                 self.add_forms.asking = false;
                 window.set_own_discard_open(false);
             }
-            return;
+            return None;
         };
         // While Create runs a leaving does nothing (§6.2), so the way
         // that asked it never goes on, not even when the form goes at
@@ -267,6 +269,7 @@ impl View {
         // An inert Create's progress is the window's to time, from what
         // is drawn here (`PROGRESS_AFTER_MS`).
         let view = form.view();
+        let said = photo_said(self.add_forms.drawn.as_ref(), &view);
         if self.add_forms.drawn.as_ref() != Some(&view) {
             window.set_add_form(shown(&view));
             window.set_discard_title(text(UiText::CardDiscardChanges).into());
@@ -297,6 +300,25 @@ impl View {
                 self.focus_new_control(key.to_owned(), appears);
             }
         }
+        said
+    }
+}
+
+/// What the form's photo step announces as it goes from `was`, as last
+/// drawn, to `now`: cards §5.2's photo step, which the form's is
+/// (identities §6.2; ux-designer's ruling REPLY 01a22504) -- `PhotoAdded`
+/// once when a preparation ends with the photo, `PhotoUnusable` once
+/// when it ends unusable, and nothing when Remove photo cancels it, as
+/// the own editor's `render_own_photo` announces them
+/// (`the_add_forms_photo_step_announces_each_end_once`).
+fn photo_said(was: Option<&AddFormView>, now: &AddFormView) -> Option<String> {
+    if was.and_then(|w| w.photo_line) != Some(UiText::CardPhotoPreparing) {
+        return None;
+    }
+    match now.photo_line {
+        None if now.photo.is_some() => Some(text(UiText::PhotoAdded).to_owned()),
+        Some(UiText::PhotoUnusable) => Some(text(UiText::PhotoUnusable).to_owned()),
+        _ => None,
     }
 }
 

@@ -5370,6 +5370,73 @@ fn remove_photo_is_drawn_while_a_second_picture_is_prepared_and_ends_the_wait() 
     assert_eq!(root.form.as_ref().expect("open").card().2, None);
 }
 
+/// The announcement slots as they stand.
+fn slots(view: &View) -> (String, String) {
+    let w = view.window();
+    (
+        w.get_announcement_a().to_string(),
+        w.get_announcement_b().to_string(),
+    )
+}
+
+/// Cards §5.2's photo step, which the form's is (ux-designer's ruling,
+/// REPLY 01a22504): `PhotoAdded` is announced once when the form's photo
+/// is prepared, `PhotoUnusable` once when the picture is found unusable,
+/// and Remove photo cancelling a preparation announces nothing. Once:
+/// further renders leave the slots as they were. Mutations: no
+/// announcement returned; `PhotoUnusable` not announced; an
+/// announcement on every render.
+#[test]
+fn the_add_forms_photo_step_announces_each_end_once() {
+    use interweave_human_ui_model::AddFrom;
+    type End = fn(&mut interweave_human_ui_model::AddForm, u64);
+    let ends: [(&str, End, Option<UiText>); 3] = [
+        (
+            "prepared",
+            |f, s| f.photo_prepared(s, Some((vec![1], photo()))),
+            Some(UiText::PhotoAdded),
+        ),
+        (
+            "unusable",
+            |f, s| f.photo_prepared(s, None),
+            Some(UiText::PhotoUnusable),
+        ),
+        (
+            "removed",
+            |f, _| {
+                f.photo_removed();
+            },
+            None,
+        ),
+    ];
+    for (end, finish, said) in ends {
+        let (mut view, mut model, mut root) = add_form(AddFrom::Identities, true, 1000.0);
+        let seq = root
+            .form
+            .as_mut()
+            .expect("open")
+            .photo_chosen()
+            .expect("a choice");
+        form_turn(&mut view, &mut model, &mut root);
+        assert!(announced(&view).is_empty(), "{end}: the start is not");
+        finish(root.form.as_mut().expect("open"), seq);
+        form_turn(&mut view, &mut model, &mut root);
+        let expected: Vec<String> = said.map(|t| text(t).to_owned()).into_iter().collect();
+        assert_eq!(announced(&view), expected, "{end}");
+        // One render alone: an announcement on it would move the text to
+        // the other slot (two would move it back).
+        let after = slots(&view);
+        view.render(&model);
+        settle();
+        assert_eq!(slots(&view), after, "{end}: once");
+        type_text(&view, "Anna");
+        form_turn(&mut view, &mut model, &mut root);
+        view.render(&model);
+        settle();
+        assert_eq!(slots(&view), after, "{end}: once, after a change");
+    }
+}
+
 /// Identities §11 and §12: each line -- the line above Create, the line
 /// in its place -- is a focus stop that takes focus when it shows (F7,
 /// F8), is read by its text, and keeps its ring whole: the page's body
