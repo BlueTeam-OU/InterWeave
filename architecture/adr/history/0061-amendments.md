@@ -715,3 +715,72 @@ Propagation: decision 7, three sentences; this note; the log row; the
 digest entry's pending-add bullet; `STATE.md` §Logical tables, the
 pending-add record. As this note was written no client built the form
 or the record, so no build did otherwise.
+
+### Amendment 2026-11-28 — The no-admission window of Remove is the identity's session closed after the rows are deleted
+
+Decision 7 said since 2026-11-23 that the client admits nothing to its
+store for an identity "from the deletion until Remove completes", and
+since 2026-11-24 when that span ends. It did not say by what. Building
+Remove in the desktop client, rust-ui-dev-02 asked (their question of
+2026-11-28, the third of four) and proposed: close the identity's
+session before its rows are deleted, and hold it again if the deletion
+fails. The other way they named, keeping the lease and dropping what
+arrives, they rejected themselves. The ruling, judged by the review
+class before it was sent and read against the tree at 67cc398c1, keeps
+the close as the mechanism and changes its place and its kind.
+
+**After the rows, not before.** As the question was asked, an ordinary
+close took only what the daemon had already pushed, so a message
+answered `AcceptedV2` and still in the daemon was dropped; a deletion
+that then failed left an identity that lived on having lost it. A close
+was also terminal for that session, so "hold again" had no path but the
+one that adds an identity, which can end not held until a restart. With
+the close after the transaction's success, a deletion that fails
+touches no session and the design's sentence "the rows stay, and the
+identity still receives" holds with no break.
+
+**A close that commits nothing.** What an ordinary close committed it
+gave to the view at the next turn, after the rows were gone. The close
+of a Remove commits none of what it is handed, gives the view none of
+it and drops what the client held for the identity and had not shown.
+What the queue still held was accepted at a queue, which `RETENTION.md`
+keeps apart from a record the human application committed, and it goes
+with the messages the confirmation lists. Since this ruling the
+hand-over at a client's close exists (`RETENTION.md` §4, A 2026-11-28)
+and every other orderly close commits its remainder; that section
+names this close as the one that does not. No read of the session
+stands between the transaction and the close, so nothing arrives into
+a store whose rows are gone.
+
+**No lease, so `no_route`.** Keeping the lease and dropping arrivals is
+rejected on `LOCAL-IPC.md`: for an endpoint that is not leased the
+daemon rejects with `no_route` and "does not acknowledge then drop"; a
+client that held the lease and dropped would make the same promise and
+break it. An id a pending-add record names is already held this way,
+with no session and no lease. While the window lasts nothing opens the
+session again: no reconnection, no daemon restart, and on Android no
+stop and start of the service within one process, where each start
+builds its identities anew; where that fact is kept on Android is its
+builder's.
+
+**Three things the old wording did not say.** The window is inbound's:
+"admitting nothing" is now "admitting nothing a peer sends", and a row
+written under the id inside the window is a row of a session that is
+down, taken by Remove again. The administrative remove of an endpoint
+with no lease answers `removed` with no `revoked_epoch`
+(`LOCAL-IPC.md`), so nothing in Remove may wait on a revoke event. And
+the row naming the identity last in front is a row that names the
+removed id: it goes in the rows' transaction.
+
+**What a reader of the old text did.** Nothing built the window before
+this note, so no build did otherwise. A reader of "after a restart the
+identity receives as any identity whose key is missing does" still
+reads it rightly; a reader who took the same to hold inside the window
+is corrected here and in ADR-0063 decision 2.
+
+Propagation: decision 7, one clause; this note; the log row; the
+digest entry's Remove bullet; ADR-0063 decision 2 with its own note and
+row; `human-client-ui.md` §13, the N-sessions, Remove and key-missing
+bullets; `STATE.md`, the last-front row. The design note
+(`design/2026-11-04-identities.md`) already showed the span as a
+closed session with no lease.
