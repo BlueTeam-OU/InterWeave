@@ -124,11 +124,13 @@ struct BareRelay {
 
 /// A bare relay that ADVERTISES hop: listening on `ip` and on loopback,
 /// with its private address confirmed as external so the crate's own
-/// status logic enables hop. The runtime's relay server cannot stand in
-/// for it here -- `RELAY.md` §8 offers hop only while the server holds
-/// an AutoNAT-verified address, which no private or loopback listener
-/// ever yields -- and what this test reads is the SUBJECT's learned
-/// list, not the server. Driven on its own task.
+/// status logic enables hop. The runtime's relay server does not stand
+/// in for it here -- `RELAY.md` §8 offers hop only while the server
+/// holds an AutoNAT-verified address, which no private or loopback
+/// listener ever yields, or an operator-declared one, which must be a
+/// public literal this host cannot be reached at -- and what this test
+/// reads is the SUBJECT's learned list, not the server. Driven on its
+/// own task.
 async fn advertising_relay(ip: std::net::Ipv4Addr) -> (TransportIdentity, Multiaddr) {
     use futures::StreamExt as _;
     use libp2p::swarm::SwarmEvent;
