@@ -7289,7 +7289,10 @@ rule, with the same holder under the daemon's own account (the port
 shared) and the released port (the same profile listens) as controls;
 what stays a host record is the unit's retry and two daemons of two
 accounts on one port; a second
-host is ADR-0034 §7's and SPIKE-004's limit; the second delivery of a
+host is unmeasured on two machines (ADR-0055 decisions 5b and 5c,
+ADR-0034 §7 untouched by either: 5b leaves SPIKE-004's limits
+unchanged, and 5c accepts them, not discharged, for one throwaway
+account of a two-host check); the second delivery of a
 retry after the dedup WINDOW is by decision (ADR-0019) and measured
 here only across the receiving daemon's restart; ordering across
 senders is promised nowhere and measured nowhere; Byzantine resistance

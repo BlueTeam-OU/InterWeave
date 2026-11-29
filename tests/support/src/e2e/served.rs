@@ -31,8 +31,8 @@ use interweave_profile_config::endpoint_overlay::EndpointOverlay;
 use interweave_profile_config::{DAEMON_LOCK_WAIT, ProfileConfig, ProfileLock, profile_format};
 use interweave_profile_identity::ProfileIdentity;
 use interweave_transport_api::{EndpointId, TransportError};
-pub use interweave_transport_composition::PublishHold;
 use interweave_transport_composition::{ComposedRuntime, CompositionOptions, SHUTDOWN_GRACE};
+pub use interweave_transport_composition::{OverlayFault, PublishHold};
 use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
 
@@ -142,6 +142,19 @@ impl ServedRuntime {
             .fail_publishes(count)
             .await
             .expect("the runtime takes the failure");
+    }
+
+    /// Make the next overlay writes, trust or endpoint, meet `faults`,
+    /// one each, in order ([`ComposedRuntime::fail_overlay_writes`]):
+    /// the failed write a publish failure cannot reach. What a changing
+    /// `admin.endpoints.set_advertise` is answered for each fault over
+    /// the admin socket is `served_runtime`'s
+    /// `a_failed_overlay_write_answers_set_advertise_over_the_admin_socket`.
+    pub async fn fail_overlay_writes(&self, faults: Vec<OverlayFault>) {
+        self.runtime
+            .fail_overlay_writes(faults)
+            .await
+            .expect("the runtime takes the faults");
     }
 
     /// Hold the publish of the next endpoint-set write -- a changing

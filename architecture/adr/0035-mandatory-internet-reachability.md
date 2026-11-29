@@ -81,6 +81,18 @@ The runtime owns an address registry with provenance and expiry. Internet-facing
 
 A relay/probe server may be either a normal data-plane trusted peer or a connectivity-infrastructure-only peer as defined by ADR-0036. Merely authorizing a peer to provide relay or AutoNAT service never grants it Channel, direct-message, endpoint-directory, or Kademlia data-plane authority.
 
+### A relay server on an operator-declared address
+
+Decided 2026-11-29 on the owner's word of that day; not built and not measured as this is written (`transport/libp2p/RELAY.md` §8 records the gap). A relay server offers its hop protocol only while it has a direct address to hand its clients, and until this amendment the one source of such an address was `VerifiedPublic`. A deployment with one publicly addressed node has no outside probe server that node can ask, so that node could never relay. The rule for it:
+
+1. A profile whose relay server role is on may **declare** public direct addresses of its own, a short bounded list that is empty by default. Each is a literal global IP address with a transport and a port this profile listens on; the address-class floor of ADR-0052 applies to it as to any candidate.
+2. A declared address is **served**: the relay server offers the hop protocol while it holds one, and a reservation it grants carries it. Nothing else changes for it. `DirectInbound` stays what AutoNAT evidence says, a declaration is never verified-public evidence, and status names the address as declared.
+3. A declaration advertises nothing by itself. While the declared address is not AutoNAT-verified it reaches another peer only inside a reservation this relay granted. Once it is verified it is a verified direct address like any other and the section above governs it.
+4. A declaration stands in for evidence that is missing, never against evidence that exists. The declared address is a probe candidate ahead of observed ones, and it is not served while that address itself holds fresh failure evidence from an authorized probe server and is not verified. The test is the address's own evidence, keyed by address and server as `AUTONAT.md` §4 keeps it; the profile's `DirectInbound` state does not decide it, since a failure on another candidate says nothing about the declared one.
+5. A declaration changes no admission: the hop protocol is offered to the two authorized classes of ADR-0036 and to nobody else, under the same ceilings.
+
+What the declaration does not give is named in Security implications below. Turning the relay server role on at a given host remains that deployment's decision; this rule only makes it possible where no outside observer exists.
+
 ## Alternatives considered
 
 - keep NAT traversal optional;
@@ -101,6 +113,8 @@ Relay fallback is a correctness/availability path, not only an optimization. DCU
 Relay circuits are still authenticated to the actual remote PeerId through the libp2p secure transport. A relay is not a trust authority. Relay operators can observe PeerIds, timing, connection volume, and relay usage and can deny/drop service; they must not be treated as anonymous or metadata-private infrastructure.
 
 AutoNAT results are advisory network evidence, not authorization. Multiple distinct authorized probe servers are required before the runtime labels a direct address verified-public, reducing dependence on one lying/misconfigured observer without claiming Byzantine consensus.
+
+A relay server on an operator-declared address (Decision, above) is a relay whose address no outside observer has confirmed. The operator's word replaces the probe servers', so a wrong or stale declaration is not caught at the relay: it grants reservations that carry an address nobody reaches, its clients count those reservations as active and advertise circuit addresses that fail at the first dial, and nothing at the relay reports it. What bounds the damage is on the client: the circuit route's failure hold (ADR-0011) and the reservation target, which one relay does not meet. Such a relay is also one failure domain and one observer of every circuit's metadata; the two independent services of Operational implications remain the guidance, and a single declared relay is a deployment that has chosen to run under it.
 
 Relay/AutoNAT server roles require strict resource limits and protocol-scoped peer admission. Infrastructure-only peers cannot join the local GossipSub data plane or send application direct traffic merely because a control connection exists.
 
@@ -128,4 +142,5 @@ Full notes: [`history/0035-amendments.md`](./history/0035-amendments.md).
 
 | Date | Amendment | Effect |
 |---|---|---|
+| 2026-11-29 | A relay server may serve an operator-declared address | A relay-server profile may declare public direct addresses of its own; a declared address opens the hop gate and is carried in the reservations the relay grants, without AutoNAT evidence. A declaration is never verified-public evidence and advertises nothing by itself, and the address is not served while it holds fresh failure evidence of its own and is not verified. Decided, not built: no profile key exists yet, and the hop gate on `main` still asks for a verified address. |
 | 2026-09-09 | Selection precedence binds relay only | An implementer no longer owes an AutoNAT probe-server ordering. Static configuration and `use_authorized_identify_servers` decide which AutoNAT servers the profile DIALS — a server that dialled us is not eligible — and among those there is no required preference, because the standard-v1 client exposes no way to express one. The relay clause is unchanged. |
