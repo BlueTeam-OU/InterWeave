@@ -444,9 +444,13 @@ pub fn open_legacy(
     )?))
 }
 
-/// Delete `endpoint`'s key file and retire its platform key (ADR-0063
-/// A 2026-10-22: Remove of an added identity deletes both). Whether
-/// there was a file.
+/// Delete `endpoint`'s key file and retire its platform key in one call.
+/// Whether there was a file. What the settle of a pending-add record
+/// discards a key with; Remove of an added identity takes the two apart
+/// ([`take_key_path`], then [`retire_platform_key`]), since ADR-0063
+/// decision 2 has its key step take a directory at the path too, and
+/// tells a failed retire from a key path that stopped. This one answers a
+/// directory at the path as an error.
 ///
 /// # Errors
 /// A persistence or cipher error; the file is removed before the platform
@@ -462,6 +466,68 @@ pub fn remove(
         &alias(paths.profile(), endpoint),
         cipher,
     )
+}
+
+/// What Remove's key step found at an identity's key path, and so did
+/// (ADR-0063 decision 2, A 2026-11-23, the second of that day).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeyPathTaken {
+    /// What stood there is gone: a key file, a link or any other
+    /// non-directory entry unlinked, or an empty directory removed.
+    Taken,
+    /// Nothing was there to take, or no key directory exists.
+    Nothing,
+    /// A directory that holds anything, left where it is with what is in
+    /// it: the client does not empty what it did not write. The step is
+    /// complete.
+    DirectoryLeft,
+}
+
+/// Remove's first step for `endpoint` (ADR-0061 decision 7's order, the
+/// key path first): one unlink, or one removal of an empty directory,
+/// takes what stands at [`key_path`], whatever it is, by profile-config's
+/// `persist::remove_private_entry_within`, and syncs its directory. Every
+/// [`KeyPathTaken`] is the step completed; the platform key is NOT
+/// retired here, since that is the next step and fails on its own
+/// ([`retire_platform_key`]); [`remove`] is the two in one call, for the
+/// settle of a pending-add record.
+///
+/// # Errors
+/// [`IdentityKeyFileError::Persist`] for any other failure of the unlink
+/// or the removal, or of the key directory's check: the step stopped and
+/// the entry is where it was
+/// (`a_key_file_that_cannot_be_unlinked_stops_the_step_with_the_file_there`),
+/// so a Remove that stops here has changed nothing. A failed sync after
+/// the removal is an error too, the entry gone and its removal perhaps not
+/// durable.
+pub fn take_key_path(
+    paths: &ProfilePaths,
+    endpoint: &EndpointId,
+) -> Result<KeyPathTaken, IdentityKeyFileError> {
+    match persist::remove_private_entry_within(&key_path(paths, endpoint), paths.boundary()) {
+        Ok(persist::EntryRemoval::Removed) => Ok(KeyPathTaken::Taken),
+        Ok(persist::EntryRemoval::Absent) => Ok(KeyPathTaken::Nothing),
+        Ok(persist::EntryRemoval::NonEmptyDirectoryLeft) => Ok(KeyPathTaken::DirectoryLeft),
+        Err(e) => Err(IdentityKeyFileError::Persist(e.to_string())),
+    }
+}
+
+/// Remove's second step for `endpoint`: [`alias`]`(profile, id)` retired
+/// on the platform. Remove calls it after [`take_key_path`] completed, so
+/// a failure here leaves a platform key that opens no record. The key path
+/// is not looked at or touched: a file standing there stays
+/// (`a_failed_retire_is_told_after_the_file_is_gone`). On the desktop's
+/// filesystem floor there is no platform key, and the retire does nothing.
+///
+/// # Errors
+/// The platform's refusal, as its own type, so a caller tells this step's
+/// failure from the key path's.
+pub fn retire_platform_key(
+    paths: &ProfilePaths,
+    endpoint: &EndpointId,
+    cipher: &dyn KeyCipher,
+) -> Result<(), CipherFailure> {
+    cipher.retire(&alias(paths.profile(), endpoint))
 }
 
 /// Delete the file a release before Stage 22 kept `label`'s key in and
