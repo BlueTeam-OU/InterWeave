@@ -171,14 +171,25 @@ observability: { log_level: info }
   and is reachable as far as the host's firewall allows. That includes
   two hosts on a private overlay the deployment provides, where each
   host's static-bootstrap entry names the other's overlay address
-  (ADR-0055 decision 5b). Never listen on the overlay address alone:
+  (ADR-0055 decision 5b), and a host reached at a public address whose
+  port is forwarded to this listener, where the other host's entry
+  names that public address (decision 5c). A forwarded port is open to
+  any source: what stands at it is the transport's pre-authentication
+  admission on every accepted connection and, once Noise has named the
+  peer, the allowlist. A firewall or OS control narrowing the port is
+  the deployment's to add, and
+  `architecture/transport/libp2p/SECURITY.md` advises one for an
+  Internet-facing listener, since application-layer limits cannot stop
+  handshake CPU exhaustion or many-source floods. Never listen on the
+  overlay address alone:
   a listener bound to one address reports nothing when its interface
   goes, so the daemon keeps a dead connection open past the seconds in
   which a wildcard listener closes and redials it
   (`tests/automated-client/tests/two_hosts.rs`).
-  Reaching a host across NAT is AutoNAT, relay and hole punching,
-  configured under `transport.connectivity` and not covered here. An empty `listen` list starts a daemon that accepts no
-  connection.
+  A forwarded port needs no AutoNAT, relay or hole punching; reaching
+  a host behind NAT with no forwarded port is those, configured under
+  `transport.connectivity` and not covered here. An empty `listen`
+  list starts a daemon that accepts no connection.
 - **Endpoints.** One row per local client. The bridge claims the row
   that admits `claude-channel`; a desktop client on the same profile
   needs a row admitting `human-client`. A client claims one row at a
@@ -195,8 +206,10 @@ observability: { log_level: info }
   a restart. It refuses a loopback or other special-use address, so a
   peer on this host stays an entry here. A peer on another host reached
   over a private overlay the deployment provides is an entry here too,
-  whatever its address class (ADR-0055 decision 5b): it changes when
-  the deployment renders this file again, never by a run-time add. One
+  whatever its address class (ADR-0055 decision 5b), and so is one
+  reached at a forwarded public address (decision 5c): either changes
+  when the deployment renders this file again, never by a run-time
+  add. One
   numbered from the shared address space, `100.64.0.0/10`, as
   carrier-grade overlays are, could not be added at run time anyway:
   `peers add` refuses it (`special_use_host`, ADR-0052 rule 2's floor).
@@ -311,9 +324,13 @@ journal.
   home allows, is refused only where the NFS server grants locks
   (`README.md`).
 - **Reaching other hosts** is covered only as far as section 3's
-  listen note: the wildcard listener and the peer's static entry over a
-  private overlay (ADR-0055 decision 5b), proved between two network
-  namespaces on one host, not two machines. The overlay itself, the
-  firewall, and the connectivity block for NAT are not covered. What
-  has been measured across real hosts is SPIKE-004's record, with its
-  limits.
+  listen note: the wildcard listener and the peer's static entry, over
+  a private overlay (ADR-0055 decision 5b) or at a forwarded public
+  address (decision 5c). The mechanism is proved between two network
+  namespaces on one host, not two machines, and nothing here is
+  measured on a public path: no test crosses one, and no host reached
+  that way has recorded a figure. The owner's word for decision 5c
+  covers one throwaway account for a two-host check, not a standing
+  one. The overlay itself, the port forward, the firewall, and the
+  connectivity block for NAT are not covered. What has been measured
+  across real hosts is SPIKE-004's record, with its limits.
