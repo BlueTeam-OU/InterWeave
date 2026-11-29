@@ -495,6 +495,66 @@ fn a_store_that_does_not_open_is_an_error_and_never_an_empty_record() {
     }
 }
 
+/// A client's open checkpoints and truncates the log while a read such
+/// as the command line's holds a read transaction on it: the checkpoint
+/// waits the read out and the open is healthy, not degraded (`store.rs`,
+/// `truncate_wal`). The read is held 200 ms through
+/// `at_rest::open_read_only`, on a store whose record is in the log
+/// alone, as a killed client leaves it. Mutation: `BUSY_TIMEOUT` zero --
+/// the checkpoint answers busy and the open is `Degraded`.
+#[test]
+fn an_open_waits_out_a_read_held_on_the_log_and_is_healthy() {
+    const HELD: std::time::Duration = std::time::Duration::from_millis(200);
+    let (_dir, paths) = profile();
+    let db = db_path(&paths);
+    let wal = paths.human_dir().join(format!("{STORE_FILE}-wal"));
+    let mut store = open_profile(&paths);
+    store
+        .add_pending_add(&endpoint_id("in-the-log"))
+        .expect("written");
+    // The files as a kill would leave them, as in
+    // `the_read_changes_no_byte_of_the_database_and_raises_no_marker`.
+    let held_db = std::fs::read(&db).expect("the database");
+    let held_wal = std::fs::read(&wal).expect("the log");
+    assert!(!held_wal.is_empty(), "the premise: frames in the log");
+    drop(store);
+    std::fs::write(&db, &held_db).expect("the database put back");
+    std::fs::write(&wal, &held_wal).expect("the log put back");
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::set_permissions(&wal, std::fs::Permissions::from_mode(0o600))
+            .expect("owner-only, as SQLite made it");
+    }
+    let _ = std::fs::remove_file(paths.human_dir().join(format!("{STORE_FILE}-shm")));
+
+    let reader = at_rest::open_read_only(&paths, &FilesystemCustody).expect("a reader");
+    reader.execute_batch("BEGIN").expect("a read transaction");
+    let rows: i64 = reader
+        .query_row("SELECT count(*) FROM pending_adds", [], |r| r.get(0))
+        .expect("read through the log");
+    assert_eq!(rows, 1, "the premise: the read holds the log's frame");
+
+    let started = std::time::Instant::now();
+    let (health, took) = std::thread::scope(|scope| {
+        let opening = scope.spawn(|| {
+            let health = open_profile(&paths).health();
+            (health, started.elapsed())
+        });
+        std::thread::sleep(HELD);
+        reader.execute_batch("COMMIT").expect("the read ends");
+        opening.join().expect("the open's thread")
+    });
+    assert_eq!(
+        health,
+        StorageHealth::Healthy,
+        "the open waited the read out"
+    );
+    assert!(
+        took >= HELD,
+        "the premise: the open's checkpoint met the held read ({took:?})"
+    );
+}
+
 /// A plaintext store -- one no keyed open has rewritten yet -- holds no
 /// pending-add row, so it reads no record rather than an error naming a
 /// key it never had; and the read creates no key file and changes no

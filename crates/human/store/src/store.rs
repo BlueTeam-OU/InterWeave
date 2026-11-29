@@ -1310,12 +1310,21 @@ impl Core {
     /// -- leave the log. With `secure_delete` the released bytes are
     /// already zeroed in the page the checkpoint writes back.
     ///
-    /// ONE CONNECTION IS ASSUMED. The store is opened once per process (the
-    /// desktop client under its single-instance lock), and nothing else
-    /// writes it. A reader elsewhere -- the desktop e2e tests read the
-    /// running client's file -- can hold the log: SQLite then waits the
-    /// busy timeout and answers busy IN THE RESULT ROW, not as an error,
-    /// so the row is read and busy is a failure (#214's review, F2).
+    /// ONE WRITING CONNECTION IS ASSUMED. The store is opened once per
+    /// process (the desktop client under its single-instance lock), and
+    /// nothing else writes it. A reader elsewhere can hold the log: the
+    /// desktop e2e tests read the running client's file, and in production
+    /// the command line's `identities list` reads the pending-add record
+    /// through [`crate::at_rest::pending_adds_read_only`] while a client
+    /// holds the store. SQLite then waits up to [`BUSY_TIMEOUT`] and, if
+    /// the reader is still there, answers busy IN THE RESULT ROW, not as
+    /// an error, so the row is read and busy is a failure (#214's review,
+    /// F2). The command line's read is safe: its one read transaction --
+    /// three statements over at most [`PENDING_ADD_CAP`](crate::PENDING_ADD_CAP)
+    /// rows -- ends well inside the busy timeout, so the checkpoint waits
+    /// it out rather than answering busy (#797's review, F4;
+    /// `pending_adds.rs`,
+    /// `an_open_waits_out_a_read_held_on_the_log_and_is_healthy`).
     fn truncate_wal(&self) -> Result<(), StoreError> {
         let busy: i64 = self
             .conn
