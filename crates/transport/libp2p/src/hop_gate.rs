@@ -863,7 +863,11 @@ mod tests {
         assert!(gated.is_open());
         assert_eq!(gated.inner().externals, vec![direct.clone()]);
         assert_eq!(
-            gated.served().into_iter().map(|s| s.address).collect::<Vec<_>>(),
+            gated
+                .served()
+                .into_iter()
+                .map(|s| s.address)
+                .collect::<Vec<_>>(),
             vec![direct]
         );
     }

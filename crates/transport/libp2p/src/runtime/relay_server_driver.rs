@@ -82,10 +82,10 @@ use interweave_profile_config::connectivity::MAX_DECLARED_ADDRESSES;
 use interweave_transport_runtime::reachability::is_probeable_address;
 
 use super::messages::{RelayServerOutcome, SwarmEvent};
-use crate::served_addresses::is_relayed;
 use crate::class_gate::{ClassGated, Service};
 use crate::hop_gate::HopGated;
 use crate::served_addresses::ServedAddresses;
+use crate::served_addresses::is_relayed;
 
 /// The server field's type in the composed behaviour.
 pub type ServerField = Toggle<ClassGated<HopGated<ServedAddresses<Server>>>>;
@@ -192,7 +192,7 @@ impl RelayServerSettings {
             return Err("relay server: a duration is zero");
         }
         // The crate keeps the circuit duration as u32 seconds.
-        if self.max_circuit_duration_ms / 1_000 > u32::MAX as u64 {
+        if self.max_circuit_duration_ms / 1_000 > u64::from(u32::MAX) {
             return Err("relay server: max_circuit_duration exceeds what the crate can hold");
         }
         if self.max_circuit_bytes == 0 {
@@ -554,10 +554,7 @@ mod tests {
                 .collect(),
             ..RelayServerSettings::default()
         };
-        let circuit = format!(
-            "/ip4/8.8.4.4/tcp/4001/p2p/{}/p2p-circuit",
-            PeerId::random()
-        );
+        let circuit = format!("/ip4/8.8.4.4/tcp/4001/p2p/{}/p2p-circuit", PeerId::random());
         for entries in [
             vec![circuit.as_str()],
             vec!["/ip4/10.0.0.1/tcp/4001"],
