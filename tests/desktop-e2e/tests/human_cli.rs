@@ -1147,9 +1147,13 @@ async fn a_store_without_its_key_is_discarded_only_on_its_confirmed_scope() {
     a_daemon.serving(&a).await;
     runtime_up(&mut a_daemon).await;
 
+    // `--wait` also bounds the session's opening (cli.rs), and a debug
+    // build's opening under a loaded host can pass 500 ms: the send then
+    // exits 3 before it is ever asked. 5 s leaves the open room; the step
+    // only needs the message to end not delivered (1) or unanswered (6).
     let out = human(
         &a,
-        &["send", b_peer.as_str(), "to nobody yet", "--wait", "500"],
+        &["send", b_peer.as_str(), "to nobody yet", "--wait", "5000"],
         "",
     );
     assert!(matches!(code(&out), Some(1 | 6)), "{}", said(&out));
