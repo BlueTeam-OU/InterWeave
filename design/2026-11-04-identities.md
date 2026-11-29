@@ -735,8 +735,10 @@ While it is prepared:
   found unusable, `PhotoUnusable` shows under the circle and the form
   is as it was before that picture; or Remove photo, where offered,
   cancels the preparation. Create then takes input again, with no
-  announcement of its own (the photo step announces `PhotoAdded` when
-  the photo is prepared, and nothing in the other two cases). Choosing
+  announcement of its own. The photo step's announcements are cards
+  §5.2's, each made once: `PhotoAdded` when the photo is prepared,
+  `PhotoUnusable` when the picture is found unusable, and nothing when
+  Remove photo cancels the preparation. Choosing
   another picture while one is prepared keeps Create inert, since the
   last picture chosen is the one prepared.
 - The form puts no time bound on this wait. A bound decides an outcome
@@ -2350,7 +2352,9 @@ are on `main` (§1), so no case waits on one.
     picture while the first is prepared: Create stays inert until the
     second is ready. A fifth run holds the seed too: Create is read as
     `IdentityAddChecking`, then as `IdentityAddPhotoPreparing` once the
-    seed is answered.
+    seed is answered. With a desktop screen reader, the first three
+    runs announce `PhotoAdded` once, `PhotoUnusable` once and nothing
+    (cards §5.2), and Create announces nothing of its own.
 12. Add offers no configured endpoint that is not an identity (an
     agent's), and lists none as an identity. *(`human-client-ui.md` §13 bullet 18.)*
 13. Remove: the dialog lists §7's items in order, with the key and
