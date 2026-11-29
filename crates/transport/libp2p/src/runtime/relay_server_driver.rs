@@ -130,8 +130,9 @@ impl RelayServerSettings {
     pub fn from_profile(config: &RelayServerConfig) -> Result<Self, &'static str> {
         // `profile-config` holds each entry to its shape, a global literal
         // and a listened port; here an entry that does not parse is
-        // refused, and `validate` refuses what a caller that built the
-        // settings in Rust could still hand the gate.
+        // refused, and `validate` refuses a circuit, a DNS or non-global
+        // host and more than four entries. The transport shape and the
+        // listened port are held by `profile-config` alone.
         let declared_addresses = config
             .declared_addresses
             .iter()

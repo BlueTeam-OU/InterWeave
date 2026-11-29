@@ -348,7 +348,8 @@ impl<B: NetworkBehaviour> HopGated<B> {
     /// address-less grant out is that arrival check
     /// (`a_request_on_a_stream_negotiated_open_is_dropped_when_the_gate_shut_before_it_arrived`
     /// in `tests/relay_hop_gate.rs`); a stream a connection task lets
-    /// through mid-sync is refused there and counted as late.
+    /// through mid-sync is checked there, and refused and counted as late
+    /// if the gate has shut by then.
     fn sync(&mut self) {
         if !self.pending {
             return;

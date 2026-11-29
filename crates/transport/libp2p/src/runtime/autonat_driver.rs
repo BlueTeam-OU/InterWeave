@@ -2225,12 +2225,22 @@ mod tests {
             super::super::relay_server_driver::served(swarm.relay_server_mut()).expect("a server")
         };
 
-        // A PROBE CANDIDATE, offered by the tick beside the listener.
+        // A PROBE CANDIDATE AHEAD OF OBSERVED ONES, offered by the tick
+        // beside the listener: a peer's claim that sorts BEFORE the
+        // declared address still comes after it, so the order is the
+        // bound set's and not the text's.
+        let observed: Multiaddr = "/ip4/1.0.0.1/tcp/4001".parse().expect("valid");
+        assert!(observed.to_string().as_str() < declared);
+        claim(&mut swarm, &observed);
         let _ = tick(&mut state, &mut swarm, &mut manager, other, 0);
+        let candidates = state.manager.candidates();
+        let at = |a: &str| candidates.iter().position(|c| c == a);
         assert!(
-            state.manager.candidates().iter().any(|a| a == declared),
-            "{:?}",
-            state.manager.candidates()
+            matches!(
+                (at(declared), at(&observed.to_string())),
+                (Some(d), Some(o)) if d < o
+            ),
+            "{candidates:?}"
         );
         // NEVER VERIFIED BY ITSELF: no verdict, no external address, and
         // the gate serves it as declared.
