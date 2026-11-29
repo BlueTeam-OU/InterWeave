@@ -16,7 +16,7 @@
 //! as a trust act's is (`trust.rs`), and closed when its answer is read.
 //! Calls are polled with the caller's clock and not awaited, as the
 //! advertise assertion is (`client.rs`): a call the daemon has not
-//! answered within [`ADD_WAIT_MS`] is dropped, which closes its
+//! answered within [`ADD_WAIT_MS`](crate::ADD_WAIT_MS) is dropped, which closes its
 //! connection, and read as no answer
 //! (`an_add_unanswered_for_the_wait_is_unknown_and_no_longer_waited_for`).
 //!
@@ -36,11 +36,7 @@
 //! the key's place and custody.
 
 use std::collections::{BTreeSet, VecDeque};
-use std::future::Future;
-use std::pin::Pin;
 use std::sync::Arc;
-
-use futures::FutureExt as _;
 
 use interweave_human_store::identity_key::{self, IdentityKey, KeyCipher};
 use interweave_human_store::{HumanStore, StoreError};
@@ -53,13 +49,9 @@ use interweave_profile_config::paths::ProfilePaths;
 use interweave_profile_config::{AliasError, EndpointAlias, MAX_ENDPOINTS};
 use interweave_transport_api::{EndpointId, TransportError};
 
+use crate::admin_call::{Answered, Call, Listing, list};
 use crate::client::AssertingBinding;
 use crate::trust::FirstSeed;
-
-/// How long the client waits for the answer to one call of an add or of
-/// a settle, in the caller's milliseconds: the design's add wait, a
-/// hypothesis to be measured (§6.2, "The outcome is unknown").
-pub const ADD_WAIT_MS: u64 = 30_000;
 
 /// The most aliases a form remembers it was refused `alias_taken` for:
 /// the profile's bound on endpoints (§6.2, "The alias"). A refusal past
@@ -165,40 +157,6 @@ pub enum Left {
     DeleteFailed(EndpointId),
 }
 
-/// A call to the daemon on its way, and when it was sent by the
-/// caller's clock.
-struct Call<T> {
-    answer: Pin<Box<dyn Future<Output = T> + Send>>,
-    since: u64,
-}
-
-/// What a polled call came to.
-enum Answered<T> {
-    Answer(T),
-    /// No answer within [`ADD_WAIT_MS`]: the call was dropped.
-    NoAnswer,
-}
-
-impl<T> Call<T> {
-    fn start(answer: impl Future<Output = T> + Send + 'static, now: u64) -> Self {
-        Self {
-            answer: Box::pin(answer),
-            since: now,
-        }
-    }
-
-    /// The answer if there is one, no answer once the wait is out, and
-    /// `None` while it is still waited for.
-    fn poll(&mut self, now: u64) -> Option<Answered<T>> {
-        if let Some(answer) = self.answer.as_mut().now_or_never() {
-            return Some(Answered::Answer(answer));
-        }
-        (now.saturating_sub(self.since) >= ADD_WAIT_MS).then_some(Answered::NoAnswer)
-    }
-}
-
-type Listing = Result<Vec<EndpointAdminView>, TransportError>;
-
 /// Why an add ended without an answer the daemon gave.
 enum AddFailure {
     /// The connection did not open, so the add was not sent
@@ -211,20 +169,6 @@ enum AddFailure {
 type Adding = Result<EndpointAddChange, AddFailure>;
 
 type Removing = Result<EndpointRemoveChange, TransportError>;
-
-/// The endpoint list, read on a connection of its own.
-fn list<A: AssertingBinding>(binding: &Arc<A>, now: u64) -> Call<Listing> {
-    let binding = Arc::clone(binding);
-    Call::start(
-        async move {
-            let port = binding
-                .admin(BTreeSet::from([AdminCapability::Endpoints]))
-                .await?;
-            port.leases().await
-        },
-        now,
-    )
-}
 
 /// The add of `key`'s file under `alias`, on a connection of its own.
 fn add<A: AssertingBinding>(
@@ -1030,7 +974,7 @@ impl<A: AssertingBinding> Settle<A> {
 /// seed answered in this run, and a form opened before any did asks for
 /// one itself, on an administrative connection of its own holding
 /// `admin.trust` alone, as a trust act's is (`trust.rs`). Polled with the
-/// caller's clock and never awaited: unanswered within [`ADD_WAIT_MS`],
+/// caller's clock and never awaited: unanswered within [`ADD_WAIT_MS`](crate::ADD_WAIT_MS),
 /// the call is dropped, which closes its connection. An answer --
 /// `seeded` or `present` -- is recorded in the run's one flag
 /// ([`FirstSeed::answered`]), which every clone reads; anything else
