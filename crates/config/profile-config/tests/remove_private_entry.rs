@@ -149,3 +149,28 @@ fn an_entry_this_user_may_not_remove_is_an_error_and_stays() {
         assert!(!present(entry));
     }
 }
+
+/// A removal whose directory cannot be synced afterwards is `Unsynced`,
+/// with the entry gone: the error says whether the absence survives a
+/// crash, not that the removal failed. A `0300` directory can be written
+/// and searched but not opened, which is what the sync needs; the
+/// precondition is asserted rather than skipped, so a run where it does
+/// not hold (as root) fails instead of passing vacuously.
+#[test]
+fn a_removal_whose_directory_cannot_be_synced_says_so() {
+    let (_root, boundary, keys) = keys();
+    let entry = keys.join("id.key");
+    std::fs::write(&entry, b"key").expect("write");
+    std::fs::set_permissions(&keys, std::fs::Permissions::from_mode(0o300)).expect("chmod");
+    assert!(
+        std::fs::File::open(&keys).is_err(),
+        "precondition: a 0300 directory cannot be opened by this user"
+    );
+    let refused = remove_private_entry_within(&entry, &boundary);
+    std::fs::set_permissions(&keys, std::fs::Permissions::from_mode(0o700)).expect("chmod back");
+    assert!(
+        matches!(refused, Err(PersistError::Unsynced(_))),
+        "{refused:?}"
+    );
+    assert!(!present(&entry), "the entry is gone");
+}
