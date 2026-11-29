@@ -3,13 +3,17 @@
 //! What the command line needs before a verb runs: the profile's paths,
 //! the endpoints a human client may lease and its channels, by the rule
 //! the desktop client uses (`interweave_human_app_core::leasable_endpoints`);
-//! the instance lock, so this client and the desktop one never hold the
-//! store at once; and the store, opened or refused by class.
+//! the identities the profile holds, as the desktop holds them, for
+//! `identities list` ([`held`]); the instance lock, so this client and the
+//! desktop one never hold the store at once; and the store, opened or
+//! refused by class. `identities list` also reads the store's pending-add
+//! record, through a read-only read that takes no lock
+//! (`interweave_human_store::at_rest::pending_adds_read_only`).
 
 use std::path::PathBuf;
 use std::time::Duration;
 
-use interweave_human_app_core::{IdentityRefused, leasable_endpoints, resolve_identity};
+use interweave_human_app_core::{IdentityRefused, held_list, leasable_endpoints, resolve_identity};
 use interweave_human_store::key_custody::{FilesystemCustody, KeyCipher};
 use interweave_human_store::{HumanStore, STORE_FILE, StoreError, StoreOptions};
 use interweave_profile_config::{
@@ -125,6 +129,32 @@ pub(crate) fn identity(
             other => other.to_string(),
         })
     })
+}
+
+/// The identities `identities list` prints, in their order: the profile's
+/// first identity, then every entry the endpoint overlay added for this
+/// client kind, as the desktop holds them
+/// (`interweave_human_app_core::held_list`). A later entry `config.yaml`
+/// authors for this client kind is a route and no identity (§13), so it
+/// is not among them (`a_later_authored_human_entry_is_not_listed`),
+/// while [`Profile::endpoints`] keeps it for the verbs that lease.
+///
+/// # Errors
+/// [`Failure::Refused`] naming the endpoint overlay when it is there and
+/// does not read: never read as "no added identity"
+/// (`an_overlay_that_does_not_read_refuses_the_list_by_name`).
+pub(crate) fn held(profile: &Profile) -> Result<Vec<EndpointId>, Failure> {
+    held_list(&profile.paths, &profile.config)
+        .map(|list| list.held.into_iter().map(|entry| entry.endpoint).collect())
+        // The overlay's own text may carry a path: its class is enough to
+        // look at the file, as for an alias (`identity`).
+        .map_err(|_| {
+            Failure::Refused(
+                "the profile's endpoint overlay could not be read, so which identities \
+                 the profile holds is not known"
+                    .to_owned(),
+            )
+        })
 }
 
 /// `--endpoint`: one of the profile's human endpoints, by its alias or its
@@ -575,5 +605,82 @@ channels: {{ desired: [] }}
             [format!("{:032x}", 2)],
             "the spare's send alone, not the plain run's"
         );
+    }
+
+    /// A private temporary directory holding a profile with the further
+    /// authored human entries `more`, resolved.
+    fn resolved(more: &[&str]) -> (tempfile::TempDir, Profile) {
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700))
+            .expect("private");
+        let roots = profile_with(dir.path(), more);
+        let profile = resolve_in(PROFILE, &roots).expect("resolves");
+        (dir, profile)
+    }
+
+    /// `text` as the profile's endpoint overlay, owner-only.
+    fn write_overlay(profile: &Profile, text: &str) {
+        let file =
+            interweave_profile_config::endpoint_overlay::EndpointOverlay::path_for(&profile.paths);
+        let state = file.parent().expect("a state dir");
+        std::fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(state)
+            .expect("the state dir");
+        std::fs::write(&file, text).expect("the overlay");
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).expect("a mode");
+    }
+
+    /// An entry the overlay added for this client is an identity the list
+    /// prints, with no `--endpoint` naming it; one added for another
+    /// client kind is not. Mutation: `held` walking `profile.endpoints` --
+    /// `added` is missing.
+    #[test]
+    fn an_added_identity_is_listed_with_no_endpoint_flag() {
+        let (_dir, profile) = resolved(&[]);
+        let (added, bot) = (endpoint_id("added"), endpoint_id("bot"));
+        write_overlay(
+            &profile,
+            &format!(
+                r#"{{"enabled":{{}},"added":[{{"key":"{a}.key","alias":"added","enabled":true,"advertise":false,"allowed_client_kinds":["human-client"]}},{{"key":"{b}.key","alias":"bot","enabled":true,"advertise":false,"allowed_client_kinds":["claude-channel"]}}],"inbound":{{"{a}":[],"{b}":[]}},"outbound":{{"{a}":[],"{b}":[]}}}}"#,
+                a = added.as_str(),
+                b = bot.as_str(),
+            ),
+        );
+        assert_eq!(profile.endpoints, [endpoint_id("human")], "the control");
+        assert_eq!(held(&profile).expect("held"), [endpoint_id("human"), added]);
+    }
+
+    /// A second human entry `config.yaml` authors is a route, not an
+    /// identity: the list does not print it, though a leasing verb may
+    /// still name it. Mutation: `held` as `leasable_endpoints` -- `second`
+    /// is printed.
+    #[test]
+    fn a_later_authored_human_entry_is_not_listed() {
+        let (_dir, profile) = resolved(&["second"]);
+        assert_eq!(
+            profile.endpoints,
+            [endpoint_id("human"), endpoint_id("second")],
+            "the control: it is leasable"
+        );
+        assert_eq!(held(&profile).expect("held"), [endpoint_id("human")]);
+    }
+
+    /// An overlay that is there and does not read refuses the list by
+    /// naming the overlay, never listing the first identity alone as if
+    /// nothing were added; an absent one is no added identity. Mutation:
+    /// a failed overlay read as the empty one -- `held` answers `Ok`.
+    #[test]
+    fn an_overlay_that_does_not_read_refuses_the_list_by_name() {
+        let (_dir, profile) = resolved(&[]);
+        assert_eq!(held(&profile).expect("no overlay"), [endpoint_id("human")]);
+        write_overlay(&profile, "{ not json");
+        match held(&profile) {
+            Err(Failure::Refused(why)) => {
+                assert!(why.contains("endpoint overlay could not be read"), "{why}");
+            }
+            other => panic!("refused by name: {other:?}"),
+        }
     }
 }
