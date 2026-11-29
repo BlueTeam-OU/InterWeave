@@ -1319,6 +1319,34 @@ fn a_key_path_that_cannot_be_emptied_sends_no_remove_and_keeps_the_record() {
     assert_eq!(device.records(), vec![id]);
 }
 
+/// A directory that holds anything at a record's key path is left where
+/// it is with what is in it, and the discard goes on as for a key taken:
+/// the platform key retired, the remove sent, the record deleted (ADR-0063
+/// decision 2, Q-N2). Mutation: the directory left read as a key path
+/// that could not be emptied -- the record is kept and no remove is sent.
+#[test]
+fn a_directory_that_holds_anything_at_the_key_path_is_left_and_the_record_discarded() {
+    let mut device = Device::new();
+    let id = device.left_by_a_form();
+    let path = identity_key::key_path(&device.paths, &id);
+    std::fs::remove_file(&path).unwrap();
+    std::fs::create_dir(&path).unwrap();
+    std::fs::write(path.join("kept"), b"not the client's").unwrap();
+    device.log.take();
+    assert_eq!(
+        device.settle(&[], &[0]),
+        Some(vec![Settled::Discarded(id.clone())])
+    );
+    assert!(path.join("kept").exists(), "what is in it stays");
+    assert_eq!(
+        device.log.count(|s| matches!(s, Step::Retired(_))),
+        1,
+        "the platform key retired"
+    );
+    assert_eq!(remove_steps(&device).len(), 1, "the remove is sent");
+    assert!(device.records().is_empty(), "the record is deleted");
+}
+
 #[test]
 fn any_other_answer_of_the_remove_keeps_the_record() {
     let refused = |reason| {

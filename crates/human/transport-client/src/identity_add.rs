@@ -51,6 +51,7 @@ use interweave_transport_api::{EndpointId, TransportError};
 
 use crate::admin_call::{Answered, Call, Listing, Removing, list, remove};
 use crate::client::AssertingBinding;
+use crate::identity_remove::take_keys;
 use crate::trust::FirstSeed;
 
 /// The most aliases a form remembers it was refused `alias_taken` for:
@@ -725,8 +726,10 @@ pub enum Settled {
         /// The list's row's alias.
         alias: Option<String>,
     },
-    /// Discarded: its key path and platform key emptied, its remove
-    /// answered `removed` or `EndpointUnknown`, and its record deleted.
+    /// Discarded: its key path taken as Remove's is (a directory that
+    /// holds anything left where it is), its platform key retired, its
+    /// remove answered `removed` or `EndpointUnknown`, and its record
+    /// deleted.
     Discarded(EndpointId),
     /// The record no longer named the id when this settle came to its
     /// next act: another settle over the same records -- the roster's, or
@@ -754,8 +757,8 @@ pub enum KeptBecause {
     /// The id is listed, and whether a file is at its key path could not
     /// be read: neither an identity nor a discard.
     KeyPathUnread,
-    /// The key path or the platform key could not be emptied: no remove
-    /// was sent.
+    /// The key path's step failed, or the platform key could not be
+    /// retired: no remove was sent.
     KeyNotEmptied,
     /// The remove answered something other than `removed` or
     /// `EndpointUnknown`, or nothing within the wait.
@@ -895,8 +898,15 @@ impl<A: AssertingBinding> Settle<A> {
             // The key path first, then the platform key, and the remove
             // after them, so an add applied late is refused `key_missing`
             // (`an_unlisted_id_is_discarded_key_path_platform_key_remove_then_record`).
+            // Remove's key step (ADR-0063 decision 2): a directory that
+            // holds anything at the key path is left where it is and the
+            // step completes, so the record is not kept for ever over it
+            // (`a_directory_that_holds_anything_at_the_key_path_is_left_and_the_record_discarded`).
+            // An add with that key path is still refused `key_missing`,
+            // a directory being no key file the daemon can read
+            // (`LOCAL-IPC.md`, the add's refusals).
             Seen::KeyGone | Seen::Absent => {
-                if identity_key::remove(local.paths, &endpoint, local.cipher).is_err() {
+                if take_keys(local.paths, &endpoint, local.cipher).is_err() {
                     return self.kept(endpoint, KeptBecause::KeyNotEmptied);
                 }
                 let call = remove(&self.binding, endpoint.clone(), now);
