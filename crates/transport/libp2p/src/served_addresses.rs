@@ -11,10 +11,13 @@
 //! reservation holds relay-derived circuit addresses in that set, so
 //! it would hand its clients `/../p2p-circuit/p2p/<self>/p2p-circuit`
 //! -- a nested circuit the pinned server cannot serve (SPIKE-004 F10's
-//! sibling, recorded on PR #100). The server learns the set from the
-//! Swarm's `ExternalAddrConfirmed` and `ExternalAddrExpired`, so the
-//! circuit ones are withheld from it here, before it can learn them;
-//! every other event passes untouched. Pinned by
+//! sibling, recorded on PR #100). The server learns the set from
+//! `ExternalAddrConfirmed` and `ExternalAddrExpired` -- the direct ones
+//! as [`crate::hop_gate::HopGated`] above recomputes them (verified or
+//! declared, ADR-0035), the circuit ones as the Swarm sent them, which
+//! `HopGated` passes through -- so the circuit ones are withheld from
+//! it here, before it can learn them; every other event passes
+//! untouched. Pinned by
 //! `a_relay_derived_address_never_reaches_the_server`, and on the wire
 //! by `tests/relay_hop_gate.rs`, where a grant carries the confirmed
 //! direct address and not the circuit one confirmed beside it.

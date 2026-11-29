@@ -1371,6 +1371,7 @@ impl AdminPort for FakeAdmin {
             // The fake keeps no count of its queues' drops, so it names none.
             events_dropped: None,
             events_refused: None,
+            relay_server: None,
         })
     }
 

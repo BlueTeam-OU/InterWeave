@@ -17,10 +17,14 @@
 //! A 2026-10-25).
 //!
 //! Why not a daemon configured as the relay: `RELAY.md` §8 offers hop
-//! only while the relay holds a VERIFIED direct address, a daemon's only
-//! source of one is the AutoNAT verdict, and `is_probeable_address` takes
-//! a public literal alone -- so on one host a daemon relay keeps its gate
-//! shut, as `tests/connectivity/tests/relay_server.rs` pins.
+//! only while the relay holds a verified or an operator-DECLARED direct
+//! address. Without a declaration a daemon's only source of one is the
+//! AutoNAT verdict, and `is_probeable_address` takes a public literal
+//! alone -- so on one host an undeclared daemon relay keeps its gate
+//! shut, as `tests/connectivity/tests/relay_server.rs` pins. A
+//! declaration (`relay.server.declared_addresses`, ADR-0035) would open
+//! it on loopback too, but every grant would carry a public address no
+//! peer on this host can dial, so this harness does not use one.
 //! `crates/transport/libp2p/tests/relay_hop_gate.rs` pins the gate this
 //! field carries; what this relay therefore does NOT prove is a daemon
 //! acting as the relay -- nor, on loopback, any NAT, which only the

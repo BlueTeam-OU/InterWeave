@@ -988,6 +988,26 @@ fn every_event() -> Vec<Event> {
     events
 }
 
+/// `admin-status`'s `relay_server` with one row of each source, a
+/// declared one withheld.
+fn relay_server_view() -> interweave_local_client_api::RelayServerView {
+    interweave_local_client_api::RelayServerView {
+        hop_offered: true,
+        served: vec![
+            interweave_local_client_api::ServedAddress {
+                address: "/ip4/8.8.8.8/tcp/4001".into(),
+                source: interweave_local_client_api::ServedSource::Verified,
+                withheld: false,
+            },
+            interweave_local_client_api::ServedAddress {
+                address: "/ip4/1.1.1.1/tcp/4001".into(),
+                source: interweave_local_client_api::ServedSource::Declared,
+                withheld: true,
+            },
+        ],
+    }
+}
+
 /// Every result type, with the schema the method table names for it.
 fn every_result() -> Vec<(&'static str, Value)> {
     let admin = AdminStatusResult::new(
@@ -1006,6 +1026,7 @@ fn every_result() -> Vec<(&'static str, Value)> {
             }),
             events_dropped: Some(4),
             events_refused: Some(5),
+            relay_server: Some(relay_server_view()),
         },
         ServerCounters {
             events_dropped_at_close: Some(6),

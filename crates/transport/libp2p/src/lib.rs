@@ -138,4 +138,6 @@ pub use runtime::{
     ReleasedSession, ShutdownReport, SubstrateConfig, SubstrateError, SwarmCommand, SwarmCommander,
     SwarmEvent, SwarmRuntime,
 };
-pub use runtime::{DialGateStatus, IngressStatus, PreAuthStatus, ResolverSource, RuntimeStatus};
+pub use runtime::{
+    DialGateStatus, IngressStatus, PreAuthStatus, RelayServerStatus, ResolverSource, RuntimeStatus,
+};

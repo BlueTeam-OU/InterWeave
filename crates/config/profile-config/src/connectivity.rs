@@ -35,6 +35,7 @@ use interweave_trust_api::InfrastructureSet;
 use serde::{Deserialize, Serialize};
 
 use interweave_discovery_api::MAX_ADDRESS_BYTES;
+use interweave_transport_api::address_class::is_global_unicast;
 
 use crate::{
     ConfigError, MAX_STATIC_PEER_BYTES, de_bytes, de_duration_ms, default_true, ser_bytes,
@@ -46,6 +47,11 @@ use crate::{
 /// `list[multiaddr-with-peer-id, max=16]` in the schema, for both
 /// `autonat.client.static_servers` and `relay.client.static_relays`.
 pub const MAX_STATIC_CANDIDATES: usize = 16;
+
+/// Direct addresses a relay-server profile may DECLARE as its own
+/// (`relay.server.declared_addresses`, ADR-0035's "A relay server on an
+/// operator-declared address", rule 1: "a short bounded list").
+pub const MAX_DECLARED_ADDRESSES: usize = 4;
 
 /// The whole `transport` section: `connectivity` (this module) and the
 /// blocks beside it (`crate::transport`), every one the schema declares
@@ -477,6 +483,17 @@ pub struct RelayServerConfig {
         serialize_with = "ser_bytes"
     )]
     pub max_circuit_bytes: u64,
+    /// Public direct addresses of this profile the operator DECLARES
+    /// (ADR-0035, "A relay server on an operator-declared address"):
+    /// each opens the hop gate and rides the reservations this relay
+    /// grants without AutoNAT evidence, and is never verified-public
+    /// evidence. Empty by default, so the role is unchanged unless a
+    /// profile declares one. Each entry is `/ip4|ip6/<global literal>/
+    /// tcp/<port>` or `.../udp/<port>/quic-v1`, its port that of a
+    /// `transport.listen.addresses` entry of the same transport; the
+    /// rules are [`ConnectivityConfig::check_declared_addresses`].
+    #[serde(default, deserialize_with = "de_declared_addresses")]
+    pub declared_addresses: Vec<String>,
 }
 
 impl Default for RelayServerConfig {
@@ -490,6 +507,7 @@ impl Default for RelayServerConfig {
             max_circuits_per_peer: default_max_circuits_per_peer(),
             max_circuit_duration_ms: default_circuit_duration_ms(),
             max_circuit_bytes: default_circuit_bytes(),
+            declared_addresses: Vec::new(),
         }
     }
 }
@@ -635,6 +653,115 @@ where
     deserializer.deserialize_seq(Bounded)
 }
 
+/// `relay.server.declared_addresses`, judged as it arrives for the
+/// reason [`de_static_candidates`] gives: at most
+/// [`MAX_DECLARED_ADDRESSES`] entries, each at most
+/// [`MAX_ADDRESS_BYTES`], refused before the rest is read.
+fn de_declared_addresses<'de, D>(deserializer: D) -> Result<Vec<String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    struct Bounded;
+
+    impl<'de> serde::de::Visitor<'de> for Bounded {
+        type Value = Vec<String>;
+
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            write!(f, "at most {MAX_DECLARED_ADDRESSES} declared addresses")
+        }
+
+        fn visit_seq<A>(self, mut seq: A) -> Result<Self::Value, A::Error>
+        where
+            A: serde::de::SeqAccess<'de>,
+        {
+            let mut out = Vec::new();
+            while let Some(BoundedAddress(entry)) = seq.next_element::<BoundedAddress>()? {
+                if out.len() == MAX_DECLARED_ADDRESSES {
+                    return Err(serde::de::Error::custom(format!(
+                        "at most {MAX_DECLARED_ADDRESSES} declared addresses, got more"
+                    )));
+                }
+                out.push(entry);
+            }
+            Ok(out)
+        }
+    }
+
+    deserializer.deserialize_seq(Bounded)
+}
+
+/// One declared address, refused past [`MAX_ADDRESS_BYTES`] before this
+/// crate owns the string.
+struct BoundedAddress(String);
+
+impl<'de> Deserialize<'de> for BoundedAddress {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct Visit;
+
+        impl serde::de::Visitor<'_> for Visit {
+            type Value = BoundedAddress;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                write!(f, "a multiaddr of at most {MAX_ADDRESS_BYTES} bytes")
+            }
+
+            fn visit_str<E: serde::de::Error>(self, value: &str) -> Result<BoundedAddress, E> {
+                if value.len() > MAX_ADDRESS_BYTES {
+                    return Err(E::custom(format!(
+                        "a declared address may be at most {MAX_ADDRESS_BYTES} bytes"
+                    )));
+                }
+                Ok(BoundedAddress(value.to_owned()))
+            }
+        }
+
+        d.deserialize_str(Visit)
+    }
+}
+
+/// The transport a direct address names, for the declared-address rule
+/// that compares ports per transport.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum DirectTransport {
+    Tcp,
+    QuicV1,
+}
+
+/// `/ip4|ip6/<host>/tcp/<port>` or `/ip4|ip6/<host>/udp/<port>/quic-v1`,
+/// read as its family's host text, its transport and its port; `None`
+/// for any other shape (a `/p2p`, a DNS host, a circuit, a suffix).
+/// The host is NOT parsed here: a listen address's wildcard host and a
+/// declared address's literal are both read through this.
+fn direct_parts(address: &str) -> Option<(&str, &str, DirectTransport, u16)> {
+    let parts: Vec<&str> = address.split('/').collect();
+    let (family, host, transport, port) = match parts.as_slice() {
+        ["", family, host, "tcp", port] => (*family, *host, DirectTransport::Tcp, *port),
+        ["", family, host, "udp", port, "quic-v1"] => {
+            (*family, *host, DirectTransport::QuicV1, *port)
+        }
+        _ => return None,
+    };
+    if family != "ip4" && family != "ip6" {
+        return None;
+    }
+    // Digits only: `u16::from_str` admits a leading `+`.
+    if port.is_empty() || !port.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    Some((family, host, transport, port.parse().ok()?))
+}
+
+/// A declared address's identity for the duplicate rule: its literal
+/// parsed, so two spellings of one IPv6 address are one entry.
+fn declared_key(address: &str) -> Option<(std::net::IpAddr, DirectTransport, u16)> {
+    let (family, host, transport, port) = direct_parts(address)?;
+    let ip: std::net::IpAddr = match family {
+        "ip4" => std::net::IpAddr::V4(host.parse().ok()?),
+        _ => std::net::IpAddr::V6(host.parse().ok()?),
+    };
+    (port != 0).then_some((ip, transport, port))
+}
+
 /// One entry, refused before this crate owns the string.
 struct BoundedEntry(String);
 
@@ -686,6 +813,86 @@ impl ConnectivityConfig {
         self.check_cross_fields(errors);
         self.check_candidate_bounds(errors);
         self.check_static_candidate_trust(trusted, errors);
+    }
+
+    /// `relay.server.declared_addresses` (ADR-0035, "A relay server on
+    /// an operator-declared address", rule 1), against the profile's
+    /// own `listen` entries, which is why `ProfileConfig::validate`
+    /// calls it beside the block rather than inside it. Each rule is its
+    /// own refusal naming the entry:
+    ///
+    /// - a list while `relay.server.enabled` is false: the role the
+    ///   declaration serves is off, so nothing would read it;
+    /// - more than [`MAX_DECLARED_ADDRESSES`];
+    /// - an entry not exactly `/ip4|ip6/<literal>/tcp/<port>` or
+    ///   `/ip4|ip6/<literal>/udp/<port>/quic-v1`, port 1..65535 (no
+    ///   `/p2p`, no DNS name, no circuit);
+    /// - a host outside the global unicast floor a probe candidate is
+    ///   held to (`transport-api`'s `is_global_unicast`, the one ADR-0052
+    ///   class definition the AutoNAT client's `is_probeable_address`
+    ///   reads too, reused rather than restated);
+    /// - a port no `transport.listen.addresses` entry of the same
+    ///   transport binds. The IP is not compared: a declared address is
+    ///   a forward's public one and the listener's host is usually a
+    ///   wildcard or a private address. So a forward that CHANGES the
+    ///   port cannot be declared, which is intended -- "a port this
+    ///   profile listens on" is the rule's own text;
+    /// - an entry declared twice (compared as parsed, so two spellings
+    ///   of one IPv6 literal are one entry).
+    ///
+    /// Pinned by `each_declared_address_rule_is_its_own_refusal`.
+    pub(crate) fn check_declared_addresses(
+        &self,
+        listen: &[String],
+        errors: &mut Vec<ConfigError>,
+    ) {
+        let server = &self.relay.server;
+        let declared = &server.declared_addresses;
+        if !declared.is_empty() && !server.enabled {
+            errors.push(ConfigError::DeclaredAddressesWithoutRelayServer {
+                count: declared.len(),
+            });
+        }
+        if declared.len() > MAX_DECLARED_ADDRESSES {
+            errors.push(ConfigError::ConnectivityOutOfRange {
+                field: "connectivity.relay.server.declared_addresses",
+                got: declared.len() as u64,
+                allowed: (0, MAX_DECLARED_ADDRESSES as u64),
+            });
+        }
+        let bound: BTreeSet<(DirectTransport, u16)> = listen
+            .iter()
+            .filter_map(|a| direct_parts(a).map(|(_, _, transport, port)| (transport, port)))
+            .collect();
+        let mut seen = BTreeSet::new();
+        for entry in declared {
+            let refuse = |reason: &'static str| ConfigError::DeclaredAddressUnusable {
+                entry: entry.clone(),
+                reason,
+            };
+            let Some(key @ (ip, transport, port)) = declared_key(entry) else {
+                errors.push(refuse(
+                    "not /ip4|ip6/<literal>/tcp/<port> or /ip4|ip6/<literal>/udp/<port>/quic-v1 \
+                     with a port of 1..65535",
+                ));
+                continue;
+            };
+            if !is_global_unicast(ip) {
+                errors.push(refuse(
+                    "the host is not a global unicast literal (the ADR-0052 floor a probe \
+                     candidate is held to)",
+                ));
+            }
+            if !bound.contains(&(transport, port)) {
+                errors.push(refuse(
+                    "no transport.listen.addresses entry binds this port on this transport \
+                     (a forward that changes the port cannot be declared)",
+                ));
+            }
+            if !seen.insert(key) {
+                errors.push(refuse("the address is declared twice"));
+            }
+        }
     }
 
     /// The values the schema pins to one possibility.
@@ -2342,6 +2549,152 @@ mod tests {
         assert_eq!(
             config.transport.connectivity, again.transport.connectivity,
             "a block that survives a round trip means the same thing"
+        );
+    }
+
+    /// A document whose relay server is `enabled`, declaring `declared`
+    /// (JSON array text), beside the `listen` entries given.
+    fn declaring(enabled: bool, declared: &str, listen: &str) -> Vec<ConfigError> {
+        serde_json::from_str::<ProfileConfig>(&format!(
+            r#"{{"schema_version":2,
+                 "trust":{{"policy":"static-allowlist","allowed_peers":[]}},
+                 "endpoints":{{"entries":[]}},
+                 "transport":{{"listen":{{"addresses":{listen}}},
+                   "connectivity":{{"relay":{{"server":{{"enabled":{enabled},
+                     "declared_addresses":{declared}}}}}}}}}}}"#
+        ))
+        .expect("the document parses")
+        .validate()
+    }
+
+    /// The declared-address refusals in `errors`, as (entry, reason).
+    fn declared_refusals(errors: &[ConfigError]) -> Vec<(String, &'static str)> {
+        errors
+            .iter()
+            .filter_map(|e| match e {
+                ConfigError::DeclaredAddressUnusable { entry, reason } => {
+                    Some((entry.clone(), *reason))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn each_declared_address_rule_is_its_own_refusal() {
+        const LISTEN: &str = r#"["/ip4/0.0.0.0/tcp/4001","/ip6/::/udp/4002/quic-v1"]"#;
+        // THE CONTROL: a TCP and a QUIC declaration on the listeners'
+        // ports, a forward's public literal on each, the role on. Through
+        // `ProfileConfig::validate`, so the call beside the block is
+        // pinned too.
+        let valid = r#"["/ip4/8.8.8.8/tcp/4001","/ip6/2001:4860:4860::8888/udp/4002/quic-v1"]"#;
+        assert_eq!(declaring(true, valid, LISTEN), vec![]);
+        // And the default is empty: the role is unchanged undeclared.
+        assert!(RelayServerConfig::default().declared_addresses.is_empty());
+
+        // THE ROLE OFF: one refusal for the list, nothing about entries.
+        let errors = declaring(false, valid, LISTEN);
+        assert_eq!(
+            errors,
+            vec![ConfigError::DeclaredAddressesWithoutRelayServer { count: 2 }]
+        );
+
+        // EACH SHAPE OUTSIDE THE TWO FORMS, by name.
+        for entry in [
+            "/ip4/8.8.8.8/tcp/4001/p2p/12D3KooWDpJ7As7BWAwRMfu1VU2WCqNjvq387JEYKDBj4kx6nXTN",
+            "/dns4/relay.example.net/tcp/4001",
+            "/ip4/8.8.8.8/udp/4002",
+            "/ip4/8.8.8.8/tcp/4001/p2p-circuit",
+            "/ip4/8.8.8.8/tcp/0",
+            "/ip4/8.8.8.8/tcp/+4001",
+            "/ip4/2001:4860:4860::8888/tcp/4001",
+            "/ip6/8.8.8.8/tcp/4001",
+        ] {
+            let refused = declared_refusals(&declaring(true, &format!(r#"["{entry}"]"#), LISTEN));
+            assert_eq!(refused.len(), 1, "{entry}: {refused:?}");
+            assert!(
+                refused[0].1.starts_with("not /ip4|ip6/"),
+                "{entry}: {refused:?}"
+            );
+        }
+
+        // A HOST OUTSIDE THE GLOBAL FLOOR: private, loopback,
+        // documentation -- each a refusal of its own, and that one only.
+        for entry in [
+            "/ip4/192.168.1.10/tcp/4001",
+            "/ip4/127.0.0.1/tcp/4001",
+            "/ip4/203.0.113.7/tcp/4001",
+        ] {
+            let refused = declared_refusals(&declaring(true, &format!(r#"["{entry}"]"#), LISTEN));
+            assert_eq!(refused.len(), 1, "{entry}: {refused:?}");
+            assert!(
+                refused[0].1.contains("not a global unicast"),
+                "{entry}: {refused:?}"
+            );
+        }
+
+        // A PORT NO LISTENER OF THAT TRANSPORT BINDS: another port, and
+        // the TCP listener's port declared over QUIC. The IP is not
+        // compared (the control above declares a literal no listener
+        // names).
+        for entry in ["/ip4/8.8.8.8/tcp/4003", "/ip4/8.8.8.8/udp/4001/quic-v1"] {
+            let refused = declared_refusals(&declaring(true, &format!(r#"["{entry}"]"#), LISTEN));
+            assert_eq!(refused.len(), 1, "{entry}: {refused:?}");
+            assert!(refused[0].1.contains("no transport.listen.addresses entry"));
+        }
+        // With no listener at all, nothing can be declared.
+        let refused = declared_refusals(&declaring(true, r#"["/ip4/8.8.8.8/tcp/4001"]"#, "[]"));
+        assert_eq!(refused.len(), 1, "{refused:?}");
+
+        // TWICE, as parsed: two spellings of one IPv6 literal.
+        let twice = r#"["/ip6/2001:4860:4860::8888/udp/4002/quic-v1",
+                         "/ip6/2001:4860:4860:0:0:0:0:8888/udp/4002/quic-v1"]"#;
+        let refused = declared_refusals(&declaring(true, twice, LISTEN));
+        assert_eq!(
+            refused,
+            vec![(
+                "/ip6/2001:4860:4860:0:0:0:0:8888/udp/4002/quic-v1".to_owned(),
+                "the address is declared twice"
+            )]
+        );
+
+        // MORE THAN FOUR, refused while reading...
+        let five = r#"["/ip4/8.8.8.8/tcp/4001","/ip4/8.8.4.4/tcp/4001","/ip4/1.1.1.1/tcp/4001",
+                        "/ip4/1.0.0.1/tcp/4001","/ip4/9.9.9.9/tcp/4001"]"#;
+        let err = serde_json::from_str::<ProfileConfig>(&format!(
+            r#"{{"schema_version":2,"trust":{{"policy":"static-allowlist","allowed_peers":[]}},
+                 "endpoints":{{"entries":[]}},
+                 "transport":{{"connectivity":{{"relay":{{"server":{{"enabled":true,
+                   "declared_addresses":{five}}}}}}}}}}}"#
+        ))
+        .expect_err("five are refused while reading");
+        assert!(
+            err.to_string().contains("at most 4 declared addresses"),
+            "{err}"
+        );
+        // ...and by validation for a list built in Rust, four passing.
+        let mut config = ConnectivityConfig::default();
+        config.relay.server.enabled = true;
+        let listen = vec!["/ip4/0.0.0.0/tcp/4001".to_owned()];
+        config.relay.server.declared_addresses = ["8.8.8.8", "8.8.4.4", "1.1.1.1", "1.0.0.1"]
+            .map(|ip| format!("/ip4/{ip}/tcp/4001"))
+            .to_vec();
+        let mut errors = Vec::new();
+        config.check_declared_addresses(&listen, &mut errors);
+        assert_eq!(errors, vec![], "four is the ceiling");
+        config
+            .relay
+            .server
+            .declared_addresses
+            .push("/ip4/9.9.9.9/tcp/4001".to_owned());
+        config.check_declared_addresses(&listen, &mut errors);
+        assert_eq!(
+            errors,
+            vec![ConfigError::ConnectivityOutOfRange {
+                field: "connectivity.relay.server.declared_addresses",
+                got: 5,
+                allowed: (0, 4),
+            }]
         );
     }
 

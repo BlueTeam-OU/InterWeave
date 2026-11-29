@@ -94,7 +94,9 @@ use direct::{DirectHandled, DirectTick, handle_direct};
 pub use broadcast::{BroadcastChannels, BroadcastState};
 pub use direct::{DirectEndpoints, DirectState};
 pub use endpoints::DirectoryResult;
-pub use status::{DialGateStatus, IngressStatus, PreAuthStatus, ResolverSource, RuntimeStatus};
+pub use status::{
+    DialGateStatus, IngressStatus, PreAuthStatus, RelayServerStatus, ResolverSource, RuntimeStatus,
+};
 
 pub use handle::{NetworkMonitor, ShutdownReport, SwarmCommander};
 pub use messages::{
@@ -1416,6 +1418,12 @@ impl SwarmRuntime {
                     let mut state = autonat_driver::AutonatState::new(settings)
                         .map_err(SubstrateError::Autonat)?;
                     state.set_boundary(operator.clone(), stores.clone());
+                    // The relay server's declared addresses (ADR-0035):
+                    // probe candidates, and withheld from its hop gate on
+                    // their own fresh failure.
+                    if let Some(server) = &config.relay_server {
+                        state.declare(server.declared_addresses.clone());
+                    }
                     state
                 }),
             ),
@@ -2727,6 +2735,13 @@ impl SwarmRuntime {
                                     pre_auth: funnel_counts,
                                     ingress,
                                     resolver: resolver_source,
+                                    relay_server: relay_server_driver::served(
+                                        swarm.relay_server_mut(),
+                                    )
+                                    .map(|(hop_offered, served)| status::RelayServerStatus {
+                                        hop_offered,
+                                        served,
+                                    }),
                                 });
                             }
                             Some(SwarmCommand::Shutdown { grace, reply }) => {

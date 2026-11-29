@@ -37,6 +37,8 @@ use interweave_transport_api::{EndpointId, TransportIdentity};
 
 pub mod netns;
 pub mod relay;
+#[cfg(feature = "served-runtime")]
+pub mod served;
 
 /// How long a harness waits for a daemon, a socket or an event before it
 /// fails the case.
