@@ -1788,6 +1788,23 @@ ui_texts! {
     /// The snackbar when the device refuses Remove before its key was
     /// taken.
     IdentityChangeFailedRemove => "Could not remove {identity}. Nothing was changed.",
+    /// The overflow button's accessible name while Make default or its
+    /// Undo runs (cards §5.2, "While a change runs"); not shown as text.
+    // PLACEHOLDER (en)
+    IdentityChanging => "Changing {identity}",
+    /// The same with one identity held, reached by Make default and its
+    /// Undo alone: names no identity.
+    // PLACEHOLDER (en)
+    IdentityChangingOne => "Setting the default",
+    /// The snackbar when Make default's answer was lost and the list read
+    /// back did not answer, one identity held, no Undo: says neither that
+    /// nothing was changed nor that it was
+    /// (`a_change_not_known_never_says_whether_anything_changed`).
+    // PLACEHOLDER (en)
+    IdentityChangeUnknownDefaultOne => "Could not tell whether the default was set. This page shows it once that is known.",
+    /// The same, two or more identities held.
+    // PLACEHOLDER (en)
+    IdentityChangeUnknownDefault => "Could not tell whether {identity} is now the default. This page shows it once that is known.",
 }
 
 /// Where the transport runtime runs, which decides how a text that names
@@ -2604,6 +2621,9 @@ mod tests {
             UiText::IdentityRemoveDefault,
             UiText::IdentityChangeFailedDefaultOne,
             UiText::IdentityChangeFailedDefault,
+            UiText::IdentityChangingOne,
+            UiText::IdentityChangeUnknownDefaultOne,
+            UiText::IdentityChangeUnknownDefault,
         ];
         for text in default.map(placeholder_en::text) {
             assert!(!text.to_lowercase().contains("label"), "{text}");
@@ -2612,6 +2632,8 @@ mod tests {
             UiText::ConfirmDefaultSetOne,
             UiText::IdentityNoDefaultOne,
             UiText::IdentityChangeFailedDefaultOne,
+            UiText::IdentityChangingOne,
+            UiText::IdentityChangeUnknownDefaultOne,
         ];
         for text in one.map(placeholder_en::text) {
             assert!(!text.to_lowercase().contains("identit"), "{text}");
@@ -2623,6 +2645,30 @@ mod tests {
         ];
         for text in refused.map(placeholder_en::text) {
             assert!(text.ends_with(" Nothing was changed."), "{text}");
+        }
+    }
+
+    /// A change whose answer and read back were both lost says neither
+    /// that nothing was changed nor that it was, and that the page will
+    /// show which (cards §10, `IdentityChangeUnknown`: "must not say that
+    /// nothing was changed, nor that it was; must say the page will show
+    /// which"). Mutation: `IdentityChangeFailedDefault`'s "Nothing was
+    /// changed." written into `IdentityChangeUnknownDefault`.
+    #[test]
+    fn a_change_not_known_never_says_whether_anything_changed() {
+        for text in [
+            UiText::IdentityChangeUnknownDefaultOne,
+            UiText::IdentityChangeUnknownDefault,
+        ]
+        .map(placeholder_en::text)
+        {
+            let lower = text.to_lowercase();
+            assert!(!lower.contains("was changed"), "{text}");
+            assert!(lower.starts_with("could not tell whether"), "{text}");
+            assert!(
+                text.ends_with(" This page shows it once that is known."),
+                "{text}"
+            );
         }
     }
 
