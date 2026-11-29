@@ -8798,6 +8798,20 @@ hooked runtime behind the real IPC server.** For p2p-network-dev-02
   profile directory with the delta removed from the overlay in
   between. In each, that no lease is held is read on the runtime's
   side of the socket.
+- **"Made to fail" is two cases on a real runtime.** Found by
+  rust-ui-dev-02 on the served runtime (their REPLY 01a226d6-0091). A
+  publish the runtime did not take is answered `BackendUnavailable`,
+  which the note of 2026-11-26 already has as retried and read as
+  reconnecting: no lease is taken at any attempt, the identity is
+  shown still starting, and no notice is owed, the same call sent
+  again being the whole recovery (`LOCAL-IPC.md`, the endpoint
+  methods' errors). The gate's "the client says why" is the other
+  case, an error the daemon answers: an overlay write that fails is
+  answered `Internal`, the client refuses with its notice and nothing
+  retries it on a timer. Both are owed over the two sockets, at the
+  first lease and at the re-lease, beside the two hold cases. The
+  client does not change, and a failed publish is not turned into the
+  refusal after some number of attempts.
 - **Not chosen.** A second daemon build with the hooks on and a switch
   that arms them: a binary that is not the shipped one proves no more
   about the shipped one than the same runtime behind the same server
