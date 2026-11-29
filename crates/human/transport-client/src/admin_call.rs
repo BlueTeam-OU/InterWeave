@@ -4,9 +4,10 @@
 //! make them: on a connection of its own, opened for that one call,
 //! polled with the caller's clock and not awaited, and dropped -- which
 //! closes its connection -- once [`ADD_WAIT_MS`] has passed with no
-//! answer. The endpoint list and the default's change hold
-//! `admin.endpoints` alone. The add (`identity_add.rs`) and the endpoint
-//! list and default's change (`endpoint_admin.rs`) are built on it.
+//! answer. The endpoint list, the remove and the default's change hold
+//! `admin.endpoints` alone. The add and the settle (`identity_add.rs`),
+//! Remove (`identity_remove.rs`) and the endpoint list and default's
+//! change (`endpoint_admin.rs`) are built on it.
 
 use std::collections::BTreeSet;
 use std::future::Future;
@@ -15,15 +16,18 @@ use std::sync::Arc;
 
 use futures::FutureExt as _;
 
-use interweave_local_client_api::{AdminCapability, AdminPort as _, EndpointAdminView};
+use interweave_local_client_api::{
+    AdminCapability, AdminPort as _, EndpointAdminView, EndpointRemoveChange,
+};
 use interweave_transport_api::{EndpointId, TransportError};
 
 use crate::client::AssertingBinding;
 
 /// How long the client waits for the answer to one administrative call
-/// of an identity act -- an add, a settle's, the endpoint list, the
-/// default's change -- in the caller's milliseconds: the design's add
-/// wait, a hypothesis to be measured (§6.2, "The outcome is unknown").
+/// of an identity act -- an add, a settle's, a Remove's, the endpoint
+/// list, the default's change -- in the caller's milliseconds: the
+/// design's add wait, a hypothesis to be measured (§6.2, "The outcome is
+/// unknown").
 pub const ADD_WAIT_MS: u64 = 30_000;
 
 /// A call to the daemon on its way, and when it was sent by the
@@ -69,6 +73,26 @@ pub(crate) fn list<A: AssertingBinding>(binding: &Arc<A>, now: u64) -> Call<List
                 .admin(BTreeSet::from([AdminCapability::Endpoints]))
                 .await?;
             port.leases().await
+        },
+        now,
+    )
+}
+
+pub(crate) type Removing = Result<EndpointRemoveChange, TransportError>;
+
+/// The administrative remove of `endpoint`, on a connection of its own.
+pub(crate) fn remove<A: AssertingBinding>(
+    binding: &Arc<A>,
+    endpoint: EndpointId,
+    now: u64,
+) -> Call<Removing> {
+    let binding = Arc::clone(binding);
+    Call::start(
+        async move {
+            let port = binding
+                .admin(BTreeSet::from([AdminCapability::Endpoints]))
+                .await?;
+            port.remove_endpoint(endpoint).await
         },
         now,
     )

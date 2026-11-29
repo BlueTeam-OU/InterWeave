@@ -49,7 +49,7 @@ use interweave_profile_config::paths::ProfilePaths;
 use interweave_profile_config::{AliasError, EndpointAlias, MAX_ENDPOINTS};
 use interweave_transport_api::{EndpointId, TransportError};
 
-use crate::admin_call::{Answered, Call, Listing, list};
+use crate::admin_call::{Answered, Call, Listing, Removing, list, remove};
 use crate::client::AssertingBinding;
 use crate::trust::FirstSeed;
 
@@ -168,8 +168,6 @@ enum AddFailure {
 
 type Adding = Result<EndpointAddChange, AddFailure>;
 
-type Removing = Result<EndpointRemoveChange, TransportError>;
-
 /// The add of `key`'s file under `alias`, on a connection of its own.
 fn add<A: AssertingBinding>(
     binding: &Arc<A>,
@@ -188,20 +186,6 @@ fn add<A: AssertingBinding>(
             port.add_endpoint(key, alias, kinds)
                 .await
                 .map_err(AddFailure::Error)
-        },
-        now,
-    )
-}
-
-/// The administrative remove of `endpoint`, on a connection of its own.
-fn remove<A: AssertingBinding>(binding: &Arc<A>, endpoint: EndpointId, now: u64) -> Call<Removing> {
-    let binding = Arc::clone(binding);
-    Call::start(
-        async move {
-            let port = binding
-                .admin(BTreeSet::from([AdminCapability::Endpoints]))
-                .await?;
-            port.remove_endpoint(endpoint).await
         },
         now,
     )

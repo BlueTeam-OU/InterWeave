@@ -20,6 +20,7 @@ mod backoff;
 mod client;
 mod endpoint_admin;
 mod identity_add;
+mod identity_remove;
 mod problem;
 mod queue;
 mod trust;
@@ -33,6 +34,9 @@ pub use endpoint_admin::{DefaultChange, DefaultEnd, EndpointsRead, ListFailed};
 pub use identity_add::{
     AddOutcome, AliasRule, Ended, FormAdd, KeptBecause, Left, Local, PendingAddStore, SeedAsk,
     Settle, Settled,
+};
+pub use identity_remove::{
+    IdentityRows, KeysTaken, Removal, RemoveEnd, RowsDeleted, RowsKept, Stopped, begin_remove,
 };
 pub use trust::{FirstSeed, NodePeer};
 // The caller-facing vocabulary lives in `interweave-human-client-api`,
