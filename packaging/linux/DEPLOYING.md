@@ -341,5 +341,6 @@ journal.
   check's figures go into ADR-0055's history). The owner's word for decision 5c
   covers one throwaway account for a two-host check, not a standing
   one. The overlay itself, the port forward, the firewall, and the
-  connectivity block for NAT are not covered. What has been measured
-  across real hosts is SPIKE-004's record, with its limits.
+  connectivity block for NAT are not covered. SPIKE-004's record, with
+  its limits, is a loopback run and a NAT matrix in containers on one
+  host (`spikes/spike-004/`), not a measurement across real hosts.
