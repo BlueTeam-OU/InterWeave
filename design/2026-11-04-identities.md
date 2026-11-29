@@ -1221,6 +1221,17 @@ Outcomes other than Done, each with nothing half-made shown as made:
   overflow menu, the menu closes and focus goes to the overflow button,
   or to the page's title when no button is drawn (§11 F28); otherwise
   focus stays where it was.
+  The overflow menu opens at its button, over the page; at large text
+  sizes it covers part of `IdentityNotInFront` under the app bar while
+  it is open (seen in Remove's change at 200 % text, rust-ui-dev-02's
+  REQUEST 01a2299b). That is accepted, and the menu is not moved for
+  it: a menu drawn over the content beneath its button is the
+  platform's convention (Material 3, menus), the line was on the page
+  before the menu opened and is again once it closes, and neither item
+  the line matters for acts unseen: Remove's dialog names the
+  identity before anything is deleted (§7), and Make default names it
+  in its snackbar, with Undo
+  (cards §5.2).
   One case of discard leaves something that the person can see
   (ADR-0061 decision 7, A 2026-11-26 (ii)). When an earlier remove of
   the id was left ahead of the running device (answered `Internal`,
