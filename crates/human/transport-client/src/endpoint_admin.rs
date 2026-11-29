@@ -72,12 +72,16 @@ pub enum DefaultEnd {
     /// answer was lost and the list read back names it the default.
     Set,
     /// Nothing changed: refused `EndpointUnknown` or `EndpointDisabled`,
-    /// or its connection did not open, so it was not sent.
+    /// or its connection did not open, so it was not sent; or its answer
+    /// was lost and the list read back does not name the endpoint the
+    /// default.
     Refused,
-    /// The answer was lost -- another error, or none within
-    /// [`ADD_WAIT_MS`](crate::ADD_WAIT_MS) -- and the list read back does not name the
-    /// endpoint the default, or did not answer.
-    Failed,
+    /// Not known: the answer was lost -- another error, or none within
+    /// [`ADD_WAIT_MS`](crate::ADD_WAIT_MS) -- and the list read back did
+    /// not answer either, so the default may or may not have moved. Never
+    /// read as [`Self::Refused`], whose "nothing changed" may then be false
+    /// (`a_default_change_whose_answer_is_lost_is_read_back`).
+    Unknown,
 }
 
 /// Where a default's change is.
@@ -94,12 +98,11 @@ enum Changing {
 /// An answer that says neither "set" nor "refused" leaves the client not
 /// knowing whether the default moved, so the endpoint list is read back,
 /// on a connection of its own and to the same wait, and says it: the
-/// endpoint named the default is [`DefaultEnd::Set`], anything else --
-/// a list that does not answer included -- [`DefaultEnd::Failed`]
-/// (`a_default_change_whose_answer_is_lost_is_read_back`). That reading
-/// of a lost answer is the plan's recommendation, PENDING ux-designer's
-/// ruling of Q-B2 (job j212); the design does not yet say what a lost
-/// answer shows.
+/// endpoint named the default is [`DefaultEnd::Set`], a list that answers
+/// otherwise [`DefaultEnd::Refused`], and a list that does not answer
+/// [`DefaultEnd::Unknown`]
+/// (`a_default_change_whose_answer_is_lost_is_read_back`; cards §5.2,
+/// "While a change runs", ux-designer's ruling of Q-B2).
 pub struct DefaultChange<A> {
     binding: Arc<A>,
     endpoint: EndpointId,
@@ -165,15 +168,16 @@ impl<A: AssertingBinding> DefaultChange<A> {
                         return None;
                     };
                     drop(call);
-                    let set = matches!(
-                        answer,
+                    return Some(match answer {
                         Answered::Answer(Ok(views))
-                            if views.iter().any(|v| v.endpoint == self.endpoint && v.default)
-                    );
-                    return Some(if set {
-                        DefaultEnd::Set
-                    } else {
-                        DefaultEnd::Failed
+                            if views
+                                .iter()
+                                .any(|v| v.endpoint == self.endpoint && v.default) =>
+                        {
+                            DefaultEnd::Set
+                        }
+                        Answered::Answer(Ok(_)) => DefaultEnd::Refused,
+                        Answered::Answer(Err(_)) | Answered::NoAnswer => DefaultEnd::Unknown,
                     });
                 }
             }

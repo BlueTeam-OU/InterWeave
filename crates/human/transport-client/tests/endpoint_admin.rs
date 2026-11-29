@@ -347,7 +347,11 @@ fn a_default_change_unanswered_for_the_wait_is_dropped() {
         ],
         "the change's connection is open while it is waited for"
     );
-    assert_eq!(change.poll(100 + ADD_WAIT_MS), Some(DefaultEnd::Failed));
+    assert_eq!(
+        change.poll(100 + ADD_WAIT_MS),
+        Some(DefaultEnd::Refused),
+        "the list read back answered without it the default"
+    );
     let mut steps = vec![
         Step::Opened(endpoints()),
         Step::SetDefault(Some(anna)),
@@ -392,7 +396,7 @@ fn a_default_change_whose_answer_is_lost_is_read_back() {
     let (log, mut change) = lost(Reply::Now(Ok(vec![view(&bert, true), view(&anna, false)])));
     assert_eq!(
         change.poll(0),
-        Some(DefaultEnd::Failed),
+        Some(DefaultEnd::Refused),
         "the list read back names another the default"
     );
     assert_eq!(log.take(), steps);
@@ -400,15 +404,15 @@ fn a_default_change_whose_answer_is_lost_is_read_back() {
     let (_, mut change) = lost(Reply::Now(Ok(Vec::new())));
     assert_eq!(
         change.poll(0),
-        Some(DefaultEnd::Failed),
+        Some(DefaultEnd::Refused),
         "the list read back does not hold it"
     );
 
     let (_, mut change) = lost(Reply::Now(Err(TransportError::BackendUnavailable)));
     assert_eq!(
         change.poll(0),
-        Some(DefaultEnd::Failed),
-        "the list read back erred"
+        Some(DefaultEnd::Unknown),
+        "the list read back erred: not known, never refused"
     );
 
     let (log, mut change) = lost(Reply::Holds);
@@ -416,7 +420,7 @@ fn a_default_change_whose_answer_is_lost_is_read_back() {
     assert_eq!(change.poll(10 + ADD_WAIT_MS - 1), None);
     assert_eq!(
         change.poll(10 + ADD_WAIT_MS),
-        Some(DefaultEnd::Failed),
+        Some(DefaultEnd::Unknown),
         "the list read back did not answer in its own wait"
     );
     assert_eq!(log.take(), steps);
