@@ -8562,7 +8562,8 @@ identity's, the comparison is to the lease as it was on that day.
   unmet for those cases until a test drives a real daemon whose
   publish is made to fail and to hold; whether the hold p2p-network-dev
   built for the one-at-a-time publish (#770) serves is theirs to say.
-  The stage does not close on the scripted port alone.
+  The stage does not close on the scripted port alone. (Answered, and
+  "a real daemon" restated, by the note of 2026-11-29 below.)
 
 **2026-11-26 (ii), the desktop holds the added identities, and an
 identity whose key is missing is leased.** For rust-ui-dev-02 (their
@@ -8762,6 +8763,52 @@ read at `main` 2c0e5d9b4, where no program under `crates/human` or
   refusal of a named id and `human-client-ui.md` §13's criteria for
   the unknown outcome and the record, which rust-ui-dev-02 proposes
   with the first change.
+
+**2026-11-29, exit gate (b)'s fail and block cases on the desktop: the
+hooked runtime behind the real IPC server.** For p2p-network-dev-02
+(their INFO 01a226a1-a28b), read at `main` f3d112510.
+
+- **The #770 seams do not reach a daemon a test spawns.**
+  `fail_publishes` and `hold_next_endpoint_publish` are compiled under
+  the composition's `test-hooks` feature, which `apps/transport-daemon`
+  takes as a dev-dependency and
+  `tools/checks/check_shipped_test_hooks.sh` holds out of the release
+  graph. As this note is written their one user outside the
+  composition's own tests is
+  `tests/android-e2e/tests/advertise_assertion.rs`, against the
+  in-process runtime.
+- **The gate names a side, not a program.** "Observed from the
+  daemon's side" asks that the lease is read where it is granted and
+  not taken from what the client believes. The note of 2026-11-26
+  wrote "a real daemon", which is narrower than the gate and is
+  withdrawn for these cases: the daemon program hands the composed
+  runtime to `interweave-ipc-server` and adds the start and the stop
+  around it, and neither is what a failed or a held publish
+  exercises.
+- **The shape.** The composed runtime with `test-hooks` on, served by
+  `interweave-ipc-server` on a data socket and an administrative
+  socket in the test's process, as
+  `tests/local-client-conformance/tests/over_ipc.rs` serves it, and
+  the desktop's session code reaching it through
+  `interweave-ipc-client`. The in-process binding does not count
+  here: it is the Android half, and the desktop's difference from it
+  is the two sockets. The cases are the gate's four: the publish made
+  to fail and made to hold, at the first lease and at the re-lease
+  after the served runtime is stopped and composed again on the same
+  profile directory with the delta removed from the overlay in
+  between. In each, that no lease is held is read on the runtime's
+  side of the socket.
+- **Not chosen.** A second daemon build with the hooks on and a switch
+  that arms them: a binary that is not the shipped one proves no more
+  about the shipped one than the same runtime behind the same server
+  does, and it costs a build in CI and an arming surface that a
+  guard alone keeps out of a release. Carrying the desktop half to
+  the owner by name: not while a test can reach it.
+- **Owed before the stage closes.** A helper that serves the hooked
+  runtime on the two sockets (p2p-network-dev) and the four cases on
+  it (rust-ui-dev), on `main`. Until then the gate's desktop half
+  stays unmet for these cases and the scripted port alone does not
+  close the stage.
 
 ### Record
 
