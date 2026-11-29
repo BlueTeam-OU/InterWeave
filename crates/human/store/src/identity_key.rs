@@ -445,12 +445,13 @@ pub fn open_legacy(
 }
 
 /// Delete `endpoint`'s key file and retire its platform key in one call.
-/// Whether there was a file. What the settle of a pending-add record
-/// discards a key with; Remove of an added identity takes the two apart
+/// Whether there was a file. What an add form left after a known refusal
+/// deletes its key with; Remove of an added identity and the settle's
+/// discard of a pending-add record take the two apart
 /// ([`take_key_path`], then [`retire_platform_key`]), since ADR-0063
-/// decision 2 has its key step take a directory at the path too, and
-/// tells a failed retire from a key path that stopped. This one answers a
-/// directory at the path as an error.
+/// decision 2 has the key step take a directory at the path too, and
+/// Remove tells a failed retire from a key path that stopped. This one
+/// answers a directory at the path as an error.
 ///
 /// # Errors
 /// A persistence or cipher error; the file is removed before the platform
@@ -484,13 +485,14 @@ pub enum KeyPathTaken {
 }
 
 /// Remove's first step for `endpoint` (ADR-0061 decision 7's order, the
-/// key path first): one unlink, or one removal of an empty directory,
-/// takes what stands at [`key_path`], whatever it is, by profile-config's
+/// key path first), and the settle's discard of a pending-add record's:
+/// one unlink, or one removal of an empty directory, takes what stands at
+/// [`key_path`], whatever it is, by profile-config's
 /// `persist::remove_private_entry_within`, and syncs its directory. Every
 /// [`KeyPathTaken`] is the step completed; the platform key is NOT
 /// retired here, since that is the next step and fails on its own
-/// ([`retire_platform_key`]); [`remove`] is the two in one call, for the
-/// settle of a pending-add record.
+/// ([`retire_platform_key`]); [`remove`] is the two in one call, for an
+/// add form left after a known refusal.
 ///
 /// # Errors
 /// [`IdentityKeyFileError::Persist`] for any other failure of the unlink
