@@ -1700,6 +1700,94 @@ ui_texts! {
     /// apart from `AppOptions` and `MoreOptions`.
     // PLACEHOLDER (en)
     IdentityOptions => "Identity options",
+    /// An identity's overflow: make it the profile's default (cards
+    /// §5.2).
+    MakeDefault => "Make default",
+    /// The default identity's page, its line (cards §5.2).
+    IdentityIsDefault => "This is your default identity.",
+    /// Under `IdentityIsDefault` while two or more identities are held:
+    /// who reaches the default. Never "label" (identities §13).
+    // PLACEHOLDER (en)
+    IdentityDefaultHelp => "People who write to your PeerId without saying which identity the message is for reach your default identity.",
+    /// The snackbar after Make default, with Undo, and without it when
+    /// there was no default before.
+    ConfirmDefaultSet => "{identity} is now your default identity",
+    /// The same with one identity held, no Undo: names no identity, and
+    /// never "label" (identities §13).
+    // PLACEHOLDER (en)
+    ConfirmDefaultSetOne => "People who write to your PeerId without saying who the message is for now reach you.",
+    /// An identity that is turned off, on its page: why it offers no
+    /// Make default (cards §5.2).
+    IdentityDefaultNeedsOn => "To make this identity the default, first turn it on.",
+    /// Above the rows of Your identities while no identity is the
+    /// profile's default -- a default that is an endpoint but no identity
+    /// included (architect-cto's ruling of Q-B3) -- two or more
+    /// identities held (identities §13).
+    // PLACEHOLDER (en)
+    IdentityNoDefault => "You have no default identity. People who write to your PeerId without saying which identity the message is for do not reach any of your identities. To set a default, open an identity that is turned on and choose Make default.",
+    /// The same with one identity held, under the card's fields: names
+    /// no identity (identities §13).
+    // PLACEHOLDER (en)
+    IdentityNoDefaultOne => "People who write to your PeerId without saying who the message is for do not reach you. To let them reach you, choose Make default in the menu on this page.",
+    /// An identity's overflow: remove it (cards §5.2).
+    RemoveIdentity => "Remove this identity",
+    /// The default identity's page: why it offers no Remove.
+    IdentityRemoveDefault => "To remove this identity, first make another identity the default.",
+    /// The Remove dialog's title.
+    IdentityRemoveTitle => "Remove {identity}?",
+    /// The Remove dialog: the first line of what is deleted, each item
+    /// below it a key of its own and a line of its own, in identities
+    /// §13's order (`IdentityRemoveLoses`, "Changed").
+    IdentityRemoveLoses => "This deletes from this device:",
+    /// The Remove dialog: the first item.
+    IdentityRemoveLosesConversations => "The conversations of {identity}, with their unread and kept messages and the messages waiting to be sent",
+    /// The Remove dialog: the second item.
+    IdentityRemoveLosesContacts => "The contacts of {identity}",
+    /// The Remove dialog: the third item.
+    IdentityRemoveLosesTrust => "The list of peers that {identity} trusts",
+    /// The Remove dialog: the fourth item.
+    IdentityRemoveLosesCard => "The card of {identity}, with its name and photo",
+    /// The Remove dialog: the fifth item, its key.
+    IdentityRemoveKey => "The key of {identity}. No one can use this identity again.",
+    /// The Remove dialog: the last line of what is deleted.
+    IdentityRemoveLosesReach => "People who write to {identity} will no longer reach you. This cannot be undone.",
+    /// The Remove dialog, when one message waiting to be sent was already
+    /// tried (`RETENTION.md`, `may_have_reached`).
+    IdentityRemoveMayHaveReachedOne => "1 of the messages waiting to be sent may already have arrived. Deleting it does not take it back.",
+    /// The same, `{n}` of them.
+    IdentityRemoveMayHaveReached => "{n} of the messages waiting to be sent may already have arrived. Deleting them does not take them back.",
+    /// The Remove dialog: what the people who have its card keep.
+    IdentityRemoveOthersKeep => "People who saved {identity} as a contact still have its name and photo. Their messages to it reach no one. To them, an identity that you add later is a different one.",
+    /// The Remove dialog's primary, in `error`.
+    IdentityRemoveConfirm => "Remove",
+    /// Remove's accessible name while it runs; not shown as text.
+    // PLACEHOLDER (en)
+    IdentityRemoving => "Removing {identity}",
+    /// The snackbar after a Remove that failed after its key path was
+    /// taken and before its rows were deleted.
+    IdentityRemoveUnfinished => "Could not finish removing {identity}. Its key was removed, but the identity is still here. Choose Remove again to finish.",
+    /// The snackbar after a Remove that failed after its rows were
+    /// deleted, or whose answer was lost: never that the identity is
+    /// still here, nor that Remove again finishes it
+    /// (`no_remove_left_unfinished_says_remove_again_finishes_it`).
+    IdentityRemoveUnfinishedRows => "Could not finish removing {identity}. Its key, conversations, contacts and card were removed. If this identity is still listed, choose Remove again.",
+    /// A partly removed identity's row, its switcher row and its
+    /// composer line, in place of `ComposerAs`.
+    // PLACEHOLDER (en)
+    IdentityPartlyRemoved => "{identity} was only partly removed. It cannot send or receive.",
+    /// The snackbar after Remove, no Undo.
+    ConfirmIdentityRemoved => "{identity} removed",
+    /// The same after a Remove of the identity in front with two or more
+    /// left: names both.
+    ConfirmIdentityRemovedSwitched => "{identity} removed. You are now using {front}.",
+    /// The snackbar when the device refuses Make default, one identity
+    /// held: names no identity (cards §10, `IdentityChangeFailed`).
+    IdentityChangeFailedDefaultOne => "Could not set the default. Nothing was changed.",
+    /// The same, two or more identities held.
+    IdentityChangeFailedDefault => "Could not make {identity} the default. Nothing was changed.",
+    /// The snackbar when the device refuses Remove before its key was
+    /// taken.
+    IdentityChangeFailedRemove => "Could not remove {identity}. Nothing was changed.",
 }
 
 /// Where the transport runtime runs, which decides how a text that names
@@ -2494,6 +2582,75 @@ mod tests {
         }
     }
 
+    /// Make default's and the default's texts never say "label", which
+    /// ADR-0067 retired (identities §13, `IdentityDefaultHelp`,
+    /// `ConfirmDefaultSetOne`, `IdentityNoDefault`: "never 'label'"); the
+    /// forms shown with one identity held never say "identity" (cards
+    /// §10, `ConfirmDefaultSetOne` and `IdentityChangeFailed`); and every
+    /// refusal's form says that nothing was changed. Mutation: cards
+    /// §10's `ConfirmDefaultSetOne`, "without using your label", written
+    /// back.
+    #[test]
+    fn no_default_text_says_label_and_no_one_identity_form_says_identity() {
+        let default = [
+            UiText::MakeDefault,
+            UiText::IdentityIsDefault,
+            UiText::IdentityDefaultHelp,
+            UiText::ConfirmDefaultSet,
+            UiText::ConfirmDefaultSetOne,
+            UiText::IdentityDefaultNeedsOn,
+            UiText::IdentityNoDefault,
+            UiText::IdentityNoDefaultOne,
+            UiText::IdentityRemoveDefault,
+            UiText::IdentityChangeFailedDefaultOne,
+            UiText::IdentityChangeFailedDefault,
+        ];
+        for text in default.map(placeholder_en::text) {
+            assert!(!text.to_lowercase().contains("label"), "{text}");
+        }
+        let one = [
+            UiText::ConfirmDefaultSetOne,
+            UiText::IdentityNoDefaultOne,
+            UiText::IdentityChangeFailedDefaultOne,
+        ];
+        for text in one.map(placeholder_en::text) {
+            assert!(!text.to_lowercase().contains("identit"), "{text}");
+        }
+        let refused = [
+            UiText::IdentityChangeFailedDefaultOne,
+            UiText::IdentityChangeFailedDefault,
+            UiText::IdentityChangeFailedRemove,
+        ];
+        for text in refused.map(placeholder_en::text) {
+            assert!(text.ends_with(" Nothing was changed."), "{text}");
+        }
+    }
+
+    /// A Remove that did not finish after its rows were deleted, or whose
+    /// answer was lost, may leave the list a moment later, so its texts
+    /// never say the identity is still here, that Remove again finishes
+    /// it, or that waiting does (identities §13,
+    /// `IdentityRemoveUnfinishedRows` and `IdentityPartlyRemoved`); the
+    /// control is the Remove that stopped before its rows, which says
+    /// both. Mutation: `IdentityRemoveUnfinished`'s last two sentences
+    /// written into `IdentityRemoveUnfinishedRows`.
+    #[test]
+    fn no_remove_left_unfinished_says_remove_again_finishes_it() {
+        for text in [
+            UiText::IdentityRemoveUnfinishedRows,
+            UiText::IdentityPartlyRemoved,
+        ]
+        .map(placeholder_en::text)
+        {
+            let lower = text.to_lowercase();
+            for promise in ["still here", "to finish", "right now", "try again later"] {
+                assert!(!lower.contains(promise), "{promise}: {text}");
+            }
+        }
+        let control = placeholder_en::text(UiText::IdentityRemoveUnfinished);
+        assert!(control.contains("still here") && control.contains("Remove again to finish"));
+    }
+
     /// Every template is filled by name, and filling leaves no
     /// placeholder behind: a template is one string a translation may
     /// reorder, never pieces joined in code (U4b).
@@ -2651,6 +2808,13 @@ mod tests {
         // on C1, S1 and R1 (the identity note's section 9 rows;
         // language-culture-en, REPLY 01a2058a).
         (UiText::IdC1Point5, UiText::IdR1Settings),
+        // A Peers row's control, which takes an address; the identity
+        // Remove dialog's primary, which takes an identity and cannot be
+        // undone: one English verb, two keys a translation may tell apart.
+        (UiText::RemoveAddress, UiText::IdentityRemoveConfirm),
+        // The first line of the list of what goes, in the store's discard
+        // and in the identity Remove dialog: one heading, two dialogs.
+        (UiText::DiscardStoreLosesOne, UiText::IdentityRemoveLoses),
     ];
 
     #[test]
