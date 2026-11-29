@@ -10,8 +10,10 @@
 //! nobody else (§8: "only peers classified `DataPlaneTrusted` or
 //! `ConnectivityInfrastructureOnly` may obtain reservations/circuits";
 //! open anonymous relay service is not a standard-v1 mode) -- and,
-//! within that, only while this profile holds a verified direct external
-//! address ([`HopGated`], §8's rule of 2026-09-26). Not
+//! within that, only while it serves a direct address: a verified
+//! direct external address (§8's rule of 2026-09-26), or one the
+//! operator declared and the AutoNAT driver does not withhold (ADR-0035,
+//! "A relay server on an operator-declared address"; [`HopGated`]). Not
 //! `Attributing`: the server dials nothing. A circuit's far end is
 //! reached over the connection the destination already holds to this
 //! relay (the stop protocol on it), and a reservation rides the
@@ -70,9 +72,9 @@
 use interweave_profile_config::connectivity::RelayServerConfig;
 use interweave_transport_api::TransportIdentity;
 use interweave_transport_runtime::SnapshotHandle;
-use libp2p::PeerId;
 use libp2p::relay::{Behaviour as Server, Config as CrateConfig, Event as ServerEvent, Status};
 use libp2p::swarm::behaviour::toggle::Toggle;
+use libp2p::{Multiaddr, PeerId};
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
@@ -108,6 +110,10 @@ pub struct RelayServerSettings {
     pub max_circuit_duration_ms: u64,
     /// Bytes one circuit may carry.
     pub max_circuit_bytes: u64,
+    /// The operator's declared direct addresses (ADR-0035): served by
+    /// the hop gate from start and offered to the AutoNAT client as
+    /// probe candidates; never made an external address of the Swarm.
+    pub declared_addresses: Vec<Multiaddr>,
 }
 
 impl RelayServerSettings {
@@ -118,6 +124,15 @@ impl RelayServerSettings {
     /// # Errors
     /// [`Self::validate`]'s.
     pub fn from_profile(config: &RelayServerConfig) -> Result<Self, &'static str> {
+        // `profile-config` held each entry to `/ip4|ip6/<literal>/tcp|udp
+        // /<port>[/quic-v1]`, which always parses; a caller that built the
+        // block in Rust and skipped validation is refused here.
+        let declared_addresses = config
+            .declared_addresses
+            .iter()
+            .map(|a| a.parse::<Multiaddr>())
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|_| "relay server: a declared address is not a multiaddr")?;
         let settings = Self {
             max_reservations: config.max_reservations as usize,
             max_reservations_per_peer: config.max_reservations_per_peer as usize,
@@ -126,6 +141,7 @@ impl RelayServerSettings {
             max_circuits_per_peer: config.max_circuits_per_peer as usize,
             max_circuit_duration_ms: u64::from(config.max_circuit_duration_ms),
             max_circuit_bytes: config.max_circuit_bytes,
+            declared_addresses,
         };
         settings.validate()?;
         Ok(settings)
@@ -195,12 +211,14 @@ impl Default for RelayServerSettings {
             max_circuits_per_peer: 4,
             max_circuit_duration_ms: 3_600_000,
             max_circuit_bytes: 64 * 1024 * 1024,
+            declared_addresses: Vec::new(),
         }
     }
 }
 
 /// Build the server field: the crate's server, told only its direct
-/// addresses, hop-gated on holding one, under the class gate for the
+/// addresses -- the verified ones and the settings' declared ones --
+/// hop-gated on serving one, under the class gate for the
 /// infrastructure service.
 #[must_use]
 pub fn build_behaviour(
@@ -214,8 +232,8 @@ pub fn build_behaviour(
     // `auto_status_change`, which enables hop while `external_addresses`
     // is non-empty and holds `Status::Disable` otherwise, silently, with
     // no event a consumer reads. `RELAY.md` §8's gate is the same
-    // question asked explicitly: a verified DIRECT address, answered per
-    // request by `HopGated` above the crate. The two would agree today
+    // question asked explicitly: a served DIRECT address, verified or
+    // declared, answered per request by `HopGated` above the crate. The two would agree today
     // only because `ServedAddresses` withholds circuit addresses from the
     // crate, so a change there would silently make them disagree; the
     // crate's is switched off instead (`set_status(Some(..))` clears
@@ -228,15 +246,17 @@ pub fn build_behaviour(
     // reservations holding the ceiling (`hop_gate`'s module note).
     server.set_status(Some(Status::Enable));
     Toggle::from(Some(ClassGated::for_service(
-        // Hop offered only while a verified direct address is held
-        // (`RELAY.md` §8, `hop_gate`), refused per request below the
-        // class gate -- which decides once per connection and so could
-        // not refuse a renewal on one already open.
-        HopGated::new(
+        // Hop offered only while a direct address is served, verified
+        // or declared (`RELAY.md` §8, ADR-0035, `hop_gate`), refused per
+        // request below the class gate -- which decides once per
+        // connection and so could not refuse a renewal on one already
+        // open.
+        HopGated::with_declared(
             // Told only the direct external addresses (`RELAY.md` §8): a
             // dual-role profile's relay-derived ones would be handed to
             // its clients as nested circuits.
             ServedAddresses::new(server),
+            settings.declared_addresses.clone(),
         ),
         policy,
         Service::ConnectivityInfrastructure,
@@ -247,6 +267,25 @@ pub fn build_behaviour(
 #[must_use]
 pub fn hop_counters(field: &ServerField) -> Option<crate::hop_gate::HopCounters> {
     field.as_ref().map(|gated| gated.inner().counters())
+}
+
+/// What the hop gate serves, when the server field is present: whether
+/// hop is offered, and every served address with its source.
+#[must_use]
+pub fn served(field: &ServerField) -> Option<(bool, Vec<crate::hop_gate::Served>)> {
+    field
+        .as_ref()
+        .map(|gated| (gated.inner().is_open(), gated.inner().served()))
+}
+
+/// Tell the hop gate which declared addresses to withhold, when the
+/// server field is present (`HopGated::set_withheld`).
+pub fn set_withheld(field: &mut ServerField, withheld: impl IntoIterator<Item = Multiaddr>) {
+    if let Some(gated) = field.as_mut() {
+        gated
+            .inner_mut()
+            .set_withheld(withheld.into_iter().collect());
+    }
 }
 
 /// A handle on the hop gate's counters, taken before the Swarm owns the
@@ -457,6 +496,33 @@ mod tests {
         let settings =
             RelayServerSettings::from_profile(&RelayServerConfig::default()).expect("valid");
         assert_eq!(settings, RelayServerSettings::default());
+        // The declared addresses are carried as multiaddrs, in order; one
+        // that does not parse is refused.
+        let declared = RelayServerSettings::from_profile(&RelayServerConfig {
+            enabled: true,
+            declared_addresses: vec![
+                "/ip4/8.8.8.8/tcp/4001".to_owned(),
+                "/ip6/2001:4860:4860::8888/udp/4002/quic-v1".to_owned(),
+            ],
+            ..RelayServerConfig::default()
+        })
+        .expect("valid");
+        assert_eq!(
+            declared.declared_addresses,
+            vec![
+                "/ip4/8.8.8.8/tcp/4001".parse::<Multiaddr>().expect("valid"),
+                "/ip6/2001:4860:4860::8888/udp/4002/quic-v1"
+                    .parse::<Multiaddr>()
+                    .expect("valid"),
+            ]
+        );
+        assert!(
+            RelayServerSettings::from_profile(&RelayServerConfig {
+                declared_addresses: vec!["/nonsense/1".to_owned()],
+                ..RelayServerConfig::default()
+            })
+            .is_err()
+        );
         let rows: [(RelayServerSettings, &str); 5] = [
             (
                 RelayServerSettings {

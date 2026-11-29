@@ -1,11 +1,36 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Andrea Benetton
-//! `RELAY.md` §8's verified-address gate: the relay server offers the
-//! hop protocol -- and so accepts a reservation or a circuit -- only
-//! while this profile holds at least one verified DIRECT external
-//! address.
+//! `RELAY.md` §8's served-address gate: the relay server offers the hop
+//! protocol -- and so accepts a reservation or a circuit -- only while it
+//! SERVES at least one direct address: a verified DIRECT external
+//! address, or an address the operator declared (ADR-0035, "A relay
+//! server on an operator-declared address") that is not withheld.
 //!
-//! # Why a relay with no verified address must refuse
+//! # What the server is told, and from where
+//!
+//! As first built (2026-09-26) the gate opened on the Swarm's confirmed
+//! direct addresses alone, and the server learned exactly those from the
+//! Swarm's own `ExternalAddrConfirmed`/`Expired`. Since the declared
+//! address the set has two sources, so this wrapper OWNS what the server
+//! is told: the Swarm's confirmed direct addresses UNION the declared
+//! addresses MINUS those the AutoNAT driver withholds ([`HopGated::
+//! set_withheld`], rule 4: a declared address with fresh failure evidence
+//! of its own that is not verified). A direct confirmation or expiry from
+//! the Swarm is not forwarded as it came: the set is recomputed and the
+//! difference handed to the server as synthetic `FromSwarm` events, so a
+//! declared address the Swarm never confirmed is in the server's set from
+//! the first entry point on, and an expiry of an address that is also
+//! declared leaves it there. Relayed (circuit) events pass through
+//! untouched, so `ServedAddresses` below still withholds and counts them.
+//!
+//! The declaration never becomes one of the Swarm's external addresses:
+//! nothing here calls `add_external_address`, so Identify does not carry
+//! it (rule 3), and it is never verified-public evidence (rule 2): the
+//! AutoNAT verdict reads its own probes, never this set.
+//! `tests/relay_hop_gate.rs`'s declared-address tests pin all of it on
+//! the wire.
+//!
+//! # Why a relay serving no address must refuse
 //!
 //! The pinned server serves under a forced `Status::Enable`
 //! (`relay_server_driver::build_behaviour`) and hands a client every
@@ -58,15 +83,20 @@
 //!
 //! What Identify advertises is recomputed from `listen_protocol` when a
 //! connection is polled (`connection.rs:456-467`), and an idle
-//! connection is not polled. No waker is needed here for that: the gate
-//! moves only on an external address's confirmation or expiry, and
-//! Identify answers exactly those events by notifying EVERY connection's
-//! handler (`libp2p-identify` 0.48.0 `behaviour.rs:551-568`,
-//! `AddressesChanged`), which polls the connection, which recomputes the
-//! set and pushes it. A waker registry was built here first and removed:
-//! a mutation that stopped it waking anything left the test that pins
-//! the advertisement green (`tests/relay_hop_gate.rs`, "hop advertised
-//! after the flip" -- the step that fails if Identify stops doing it).
+//! connection is not polled. No waker is needed here for a confirmation
+//! or an expiry from the Swarm: Identify answers exactly those events by
+//! notifying EVERY connection's handler (`libp2p-identify` 0.48.0
+//! `behaviour.rs:551-568`, `AddressesChanged`), which polls the
+//! connection, which recomputes the set and pushes it. A waker registry
+//! was built here first and removed: a mutation that stopped it waking
+//! anything left the test that pins the advertisement green
+//! (`tests/relay_hop_gate.rs`, "hop advertised after the flip" -- the
+//! step that fails if Identify stops doing it). The other two moves --
+//! a declared address served from start, and [`HopGated::set_withheld`]
+//! -- tell Identify nothing, so an idle connection's advertisement can
+//! lag them until it is next polled; the request itself is gated on the
+//! gate's state NOW, at negotiation and at arrival, so the lag is in
+//! what is advertised and never in what is granted.
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -77,6 +107,7 @@ use either::Either;
 use libp2p::core::Endpoint;
 use libp2p::core::transport::PortUse;
 use libp2p::core::upgrade::DeniedUpgrade;
+use libp2p::swarm::behaviour::{ExternalAddrConfirmed, ExternalAddrExpired};
 use libp2p::swarm::handler::{
     ConnectionEvent, ConnectionHandler, ConnectionHandlerEvent, FullyNegotiatedInbound,
     ListenUpgradeError, SendWrapper,
@@ -149,28 +180,109 @@ fn is_request(event: &impl std::fmt::Debug) -> bool {
         || shown.starts_with("Left(Event::CircuitReqReceived")
 }
 
-/// The relay server with hop offered only while a verified direct
-/// external address is held.
+/// Where a served address came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ServedSource {
+    /// The operator's declaration (ADR-0035): never verified-public
+    /// evidence.
+    Declared,
+    /// Confirmed by the Swarm, which only the AutoNAT verdict does for a
+    /// direct address.
+    Verified,
+}
+
+/// One row of [`HopGated::served`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Served {
+    /// The direct address.
+    pub address: Multiaddr,
+    /// Its source; an address both declared and verified is `Verified`.
+    pub source: ServedSource,
+    /// A declared address the driver withholds (rule 4): listed, and not
+    /// told to the server. Never `true` for a verified one.
+    pub withheld: bool,
+}
+
+/// The relay server with hop offered only while it serves a direct
+/// address: a verified one, or a declared one not withheld.
 pub struct HopGated<B> {
     inner: B,
     gate: Arc<Gate>,
     counters: HopCounterHandle,
     /// The direct external addresses the Swarm has confirmed and not
-    /// expired. A circuit address never enters: it is not an address a
-    /// reservation from this relay can carry (`served_addresses`).
-    served: HashSet<Multiaddr>,
+    /// expired, in confirmation order. A circuit address never enters:
+    /// it is not an address a reservation from this relay can carry
+    /// (`served_addresses`).
+    verified: Vec<Multiaddr>,
+    /// The operator's declared addresses, in declaration order.
+    declared: Vec<Multiaddr>,
+    /// Declared addresses the AutoNAT driver withholds.
+    withheld: HashSet<Multiaddr>,
+    /// What the server has been told, in the order it was told.
+    told: Vec<Multiaddr>,
+    /// Whether `told` may be behind the target: set at construction, so
+    /// the first entry point the Swarm calls tells the server the
+    /// declared set before any request can reach it.
+    pending: bool,
 }
 
 impl<B> HopGated<B> {
     /// Wrap `inner`, shut until the first direct address is confirmed.
     #[must_use]
     pub fn new(inner: B) -> Self {
+        Self::with_declared(inner, Vec::new())
+    }
+
+    /// Wrap `inner` with the operator's `declared` addresses, served
+    /// from the first entry point the Swarm calls.
+    #[must_use]
+    pub fn with_declared(inner: B, declared: Vec<Multiaddr>) -> Self {
         Self {
             inner,
             gate: Arc::default(),
             counters: HopCounterHandle::default(),
-            served: HashSet::new(),
+            verified: Vec::new(),
+            declared,
+            withheld: HashSet::new(),
+            told: Vec::new(),
+            pending: true,
         }
+    }
+
+    /// Every direct address the server may serve: each verified one,
+    /// then each declared one that is not also verified, the latter
+    /// marked when withheld. For the status surface (`admin.status`'s
+    /// `relay_server`); a declared address is never reported
+    /// `Verified` unless the Swarm confirmed it.
+    #[must_use]
+    pub fn served(&self) -> Vec<Served> {
+        let verified = self.verified.iter().map(|address| Served {
+            address: address.clone(),
+            source: ServedSource::Verified,
+            withheld: false,
+        });
+        let declared = self
+            .declared
+            .iter()
+            .filter(|a| !self.verified.contains(a))
+            .map(|address| Served {
+                address: address.clone(),
+                source: ServedSource::Declared,
+                withheld: self.withheld.contains(address),
+            });
+        verified.chain(declared).collect()
+    }
+
+    /// What the server should hold now: verified, then declared and
+    /// neither verified nor withheld.
+    fn target(&self) -> Vec<Multiaddr> {
+        let mut target = self.verified.clone();
+        for address in &self.declared {
+            if !self.withheld.contains(address) && !target.contains(address) {
+                target.push(address.clone());
+            }
+        }
+        target
     }
 
     /// What was counted so far.
@@ -204,6 +316,51 @@ impl<B> HopGated<B> {
     }
 }
 
+impl<B: NetworkBehaviour> HopGated<B> {
+    /// Replace the declared addresses the driver withholds (ADR-0035 rule
+    /// 4), and tell the server at once -- so a withdrawal the driver
+    /// publishes in the same step finds the gate already moved.
+    pub fn set_withheld(&mut self, withheld: HashSet<Multiaddr>) {
+        if withheld != self.withheld {
+            self.withheld = withheld;
+            self.pending = true;
+        }
+        self.sync();
+    }
+
+    /// Bring what the server holds to [`Self::target`], keeping the
+    /// ordering invariant: the gate shuts BEFORE the server forgets its
+    /// last address and opens only AFTER it has learned the first, so no
+    /// request the gate lets through, at negotiation and again on
+    /// arrival, is answered by a server holding nothing to put in the
+    /// reservation. Fresh addresses are told before stale ones are
+    /// withdrawn, so a swap never passes through an empty set.
+    fn sync(&mut self) {
+        if !self.pending {
+            return;
+        }
+        self.pending = false;
+        let target = self.target();
+        if target.is_empty() {
+            self.gate.set(false);
+        }
+        for addr in target.iter().filter(|a| !self.told.contains(a)) {
+            self.inner
+                .on_swarm_event(FromSwarm::ExternalAddrConfirmed(ExternalAddrConfirmed {
+                    addr,
+                }));
+        }
+        for addr in self.told.iter().filter(|a| !target.contains(a)) {
+            self.inner
+                .on_swarm_event(FromSwarm::ExternalAddrExpired(ExternalAddrExpired { addr }));
+        }
+        self.told = target;
+        if !self.told.is_empty() {
+            self.gate.set(true);
+        }
+    }
+}
+
 impl<B: NetworkBehaviour> NetworkBehaviour for HopGated<B>
 where
     THandlerOutEvent<B>: std::fmt::Debug,
@@ -218,6 +375,7 @@ where
         local: &Multiaddr,
         remote: &Multiaddr,
     ) -> Result<THandler<Self>, ConnectionDenied> {
+        self.sync();
         let inner = self
             .inner
             .handle_established_inbound_connection(id, peer, local, remote)?;
@@ -232,6 +390,7 @@ where
         role: Endpoint,
         port: PortUse,
     ) -> Result<THandler<Self>, ConnectionDenied> {
+        self.sync();
         let inner = self
             .inner
             .handle_established_outbound_connection(id, peer, addr, role, port)?;
@@ -259,29 +418,33 @@ where
             .handle_pending_outbound_connection(id, peer, addresses, role)
     }
 
-    /// Every event reaches the server; a direct address's confirmation
-    /// or expiry also moves the gate -- shut BEFORE the server forgets
-    /// its last address and opened only AFTER it has learned the first,
-    /// so no request the gate lets through, at negotiation and again on
-    /// arrival, is answered by a server holding nothing to put in the
-    /// reservation.
+    /// A direct address's confirmation or expiry updates the verified
+    /// set and reaches the server only as the difference it makes to
+    /// what is served ([`Self::sync`], which moves the gate in order);
+    /// every other event, circuit addresses' included, reaches the
+    /// server as it came.
     fn on_swarm_event(&mut self, event: FromSwarm<'_>) {
         match &event {
             FromSwarm::ExternalAddrConfirmed(e) if !is_relayed(e.addr) => {
-                self.served.insert(e.addr.clone());
+                if !self.verified.contains(e.addr) {
+                    self.verified.push(e.addr.clone());
+                    self.pending = true;
+                }
+                self.sync();
+                return;
             }
             FromSwarm::ExternalAddrExpired(e) if !is_relayed(e.addr) => {
-                self.served.remove(e.addr);
+                if self.verified.contains(e.addr) {
+                    self.verified.retain(|a| a != e.addr);
+                    self.pending = true;
+                }
+                self.sync();
+                return;
             }
             _ => {}
         }
-        if self.served.is_empty() {
-            self.gate.set(false);
-        }
+        self.sync();
         self.inner.on_swarm_event(event);
-        if !self.served.is_empty() {
-            self.gate.set(true);
-        }
     }
 
     fn on_connection_handler_event(
@@ -290,6 +453,7 @@ where
         id: ConnectionId,
         event: THandlerOutEvent<Self>,
     ) {
+        self.sync();
         if is_request(&event) {
             let shut = !self.gate.is_open();
             self.counters.update(|c| {
@@ -307,6 +471,7 @@ where
         &mut self,
         cx: &mut Context<'_>,
     ) -> Poll<ToSwarm<Self::ToSwarm, THandlerInEvent<Self>>> {
+        self.sync();
         self.inner.poll(cx)
     }
 }
@@ -490,11 +655,13 @@ mod tests {
         }
     }
 
-    /// Counts what reaches the wrapped server.
+    /// Counts what reaches the wrapped server, and keeps the external
+    /// addresses it was told, as the crate's `ExternalAddresses` does.
     #[derive(Default)]
     struct Server {
         requests: usize,
         others: usize,
+        externals: Vec<Multiaddr>,
     }
 
     impl NetworkBehaviour for Server {
@@ -522,7 +689,13 @@ mod tests {
             Ok(StubHandler)
         }
 
-        fn on_swarm_event(&mut self, _: FromSwarm<'_>) {}
+        fn on_swarm_event(&mut self, event: FromSwarm<'_>) {
+            match event {
+                FromSwarm::ExternalAddrConfirmed(e) => self.externals.push(e.addr.clone()),
+                FromSwarm::ExternalAddrExpired(e) => self.externals.retain(|a| a != e.addr),
+                _ => {}
+            }
+        }
 
         fn on_connection_handler_event(&mut self, _: PeerId, _: ConnectionId, event: Shown) {
             match event {
@@ -534,6 +707,84 @@ mod tests {
         fn poll(&mut self, _: &mut Context<'_>) -> Poll<ToSwarm<(), ()>> {
             Poll::Pending
         }
+    }
+
+    fn confirm(gated: &mut HopGated<Server>, addr: &Multiaddr) {
+        gated.on_swarm_event(FromSwarm::ExternalAddrConfirmed(ExternalAddrConfirmed {
+            addr,
+        }));
+    }
+
+    fn expire(gated: &mut HopGated<Server>, addr: &Multiaddr) {
+        gated.on_swarm_event(FromSwarm::ExternalAddrExpired(
+            libp2p::swarm::behaviour::ExternalAddrExpired { addr },
+        ));
+    }
+
+    #[test]
+    fn the_server_is_told_verified_union_declared_minus_withheld() {
+        let declared: Multiaddr = "/ip4/8.8.8.8/tcp/4001".parse().expect("valid");
+        let verified: Multiaddr = "/ip4/1.1.1.1/tcp/4001".parse().expect("valid");
+        let circuit: Multiaddr = format!(
+            "/ip4/192.0.2.9/tcp/4001/p2p/{}/p2p-circuit",
+            PeerId::random()
+        )
+        .parse()
+        .expect("valid");
+        let mut gated = HopGated::with_declared(Server::default(), vec![declared.clone()]);
+        // THE FIRST ENTRY POINT tells the server the declaration: a
+        // request is the first thing here, and it reaches the server.
+        let (peer, id) = (PeerId::random(), ConnectionId::new_unchecked(1));
+        gated.on_connection_handler_event(peer, id, Shown::Request);
+        assert!(gated.is_open());
+        assert_eq!(gated.inner().externals, vec![declared.clone()]);
+        assert_eq!(gated.inner().requests, 1);
+        // A verified address joins it; a circuit one passes through
+        // untouched (the inner `ServedAddresses` withholds it in
+        // production) and is not served.
+        confirm(&mut gated, &verified);
+        confirm(&mut gated, &circuit);
+        assert_eq!(
+            gated.inner().externals,
+            vec![declared.clone(), verified.clone(), circuit.clone()]
+        );
+        expire(&mut gated, &circuit);
+        // The declared address verified and then expired by the Swarm
+        // stays served: the expiry does not reach the server.
+        confirm(&mut gated, &declared);
+        expire(&mut gated, &declared);
+        assert_eq!(
+            gated.inner().externals,
+            vec![declared.clone(), verified.clone()]
+        );
+        // Withheld: gone from the server, while the verified one keeps
+        // the gate open.
+        gated.set_withheld(HashSet::from([declared.clone()]));
+        assert_eq!(gated.inner().externals, vec![verified.clone()]);
+        assert!(gated.is_open());
+        assert_eq!(
+            gated.served(),
+            vec![
+                Served {
+                    address: verified.clone(),
+                    source: ServedSource::Verified,
+                    withheld: false,
+                },
+                Served {
+                    address: declared.clone(),
+                    source: ServedSource::Declared,
+                    withheld: true,
+                },
+            ]
+        );
+        // The verified one expires: nothing is served, the gate shuts.
+        expire(&mut gated, &verified);
+        assert!(gated.inner().externals.is_empty());
+        assert!(!gated.is_open());
+        // Released: served again, open.
+        gated.set_withheld(HashSet::new());
+        assert_eq!(gated.inner().externals, vec![declared]);
+        assert!(gated.is_open());
     }
 
     #[test]
