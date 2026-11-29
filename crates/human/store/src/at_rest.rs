@@ -445,6 +445,12 @@ pub fn open_read_only(
 /// this build, or a row that is not a derived `EndpointId`. Never an
 /// empty record in its place
 /// (`a_store_that_does_not_open_is_an_error_and_never_an_empty_record`).
+/// A plaintext store's header newer than this build is
+/// [`StoreError::Migration`] too, judged by the file's header alone
+/// (`a_plaintext_store_from_a_newer_build_is_an_error_and_left_as_it_was`);
+/// a newer plaintext whose version is only in its write-ahead log is not
+/// detected here, because the read opens no plaintext, and it reads as
+/// no record.
 pub fn pending_adds_read_only(
     paths: &ProfilePaths,
     cipher: &dyn KeyCipher,
@@ -455,7 +461,15 @@ pub fn pending_adds_read_only(
     }
     let dir = profile_config::resolve_owned_private_dir_within(&names.dir, paths.boundary())
         .map_err(|e| StoreError::from_persist(&names.dir, e))?;
-    match survey(&Names { dir })? {
+    let names = Names { dir };
+    // A NEWER BUILD'S PLAINTEXT IS AN ERROR, NEVER NO RECORD: the survey
+    // below speaks for this build's plaintext only, and a newer build may
+    // have written rows before its rewrite stopped. Judged by the header
+    // alone, as `open` judges it, so nothing is opened or written; a
+    // version in the log alone is not seen here (#797 re-review 2, F5;
+    // `a_plaintext_store_from_a_newer_build_is_an_error_and_left_as_it_was`).
+    refuse_newer_plaintext(&names)?;
+    match survey(&names)? {
         // A STORE NOT YET REWRITTEN, OR WHOSE REWRITE A CRASH STOPPED,
         // HOLDS NO PENDING-ADD ROW, so it is no record and nothing is
         // opened: a row is written only through a keyed open, which

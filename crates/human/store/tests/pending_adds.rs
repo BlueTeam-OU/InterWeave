@@ -593,6 +593,43 @@ fn a_plaintext_store_reads_no_record_and_is_left_as_it_was() {
     );
 }
 
+/// A plaintext store whose header says a newer build wrote it is an
+/// error naming the newer version, never no record: this build cannot
+/// say what a newer one wrote. The read judges the header alone, so it
+/// creates no key file and changes no byte of the database. Mutation:
+/// no `refuse_newer_plaintext` before the survey -- `Ok([])`.
+#[test]
+fn a_plaintext_store_from_a_newer_build_is_an_error_and_left_as_it_was() {
+    let (_dir, paths) = profile();
+    let db = db_path(&paths);
+    drop(open(&db));
+    {
+        let conn = rusqlite::Connection::open(&db).expect("a plaintext writer");
+        conn.pragma_update(None, "user_version", SCHEMA_VERSION + 1)
+            .expect("a newer version");
+        conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))
+            .expect("the version checkpointed into the header");
+    }
+    assert_eq!(
+        at_rest::inspect(&paths, &FilesystemCustody)
+            .expect("a report")
+            .files,
+        at_rest::StoreFiles::Plaintext,
+        "the premise"
+    );
+    let key = interweave_human_store::store_key::key_path(&paths);
+    let before = database_now(&db);
+    std::thread::sleep(std::time::Duration::from_millis(50));
+
+    match read_only(&paths) {
+        Err(StoreError::Migration(why)) => assert!(why.contains("newer"), "{why}"),
+        other => panic!("a newer plaintext is an error: {other:?}"),
+    }
+
+    assert_eq!(database_now(&db), before, "no byte, same time");
+    assert!(!key.exists(), "the read made no key file");
+}
+
 /// A rewrite a crash stopped before its rename leaves the complete
 /// encrypted copy alone, under its own name: that copy holds no
 /// pending-add row, and the read answers no record rather than the
