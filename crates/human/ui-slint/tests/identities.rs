@@ -1371,3 +1371,660 @@ fn the_statements_wrap_at_360_px_and_200_percent() {
         "the second begins under the first: {tops:?}"
     );
 }
+
+// --- Remove and Make default (identities §7, §11; cards §5.2) -----------
+
+/// Time for a page focus request's retries to land (lib.rs: every 30 ms,
+/// ten times at most).
+fn settle_focus() {
+    for _ in 0..12 {
+        elapse(35);
+    }
+}
+
+/// `tags` held on a root that changes identities and can add, `a` first,
+/// default and in front, Your identities open and `tag`'s page over it,
+/// in a window `width` wide and tall enough that the page's scroll clips
+/// none of it (the testing tree leaves out what a Flickable clips).
+fn paged(tags: &[&str], tag: &str, width: f32) -> (View, UiModel) {
+    let (mut view, mut model) = listed(tags, width);
+    view.window()
+        .window()
+        .set_size(slint::LogicalSize::new(width, 1600.0));
+    model.identities_mut().set_changes(true);
+    model
+        .identities_mut()
+        .act(IdentityIntent::OpenRow(key(tag)), false);
+    turn(&mut view, &mut model);
+    turn(&mut view, &mut model);
+    settle_focus();
+    assert_eq!(view.window().get_cards_page(), CardsPage::OwnCard);
+    (view, model)
+}
+
+/// A turn after an act on the page of an identity behind the front,
+/// which waits for that identity's own model (`View::take_page_events`):
+/// here the one model stands for it.
+fn page_turn(view: &mut View, model: &mut UiModel) -> Vec<IdentityIntent> {
+    // The front's take holds the page's acts; the page's take does them.
+    let mut taken = turn(view, model);
+    let _ = view.take_page_events(model);
+    taken.extend(turn(view, model));
+    taken
+}
+
+/// The overflow button, by its name.
+fn overflow_button(view: &View) -> ElementHandle {
+    one(view, en(UiText::IdentityOptions))
+}
+
+/// The overflow's menu opened by its button, as a press opens it.
+fn open_overflow(view: &View) {
+    overflow_button(view).invoke_accessible_default_action();
+    elapse(5);
+    elapse(5);
+    assert!(view.window().get_own_menu_open(), "the menu opened");
+}
+
+/// Remove chosen in `tag`'s page's overflow, as a press chooses it: the
+/// dialog drawn, focus on Cancel.
+fn open_remove(view: &mut View, model: &mut UiModel, tag: &str) {
+    open_overflow(view);
+    one(view, en(UiText::RemoveIdentity)).invoke_accessible_default_action();
+    assert_eq!(turn(view, model), [IdentityIntent::Remove(key(tag))]);
+    turn(view, model);
+    settle_focus();
+    assert!(view.window().get_id_remove().open, "the dialog drawn");
+}
+
+/// Identities §11's reading order of an identity's page: as the card
+/// editor's, then `IdentityAlias` and its Copy, then the overflow button
+/// when it is drawn -- though the button stands in the app bar, Tab
+/// reaches it after the Copy, and Shift+Tab from it goes back to the
+/// Copy. Mutation: the button declared in the app bar, before the page.
+#[test]
+fn the_overflow_is_reached_by_tab_after_the_alias_and_its_copy() {
+    let (view, _model) = paged(&["a", "b"], "b", 1000.0);
+    assert_eq!(
+        focus_id(&view),
+        "cards-title",
+        "the page opens on its title"
+    );
+    let passed = tab_to(&view, "own-options", 30);
+    let n = passed.len();
+    assert!(n >= 3, "{passed:?}");
+    assert_eq!(
+        passed[n - 3..],
+        ["page-alias-line", "page-alias-copy", "own-options"],
+        "{passed:?}"
+    );
+    let cut = common::ring_cut(view.window()).expect("a ring on the button");
+    assert!(cut.is_empty(), "{cut:#?}");
+    press(&view, Key::Backtab);
+    assert_eq!(focus_id(&view), "page-alias-copy");
+    // Drawn at the app bar's end, beside the title, not under the page.
+    let button = edges(&overflow_button(&view));
+    let title = edges(&one(&view, en(UiText::OwnCardTitle)));
+    assert!(
+        button.1 < title.3 && button.3 > title.1,
+        "{button:?} {title:?}"
+    );
+    assert!(button.0 >= title.2, "after the title: {button:?} {title:?}");
+}
+
+/// Cards §5.2: the overflow is a list, one item a line, in its order --
+/// Make default, then Remove this identity; an item the store disables
+/// stays in the menu, read as not enabled, and choosing it asks nothing;
+/// each enabled item asks its act of the identity whose page it is.
+/// Mutations: the items drawn in one string; a disabled item choosing.
+#[test]
+fn the_overflow_lists_its_items_one_a_line_and_a_disabled_one_chooses_nothing() {
+    let (mut view, mut model) = paged(&["a", "b", "c"], "c", 1000.0);
+    open_overflow(&view);
+    let make = one(&view, en(UiText::MakeDefault));
+    let remove = one(&view, en(UiText::RemoveIdentity));
+    assert!(
+        edges(&make).3 <= edges(&remove).1,
+        "Make default on the line above Remove"
+    );
+    assert_eq!(focus_id(&view), "own-make-default", "the first item");
+    make.invoke_accessible_default_action();
+    assert_eq!(
+        view.take_identity_intents(),
+        [IdentityIntent::MakeDefault(key("c"))]
+    );
+    assert!(!view.window().get_own_menu_open(), "the menu closed");
+
+    model.identities_mut().set_store_degraded(true);
+    turn(&mut view, &mut model);
+    open_overflow(&view);
+    let remove = one(&view, en(UiText::RemoveIdentity));
+    assert_eq!(remove.accessible_enabled(), Some(false), "drawn disabled");
+    remove.invoke_accessible_default_action();
+    press(&view, Key::Tab);
+    assert_eq!(focus_id(&view), "own-remove");
+    press(&view, Key::Return);
+    assert!(view.take_identity_intents().is_empty(), "nothing asked");
+    assert!(view.window().get_own_menu_open(), "the menu stays");
+}
+
+/// Cards §5.2, "While a change runs": the overflow button shows a
+/// progress indicator in place of its icon and is named
+/// `IdentityChanging` -- with one identity, its form that names none --
+/// and still opens its menu, every item disabled; at the change's end
+/// it is `IdentityOptions` again. Mutation: the button's name left as
+/// `IdentityOptions` while the change runs.
+#[test]
+fn while_a_change_runs_the_overflow_button_is_named_changing_and_shows_its_progress() {
+    let (mut view, mut model) = paged(&["a", "b", "c"], "c", 1000.0);
+    open_overflow(&view);
+    one(&view, en(UiText::MakeDefault)).invoke_accessible_default_action();
+    turn(&mut view, &mut model);
+    let changing = en(UiText::IdentityChanging).replace("{identity}", &name("c"));
+    let button = one(&view, &changing);
+    assert!(labelled(&view, en(UiText::IdentityOptions)).is_empty());
+    let rings = ElementQuery::from_root(view.window())
+        .match_type_name("ProgressRing")
+        .find_all();
+    assert_eq!(rings.len(), 1, "its progress, in place of its icon");
+    let (ring, at) = (edges(&rings[0]), edges(&button));
+    assert!(
+        ring.0 >= at.0 && ring.2 <= at.2 && ring.1 >= at.1 && ring.3 <= at.3,
+        "inside the button: {ring:?} {at:?}"
+    );
+    button.invoke_accessible_default_action();
+    slint::platform::update_timers_and_animations();
+    assert!(view.window().get_own_menu_open(), "it still opens its menu");
+    for item in [UiText::MakeDefault, UiText::RemoveIdentity] {
+        assert_eq!(
+            one(&view, en(item)).accessible_enabled(),
+            Some(false),
+            "{item:?}"
+        );
+    }
+    press(&view, Key::Escape);
+    let mut identities = held(&["a", "b", "c"]);
+    identities[0].is_default = false;
+    identities[2].is_default = true;
+    hold(&mut model, identities);
+    model
+        .identities_mut()
+        .default_ended(&key("c"), interweave_human_ui_model::DefaultEnding::Refused);
+    turn(&mut view, &mut model);
+    assert!(labelled(&view, &changing).is_empty(), "ended");
+}
+
+/// Cards §5.2 and identities F31: Make default done shows its snackbar
+/// with Undo on the page and, the page's overflow left with no item, no
+/// button is drawn and focus goes to the page's title; Undo asks the
+/// Undo of that snackbar, and is drawn disabled while a change runs.
+/// Mutations: focus left where the button was; the snackbar's action
+/// asking Switch back.
+#[test]
+fn make_default_done_shows_its_undo_and_moves_focus_to_the_title() {
+    let (mut view, mut model) = paged(&["a", "b"], "b", 1000.0);
+    open_overflow(&view);
+    one(&view, en(UiText::MakeDefault)).invoke_accessible_default_action();
+    turn(&mut view, &mut model);
+    settle_focus();
+    assert_eq!(focus_id(&view), "own-options", "focus stays on the button");
+    let mut identities = held(&["a", "b"]);
+    identities[0].is_default = false;
+    identities[1].is_default = true;
+    hold(&mut model, identities);
+    model
+        .identities_mut()
+        .default_ended(&key("b"), interweave_human_ui_model::DefaultEnding::Done);
+    turn(&mut view, &mut model);
+    settle_focus();
+    assert!(
+        labelled(&view, en(UiText::IdentityOptions)).is_empty(),
+        "F31: no button"
+    );
+    assert_eq!(focus_id(&view), "cards-title", "F31: the page's title");
+    assert!(view.window().get_id_snack_shown());
+    assert!(
+        view.window().get_id_snack_on_cards(),
+        "on the page in front"
+    );
+    let text = view.window().get_id_snack_text().to_string();
+    assert!(text.contains(&name("b")), "{text:?}");
+    assert_eq!(view.window().get_id_snack_action(), en(UiText::Undo));
+    // The page says it is the default now.
+    assert_eq!(labelled(&view, en(UiText::IdentityIsDefault)).len(), 1);
+    let id = u64::try_from(view.window().get_id_snack_id()).expect("an id");
+    let undo = labelled(&view, en(UiText::Undo));
+    assert_eq!(undo.len(), 1, "one Undo drawn");
+    undo[0].invoke_accessible_default_action();
+    assert_eq!(
+        view.take_identity_intents(),
+        [IdentityIntent::UndoChange(id)]
+    );
+}
+
+/// Identities §7 and F10: Remove in the overflow opens the dialog, focus
+/// on Cancel; it reads the title, what goes one line each in the
+/// design's order with the key's line, what others keep, then Cancel and
+/// Remove, and Tab walks them in that order and goes round inside it,
+/// every ring whole inside the dialog's scroll. Mutation: Tab from Remove
+/// let out of the dialog.
+#[test]
+fn the_remove_dialog_opens_on_cancel_and_tab_walks_title_list_cancel_remove() {
+    let (mut view, mut model) = paged(&["a", "b"], "b", 1000.0);
+    open_remove(&mut view, &mut model, "b");
+    assert_eq!(focus_id(&view), "id-remove-cancel", "F10");
+    let d = model.identities().remove_dialog().expect("the dialog");
+    let lines: Vec<String> = d.loses.iter().map(Said::english).collect();
+    assert_eq!(lines.len(), 7, "the heading and six lines: {lines:?}");
+    let key_line = en(UiText::IdentityRemoveKey).replace("{identity}", &name("b"));
+    assert!(lines.contains(&key_line), "{lines:?}");
+    assert_eq!(d.may_have_reached, None, "no count, no line");
+    // Every line drawn, top to bottom in the model's order, as said.
+    let tops: Vec<f32> = std::iter::once(d.title.english())
+        .chain(lines.iter().cloned())
+        .chain(std::iter::once(d.others_keep.english()))
+        .map(|line| edges(&one(&view, &line)).1)
+        .collect();
+    assert!(tops.windows(2).all(|w| w[0] < w[1]), "{tops:?}");
+    let mut stops = Vec::new();
+    for _ in 0..11 {
+        press(&view, Key::Tab);
+        slint::platform::update_timers_and_animations();
+        let on = focus_id(&view);
+        let cut = common::ring_cut(view.window()).expect("a ring at each stop");
+        assert!(cut.is_empty(), "at {on:?}: {cut:#?}");
+        stops.push(on);
+    }
+    let mut want = vec!["id-remove-confirm".to_owned(), "id-remove-title".to_owned()];
+    want.extend((0..7).map(|i| format!("id-remove-line:{i}")));
+    want.extend(["id-remove-others".to_owned(), "id-remove-cancel".to_owned()]);
+    assert_eq!(stops, want);
+    press(&view, Key::Backtab);
+    assert_eq!(focus_id(&view), "id-remove-others", "Shift+Tab back");
+    press(&view, Key::Backtab);
+    assert_eq!(focus_id(&view), "id-remove-line:6");
+    // Remove is named by its label before it runs.
+    one(&view, en(UiText::IdentityRemoveConfirm));
+}
+
+/// Cards §5.2 and F10: Enter on Cancel, Escape and Back each cancel --
+/// the dialog closes, nothing changed, focus on the overflow button.
+/// Mutation: Escape not cancelling.
+#[test]
+fn enter_on_cancel_escape_and_back_close_the_dialog_onto_the_overflow_button() {
+    let (mut view, mut model) = paged(&["a", "b"], "b", 1000.0);
+    let ways: [&dyn Fn(&View); 3] = [
+        &|v: &View| press(v, Key::Return),
+        &|v: &View| press(v, Key::Escape),
+        &|v: &View| assert!(v.window().invoke_handle_back(), "Back taken"),
+    ];
+    for (n, way) in ways.iter().enumerate() {
+        open_remove(&mut view, &mut model, "b");
+        assert_eq!(focus_id(&view), "id-remove-cancel", "run {n}: F10");
+        way(&view);
+        assert_eq!(
+            turn(&mut view, &mut model),
+            [IdentityIntent::RemoveCancel],
+            "run {n}"
+        );
+        settle_focus();
+        assert!(!view.window().get_id_remove().open, "run {n}: closed");
+        assert_eq!(focus_id(&view), "own-options", "run {n}: on the button");
+        assert!(
+            model.identities().identity_page().is_some(),
+            "run {n}: the page stays"
+        );
+    }
+}
+
+/// Identities §7, "While Remove runs", and F29: the dialog stays as it
+/// was; Remove shows its progress and is named `IdentityRemoving`; Cancel
+/// is disabled and Tab and Shift+Tab never reach it; Escape, Back and a
+/// second press change nothing, and focus stays on Remove. Mutations:
+/// Cancel left in the Tab order while Remove runs; Remove keeping its
+/// label as its name.
+#[test]
+fn while_remove_runs_tab_does_not_reach_cancel_and_escape_leaves_the_dialog() {
+    let (mut view, mut model) = paged(&["a", "b"], "b", 1000.0);
+    open_remove(&mut view, &mut model, "b");
+    press(&view, Key::Tab);
+    assert_eq!(focus_id(&view), "id-remove-confirm");
+    press(&view, Key::Return);
+    assert_eq!(turn(&mut view, &mut model), [IdentityIntent::RemoveConfirm]);
+    let removing = en(UiText::IdentityRemoving).replace("{identity}", &name("b"));
+    let remove = one(&view, &removing);
+    assert!(remove.accessible_label().is_some());
+    assert!(labelled(&view, en(UiText::IdentityRemoveConfirm)).is_empty());
+    assert_eq!(
+        one(&view, en(UiText::Cancel)).accessible_enabled(),
+        Some(false)
+    );
+    assert!(
+        ElementQuery::from_root(view.window())
+            .match_type_name("ProgressRing")
+            .find_first()
+            .is_some(),
+        "its progress"
+    );
+    assert_eq!(
+        focus_id(&view),
+        "id-remove-confirm",
+        "focus stays on Remove"
+    );
+    for _ in 0..12 {
+        press(&view, Key::Tab);
+        assert_ne!(focus_id(&view), "id-remove-cancel", "Tab");
+    }
+    for _ in 0..12 {
+        press(&view, Key::Backtab);
+        assert_ne!(focus_id(&view), "id-remove-cancel", "Shift+Tab");
+    }
+    tab_to(&view, "id-remove-confirm", 12);
+    press(&view, Key::Escape);
+    assert!(view.window().invoke_handle_back(), "Back is taken");
+    press(&view, Key::Return);
+    let taken = turn(&mut view, &mut model);
+    assert!(
+        taken.iter().all(|i| *i == IdentityIntent::RemoveConfirm),
+        "nothing but the second press, which the model drops: {taken:?}"
+    );
+    assert!(view.window().get_id_remove().open, "the dialog stays");
+    assert!(view.window().get_id_remove().running);
+    assert_eq!(focus_id(&view), "id-remove-confirm");
+}
+
+/// Identities §12 and F10: at 360 px and 200 % text the dialog's lines
+/// wrap inside it, its lines scroll, and Cancel and Remove stay in the
+/// window under them; Tab reaches each line, every ring whole inside the
+/// scroll, and the count's line shows only with a count. Mutation: the
+/// dialog as tall as all it holds, unbounded by the window.
+#[test]
+fn the_dialog_keeps_its_buttons_in_view_at_360_px_and_200_percent() {
+    let (mut view, mut model) = paged(&["a", "b"], "b", 360.0);
+    view.window()
+        .window()
+        .set_size(slint::LogicalSize::new(360.0, 800.0));
+    text_size(&view, 28.0);
+    turn(&mut view, &mut model);
+    open_remove(&mut view, &mut model, "b");
+    model.identities_mut().remove_count(&key("b"), 2);
+    turn(&mut view, &mut model);
+    let reached = model
+        .identities()
+        .remove_dialog()
+        .and_then(|d| d.may_have_reached)
+        .expect("the count's line")
+        .english();
+    assert_eq!(view.window().get_id_remove().may_have_reached, reached);
+    for label in [en(UiText::Cancel), en(UiText::IdentityRemoveConfirm)] {
+        let b = edges(&one(&view, label));
+        assert!(
+            b.0 >= 0.0 && b.2 <= 360.0 && b.1 >= 0.0 && b.3 <= 800.0,
+            "{label:?} in the window: {b:?}"
+        );
+    }
+    let cancel = edges(&one(&view, en(UiText::Cancel)));
+    let title = model
+        .identities()
+        .remove_dialog()
+        .expect("open")
+        .title
+        .english();
+    // Walk every line: each comes into the scroll's view, wrapped inside
+    // the dialog's width, its ring whole.
+    let mut seen = Vec::new();
+    for _ in 0..12 {
+        press(&view, Key::Tab);
+        slint::platform::update_timers_and_animations();
+        let on = focus_id(&view);
+        if on.starts_with("id-remove-line") || on == "id-remove-title" || on == "id-remove-reached"
+        {
+            let cut = common::ring_cut(view.window()).expect("a ring");
+            assert!(cut.is_empty(), "at {on:?}: {cut:#?}");
+            let ring = edges(&common::shown_ring(view.window()).expect("ring"));
+            assert!(ring.0 >= 0.0 && ring.2 <= 360.0, "{on:?}: {ring:?}");
+            assert!(ring.3 <= cancel.1, "{on:?} above the buttons: {ring:?}");
+            seen.push(on);
+        }
+    }
+    assert!(seen.contains(&"id-remove-reached".to_owned()), "{seen:?}");
+    assert!(seen.contains(&"id-remove-line:6".to_owned()), "{seen:?}");
+    // The title wraps over more than one line at this size.
+    tab_to(&view, "id-remove-title", 14);
+    let t = edges(&one(&view, &title));
+    assert!(t.3 - t.1 > 2.0 * 28.0, "the title wraps: {t:?}");
+}
+
+/// Identities §7: a partly removed identity's page is the app bar,
+/// `KeyMissing`, the alias line with its Copy, and an overflow of Remove
+/// alone -- no card field, photo control or Save; Back leaves it with
+/// nothing asked. Mutation: Save drawn on it.
+#[test]
+fn a_partly_removed_page_draws_no_field_no_photo_control_and_no_save() {
+    let (mut view, mut model) = paged(&["a", "b"], "b", 1000.0);
+    let mut identities = held(&["a", "b"]);
+    identities[1].state = IdentityState::PartlyRemoved;
+    hold(&mut model, identities);
+    turn(&mut view, &mut model);
+    assert_eq!(labelled(&view, en(UiText::KeyMissing)).len(), 1);
+    assert!(labelled(&view, en(UiText::Save)).is_empty(), "no Save");
+    assert!(labelled(&view, en(UiText::AddPhoto)).is_empty(), "no photo");
+    assert!(
+        labelled(&view, en(UiText::CardSurname)).is_empty(),
+        "no field"
+    );
+    let passed = tab_to(&view, "own-options", 20);
+    assert!(
+        !passed.iter().any(|s| s == "own-given" || s == "own-save"),
+        "{passed:?}"
+    );
+    assert!(
+        passed.contains(&"page-key-missing".to_owned()),
+        "{passed:?}"
+    );
+    assert!(passed.contains(&"page-alias-copy".to_owned()), "{passed:?}");
+    open_overflow(&view);
+    assert_eq!(labelled(&view, en(UiText::RemoveIdentity)).len(), 1);
+    assert!(
+        labelled(&view, en(UiText::MakeDefault)).is_empty(),
+        "Remove alone"
+    );
+    press(&view, Key::Escape);
+    assert!(view.window().invoke_handle_back());
+    assert!(!view.window().get_own_discard_open(), "nothing asked");
+    assert_eq!(
+        page_turn(&mut view, &mut model),
+        [IdentityIntent::ClosePage]
+    );
+}
+
+/// The page's closes after its dialog closed are told the model as the
+/// way they went: its back arrow as `ClosePage`, back on the list; another
+/// page taking the pane as `CloseIdentities`. Mutation: the view's close
+/// of the page not told at once (`leave_model_page` skipped), which the
+/// render then tells as a take-over.
+#[test]
+fn every_close_of_the_page_the_dialog_was_on_tells_the_model_the_way() {
+    let (mut view, mut model) = paged(&["a", "b"], "b", 1000.0);
+    open_remove(&mut view, &mut model, "b");
+    press(&view, Key::Escape);
+    turn(&mut view, &mut model);
+    one(&view, en(UiText::BackToIdentities)).invoke_accessible_default_action();
+    assert_eq!(
+        page_turn(&mut view, &mut model),
+        [IdentityIntent::ClosePage]
+    );
+    assert!(list_drawn(&view), "back on the list");
+
+    model
+        .identities_mut()
+        .act(IdentityIntent::OpenRow(key("b")), false);
+    turn(&mut view, &mut model);
+    open_remove(&mut view, &mut model, "b");
+    assert!(view.window().invoke_handle_back());
+    turn(&mut view, &mut model);
+    one(&view, &view.window().get_app_options_label()).invoke_accessible_default_action();
+    slint::platform::update_timers_and_animations();
+    one(&view, en(UiText::ContactsTitle)).invoke_accessible_default_action();
+    assert_eq!(
+        turn(&mut view, &mut model),
+        [IdentityIntent::CloseIdentities]
+    );
+    assert_eq!(view.window().get_cards_page(), CardsPage::Contacts);
+}
+
+/// Cards §5.2, "Where it lands", and F11: a Remove done with two or more
+/// left lands on Your identities, focus on the next row, its snackbar
+/// naming the removed identity; with one left, Chats, focus on its title.
+/// Mutation: no focus asked for Chats' title.
+#[test]
+fn a_remove_done_lands_by_what_is_left() {
+    use interweave_human_ui_model::RemoveEnding;
+    let (mut view, mut model) = paged(&["a", "b", "c"], "b", 1000.0);
+    open_remove(&mut view, &mut model, "b");
+    model
+        .identities_mut()
+        .act(IdentityIntent::RemoveConfirm, false);
+    turn(&mut view, &mut model);
+    let mut left = held(&["a", "b", "c"]);
+    left.remove(1);
+    hold(&mut model, left);
+    model
+        .identities_mut()
+        .remove_ended(&key("b"), RemoveEnding::Done);
+    turn(&mut view, &mut model);
+    turn(&mut view, &mut model);
+    settle_focus();
+    assert!(list_drawn(&view));
+    assert!(!view.window().get_id_remove().open);
+    assert_eq!(focus_id(&view), "identities-row:1", "the next row, c's");
+    assert!(view.window().get_id_snack_shown());
+    let removed = en(UiText::ConfirmIdentityRemoved).replace("{identity}", &name("b"));
+    assert_eq!(view.window().get_id_snack_text(), removed);
+    assert_eq!(view.window().get_id_snack_action(), "", "no Undo");
+
+    let (mut view, mut model) = paged(&["a", "b"], "b", 1000.0);
+    open_remove(&mut view, &mut model, "b");
+    model
+        .identities_mut()
+        .act(IdentityIntent::RemoveConfirm, false);
+    turn(&mut view, &mut model);
+    hold(&mut model, held(&["a"]));
+    model
+        .identities_mut()
+        .remove_ended(&key("b"), RemoveEnding::Done);
+    turn(&mut view, &mut model);
+    turn(&mut view, &mut model);
+    settle_focus();
+    assert_eq!(view.window().get_cards_page(), CardsPage::None, "Chats");
+    assert_eq!(focus_id(&view), "conversations-heading", "Chats' title");
+    assert_eq!(view.window().get_id_snack_text(), removed);
+    assert!(!view.window().get_id_snack_on_cards());
+}
+
+/// Cards §5.2, "When the device refuses", and F29: a Remove that ends
+/// refused or not finished closes its dialog, shows its own snackbar on
+/// the identity's page, and puts focus on the overflow button. Mutation:
+/// no focus asked for the button.
+#[test]
+fn a_remove_not_done_closes_onto_the_overflow_button_with_its_snackbar() {
+    use interweave_human_ui_model::RemoveEnding;
+    for ending in [
+        RemoveEnding::Refused,
+        RemoveEnding::Unfinished,
+        RemoveEnding::UnfinishedRows,
+    ] {
+        let (mut view, mut model) = paged(&["a", "b"], "b", 1000.0);
+        open_remove(&mut view, &mut model, "b");
+        tab_to(&view, "id-remove-confirm", 12);
+        press(&view, Key::Return);
+        turn(&mut view, &mut model);
+        model.identities_mut().remove_ended(&key("b"), ending);
+        if ending == RemoveEnding::UnfinishedRows {
+            let mut identities = held(&["a", "b"]);
+            identities[1].state = IdentityState::PartlyRemoved;
+            hold(&mut model, identities);
+        }
+        turn(&mut view, &mut model);
+        settle_focus();
+        assert!(!view.window().get_id_remove().open, "{ending:?}");
+        assert_eq!(focus_id(&view), "own-options", "{ending:?}");
+        let said = model
+            .identities()
+            .change_snackbar()
+            .map(|(_, s)| s.english())
+            .expect("its snackbar");
+        assert_eq!(view.window().get_id_snack_text(), said, "{ending:?}");
+        assert!(view.window().get_id_snack_on_cards(), "{ending:?}");
+        // Drawn once; the announcement's slot says it too.
+        let drawn: Vec<_> = labelled(&view, &said)
+            .into_iter()
+            .filter(|e| !e.id().is_some_and(|id| id.contains("announce")))
+            .map(|e| (e.type_name(), e.id(), edges(&e)))
+            .collect();
+        assert_eq!(drawn.len(), 1, "{ending:?}: drawn once: {drawn:?}");
+    }
+}
+
+/// Identities F22: an identity that leaves by the rule while focus is on
+/// its row of Your identities puts focus on the next row, else the
+/// previous; on its row in the switcher, the same there. Mutations: the
+/// list's request dropped; the switcher's never asked of it.
+#[test]
+fn a_row_that_leaves_under_focus_hands_focus_to_its_neighbour() {
+    // Your identities, the last row: the previous.
+    let (mut view, mut model) = listed(&["a", "b", "c"], 1000.0);
+    model.identities_mut().set_changes(true);
+    tab_to(&view, "identities-row:2", 12);
+    hold(&mut model, held(&["a", "b"]));
+    model.identities_mut().left(&key("c"));
+    turn(&mut view, &mut model);
+    settle_focus();
+    assert_eq!(focus_id(&view), "identities-row:1");
+
+    // The switcher, the last row: the previous, inside the switcher.
+    let (mut model, _) = model_with(&["a", "b", "c"]);
+    model.identities_mut().set_changes(true);
+    let mut view = self::view(1000.0);
+    turn(&mut view, &mut model);
+    one(&view, &switch_label("a")).invoke_accessible_default_action();
+    turn(&mut view, &mut model);
+    tab_to(&view, "identity-row:2", 12);
+    hold(&mut model, held(&["a", "b"]));
+    model.identities_mut().left(&key("c"));
+    turn(&mut view, &mut model);
+    settle_focus();
+    assert!(view.window().get_id_switcher().open, "the switcher stays");
+    assert_eq!(focus_id(&view), "identity-row:1");
+}
+
+/// Cards §5.2: the default's page says so with its help; an added
+/// default says why it offers no Remove; with no identity the default,
+/// Your identities says `IdentityNoDefault` above the rows. Mutation:
+/// the default's line not drawn.
+#[test]
+fn the_pages_and_the_list_say_what_the_default_is() {
+    let (mut view, mut model) = paged(&["a", "b"], "a", 1000.0);
+    assert_eq!(labelled(&view, en(UiText::IdentityIsDefault)).len(), 1);
+    assert_eq!(labelled(&view, en(UiText::IdentityDefaultHelp)).len(), 1);
+    let mut identities = held(&["a", "b"]);
+    identities[0].is_default = false;
+    identities[1].is_default = true;
+    hold(&mut model, identities);
+    model.identities_mut().act(IdentityIntent::ClosePage, false);
+    model
+        .identities_mut()
+        .act(IdentityIntent::OpenRow(key("b")), false);
+    turn(&mut view, &mut model);
+    turn(&mut view, &mut model);
+    assert_eq!(labelled(&view, en(UiText::IdentityRemoveDefault)).len(), 1);
+    assert_eq!(labelled(&view, en(UiText::IdentityIsDefault)).len(), 1);
+
+    let mut none = held(&["a", "b"]);
+    none[0].is_default = false;
+    hold(&mut model, none);
+    model.identities_mut().act(IdentityIntent::ClosePage, false);
+    turn(&mut view, &mut model);
+    assert!(list_drawn(&view));
+    assert_eq!(labelled(&view, en(UiText::IdentityNoDefault)).len(), 1);
+}

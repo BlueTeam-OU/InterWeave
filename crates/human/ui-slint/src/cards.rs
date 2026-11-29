@@ -33,7 +33,8 @@ use slint::{
 };
 
 use crate::generated::{
-    AppWindow, CardsPage, ContactListRow, ContactRouteRow, ProposalNoteRow, ProposalRow, SwipeKind,
+    AppWindow, CardsPage, ContactListRow, ContactRouteRow, OverflowEntry, ProposalNoteRow,
+    ProposalRow, SwipeKind,
 };
 use crate::{Input, Shared, View, enqueue};
 
@@ -1322,11 +1323,6 @@ impl View {
         }
     }
 
-    /// Show the card page the identities' model shows, and close one it no
-    /// longer does. A page the person left by the view -- its Back, or
-    /// another page taking the pane -- has its close asked of the model
-    /// once, and is not opened again until the model shows another
-    /// (`the_list_closes_when_another_page_takes_the_pane`).
     /// Tell the model the person left `page`.
     fn tell_left(&self, page: ModelPage) {
         self.tell(page.close());
@@ -1368,6 +1364,19 @@ impl View {
         }
     }
 
+    /// Show the card page the identities' model shows, and close one it no
+    /// longer does. A page the person left by the view -- its back arrow,
+    /// Back, Escape or a valid Save, an onward way (Close without saving's
+    /// go-on, the root's Chats), or another page taking the pane -- has its
+    /// close asked of the model once ([`Self::leave_model_page`], or the
+    /// take-over arm below for a take-over no close told), and is not
+    /// opened again until the model shows another
+    /// (`the_list_closes_when_another_page_takes_the_pane`,
+    /// `every_close_of_the_page_the_dialog_was_on_tells_the_model_the_way`).
+    /// A page the model itself stops showing -- a Remove done, an identity
+    /// that left by the rule, landing on the list or on Chats (cards §5.2,
+    /// "Where it lands") -- is closed here, nothing told; the Remove
+    /// dialog over a page is the model's and closes nothing of the page.
     fn render_model_pages(&mut self, model: &UiModel, window: &AppWindow) {
         let showing = |view: &Self, page: ModelPage| {
             view.page == crate::Page::Cards && view.cards.page == Some(page.cards_page())
@@ -1410,11 +1419,13 @@ impl View {
                         self.cards.own_drawn = None;
                         self.cards.own_errors = (String::new(), String::new());
                         window.set_cards_page(CardsPage::OwnCard);
-                        let to = if model.identities().editor_overflow().is_some() {
-                            "own-options"
-                        } else {
-                            CARDS_TITLE_FOCUS
-                        };
+                        let ids = model.identities();
+                        let to =
+                            if ids.editor_overflow().is_some() || !ids.editor_items().is_empty() {
+                                crate::identities::OVERFLOW_FOCUS
+                            } else {
+                                CARDS_TITLE_FOCUS
+                            };
                         self.focus_key_after_draw(to.to_owned());
                     }
                     Some(page) if showing(self, page) => {
@@ -1516,6 +1527,91 @@ impl View {
         window.set_page_alias_line(said(alias.map(|a| &a.said)).into());
         window.set_page_copy(alias.map_or("", |a| text(a.copy)).into());
         window.set_page_copy_name(alias.map_or("", |a| text(a.copy_name)).into());
+        self.render_overflow(model, window, page.as_ref());
+    }
+
+    /// The card page's overflow (cards §5.2) and its lines about the
+    /// default: an identity's page's own, else -- the card editor, the
+    /// page of the identity in front -- Add another identity with one held
+    /// and the front's items. A partly removed identity's page draws
+    /// `KeyMissing` and no field (identities §7).
+    fn render_overflow(
+        &self,
+        model: &UiModel,
+        window: &AppWindow,
+        page: Option<&interweave_human_ui_model::IdentityPageView>,
+    ) {
+        let ids = model.identities();
+        let shown = self.cards.page == Some(CardsPage::OwnCard);
+        let entry = |item: &interweave_human_ui_model::OverflowItem| OverflowEntry {
+            text: text(item.text).into(),
+            enabled: !item.disabled,
+            key: crate::identities::item_key(item.item).into(),
+        };
+        // The editor is the front's page with two or more held: its lines
+        // are that page's. With one held, only its own (field 4 shows with
+        // two or more, cards §5.2).
+        let editor_page = (ids.held().len() > 1).then(|| ids.editor_page()).flatten();
+        let (items, changing, key, lines) = if let Some(p) = page {
+            (
+                p.overflow.iter().map(entry).collect::<Vec<_>>(),
+                p.changing.clone(),
+                Some(p.key.clone()),
+                Some(p.clone()),
+            )
+        } else {
+            let mut items: Vec<OverflowEntry> = ids
+                .editor_overflow()
+                .map(|t| OverflowEntry {
+                    text: text(t).into(),
+                    enabled: !ids.editor_overflow_disabled(),
+                    key: crate::identities::ADD_ANOTHER_ITEM.into(),
+                })
+                .into_iter()
+                .collect();
+            items.extend(ids.editor_items().iter().map(entry));
+            (
+                items,
+                ids.editor_changing(),
+                ids.front().cloned(),
+                editor_page,
+            )
+        };
+        let (items, changing) = if shown {
+            (items, changing)
+        } else {
+            (Vec::new(), None)
+        };
+        self.identities.set_overflow_key(key.filter(|_| shown));
+        // In place while the count holds: a menu item made again loses the
+        // focus it holds, as when a change starts with the menu open.
+        let drawn = window.get_own_overflow();
+        if drawn.row_count() == items.len() {
+            for (at, e) in items.into_iter().enumerate() {
+                if drawn.row_data(at).as_ref() != Some(&e) {
+                    drawn.set_row_data(at, e);
+                }
+            }
+        } else {
+            window.set_own_overflow(ModelRc::from(Rc::new(VecModel::from(items))));
+        }
+        window.set_own_overflow_changing(
+            changing
+                .as_ref()
+                .map(interweave_human_ui_model::Said::english)
+                .unwrap_or_default()
+                .into(),
+        );
+        let line = |t: Option<UiText>| SharedString::from(t.map_or("", text));
+        let lines = lines.filter(|_| shown);
+        window.set_page_is_default(line(lines.as_ref().and_then(|p| p.is_default)));
+        window.set_page_default_help(line(lines.as_ref().and_then(|p| p.default_help)));
+        window.set_page_remove_default(line(lines.as_ref().and_then(|p| p.remove_default)));
+        window.set_page_needs_on(line(lines.as_ref().and_then(|p| p.needs_on)));
+        window.set_page_key_missing(line(page.filter(|_| shown).and_then(|p| p.key_missing)));
+        window.set_page_no_default(line(
+            ids.editor_no_default().filter(|_| shown && page.is_none()),
+        ));
     }
 
     /// The form's values a page opens holding, put in the fields once the

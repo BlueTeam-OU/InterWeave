@@ -15,21 +15,45 @@
 //! is turned back into the identity drawn there: the rows a render drew
 //! are the ones a press can name.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::rc::Rc;
 use std::time::Duration;
 
 use interweave_human_ui_model::{
-    IdentityFocus, IdentityIntent, IdentityKey, RuntimeHost, Said, SendControl, TryAgainControl,
-    UiModel, UiText, cluster, placeholder_en,
+    IdentityFocus, IdentityIntent, IdentityKey, PageItem, RuntimeHost, Said, SendControl,
+    TryAgainControl, UiModel, UiText, cluster, placeholder_en,
 };
 use slint::{Model as _, ModelRc, SharedString, VecModel};
 
 use crate::generated::{
     AppWindow, IdComposer, IdListRow, IdListView, IdRow, IdSwitch, IdSwitcherView,
+    RemoveDialogShown,
 };
 use crate::{Input, Shared, View, enqueue};
+
+/// The overflow's item keys (app.slint's `OverflowEntry.key`), also the
+/// item's focus key after "own-".
+pub(crate) const ADD_ANOTHER_ITEM: &str = "add-another";
+const MAKE_DEFAULT_ITEM: &str = "make-default";
+const REMOVE_ITEM: &str = "remove";
+
+/// The key an overflow item of `item` names.
+pub(crate) const fn item_key(item: PageItem) -> &'static str {
+    match item {
+        PageItem::MakeDefault => MAKE_DEFAULT_ITEM,
+        PageItem::Remove => REMOVE_ITEM,
+    }
+}
+
+/// The overflow button of the card editor and of an identity's page.
+pub(crate) const OVERFLOW_FOCUS: &str = "own-options";
+
+/// The Remove dialog's Cancel, its first focus (F10).
+const REMOVE_CANCEL_FOCUS: &str = "id-remove-cancel";
+
+/// Chats' title (app.slint's `focus-target` for it).
+const CHATS_TITLE_FOCUS: &str = "heading";
 
 /// Your identities' title, where the list puts focus as it opens (F4):
 /// the card pages' heading, which the list is drawn under.
@@ -98,6 +122,13 @@ pub(crate) struct IdentityViews {
     list_rows: Rc<VecModel<IdListRow>>,
     /// Your identities' view was set once, its rows model with it.
     list_set: bool,
+    /// Whose overflow the card page draws -- the identity's page shown,
+    /// else the identity in front, whose page the card editor is -- as
+    /// last drawn: what Make default and Remove in it name.
+    overflow_key: Rc<RefCell<Option<IdentityKey>>>,
+    /// The identity snackbar drawn is a change's, whose action is Undo:
+    /// what a press of the action asks.
+    snack_is_change: Rc<Cell<bool>>,
 }
 
 /// What [`IdentityViews::render`] asks of the view: what to announce,
@@ -108,6 +139,19 @@ pub(crate) struct Rendered {
     pub(crate) said: Option<String>,
     pub(crate) focus: Option<&'static str>,
     pub(crate) page_focus: Option<String>,
+    /// That control may be made by this render on a page already shown --
+    /// the Remove dialog's Cancel, the overflow button back with a change
+    /// -- so its request is retried until it lands
+    /// (`View::focus_new_control`).
+    pub(crate) appears: bool,
+}
+
+/// The identities Your identities' rows and the switcher's held, by place,
+/// as a render found them drawn: where focus was before a row left.
+#[derive(Debug, Default)]
+struct Drawn {
+    list: Vec<IdentityKey>,
+    switcher: Vec<IdentityKey>,
 }
 
 /// Queue `intent` from a window callback and wake the root, after the
@@ -189,10 +233,22 @@ impl IdentityViews {
                 press(&p, &s, IdentityIntent::TryAgain(key));
             }
         });
-        let (p, s) = (Rc::clone(&presses), Rc::clone(shared));
+        // The action of the identity snackbar shown: Switch back on a
+        // switch's, Undo on a change's.
+        let snack_is_change = Rc::new(Cell::new(false));
+        let (p, s, change) = (
+            Rc::clone(&presses),
+            Rc::clone(shared),
+            Rc::clone(&snack_is_change),
+        );
         window.on_id_snack_pressed(move |id| {
             if let Ok(id) = u64::try_from(id) {
-                press(&p, &s, IdentityIntent::SwitchBack(id));
+                let intent = if change.get() {
+                    IdentityIntent::UndoChange(id)
+                } else {
+                    IdentityIntent::SwitchBack(id)
+                };
+                press(&p, &s, intent);
             }
         });
         let (p, s) = (Rc::clone(&presses), Rc::clone(shared));
@@ -230,7 +286,28 @@ impl IdentityViews {
             }
         });
         window.on_id_list_add(on(IdentityIntent::Add));
-        window.on_id_add_another(on(IdentityIntent::AddAnother));
+        // The overflow's items by their key, naming the identity whose
+        // overflow was drawn.
+        let overflow_key: Rc<RefCell<Option<IdentityKey>>> = Rc::new(RefCell::new(None));
+        let (p, s, whose) = (
+            Rc::clone(&presses),
+            Rc::clone(shared),
+            Rc::clone(&overflow_key),
+        );
+        window.on_own_overflow_chosen(move |item| {
+            let named = || whose.borrow().clone();
+            let intent = match item.as_str() {
+                ADD_ANOTHER_ITEM => Some(IdentityIntent::AddAnother),
+                MAKE_DEFAULT_ITEM => named().map(IdentityIntent::MakeDefault),
+                REMOVE_ITEM => named().map(IdentityIntent::Remove),
+                _ => None,
+            };
+            if let Some(intent) = intent {
+                press(&p, &s, intent);
+            }
+        });
+        window.on_id_remove_cancel(on(IdentityIntent::RemoveCancel));
+        window.on_id_remove_confirm(on(IdentityIntent::RemoveConfirm));
         Self {
             presses,
             rows,
@@ -245,7 +322,15 @@ impl IdentityViews {
             list_keys,
             list_rows: Rc::new(VecModel::default()),
             list_set: false,
+            overflow_key,
+            snack_is_change,
         }
+    }
+
+    /// The identity whose overflow the card page draws, which its Make
+    /// default and Remove name.
+    pub(crate) fn set_overflow_key(&self, key: Option<IdentityKey>) {
+        *self.overflow_key.borrow_mut() = key;
     }
 
     /// Queue `intent` as a press would: how a card page the identities'
@@ -255,17 +340,11 @@ impl IdentityViews {
     }
 
     /// Draw Your identities (cards §5.1, identities §6.1) and the app
-    /// options' item that opens it, and the card editor's overflow.
+    /// options' item that opens it. The card editor's overflow is the
+    /// card page's (`View::render_page_extras`).
     fn render_list(&self, window: &AppWindow, model: &UiModel, host: RuntimeHost) {
         let ids = model.identities();
         window.set_id_listed(ids.shows_identity());
-        // The card editor's overflow and its one item (cards §5.2, F28).
-        window.set_own_overflow(
-            ids.editor_overflow()
-                .map_or("", placeholder_en::text)
-                .into(),
-        );
-        window.set_own_overflow_disabled(ids.editor_overflow_disabled());
         window.set_identity_options_label(placeholder_en::text(UiText::IdentityOptions).into());
         window.set_identities_title(placeholder_en::text(UiText::IdentitiesTitle).into());
         let page = ids.your_identities();
@@ -329,6 +408,11 @@ impl IdentityViews {
             unlisted: page.as_ref().map_or_else(SharedString::new, |p| {
                 placeholder_en::text(p.unlisted).into()
             }),
+            no_default: page
+                .as_ref()
+                .and_then(|p| p.no_default)
+                .map_or("", placeholder_en::text)
+                .into(),
             rows: ModelRc::from(Rc::clone(&self.list_rows)),
             add_shown: add.is_some(),
             add: add.map_or("", |a| placeholder_en::text(a.text)).into(),
@@ -348,6 +432,7 @@ impl IdentityViews {
         let same = self.list_set
             && drawn.statement == view.statement
             && drawn.unlisted == view.unlisted
+            && drawn.no_default == view.no_default
             && drawn.add_shown == view.add_shown
             && drawn.add == view.add
             && drawn.add_enabled == view.add_enabled
@@ -358,25 +443,129 @@ impl IdentityViews {
         }
     }
 
-    /// Where the model's focus request for Your identities puts focus:
-    /// its title (F4), the row Done named (F6, F9), the limit (F8).
-    fn list_focus(&self, model: &UiModel, to: IdentityFocus) -> Option<String> {
+    /// Where the model's focus request for a page puts focus, and whether
+    /// the control may be one this render makes: Your identities' title
+    /// (F4), the row Done or a Remove named (F6, F9, F11), the limit (F8);
+    /// the Remove dialog's Cancel (F10); the overflow button (F29, F31's
+    /// Undo); the page's title once the button is gone under focus (F31);
+    /// Chats' title (F11, F22); the row in place of one that left, when
+    /// focus was on it (F22). `drawn` is the rows of the list and of the
+    /// switcher as the render before this one drew them.
+    fn page_focus(
+        &self,
+        window: &AppWindow,
+        model: &UiModel,
+        to: IdentityFocus,
+        drawn: &Drawn,
+    ) -> Option<(String, bool)> {
         let ids = model.identities();
         // A page over the list -- the add form -- keeps its own focus.
         if ids.add_form().is_some() {
             return None;
         }
+        let on = window.get_focus_id();
         match to {
             IdentityFocus::IdentitiesTitle if ids.identities_open() => {
-                Some(LIST_TITLE_FOCUS.to_owned())
+                Some((LIST_TITLE_FOCUS.to_owned(), false))
             }
             IdentityFocus::Row => {
                 let row = ids.focus_row()?;
                 let at = self.list_keys.borrow().iter().position(|k| k == row)?;
-                Some(format!("identities-row:{at}"))
+                Some((format!("identities-row:{at}"), false))
             }
-            IdentityFocus::Limit if ids.identities_open() => Some(LIMIT_FOCUS.to_owned()),
+            IdentityFocus::Limit if ids.identities_open() => Some((LIMIT_FOCUS.to_owned(), false)),
+            IdentityFocus::RemoveCancel if ids.remove_dialog().is_some() => {
+                Some((REMOVE_CANCEL_FOCUS.to_owned(), true))
+            }
+            IdentityFocus::OverflowButton
+                if window.get_cards_page() == crate::generated::CardsPage::OwnCard =>
+            {
+                Some((OVERFLOW_FOCUS.to_owned(), true))
+            }
+            // Only if focus is still where the button was, on the page the
+            // change ran on: focus anywhere else stays (cards §5.2, "While
+            // a change runs").
+            IdentityFocus::TitleIfOnOverflow
+                if on.as_str() == OVERFLOW_FOCUS
+                    && window.get_cards_page() == crate::generated::CardsPage::OwnCard
+                    && ids.changed_page().is_some()
+                    && self.overflow_key.borrow().as_ref() == ids.changed_page() =>
+            {
+                Some((LIST_TITLE_FOCUS.to_owned(), false))
+            }
+            IdentityFocus::ChatsTitle => Some((CHATS_TITLE_FOCUS.to_owned(), true)),
+            IdentityFocus::RowIfOnLeft => {
+                let (left, row) = (ids.focus_from()?, ids.focus_row()?);
+                let was = |place: Option<&str>, keys: &[IdentityKey]| {
+                    place
+                        .and_then(|at| at.parse::<usize>().ok())
+                        .and_then(|at| keys.get(at))
+                        == Some(left)
+                };
+                if was(on.strip_prefix("identities-row:"), &drawn.list) {
+                    let at = self.list_keys.borrow().iter().position(|k| k == row)?;
+                    return Some((format!("identities-row:{at}"), true));
+                }
+                if was(on.strip_prefix("identity-row:"), &drawn.switcher) {
+                    // The switcher's rows take focus from within it.
+                    let at = self.rows.borrow().iter().position(|k| k == row)?;
+                    window.set_id_switcher_focus(format!("row:{at}").into());
+                    window.set_id_switcher_focus_seq(
+                        window.get_id_switcher_focus_seq().wrapping_add(1),
+                    );
+                }
+                None
+            }
             _ => None,
+        }
+    }
+
+    /// Draw the Remove dialog (identities §7) while the model holds it.
+    fn render_remove_dialog(window: &AppWindow, model: &UiModel) {
+        let dialog = model.identities().remove_dialog();
+        let shown = dialog.map_or_else(RemoveDialogShown::default, |d| {
+            let loses: Vec<SharedString> = d.loses.iter().map(|s| s.english().into()).collect();
+            RemoveDialogShown {
+                open: true,
+                title: d.title.english().into(),
+                loses: ModelRc::from(Rc::new(VecModel::from(loses))),
+                may_have_reached: d
+                    .may_have_reached
+                    .as_ref()
+                    .map(Said::english)
+                    .unwrap_or_default()
+                    .into(),
+                others_keep: d.others_keep.english().into(),
+                cancel: placeholder_en::text(d.cancel.text).into(),
+                remove: placeholder_en::text(d.remove.text).into(),
+                remove_name: d
+                    .remove
+                    .running_name
+                    .as_ref()
+                    .map(Said::english)
+                    .unwrap_or_default()
+                    .into(),
+                running: d.remove.progress,
+            }
+        });
+        // Set again only when what it says changed: the lines' model never
+        // compares equal to itself, and a dialog made again loses the focus
+        // it holds.
+        let drawn = window.get_id_remove();
+        let lines_same = drawn.loses.row_count() == shown.loses.row_count()
+            && (0..drawn.loses.row_count())
+                .all(|i| drawn.loses.row_data(i) == shown.loses.row_data(i));
+        let same = drawn.open == shown.open
+            && lines_same
+            && drawn.title == shown.title
+            && drawn.may_have_reached == shown.may_have_reached
+            && drawn.others_keep == shown.others_keep
+            && drawn.cancel == shown.cancel
+            && drawn.remove == shown.remove
+            && drawn.remove_name == shown.remove_name
+            && drawn.running == shown.running;
+        if !same {
+            window.set_id_remove(shown);
         }
     }
 
@@ -394,7 +583,12 @@ impl IdentityViews {
         let ids = model.identities();
         let mut focus = None;
         let mut page_focus = None;
+        let before = Drawn {
+            list: self.list_keys.borrow().clone(),
+            switcher: self.rows.borrow().clone(),
+        };
         self.render_list(window, model, host);
+        Self::render_remove_dialog(window, model);
 
         let switch = ids.switch_view();
         window.set_id_switch(switch.as_ref().map_or_else(IdSwitch::default, |v| {
@@ -541,6 +735,40 @@ impl IdentityViews {
         }
         self.send_held = held;
 
+        let said = self.render_snack(window, model, shared);
+
+        // The model's focus request, once: the switcher's title takes focus
+        // as it opens on its own (F1), so it is not asked here.
+        let mut appears = false;
+        if let Some((seq, to)) = ids.focus_request()
+            && self.focus_seen != Some(seq)
+        {
+            self.focus_seen = Some(seq);
+            if to == IdentityFocus::Switch && switch.is_some() {
+                focus = Some(SWITCH_FOCUS);
+            }
+            if let Some((target, made)) = self.page_focus(window, model, to, &before) {
+                page_focus = Some(target);
+                appears = made;
+            }
+        }
+        Rendered {
+            said,
+            focus,
+            page_focus,
+            appears,
+        }
+    }
+
+    /// Draw the identity snackbar -- a switch's, Done's, or a change's --
+    /// and return what to announce as it opens.
+    fn render_snack(
+        &mut self,
+        window: &AppWindow,
+        model: &UiModel,
+        shared: &Rc<RefCell<Shared>>,
+    ) -> Option<String> {
+        let ids = model.identities();
         // The switch's snackbar: one at a time with the model's own. A
         // switch closes the one up before it (cards §5.7.3), and a later
         // one of the model's takes its place.
@@ -548,7 +776,18 @@ impl IdentityViews {
         let model_snack_new = model_snack.is_some() && model_snack != self.model_snack_seen;
         self.model_snack_seen = model_snack;
         // Done's ConfirmIdentityAdded takes the same place, with no
-        // action; the model holds one of the two at a time.
+        // action, and so does a change's -- a Remove's end, Make default's
+        // with its Undo (cards §5.2); the model holds one at a time.
+        let change = ids.change_snackbar().map(|(id, said)| {
+            let undo = ids.change_undo();
+            (
+                id,
+                said.english(),
+                undo.map_or("", |u| placeholder_en::text(u.text)),
+                undo.is_none_or(|u| u.enabled),
+            )
+        });
+        let is_change = change.is_some();
         let mut snack = ids
             .switch_snackbar()
             .map(|s| {
@@ -556,12 +795,22 @@ impl IdentityViews {
                     s.id,
                     s.snackbar.said.english(),
                     placeholder_en::text(s.snackbar.action),
+                    true,
                 )
             })
             .or_else(|| {
                 ids.added_snackbar()
-                    .map(|(id, said)| (id, said.english(), ""))
-            });
+                    .map(|(id, said)| (id, said.english(), "", true))
+            })
+            .or(change);
+        let is_change =
+            is_change && ids.switch_snackbar().is_none() && ids.added_snackbar().is_none();
+        self.snack_is_change.set(is_change);
+        // A change's snackbar shows on the card page in front, where its
+        // page was; on Chats it is Chats' pane's.
+        window.set_id_snack_on_cards(
+            is_change && window.get_cards_page() != crate::generated::CardsPage::None,
+        );
         let snack_new = snack
             .as_ref()
             .is_some_and(|s| self.snack_announced != Some(s.0));
@@ -573,7 +822,7 @@ impl IdentityViews {
             snack = None;
         }
         let mut said = None;
-        if let Some((id, text, _)) = &snack {
+        if let Some((id, text, _, _)) = &snack {
             let id = *id;
             if snack_new {
                 // Announced once, as it opens (identities §6.2 step 4).
@@ -593,28 +842,13 @@ impl IdentityViews {
             }
         }
         window.set_id_snack_shown(snack.is_some());
-        if let Some((id, text, action)) = snack {
+        if let Some((id, text, action, enabled)) = snack {
             window.set_id_snack_id(i32::try_from(id).unwrap_or(i32::MAX));
             window.set_id_snack_text(text.into());
             window.set_id_snack_action(action.into());
+            window.set_id_snack_action_enabled(enabled);
         }
-
-        // The model's focus request, once: the switcher's title takes focus
-        // as it opens on its own (F1), so it is not asked here.
-        if let Some((seq, to)) = ids.focus_request()
-            && self.focus_seen != Some(seq)
-        {
-            self.focus_seen = Some(seq);
-            if to == IdentityFocus::Switch && switch.is_some() {
-                focus = Some(SWITCH_FOCUS);
-            }
-            page_focus = self.list_focus(model, to);
-        }
-        Rendered {
-            said,
-            focus,
-            page_focus,
-        }
+        said
     }
 }
 
