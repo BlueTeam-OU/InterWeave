@@ -666,7 +666,7 @@ pub(crate) struct CardScreens {
     /// the person does on it waits for [`View::take_page_events`].
     pub(crate) behind: bool,
     /// What the person did on that page, held for its own model.
-    pub(crate) page_inputs: std::collections::VecDeque<CardsInput>,
+    pub(crate) page_inputs: PageInputs,
     /// The add form's values a page opens holding, its card not saved
     /// (F9): put in the fields once they are drawn.
     page_unsaved: Option<AddValues>,
@@ -680,6 +680,33 @@ pub(crate) struct CardScreens {
     /// The page the identities' model shows that this render opened,
     /// whose controls may not be laid out yet (`View::focus_page_control`).
     pub(crate) opened_now: Option<ModelPage>,
+}
+
+/// The most inputs held for the page of an identity behind the front
+/// between two page turns: as many as the view's own input queue; one
+/// past it is refused (`page_inputs_past_the_cap_are_refused`). Only a
+/// root that carries such pages opens one (app-core's
+/// `ModelSide::carries_pages`), and it drains them each pump.
+const PAGE_INPUT_CAP: usize = crate::INPUT_CAP;
+
+/// What the person did on the page of an identity behind the front,
+/// waiting for [`View::take_page_events`].
+#[derive(Debug, Default)]
+pub(crate) struct PageInputs {
+    queue: std::collections::VecDeque<CardsInput>,
+    refused: u64,
+}
+
+impl PageInputs {
+    /// Hold `input`, or refuse it at the cap.
+    pub(crate) fn push(&mut self, input: CardsInput) -> bool {
+        if self.queue.len() >= PAGE_INPUT_CAP {
+            self.refused = self.refused.saturating_add(1);
+            return false;
+        }
+        self.queue.push_back(input);
+        true
+    }
 }
 
 /// A card page the identities' model opens and closes, rather than the
@@ -1465,7 +1492,7 @@ impl View {
     /// (`save_on_a_page_behind_waits_for_its_own_model`).
     pub fn take_page_events(&mut self, model: &UiModel) -> Vec<ViewEvent> {
         let mut out = Vec::new();
-        while let Some(input) = self.cards.page_inputs.pop_front() {
+        while let Some(input) = self.cards.page_inputs.queue.pop_front() {
             out.extend(
                 self.take_cards(model, input)
                     .into_iter()
@@ -1473,6 +1500,13 @@ impl View {
             );
         }
         out
+    }
+
+    /// How many inputs on a page of an identity behind the front were
+    /// refused at the cap since the view was made.
+    #[must_use]
+    pub fn refused_page_inputs(&self) -> u64 {
+        self.cards.page_inputs.refused
     }
 
     /// Draw the card screens from `model`.
@@ -2307,3 +2341,20 @@ fn shown_by<'a>(step: Option<&'a OwnPhotoStep>, saved: Option<&'a Photo>) -> Opt
 
 /// The photo the editor's circle was given: a photo, or none.
 struct DrawnPhoto(Option<Photo>);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn page_inputs_past_the_cap_are_refused() {
+        let mut inputs = PageInputs::default();
+        for _ in 0..PAGE_INPUT_CAP {
+            assert!(inputs.push(CardsInput::Close));
+        }
+        assert!(!inputs.push(CardsInput::ChoosePhoto));
+        assert_eq!(inputs.queue.len(), PAGE_INPUT_CAP);
+        assert_eq!(inputs.refused, 1);
+        assert!(matches!(inputs.queue.back(), Some(CardsInput::Close)));
+    }
+}

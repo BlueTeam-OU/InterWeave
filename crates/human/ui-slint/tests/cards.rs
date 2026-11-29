@@ -5183,9 +5183,9 @@ fn back_and_escape_are_inert_while_create_runs() {
 
 /// Identities §6.2 and §12: Create is read as `IdentityAddChecking`
 /// while the seed is asked, as Create once it is answered, and as
-/// `IdentityCreating` with the name while it runs; its progress shows
-/// past 300 ms of asking and at once while it runs. Mutation: Create's
-/// accessible name left as its label.
+/// `IdentityCreating` with the name while it runs (its progress:
+/// `create_shows_its_progress_after_the_threshold_of_the_seeds_ask`).
+/// Mutation: Create's accessible name left as its label.
 #[test]
 fn create_is_read_as_checking_then_as_creating_by_name() {
     use interweave_human_ui_model::{AddFrom, AddValues};
@@ -5209,6 +5209,40 @@ fn create_is_read_as_checking_then_as_creating_by_name() {
     );
     assert!(shows(&view, &creating), "read as {creating:?}");
     assert!(view.window().get_add_form().create_running);
+}
+
+/// Cards §7.2's threshold, which the window times: Create read as
+/// `IdentityAddChecking` while the seed is asked shows no progress at
+/// once nor shortly before `PROGRESS_AFTER_MS`, and its progress at
+/// it; while Create runs, at once. Mutations: the threshold given to
+/// the window not ui-model's; the indicator at once; never.
+#[test]
+fn create_shows_its_progress_after_the_threshold_of_the_seeds_ask() {
+    use interweave_human_ui_model::{AddFrom, AddValues, PROGRESS_AFTER_MS};
+    let (mut view, mut model, mut root) = add_form(AddFrom::Identities, false, 1000.0);
+    assert!(shows(&view, text(UiText::IdentityAddChecking)), "control");
+    assert!(!create_progress(&view), "not at once");
+    // The form's opening settled the window for at most 20 ms of mock
+    // time since Create started waiting (`form_turn`).
+    i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(
+        PROGRESS_AFTER_MS - 25,
+    ));
+    slint::platform::update_timers_and_animations();
+    assert!(!create_progress(&view), "not before the threshold");
+    i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(25));
+    slint::platform::update_timers_and_animations();
+    assert!(create_progress(&view), "at the threshold");
+
+    let form = root.form.as_mut().expect("open");
+    form.seed_told(true);
+    form.edit(AddValues {
+        name: "Anna".to_owned(),
+        surname: String::new(),
+        photo: false,
+    });
+    assert!(form.create());
+    form_turn(&mut view, &mut model, &mut root);
+    assert!(create_progress(&view), "at once while it runs");
 }
 
 /// Whether Create's progress indicator is drawn: a progress ring inside

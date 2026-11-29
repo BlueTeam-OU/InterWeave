@@ -2846,7 +2846,7 @@ impl View {
                     | cards::CardsInput::KeyTryAgain
             )
         {
-            self.cards.page_inputs.push_back(input);
+            self.cards.page_inputs.push(input);
             return false;
         }
         let opens = matches!(input, cards::CardsInput::Open(_));
