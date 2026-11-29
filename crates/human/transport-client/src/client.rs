@@ -40,8 +40,8 @@ use interweave_human_store::{
 };
 use interweave_local_client_api::{
     AddressChange, AddressRefusal, AddressSource, AddressesChange, AdminBinding, AdminCapability,
-    AdminPort, AdminStatus, DataCapability, DataSessionBinding, DataSessionPort, LineChange,
-    LocalSessionEvent, SessionEvent, SessionRequest, TrustChange, TrustRefusal,
+    AdminPort, AdminStatus, CloseError, DataCapability, DataSessionBinding, DataSessionPort,
+    LineChange, LocalSessionEvent, SessionEvent, SessionRequest, TrustChange, TrustRefusal,
 };
 use interweave_transport_api::{
     BroadcastMessageV1, ChannelId, ConnectivitySummary, DirectDestination, DirectInboundState,
@@ -70,6 +70,31 @@ use interweave_human_client_api::{
 /// re-list unread (`ClientEvent::UnreadInStore`); the facade test
 /// `a_snapshot_past_the_cap_is_kept_in_the_store_and_announced` pins it.
 const HELD_CAP: usize = interweave_local_client_api::MAX_EVENT_QUEUE;
+
+/// What a session's close does with what the close hands back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Remainder {
+    /// Committed unread before the session counts as closed: every close
+    /// but a Remove's (`RETENTION.md` §4).
+    Commit,
+    /// Committed not at all: an identity's Remove (ADR-0061 decision 7).
+    Discard,
+}
+
+/// Whether the store failed committing what a close handed back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[must_use]
+enum StoreFailed {
+    Yes,
+    No,
+}
+
+/// Everything a close was handed, whether it returned it or failed
+/// carrying it: an error never drops what the closer received
+/// (`a_failed_close_hands_back_what_its_error_carries`).
+fn handed_back(closed: Result<Vec<SessionEvent>, CloseError>) -> Vec<SessionEvent> {
+    closed.unwrap_or_else(|e| e.remainder)
+}
 
 /// How many send attempts may be on the wire at once, across every
 /// destination: one per wire slot (`Flight`), and this many in all,
@@ -251,9 +276,21 @@ fn status_reader<A: AssertingBinding>(binding: &Arc<A>) -> ReadStatus<A::Admin> 
 
 /// A data session's open on its way, its joins made in it: owned, so a
 /// tick that finds it unanswered leaves it held and returns; dropped at
-/// [`OPEN_WAIT_MS`], which drops the session half made with it.
-type Opening<S> =
-    Pin<Box<dyn Future<Output = Result<(S, Option<EndpointId>), TransportError>> + Send>>;
+/// [`OPEN_WAIT_MS`], or by a close that ends its acquisition, which drops
+/// the session half made with it. Such a session is dropped unclosed:
+/// no close is asked of it, so nothing is handed back, and whatever its
+/// queue held between the lease and the drop is reachable by no one --
+/// the daemon ends it with the session, unread and uncommitted. A
+/// session the future closes itself, on a failed join, hands back what
+/// it had with the error, for the facade to commit ([`OpenFailed`]).
+type Opening<S> = Pin<Box<dyn Future<Output = Result<(S, Option<EndpointId>), OpenFailed>> + Send>>;
+
+/// An [`Opening`] that failed: its error, and what the session's close
+/// handed back if the open got as far as a session -- a join failed
+/// after the lease, so its queue can hold a message accepted in between.
+/// The future cannot reach the store, so the tick that reads it commits
+/// what it carries ([`TransportClient::hold`]).
+type OpenFailed = (TransportError, Vec<SessionEvent>);
 
 /// A future that ends `after` from now: the final close's bound on an
 /// open on its way, the one wait here measured on no caller's clock,
@@ -721,7 +758,9 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
             self.enter_degraded(now).await;
         }
         self.tick_storage(now);
-        self.tick_session(now);
+        if self.tick_session(now) == StoreFailed::Yes {
+            self.enter_degraded(now).await;
+        }
         self.tick_connectivity(now);
         self.land_ready(now).await;
         if matches!(self.state, SessionState::Ready { .. }) {
@@ -1038,10 +1077,10 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
     /// discarded and counted, never stored (`HUMAN-CHAT.md` §Consumers);
     /// and if the store cannot commit, nothing more is returned and the
     /// session goes [`SessionState::StorageDegraded`]. Whenever the facade
-    /// closes a session, what it holds at that moment is committed first
-    /// in one read; up to [`HELD_CAP`] of it is handed over on this and
-    /// later calls, and the rest stays unread in the store
-    /// ([`ClientEvent::UnreadInStore`]).
+    /// closes a session, what the close hands back is committed unread
+    /// before the session counts as closed; up to [`HELD_CAP`] of it is
+    /// handed over on this and later calls, and the rest stays unread in
+    /// the store ([`ClientEvent::UnreadInStore`]).
     pub async fn drain_inbound(&mut self, max: usize, now: u64) -> Vec<Inbound> {
         let mut received: Vec<Inbound> = Vec::new();
         while received.len() < max {
@@ -1071,10 +1110,10 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
         if degraded {
             self.enter_degraded(now).await;
         } else if lease_lost {
-            // What the session holds is committed before it is closed, in
-            // one read (`lose_session`): closing releases its queues, and
-            // what is in them was already accepted (agreed item 4b
-            // re-claims after).
+            // What the session holds is committed as it is closed, from
+            // what the close hands back (`lose_session`): closing releases
+            // its queues, and what is in them was already accepted (agreed
+            // item 4b re-claims after).
             self.lose_session(now).await;
         }
         received
@@ -1401,28 +1440,51 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
     }
 
     /// End the session; the facade does nothing more until dropped. What
-    /// the session's queue still holds is committed unread first, in one
-    /// read, as for a session lost: it was accepted, and the close
-    /// releases the queue (`DIRECT.md` §Graceful shutdown, A 2026-11-17;
+    /// the session's queue still held is what the close hands back, and
+    /// it is committed unread before the session counts as closed, as for
+    /// a session lost: it was accepted (`RETENTION.md` §4;
     /// `a_close_commits_what_the_session_still_held_unread`). A caller
     /// that stops the runtime puts it into its drain before this, so the
-    /// read is the queue's last.
+    /// close's hand-over is the queue's last.
     ///
     /// An open on its way is waited for first, for what is left of
     /// [`OPEN_WAIT_MS`] since it was asked -- never a fresh wait at the
-    /// close -- and the session it yields closed as a held one is. The daemon may
-    /// have granted its lease already -- anyone asking sees it the moment
-    /// it is granted, and the facade reads the answer only at its next
-    /// tick -- so dropping the open would end a leased session with no release
-    /// asked and none waited for. Waited for here and nowhere else: a
-    /// tick never waits for the daemon
+    /// close -- and the session it yields closed as a held one is. The
+    /// daemon may have granted its lease already -- anyone asking sees it
+    /// the moment it is granted, and the facade reads the answer only at
+    /// its next tick -- so dropping the open would end a leased session
+    /// with no release asked and none waited for. Waited for here and
+    /// nowhere else: a tick never waits for the daemon
     /// (`an_open_answered_unread_at_the_close_is_read_and_its_session_closed`,
     /// `an_open_never_answered_at_the_close_is_dropped_at_its_bound`,
     /// `an_open_asked_long_ago_is_waited_for_only_what_is_left_of_its_bound`).
     pub async fn close(&mut self) {
-        self.finish_opening().await;
-        self.take_the_rest().await;
-        self.close_session(None).await;
+        self.close_finally(Remainder::Commit).await;
+    }
+
+    /// End the session for an identity's Remove, committing NONE of what
+    /// the close hands back: the Remove deletes this identity's messages
+    /// on the person's confirmed choice, and the client admits nothing to
+    /// its store for that identity from the deletion until the Remove
+    /// completes (ADR-0061 decision 7; `RETENTION.md` §4: the one orderly
+    /// close that commits none;
+    /// `a_close_for_remove_commits_none_of_what_it_is_handed`). Otherwise
+    /// as [`Self::close`], an open on its way included: it is waited for
+    /// within the same bound, so a session it leased is closed and its
+    /// lease released before the Remove goes on, and what that session's
+    /// close -- or a failed join's, inside the open -- hands back is
+    /// discarded as the rest is.
+    pub async fn close_for_remove(&mut self) {
+        self.close_finally(Remainder::Discard).await;
+    }
+
+    /// The final close, both kinds: the open on its way finished within
+    /// its bound, then the session closed with `remainder`.
+    async fn close_finally(&mut self, remainder: Remainder) {
+        // A store that fails taking it counted the rest unstored; the
+        // facade is closing, so there is nothing more to degrade.
+        let _ = self.finish_opening(remainder).await;
+        let _ = self.close_session(None, remainder).await;
         self.reading = None;
         self.admin = None;
         self.set_state(SessionState::Closed);
@@ -1430,20 +1492,31 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
 
     /// The open on its way, if any, waited for until `close_open_wait`
     /// after it was asked: the session it yields is held, as a tick holds
-    /// it, for the close to take the rest of and release; one past its
-    /// bound is dropped. Counted from the asking, so a close after a long
-    /// silence waits only for the rest of the bound, and one past it not
-    /// at all.
-    async fn finish_opening(&mut self) {
+    /// it, for the close to release and commit or discard what it hands
+    /// back; one past its bound is dropped, as [`Opening`] says of a
+    /// session dropped unclosed. An open whose join failed closed its
+    /// session itself, and what that close handed back is committed here
+    /// unless `remainder` is [`Remainder::Discard`]. Counted from the
+    /// asking, so a close after a long silence waits only for the rest of
+    /// the bound, and one past it not at all.
+    async fn finish_opening(&mut self, remainder: Remainder) -> StoreFailed {
         let Some((_, asked, opening)) = self.opening.take() else {
-            return;
+            return StoreFailed::No;
         };
         let left = self.close_open_wait.saturating_sub(asked.elapsed());
         let bound = Box::pin(deadline(left));
-        if let Either::Left((Ok((session, endpoint)), _)) = select(opening, bound).await {
-            self.node_peer.learn(session.session().local_peer().clone());
-            self.session = Some(Arc::new(session));
-            self.leased = endpoint;
+        match select(opening, bound).await {
+            Either::Left((Ok((session, endpoint)), _)) => {
+                self.node_peer.learn(session.session().local_peer().clone());
+                self.session = Some(Arc::new(session));
+                self.leased = endpoint;
+                StoreFailed::No
+            }
+            Either::Left((Err((_, handed)), _)) => match remainder {
+                Remainder::Commit => self.hold(handed),
+                Remainder::Discard => StoreFailed::No,
+            },
+            Either::Right(((), _)) => StoreFailed::No,
         }
     }
 
@@ -1476,19 +1549,22 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
     /// daemon: the assertion and the open are each held across ticks,
     /// polled at each, and dropped at [`OPEN_WAIT_MS`]
     /// (`an_open_never_answered_holds_no_tick_and_reopens_at_its_bound`).
-    fn tick_session(&mut self, now: u64) {
+    /// The answer says whether the store failed committing what a failed
+    /// join's close handed back, for the tick to degrade: degrading closes
+    /// the session, and this part awaits nothing.
+    fn tick_session(&mut self, now: u64) -> StoreFailed {
         let SessionState::Reconnecting { next_at, .. } = self.state else {
-            return;
+            return StoreFailed::No;
         };
         if self.asserting.is_none() && self.opening.is_none() {
             if now < next_at {
-                return;
+                return StoreFailed::No;
             }
             let endpoint = match self.lease_target() {
                 Ok(endpoint) => endpoint,
                 Err(e) => {
                     self.open_failed(e, classify_open(e), now);
-                    return;
+                    return StoreFailed::No;
                 }
             };
             match (endpoint, &self.hiding) {
@@ -1512,21 +1588,21 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
                     let e = TransportError::Timeout;
                     self.open_failed(e, classify_assertion(e), now);
                 }
-                return;
+                return StoreFailed::No;
             };
             let Some((endpoint, _, _)) = self.asserting.take() else {
-                return;
+                return StoreFailed::No;
             };
             match answer {
                 Ok(()) => self.start_open(Some(endpoint), now),
                 Err(e) => {
                     self.open_failed(e, classify_assertion(e), now);
-                    return;
+                    return StoreFailed::No;
                 }
             }
         }
         let Some((since, _, opening)) = self.opening.as_mut() else {
-            return;
+            return StoreFailed::No;
         };
         let Some(answer) = opening.as_mut().now_or_never() else {
             if now.saturating_sub(*since) >= OPEN_WAIT_MS {
@@ -1536,7 +1612,7 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
                 let e = TransportError::Timeout;
                 self.open_failed(e, classify_open(e), now);
             }
-            return;
+            return StoreFailed::No;
         };
         self.opening = None;
         match answer {
@@ -1546,8 +1622,21 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
                 self.reopen_attempt = 0;
                 self.leased.clone_from(&endpoint);
                 self.set_state(SessionState::Ready { endpoint });
+                StoreFailed::No
             }
-            Err(e) => self.open_failed(e, classify_open(e), now),
+            // A failed join's session was closed inside the open, and what
+            // that close handed back is committed unread here, the open
+            // reaching no store. One the store could not commit degrades,
+            // as for any other inbound, not the join's retry: the answer
+            // tells the tick, which degrades
+            // (`a_failed_join_whose_remainder_meets_a_full_store_degrades_at_once`).
+            Err((e, handed)) => match self.hold(handed) {
+                StoreFailed::Yes => StoreFailed::Yes,
+                StoreFailed::No => {
+                    self.open_failed(e, classify_open(e), now);
+                    StoreFailed::No
+                }
+            },
         }
     }
 
@@ -1614,6 +1703,12 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
     /// The open of a session leasing `endpoint`, with its joins; a join
     /// that fails closes it. Answers the session and the endpoint it
     /// leased. Owned, so it is held across ticks rather than awaited.
+    ///
+    /// A session closed on a failed join had leased the endpoint and made
+    /// the joins before it, so its queue can hold a message accepted in
+    /// between: what that close hands back rides out with the error
+    /// ([`OpenFailed`]), and the facade commits it unread where it reads
+    /// the answer.
     fn opening(&self, endpoint: Option<EndpointId>) -> Result<Opening<B::Session>, TransportError> {
         let request = SessionRequest::new(
             self.config.client_kind.clone(),
@@ -1624,11 +1719,10 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
         let binding = Arc::clone(&self.binding);
         let channels = self.config.channels.clone();
         Ok(Box::pin(async move {
-            let session = binding.open(request).await?;
+            let session = binding.open(request).await.map_err(|e| (e, Vec::new()))?;
             for channel in channels {
                 if let Err(e) = session.join(channel).await {
-                    let _ = session.close().await;
-                    return Err(e);
+                    return Err((e, handed_back(session.close().await)));
                 }
             }
             Ok((session, endpoint))
@@ -1813,10 +1907,18 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
     /// Take the closing session's attempts off the wire: each row's
     /// outcome is unknown, as for a call pending when a session ends, and
     /// it is retried on the next session. `None` on the final close, which
-    /// reports nothing more.
-    async fn close_session(&mut self, now: Option<u64>) {
+    /// reports nothing more. What the close hands back -- the session
+    /// queue's remainder, from its `Ok` or carried in its error -- is
+    /// committed unread unless `remainder` is [`Remainder::Discard`]
+    /// (`RETENTION.md` §4); the answer says whether the store failed
+    /// taking it.
+    async fn close_session(&mut self, now: Option<u64>, remainder: Remainder) -> StoreFailed {
         // An assertion or an open not yet answered belongs to an
-        // acquisition this close ends; the next one asserts again.
+        // acquisition this close ends; the next one asserts again. The
+        // open is dropped, not finished: a session it had already opened
+        // ends unclosed, handing nothing back (`Opening`). Either final
+        // close finishes it first, within its bound (`finish_opening`),
+        // so only a close that ends an acquisition mid-way drops one.
         self.asserting = None;
         self.opening = None;
         // What has answered is settled first, an acceptance included: only
@@ -1837,23 +1939,30 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
                 self.failed(row_id, TransportError::CancellationRaced, now);
             }
         }
-        if let Some(session) = self.session.take() {
-            // The attempts that held it are gone, so it is the only owner;
-            // a debug build says so loudly if that stops holding, since the
-            // lease would then be released only when the last holder drops.
-            // A close that fails leaves nothing to undo: the binding ends
-            // the session either way.
-            match Arc::try_unwrap(session) {
-                Ok(session) => {
-                    let _ = session.close().await;
+        let Some(session) = self.session.take() else {
+            return StoreFailed::No;
+        };
+        // The attempts that held it are gone, so it is the only owner;
+        // a debug build says so loudly if that stops holding, since the
+        // lease would then be released only when the last holder drops.
+        // A close that fails leaves nothing to undo -- the binding ends
+        // the session either way -- but its error carries what it was
+        // handed, kept as an `Ok`'s is.
+        match Arc::try_unwrap(session) {
+            Ok(session) => {
+                let handed = handed_back(session.close().await);
+                match remainder {
+                    Remainder::Commit => self.hold(handed),
+                    Remainder::Discard => StoreFailed::No,
                 }
-                Err(shared) => {
-                    debug_assert_eq!(
-                        Arc::strong_count(&shared),
-                        1,
-                        "a session shared at its close"
-                    );
-                }
+            }
+            Err(shared) => {
+                debug_assert_eq!(
+                    Arc::strong_count(&shared),
+                    1,
+                    "a session shared at its close"
+                );
+                StoreFailed::No
             }
         }
     }
@@ -2062,18 +2171,14 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
         (received, lease_lost, degraded)
     }
 
-    /// Before the facade closes a session: commit what it holds into
-    /// `held`, so nothing already accepted is released with its queues.
-    /// ONE read, a snapshot of what is queued now -- not a loop until
-    /// empty, which inbound still arriving could keep going.
-    async fn take_the_rest(&mut self) {
-        let Some(session) = self.session.as_ref() else {
-            return;
-        };
-        let Ok(events) = session.events(usize::MAX).await else {
-            return;
-        };
-        let (got, _, _) = self.take(events);
+    /// Commit what a session's close handed back into `held`, so nothing
+    /// already accepted is lost with the session: the close took the
+    /// queue in the same step as the lease's end, so this is all of it
+    /// (`LOCAL-CLIENT.md`). A store that fails part way counts the rest
+    /// unstored, and the answer says so: the caller degrades, as for any
+    /// other inbound.
+    fn hold(&mut self, events: Vec<SessionEvent>) -> StoreFailed {
+        let (got, _, degraded) = self.take(events);
         let mut overflowed = false;
         for received in got {
             if !self.held.push(received) {
@@ -2085,6 +2190,11 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
             self.queue.push(ClientEvent::UnreadInStore {
                 not_handed_over: self.diagnostics.held_overflow,
             });
+        }
+        if degraded {
+            StoreFailed::Yes
+        } else {
+            StoreFailed::No
         }
     }
 
@@ -2216,22 +2326,20 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
     // --- session transitions -----------------------------------------------
 
     /// The session ended under us, or lost its lease or a join: re-open
-    /// with backoff. What it still holds is committed first -- a session
-    /// that lost its lease is alive and may hold accepted inbound; from a
-    /// dead one the read fails fast.
+    /// with backoff. What it still held is committed by the close -- a
+    /// session that lost its lease is alive and may hold accepted inbound;
+    /// a dead one's close hands back what it had read.
     async fn lose_session(&mut self, now: u64) {
-        self.take_the_rest().await;
-        if self.store.health() == StorageHealth::Degraded {
-            // The take met a full store: degraded, not merely reconnecting.
-            self.enter_degraded(now).await;
-            return;
-        }
-        self.close_session(Some(now)).await;
-        // The close settled what had answered, and a settle can meet a
-        // full store: degraded then, not merely reconnecting, as for the
-        // take above. No test reaches it: the store's test seams cannot
-        // make a terminal delete fail under its quota.
-        if self.store.health() == StorageHealth::Degraded {
+        let failed = self.close_session(Some(now), Remainder::Commit).await;
+        // The close committed what it was handed and settled what had
+        // answered, and either can meet a full store: degraded then, not
+        // merely reconnecting
+        // (`a_close_whose_take_meets_a_full_store_degrades_rather_than_reconnects`).
+        // A commit that failed degrades whatever the store's health says,
+        // as `drain_inbound` does; no test reaches a failure that leaves
+        // the health `Healthy`, nor the settle's: the store's test seams
+        // make neither.
+        if failed == StoreFailed::Yes || self.store.health() == StorageHealth::Degraded {
             self.enter_degraded(now).await;
             return;
         }
@@ -2253,7 +2361,10 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
             SessionState::Refused { problem } => self.refused_before_degrade = Some(*problem),
             SessionState::Ready { .. } | SessionState::Reconnecting { .. } => {}
         }
-        self.close_session(Some(now)).await;
+        // What the close hands back is committed as any inbound: a store
+        // that cannot take it counts it unstored (`RETENTION.md` §4); the
+        // facade is degrading already.
+        let _ = self.close_session(Some(now), Remainder::Commit).await;
         self.recheck_attempt = 0;
         self.next_recheck_at = now + RECHECK.delay(1, 0);
         self.set_state(SessionState::StorageDegraded);
@@ -2369,6 +2480,29 @@ fn trust_row(row: interweave_local_client_api::TrustedPeer) -> TrustRow {
 
 #[cfg(test)]
 mod tests {
+    /// A close that fails hands back what its error carries, as an `Ok`
+    /// does its list (`RETENTION.md` §4: committed "whether the close
+    /// returns it or, failing, carries it in its error"). Mutation:
+    /// `unwrap_or_default()` -- the failed close's event is lost.
+    #[test]
+    fn a_failed_close_hands_back_what_its_error_carries() {
+        use super::{CloseError, SessionEvent, handed_back};
+        use interweave_local_client_api::LocalSessionEvent;
+        use interweave_transport_api::{Health, TransportError};
+        let event = SessionEvent::Local(LocalSessionEvent::ServerState {
+            health: Health::Healthy,
+            connectivity: None,
+        });
+        assert_eq!(
+            handed_back(Err(CloseError {
+                code: TransportError::Timeout,
+                remainder: vec![event.clone()],
+            })),
+            vec![event.clone()]
+        );
+        assert_eq!(handed_back(Ok(vec![event.clone()])), vec![event]);
+    }
+
     use interweave_human_client_api::Connectivity;
     use interweave_test_support::endpoint_keys::endpoint_id;
     use interweave_transport_api::Health;
