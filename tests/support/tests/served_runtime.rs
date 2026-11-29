@@ -15,7 +15,7 @@ use interweave_local_client_api::{
     DataSessionPort as _,
 };
 use interweave_test_support::e2e::served::{
-    ServedRuntime, example_human_advertised, reset_advertise,
+    OverlayFault, ServedRuntime, example_human_advertised, reset_advertise,
 };
 use interweave_test_support::e2e::{Home, PATIENCE, free_port, human, lease_request, stranger};
 use interweave_transport_api::{TransportError, TransportRuntime as _};
@@ -199,4 +199,38 @@ async fn the_profile_is_locked_while_served() {
     assert!(refused.is_err(), "refused while served");
     served.stop().await;
     reset_advertise(&home, &human());
+}
+
+/// A failed overlay write, either fault, reaches the admin socket as
+/// `Internal`, the value in force stays the authored one, and the lease
+/// read on the runtime's side still answers; the CONTROL is the same
+/// call, no fault queued, answered `Ok` and in force. Mutation:
+/// `fail_overlay_writes` not forwarded to the runtime makes the first
+/// call `Ok`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_failed_overlay_write_answers_set_advertise_over_the_admin_socket() {
+    for fault in [OverlayFault::BeforeRename, OverlayFault::AfterRename] {
+        let home = home();
+        let served = ServedRuntime::start(&home).await;
+        assert!(served.advertised(&human()).await, "authored advertised");
+
+        served.fail_overlay_writes(vec![fault]).await;
+        let failed = set_advertise_over_ipc(&home, false).await;
+        assert_eq!(
+            failed,
+            Err(TransportError::Internal),
+            "{fault:?}: the failed write is answered Internal"
+        );
+        assert!(served.advertised(&human()).await, "{fault:?}: not in force");
+        assert!(
+            !read_bounded(&served).await,
+            "{fault:?}: the lease read answers"
+        );
+
+        set_advertise_over_ipc(&home, false)
+            .await
+            .expect("the control: the same call, no fault queued");
+        assert!(!served.advertised(&human()).await, "{fault:?}: in force");
+        served.stop().await;
+    }
 }
