@@ -8566,7 +8566,8 @@ identity's, the comparison is to the lease as it was on that day.
   publish is made to fail and to hold; whether the hold p2p-network-dev
   built for the one-at-a-time publish (#770) serves is theirs to say.
   The stage does not close on the scripted port alone. (Answered, and
-  "a real daemon" restated, by the note of 2026-11-29 below.)
+  "a real daemon" withdrawn for these cases, by the note of 2026-11-29
+  below.)
 
 **2026-11-26 (ii), the desktop holds the added identities, and an
 identity whose key is missing is leased.** For rust-ui-dev-02 (their
@@ -8797,13 +8798,13 @@ read at `main` 2c0e5d9b4, where no program under `crates/human` or
 hooked runtime behind the real IPC server.** For p2p-network-dev-02
 (their INFO 01a226a1-a28b), read at `main` f3d112510.
 
-- **The #770 seams do not reach a daemon a test spawns.**
-  `fail_publishes` and `hold_next_endpoint_publish` are compiled under
-  the composition's `test-hooks` feature, which `apps/transport-daemon`
+- **The publish seams do not reach a daemon a test spawns.**
+  `fail_publishes` and #770's `hold_next_endpoint_publish` are compiled
+  under the composition's `test-hooks` feature, which `apps/transport-daemon`
   takes as a dev-dependency and
   `tools/checks/check_shipped_test_hooks.sh` holds out of the release
-  graph. As this note is written their one user outside the
-  composition's own tests is
+  graph. As this note was first written their one user outside the
+  composition's own tests was
   `tests/android-e2e/tests/advertise_assertion.rs`, against the
   in-process runtime.
 - **The gate names a side, not a program.** "Observed from the
@@ -8848,10 +8849,11 @@ hooked runtime behind the real IPC server.** For p2p-network-dev-02
   guard alone keeps out of a release. Carrying the desktop half to
   the owner by name: not while a test can reach it.
 - **Owed before the stage closes.** A helper that serves the hooked
-  runtime on the two sockets (p2p-network-dev) and the four cases on
-  it (rust-ui-dev), on `main`. Until then the gate's desktop half
-  stays unmet for these cases and the scripted port alone does not
-  close the stage.
+  runtime on the two sockets (p2p-network-dev) and the cases on it
+  (rust-ui-dev), on `main`: six, the two hold cases and the four fail
+  cases of the "Made to fail" bullet. Until then the gate's desktop
+  half stays unmet for these cases and the scripted port alone does
+  not close the stage. (Met by the bullet below.)
 - **Landed 2026-11-29 (#797, `main` 76485a042).** The helper is
   `tests/support/src/e2e/served.rs` (`ServedRuntime`, with its own
   tests in `tests/support/tests/served_runtime.rs`), and the cases are
