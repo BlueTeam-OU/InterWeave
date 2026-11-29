@@ -21,6 +21,7 @@ pub mod cut;
 mod identities;
 mod identity_add;
 mod identity_flow;
+mod identity_remove;
 mod labels;
 mod look;
 mod model;
@@ -40,8 +41,8 @@ pub use identities::{
     AddControl, AliasLine, Badge, ComposerLine, FrontOutcome, HeldChange, HeldIdentity,
     HeldProblem, IDENTITY_CAP, Identities, IdentitiesPage, IdentityFocus, IdentityIntent,
     IdentityKey, IdentityPageView, IdentityRow, IdentityState, LockedEntry, NotificationOpened,
-    Pane, SWITCHING_HOLD_MS, Said, SendControl, ShownSwitchSnackbar, SwitchSnackbar, SwitchView,
-    Switched, Switcher, SwitcherRow, Transition, TryAgainControl,
+    OverflowItem, PageItem, Pane, SWITCHING_HOLD_MS, Said, SendControl, ShownSwitchSnackbar,
+    SwitchSnackbar, SwitchView, Switched, Switcher, SwitcherRow, Transition, TryAgainControl,
 };
 pub use identity_add::{
     AddDone, AddEnding, AddFocus, AddForm, AddFormView, AddFrom, AddIntent, AddValues,
@@ -51,6 +52,7 @@ pub use identity_flow::{
     Effect, IdentityFlow, Notice, RecoveryReason, ScreenId, Start, StepFailed, UncheckedRefused,
     Words,
 };
+pub use identity_remove::{DialogCancel, DialogRemove, RemoveDialogView, RemoveEnding};
 /// The store row an intent names, as the model hands it to a view.
 pub use interweave_human_core::RowId;
 pub use labels::{
