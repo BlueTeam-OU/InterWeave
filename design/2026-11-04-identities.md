@@ -1327,9 +1327,21 @@ where focus lands — with its dialog changed for ADR-0067:
   (below). Each of these calls waits at most the add's wait (§6.2) for
   its answer: a call with no answer in that time is handled as a lost
   answer. Its local steps (Remove's order, below) are bounded as
-  Save's write is (cards §5.2, "While Save runs"): the deletion of the
-  identity's rows waits at most 5 seconds in the facade's queue before
-  its first statement, and is dropped from the queue after that. The
+  Save's write is (cards §5.2, "While Save runs"): they begin within 5
+  seconds of the press or not at all. The key path, the Keystore alias
+  and the deletion of the identity's rows are taken up together, as
+  one act on the facade's queue, and when that act waits longer than 5
+  seconds there (a command ahead of it), it takes nothing: Remove ends
+  with `IdentityChangeFailed`'s Remove text, whose "Nothing was
+  changed" is then true, since the key is still at its path
+  (rust-ui-dev-02's QUESTION 01a22645, Q-B1). Once the act has begun,
+  the deletion waits only for the store's write lock (below).
+  **Alternative named:** take the key and then drop the deletion,
+  ending with `IdentityRemoveUnfinished`. Rejected: it would take the
+  key while knowing that the rows would stay, leaving the person an
+  identity that can neither send nor be used again, where ending before
+  the key leaves the identity whole and Remove chosen again does it all
+  (Nielsen's heuristic 5, error prevention). The
   deletion is one store transaction, holding its conversations,
   contacts, card and any replaces record that names it (ADR-0061
   decision 7, "that Remove's transaction"), as Save's write is one
@@ -1337,14 +1349,18 @@ where focus lands — with its dialog changed for ADR-0067:
   store's `BUSY_TIMEOUT` (5 s), for the write lock, and a refusal at
   any of its statements, or the app's process ending during it, leaves
   every row. So the rows are either all deleted or all kept, and a
-  deletion dropped or refused so is a failure at that step, before
+  deletion refused so is a failure at that step, before
   its rows were deleted (below). The key path's removal and the
   Keystore alias's deletion are each one call to the platform, which
   no software bound can cut without leaving unknown whether the key
   went; they are the stated exception to this rule, as the device's
   write is for Save. (Hypothesis: each ends in well under a second;
   falsified if a Remove on the Pixel 9a is seen to wait on either.)
-  So Remove ends. When Remove ends,
+  The close of the identity's session once its rows are deleted (the
+  items below) is bounded too: on the desktop it waits at most the IPC
+  client's close wait (`CLOSE_WAIT`, 10 seconds), and when an open of
+  that session is on its way, first at most that open's own wait, the
+  add's wait (rust-ui-dev-02's QUESTION 01a22645). So Remove ends. When Remove ends,
   the dialog closes, and where the app lands and where focus goes are
   what the end gives: cards §5.2's "Where it lands" when Remove is
   done (§11 F11), and the overflow button of the identity's page after
@@ -1386,8 +1402,7 @@ where focus lands — with its dialog changed for ADR-0067:
   - The snackbar is `IdentityRemoveUnfinishedRows` when the
     identity's rows were deleted before the failure, and
     `IdentityRemoveUnfinished` when they were not (a failure at the
-    Keystore alias, or at the deletion of the rows, dropped from the
-    queue or refused), so that it says what was removed (ADR-0061
+    Keystore alias, or at the deletion of the rows, refused), so that it says what was removed (ADR-0061
     decision 7). Neither is ever `IdentityChangeFailed`, and neither
     has an Undo. Each names the identity by
     the name the Remove dialog showed. The dialog has closed and focus
@@ -1772,7 +1787,7 @@ can, and the TalkBack rows of §14 are blocked until it does.
 | F26 | `CardDiscardChanges` opens on the add form, and closes (§6.2, "Leaving asks first") | as cards §5.2 gives it: Continue editing on opening; on Continue editing, the control that had focus when the dialog opened, or, if that control no longer exists, the control that cards §5.2's rule gives for that case; on Close without saving, where the leaving puts it | keyboard, with acceptance 10 (w) |
 | F27 | Try again under `IdentityAddWaitsSeed` (§6.2) | stays on Try again, inert, while the seed is asked; on a seed not answered, stays on Try again, enabled again; on a seed answered, as F25 | keyboard, with acceptance 10 (u) |
 | F28 | a settle finds a second identity while the card editor shows (§6.2, the settle) | if focus was on an item of the editor's overflow menu, the menu closes, and focus goes to the overflow button; when the overflow then holds no item (Make default and Turn off not offered there, cards §5.2), no overflow button is drawn, and focus goes to the page's title (rust-ui-dev-02's QUESTION 01a21fa9, U2); otherwise focus stays where it was | keyboard, with acceptance 10 (t)'s second variant, once with the first identity not the default (the overflow keeps an item) from Remove's change (its Make default), before which that run ends as the other (10 (t)) and once with it the default (it keeps none) |
-| F29 | Remove chosen in the identity Remove dialog (§7, "While Remove runs") | stays on Remove, its accessible name `IdentityRemoving`, while it runs; Tab and Shift+Tab do not reach the disabled Cancel; when it ends done, F11; when it ends with `IdentityChangeFailed`, `IdentityRemoveUnfinished` or `IdentityRemoveUnfinishedRows`, the overflow button of the identity's page | keyboard, with acceptance 13's refusal run, its run with the unlink made to fail, and a run whose remove answer is held past the add's wait; desktop screen reader: Remove read as "Removing {identity}" while it runs |
+| F29 | Remove chosen in the identity Remove dialog (§7, "While Remove runs") | stays on Remove, its accessible name `IdentityRemoving`, while it runs; Tab and Shift+Tab do not reach the disabled Cancel; when it ends done, F11; when it ends with `IdentityChangeFailed`, `IdentityRemoveUnfinished` or `IdentityRemoveUnfinishedRows`, the overflow button of the identity's page | keyboard, with acceptance 13's refusal run, its run with the unlink made to fail, a run whose remove answer is held past the add's wait, and 13a's run with a command held ahead of Remove's local steps; desktop screen reader: Remove read as "Removing {identity}" while it runs |
 | F30 | Create ends Done with the identity made and not held yet (§6.2) | the title of the screen Done lands on: Your identities with two or more held before, the card editor with one; when the identity is held later, F28 in the card editor, and otherwise focus stays where it was | keyboard, with acceptance 11b's runs |
 | F31 | Make default leaves the identity page's overflow with no item (§6.2's settle, the overflow button's rule) | the page's title; on its Undo, as cards §9 item 1's focus table gives it (the overflow button, back with Make default); on an Undo the device refuses, the page's title, with no button drawn | keyboard, with acceptance 14a and its refused-Undo run |
 | F32 | Create is inert while the form's photo is being prepared, and the preparation ends (§6.2, "A photo still being prepared") | stays where it was throughout: on Create, Create stays focused while inert and after it takes input again; on a photo button, as cards §5.2's photo step gives it | keyboard, with acceptance 11e: focus on Create while the picture is prepared, once to each of its three ends; desktop screen reader: Create read as `IdentityAddPhotoPreparing` while inert |
@@ -2441,13 +2456,15 @@ are on `main` (§1), so no case waits on one.
     Remove each change nothing; focus stays on Remove, which a desktop
     screen reader reads as "Removing {identity}". With the answer held
     past the add's wait, the list is read back and Remove ends as a
-    lost answer does (13's runs), within twice the add's wait and 10
-    seconds of the press (the rows' deletion's queue bound and its
-    transaction's one `BUSY_TIMEOUT`, with nothing else holding the store or
-    the key). In one more run a command is held ahead of the rows'
-    deletion on the facade's task for longer than 5 seconds: Remove
-    ends unfinished with `IdentityRemoveUnfinished`, the rows kept, the
-    device's remove not sent. In two more runs, on an identity with a
+    lost answer does (13's runs), within twice the add's wait, 10
+    seconds and, on the desktop, the session's close wait of the press
+    (the local steps' queue bound, the deletion's one `BUSY_TIMEOUT` and
+    `CLOSE_WAIT`, with nothing else holding the store or the key and no
+    open of the identity's session on its way). In one more run a
+    command is held ahead of Remove's local steps on the facade's task
+    for longer than 5 seconds: Remove ends with `IdentityChangeFailed`'s
+    Remove text, the key file still at its path, the rows kept and the
+    device's remove not sent; Remove chosen again then ends as done. In two more runs, on an identity with a
     conversation, a contact, a card and a replaces record naming it, a
     seam acts after the deletion's first statement: (a) it refuses the
     deletion's last statement, and Remove ends unfinished with

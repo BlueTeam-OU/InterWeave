@@ -568,6 +568,29 @@ this device's PeerId without using one of the person's labels reach the
 default; ADR-0061
 Operational implications). It does not put the identity in front.
 
+**A default that is no identity** (rust-ui-dev-02's QUESTION 01a22645,
+Q-B3). The profile's default endpoint can be a route that is no
+identity (an agent's endpoint, "Which identities can be removed",
+below). For every rule here the client then has no default: no row
+carries Default, `IdentityNoDefault` shows in its form for the number
+held, whose words stay true (people who write without a label reach
+none of the person's identities), and Make default is offered on any
+identity that is on. Unlike a profile with no default, a record names
+the way back: the endpoint that the list named the default. So its
+snackbar has Undo, `ConfirmDefaultSet` with its action, and with one
+identity `ConfirmDefaultSetOne` with Undo; the Undo makes that
+endpoint, by its EndpointId, the default again, and the snackbar
+names no identity for it. The Undo is withdrawn, its snackbar closed,
+as soon as a list that answers no longer holds that endpoint or holds
+it turned off, as it is when a previous default that is an identity
+is turned off or removed. Nothing on these screens names the route:
+the client shows none of the profile's own routes anywhere.
+**Left out deliberately:** a line saying that people who write
+without a label now reach that route. Whether the person may take the
+default from a route at all is architect-cto's (asked in the same
+QUESTION); if they rule that Make default is not offered then, this
+paragraph is revised and acceptance 25's run with it.
+
 **Which identities can be removed.** An identity is an endpoint the
 person holds as one: the first identity, the profile's authored `human`
 endpoint (`human-client-ui.md` §2 step 4), or one the client added (the
@@ -659,6 +682,61 @@ identity's key has changed something. The identity's page shows the
 missing key, and the snackbar is `IdentityRemoveUnfinished` or
 `IdentityRemoveUnfinishedRows` (identities
 §7).
+
+**While a change runs** (rust-ui-dev-02's QUESTION 01a22645, Q-B2).
+Make default, Turn off and Turn on, and the Undo of each, run at once,
+with no dialog, but each is a call to the device that can wait as long
+as the add's wait (identities §6.2) for its answer. From the moment
+one is chosen until it ends:
+
+- The menu has closed and focus stays on the overflow button (§9 item
+  1's focus table). The overflow button shows a progress indicator in
+  place of its icon, and its accessible name is `IdentityChanging`
+  ("Changing {identity}"; with one identity, its form that names no
+  identity), so a screen reader that reads it says the change is under
+  way; nothing is announced when it starts. The button still opens
+  its menu, and every item in it is shown disabled until the change
+  ends.
+- On every identity's page, Make default, Turn off, Turn on and Remove
+  are shown disabled, and so is the Undo of a snackbar still shown,
+  until the change ends: each of them is offered by the two
+  rules above, read from the state before the change, so one started
+  beside it could leave a default that is off or no identity on.
+- The rest of the app stays as it is: the card's fields and Save,
+  Back, the switch and every other screen. Leaving the page does not
+  stop the change. It ends where the person then is, its snackbar
+  shown on the screen in front, as every snackbar here names the
+  identity while two or more are held. Focus moves when it ends only
+  if it is still on that page's overflow button: to the page's title
+  when the button is then gone (identities §6.2, F31), else it stays.
+
+It ends in one of four ways:
+
+- **Done**: the device answers that the change is made; as above, with
+  its snackbar and, where this section gives one, its Undo.
+- **Refused**: the device refuses it; "When the device refuses", above.
+- **Its answer is lost**: `Internal`, any other error, the connection
+  to the device dropping, or no answer within the add's wait. The
+  client cannot tell from these whether the change was made (identities §7, D1), so
+  it reads the endpoint list back (`admin.endpoints.list`), waiting at
+  most the add's wait, as Remove does (identities §7). When the list
+  shows the change made (the default on this identity, or the identity
+  off or on), it ends as done; when it shows it not made, it ends as
+  refused, the page showing what the list says. A configuration left
+  ahead of the running device (the desktop's daemon wrote it and could
+  not apply it, ADR-0028) is not made in the list that answers and
+  may take effect at the device's next start; the next list that
+  answers then shows it, with no snackbar. This limit is carried by
+  name, as Remove carries it.
+- **Unknown**: the list does not answer either. The snackbar is
+  `IdentityChangeUnknown`, with the text for that action, naming the
+  identity while two or more are held, and no Undo; the page shows
+  what it showed before the change; and the next list that answers
+  shows what is true, with no snackbar of its own. Focus is as after a
+  refusal. **Alternative named:** `IdentityChangeFailed`, as
+  rust-ui-dev-02 proposed. Rejected: its "Nothing was changed" may
+  then be false, and this section keeps those words for when they are
+  true (Nielsen's heuristic 1, visibility of system status).
 
 **The photo.** Add a photo opens Android's Photo Picker (images only,
 one item) or the desktop's file dialog filtered to PNG and JPEG. The
@@ -1959,6 +2037,8 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
    | an identity added | its new row in the list | keyboard |
    | Add an identity at the bound | `IdentityLimit` | keyboard |
    | Make default, and its Undo | stays on the overflow button | keyboard |
+   | Make default, Turn off, Turn on or an Undo while it runs (§5.2, "While a change runs") | stays on the overflow button, its accessible name `IdentityChanging`; when the change ends, as the row for its end says if focus is still there (the page's title when the button is gone, identities F31), else it stays where the person moved it | keyboard, with item 25's held run; desktop screen reader: the button read as `IdentityChanging` while it runs |
+   | a change that ends unknown (§5.2) | the identity page's overflow button, as after a refusal | keyboard, with item 25's run whose list is held too |
    | Remove this identity: the dialog opens / is cancelled | Cancel / the overflow button | keyboard |
    | an identity removed, two or more left (in front or not) | the next row, else the previous | keyboard |
    | an identity removed, one left | Chats' title | keyboard |
@@ -2245,8 +2325,22 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
     is off or no identity on (the sequence: Make default X, Turn off
     `human`, then Make default `human` is not offered and Remove X is
     not offered); a refused call shows `IdentityChangeFailed` and
-    changes nothing; with one identity and no default, its card page
-    shows `IdentityNoDefault` and Make default, which then has no Undo,
+    changes nothing; with the device's answer to Make default held
+    for 10 seconds, the overflow button shows its progress indicator
+    and reads `IdentityChanging`, its menu's items and Remove on every
+    identity's page are disabled, and Back leaves the page while the
+    change goes on, its snackbar shown on the screen in front; with
+    the answer made `Internal`, the list read back decides, done when
+    it shows the new default and `IdentityChangeFailed` when it does
+    not; with the list held past the add's wait as well,
+    `IdentityChangeUnknown` shows, the page as before, and the next
+    list that answers shows the true default with no snackbar; with
+    the profile's default on an agent's endpoint, `IdentityNoDefault`
+    shows, Make default is offered on an identity that is on, its
+    snackbar has Undo, and the Undo makes the agent's endpoint the
+    default again (the list read back names it); with one identity and
+    no default, its card page shows `IdentityNoDefault` and Make
+    default, which then has no Undo,
     and its snackbar and any refusal use their one-identity
     forms, without the word "identity"; it deletes nothing,
     lists the identity as off, leaves it in front if it was, refuses
@@ -2497,8 +2591,8 @@ and are for them to write.
 | `MakeDefault` | Make default | §5.2 overflow |
 | `IdentityIsDefault` | This is your default identity. | §5.2 line |
 | `IdentityDefaultHelp` | People who write to your PeerId without using one of your labels reach your default identity. | §5.2 helper, with two or more identities only; ADR-0061: "which identity a stranger reaches" |
-| `ConfirmDefaultSet` | {identity} is now your default identity | snackbar, with Undo; without Undo when there was no default before |
-| `ConfirmDefaultSetOne` | People who write to your PeerId without using your label now reach you. | snackbar after Make default with one identity held, no Undo; must not use the word "identity" |
+| `ConfirmDefaultSet` | {identity} is now your default identity | snackbar, with Undo; without Undo when there was no default before (a default on a route that is no identity counts as one before, so the snackbar then has Undo, §5.2) |
+| `ConfirmDefaultSetOne` | People who write to your PeerId without using your label now reach you. | snackbar after Make default with one identity held, no Undo, except after a default on a route that is no identity, when it has Undo (§5.2, "A default that is no identity"); must not use the word "identity" |
 | `RemoveIdentity` | Remove this identity | §5.2 overflow |
 | `IdentityRemoveDefault` | To remove this identity, first make another identity the default. | §5.2, on the default identity |
 | `IdentityRemoveTitle` | Remove {identity}? | dialog title |
@@ -2512,6 +2606,8 @@ and are for them to write.
 | `IdentityDefaultNeedsOn` | To make this identity the default, first turn it on. | §5.2, on an identity that is off |
 | `IdentityChangeFailed` | Make default, one identity: Could not set the default. Nothing was changed. Make default, two or more identities: Could not make {identity} the default. Nothing was changed. Remove: Could not remove {identity}. Nothing was changed. Turn off: Could not turn off {identity}. Nothing was changed. Turn on: Could not turn on {identity}. Nothing was changed. | snackbar when the device refuses Make default, Remove, Turn off or Turn on (not a Remove that fails after its key is taken: identities §7's `IdentityRemoveUnfinished` and `IdentityRemoveUnfinishedRows`); one whole text per action, each saying nothing was changed and, with two or more identities, naming the identity (language-culture-en: a button's words placed into a sentence cannot be translated or reordered); with one identity, Make default's form names no identity and does not use the word; the one-identity Make default form added in round 5 |
 | `IdentityNoDefault` | One identity: People who write to your PeerId without using your label do not reach you. To let them reach you, choose Make default in the menu on this page. Two or more identities: You have no default identity. People who write to your PeerId without using one of your labels do not reach any of your identities. To set a default, open an identity that is turned on and choose Make default. | §5.1, when the profile has no default; must say who is not reached; with one identity, a one-identity form on the card page, naming no identity, saying people who write to the PeerId without the label do not reach the person and that Make default in the page's menu fixes it; the one-identity form added in round 4 |
+| `IdentityChanging` | Two or more identities: Changing {identity}. One identity: Setting the default | the overflow button's accessible name while Make default, Turn off, Turn on or an Undo of one runs (§5.2, "While a change runs"); never visible text; the one-identity form is reached only by Make default and its Undo, and does not use the word "identity"; new text, proposal, as identities §13's `IdentityRemoving` |
+| `IdentityChangeUnknown` | Make default, one identity: Could not tell whether the default was set. This page shows it once that is known. Make default, two or more identities: Could not tell whether {identity} is now the default. This page shows it once that is known. Turn off: Could not tell whether {identity} was turned off. This page shows it once that is known. Turn on: Could not tell whether {identity} was turned on. This page shows it once that is known. | snackbar when a change's answer is lost and the list read back does not answer (§5.2, "While a change runs"), no Undo; one whole text per action, as `IdentityChangeFailed`; must not say that nothing was changed, nor that it was; must say the page will show which; new text, proposal |
 | `IdentityRemoveConfirm` | Remove | dialog primary, in `error` |
 | `IdentitySwitch` | Identity: {identity}. Switch identity | the switch's accessible name |
 | `IdentityOthersUnread` | One other identity: 1 unread message in your other identity / {n} unread messages in your other identity. Two or more other identities: 1 unread message in your other identities / {n} unread messages in your other identities. | the switch's badge, accessible; plural rules language-culture's |
