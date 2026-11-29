@@ -431,8 +431,10 @@ pub fn open_read_only(
 ///
 /// No store at all -- no human directory, or one holding no store -- is
 /// no record, and so is a store from before the record's table
-/// (`a_store_with_no_pending_adds_table_reads_no_record`); where there is
-/// no store the read creates nothing. Beside a store that is there it
+/// (`a_store_with_no_pending_adds_table_reads_no_record`) and a store not
+/// yet encrypted, or whose rewrite a crash stopped, which holds no row
+/// (the comment at the survey below); where there is no store the read
+/// creates nothing, and a store not yet encrypted it does not open. Beside a store that is there it
 /// may leave the `-wal` and `-shm` SQLite reads a WAL store through,
 /// with the database's own mode, and a client's next open takes them
 /// (measured in `the_read_changes_no_byte_of_the_database_and_raises_no_marker`).
@@ -453,8 +455,25 @@ pub fn pending_adds_read_only(
     }
     let dir = profile_config::resolve_owned_private_dir_within(&names.dir, paths.boundary())
         .map_err(|e| StoreError::from_persist(&names.dir, e))?;
-    if survey(&Names { dir })? == StoreFiles::None {
-        return Ok(Vec::new());
+    match survey(&Names { dir })? {
+        // A STORE NOT YET REWRITTEN, OR WHOSE REWRITE A CRASH STOPPED,
+        // HOLDS NO PENDING-ADD ROW, so it is no record and nothing is
+        // opened: a row is written only through a keyed open, which
+        // finishes the rewrite before it hands out a store; migration 15
+        // makes the table empty and nothing writes a row before the
+        // rewrite, whose copy -- the `.encrypted` of the last two states
+        // -- is of that empty table. A plaintext from before the table
+        // has none at all. Reading one would answer a key it never had,
+        // or the engine's refusal of a plaintext file, for a record that
+        // cannot exist (#797 review, F2;
+        // `a_plaintext_store_reads_no_record_and_is_left_as_it_was`,
+        // `a_store_whose_rewrite_stopped_before_the_rename_reads_no_record`).
+        StoreFiles::None
+        | StoreFiles::Plaintext
+        | StoreFiles::ExportUnfinished
+        | StoreFiles::ScrubUnfinished
+        | StoreFiles::RenameUnfinished => return Ok(Vec::new()),
+        StoreFiles::Encrypted | StoreFiles::Unlisted(_) => {}
     }
     let mut conn = open_read_only(paths, cipher)?;
     // The version, the table and the rows read in one transaction, so

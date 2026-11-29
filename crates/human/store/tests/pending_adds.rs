@@ -494,3 +494,64 @@ fn a_store_that_does_not_open_is_an_error_and_never_an_empty_record() {
         other => panic!("a newer store is an error: {other:?}"),
     }
 }
+
+/// A plaintext store -- one no keyed open has rewritten yet -- holds no
+/// pending-add row, so it reads no record rather than an error naming a
+/// key it never had; and the read creates no key file and changes no
+/// byte of it. Mutation: no `Plaintext` arm at the survey --
+/// `Err(AtRest(KeyMissing))`.
+#[test]
+fn a_plaintext_store_reads_no_record_and_is_left_as_it_was() {
+    let (_dir, paths) = profile();
+    let db = db_path(&paths);
+    drop(open(&db));
+    let key = interweave_human_store::store_key::key_path(&paths);
+    assert!(!key.exists(), "the premise: a plaintext store has no key");
+    assert_eq!(
+        at_rest::inspect(&paths, &FilesystemCustody)
+            .expect("a report")
+            .files,
+        at_rest::StoreFiles::Plaintext,
+        "the premise"
+    );
+    let before = database_now(&db);
+    let companions = std::fs::read_dir(paths.human_dir())
+        .expect("the directory")
+        .count();
+    std::thread::sleep(std::time::Duration::from_millis(50));
+
+    assert_eq!(read_only(&paths).expect("a plaintext store"), Vec::new());
+
+    assert!(!key.exists(), "the read made no key file");
+    assert_eq!(database_now(&db), before, "no byte, same time");
+    assert_eq!(
+        std::fs::read_dir(paths.human_dir())
+            .expect("the directory")
+            .count(),
+        companions,
+        "the read made no file beside it"
+    );
+}
+
+/// A rewrite a crash stopped before its rename leaves the complete
+/// encrypted copy alone, under its own name: that copy holds no
+/// pending-add row, and the read answers no record rather than the
+/// engine's refusal of a database that is not there. Mutation: no
+/// `RenameUnfinished` arm at the survey -- an error, the database file
+/// missing.
+#[test]
+fn a_store_whose_rewrite_stopped_before_the_rename_reads_no_record() {
+    let (_dir, paths) = profile();
+    drop(open_profile(&paths));
+    std::fs::rename(db_path(&paths), paths.human_dir().join(at_rest::ENCRYPTED))
+        .expect("the store back under the copy's name");
+    assert_eq!(
+        at_rest::inspect(&paths, &FilesystemCustody)
+            .expect("a report")
+            .files,
+        at_rest::StoreFiles::RenameUnfinished,
+        "the premise"
+    );
+
+    assert_eq!(read_only(&paths).expect("an unfinished rename"), Vec::new());
+}
