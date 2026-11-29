@@ -705,6 +705,27 @@ impl ReachabilityManager {
         Ok(self.rederive(now_ms))
     }
 
+    /// Whether `address` holds FRESH FAILURE evidence of its own from
+    /// some server and is not in the verdict's verified addresses: the
+    /// test a relay server's operator-declared address is withheld on
+    /// (ADR-0035, "A relay server on an operator-declared address", rule
+    /// 4). Per address and server, from the evidence `record_outcome`
+    /// keeps, fresh for the evidence TTL as the verdict's derivation
+    /// reads it. The profile-wide verdict does NOT decide it: a
+    /// `NotVerified` that a failure on ANOTHER candidate produced says
+    /// nothing about this one. No evidence at all is `false`, since the
+    /// declaration stands in for evidence that is missing. Pinned by
+    /// `a_declared_address_is_withheld_on_its_own_fresh_failure_alone`.
+    #[must_use]
+    pub fn fresh_failure_unverified(&self, address: &str, now_ms: u64) -> bool {
+        let ttl = self.config.success_evidence_ttl_ms;
+        !self.state.verified_addresses().iter().any(|a| a == address)
+            && self
+                .evidence
+                .iter()
+                .any(|((a, _), e)| a == address && e.fresh_failure(ttl, now_ms).is_some())
+    }
+
     /// Drop expired evidence and re-derive the state.
     pub fn expire_evidence(&mut self, now_ms: u64) -> Option<ConnectivityChanged> {
         self.rederive(now_ms)
@@ -2143,6 +2164,45 @@ mod tests {
                 last_failure_at_ms: Some(TTL + 1)
             }
         );
+    }
+
+    #[test]
+    fn a_declared_address_is_withheld_on_its_own_fresh_failure_alone() {
+        // NO EVIDENCE: nothing to stand against, so not withheld.
+        let mut m = manager_with(&[S1, S2, S3]);
+        assert!(!m.fresh_failure_unverified(A, 0));
+        // A FAILURE ON ANOTHER CANDIDATE ONLY: the verdict is
+        // `NotVerified`, and that is not this address's evidence.
+        let _ = m
+            .record_outcome(B, &peer(S1), ProbeOutcome::Unreachable, 0)
+            .accepted();
+        assert!(matches!(m.state(), ReachabilityVerdict::NotVerified { .. }));
+        assert!(
+            !m.fresh_failure_unverified(A, 1),
+            "the profile-wide verdict must not decide it"
+        );
+        // ITS OWN FRESH FAILURE, from one server: withheld, to the TTL.
+        let _ = m
+            .record_outcome(A, &peer(S1), ProbeOutcome::Unreachable, 10)
+            .accepted();
+        assert!(m.fresh_failure_unverified(A, 11));
+        assert!(m.fresh_failure_unverified(A, 10 + TTL - 1));
+        // AGED PAST THE TTL: silence again, not withheld.
+        assert!(!m.fresh_failure_unverified(A, 10 + TTL));
+        // VERIFIED with one dissenting failure beside the quorum: not
+        // withheld, since the address is verified.
+        let mut m = manager_with(&[S1, S2, S3]);
+        let _ = m
+            .record_outcome(A, &peer(S1), ProbeOutcome::Reachable, 0)
+            .accepted();
+        let _ = m
+            .record_outcome(A, &peer(S2), ProbeOutcome::Reachable, 1)
+            .accepted();
+        let _ = m
+            .record_outcome(A, &peer(S3), ProbeOutcome::Unreachable, 2)
+            .accepted();
+        assert_eq!(m.state().verified_addresses(), [A.to_owned()]);
+        assert!(!m.fresh_failure_unverified(A, 3));
     }
 
     #[test]
