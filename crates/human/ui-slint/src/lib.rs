@@ -2834,7 +2834,8 @@ impl View {
         // On the page of an identity behind the front, the editor's acts
         // are that identity's: held for `take_page_events`, which resolves
         // them against its own model, never taken as the front's.
-        if self.cards.behind
+        if let Some(owner) = self.cards.behind_key.clone()
+            && self.cards.behind
             && matches!(
                 input,
                 cards::CardsInput::Close
@@ -2846,7 +2847,7 @@ impl View {
                     | cards::CardsInput::KeyTryAgain
             )
         {
-            self.cards.page_inputs.push(input);
+            self.cards.page_inputs.push(&owner, input);
             return false;
         }
         let opens = matches!(input, cards::CardsInput::Open(_));

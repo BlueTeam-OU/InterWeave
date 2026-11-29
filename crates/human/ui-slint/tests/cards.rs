@@ -6125,6 +6125,85 @@ fn save_on_a_page_behind_waits_for_its_own_model() {
     );
 }
 
+/// Inputs held for the page of an identity behind the front are that
+/// page's alone: a Save held on B's page, the page closed before a page
+/// turn took it, is never applied to the page of A opened after, though
+/// A is behind the front too. Mutation: held inputs kept whatever page
+/// the model shows.
+#[test]
+fn inputs_held_for_a_page_that_went_reach_no_other_page() {
+    use interweave_human_ui_model::{IdentityIntent, IdentityKey};
+    let mut view = second_view();
+    record_picks(&mut view);
+    view.window()
+        .window()
+        .set_size(slint::LogicalSize::new(1000.0, 1600.0));
+    let mut model = held_model(3);
+    model.identity_shown(ada(
+        false,
+        interweave_human_ui_model::OwnKey::Ready {
+            fingerprint: "0123456789abcdef".to_owned(),
+        },
+    ));
+    let behind = behind_model();
+    let ids = model.identities_mut();
+    ids.act(IdentityIntent::OpenIdentities, false);
+    ids.act(
+        IdentityIntent::OpenRow(IdentityKey::new(endpoint_id("id1").as_str())),
+        false,
+    );
+    page_turn(&mut view, &mut model, &behind);
+    assert_eq!(view.window().get_own_given(), "Bruno", "B's page");
+
+    view.window().set_own_given("Bruna".into());
+    press(&view, text(UiText::Save));
+    // The front's take holds the Save; no page turn takes it.
+    let front: Vec<_> = view.take_events(&model);
+    assert!(front.is_empty(), "{front:?}");
+    model.identities_mut().act(IdentityIntent::ClosePage, false);
+    view.render(&model);
+    settle();
+    model.identities_mut().act(
+        IdentityIntent::OpenRow(IdentityKey::new(endpoint_id("id2").as_str())),
+        false,
+    );
+    view.render(&model);
+    settle();
+    let (page, front) = page_turn(&mut view, &mut model, &behind);
+    let saved = |i: &Intent| matches!(i, Intent::SetOwnCard { .. });
+    assert!(!page.iter().any(saved), "{page:?}");
+    assert!(!front.iter().any(saved), "{front:?}");
+}
+
+/// A Save held on a page behind the front, then Contacts from the app
+/// options in the same take -- the fields as saved, so nothing asks
+/// first: the Save is still that identity's and is carried out, and the
+/// Contacts page the person went to stays shown, neither closed by the
+/// late Save nor replaced by Your identities, which the page was over.
+/// Mutations: the late Save closing the cards as a shown editor's does;
+/// the page's take-over told the model as its Back.
+#[test]
+fn a_save_held_then_contacts_saves_and_keeps_contacts() {
+    let (mut view, mut model, behind) = behind_page();
+    press(&view, text(UiText::Save));
+    contacts_from_the_app_options(&view);
+    assert!(!view.window().get_own_discard_open(), "nothing asked");
+    let (page, _front) = page_turn(&mut view, &mut model, &behind);
+    assert!(
+        page.iter().any(|i| matches!(
+            i,
+            Intent::SetOwnCard { name, .. } if name == "Bruno"
+        )),
+        "{page:?}"
+    );
+    assert!(!model.identities().identities_open(), "the list left too");
+    assert_eq!(
+        cards_page(&view),
+        interweave_human_ui_slint::CardsPage::Contacts,
+        "Contacts kept"
+    );
+}
+
 /// Identities §6.2 "Its Copy" and acceptance 8: Copy, named
 /// `CopyAliasName`, puts the alias alone on the clipboard and says
 /// `AliasCopied`, focus staying on Copy; a copy the platform refuses says

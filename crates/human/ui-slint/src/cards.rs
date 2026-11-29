@@ -20,9 +20,10 @@ use std::rc::Rc;
 
 use interweave_human_ui_model::{
     AcceptLine, AddFrom, AddIntent, AddValues, Avatar, AvatarHue, CardAnswer, ContactView,
-    ContactsState, ConversationKey, FocusTarget, IdentityIntent, Intent, KeyProblem, KeyStep,
-    KeyView, OwnPhotoStep, Photo, PhotoChange, PhotoEdit, PhotoState, ProposalItem, ProposalNote,
-    RowId, UiModel, UiText, ViewEvent, fill, isolated, name_problem, placeholder_en, short_peer,
+    ContactsState, ConversationKey, FocusTarget, IdentityIntent, IdentityKey, Intent, KeyProblem,
+    KeyStep, KeyView, OwnPhotoStep, Photo, PhotoChange, PhotoEdit, PhotoState, ProposalItem,
+    ProposalNote, RowId, UiModel, UiText, ViewEvent, fill, isolated, name_problem, placeholder_en,
+    short_peer,
 };
 
 use interweave_transport_api::EndpointId;
@@ -665,6 +666,8 @@ pub(crate) struct CardScreens {
     /// drawn from that identity's model ([`View::render_page`]), and what
     /// the person does on it waits for [`View::take_page_events`].
     pub(crate) behind: bool,
+    /// Whose that page is, while [`Self::behind`].
+    pub(crate) behind_key: Option<IdentityKey>,
     /// What the person did on that page, held for its own model.
     pub(crate) page_inputs: PageInputs,
     /// The add form's values a page opens holding, its card not saved
@@ -686,7 +689,9 @@ pub(crate) struct CardScreens {
 /// between two page turns: as many as the view's own input queue; one
 /// past it is refused (`page_inputs_past_the_cap_are_refused`). Only a
 /// root that carries such pages opens one (app-core's
-/// `ModelSide::carries_pages`), and it drains them each pump.
+/// `ModelSide::carries_pages`); its `page_turn` drains them while the
+/// page is that identity's, and a render that finds the model showing no
+/// page of that identity drops them (`PageInputs::owner`).
 const PAGE_INPUT_CAP: usize = crate::INPUT_CAP;
 
 /// What the person did on the page of an identity behind the front,
@@ -695,17 +700,37 @@ const PAGE_INPUT_CAP: usize = crate::INPUT_CAP;
 pub(crate) struct PageInputs {
     queue: std::collections::VecDeque<CardsInput>,
     refused: u64,
+    /// Whose page the inputs were made on: they are resolved only
+    /// against that identity's model, and dropped once the model shows
+    /// no page of it behind the front -- a switch, or the page closed
+    /// before a page turn took them -- so another identity's page never
+    /// takes them (`inputs_held_for_a_page_that_went_reach_no_other_page`).
+    owner: Option<IdentityKey>,
 }
 
 impl PageInputs {
-    /// Hold `input`, or refuse it at the cap.
-    pub(crate) fn push(&mut self, input: CardsInput) -> bool {
+    /// Hold `input`, made on `owner`'s page, or refuse it at the cap.
+    /// Inputs held for another identity's page are dropped first.
+    pub(crate) fn push(&mut self, owner: &IdentityKey, input: CardsInput) -> bool {
+        if self.owner.as_ref() != Some(owner) {
+            self.queue.clear();
+            self.owner = Some(owner.clone());
+        }
         if self.queue.len() >= PAGE_INPUT_CAP {
             self.refused = self.refused.saturating_add(1);
             return false;
         }
         self.queue.push_back(input);
         true
+    }
+
+    /// The model shows `page`'s identity's page behind the front, or no
+    /// such page: inputs held for any other are dropped.
+    fn keep_for(&mut self, page: Option<&IdentityKey>) {
+        if self.owner.is_some() && self.owner.as_ref() != page {
+            self.queue.clear();
+            self.owner = None;
+        }
     }
 }
 
@@ -759,6 +784,18 @@ impl ModelPage {
             Self::Identities => Leaving::Identity(IdentityIntent::CloseIdentities),
             Self::AddForm(_) => Leaving::Add(AddIntent::Leave),
             Self::Page => Leaving::Identity(IdentityIntent::ClosePage),
+        }
+    }
+
+    /// What tells the model another page took the pane from it: an
+    /// identity's page, over Your identities, leaves the list with it,
+    /// since its own close returns to the list, which would then be
+    /// opened again over the page the person went to
+    /// (`a_save_held_then_contacts_saves_and_keeps_contacts`).
+    const fn taken_over(self) -> Leaving {
+        match self {
+            Self::Page => Leaving::Identity(IdentityIntent::CloseIdentities),
+            page => page.close(),
         }
     }
 }
@@ -970,43 +1007,7 @@ impl View {
                 }
             }
             CardsInput::SaveOwn(given, surname) => {
-                let given = given.trim().to_owned();
-                let surname = surname.trim().to_owned();
-                let given_problem = name_problem(&given);
-                let surname_problem = (!surname.is_empty())
-                    .then(|| name_problem(&surname))
-                    .flatten();
-                self.cards.own_errors = (
-                    given_problem.map_or_else(String::new, |p| text(p.text()).to_owned()),
-                    surname_problem.map_or_else(String::new, |p| text(p.text()).to_owned()),
-                );
-                if given_problem.is_some() || surname_problem.is_some() {
-                    let first = if given_problem.is_some() {
-                        "own-given"
-                    } else {
-                        "own-surname"
-                    };
-                    self.focus_key(first.to_owned());
-                    return Vec::new();
-                }
-                if model.identity().is_none() {
-                    return Vec::new();
-                }
-                // Closed back to where it was opened from, as Back closes
-                // it (design 5.2).
-                window.invoke_cards_left();
-                self.close_cards(&window);
-                self.return_from_cards(&window);
-                // Its key step closes with the page, as on Back; the photo
-                // chosen goes with the save itself.
-                return vec![
-                    Intent::SetOwnCard {
-                        name: given,
-                        surname: (!surname.is_empty()).then_some(surname),
-                        photo: model.own_photo_edit(),
-                    },
-                    Intent::CloseKeyStep,
-                ];
+                return self.save_own(model, &given, &surname, true);
             }
             photo @ (CardsInput::RemoveOwnPhoto
             | CardsInput::ChoosePhoto
@@ -1111,6 +1112,64 @@ impl View {
     fn forget_page(&mut self) {
         self.abandon_photo_pick();
         self.cards.forget_returns();
+    }
+
+    /// The editor's Save: the card's input rules first, whose problems
+    /// show under their fields when the editor is `shown`; then the
+    /// editor, if `shown`, closes back to where it was opened from, as
+    /// Back closes it (design 5.2). Not shown -- a Save held for a page
+    /// the person has since left -- the save goes on and nothing the
+    /// person sees now is closed.
+    fn save_own(
+        &mut self,
+        model: &UiModel,
+        given: &str,
+        surname: &str,
+        shown: bool,
+    ) -> Vec<Intent> {
+        let window = self.window.clone_strong();
+        let given = given.trim().to_owned();
+        let surname = surname.trim().to_owned();
+        let given_problem = name_problem(&given);
+        let surname_problem = (!surname.is_empty())
+            .then(|| name_problem(&surname))
+            .flatten();
+        if given_problem.is_some() || surname_problem.is_some() {
+            if shown {
+                self.cards.own_errors = (
+                    given_problem.map_or_else(String::new, |p| text(p.text()).to_owned()),
+                    surname_problem.map_or_else(String::new, |p| text(p.text()).to_owned()),
+                );
+                let first = if given_problem.is_some() {
+                    "own-given"
+                } else {
+                    "own-surname"
+                };
+                self.focus_key(first.to_owned());
+            }
+            return Vec::new();
+        }
+        if shown {
+            self.cards.own_errors = (String::new(), String::new());
+        }
+        if model.identity().is_none() {
+            return Vec::new();
+        }
+        if shown {
+            window.invoke_cards_left();
+            self.close_cards(&window);
+            self.return_from_cards(&window);
+        }
+        // Its key step closes with the page, as on Back; the photo chosen
+        // goes with the save itself.
+        vec![
+            Intent::SetOwnCard {
+                name: given,
+                surname: (!surname.is_empty()).then_some(surname),
+                photo: model.own_photo_edit(),
+            },
+            Intent::CloseKeyStep,
+        ]
     }
 
     /// The editor closing: the request it waits on, if any, is no longer
@@ -1272,7 +1331,16 @@ impl View {
     /// (`the_list_closes_when_another_page_takes_the_pane`).
     /// Tell the model the person left `page`.
     fn tell_left(&self, page: ModelPage) {
-        match page.close() {
+        self.tell(page.close());
+    }
+
+    /// Tell the model another page took the pane from `page`.
+    fn tell_taken_over(&self, page: ModelPage) {
+        self.tell(page.taken_over());
+    }
+
+    fn tell(&self, leaving: Leaving) {
+        match leaving {
             Leaving::Identity(intent) => self.identities.queue(&self.shared, intent),
             Leaving::Add(intent) => self.add_forms.queue(&self.shared, intent),
         }
@@ -1350,7 +1418,7 @@ impl View {
                     && !matches!(page, ModelPage::AddForm(_)) =>
             {
                 if !std::mem::replace(&mut self.cards.model_leaving, true) {
-                    self.tell_left(page);
+                    self.tell_taken_over(page);
                 }
             }
             Some(page) => {
@@ -1390,11 +1458,23 @@ impl View {
     /// Whether the page is of an identity behind the front, whose editor
     /// [`View::render_page`] draws from its own model.
     fn render_page_extras(&mut self, model: &UiModel, window: &AppWindow) {
-        let page = model
-            .identities()
-            .identity_page()
-            .filter(|_| self.cards.page == Some(CardsPage::OwnCard));
+        let modelled = model.identities().identity_page();
+        // Held inputs wait for the page they were made on while the model
+        // still shows it, though the view may have left it meanwhile
+        // (its close is told the model only now): a Save made before
+        // another page took the pane is still that identity's.
+        self.cards.page_inputs.keep_for(
+            modelled
+                .as_ref()
+                .filter(|p| p.not_in_front.is_some())
+                .map(|p| &p.key),
+        );
+        let page = modelled.filter(|_| self.cards.page == Some(CardsPage::OwnCard));
         self.cards.behind = page.as_ref().is_some_and(|p| p.not_in_front.is_some());
+        self.cards.behind_key = page
+            .as_ref()
+            .filter(|_| self.cards.behind)
+            .map(|p| p.key.clone());
         self.cards.page_alias = page
             .as_ref()
             .and_then(|p| p.alias.as_ref().map(|a| a.alias.clone()));
@@ -1496,9 +1576,24 @@ impl View {
     /// its Save, its photo, its key, its closing. Held from the front's
     /// own take, so no act of it is made as the identity in front
     /// (`save_on_a_page_behind_waits_for_its_own_model`).
+    /// When the view left the page before this take -- another page took
+    /// the pane in the same pump -- only a Save made on it is carried out,
+    /// and nothing closes the page the person went to
+    /// (`a_save_held_then_contacts_saves_and_keeps_contacts`).
     pub fn take_page_events(&mut self, model: &UiModel) -> Vec<ViewEvent> {
         let mut out = Vec::new();
+        let shown = self.page == crate::Page::Cards && self.cards.page == Some(CardsPage::OwnCard);
         while let Some(input) = self.cards.page_inputs.queue.pop_front() {
+            if !shown {
+                if let CardsInput::SaveOwn(given, surname) = input {
+                    out.extend(
+                        self.save_own(model, &given, &surname, false)
+                            .into_iter()
+                            .map(ViewEvent::Intent),
+                    );
+                }
+                continue;
+            }
             out.extend(
                 self.take_cards(model, input)
                     .into_iter()
@@ -2354,13 +2449,33 @@ mod tests {
 
     #[test]
     fn page_inputs_past_the_cap_are_refused() {
+        let b = IdentityKey::new("b");
         let mut inputs = PageInputs::default();
         for _ in 0..PAGE_INPUT_CAP {
-            assert!(inputs.push(CardsInput::Close));
+            assert!(inputs.push(&b, CardsInput::Close));
         }
-        assert!(!inputs.push(CardsInput::ChoosePhoto));
+        assert!(!inputs.push(&b, CardsInput::ChoosePhoto));
         assert_eq!(inputs.queue.len(), PAGE_INPUT_CAP);
         assert_eq!(inputs.refused, 1);
         assert!(matches!(inputs.queue.back(), Some(CardsInput::Close)));
+    }
+
+    /// Inputs held for one identity's page are dropped when another's
+    /// page holds one, and when the model shows no page of theirs.
+    /// Mutation: `keep_for` keeping whatever page shows.
+    #[test]
+    fn page_inputs_are_held_for_their_own_page_alone() {
+        let (a, b) = (IdentityKey::new("a"), IdentityKey::new("b"));
+        let mut inputs = PageInputs::default();
+        assert!(inputs.push(&b, CardsInput::Close));
+        inputs.keep_for(Some(&b));
+        assert_eq!(inputs.queue.len(), 1, "its own page kept");
+        assert!(inputs.push(&a, CardsInput::ChoosePhoto));
+        assert_eq!(inputs.queue.len(), 1, "b's dropped for a's");
+        inputs.keep_for(Some(&b));
+        assert!(inputs.queue.is_empty(), "a's dropped on b's page");
+        assert!(inputs.push(&a, CardsInput::Close));
+        inputs.keep_for(None);
+        assert!(inputs.queue.is_empty(), "no page");
     }
 }
