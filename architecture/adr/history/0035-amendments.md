@@ -29,3 +29,15 @@ The owner's word, 2026-11-29, given in fabric-coordinator's session and relayed 
 **Not decided here.** That any host turns its relay server role on: the owner's word of 2026-11-28 for the second host covers a public listener only, and this amendment does not widen it. The profile key's name and bound, which enter `config.schema.yaml` with the code.
 
 **Not built, not measured.** As written, no profile key existed and the hop gate asked for a verified address. The deferred public-VM row of SPIKE-004 phase B is the run that can measure a declared address behind a provider's forward: that a reservation carrying it is usable, and what a client sees when it is wrong.
+
+### Amendment 2026-11-29 — The declared-address rule is built
+
+p2p-network-dev built the section "A relay server on an operator-declared address" the same day it was decided (their commits up to b299d284f on #796), and the body's "not built" was restated.
+
+**What the body now says that it did not.** The key's name, `transport.connectivity.relay.server.declared_addresses`, a list of at most four. Rule 1 gained what the build fixed about "a port this profile listens on": the port is compared with a configured listen address's port on the same transport and the IP is not, so a forward that changes the port cannot be declared, and a profile with no configured listen address cannot declare. Rule 2 gained where "status names the address as declared" is true: the administrative status's `relay_server` member, ruled for p2p-network-dev-01 (architect-cto's REPLY 01a226e1-0f4e), and no data-plane surface.
+
+**The prior wording.** The section opened "not built and not measured as this is written (`transport/libp2p/RELAY.md` §8 records the gap)", and the first amendment's row ended "Decided, not built: no profile key exists yet, and the hop gate on `main` still asks for a verified address."
+
+**One limit the build found, recorded in `RELAY.md` §8.** A connection that sits idle may go on advertising the protocol set of before a gate move until it is next polled. No grant lags with it: the gate is read at negotiation and again where the request arrives.
+
+**Still not measured.** A declared address behind a real forward. The public-VM row of SPIKE-004 is that run, and as this was written the harness had no outside authorized AutoNAT server, so the run can show a usable reservation and cannot show a verified or a failure verdict on the forward; rule 4's withholding rests on its tests until one is placed.

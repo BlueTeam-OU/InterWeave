@@ -26,6 +26,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod address_class;
 pub mod base64url;
 pub mod broadcast_v1;
 pub mod direct_v2;

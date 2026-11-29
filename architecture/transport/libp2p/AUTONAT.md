@@ -334,7 +334,7 @@ The address registry distinguishes:
 - AutoNAT-verified direct addresses;
 - active relay-derived addresses.
 
-Only verified direct and active relay-derived addresses are advertised as standard-v1 inbound routes by default. An operator-declared address of a relay server (ADR-0035, Amendment 2026-11-29; `RELAY.md` §8's note of that date; decided, not built) is not an exception to this sentence: until AutoNAT verifies it, it is served inside the reservations that relay grants and advertised as a direct route by nobody.
+Only verified direct and active relay-derived addresses are advertised as standard-v1 inbound routes by default. An operator-declared address of a relay server (ADR-0035, Amendment 2026-11-29; `RELAY.md` §8's note of that date) is not an exception to this sentence: until AutoNAT verifies it, it is served inside the reservations that relay grants and advertised as a direct route by nobody.
 
 ## 7. Server role
 

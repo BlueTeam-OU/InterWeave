@@ -211,6 +211,56 @@ fn the_direct_global_bucket_is_taken_from_the_profile() {
     }
 }
 
+/// ADR-0035's declared relay addresses reach the substrate's relay
+/// server settings as multiaddrs, in order; a profile that declares none
+/// (the control) hands it none.
+#[test]
+fn the_declared_relay_addresses_reach_the_relay_server_settings() {
+    let composed = translate(
+        &profile(
+            "transport:
+  listen: {addresses: [/ip4/0.0.0.0/tcp/4001]}
+  connectivity:
+    relay:
+      server:
+        enabled: true
+        declared_addresses: [/ip4/8.8.8.8/tcp/4001, /ip4/1.1.1.1/tcp/4001]
+",
+        ),
+        &local(),
+        256,
+    )
+    .expect("composes");
+    let declared: Vec<String> = composed
+        .substrate
+        .relay_server
+        .as_ref()
+        .expect("the role is on")
+        .declared_addresses
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    assert_eq!(declared, ["/ip4/8.8.8.8/tcp/4001", "/ip4/1.1.1.1/tcp/4001"]);
+    let none = translate(
+        &profile(
+            "transport:
+  connectivity: {relay: {server: {enabled: true}}}
+",
+        ),
+        &local(),
+        256,
+    )
+    .expect("composes");
+    assert!(
+        none.substrate
+            .relay_server
+            .as_ref()
+            .expect("the role is on")
+            .declared_addresses
+            .is_empty()
+    );
+}
+
 #[test]
 fn the_options_a_profile_states() {
     let dir = tempfile::tempdir().expect("tempdir");

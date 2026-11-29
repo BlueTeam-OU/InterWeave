@@ -16,6 +16,7 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
 use interweave_ipc_client::{IpcAdmin, IpcBinding, SocketPaths};
+use interweave_ipc_protocol::{AdminStatusResult, ServedSourceWire};
 use interweave_local_client_api::{
     AddressChange, AddressSource, AdminBinding as _, AdminCapability, AdminPort as _, TrustChange,
     TrustDirection, TrustSource,
@@ -410,6 +411,45 @@ async fn endpoint_list(
     })
 }
 
+/// `admin status` as text. The relay server's lines appear only when the
+/// daemon serves the role (`relay_server` absent otherwise): whether hop
+/// is offered, then one line per served address with its source, a
+/// withheld declared one marked.
+fn status_text(status: &AdminStatusResult) -> String {
+    let mut out = String::new();
+    let _ = writeln!(out, "peer         {}", status.peer.as_str());
+    let _ = writeln!(out, "health       {:?}", status.health);
+    let _ = writeln!(
+        out,
+        "connections  {} data, {} admin",
+        status.ipc.data_connections, status.ipc.admin_connections
+    );
+    let _ = writeln!(out, "leases       {}", status.ipc.active_leases);
+    let c = &status.connectivity;
+    let _ = writeln!(
+        out,
+        "inbound      direct {:?}, relay {:?} ({}/{} reservations)",
+        c.direct_inbound, c.relay_inbound, c.active_relay_reservations, c.target_relay_reservations
+    );
+    if let Some(relay) = &status.relay_server {
+        let hop = if relay.hop_offered {
+            "offered"
+        } else {
+            "not offered"
+        };
+        let _ = writeln!(out, "relay server hop {hop}");
+        for row in &relay.served {
+            let source = match row.source {
+                ServedSourceWire::Declared => "declared",
+                ServedSourceWire::Verified => "verified",
+            };
+            let withheld = if row.withheld { ", withheld" } else { "" };
+            let _ = writeln!(out, "  served     {} ({source}{withheld})", row.address);
+        }
+    }
+    out
+}
+
 async fn call(
     port: &IpcAdmin,
     paths: &ProfilePaths,
@@ -422,25 +462,7 @@ async fn call(
             if json {
                 to_json(&status)
             } else {
-                let mut out = String::new();
-                let _ = writeln!(out, "peer         {}", status.peer.as_str());
-                let _ = writeln!(out, "health       {:?}", status.health);
-                let _ = writeln!(
-                    out,
-                    "connections  {} data, {} admin",
-                    status.ipc.data_connections, status.ipc.admin_connections
-                );
-                let _ = writeln!(out, "leases       {}", status.ipc.active_leases);
-                let c = &status.connectivity;
-                let _ = writeln!(
-                    out,
-                    "inbound      direct {:?}, relay {:?} ({}/{} reservations)",
-                    c.direct_inbound,
-                    c.relay_inbound,
-                    c.active_relay_reservations,
-                    c.target_relay_reservations
-                );
-                out
+                status_text(&status)
             }
         }
         Admin::EndpointsList => endpoint_list(port, paths, json).await?,
@@ -589,6 +611,43 @@ async fn call(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use interweave_ipc_protocol::{RelayServerRow, ServedRow};
+
+    /// The relay server's lines: absent while the role is off, else hop
+    /// and each served address with its source and a withheld mark.
+    #[test]
+    fn the_status_text_shows_the_relay_server_only_when_it_runs() {
+        let mut status: AdminStatusResult = serde_json::from_value(serde_json::json!({
+            "health": "healthy",
+            "peer": "12D3KooWDpJ7As7BWAwRMfu1VU2WCqNjvq387JEYKDBj4kx6nXTN",
+            "connectivity": {
+                "direct_inbound": "unknown", "relay_inbound": "unavailable",
+                "active_relay_reservations": 0, "target_relay_reservations": 0,
+                "active_relayed_peer_paths": 0, "hole_punch_inflight": 0,
+                "preferred_path_policy": "direct_first", "updated_at": 0
+            },
+            "ipc": {"data_connections": 0, "admin_connections": 1, "active_leases": 0}
+        }))
+        .expect("a status");
+        assert!(
+            !status_text(&status).contains("relay server"),
+            "off: no lines"
+        );
+        status.relay_server = Some(RelayServerRow {
+            hop_offered: false,
+            served: vec![ServedRow {
+                address: "/ip4/8.8.8.8/tcp/4001".into(),
+                source: ServedSourceWire::Declared,
+                withheld: true,
+            }],
+        });
+        let text = status_text(&status);
+        assert!(text.contains("relay server hop not offered"), "{text}");
+        assert!(
+            text.contains("  served     /ip4/8.8.8.8/tcp/4001 (declared, withheld)"),
+            "{text}"
+        );
+    }
 
     /// Neither stand-in an alias column shows can be read as an alias.
     #[test]

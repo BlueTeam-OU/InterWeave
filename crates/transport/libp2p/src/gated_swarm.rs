@@ -659,6 +659,15 @@ impl GatedSwarm {
         &mut self.inner.behaviour_mut().inner_mut().autonat_server
     }
 
+    /// The relay server field: the AutoNAT driver tells its hop gate the
+    /// declared addresses to withhold (ADR-0035), and the status read
+    /// reports what it serves.
+    pub(crate) fn relay_server_mut(
+        &mut self,
+    ) -> &mut crate::runtime::relay_server_driver::ServerField {
+        &mut self.inner.behaviour_mut().inner_mut().relay_server
+    }
+
     /// The Identify field, for ADR-0052 rule 10's withheld listen
     /// addresses.
     pub(crate) fn identify_mut(
