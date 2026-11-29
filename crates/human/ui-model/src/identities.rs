@@ -23,6 +23,7 @@
 use unicode_segmentation::UnicodeSegmentation as _;
 
 use crate::identity_add::{AddForm, AddFrom, AddValues};
+use crate::identity_profile::ProfileFacts;
 use crate::identity_remove::{RemoveDialog, RemoveDialogView, RemoveEnding};
 use crate::labels::{HostText, UiText, by_count, fill, isolated, placeholder_en};
 
@@ -674,6 +675,9 @@ pub struct IdentityPageView {
     /// why it offers no Remove. Never on the first identity, which Remove
     /// is not offered on for another reason.
     pub remove_default: Option<UiText>,
+    /// `IdentityDefaultNeedsOn`, on the page of an identity that is turned
+    /// off: why it offers no Make default (cards §5.2).
+    pub needs_on: Option<UiText>,
     /// `KeyMissing`, on a partly removed identity's page, which then draws
     /// no card field, photo control or Save (identities §7).
     pub key_missing: Option<UiText>,
@@ -688,6 +692,11 @@ pub struct IdentitiesPage {
     pub statement: HostText,
     /// `IdentitiesUnlisted`.
     pub unlisted: UiText,
+    /// `IdentityNoDefault` above the rows, on a root that changes
+    /// identities, while no identity held is the default -- a default
+    /// that is a route and no identity included (cards §5.2, "A default
+    /// that is no identity").
+    pub no_default: Option<UiText>,
     /// Every held identity, in the order held.
     pub rows: Vec<IdentityRow>,
     /// Add an identity, on a root that can add.
@@ -755,14 +764,15 @@ pub struct Identities {
     /// The root changes identities (Remove): false until it says so, so
     /// a root that does not draws none of it.
     changes: bool,
-    /// What Remove keeps. Boxed: every identity's `UiModel` holds an
-    /// `Identities`, and a test that holds three models on its stack
-    /// (`tests/desktop-e2e/tests/human_chat.rs`) is held under clippy's
-    /// 16 KiB stack-array limit.
+    /// What Remove keeps, and the endpoint list. Boxed: every identity's
+    /// `UiModel` holds an `Identities`, and a test that holds three models
+    /// on its stack (`tests/desktop-e2e/tests/human_chat.rs`) is held
+    /// under clippy's 16 KiB stack-array limit.
     change: Box<ChangeState>,
 }
 
-/// What Remove keeps between the person's acts and the root's answers.
+/// What Remove keeps between the person's acts and the root's answers,
+/// and what the endpoint list told.
 #[derive(Debug, Clone, Default)]
 struct ChangeState {
     /// The Remove dialog, while it is open.
@@ -775,6 +785,8 @@ struct ChangeState {
     departed: Vec<Departed>,
     /// The identity a [`IdentityFocus::RowIfOnLeft`] request is about.
     focus_from: Option<IdentityKey>,
+    /// The newest endpoint list that answered; `None` before one has.
+    profile: Option<ProfileFacts>,
 }
 
 /// An identity a held list dropped, as things stood before it was.
@@ -1204,12 +1216,10 @@ impl Identities {
                 if !self.identities_open() || !self.add_gate.adds || self.add_gate.store_degraded {
                     return FrontOutcome::Unchanged;
                 }
-                // Interim, Q-A2 (a), until the endpoint list's read lands
-                // (the plan's PR 4): the list knows no bound but the
-                // identities it holds, so below 64 held Add always opens
-                // the form, and an add refused `bound` shows
-                // `IdentityLimit` there in Create's place. No endpoint
-                // list is read here.
+                // At the profile's bound, counted by the newest endpoint
+                // list (cards §5.1, "At the bound"); an add refused
+                // `bound` on a list gone stale shows `IdentityLimit` in
+                // Create's place (identities §6.2).
                 if self.can_add() {
                     FrontOutcome::OpenAdd(AddFrom::Identities)
                 } else {
@@ -1550,6 +1560,7 @@ impl Identities {
             title: UiText::IdentitiesTitle,
             statement: HostText::IdentitiesShareDevice,
             unlisted: UiText::IdentitiesUnlisted,
+            no_default: (self.changes && self.no_default()).then_some(UiText::IdentityNoDefault),
             rows,
             add: self.add_gate.adds.then(|| AddControl {
                 text: UiText::AddIdentity,
@@ -1574,7 +1585,19 @@ impl Identities {
     /// with two or more held, the identity held.
     #[must_use]
     pub fn identity_page(&self) -> Option<IdentityPageView> {
-        let h = self.named(self.page.as_ref()?)?;
+        self.page_view(self.page.as_ref()?)
+    }
+
+    /// The page of the identity in front, with two or more held: what the
+    /// card editor shows besides its fields, since the editor is that
+    /// identity's page (cards §5.2).
+    #[must_use]
+    pub fn editor_page(&self) -> Option<IdentityPageView> {
+        self.page_view(self.front.as_ref()?)
+    }
+
+    fn page_view(&self, key: &IdentityKey) -> Option<IdentityPageView> {
+        let h = self.named(key)?;
         let partly = h.state == IdentityState::PartlyRemoved;
         Some(IdentityPageView {
             key: h.key.clone(),
@@ -1595,6 +1618,7 @@ impl Identities {
                 .flatten(),
             overflow: self.overflow(&h.key),
             remove_default: self.remove_default_line(h),
+            needs_on: self.needs_on_line(h),
             key_missing: partly.then_some(UiText::KeyMissing),
         })
     }
@@ -1997,23 +2021,105 @@ impl Identities {
         })
     }
 
-    /// Whether Add opens the form: below [`IDENTITY_CAP`] held. Interim,
-    /// Q-A2 (a): the identities held are the one count the list has until
-    /// the endpoint list's read lands, which counts every endpoint of the
-    /// profile (cards §5.1, "At the bound").
+    /// Whether Add opens the form: below [`IDENTITY_CAP`] endpoints of the
+    /// profile, identities and routes counted together, as the newest
+    /// endpoint list counts them (cards §5.1, "At the bound";
+    /// `add_opens_nothing_at_the_profiles_bound_whatever_the_number_held`);
+    /// before a list answered, the identities held are the count
+    /// (`before_a_list_answered_the_held_count_is_the_bound`).
     #[must_use]
-    pub const fn can_add(&self) -> bool {
-        self.held.len() < IDENTITY_CAP
+    pub fn can_add(&self) -> bool {
+        let count = self
+            .change
+            .profile
+            .as_ref()
+            .map_or(self.held.len(), |p| p.endpoints.len());
+        count < IDENTITY_CAP
+    }
+
+    /// The endpoint list answered: the profile's endpoints, which of them
+    /// are on, and its default. The identities held are told apart, by
+    /// [`Self::held_changed`], from the same list.
+    ///
+    /// # Errors
+    ///
+    /// A list longer than [`IDENTITY_CAP`], or naming an endpoint twice,
+    /// is refused and the newest one kept.
+    pub fn profile_told(&mut self, facts: ProfileFacts) -> Result<(), HeldProblem> {
+        if facts.endpoints.len() > IDENTITY_CAP {
+            return Err(HeldProblem::OverBound);
+        }
+        let all = &facts.endpoints;
+        if all
+            .iter()
+            .enumerate()
+            .any(|(i, e)| all[..i].iter().any(|o| o.key == e.key))
+        {
+            return Err(HeldProblem::DuplicateKey);
+        }
+        self.change.profile = Some(facts);
+        Ok(())
+    }
+
+    /// Whether `h` is turned on: never a partly removed identity, which
+    /// cannot send or receive; by the newest list, which must name it on;
+    /// and every other identity before a list answered.
+    fn is_on(&self, h: &HeldIdentity) -> bool {
+        h.state != IdentityState::PartlyRemoved
+            && self
+                .change
+                .profile
+                .as_ref()
+                .is_none_or(|p| p.endpoints.iter().any(|e| e.key == h.key && e.on))
     }
 
     /// Whether Remove is offered on `key` by what is held: absent on the
-    /// first identity and on the default (plan §30's exit gate), a partly
-    /// removed identity's offered as any other's. What a page draws is
-    /// [`Self::overflow`], which also asks that the root changes
-    /// identities.
+    /// first identity and on the default (plan §30's exit gate), and where
+    /// removing it would leave no identity turned on (cards §5.2's second
+    /// rule;
+    /// `remove_is_not_offered_where_it_would_leave_no_identity_on`); a
+    /// partly removed identity's own Remove is offered whatever else is
+    /// on. What a page draws is [`Self::overflow`], which also asks that
+    /// the root changes identities.
     #[must_use]
     pub fn can_remove(&self, key: &IdentityKey) -> bool {
-        self.get(key).is_some_and(|h| !h.is_first && !h.is_default)
+        self.get(key).is_some_and(|h| {
+            !h.is_first
+                && !h.is_default
+                && (h.state == IdentityState::PartlyRemoved
+                    || self.held.iter().any(|o| o.key != h.key && self.is_on(o)))
+        })
+    }
+
+    /// Whether no identity held is the profile's default: none is, or the
+    /// default is a route that is no identity (cards §5.2, "A default
+    /// that is no identity").
+    fn no_default(&self) -> bool {
+        !self.held.iter().any(|h| h.is_default)
+    }
+
+    /// `IdentityNoDefault`'s one-identity form under the card's fields,
+    /// with one identity held on a root that changes identities, while it
+    /// is not the default (cards §5.2;
+    /// `the_no_default_line_shows_above_the_rows_and_in_its_one_identity_form`).
+    /// With two or more held, Your identities says it
+    /// ([`IdentitiesPage::no_default`]).
+    #[must_use]
+    pub fn editor_no_default(&self) -> Option<UiText> {
+        (self.changes && self.held.len() == 1 && self.no_default())
+            .then_some(UiText::IdentityNoDefaultOne)
+    }
+
+    /// `IdentityDefaultNeedsOn` on the page of an identity that is turned
+    /// off, on a root that changes identities: never a partly removed
+    /// one's, whose page is Remove alone.
+    fn needs_on_line(&self, h: &HeldIdentity) -> Option<UiText> {
+        (self.changes
+            && self.shows_identity()
+            && h.state != IdentityState::PartlyRemoved
+            && !h.is_default
+            && !self.is_on(h))
+        .then_some(UiText::IdentityDefaultNeedsOn)
     }
 }
 
@@ -3168,8 +3274,8 @@ mod tests {
         assert_eq!(page(&m).add, None);
     }
 
-    /// F8 and cards §5.1, "At the bound", in the interim of Q-A2 (a): the
-    /// list counts the identities held, so with 63 held Add opens the
+    /// F8 and cards §5.1, "At the bound", before an endpoint list answered:
+    /// the list counts the identities held, so with 63 held Add opens the
     /// form, and with 64 -- `IDENTITY_CAP`, the profile's bound -- it
     /// opens nothing, `IdentityLimit` stands under it and takes focus.
     /// Mutation: `<=` for `<` in `can_add`.

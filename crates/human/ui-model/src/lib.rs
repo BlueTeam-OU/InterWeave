@@ -21,6 +21,7 @@ pub mod cut;
 mod identities;
 mod identity_add;
 mod identity_flow;
+mod identity_profile;
 mod identity_remove;
 mod labels;
 mod look;
@@ -52,6 +53,7 @@ pub use identity_flow::{
     Effect, IdentityFlow, Notice, RecoveryReason, ScreenId, Start, StepFailed, UncheckedRefused,
     Words,
 };
+pub use identity_profile::{ProfileEndpoint, ProfileFacts};
 pub use identity_remove::{DialogCancel, DialogRemove, RemoveDialogView, RemoveEnding};
 /// The store row an intent names, as the model hands it to a view.
 pub use interweave_human_core::RowId;
