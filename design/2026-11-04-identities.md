@@ -849,26 +849,26 @@ becomes degraded is not closed: its Create ends as step 2 says.
 4. **Done**: Your identities opens, the new row focused, and
    `ConfirmIdentityAdded` ("{name} was created. It does not trust any peer
    yet.") with
-   no Undo; Remove is the way back, and it confirms (§7). Until Remove
-   is built, no identity's page has Remove or Make default: Make
-   default lands with Remove, in the same change, and is owed with it
-   (architect-cto's ruling of 2026-11-28, REPLY 01a21fb7: a new
-   identity is neither the default nor in front). No client on `main`
-   67cc398c1 builds Make default, the first identity's page included.
-   So in that interim, a profile whose first identity is not the
-   default (it arrived with no default, or the command line's
-   `identities default` moved it, cards §5.2) offers no Make default
-   to follow `IdentityNoDefault` or to move the default back: the
-   command line's `identities default` is the way to set it until
-   Remove's change. This is a limit of the interim, carried by name.
-   Acceptance 14a, and F31's check, are not claimed before Remove's
-   change (14a's Needs line). The plan's §30 note of 2026-11-27
-   records the interim for Remove; plan commit 488027544
-   (architect-cto's, not on this branch as this is written) restates
-   it for Make default, and rules that the bound's first clause waits
-   for Remove's change (acceptance 9's Needs line). The note says that Remove is owed
-   before Stage 22 closes and before any release from a tree where a
-   client offers Create, including the Stage 22 release. The new
+   no Undo; Remove is the way back, and it confirms (§7). Make default
+   is on an identity's page and Remove on every page but the first
+   identity's, on the terms of cards §5.2, and the
+   one change that builds Remove builds Make default too, the first
+   identity's page included (architect-cto's ruling of 2026-11-28,
+   REPLY 01a21fb7: a new identity is neither the default nor in
+   front). That change is Remove's change of plan §30 (rust-ui-dev-02's
+   branch `feat/j152-remove-make-default-cli-list`, head 95a33090c as
+   this is written). Before it, no client built either, and the plan's
+   §30 note of 2026-11-27 and plan commit 488027544 recorded that
+   interim: a profile whose first identity was not the default had no
+   Make default to follow `IdentityNoDefault` or to move the default
+   back, and the command line's `identities default` was the way to set
+   it. That interim ends with Remove's change, and so does every
+   acceptance item that waited for it (9's first part, 10 (t)'s
+   variants, 14a, and F28's and F31's checks). Wherever a client shows
+   `IdentityNoDefault`'s one-identity form, which sends the person to
+   Make default in the page's menu, that menu holds Make default; a
+   client that shows the form without the item is a deviation from
+   this step, not an interim of it. The new
    identity is **not** put in front: switching is the person's act
    (cards §5.7.3). Remove, and the Save that `IdentityCardNotSaved`
    sends the person to, are on the identity's page, and a new identity
@@ -1485,9 +1485,8 @@ where focus lands — with its dialog changed for ADR-0067:
     it waits for it to clear or reports it as a fault. **Composer:**
     Send stays disabled through the span, as in every state of §5.2,
     so the person writes no message as that identity that Remove would
-    then delete unsent; the field stays, as in §5.2's states. If Remove's change builds Send enabled
-    there instead, that is a deviation from this item, not an
-    alternative to it. If Remove failed before its rows
+    then delete unsent; the field stays, as in §5.2's states. A build with Send enabled
+    there is a deviation from this item, not an alternative to it. If Remove failed before its rows
     were deleted, the rows stay, and the identity still receives messages,
     like any other identity whose key is missing (identity-key §1).
   - After a restart of the app, the list and its page show the same as
@@ -1786,7 +1785,7 @@ can, and the TalkBack rows of §14 are blocked until it does.
 | F25 | the form's seed is not answered while focus is on the inert Create; or a seed is answered while `IdentityAddWaitsSeed` shows (§6.2) | in the first case, `IdentityAddWaitsSeed`; in the second, if focus was on the line or its Try again, Create, which takes their place; with focus elsewhere, focus stays where it was | keyboard, with acceptance 10 (u) |
 | F26 | `CardDiscardChanges` opens on the add form, and closes (§6.2, "Leaving asks first") | as cards §5.2 gives it: Continue editing on opening; on Continue editing, the control that had focus when the dialog opened, or, if that control no longer exists, the control that cards §5.2's rule gives for that case; on Close without saving, where the leaving puts it | keyboard, with acceptance 10 (w) |
 | F27 | Try again under `IdentityAddWaitsSeed` (§6.2) | stays on Try again, inert, while the seed is asked; on a seed not answered, stays on Try again, enabled again; on a seed answered, as F25 | keyboard, with acceptance 10 (u) |
-| F28 | a settle finds a second identity while the card editor shows (§6.2, the settle) | if focus was on an item of the editor's overflow menu, the menu closes, and focus goes to the overflow button; when the overflow then holds no item (Make default and Turn off not offered there, cards §5.2), no overflow button is drawn, and focus goes to the page's title (rust-ui-dev-02's QUESTION 01a21fa9, U2); otherwise focus stays where it was | keyboard, with acceptance 10 (t)'s second variant, once with the first identity not the default (the overflow keeps an item) from Remove's change (its Make default), before which that run ends as the other (10 (t)) and once with it the default (it keeps none) |
+| F28 | a settle finds a second identity while the card editor shows (§6.2, the settle) | if focus was on an item of the editor's overflow menu, the menu closes, and focus goes to the overflow button; when the overflow then holds no item (Make default and Turn off not offered there, cards §5.2), no overflow button is drawn, and focus goes to the page's title (rust-ui-dev-02's QUESTION 01a21fa9, U2); otherwise focus stays where it was | keyboard, with acceptance 10 (t)'s second variant, once with the first identity not the default (the overflow keeps an item, its Make default) and once with it the default (it keeps none) |
 | F29 | Remove chosen in the identity Remove dialog (§7, "While Remove runs") | stays on Remove, its accessible name `IdentityRemoving`, while it runs; Tab and Shift+Tab do not reach the disabled Cancel; when it ends done, F11; when it ends with `IdentityChangeFailed`, `IdentityRemoveUnfinished` or `IdentityRemoveUnfinishedRows`, the overflow button of the identity's page | keyboard, with acceptance 13's refusal run, its run with the unlink made to fail, a run whose remove answer is held past the add's wait, and 13a's run with a command held ahead of Remove's local steps; desktop screen reader: Remove read as "Removing {identity}" while it runs |
 | F30 | Create ends Done with the identity made and not held yet (§6.2) | the title of the screen Done lands on: Your identities with two or more held before, the card editor with one; when the identity is held later, F28 in the card editor, and otherwise focus stays where it was | keyboard, with acceptance 11b's runs |
 | F31 | Make default leaves the identity page's overflow with no item (§6.2's settle, the overflow button's rule) | the page's title; on its Undo, as cards §9 item 1's focus table gives it (the overflow button, back with Make default); on an Undo the device refuses, the page's title, with no button drawn | keyboard, with acceptance 14a and its refused-Undo run |
@@ -2069,12 +2068,14 @@ are on `main` (§1), so no case waits on one.
    stays on Copy.
 9. Add at the bound: with 64 endpoints, Create is not offered and
    `IdentityLimit` is focused; the daemon's refusal by name shows the
-   same if the list was stale. Needs D1. Create not offered at the
-   bound needs Remove's change, whose list read gives the count (plan
-   commit 488027544: until it, the list counts only held identities,
-   Add opens the form on a profile whose 64 endpoints are not all held
-   identities, and `IdentityLimit` shows from the add's `bound`
-   refusal, which the second part of this item checks). *(Exit gate,
+   same if the list was stale. Needs D1. The count is the profile's
+   endpoints as `admin.endpoints.list` answers them, held identities
+   or not, so a profile whose 64 endpoints are not all held
+   identities offers no Create either; the list read that gives it is
+   Remove's change's (plan commit 488027544 recorded that, before it,
+   the client counted only held identities and `IdentityLimit` showed
+   from the add's `bound` refusal alone, which the second part of this
+   item still checks). *(Exit gate,
    "the add refused at the profile's 64-endpoint bound".)*
 10. Add's lost answer, two runs, each ending with exactly one identity
     for the form's key: (a) the daemon stopped after it has written the
@@ -2239,14 +2240,10 @@ are on `main` (§1), so no case waits on one.
     meanwhile: when the settle finds the id, the menu closes and focus
     is on the overflow button, in a run where the first identity is not
     the default, and on the editor's title, in a run where it is.
-    Needs ADR-0061 decision 7 as amended A 2026-11-27. The overflow of
-    the run where the first identity is not the default, and its focus
-    on the overflow button, need Remove's change (Make default lands
-    with it, §6.2 step 4; Make default alone gives that overflow an
-    item, whether or not the first identity's Turn off is built);
-    before it that overflow holds no item, no button is drawn, and that
-    run checks what the run where it is the default checks (no overflow
-    button, focus on the editor's title).
+    Needs ADR-0061 decision 7 as amended A 2026-11-27. In the run where
+    the first identity is not the default, the overflow holds Make
+    default (§6.2 step 4), whether or not the first identity's Turn off
+    is built, so its button is drawn and focus goes to it.
     (u) A run in which no seed was answered (a seam makes
     `admin.trust.seed` fail), in four variants. The first opens the
     form from Your identities, and the second from the card editor. In
@@ -2489,8 +2486,7 @@ are on `main` (§1), so no case waits on one.
     on the overflow button. In a second run the Undo's write is made to
     fail: `IdentityChangeFailed` shows, naming the first identity, the
     added identity stays the default, no overflow button is drawn, and
-    focus is on the page's title. Needs Remove's change (§6.2 step 4:
-    Make default lands with it). *(§6.2, F31.)*
+    focus is on the page's title. *(§6.2, F31.)*
 15. Advertise: no screen offers a control for it; with `advertise: true`
     authored and the assertion made to fail, the identity shows
     `IdentityNotHidden` with Try again and no lease is granted; made to
@@ -2536,8 +2532,7 @@ are on `main` (§1), so no case waits on one.
     Pixel; Escape and Back close each menu, sheet and dialog with
     focus on the opener, except the identity Remove dialog while Remove
     runs, which they leave open (13a); no key switches identity without the switcher.
-21. Focus table: each row F1–F31 holds, checked as its row says; F31
-    from Remove's change only, as 14a.
+21. Focus table: each row F1–F31 holds, checked as its row says.
 22. Contrast: one row per mark and surface named in §12, each measured
     at or above its ratio, light and dark.
 23. TalkBack: each "as" line is read with its control, and each
