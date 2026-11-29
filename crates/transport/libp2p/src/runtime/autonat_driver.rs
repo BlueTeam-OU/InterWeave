@@ -85,7 +85,7 @@
 //! knowable is who was dialled and offered. The owner chose this on
 //! 2026-09-17 over a window the adapter would track itself.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use interweave_profile_config::connectivity::AutonatClientConfig;
 use interweave_transport_api::TransportIdentity;
@@ -462,6 +462,12 @@ pub struct AutonatState {
     /// recognise, so no vote was recorded.
     unclassified_outcomes: usize,
     retests: [usize; 3],
+    /// The relay server's operator-declared addresses (ADR-0035): offered
+    /// as probe candidates ahead of the bound listeners every tick, and
+    /// withheld from the hop gate while one holds fresh failure evidence
+    /// of its own and is not verified. Empty unless the profile serves
+    /// relays and declares some.
+    declared: Vec<Multiaddr>,
 }
 
 impl AutonatState {
@@ -505,7 +511,30 @@ impl AutonatState {
             refused_untracked_address: 0,
             unclassified_outcomes: 0,
             retests: [0; 3],
+            declared: Vec::new(),
         })
+    }
+
+    /// The relay server's declared addresses, from its settings.
+    pub(crate) fn declare(&mut self, declared: Vec<Multiaddr>) {
+        self.declared = declared;
+    }
+
+    /// The declared addresses to withhold now (ADR-0035 rule 4): each
+    /// with fresh failure evidence of its own, by address and server,
+    /// that is not verified -- never the profile-wide verdict, so a
+    /// failure on another candidate withholds nothing
+    /// (`ReachabilityManager::fresh_failure_unverified`).
+    #[must_use]
+    pub(crate) fn withheld_declared(&self, now_ms: u64) -> HashSet<Multiaddr> {
+        self.declared
+            .iter()
+            .filter(|a| {
+                self.manager
+                    .fresh_failure_unverified(&a.to_string(), now_ms)
+            })
+            .cloned()
+            .collect()
     }
 
     /// The manager's verdict.
@@ -940,6 +969,9 @@ pub(super) fn handle_autonat(
             };
             let connected_servers = state.connected_servers(open);
             let result = state.record(&address, &server, outcome, connected_servers, now_ms);
+            // A failure that changes no verdict can still withhold a
+            // declared address, so this is not left to `publish`.
+            sync_withheld(state, swarm, now_ms);
             // AN ACCEPTED SUCCESS IS A FRESH CLAIM on the wrapper's side
             // too: Identify re-emits an observed address only when it
             // changes, so a verified observed-only address would
@@ -951,7 +983,7 @@ pub(super) fn handle_autonat(
                 client.touch_observed(&address, now_ms);
             }
             match result {
-                Ok(Some(change)) => publish(state, swarm, &change, out),
+                Ok(Some(change)) => publish(state, swarm, &change, now_ms, out),
                 Ok(None) => {}
                 Err(reason) => out.push(SwarmEvent::ReachabilityReportRefused {
                     server,
@@ -985,6 +1017,23 @@ pub(super) fn handle_autonat(
         }
         _ => AutonatHandled::Passed(Box::new(event)),
     }
+}
+
+/// Tell the hop gate which declared addresses to withhold, from the
+/// evidence as it stands at `now_ms`. Called after every recorded
+/// outcome, after each tick's expiry, and at the head of [`publish`] --
+/// so an external-address removal published in the same synchronous step
+/// finds the gate already told. A network change reaches it through
+/// `publish`: a withheld address means a fresh failure, which makes the
+/// verdict `NotVerified` or `VerifiedPublic`, never `Unknown`, so the
+/// forgetting always publishes a change (the last step of
+/// `a_declared_address_is_probed_never_verified_by_itself_and_withheld_on_its_own_failure`).
+fn sync_withheld(state: &AutonatState, swarm: &mut GatedSwarm, now_ms: u64) {
+    if state.declared.is_empty() {
+        return;
+    }
+    let withheld = state.withheld_declared(now_ms);
+    super::relay_server_driver::set_withheld(swarm.relay_server_mut(), withheld);
 }
 
 /// A target's dial settled, one way or the other: it is no longer in
@@ -1042,10 +1091,15 @@ pub(super) fn network_changed<'a>(
     out: &mut Vec<SwarmEvent>,
 ) {
     if let Some(change) = state.manager.network_changed() {
-        publish(state, swarm, &change, out);
+        publish(state, swarm, &change, now_ms, out);
     }
     if let Some(client) = swarm.autonat_client_mut() {
         client.reset_listeners();
+    }
+    // The declared addresses first, as on the tick: the listener set has
+    // just started over.
+    for address in &state.declared {
+        swarm.offer_autonat_candidate(address);
     }
     for address in listeners {
         if is_probeable_address(&address.to_string()) {
@@ -1084,7 +1138,7 @@ pub(super) fn reconcile(
         if manager.classify(&server) == interweave_transport_runtime::ConnectionClass::Unauthorized
             && let Some(change) = state.manager.remove_server(&server, now_ms)
         {
-            publish(state, swarm, &change, out);
+            publish(state, swarm, &change, now_ms, out);
         }
     }
     // AND A LEARNED TARGET GOES WITH ITS AUTHORIZATION: the gate would
@@ -1098,6 +1152,14 @@ pub(super) fn reconcile(
             || manager.classify(peer) != interweave_transport_runtime::ConnectionClass::Unauthorized
     });
 
+    // A RELAY SERVER'S DECLARED ADDRESSES ARE PROBE CANDIDATES AHEAD OF
+    // OBSERVED ONES (ADR-0035 rule 4): offered first, into the wrapper's
+    // bound set, which `candidates()` yields before the observed set and
+    // which its own bound holds (at most four declared against
+    // `MAX_TRACKED_CANDIDATES`), so no peer's claim crowds one out.
+    for address in &state.declared {
+        swarm.offer_autonat_candidate(address);
+    }
     // BOUND LISTENERS ARE CANDIDATES TOO (§6: "listener/address-registry
     // candidates"). The crate learns an address only through the
     // Swarm's candidate path, so a listener nobody has observed us on
@@ -1120,7 +1182,7 @@ pub(super) fn reconcile(
         })
         .unwrap_or_default();
     if let Some(change) = state.manager.set_candidates(&candidates, now_ms) {
-        publish(state, swarm, &change, out);
+        publish(state, swarm, &change, now_ms, out);
     }
     // A CANDIDATE THE WRAPPER REFUSED FOR ROOM IS SAID ONCE PER
     // SILENCE BOUND, not once per tick: a peer that keeps pushing
@@ -1171,8 +1233,11 @@ pub(super) fn reconcile(
             .or_insert_with(|| Tracked::seen(now_ms));
     }
     if let Some(change) = state.manager.expire_evidence(now_ms) {
-        publish(state, swarm, &change, out);
+        publish(state, swarm, &change, now_ms, out);
     }
+    // A failure that aged out without moving the verdict releases a
+    // declared address too.
+    sync_withheld(state, swarm, now_ms);
 
     // SERVERS ARE DIALLED HERE, under the origin that names what the
     // connection is for. The reconnect scheduler cannot: it redials
@@ -1311,8 +1376,13 @@ fn publish(
     state: &mut AutonatState,
     swarm: &mut GatedSwarm,
     change: &ConnectivityChanged,
+    now_ms: u64,
     out: &mut Vec<SwarmEvent>,
 ) {
+    // The hop gate first: a declared address whose verification ends on
+    // a failure of its own is withheld BEFORE its expiry reaches the
+    // gate below, so the server never serves it in between.
+    sync_withheld(state, swarm, now_ms);
     let verified: Vec<String> = change.to.verified_addresses().to_vec();
     for gone in state
         .advertised
@@ -1661,7 +1731,17 @@ mod tests {
     /// A `GatedSwarm` with the client configured, for the seam tests:
     /// the event path and the verdict's effect on the Swarm.
     fn swarm_with_client(settings: &AutonatClientSettings) -> GatedSwarm {
+        swarm_with_client_and_relay(settings, None)
+    }
+
+    /// `swarm_with_client`, with the relay server field built from
+    /// `relay` when given -- as the runtime builds it.
+    fn swarm_with_client_and_relay(
+        settings: &AutonatClientSettings,
+        relay: Option<&super::super::relay_server_driver::RelayServerSettings>,
+    ) -> GatedSwarm {
         let keypair = libp2p::identity::Keypair::generate_ed25519();
+        let local = keypair.public().to_peer_id();
         let manager =
             ConnectionManager::new(interweave_transport_runtime::ConnectionPolicy::default(), 8);
         let attribution = crate::attribution::DialAttribution::default();
@@ -1674,6 +1754,10 @@ mod tests {
         let class_policy = manager.handle();
         let autonat =
             libp2p::swarm::behaviour::toggle::Toggle::from(Some(build_behaviour(settings)));
+        let relay_server = relay.map_or_else(
+            || libp2p::swarm::behaviour::toggle::Toggle::from(None),
+            |r| super::super::relay_server_driver::build_behaviour(r, local, manager.handle()),
+        );
         let swarm = libp2p::SwarmBuilder::with_existing_identity(keypair)
             .with_tokio()
             .with_tcp(
@@ -1689,6 +1773,7 @@ mod tests {
                     outbound,
                     crate::behaviour::Configured {
                         autonat_client: autonat,
+                        relay_server,
                         ..crate::behaviour::Configured::default()
                     },
                     class_policy,
@@ -2112,6 +2197,85 @@ mod tests {
             &[],
         );
         m
+    }
+
+    /// ADR-0035's declared relay address on the AutoNAT side: a probe
+    /// candidate (rule 4), never verified-public evidence by itself
+    /// (rule 2), and withheld from the hop gate on a fresh failure OF
+    /// ITS OWN and not on one of another candidate (rule 4).
+    #[tokio::test]
+    async fn a_declared_address_is_probed_never_verified_by_itself_and_withheld_on_its_own_failure()
+    {
+        let settings = settings();
+        let declared = "/ip4/1.1.1.1/tcp/4001";
+        let other = "/ip4/8.8.4.4/tcp/4001";
+        let relay = super::super::relay_server_driver::RelayServerSettings {
+            declared_addresses: vec![declared.parse().expect("valid")],
+            ..super::super::relay_server_driver::RelayServerSettings::default()
+        };
+        let mut swarm = swarm_with_client_and_relay(&settings, Some(&relay));
+        let mut state = AutonatState::new(&settings).expect("builds");
+        state.declare(relay.declared_addresses.clone());
+        let s1 = TransportIdentity::parse(S1).expect("valid");
+        let s2 = TransportIdentity::parse(S2).expect("valid");
+        let mut manager = trusting(&s1, &s2);
+        assert!(state.manager.add_server(s1.clone(), ServerSource::Static));
+        assert!(state.manager.add_server(s2.clone(), ServerSource::Static));
+        let gate = |swarm: &mut GatedSwarm| {
+            super::super::relay_server_driver::served(swarm.relay_server_mut()).expect("a server")
+        };
+
+        // A PROBE CANDIDATE AHEAD OF OBSERVED ONES, offered by the tick
+        // beside the listener: a peer's claim that sorts BEFORE the
+        // declared address still comes after it, so the order is the
+        // bound set's and not the text's.
+        let observed: Multiaddr = "/ip4/1.0.0.1/tcp/4001".parse().expect("valid");
+        assert!(observed.to_string().as_str() < declared);
+        claim(&mut swarm, &observed);
+        let _ = tick(&mut state, &mut swarm, &mut manager, other, 0);
+        let candidates = state.manager.candidates();
+        let at = |a: &str| candidates.iter().position(|c| c == a);
+        assert!(
+            matches!(
+                (at(declared), at(&observed.to_string())),
+                (Some(d), Some(o)) if d < o
+            ),
+            "{candidates:?}"
+        );
+        // NEVER VERIFIED BY ITSELF: no verdict, no external address, and
+        // the gate serves it as declared.
+        assert_eq!(*state.verdict(), ReachabilityVerdict::Unknown);
+        assert_eq!(swarm.external_addresses().count(), 0);
+        let (open, rows) = gate(&mut swarm);
+        assert!(open, "served from the declaration alone");
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].source, crate::hop_gate::ServedSource::Declared);
+        assert!(!rows[0].withheld);
+
+        // A FAILURE ON ANOTHER CANDIDATE: the verdict is `NotVerified`,
+        // and the declared address is not withheld.
+        assert!(rec(&mut state, other, &s1, ProbeOutcome::Unreachable, 1_000).is_ok());
+        let _ = tick(&mut state, &mut swarm, &mut manager, other, 1_001);
+        assert_eq!(state.verdict().state(), DirectInboundState::NotVerified);
+        assert!(state.withheld_declared(1_001).is_empty());
+        let (open, rows) = gate(&mut swarm);
+        assert!(open && !rows[0].withheld, "{rows:?}");
+
+        // ITS OWN FRESH FAILURE: withheld, and the gate shuts.
+        assert!(rec(&mut state, declared, &s1, ProbeOutcome::Unreachable, 2_000).is_ok());
+        let _ = tick(&mut state, &mut swarm, &mut manager, other, 2_001);
+        assert_eq!(
+            state.withheld_declared(2_001),
+            HashSet::from([declared.parse::<Multiaddr>().expect("valid")])
+        );
+        let (open, rows) = gate(&mut swarm);
+        assert!(!open && rows[0].withheld, "{rows:?}");
+
+        // A NETWORK CHANGE forgets the evidence: released.
+        let mut out = Vec::new();
+        network_changed(&mut state, &mut swarm, std::iter::empty(), 3_000, &mut out);
+        let (open, rows) = gate(&mut swarm);
+        assert!(open && !rows[0].withheld, "{rows:?}");
     }
 
     #[tokio::test]

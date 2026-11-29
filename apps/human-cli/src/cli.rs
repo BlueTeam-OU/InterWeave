@@ -228,8 +228,9 @@ pub(crate) enum Verb {
     TrustList,
     /// Allow a peer, or revoke it.
     SetTrust(TransportIdentity, bool),
-    /// The identities this client may hold: the profile's human
-    /// endpoints, as the daemon reports them.
+    /// The identities the profile holds -- its first and the ones the
+    /// endpoint overlay added -- as the daemon reports them, less any id
+    /// a pending-add record names.
     IdentitiesList,
     /// Enable or disable one, by its alias or its id.
     SetEnabled(EndpointSelector, bool),

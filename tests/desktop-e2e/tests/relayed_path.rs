@@ -22,8 +22,9 @@
 //! relay and static entry (`common::relayed_example`).
 //!
 //! What this does not prove: a daemon acting as the relay (on one host
-//! its hop gate never opens -- `common::relay`'s module note; the gate
-//! itself is `relay_hop_gate.rs`'s), any NAT, or more than one host.
+//! its hop gate opens only on a declared public address no peer here can
+//! dial -- `common::relay`'s module note; the gate itself is
+//! `relay_hop_gate.rs`'s), any NAT, or more than one host.
 
 #![cfg(unix)]
 #![allow(clippy::expect_used, clippy::panic)]

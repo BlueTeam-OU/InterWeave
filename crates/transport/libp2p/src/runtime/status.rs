@@ -63,6 +63,19 @@ pub struct RuntimeStatus {
     /// Which resolver names are looked up with (`CONNECTIVITY.md` §14,
     /// A 2026-10-14): its kind only, never a nameserver.
     pub resolver: ResolverSource,
+    /// The relay server's hop gate (`admin.status`'s `relay_server`,
+    /// ADR-0035): `None` while the profile serves no relays.
+    pub relay_server: Option<RelayServerStatus>,
+}
+
+/// The relay server's hop gate at the snapshot's instant: whether hop is
+/// offered, and every direct address it may serve with its source.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RelayServerStatus {
+    /// Whether the hop protocol is offered now.
+    pub hop_offered: bool,
+    /// The verified addresses, then the declared ones not also verified.
+    pub served: Vec<crate::hop_gate::Served>,
 }
 
 /// Where the resolver in use came from (`CONNECTIVITY.md` §14 and §19,

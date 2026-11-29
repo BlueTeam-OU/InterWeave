@@ -168,6 +168,22 @@ transport:
         max_circuits_per_peer: integer[1..16] = 4
         max_circuit_duration: duration[1m..24h] = 1h
         max_circuit_bytes: bytes[1MiB..1GiB] = 64MiB
+        # Public direct addresses of this profile its operator DECLARES
+        # (ADR-0035, "A relay server on an operator-declared address"):
+        # each opens the hop gate and is carried in the reservations this
+        # relay grants without AutoNAT evidence; it is never
+        # verified-public evidence, is advertised by nothing else until
+        # AutoNAT verifies it, is offered to the AutoNAT client as a
+        # probe candidate, and is not served while it holds fresh failure
+        # evidence of its own and is not verified. Each entry is exactly
+        # /ip4|ip6/<literal>/tcp/<port> or /ip4|ip6/<literal>/udp/<port>/quic-v1
+        # (no /p2p, no DNS name, no circuit), its host a global unicast
+        # literal (the ADR-0052 floor a probe candidate is held to), its
+        # port that of a transport.listen.addresses entry of the SAME
+        # transport. The IP is not compared with the listener's, since it
+        # is a forward's public address; a forward that CHANGES the port
+        # cannot be declared.
+        declared_addresses: list[multiaddr, max=4] = []
     dcutr:
       enabled: literal[true] = true
       max_inflight: integer[1..32] = 4
@@ -181,6 +197,9 @@ transport:
     #   relay.client.retry_min <= relay.client.retry_max
     #   relay.server.max_reservations_per_peer <= relay.server.max_reservations
     #   relay.server.max_circuits_per_peer <= relay.server.max_circuits
+    #   relay.server.declared_addresses non-empty => relay.server.enabled
+    #   each relay.server.declared_addresses port == the port of a transport.listen.addresses
+    #     entry of the same transport (tcp, or udp/quic-v1), and no address declared twice
     #   dcutr.max_inflight_per_peer <= dcutr.max_inflight
     #   autonat.client.refresh_interval < autonat.client.success_evidence_ttl
     #     (a refresh no sooner than the evidence lifetime lets a verified

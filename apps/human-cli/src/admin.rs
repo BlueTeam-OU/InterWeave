@@ -12,6 +12,9 @@ use std::fmt::Write as _;
 use std::future::Future;
 use std::io::Read as _;
 
+use interweave_human_store::StoreError;
+use interweave_human_store::at_rest::pending_adds_read_only;
+use interweave_human_store::key_custody::FilesystemCustody;
 use interweave_ipc_client::{IpcBinding, SocketPaths};
 use interweave_local_client_api::{
     AddressChange, AddressSource, AddressesChange, AdminBinding as _, AdminCapability,
@@ -47,8 +50,9 @@ fn refused(e: TransportError) -> Failure {
 /// call carries (`startup::identity`): the alias stays on this side.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Identities {
-    /// `identities list`.
-    List,
+    /// `identities list`, over the identities the profile holds
+    /// (`startup::held`).
+    List(Vec<EndpointId>),
     /// `identities enable|disable`.
     SetEnabled(EndpointId, bool),
     /// `identities default`, or `--none`.
@@ -366,6 +370,32 @@ pub(crate) fn peer_states(rows: &[PeerGateView], json: bool) -> String {
     out
 }
 
+/// Which of the `held` identities `identities list` prints, in their
+/// order, and the note it says on stderr. `record` is the read of the
+/// pending-add record: an id it names is not printed
+/// (`an_id_a_record_names_is_not_listed`). A record that could not be read
+/// prints every held identity the daemon holds, with a note saying so,
+/// and changes no exit status: a script tells an unchecked list from a
+/// checked one by the note (plan §30's note of 2026-11-28;
+/// `with_the_store_unread_every_held_row_is_listed_and_the_note_is_said`).
+pub(crate) fn listed(
+    held: &[EndpointId],
+    record: Result<Vec<EndpointId>, StoreError>,
+) -> (Vec<&EndpointId>, Option<String>) {
+    match record {
+        Ok(named) => (held.iter().filter(|id| !named.contains(id)).collect(), None),
+        Err(e) => (
+            held.iter().collect(),
+            Some(format!(
+                "the message store could not be read, so an identity still being added \
+                 is not told apart from one the profile holds; listed as the daemon holds \
+                 them: {}",
+                output::one_line(&e.to_string())
+            )),
+        ),
+    }
+}
+
 /// Carry out an `identities` verb.
 ///
 /// # Errors
@@ -396,9 +426,20 @@ pub(crate) async fn identities(
         ));
     }
     match verb {
-        Identities::List => {
+        Identities::List(held) => {
             let list = port.endpoints_result().await.map_err(refused)?;
-            for endpoint in &profile.endpoints {
+            // The record is read AFTER the daemon's list: the add form
+            // writes its record before it sends the add, so an added id
+            // this list already holds was named by a record before the
+            // read, which still names it or was deleted once the id was
+            // an identity or was removed again. Read first, an add landing
+            // between the two reads would be printed.
+            let record = pending_adds_read_only(&profile.paths, &FilesystemCustody);
+            let (shown, note) = listed(held, record);
+            if let Some(note) = note {
+                eprintln!("interweave-human: {note}");
+            }
+            for endpoint in shown {
                 let Some(row) = list.endpoints.iter().find(|row| &row.id == endpoint) else {
                     continue;
                 };
@@ -727,9 +768,52 @@ mod tests {
             Identities::SetEnabled(id("human"), false),
             Identities::SetDefault(Some(id("human"))),
             Identities::SetDefault(None),
-            Identities::List,
+            Identities::List(vec![id("added")]),
         ] {
             assert!(narrowed(&ours, &verb).is_ok(), "{verb:?}");
         }
+    }
+
+    /// An id the pending-add record names is not printed, the others are,
+    /// in the held order, and no note is said. Mutation: `listed` without
+    /// its filter -- `new` is printed.
+    #[test]
+    fn an_id_a_record_names_is_not_listed() {
+        let id = interweave_test_support::endpoint_keys::endpoint_id;
+        let held = [id("human"), id("new"), id("added")];
+        let (shown, note) = listed(&held, Ok(vec![id("new"), id("elsewhere")]));
+        assert_eq!(shown, [&id("human"), &id("added")]);
+        assert_eq!(note, None);
+        let (shown, note) = listed(&held, Ok(Vec::new()));
+        assert_eq!(
+            shown,
+            held.iter().collect::<Vec<_>>(),
+            "no record: every one"
+        );
+        assert_eq!(note, None);
+    }
+
+    /// A record that could not be read prints every held identity and says
+    /// so, with the store's reason; the exit is the caller's, unchanged
+    /// (`listed` gives no failure). Mutations: the error read as an empty
+    /// record with no note -- the note is missing; the error making the
+    /// list print nothing -- the rows are missing.
+    #[test]
+    fn with_the_store_unread_every_held_row_is_listed_and_the_note_is_said() {
+        let id = interweave_test_support::endpoint_keys::endpoint_id;
+        let held = [id("human"), id("added")];
+        let (shown, note) = listed(
+            &held,
+            Err(StoreError::AtRest(
+                interweave_human_store::at_rest::AtRestRecovery::KeyMissing,
+            )),
+        );
+        assert_eq!(shown, [&id("human"), &id("added")]);
+        let note = note.expect("the note");
+        assert!(
+            note.contains("the message store could not be read")
+                && note.contains("the store's key file is missing"),
+            "{note}"
+        );
     }
 }

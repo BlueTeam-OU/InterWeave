@@ -21,6 +21,7 @@ mod a11y;
 mod accessibility;
 mod adding;
 mod chat;
+mod cli_list;
 mod clipboard;
 mod codes;
 mod content_free_logs;

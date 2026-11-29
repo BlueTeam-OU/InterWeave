@@ -27,15 +27,21 @@
 //! connection once the address expires -- is proved at the crate
 //! surface by `crates/transport/libp2p/tests/relay_hop_gate.rs`, with
 //! the production server field told its address directly, the way the
-//! AutoNAT adapter tells it: the runtime can be given one only by a
-//! verdict, and no loopback or private-range run yields one. SPIKE-004
-//! phase B's node rows are where the runtime relay serves with one.
+//! AutoNAT adapter tells it: without a declaration the runtime can be
+//! given one only by a verdict, and no loopback or private-range run
+//! yields one. A declared address (`relay.server.declared_addresses`,
+//! ADR-0035) opens the gate with no verdict; that path is proved at the
+//! crate surface by `relay_hop_gate.rs`'s
+//! `a_declared_address_opens_the_gate_rides_the_grant_and_is_advertised_nowhere_else`,
+//! and no test here configures one. SPIKE-004 phase B's node rows are
+//! where the runtime relay serves with a verified address.
 //!
 //! So on loopback no test observes the runtime's relay-server event path
 //! -- a `RelayServed` acceptance, denial or circuit event -- or its
 //! switching of the relay keepalive toward reservation holders
 //! (`relay_server_driver::Reserved`): both need a grant, which needs the
-//! gate open. The crate tests cover the field and the keepalive in bare
+//! gate open, and no test here opens it (a declaration now could, above).
+//! The crate tests cover the field and the keepalive in bare
 //! Swarms and `Reserved` its own unit tests. SPIKE-004 phase B's
 //! `ifchange` row runs the runtime relay end to end at #129's final
 //! code (`REPRODUCTION-2026-09-26-rebuild.log`, pinned at 36fd72a2),

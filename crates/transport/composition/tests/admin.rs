@@ -357,6 +357,63 @@ async fn the_admin_status_carries_the_pre_authentication_counts() {
     runtime.stop().await.expect("stops");
 }
 
+/// The admin port's status carries the relay server's hop gate
+/// (`admin.status`'s `relay_server`, ADR-0035): absent with the role
+/// off, and with it on and an address declared, hop offered from that
+/// address alone, reported as declared and not withheld.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_admin_status_carries_the_relay_servers_declared_address() {
+    let relay_status = |server: &'static str| async move {
+        let (identity, _) = id();
+        let mut doc = profile(&[], &[]);
+        let block: ProfileConfig = serde_norway::from_str(&format!(
+            "schema_version: 2
+trust: {{policy: static-allowlist, allowed_peers: []}}
+endpoints: {{entries: []}}
+transport:
+  listen: {{addresses: [/ip4/127.0.0.1/tcp/4001]}}
+  connectivity: {{relay: {{server: {server}}}}}
+"
+        ))
+        .expect("the block parses");
+        doc.transport = block.transport;
+        let runtime = ComposedRuntime::start(
+            &identity,
+            &doc,
+            CompositionOptions {
+                listen: vec!["/ip4/127.0.0.1/tcp/0".to_owned()],
+                ..CompositionOptions::default()
+            },
+        )
+        .await
+        .expect("composes");
+        let admin = runtime
+            .sessions()
+            .admin([AdminCapability::Status].into())
+            .await
+            .expect("a port");
+        let status = admin.status().await.expect("answered").relay_server;
+        drop(admin);
+        runtime.stop().await.expect("stops");
+        status
+    };
+    assert_eq!(relay_status("{enabled: false}").await, None, "the role off");
+    let on = relay_status("{enabled: true, declared_addresses: [/ip4/8.8.8.8/tcp/4001]}")
+        .await
+        .expect("the role on");
+    assert_eq!(
+        on,
+        interweave_local_client_api::RelayServerView {
+            hop_offered: true,
+            served: vec![interweave_local_client_api::ServedAddress {
+                address: "/ip4/8.8.8.8/tcp/4001".to_owned(),
+                source: interweave_local_client_api::ServedSource::Declared,
+                withheld: false,
+            }],
+        }
+    );
+}
+
 /// The admin port's status carries the substrate's ingress limiters:
 /// nothing tracked before a peer sends, then the direct sender on the
 /// direct lane and not on the broadcast one.

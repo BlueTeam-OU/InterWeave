@@ -243,15 +243,16 @@ fn run(
         None
     };
     let mut out = String::new();
-    // The admin verbs take no lease and write no store row, so an id a
-    // pending-add record names is not refused to them (they run before the
-    // store opens, which they cannot do while the desktop holds its lock).
-    // Two limits stay (plan §30's note): `identities default` on such an
-    // id makes the settle's remove answer `default`; and `identities
-    // list` prints such an id where `--endpoint` names it, because it
-    // reads the daemon's list and opens no store.
+    // The admin verbs take no lease, write no store row and take no lock,
+    // so they run before the lock, beside a desktop that holds it, and an
+    // id a pending-add record names is not refused to them. `identities
+    // list` prints no id a record names: it reads the record through a
+    // read-only read of the store that takes no lock (`admin::listed`;
+    // plan §30's note of 2026-11-28). One limit stays (that note):
+    // `identities default` on such an id makes the settle's remove answer
+    // `default`.
     let change = match verb {
-        cli::Verb::IdentitiesList => Some(Ok(admin::Identities::List)),
+        cli::Verb::IdentitiesList => Some(startup::held(&profile).map(admin::Identities::List)),
         cli::Verb::SetEnabled(selector, on) => Some(
             startup::identity(&profile, selector).map(|id| admin::Identities::SetEnabled(id, *on)),
         ),

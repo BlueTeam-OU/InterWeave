@@ -7289,7 +7289,10 @@ rule, with the same holder under the daemon's own account (the port
 shared) and the released port (the same profile listens) as controls;
 what stays a host record is the unit's retry and two daemons of two
 accounts on one port; a second
-host is ADR-0034 §7's and SPIKE-004's limit; the second delivery of a
+host is unmeasured on two machines (ADR-0055 decisions 5b and 5c,
+ADR-0034 §7 untouched by either: 5b leaves SPIKE-004's limits
+unchanged, and 5c accepts them, not discharged, for one throwaway
+account of a two-host check); the second delivery of a
 retry after the dedup WINDOW is by decision (ADR-0019) and measured
 here only across the receiving daemon's restart; ordering across
 senders is promised nowhere and measured nowhere; Byzantine resistance
@@ -8717,21 +8720,47 @@ read at `main` 2c0e5d9b4, where no program under `crates/human` or
 - **The command-line client and an id a record names.** A data verb
   refuses an id a pending-add record names before it opens any
   socket: decision 7 has the client open no data session and hold no
-  lease for such an id. The identity verbs, which take no lease and
-  write no store row, are unchanged. A limit carried by name:
-  `identities default` naming such an id makes the discard's remove
-  answer `default`, and the record is kept and settled again until
-  the person moves the default. A second, raised by the review of the
-  engine's change: `identities list` reads the daemon's endpoint
-  list and opens no store, which it could not while a graphical
-  client holds the store's lock, so it cannot tell such an id from an
-  identity, and §13's row is restated to the surfaces that read the
-  store. Read at 9aaf554f7 the verb printed the daemon's rows for the
-  entries `config.yaml` authors for this client, or for the one
-  `--endpoint` names, so it printed such an id where the alias the add
-  sent was named and not otherwise; a list that prints the entries the
-  overlay added prints it wherever the daemon holds it. A data verb
-  naming the id is refused as above.
+  lease for such an id. The identity verbs, which take no lease,
+  write no store row and take no lock, are unchanged. A limit carried
+  by name: `identities default` naming such an id makes the discard's
+  remove answer `default`, and the record is kept and settled again
+  until the person moves the default. A second was carried from the
+  review of the engine's change until 2026-11-28: `identities list`
+  read the daemon's endpoint list and opened no store, which it could
+  not while a graphical client held the store's lock, so it could not
+  tell such an id from an identity, and §13's row was restated to the
+  surfaces that read the store. Read at 9aaf554f7 the verb printed the
+  daemon's rows for the entries `config.yaml` authors for this client,
+  or for the one `--endpoint` names, so it printed such an id where
+  the alias the add sent was named and not otherwise; a list that
+  prints the entries the overlay added would have printed it wherever
+  the daemon holds it. A data verb naming the id is refused as above.
+- **`identities list` reads the pending-add records (2026-11-28).**
+  Ruled for rust-ui-dev-02 (their question of that day, the fourth;
+  read at `main` 67cc398c1), and the second limit above goes with it:
+  the reason it was carried was the store's lock, and a read that
+  takes no lock removes the reason. The verb reads the records
+  through a read-only open of the store and prints no id a record
+  names. Three conditions, each owed a test in the change that builds
+  the read. The read takes no client lock, migrates nothing, writes no
+  row and raises no marker, and a desktop start or write that meets it
+  is neither refused for a held lock nor failed by it, measured
+  against a client that is writing. A store with no pending-add table
+  holds no record: the list is then the daemon's, and that is no
+  fallback. A store that is there and does not open (its key, the
+  engine, a newer header) is said on stderr and the rows are printed
+  as the daemon holds them, the exit status staying the list's, so
+  that a script tells an unchecked list from a checked one. Rejected:
+  taking the client's lock when it is free, since a list that holds it
+  can refuse a desktop start; and printing the added entries while
+  skipping nothing, which is the limit itself. Where this note said
+  the identity verbs open no store, they write no store row and take
+  no lock. The list is the first identity and the overlay's added
+  identities: a second human entry written into `config.yaml` by hand
+  is no identity on any surface (§13), and the command line is one.
+  Whether a data verb may name such an authored entry with
+  `--endpoint` is not ruled. §13's unknown-outcome bullet is restated
+  to every surface.
 - **Owed before this stage closes and before any release from a tree
   where a client offers Create: Remove, in each client that offers
   it.** The form lands before Remove is built, in two changes of

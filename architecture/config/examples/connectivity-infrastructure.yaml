@@ -53,6 +53,10 @@ transport:
         max_circuits_per_peer: 4
         max_circuit_duration: 1h
         max_circuit_bytes: 64MiB
+        # None declared: the hop gate waits for an AutoNAT-verified
+        # address. A node with no outside probe server may declare its
+        # public literal here, on a listener's port (ADR-0035).
+        declared_addresses: []
     dcutr:
       enabled: true
       max_inflight: 4

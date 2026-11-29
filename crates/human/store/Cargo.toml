@@ -61,8 +61,9 @@ crash-points = []
 test-support = []
 
 [dev-dependencies]
-# This crate with its crash points, for tests/at_rest.rs.
-interweave-human-store = { path = ".", features = ["crash-points"] }
+# This crate with its crash points, for tests/at_rest.rs, and with
+# `open_writable_for_tests`, for tests/pending_adds.rs's read-only cases.
+interweave-human-store = { path = ".", features = ["crash-points", "test-support"] }
 tempfile = { workspace = true }
 # TEST-ONLY: deterministic keys and the EndpointIds they derive (ADR-0067),
 # for the identity a store opens as and for every key a route records.

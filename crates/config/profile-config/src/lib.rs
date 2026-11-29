@@ -2596,6 +2596,23 @@ pub enum ConfigError {
         /// Why it could not be read.
         reason: &'static str,
     },
+    /// `relay.server.declared_addresses` names addresses while the relay
+    /// server role is off (ADR-0035, "A relay server on an
+    /// operator-declared address", rule 1: "a profile whose relay server
+    /// role is on may declare").
+    DeclaredAddressesWithoutRelayServer {
+        /// How many were declared.
+        count: usize,
+    },
+    /// A `relay.server.declared_addresses` entry cannot be declared: its
+    /// shape, its host's class, its port, or a second declaration of it
+    /// (`ConnectivityConfig::check_declared_addresses`).
+    DeclaredAddressUnusable {
+        /// The entry as configured.
+        entry: String,
+        /// Which rule it breaks.
+        reason: &'static str,
+    },
     /// `directory.cache_ttl` is outside the 10s..5m range.
     DirectoryCacheTtlOutOfRange {
         /// The configured value, in milliseconds.
@@ -2958,6 +2975,16 @@ impl core::fmt::Display for ConfigError {
                 f,
                 "connectivity.{role} entry '{entry}' is not a usable static candidate: {reason}"
             ),
+            Self::DeclaredAddressesWithoutRelayServer { count } => write!(
+                f,
+                "connectivity.relay.server.declared_addresses names {count} address(es) while \
+                 connectivity.relay.server.enabled is false"
+            ),
+            Self::DeclaredAddressUnusable { entry, reason } => write!(
+                f,
+                "connectivity.relay.server.declared_addresses entry '{entry}' cannot be \
+                 declared: {reason}"
+            ),
             Self::DirectoryCacheTtlOutOfRange { got_ms } => write!(
                 f,
                 "directory.cache_ttl is {got_ms}ms; the range is {MIN_CACHE_TTL_MS}..={MAX_CACHE_TTL_MS}ms (10s..5m)"
@@ -3241,6 +3268,11 @@ impl ProfileConfig {
         self.transport
             .connectivity
             .validate_into(&self.trust.allowed_peers, &mut errors);
+        // Beside the block, not inside it: a declared address's port is
+        // judged against the `listen` block's entries.
+        self.transport
+            .connectivity
+            .check_declared_addresses(&self.transport.listen.addresses, &mut errors);
         let t = &self.transport;
         transport::validate_into(
             &t.listen,

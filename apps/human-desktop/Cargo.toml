@@ -82,3 +82,10 @@ rusqlite = { workspace = true }
 # The monotonic clock of src/trace.rs, whose unit tests run without
 # `ui-trace` (src/lib.rs).
 rustix = { workspace = true, features = ["time"] }
+# `served-runtime`: the composed runtime with its `test-hooks`, served on
+# a home's two sockets in the test's process, whose publish a case makes
+# fail or hold (tests/hiding_served.rs, plan s30 exit gate (b)). Unix
+# alone, as the IPC binding is. A dev-dependency's features reach the
+# test builds alone; tools/checks/check_shipped_test_hooks.sh fails a
+# shipped graph that resolves `test-hooks` anywhere.
+interweave-test-support = { path = "../../tests/support", features = ["served-runtime"] }
