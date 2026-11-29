@@ -42,6 +42,10 @@
 //!   [`IdentityState::PartlyRemoved`] once a Remove of it ends not
 //!   finished
 //!   (`a_partly_removed_identity_is_never_leased_again_in_this_run`);
+//! - Make default and its Undo change the profile's default on a
+//!   connection of their own, one at a time, never on a partly removed
+//!   identity, and a route that is no identity only as the newest list
+//!   names it ([`Roster::change`]'s `make_default` has their tests);
 //! - on a roster a root asks to clean ([`Roster::cleaning`]; the
 //!   desktop's, not Android's), the endpoint list read at its moments
 //!   sets the default and the profile's facts, and the identity that
@@ -104,13 +108,13 @@ use interweave_human_client_api::{ClientEvent, SessionProblem, SessionState};
 use interweave_human_store::identity_key::{self, KeyCipher};
 use interweave_human_store::{HumanStore, OwnCard, StorageHealth, StoreError};
 use interweave_human_transport_client::{
-    AddOutcome, AssertingBinding, ClientConfig, EndpointsRead, FirstSeed, FormAdd, Local, NodePeer,
-    Removal, RemoveEnd, SeedAsk, SessionBinding, Settle, Settled, Stopped, TransportClient,
-    begin_remove,
+    AddOutcome, AssertingBinding, ClientConfig, DefaultChange, DefaultEnd, EndpointsRead,
+    FirstSeed, FormAdd, Local, NodePeer, Removal, RemoveEnd, SeedAsk, SessionBinding, Settle,
+    Settled, Stopped, TransportClient, begin_remove,
 };
 use interweave_human_ui_model::{
-    HeldIdentity, IDENTITY_CAP, IdentityKey, IdentityState, ProfileEndpoint, ProfileFacts,
-    RemoveEnding,
+    DefaultEnding, HeldIdentity, IDENTITY_CAP, IdentityKey, IdentityState, ProfileEndpoint,
+    ProfileFacts, RemoveEnding,
 };
 use interweave_local_client_api::{AdminBinding, EndpointAdminView};
 use interweave_profile_config::paths::ProfilePaths;
@@ -291,6 +295,11 @@ pub struct Roster<B: SessionBinding, A: AdminBinding> {
     list: Option<EndpointsRead>,
     /// A list moment came and no read started since.
     list_owed: bool,
+    /// The endpoints the newest list that answered named: a route among
+    /// them that is no identity may be made the default by an Undo.
+    listed: Vec<EndpointId>,
+    /// The one change of the default whose answer is waited for.
+    default_change: Option<DefaultChange<A>>,
 }
 
 /// The add form open now, the settle running, and what is told of them
@@ -549,6 +558,8 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
             cleaning: false,
             list: None,
             list_owed: false,
+            listed: Vec::new(),
+            default_change: None,
         };
         // An unreadable row is read as no row, so a start is not refused
         // over it (`the_front_at_start_is_the_last_held_else_the_default_else_the_first`);
@@ -647,6 +658,7 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
     /// What a list that answered does: the default, the facts, the rule.
     fn listed(&mut self, views: &[EndpointAdminView]) {
         self.default = views.iter().find(|v| v.default).map(|v| v.endpoint.clone());
+        self.listed = views.iter().map(|v| v.endpoint.clone()).collect();
         self.stale = true;
         self.change_told.push(IdentityTold::Profile(ProfileFacts {
             endpoints: views
@@ -934,6 +946,7 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
         // Remove done here, or the rule, takes its identity out of the
         // held list.
         self.poll_removal(now);
+        self.poll_default(now);
         self.poll_list(now);
         routed
     }
@@ -1397,8 +1410,81 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
                 }
                 self.poll_removal(now);
             }
+            IdentityAct::MakeDefault(to) => {
+                if let Some(ending) = self.make_default(&to, now) {
+                    self.change_told
+                        .push(IdentityTold::DefaultEnded { to, ending });
+                }
+                self.poll_default(now);
+            }
         }
         self.poll_list(now);
+    }
+
+    /// Start making `to` the default (cards §5.2, Make default and its
+    /// Undo; Q-B3): how it ended when it ended before anything was sent.
+    /// Refused with nothing asked of the device: an endpoint that is
+    /// neither a held identity nor a route the newest list named, a
+    /// partly removed identity -- its page offers Remove alone -- and a
+    /// change asked while one runs
+    /// (`make_default_is_refused_on_an_identity_not_held_or_partly_removed`,
+    /// `a_second_change_while_one_runs_is_refused`). The change goes on a
+    /// connection of its own, polled at each turn and never awaited
+    /// (`the_change_holds_no_identitys_turn`).
+    fn make_default(&mut self, to: &EndpointId, now: u64) -> Option<DefaultEnding>
+    where
+        A: AssertingBinding,
+    {
+        let held = self.holds(to);
+        let known = if held {
+            !self.closed.contains(to)
+        } else {
+            self.listed.contains(to)
+        };
+        if !known || self.default_change.is_some() {
+            return Some(DefaultEnding::Refused);
+        }
+        let Some(factory) = self.factory.as_ref() else {
+            return Some(DefaultEnding::Refused);
+        };
+        self.default_change = Some(DefaultChange::new(
+            Arc::clone(&factory.admin),
+            to.clone(),
+            now,
+        ));
+        None
+    }
+
+    /// The change of the default, as far as it goes without waiting: set,
+    /// it is the roster's default
+    /// (`make_default_moves_the_default_and_its_undo_moves_it_back`);
+    /// refused or not known, the default stays what the roster held
+    /// until a list says otherwise (`a_refused_make_default_changes_nothing`).
+    /// Either way its end is a list moment.
+    fn poll_default(&mut self, now: u64)
+    where
+        A: AssertingBinding,
+    {
+        let Some(change) = self.default_change.as_mut() else {
+            return;
+        };
+        let Some(end) = change.poll(now) else {
+            return;
+        };
+        let to = change.endpoint().clone();
+        self.default_change = None;
+        self.stale = true;
+        self.list_moment();
+        let ending = match end {
+            DefaultEnd::Set => {
+                self.default = Some(to.clone());
+                DefaultEnding::Done
+            }
+            DefaultEnd::Refused => DefaultEnding::Refused,
+            DefaultEnd::Unknown => DefaultEnding::Unknown,
+        };
+        self.change_told
+            .push(IdentityTold::DefaultEnded { to, ending });
     }
 
     /// Remove's local steps, up to the remove sent: how it ended when it

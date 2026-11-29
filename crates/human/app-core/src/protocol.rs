@@ -347,6 +347,11 @@ pub enum IdentityAct {
     /// The dialog's Remove was pressed on this identity. It ends with
     /// [`IdentityTold::RemoveEnded`], once.
     Remove(EndpointId),
+    /// Make this endpoint the profile's default: Make default on an
+    /// identity, or the Undo of one, which may name a route that is no
+    /// identity (cards §5.2, "A default that is no identity"). It ends
+    /// with [`IdentityTold::DefaultEnded`], once.
+    MakeDefault(EndpointId),
 }
 
 /// What became of an [`IdentityAct`], for the identities' views to show.
@@ -378,6 +383,15 @@ pub enum IdentityTold {
     /// held list without it
     /// ([`interweave_human_ui_model::Identities::left`]).
     Left(EndpointId),
+    /// How a change of the default to `to` ended
+    /// ([`interweave_human_ui_model::Identities::default_ended`]); Done is
+    /// told after the held list that names the new default.
+    DefaultEnded {
+        /// The endpoint the change made, or would have made, the default.
+        to: EndpointId,
+        /// How it ended.
+        ending: interweave_human_ui_model::DefaultEnding,
+    },
 }
 
 impl IdentityTold {
@@ -388,7 +402,7 @@ impl IdentityTold {
     /// no other package matches it whole.
     #[must_use]
     pub const fn class(&self) -> &'static str {
-        use interweave_human_ui_model::RemoveEnding;
+        use interweave_human_ui_model::{DefaultEnding, RemoveEnding};
         match self {
             Self::RemoveCount { .. } => "the remove dialog's count was read",
             Self::RemoveEnded { ending, .. } => match ending {
@@ -399,6 +413,11 @@ impl IdentityTold {
             },
             Self::Profile(_) => "the endpoint list answered",
             Self::Left(_) => "an identity that cannot come back left",
+            Self::DefaultEnded { ending, .. } => match ending {
+                DefaultEnding::Done => "the default was set",
+                DefaultEnding::Refused => "the default's change refused, nothing changed",
+                DefaultEnding::Unknown => "the default's change not known",
+            },
         }
     }
 }
@@ -832,6 +851,10 @@ mod tests {
             identity: id.clone(),
             ending,
         };
+        let defaulted = |ending| IdentityTold::DefaultEnded {
+            to: id.clone(),
+            ending,
+        };
         let every = [
             IdentityTold::RemoveCount {
                 identity: id.clone(),
@@ -843,6 +866,9 @@ mod tests {
             ended(RemoveEnding::UnfinishedRows),
             IdentityTold::Profile(interweave_human_ui_model::ProfileFacts::default()),
             IdentityTold::Left(id.clone()),
+            defaulted(interweave_human_ui_model::DefaultEnding::Done),
+            defaulted(interweave_human_ui_model::DefaultEnding::Refused),
+            defaulted(interweave_human_ui_model::DefaultEnding::Unknown),
         ];
         let planted = [
             id.as_str().to_lowercase(),
