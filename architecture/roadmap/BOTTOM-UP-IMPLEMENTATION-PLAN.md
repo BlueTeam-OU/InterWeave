@@ -8188,19 +8188,25 @@ is the next MINOR, the fleet re-rendered with keys at that update (the
 owner's word of 2026-10-28; fabric-coordinator's renderer change waits
 on `transportctl endpoint init` reaching `main`).
 
-**Where the clients stand (2026-10-28, the owner's observation).** On
-`main` the Android app and the desktop hold one user identity, the
-profile's first human endpoint (`human` as provisioned), and one own card: "Your card" is that
-identity's. Nothing in either client can make a second EndpointId,
+**Where the clients stood (2026-10-28, the owner's observation).** On
+`main` that day the Android app and the desktop held one user identity, the
+profile's first human endpoint (`human` as provisioned), and one own card: "Your card" was that
+identity's. Nothing in either client could make a second EndpointId,
 since the administrative methods that add a configured endpoint, remove
-an added one and set its advertising are in no contract yet
-(`LOCAL-IPC.md` has `admin.endpoints.list`, `revoke`, `set_enabled` and
-`set_default`, and the plan's step 1 says no second identity exists on
-either platform until they land). Several identities in one app, each
+an added one and set its advertising were in no contract then
+(`LOCAL-IPC.md` had `admin.endpoints.list`, `revoke`, `set_enabled` and
+`set_default`, and the plan's step 1 said no second identity existed on
+either platform until they landed). Several identities in one app, each
 with one own card different from the others, is this stage's work and
 no earlier item's: the methods under Activate first, then steps 1–3.
 The owner's word of 2026-10-28 kept it in the roadmap and opened it
-not yet; it opened on the word of 2026-11-19, above.
+not yet; it opened on the word of 2026-11-19, above. Since that day:
+`admin.endpoints.add`, `remove` and `set_advertise` are in
+`LOCAL-IPC.md` (IPC 3.0, A 2026-11-20) and built, and the desktop
+makes a second identity from its add form, the second change of the
+add form's batch (2026-11-28; the note of 2026-11-27 below). The
+Android app still holds one identity: its Add, and the command-line
+client's create verb, are carried by name in that note.
 
 ### Objective
 
@@ -8678,8 +8684,12 @@ it").
   phone's trust acts move with them; the test that pins it on the
   embedded host is rust-ui-dev-01's supply, asked by rust-ui-dev-02,
   and Android's half of §13's seed criterion is not met before it.
-  No control reads the gate yet: it is the add form's change that
-  does. Not ruled: an added entry written by hand with no set in the
+  No control read the gate at that head: the add form's change is
+  where one does, the desktop form's Create from that batch's second
+  change (2026-11-28: the roster of the shared client core asks the
+  seed for an open form, and the form's model, `ui-model`'s
+  `identity_add.rs`, offers Create on its answer). No Android screen
+  sends a Create, so none reads the gate there. Not ruled: an added entry written by hand with no set in the
   overlay. The first write's copy applies to it as to any endpoint;
   no client seeds it.
 
@@ -8731,8 +8741,23 @@ read at `main` 2c0e5d9b4, where no program under `crates/human` or
   The second change builds, with the form, the page of an identity
   that is not in front (`design/2026-11-04-identities.md` §6.2,
   step 4: a new identity's row always opens a page), without its
-  Remove. Carried by name past the second change: the command-line
+  Remove and its Make default (ruled 2026-11-28: a new identity is
+  not the default and not in front, and the default binds no act
+  but Remove's, so Make default lands with Remove and is owed with
+  it). Carried by name past the second change: the command-line
   client's create verb, and Android's Add.
+- **The bound, between the screens and Remove** (ruled 2026-11-28).
+  The second change's list counts the identities it holds and reads
+  no endpoint list for the count, so on a profile whose 64 endpoints
+  are not all held identities Add opens the form, and
+  `IdentityLimit` shows from the add's `bound` refusal, which
+  `human-client-ui.md` §13's bullet has as its second clause; the
+  form left after that refusal deletes its key and its record and
+  sends no remove, `bound` being a known refusal. The first clause,
+  Add not offered at the profile's bound with authored and agent
+  endpoints counted, is owed with Remove's change, whose list read
+  gives the count, and the design's acceptance 9 is not claimed
+  before it.
 - **Not built as this note is written:** the form, the record, the
   refusal of a named id and `human-client-ui.md` §13's criteria for
   the unknown outcome and the record, which rust-ui-dev-02 proposes

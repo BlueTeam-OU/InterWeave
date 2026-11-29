@@ -181,7 +181,7 @@ fn client<B, A>(
 ) -> Result<TransportClient<B, A>, StoreError>
 where
     B: interweave_human_transport_client::SessionBinding,
-    A: interweave_local_client_api::AdminBinding,
+    A: interweave_human_transport_client::AssertingBinding,
 {
     Ok(
         TransportClient::for_command_line(data, admin, store, config, Box::new(wall_ms), 0)?

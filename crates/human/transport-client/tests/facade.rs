@@ -1874,11 +1874,15 @@ async fn a_close_for_remove_commits_none_of_what_it_is_handed() {
 /// A binding whose sessions fail their join, `accepted` messages from
 /// `sender` having been accepted into the session's queue first: the
 /// session the facade closes on a failed join holds something worth
-/// keeping.
+/// keeping. With `late`, the join answers only at its second poll: the
+/// lease is the session's while the open is still on its way. `failed`
+/// counts the joins that got as far as failing.
 struct JoinFails {
     node: FakeNode,
     sender: Arc<interweave_local_client_fake::FakeSession>,
     accepted: u8,
+    late: bool,
+    failed: Arc<std::sync::atomic::AtomicUsize>,
 }
 
 struct JoinFailsSession {
@@ -1886,6 +1890,28 @@ struct JoinFailsSession {
     sender: Arc<interweave_local_client_fake::FakeSession>,
     to: TransportIdentity,
     accepted: u8,
+    late: bool,
+    failed: Arc<std::sync::atomic::AtomicUsize>,
+}
+
+/// Pending once, then ready: an answer on its way that a tick's one poll
+/// does not read.
+struct Later(bool);
+
+impl std::future::Future for Later {
+    type Output = ();
+
+    fn poll(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<()> {
+        if self.0 {
+            return std::task::Poll::Ready(());
+        }
+        self.0 = true;
+        cx.waker().wake_by_ref();
+        std::task::Poll::Pending
+    }
 }
 
 impl DataSessionBinding for JoinFails {
@@ -1897,6 +1923,8 @@ impl DataSessionBinding for JoinFails {
             sender: Arc::clone(&self.sender),
             to: self.node.peer().clone(),
             accepted: self.accepted,
+            late: self.late,
+            failed: Arc::clone(&self.failed),
         })
     }
 }
@@ -1907,6 +1935,9 @@ impl DataSessionPort for JoinFailsSession {
     }
 
     async fn join(&self, _channel: ChannelId) -> Result<(), TransportError> {
+        if self.late {
+            Later(false).await;
+        }
         for id in 0..self.accepted {
             deliver(
                 &*self.sender,
@@ -1916,6 +1947,8 @@ impl DataSessionPort for JoinFailsSession {
             )
             .await;
         }
+        self.failed
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         Err(TransportError::BackendUnavailable)
     }
 
@@ -1968,13 +2001,29 @@ async fn on_a_failing_join(
     accepted: u8,
     store: HumanStore,
 ) -> TransportClient<JoinFails, FakeNode> {
+    on_a_join(accepted, store, false).await.0
+}
+
+/// As [`on_a_failing_join`], the join answering `late` if asked, with the
+/// count of joins that got as far as failing.
+async fn on_a_join(
+    accepted: u8,
+    store: HumanStore,
+    late: bool,
+) -> (
+    TransportClient<JoinFails, FakeNode>,
+    Arc<std::sync::atomic::AtomicUsize>,
+) {
     let (a, b) = FakeNetwork::pair(node_config(), node_config());
     let sender = Arc::new(raw(&a, Some(agent())).await);
-    TransportClient::new(
+    let failed = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let client = TransportClient::new(
         JoinFails {
             node: b.clone(),
             sender,
             accepted,
+            late,
+            failed: Arc::clone(&failed),
         },
         b,
         store.speaking_as(human()),
@@ -1987,7 +2036,8 @@ async fn on_a_failing_join(
         wall(),
         0,
     )
-    .expect("pending rows read")
+    .expect("pending rows read");
+    (client, failed)
 }
 
 /// A session closed on a failed join had leased the endpoint, so its
@@ -2028,6 +2078,78 @@ async fn a_failed_join_whose_remainder_meets_a_full_store_degrades_at_once() {
         1,
         "the one the store could not take is counted"
     );
+}
+
+/// The same, the failed join answered after the tick that asked it: the
+/// open is held across ticks, and the tick that reads its failure
+/// commits what the join's close handed back, and degrades on a full
+/// store. Mutation: the tick discarding the failed open's remainder --
+/// `Reconnecting`, nothing counted.
+#[tokio::test]
+async fn a_failed_join_read_at_a_later_tick_commits_its_remainder_and_degrades_on_a_full_store() {
+    let dir = common::private_tempdir();
+    let (mut receiver, failed) = on_a_join(2, store_with_room_for_one(dir.path()), true).await;
+    receiver.tick(0).await;
+    assert_eq!(
+        failed.load(std::sync::atomic::Ordering::SeqCst),
+        0,
+        "control: the join is still on its way"
+    );
+    assert!(
+        matches!(
+            receiver.session_state(),
+            SessionState::Reconnecting { attempt: 0, .. }
+        ),
+        "{:?}",
+        receiver.session_state()
+    );
+    receiver.tick(1).await;
+    assert_eq!(failed.load(std::sync::atomic::Ordering::SeqCst), 1);
+    assert_eq!(
+        receiver.session_state(),
+        &SessionState::StorageDegraded,
+        "degraded, not reconnecting"
+    );
+    assert_eq!(receiver.diagnostics().dropped_unstored, 1);
+}
+
+/// A failed join still on its way at the final close is finished by it,
+/// and what the join's close handed back is committed unread, as for a
+/// held session's close. Mutation: the close dropping a failed open's
+/// remainder -- no row.
+#[tokio::test]
+async fn a_failed_join_finished_by_the_close_commits_what_its_close_hands_back() {
+    let (mut receiver, failed) = on_a_join(1, memory(), true).await;
+    receiver.tick(0).await;
+    assert_eq!(
+        failed.load(std::sync::atomic::Ordering::SeqCst),
+        0,
+        "control: the join is still on its way"
+    );
+    receiver.close().await;
+    assert_eq!(failed.load(std::sync::atomic::Ordering::SeqCst), 1);
+    assert_eq!(receiver.session_state(), &SessionState::Closed);
+    let unread = receiver.store_mut().unread_inbound().expect("unread");
+    assert_eq!(unread.len(), 1, "the accepted message kept: {unread:?}");
+}
+
+/// A Remove's close finishes a failed join still on its way, as the
+/// final close does, and commits none of what the join's close handed
+/// back. Mutation: `close_for_remove` finishing the open with
+/// `Remainder::Commit` -- a row.
+#[tokio::test]
+async fn a_failed_join_finished_by_a_close_for_remove_commits_none_of_it() {
+    let (mut receiver, failed) = on_a_join(1, memory(), true).await;
+    receiver.tick(0).await;
+    receiver.close_for_remove().await;
+    assert_eq!(
+        failed.load(std::sync::atomic::Ordering::SeqCst),
+        1,
+        "the open was finished, not dropped"
+    );
+    assert_eq!(receiver.session_state(), &SessionState::Closed);
+    let unread = receiver.store_mut().unread_inbound().expect("unread");
+    assert!(unread.is_empty(), "nothing committed: {unread:?}");
 }
 
 #[tokio::test]

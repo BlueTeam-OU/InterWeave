@@ -4888,3 +4888,1563 @@ fn every_control_of_a_proposal_taller_than_the_window_is_a_tab_stop() {
         "Copy PeerId, the link, Decline, Update contact: {walk:?}"
     );
 }
+
+// The add form (identities §6.2, plan §30 PR 3 commit 12). A test root
+// carries the form's acts as app-core's model side does
+// (`ModelSide::take_add_acts`): the form held here, told to the model.
+
+/// The form as the root holds it, and whether a seed was answered.
+struct FormRoot {
+    form: Option<interweave_human_ui_model::AddForm>,
+    seeded: bool,
+}
+
+thread_local! {
+    /// The testing platform is set on this thread.
+    static PLATFORM: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// A window as [`view`] makes one, the testing platform set once per
+/// thread, as a test that makes two windows needs.
+fn second_view() -> View {
+    if !PLATFORM.replace(true) {
+        return view();
+    }
+    let mut view = View::new(RuntimeHost::Daemon).expect("a window");
+    view.set_clock(|| NOW, |_| 0);
+    view.window().show().expect("shown");
+    view
+}
+
+/// One held identity in front, or `n` held, on a root that can add.
+fn held_model(n: usize) -> UiModel {
+    use interweave_human_ui_model::{HeldIdentity, IdentityKey, IdentityState};
+    let mut model = UiModel::new();
+    let held = (0..n)
+        .map(|i| HeldIdentity {
+            key: IdentityKey::new(endpoint_id(&format!("id{i}")).as_str()),
+            card_name: Some(format!("Name {i}")),
+            alias: format!("alias-{i}"),
+            state: IdentityState::Ready,
+            is_first: i == 0,
+            is_default: i == 0,
+            unread: 0,
+            not_sent: false,
+        })
+        .collect();
+    model
+        .identities_mut()
+        .held_changed(held)
+        .expect("a held list");
+    model.identities_mut().start(None);
+    model.identities_mut().set_adds(true);
+    model
+}
+
+/// Every act since the last turn carried out as a root would, then a
+/// render and the timers a focus request waits on. Returns the add acts
+/// taken.
+fn form_turn(
+    view: &mut View,
+    model: &mut UiModel,
+    root: &mut FormRoot,
+) -> Vec<interweave_human_ui_model::AddIntent> {
+    use interweave_human_ui_model::{AddForm, AddIntent, AddValues, FrontOutcome, Leave};
+    let mut taken = Vec::new();
+    for _ in 0..8 {
+        let events = view.take_events(model);
+        let identity = view.take_identity_intents();
+        let acts = view.take_add_intents();
+        if events.is_empty() && identity.is_empty() && acts.is_empty() {
+            break;
+        }
+        for intent in identity {
+            if let FrontOutcome::OpenAdd(from) = model.identities_mut().act(intent, false)
+                && root.form.is_none()
+            {
+                root.form = Some(AddForm::open(from, root.seeded, 0));
+            }
+        }
+        for act in acts {
+            taken.push(act.clone());
+            let Some(form) = root.form.as_mut() else {
+                continue;
+            };
+            let left = match act {
+                AddIntent::Edited { name, surname } => {
+                    let photo = form.values().photo;
+                    form.edit(AddValues {
+                        name,
+                        surname,
+                        photo,
+                    });
+                    false
+                }
+                AddIntent::Focused(at) => {
+                    form.focused(at);
+                    false
+                }
+                AddIntent::ChoosePhoto(_) => {
+                    form.photo_chosen();
+                    false
+                }
+                AddIntent::RemovePhoto => {
+                    form.photo_removed();
+                    false
+                }
+                AddIntent::Create => {
+                    form.create_checked();
+                    false
+                }
+                AddIntent::TryAgain => {
+                    form.try_again();
+                    false
+                }
+                AddIntent::Leave => form.ask_leave() == Leave::Go,
+                AddIntent::Discard(close) => form.discard_answered(close),
+            };
+            if left {
+                root.form = None;
+            }
+        }
+        model.identities_mut().set_form(root.form.clone());
+    }
+    model.identities_mut().set_form(root.form.clone());
+    view.render(model);
+    settle();
+    view.render(model);
+    settle();
+    taken
+}
+
+/// The form open from Your identities (two held) or from the card
+/// editor (one held), its seed answered or not, in a window `width` wide.
+fn add_form(
+    from: interweave_human_ui_model::AddFrom,
+    seeded: bool,
+    width: f32,
+) -> (View, UiModel, FormRoot) {
+    use interweave_human_ui_model::{AddForm, AddFrom, IdentityIntent};
+    let mut view = second_view();
+    // A platform picker, so the photo's button is drawn.
+    record_picks(&mut view);
+    view.window()
+        .window()
+        .set_size(slint::LogicalSize::new(width, 1400.0));
+    let mut model = held_model(if from == AddFrom::Identities { 2 } else { 1 });
+    if from == AddFrom::Identities {
+        model
+            .identities_mut()
+            .act(IdentityIntent::OpenIdentities, false);
+    }
+    let mut root = FormRoot {
+        form: Some(AddForm::open(from, seeded, 0)),
+        seeded,
+    };
+    form_turn(&mut view, &mut model, &mut root);
+    (view, model, root)
+}
+
+fn focus(view: &View) -> String {
+    view.window().get_focus_id().to_string()
+}
+
+/// Type `typed` into the focused field, a key at a time.
+fn type_text(view: &View, typed: &str) {
+    for c in typed.chars() {
+        let text: slint::SharedString = c.to_string().into();
+        let window = view.window().window();
+        window.dispatch_event(slint::platform::WindowEvent::KeyPressed { text: text.clone() });
+        window.dispatch_event(slint::platform::WindowEvent::KeyReleased { text });
+    }
+}
+
+/// Tab `n` times from where focus is, each stop's ring whole inside its
+/// scroll area (`common::ring_cut`); the stops passed.
+fn tab_stops(view: &View, n: usize) -> Vec<String> {
+    (0..n)
+        .map(|_| {
+            key(view, slint::platform::Key::Tab);
+            settle();
+            let on = focus(view);
+            if let Some(cut) = common::ring_cut(view.window()) {
+                assert!(cut.is_empty(), "at {on:?}: {cut:#?}");
+            }
+            on
+        })
+        .collect()
+}
+
+/// Identities §11's reading order of the add form: the back arrow, the
+/// title, the photo's button, Name, Family name, `IdentityNewNote`, the
+/// line above Create when one shows, then Create; with the seed not
+/// answered, `IdentityAddWaitsSeed` and its Try again in Create's place.
+/// The Name field has focus as the form opens (F5). Mutation: the note
+/// drawn after Create.
+#[test]
+fn the_add_form_tab_order_is_the_designs() {
+    use interweave_human_ui_model::{AddEnding, AddFrom};
+    let (mut view, mut model, mut root) = add_form(AddFrom::Identities, true, 1000.0);
+    assert_eq!(focus(&view), "add-name", "F5");
+    key(&view, slint::platform::Key::Backtab);
+    key(&view, slint::platform::Key::Backtab);
+    key(&view, slint::platform::Key::Backtab);
+    settle();
+    assert_eq!(focus(&view), "close-cards");
+    assert_eq!(
+        tab_stops(&view, 6),
+        [
+            "cards-title",
+            "add-choose-photo",
+            "add-name",
+            "add-surname",
+            "add-note",
+            "add-create",
+        ]
+    );
+    // A line above Create is a stop between the note and Create.
+    let form = root.form.as_mut().expect("open");
+    form.edit(interweave_human_ui_model::AddValues {
+        name: "Anna".to_owned(),
+        surname: String::new(),
+        photo: false,
+    });
+    assert!(form.create());
+    form.ended(AddEnding::Failed);
+    form_turn(&mut view, &mut model, &mut root);
+    assert_eq!(focus(&view), "add-line-above", "F7");
+    assert_eq!(tab_stops(&view, 1), ["add-create"]);
+
+    // The seed not answered: the line and Try again in Create's place.
+    let (mut view, mut model, mut root) = add_form(AddFrom::Identities, false, 1000.0);
+    root.form.as_mut().expect("open").seed_told(false);
+    form_turn(&mut view, &mut model, &mut root);
+    assert_eq!(focus(&view), "add-name", "focus was not on Create");
+    assert_eq!(
+        tab_stops(&view, 4),
+        ["add-surname", "add-note", "add-in-place", "add-try-again"]
+    );
+}
+
+/// Identities §11: in a field Enter presses the form's primary, Create,
+/// and Space types a space. Mutation: the field's `accepted` not wired
+/// to Create.
+#[test]
+fn enter_in_a_field_presses_create_and_space_types_a_space() {
+    use interweave_human_ui_model::{AddFrom, AddIntent};
+    let (mut view, mut model, mut root) = add_form(AddFrom::Identities, true, 1000.0);
+    assert_eq!(focus(&view), "add-name");
+    type_text(&view, "Anna Rossi");
+    let acts = form_turn(&mut view, &mut model, &mut root);
+    assert!(acts.contains(&AddIntent::Edited {
+        name: "Anna Rossi".to_owned(),
+        surname: String::new()
+    }));
+    assert_eq!(view.window().get_add_name(), "Anna Rossi", "a space typed");
+    key(&view, slint::platform::Key::Return);
+    let acts = form_turn(&mut view, &mut model, &mut root);
+    assert!(acts.contains(&AddIntent::Create), "{acts:?}");
+    assert!(root.form.as_ref().expect("open").running());
+}
+
+/// Identities §6.2 step 1: while Create runs, the back arrow, Escape and
+/// Back do nothing -- the form stays, no dialog opens -- and the fields
+/// take no input. Mutation: the view closing the form's page itself.
+#[test]
+fn back_and_escape_are_inert_while_create_runs() {
+    use interweave_human_ui_model::{AddFrom, AddIntent, AddValues};
+    let (mut view, mut model, mut root) = add_form(AddFrom::Identities, true, 1000.0);
+    let form = root.form.as_mut().expect("open");
+    form.edit(AddValues {
+        name: "Anna".to_owned(),
+        surname: String::new(),
+        photo: false,
+    });
+    assert!(form.create());
+    form_turn(&mut view, &mut model, &mut root);
+    assert!(view.window().get_add_form().inert);
+    for way in ["arrow", "escape", "back"] {
+        match way {
+            "arrow" => press(&view, text(UiText::BackToIdentities)),
+            "escape" => key(&view, slint::platform::Key::Escape),
+            _ => assert!(view.window().invoke_handle_back()),
+        }
+        let acts = form_turn(&mut view, &mut model, &mut root);
+        assert!(acts.contains(&AddIntent::Leave), "{way}: {acts:?}");
+        assert!(root.form.is_some(), "{way}: the form stays");
+        assert_eq!(
+            view.window().get_cards_page(),
+            interweave_human_ui_slint::CardsPage::AddIdentity,
+            "{way}"
+        );
+        assert!(!view.window().get_own_discard_open(), "{way}: no dialog");
+    }
+}
+
+/// Identities §6.2 and §12: Create is read as `IdentityAddChecking`
+/// while the seed is asked, as Create once it is answered, and as
+/// `IdentityCreating` with the name while it runs (its progress:
+/// `create_shows_its_progress_after_the_threshold_of_the_seeds_ask`).
+/// Mutation: Create's accessible name left as its label.
+#[test]
+fn create_is_read_as_checking_then_as_creating_by_name() {
+    use interweave_human_ui_model::{AddFrom, AddValues};
+    let (mut view, mut model, mut root) = add_form(AddFrom::Identities, false, 1000.0);
+    assert!(shows(&view, text(UiText::IdentityAddChecking)));
+    assert!(!shows(&view, text(UiText::CreateIdentity)));
+    root.form.as_mut().expect("open").seed_told(true);
+    form_turn(&mut view, &mut model, &mut root);
+    assert!(shows(&view, text(UiText::CreateIdentity)));
+    let form = root.form.as_mut().expect("open");
+    form.edit(AddValues {
+        name: "Anna".to_owned(),
+        surname: "Rossi".to_owned(),
+        photo: false,
+    });
+    assert!(form.create());
+    form_turn(&mut view, &mut model, &mut root);
+    let creating = fill(
+        text(UiText::IdentityCreating),
+        &[("name", &isolated("Anna Rossi"))],
+    );
+    assert!(shows(&view, &creating), "read as {creating:?}");
+    assert!(view.window().get_add_form().create_running);
+}
+
+/// Cards §7.2's threshold, which the window times: Create read as
+/// `IdentityAddChecking` while the seed is asked shows no progress at
+/// once nor shortly before `PROGRESS_AFTER_MS`, and its progress at
+/// it; while Create runs, at once. Mutations: the threshold given to
+/// the window not ui-model's; the indicator at once; never.
+#[test]
+fn create_shows_its_progress_after_the_threshold_of_the_seeds_ask() {
+    use interweave_human_ui_model::{AddFrom, AddValues, PROGRESS_AFTER_MS};
+    let (mut view, mut model, mut root) = add_form(AddFrom::Identities, false, 1000.0);
+    assert!(shows(&view, text(UiText::IdentityAddChecking)), "control");
+    assert!(!create_progress(&view), "not at once");
+    // The form's opening settled the window for at most 20 ms of mock
+    // time since Create started waiting (`form_turn`).
+    i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(
+        PROGRESS_AFTER_MS - 25,
+    ));
+    slint::platform::update_timers_and_animations();
+    assert!(!create_progress(&view), "not before the threshold");
+    i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(25));
+    slint::platform::update_timers_and_animations();
+    assert!(create_progress(&view), "at the threshold");
+
+    let form = root.form.as_mut().expect("open");
+    form.seed_told(true);
+    form.edit(AddValues {
+        name: "Anna".to_owned(),
+        surname: String::new(),
+        photo: false,
+    });
+    assert!(form.create());
+    form_turn(&mut view, &mut model, &mut root);
+    assert!(create_progress(&view), "at once while it runs");
+}
+
+/// Whether Create's progress indicator is drawn: a progress ring inside
+/// the form's Create.
+fn create_progress(view: &View) -> bool {
+    let create: Vec<_> = ElementHandle::find_by_element_type_name(view.window(), "CreateButton")
+        .map(|e| (e.absolute_position(), e.size()))
+        .collect();
+    assert_eq!(create.len(), 1, "one Create drawn");
+    let (at, size) = create[0];
+    ElementHandle::find_by_element_type_name(view.window(), "ProgressRing").any(|r| {
+        let p = r.absolute_position();
+        let s = r.size();
+        s.width > 0.0
+            && p.x >= at.x
+            && p.y >= at.y
+            && p.x + s.width <= at.x + size.width
+            && p.y + s.height <= at.y + size.height
+    })
+}
+
+/// Identities §6.2, "A photo still being prepared", and F32 (acceptance
+/// 11e's view half): while the form's photo is prepared Create is drawn,
+/// read as `IdentityAddPhotoPreparing`, with no progress at once and its
+/// progress past 300 ms; Enter on it starts nothing and focus stays on
+/// it; once the photo is prepared Create is read as Create again, its
+/// progress gone, focus still on it. Mutations: the name not given while
+/// preparing; the indicator at once; the indicator never; focus moved.
+#[test]
+fn create_waits_for_a_photo_being_prepared() {
+    use interweave_human_ui_model::{AddFrom, AddIntent, AddValues};
+    let (mut view, mut model, mut root) = add_form(AddFrom::Identities, true, 1000.0);
+    let form = root.form.as_mut().expect("open");
+    form.edit(AddValues {
+        name: "Anna".to_owned(),
+        surname: String::new(),
+        photo: false,
+    });
+    form_turn(&mut view, &mut model, &mut root);
+    for _ in 0..3 {
+        key(&view, slint::platform::Key::Tab);
+    }
+    settle();
+    assert_eq!(focus(&view), "add-create");
+    assert!(!create_progress(&view), "Create takes input");
+
+    let seq = root
+        .form
+        .as_mut()
+        .expect("open")
+        .photo_chosen()
+        .expect("a choice");
+    form_turn(&mut view, &mut model, &mut root);
+    assert!(shows(&view, text(UiText::IdentityAddPhotoPreparing)));
+    assert!(!shows(&view, text(UiText::CreateIdentity)));
+    assert!(!create_progress(&view), "no progress at once");
+    assert_eq!(focus(&view), "add-create", "F32");
+    key(&view, slint::platform::Key::Return);
+    let acts = form_turn(&mut view, &mut model, &mut root);
+    assert!(acts.contains(&AddIntent::Create), "{acts:?}");
+    assert!(!root.form.as_ref().expect("open").running(), "inert");
+    assert_eq!(focus(&view), "add-create", "F32: stays");
+    assert!(!create_progress(&view), "under 300 ms");
+    i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(300));
+    slint::platform::update_timers_and_animations();
+    assert!(create_progress(&view), "past 300 ms");
+    assert!(shows(&view, text(UiText::IdentityAddPhotoPreparing)));
+
+    root.form
+        .as_mut()
+        .expect("open")
+        .photo_prepared(seq, Some((vec![1], photo())));
+    form_turn(&mut view, &mut model, &mut root);
+    assert!(shows(&view, text(UiText::CreateIdentity)));
+    assert!(!shows(&view, text(UiText::IdentityAddPhotoPreparing)));
+    assert!(!create_progress(&view), "the wait ended");
+    assert_eq!(focus(&view), "add-create", "F32: after");
+}
+
+/// Cards §5.2's photo step on the form, acceptance 11e's third run: a
+/// second picture chosen over a prepared one keeps the buttons as they
+/// were -- Change photo and Remove photo drawn while it is prepared, the
+/// circle read `CardPhotoPreparing` -- and Remove photo ends the wait:
+/// Create takes input, with no photo carried. Mutation: Remove photo
+/// drawn only for a prepared photo.
+#[test]
+fn remove_photo_is_drawn_while_a_second_picture_is_prepared_and_ends_the_wait() {
+    use interweave_human_ui_model::{AddFrom, AddIntent, AddValues};
+    let (mut view, mut model, mut root) = add_form(AddFrom::Identities, true, 1000.0);
+    let form = root.form.as_mut().expect("open");
+    form.edit(AddValues {
+        name: "Anna".to_owned(),
+        surname: String::new(),
+        photo: false,
+    });
+    let first = form.photo_chosen().expect("a first picture");
+    form.photo_prepared(first, Some((vec![1], photo())));
+    form_turn(&mut view, &mut model, &mut root);
+    assert!(shows(&view, text(UiText::RemovePhoto)), "a photo shown");
+
+    let _second = root
+        .form
+        .as_mut()
+        .expect("open")
+        .photo_chosen()
+        .expect("a second picture");
+    form_turn(&mut view, &mut model, &mut root);
+    assert!(shows(&view, text(UiText::CardPhotoPreparing)));
+    assert!(
+        shows(&view, text(UiText::ChangePhoto)),
+        "as before the choice"
+    );
+    assert!(
+        shows(&view, text(UiText::RemovePhoto)),
+        "as before the choice"
+    );
+    assert!(shows(&view, text(UiText::IdentityAddPhotoPreparing)));
+
+    press(&view, text(UiText::RemovePhoto));
+    let acts = form_turn(&mut view, &mut model, &mut root);
+    assert!(acts.contains(&AddIntent::RemovePhoto), "{acts:?}");
+    assert!(!shows(&view, text(UiText::IdentityAddPhotoPreparing)));
+    assert!(shows(&view, text(UiText::CreateIdentity)), "the wait ended");
+    assert!(!shows(&view, text(UiText::RemovePhoto)), "no photo now");
+    assert_eq!(root.form.as_ref().expect("open").card().2, None);
+}
+
+/// The announcement slots as they stand.
+fn slots(view: &View) -> (String, String) {
+    let w = view.window();
+    (
+        w.get_announcement_a().to_string(),
+        w.get_announcement_b().to_string(),
+    )
+}
+
+/// Cards §5.2's photo step, which the form's is (ux-designer's ruling,
+/// REPLY 01a22504): `PhotoAdded` is announced once when the form's photo
+/// is prepared, `PhotoUnusable` once when the picture is found unusable,
+/// and Remove photo cancelling a preparation announces nothing. Once:
+/// further renders leave the slots as they were. Mutations: no
+/// announcement returned; `PhotoUnusable` not announced; an
+/// announcement on every render.
+#[test]
+fn the_add_forms_photo_step_announces_each_end_once() {
+    use interweave_human_ui_model::AddFrom;
+    type End = fn(&mut interweave_human_ui_model::AddForm, u64);
+    let ends: [(&str, End, Option<UiText>); 3] = [
+        (
+            "prepared",
+            |f, s| f.photo_prepared(s, Some((vec![1], photo()))),
+            Some(UiText::PhotoAdded),
+        ),
+        (
+            "unusable",
+            |f, s| f.photo_prepared(s, None),
+            Some(UiText::PhotoUnusable),
+        ),
+        (
+            "removed",
+            |f, _| {
+                f.photo_removed();
+            },
+            None,
+        ),
+    ];
+    for (end, finish, said) in ends {
+        let (mut view, mut model, mut root) = add_form(AddFrom::Identities, true, 1000.0);
+        let seq = root
+            .form
+            .as_mut()
+            .expect("open")
+            .photo_chosen()
+            .expect("a choice");
+        form_turn(&mut view, &mut model, &mut root);
+        assert!(announced(&view).is_empty(), "{end}: the start is not");
+        finish(root.form.as_mut().expect("open"), seq);
+        form_turn(&mut view, &mut model, &mut root);
+        let expected: Vec<String> = said.map(|t| text(t).to_owned()).into_iter().collect();
+        assert_eq!(announced(&view), expected, "{end}");
+        // One render alone: an announcement on it would move the text to
+        // the other slot (two would move it back).
+        let after = slots(&view);
+        view.render(&model);
+        settle();
+        assert_eq!(slots(&view), after, "{end}: once");
+        type_text(&view, "Anna");
+        form_turn(&mut view, &mut model, &mut root);
+        view.render(&model);
+        settle();
+        assert_eq!(slots(&view), after, "{end}: once, after a change");
+    }
+}
+
+/// Identities §11 and §12: each line -- the line above Create, the line
+/// in its place -- is a focus stop that takes focus when it shows (F7,
+/// F8), is read by its text, and keeps its ring whole: the page's body
+/// is padded by the ring's reach inside its scroll area. Mutation: the
+/// line above not a focus stop.
+#[test]
+fn each_line_is_a_focus_stop_revealed_and_read() {
+    use interweave_human_ui_model::{AddEnding, AddFrom, AddValues};
+    for (ending, key_id) in [
+        (AddEnding::Failed, "add-line-above"),
+        (AddEnding::Unknown, "add-line-above"),
+        (AddEnding::NotFinished, "add-line-above"),
+        (AddEnding::Limit, "add-in-place"),
+        (AddEnding::KeyGone, "add-in-place"),
+    ] {
+        let (mut view, mut model, mut root) = add_form(AddFrom::Identities, true, 1000.0);
+        let form = root.form.as_mut().expect("open");
+        form.edit(AddValues {
+            name: "Anna".to_owned(),
+            surname: String::new(),
+            photo: false,
+        });
+        assert!(form.create());
+        form.ended(ending.clone());
+        let drawn = form.view();
+        form_turn(&mut view, &mut model, &mut root);
+        assert_eq!(focus(&view), key_id, "{ending:?}");
+        let said = drawn
+            .line_above
+            .or(drawn.in_place.map(|p| p.said))
+            .expect("a line")
+            .english();
+        assert!(shows(&view, &said), "{ending:?} read as {said:?}");
+        // The ring at the line, by Tab back and forth.
+        key(&view, slint::platform::Key::Backtab);
+        key(&view, slint::platform::Key::Tab);
+        settle();
+        assert_eq!(focus(&view), key_id);
+        let cut = common::ring_cut(view.window()).expect("a ring");
+        assert!(cut.is_empty(), "{ending:?}: {cut:#?}");
+    }
+}
+
+/// Identities §6.2, the seed not answered: `IdentityAddWaitsSeed` and Try
+/// again stand in Create's place, Create not drawn; focus moves to the
+/// line from the inert Create (F25); Try again is inert while it asks,
+/// focus staying on it (F27); a seed answered brings Create back, focus
+/// on it from the line or Try again. Mutation: the line drawn beside
+/// Create.
+#[test]
+fn the_waits_line_and_try_again_take_creates_place() {
+    use interweave_human_ui_model::{AddFrom, AddIntent};
+    let (mut view, mut model, mut root) = add_form(AddFrom::Card, false, 1000.0);
+    root.form
+        .as_mut()
+        .expect("open")
+        .focused(interweave_human_ui_model::AddFocus::Create);
+    root.form.as_mut().expect("open").seed_told(false);
+    form_turn(&mut view, &mut model, &mut root);
+    assert!(shows(&view, text(UiText::IdentityAddWaitsSeed)));
+    assert!(!shows(&view, text(UiText::CreateIdentity)));
+    assert!(!shows(&view, text(UiText::IdentityAddChecking)));
+    assert_eq!(focus(&view), "add-in-place", "F25");
+    key(&view, slint::platform::Key::Tab);
+    settle();
+    assert_eq!(focus(&view), "add-try-again");
+    key(&view, slint::platform::Key::Return);
+    let acts = form_turn(&mut view, &mut model, &mut root);
+    assert!(acts.contains(&AddIntent::TryAgain));
+    assert!(
+        !view.window().get_add_form().try_enabled,
+        "inert while asked"
+    );
+    assert!(view.window().get_add_form().try_progress);
+    assert_eq!(focus(&view), "add-try-again", "F27");
+    root.form.as_mut().expect("open").seed_told(true);
+    form_turn(&mut view, &mut model, &mut root);
+    assert!(shows(&view, text(UiText::CreateIdentity)));
+    assert!(!shows(&view, text(UiText::IdentityAddWaitsSeed)));
+    assert_eq!(focus(&view), "add-create", "F25's second case");
+}
+
+/// Identities §6.2 "Leaving asks first", run (w), F26: the back arrow,
+/// Escape and Back on a form whose Name holds text open
+/// `CardDiscardChanges`, focus on Continue editing, which keeps the form
+/// and returns focus where it was; Close without saving leaves; on an
+/// empty form none of them asks. Mutation: the dialog not opened from
+/// the model's ask.
+#[test]
+fn back_escape_and_the_arrow_ask_before_leaving_a_filled_form() {
+    use interweave_human_ui_model::AddFrom;
+    for way in ["arrow", "escape", "back"] {
+        let (mut view, mut model, mut root) = add_form(AddFrom::Identities, true, 1000.0);
+        type_text(&view, "Anna");
+        form_turn(&mut view, &mut model, &mut root);
+        let leave = |view: &View| match way {
+            "arrow" => press(view, text(UiText::BackToIdentities)),
+            "escape" => key(view, slint::platform::Key::Escape),
+            _ => assert!(view.window().invoke_handle_back()),
+        };
+        leave(&view);
+        form_turn(&mut view, &mut model, &mut root);
+        assert!(view.window().get_own_discard_open(), "{way}: asks");
+        settle();
+        assert_eq!(focus(&view), "discard-keep", "{way}: F26");
+        press(&view, text(UiText::KeepEditing));
+        form_turn(&mut view, &mut model, &mut root);
+        assert!(!view.window().get_own_discard_open());
+        assert!(root.form.is_some(), "{way}: kept");
+        assert_eq!(view.window().get_add_name(), "Anna");
+        // The arrow is pressed by its default action, which moves no
+        // focus: the field had it when the dialog opened.
+        assert_eq!(focus(&view), "add-name", "{way}: focus back");
+        leave(&view);
+        form_turn(&mut view, &mut model, &mut root);
+        press(&view, text(UiText::DiscardChanges));
+        form_turn(&mut view, &mut model, &mut root);
+        assert!(root.form.is_none(), "{way}: left");
+        assert_eq!(
+            view.window().get_cards_page(),
+            interweave_human_ui_slint::CardsPage::Identities,
+            "{way}: back on the list"
+        );
+    }
+    let (mut view, mut model, mut root) = add_form(AddFrom::Identities, true, 1000.0);
+    key(&view, slint::platform::Key::Escape);
+    form_turn(&mut view, &mut model, &mut root);
+    assert!(!view.window().get_own_discard_open(), "empty: no ask");
+    assert!(root.form.is_none(), "empty: left");
+}
+
+/// Contacts from the app options, in the add form's place.
+fn contacts_from_the_app_options(view: &View) {
+    press(view, text(UiText::AppOptions));
+    press(view, text(UiText::ContactsTitle));
+}
+
+fn cards_page(view: &View) -> interweave_human_ui_slint::CardsPage {
+    view.window().get_cards_page()
+}
+
+/// Cards §5.2 and identities §6.2, "Leaving asks first": a page from the
+/// app options in a filled add form's place asks first. Continue editing
+/// keeps the form as it was, focus on the app options button; Close
+/// without saving discards the form and THEN opens the page picked, the
+/// list the form was opened over left with it; a later Add opens a fresh
+/// form. Mutations: the add form not asked by the app options' pages
+/// (`ask-before-leaving`); the way taken not going on once the form is
+/// let go; the list shown again after it.
+#[test]
+fn another_page_from_a_filled_add_form_asks_and_goes_on_after_close_without_saving() {
+    use interweave_human_ui_model::AddFrom;
+    use interweave_human_ui_slint::CardsPage;
+    let (mut view, mut model, mut root) = add_form(AddFrom::Identities, true, 1200.0);
+    type_text(&view, "Anna");
+    form_turn(&mut view, &mut model, &mut root);
+    contacts_from_the_app_options(&view);
+    form_turn(&mut view, &mut model, &mut root);
+    assert!(view.window().get_own_discard_open(), "asks");
+    assert_eq!(cards_page(&view), CardsPage::AddIdentity, "stays");
+    press(&view, text(UiText::KeepEditing));
+    form_turn(&mut view, &mut model, &mut root);
+    assert!(!view.window().get_own_discard_open());
+    assert!(root.form.is_some(), "kept");
+    assert_eq!(cards_page(&view), CardsPage::AddIdentity, "still shown");
+    assert_eq!(view.window().get_add_name(), "Anna");
+    assert_eq!(focus(&view), "app-options", "the menu item went with it");
+
+    contacts_from_the_app_options(&view);
+    form_turn(&mut view, &mut model, &mut root);
+    assert!(view.window().get_own_discard_open(), "asks again");
+    press(&view, text(UiText::DiscardChanges));
+    form_turn(&mut view, &mut model, &mut root);
+    // The page picked opens at the take after the form is let go, which
+    // a root makes at once (its wake); the list is not opened meanwhile.
+    assert!(root.form.is_none(), "discarded");
+    assert_ne!(
+        cards_page(&view),
+        CardsPage::Identities,
+        "no list meanwhile"
+    );
+    form_turn(&mut view, &mut model, &mut root);
+    assert_eq!(cards_page(&view), CardsPage::Contacts, "then Contacts");
+    assert!(!model.identities().identities_open(), "the list left too");
+    assert!(!view.window().get_own_discard_open());
+
+    press(&view, text(UiText::AppOptions));
+    press_last(&view, text(UiText::IdentitiesTitle));
+    form_turn(&mut view, &mut model, &mut root);
+    assert_eq!(cards_page(&view), CardsPage::Identities);
+    press(&view, text(UiText::AddIdentity));
+    form_turn(&mut view, &mut model, &mut root);
+    assert_eq!(cards_page(&view), CardsPage::AddIdentity, "Add opens");
+    assert!(
+        root.form
+            .as_ref()
+            .is_some_and(|f| f.values().name.is_empty()),
+        "a fresh form"
+    );
+    assert_eq!(view.window().get_add_name(), "");
+}
+
+/// The same for a conversation picked in the list beside the form: it
+/// asks, and Close without saving opens the conversation. Mutation: the
+/// pick not asked of the add form.
+#[test]
+fn a_conversation_picked_beside_a_filled_add_form_asks_first() {
+    use interweave_human_ui_model::AddFrom;
+    use interweave_human_ui_slint::CardsPage;
+    let (mut view, mut model, mut root) = add_form(AddFrom::Identities, true, 1200.0);
+    model.received(message(10, "hello", NOW - MINUTE));
+    type_text(&view, "Anna");
+    form_turn(&mut view, &mut model, &mut root);
+    let title = view
+        .window()
+        .get_conversations()
+        .row_data(0)
+        .expect("a conversation")
+        .title
+        .to_string();
+    labelled(&view, &title)[0].invoke_accessible_default_action();
+    form_turn(&mut view, &mut model, &mut root);
+    assert!(view.window().get_own_discard_open(), "asks");
+    assert_eq!(cards_page(&view), CardsPage::AddIdentity, "stays");
+    assert!(root.form.is_some());
+    press(&view, text(UiText::DiscardChanges));
+    form_turn(&mut view, &mut model, &mut root);
+    form_turn(&mut view, &mut model, &mut root);
+    assert!(root.form.is_none(), "discarded");
+    assert_eq!(cards_page(&view), CardsPage::None, "the form left");
+    assert_eq!(
+        view.window().get_header_title().as_str(),
+        title,
+        "the conversation open"
+    );
+}
+
+/// While Create runs, a page from the app options does nothing, as Back
+/// does: the form stays, nothing is asked, and the way taken is not
+/// carried out later when the form goes at Done. Mutations: the form not
+/// shown again; the way kept past the running Create.
+#[test]
+fn another_page_from_a_running_add_form_does_nothing() {
+    use interweave_human_ui_model::{AddEnding, AddFrom, IdentityKey};
+    use interweave_human_ui_slint::CardsPage;
+    let (mut view, mut model, mut root) = add_form(AddFrom::Identities, true, 1200.0);
+    type_text(&view, "Anna");
+    form_turn(&mut view, &mut model, &mut root);
+    press(&view, text(UiText::CreateIdentity));
+    form_turn(&mut view, &mut model, &mut root);
+    assert!(
+        root.form
+            .as_ref()
+            .is_some_and(interweave_human_ui_model::AddForm::running),
+        "control"
+    );
+    contacts_from_the_app_options(&view);
+    form_turn(&mut view, &mut model, &mut root);
+    form_turn(&mut view, &mut model, &mut root);
+    assert!(!view.window().get_own_discard_open(), "nothing asked");
+    assert_eq!(cards_page(&view), CardsPage::AddIdentity, "the form stays");
+    assert!(
+        root.form
+            .as_ref()
+            .is_some_and(interweave_human_ui_model::AddForm::running)
+    );
+    // Done: the form goes, and the list it was opened over shows.
+    let done = root.form.as_mut().expect("open").ended(AddEnding::Done {
+        key: IdentityKey::new("new"),
+        card_saved: true,
+    });
+    assert!(done.is_some(), "control: Done");
+    root.form = None;
+    form_turn(&mut view, &mut model, &mut root);
+    form_turn(&mut view, &mut model, &mut root);
+    assert_eq!(cards_page(&view), CardsPage::Identities, "not Contacts");
+}
+
+/// A blank form asks nothing: Contacts from the app options shows
+/// Contacts, not Your identities under the form. Mutation: the way taken
+/// not going on once the model lets the form go.
+#[test]
+fn another_page_from_a_blank_add_form_shows_that_page() {
+    use interweave_human_ui_model::AddFrom;
+    use interweave_human_ui_slint::CardsPage;
+    let (mut view, mut model, mut root) = add_form(AddFrom::Identities, true, 1200.0);
+    contacts_from_the_app_options(&view);
+    form_turn(&mut view, &mut model, &mut root);
+    form_turn(&mut view, &mut model, &mut root);
+    assert!(!view.window().get_own_discard_open(), "nothing asked");
+    assert!(root.form.is_none(), "left");
+    assert_eq!(cards_page(&view), CardsPage::Contacts);
+    assert!(!model.identities().identities_open(), "the list left too");
+}
+
+/// A page that takes the pane by no way that asks gives it back to the
+/// form while the model holds it, drawn with what it held: the form is
+/// never held unseen. Mutation: the form marked left as the list is.
+#[test]
+fn a_page_taking_the_pane_unasked_gives_it_back_to_the_add_form() {
+    use interweave_human_ui_model::AddFrom;
+    use interweave_human_ui_slint::CardsPage;
+    let (mut view, mut model, mut root) = add_form(AddFrom::Identities, true, 1200.0);
+    type_text(&view, "Anna");
+    form_turn(&mut view, &mut model, &mut root);
+    // The window's callback itself, as no control on the form calls it.
+    view.window().invoke_open_contacts();
+    form_turn(&mut view, &mut model, &mut root);
+    form_turn(&mut view, &mut model, &mut root);
+    assert!(root.form.is_some(), "held");
+    assert_eq!(cards_page(&view), CardsPage::AddIdentity, "shown again");
+    assert_eq!(view.window().get_add_name(), "Anna", "with what it held");
+    // And its leaving still asks.
+    key(&view, slint::platform::Key::Escape);
+    form_turn(&mut view, &mut model, &mut root);
+    assert!(view.window().get_own_discard_open(), "asks");
+}
+
+/// Identities §6.2 run (x): the form's back arrow is read as
+/// `BackToIdentities` when it was opened from Your identities and as
+/// `BackToCard` from the card editor, which Back returns to. Mutation:
+/// the arrow read as `BackToConversations`.
+#[test]
+fn the_back_arrow_reads_where_it_leads() {
+    use interweave_human_ui_model::AddFrom;
+    let (view, _, _) = add_form(AddFrom::Identities, true, 1000.0);
+    assert!(shows(&view, text(UiText::BackToIdentities)));
+    assert!(!shows(&view, text(UiText::BackToConversations)));
+    let (mut view, mut model, mut root) = add_form(AddFrom::Card, true, 1000.0);
+    assert!(shows(&view, text(UiText::BackToCard)));
+    press(&view, text(UiText::BackToCard));
+    form_turn(&mut view, &mut model, &mut root);
+    assert!(root.form.is_none());
+    assert_eq!(
+        view.window().get_cards_page(),
+        interweave_human_ui_slint::CardsPage::OwnCard,
+        "back on the card editor"
+    );
+}
+
+/// A pick asked on a form opened from the card editor is the form's:
+/// Back from the form, the picker still open, abandons it, and its later
+/// answer reaches no editor -- never the card editor Back returns to as
+/// its own photo change. Mutation: the return arm not abandoning.
+#[test]
+fn a_pick_left_on_a_form_from_the_card_editor_is_abandoned() {
+    use interweave_human_ui_model::AddFrom;
+    let (mut view, mut model, mut root) = add_form(AddFrom::Card, true, 1000.0);
+    press(&view, text(UiText::AddPhoto));
+    form_turn(&mut view, &mut model, &mut root);
+    let request = last_request();
+    let before = picks().len();
+    press(&view, text(UiText::BackToCard));
+    form_turn(&mut view, &mut model, &mut root);
+    assert!(root.form.is_none(), "a blank form leaves at once");
+    assert_eq!(
+        cards_page(&view),
+        interweave_human_ui_slint::CardsPage::OwnCard
+    );
+    assert_eq!(picks()[before..], [PhotoPick::Abandon], "abandoned");
+    view.photo_picked(request, Some(vec![7, 7]));
+    let late = intents(&mut view, &mut model);
+    assert!(
+        !late.iter().any(|i| matches!(i, Intent::ChooseOwnPhoto(_))),
+        "{late:?}"
+    );
+    assert!(view.take_add_intents().is_empty(), "no form takes it");
+}
+
+/// Identities §12: at 360 px and 200 % text, with a long name whose
+/// lines carry it, every line of the form wraps inside the window.
+/// Mutation: the line above Create set not to wrap.
+#[test]
+fn a_long_name_and_200_percent_text_wrap_at_360_px() {
+    use interweave_human_ui_model::{AddEnding, AddFrom, AddValues};
+    let (mut view, mut model, mut root) = add_form(AddFrom::Identities, true, 360.0);
+    view.window()
+        .window()
+        .set_size(slint::LogicalSize::new(360.0, 4000.0));
+    i_slint_core::window::WindowInner::from_pub(view.window().window())
+        .context()
+        .set_platform_default_font_size(Some(i_slint_core::lengths::LogicalLength::new(28.0)));
+    let long = "Annamaria Benedetta Rossi-Bianchi-Esposito";
+    let form = root.form.as_mut().expect("open");
+    form.edit(AddValues {
+        name: long.to_owned(),
+        surname: String::new(),
+        photo: false,
+    });
+    assert!(form.create());
+    form.ended(AddEnding::Unknown);
+    let said = form.view().line_above.expect("a line").english();
+    form_turn(&mut view, &mut model, &mut root);
+    for label in [
+        said.as_str(),
+        text(UiText::IdentityNewNote),
+        text(UiText::AddIdentityTitle),
+    ] {
+        let found = labelled(&view, label);
+        assert!(!found.is_empty(), "{label:?} drawn");
+        for e in found {
+            let (at, size) = (e.absolute_position(), e.size());
+            assert!(
+                at.x >= 0.0 && at.x + size.width <= 360.0 + 0.5,
+                "{label:?} inside 360 px: {at:?} {size:?}"
+            );
+        }
+    }
+    let line = &labelled(&view, &said)[0];
+    let note = &labelled(&view, text(UiText::IdentityNewNote))[0];
+    assert!(
+        line.size().height > 3.0 * note.size().height / 2.0,
+        "the line wraps over more lines than the note: {} against {}",
+        line.size().height,
+        note.size().height
+    );
+    i_slint_core::window::WindowInner::from_pub(view.window().window())
+        .context()
+        .set_platform_default_font_size(None);
+}
+
+/// Cards §5.2 and identities F28: the card editor's overflow, named
+/// `IdentityOptions`, offers Add another identity with one identity held
+/// on a root that can add, which opens the form from the card; with two
+/// held, or on a root that cannot add, no overflow button is drawn; a
+/// second identity found while its menu is open closes the menu, focus
+/// on the page's title. Mutation: the button drawn whatever the model
+/// says.
+#[test]
+fn the_editors_overflow_offers_add_another_identity_with_one_held_alone() {
+    use interweave_human_ui_model::{FrontOutcome, IdentityIntent};
+    let mut view = view();
+    let mut model = held_model(1);
+    model.identity_shown(ada(
+        false,
+        interweave_human_ui_model::OwnKey::Ready {
+            fingerprint: "0123456789abcdef".to_owned(),
+        },
+    ));
+    own_card(&mut view, &mut model);
+    assert!(shows(&view, text(UiText::IdentityOptions)));
+    press(&view, text(UiText::IdentityOptions));
+    settle();
+    press(&view, text(UiText::AddAnotherIdentity));
+    let intents = view.take_identity_intents();
+    assert_eq!(intents, [IdentityIntent::AddAnother]);
+    assert_eq!(
+        model
+            .identities_mut()
+            .act(IdentityIntent::AddAnother, false),
+        FrontOutcome::OpenAdd(interweave_human_ui_model::AddFrom::Card)
+    );
+
+    model.identities_mut().set_adds(false);
+    view.render(&model);
+    settle();
+    assert!(!shows(&view, text(UiText::IdentityOptions)), "cannot add");
+    model.identities_mut().set_adds(true);
+    view.render(&model);
+    settle();
+
+    // F28: the menu open, a second identity held.
+    press(&view, text(UiText::IdentityOptions));
+    settle();
+    assert!(view.window().get_own_menu_open());
+    let two = held_model(2);
+    model
+        .identities_mut()
+        .held_changed(two.identities().held().to_vec())
+        .expect("two held");
+    view.render(&model);
+    settle();
+    settle();
+    assert!(!view.window().get_own_menu_open(), "the menu closed");
+    assert!(!shows(&view, text(UiText::IdentityOptions)), "no button");
+    assert!(!shows(&view, text(UiText::AddAnotherIdentity)));
+    assert_eq!(focus(&view), "cards-title", "F28");
+}
+
+/// Identities §6.2, "With the store degraded", acceptance 11d's second
+/// run: with one identity held and the store degraded the card editor's
+/// overflow button stays drawn and its menu shows Add another identity
+/// disabled -- read as not enabled, and choosing it by press or by key
+/// asks nothing and leaves the menu open; once the store takes writes
+/// it is enabled and asks Add another. Mutations: the item enabled while
+/// degraded; the item removed instead of disabled; not enabled again
+/// after.
+#[test]
+fn add_another_is_drawn_disabled_while_the_store_is_degraded() {
+    use interweave_human_ui_model::IdentityIntent;
+    let mut view = view();
+    let mut model = held_model(1);
+    model.identity_shown(ada(
+        false,
+        interweave_human_ui_model::OwnKey::Ready {
+            fingerprint: "0123456789abcdef".to_owned(),
+        },
+    ));
+    own_card(&mut view, &mut model);
+    model.identities_mut().set_store_degraded(true);
+    view.render(&model);
+    settle();
+    assert!(shows(&view, text(UiText::IdentityOptions)), "F28: drawn");
+    press(&view, text(UiText::IdentityOptions));
+    settle();
+    assert!(view.window().get_own_menu_open());
+    let item = |v: &View| labelled(v, text(UiText::AddAnotherIdentity));
+    assert_eq!(item(&view).len(), 1, "still an item");
+    assert_eq!(item(&view)[0].accessible_enabled(), Some(false));
+    item(&view)[0].invoke_accessible_default_action();
+    settle();
+    assert_eq!(focus(&view), "own-add-another", "the first entry");
+    key(&view, slint::platform::Key::Return);
+    settle();
+    assert!(view.take_identity_intents().is_empty(), "nothing asked");
+    assert!(view.window().get_own_menu_open(), "the menu stays");
+
+    model.identities_mut().set_store_degraded(false);
+    view.render(&model);
+    settle();
+    assert_eq!(item(&view)[0].accessible_enabled(), Some(true));
+    press(&view, text(UiText::AddAnotherIdentity));
+    assert_eq!(view.take_identity_intents(), [IdentityIntent::AddAnother]);
+}
+
+// The page of an identity not in front (identities §6.2 step 4, plan §30
+// PR 3 commit 13): the card editor drawn from THAT identity's model, as
+// app-core's `ModelSide::page_turn` hands it to the view.
+
+/// The second identity's own model, its card "Bruno".
+fn behind_model() -> UiModel {
+    let mut behind = held_model(2);
+    behind.identity_shown(IdentityView {
+        endpoint: endpoint_id("id1"),
+        name: "Bruno".to_owned(),
+        given: "Bruno".to_owned(),
+        surname: None,
+        has_photo: false,
+        photo: None,
+        key: interweave_human_ui_model::OwnKey::Ready {
+            fingerprint: "fedcba9876543210".to_owned(),
+        },
+        peer: Some(peer(Q)),
+    });
+    behind
+}
+
+/// One turn as a root drives a page behind the front: the front's acts
+/// taken and applied, the page's taken against its own model; then the
+/// front drawn, and the page drawn from its own. Returns the page's
+/// intents and the front's.
+fn page_turn(view: &mut View, model: &mut UiModel, behind: &UiModel) -> (Vec<Intent>, Vec<Intent>) {
+    let (mut page, mut front) = (Vec::new(), Vec::new());
+    for _ in 0..4 {
+        for event in view.take_events(model) {
+            if let ViewEvent::Intent(intent) = event {
+                front.push(intent);
+            }
+        }
+        for intent in view.take_identity_intents() {
+            model.identities_mut().act(intent, false);
+        }
+        for event in view.take_page_events(behind) {
+            if let ViewEvent::Intent(intent) = event {
+                page.push(intent);
+            }
+        }
+        view.render(model);
+        view.render_page(behind);
+        settle();
+    }
+    (page, front)
+}
+
+/// Two held, "Ada" in front, the page of the second identity opened from
+/// its row of Your identities.
+fn behind_page() -> (View, UiModel, UiModel) {
+    use interweave_human_ui_model::{IdentityIntent, IdentityKey};
+    let mut view = second_view();
+    record_picks(&mut view);
+    view.window()
+        .window()
+        .set_size(slint::LogicalSize::new(1000.0, 1600.0));
+    let mut model = held_model(2);
+    model.identity_shown(ada(
+        false,
+        interweave_human_ui_model::OwnKey::Ready {
+            fingerprint: "0123456789abcdef".to_owned(),
+        },
+    ));
+    let behind = behind_model();
+    model
+        .identities_mut()
+        .act(IdentityIntent::OpenIdentities, false);
+    model.identities_mut().act(
+        IdentityIntent::OpenRow(IdentityKey::new(endpoint_id("id1").as_str())),
+        false,
+    );
+    page_turn(&mut view, &mut model, &behind);
+    (view, model, behind)
+}
+
+/// Identities §11's reading order of an identity's page: as the card
+/// editor's (cards §5.2), here after `IdentityNotInFront` under the app
+/// bar, then `IdentityAlias` and its Copy, with no overflow button while
+/// two are held (Q-A1 (a)). Mutation: the alias line keyed as an editor
+/// stop.
+#[test]
+fn the_page_tab_order_is_the_editors_then_the_alias_and_its_copy() {
+    let (view, _model, _behind) = behind_page();
+    assert_eq!(focus(&view), "cards-title", "the page opens on its title");
+    let mut stops = Vec::new();
+    for _ in 0..20 {
+        let on = tab_stops(&view, 1).remove(0);
+        stops.push(on.clone());
+        if on == "page-alias-copy" {
+            break;
+        }
+    }
+    assert_eq!(stops.first().map(String::as_str), Some("page-not-in-front"));
+    let n = stops.len();
+    assert!(n >= 4, "{stops:?}");
+    assert_eq!(
+        stops[n - 2..],
+        ["page-alias-line", "page-alias-copy"],
+        "{stops:?}"
+    );
+    assert!(
+        stops[1..n - 2].iter().all(|s| s.starts_with("own-")),
+        "the editor's own stops between: {stops:?}"
+    );
+    assert!(stops.contains(&"own-save".to_owned()), "{stops:?}");
+    assert!(!shows(&view, text(UiText::IdentityOptions)), "no overflow");
+}
+
+/// Identities §6.2 step 4 and run (x): the page names its identity under
+/// the title, says with `IdentityNotInFront` that it is not the one in
+/// front, draws THAT identity's card in the editor, not the front's, and
+/// its back arrow reads `BackToIdentities`, returning to the list.
+/// Mutation: the page's editor not drawn from its own model.
+#[test]
+fn the_page_reads_whose_it_is_and_its_back_arrow_reads_back_to_your_identities() {
+    let (mut view, mut model, behind) = behind_page();
+    assert_eq!(view.window().get_own_given(), "Bruno", "its own card");
+    assert_eq!(view.window().get_page_subtitle(), "Name 1");
+    let line = fill(
+        text(UiText::IdentityNotInFront),
+        &[
+            ("front", &isolated("Name 0")),
+            ("identity", &isolated("Name 1")),
+        ],
+    );
+    assert!(shows(&view, &line), "{line:?}");
+    assert!(shows(&view, text(UiText::BackToIdentities)));
+    assert!(!shows(&view, text(UiText::BackToConversations)));
+    press(&view, text(UiText::BackToIdentities));
+    page_turn(&mut view, &mut model, &behind);
+    assert_eq!(
+        view.window().get_cards_page(),
+        interweave_human_ui_slint::CardsPage::Identities,
+        "back on the list"
+    );
+    assert!(model.identities().identity_page().is_none());
+}
+
+/// A Save on the page of an identity behind the front is that identity's:
+/// the view holds it from the front's take and gives it, resolved against
+/// that identity's model, to `take_page_events`. Mutation: the page's
+/// acts taken as the front's.
+#[test]
+fn save_on_a_page_behind_waits_for_its_own_model() {
+    let (mut view, mut model, behind) = behind_page();
+    view.window().set_own_given("Bruna".into());
+    press(&view, text(UiText::Save));
+    let (page, front) = page_turn(&mut view, &mut model, &behind);
+    assert!(
+        page.iter().any(|i| matches!(
+            i,
+            Intent::SetOwnCard { name, .. } if name == "Bruna"
+        )),
+        "{page:?}"
+    );
+    assert!(
+        !front.iter().any(|i| matches!(i, Intent::SetOwnCard { .. })),
+        "{front:?}"
+    );
+}
+
+/// Inputs held for the page of an identity behind the front are that
+/// page's alone: a Save held on B's page, the page closed before a page
+/// turn took it, is never applied to the page of A opened after, though
+/// A is behind the front too. Mutation: held inputs kept whatever page
+/// the model shows.
+#[test]
+fn inputs_held_for_a_page_that_went_reach_no_other_page() {
+    use interweave_human_ui_model::{IdentityIntent, IdentityKey};
+    let mut view = second_view();
+    record_picks(&mut view);
+    view.window()
+        .window()
+        .set_size(slint::LogicalSize::new(1000.0, 1600.0));
+    let mut model = held_model(3);
+    model.identity_shown(ada(
+        false,
+        interweave_human_ui_model::OwnKey::Ready {
+            fingerprint: "0123456789abcdef".to_owned(),
+        },
+    ));
+    let behind = behind_model();
+    let ids = model.identities_mut();
+    ids.act(IdentityIntent::OpenIdentities, false);
+    ids.act(
+        IdentityIntent::OpenRow(IdentityKey::new(endpoint_id("id1").as_str())),
+        false,
+    );
+    page_turn(&mut view, &mut model, &behind);
+    assert_eq!(view.window().get_own_given(), "Bruno", "B's page");
+
+    view.window().set_own_given("Bruna".into());
+    press(&view, text(UiText::Save));
+    // The front's take holds the Save; no page turn takes it.
+    let front: Vec<_> = view.take_events(&model);
+    assert!(front.is_empty(), "{front:?}");
+    model.identities_mut().act(IdentityIntent::ClosePage, false);
+    view.render(&model);
+    settle();
+    model.identities_mut().act(
+        IdentityIntent::OpenRow(IdentityKey::new(endpoint_id("id2").as_str())),
+        false,
+    );
+    view.render(&model);
+    settle();
+    let (page, front) = page_turn(&mut view, &mut model, &behind);
+    let saved = |i: &Intent| matches!(i, Intent::SetOwnCard { .. });
+    assert!(!page.iter().any(saved), "{page:?}");
+    assert!(!front.iter().any(saved), "{front:?}");
+}
+
+/// A Save held on a page behind the front, then Contacts from the app
+/// options in the same take -- the fields as saved, so nothing asks
+/// first: the Save is still that identity's and is carried out, and the
+/// Contacts page the person went to stays shown, neither closed by the
+/// late Save nor replaced by Your identities, which the page was over.
+/// Mutations: the late Save closing the cards as a shown editor's does;
+/// the page's take-over told the model as its Back.
+#[test]
+fn a_save_held_then_contacts_saves_and_keeps_contacts() {
+    let (mut view, mut model, behind) = behind_page();
+    press(&view, text(UiText::Save));
+    contacts_from_the_app_options(&view);
+    assert!(!view.window().get_own_discard_open(), "nothing asked");
+    let (page, _front) = page_turn(&mut view, &mut model, &behind);
+    assert!(
+        page.iter().any(|i| matches!(
+            i,
+            Intent::SetOwnCard { name, .. } if name == "Bruno"
+        )),
+        "{page:?}"
+    );
+    assert!(!model.identities().identities_open(), "the list left too");
+    assert_eq!(
+        cards_page(&view),
+        interweave_human_ui_slint::CardsPage::Contacts,
+        "Contacts kept"
+    );
+}
+
+/// Two held, "Ada" in front, the page of the identity in front opened
+/// from its row of Your identities, in a window wide enough to draw the
+/// conversations beside it, one conversation held. Returns that
+/// conversation's title.
+fn front_page() -> (View, UiModel, UiModel, String) {
+    use interweave_human_ui_model::{IdentityIntent, IdentityKey};
+    let mut view = second_view();
+    record_picks(&mut view);
+    view.window()
+        .window()
+        .set_size(slint::LogicalSize::new(1200.0, 1600.0));
+    let mut model = held_model(2);
+    model.identity_shown(ada(
+        false,
+        interweave_human_ui_model::OwnKey::Ready {
+            fingerprint: "0123456789abcdef".to_owned(),
+        },
+    ));
+    model.received(message(10, "hello", NOW - MINUTE));
+    let behind = behind_model();
+    model
+        .identities_mut()
+        .act(IdentityIntent::OpenIdentities, false);
+    model.identities_mut().act(
+        IdentityIntent::OpenRow(IdentityKey::new(endpoint_id("id0").as_str())),
+        false,
+    );
+    page_turn(&mut view, &mut model, &behind);
+    let page = model.identities().identity_page().expect("a page");
+    assert!(page.not_in_front.is_none(), "control: the front's own page");
+    assert_eq!(
+        cards_page(&view),
+        interweave_human_ui_slint::CardsPage::OwnCard
+    );
+    assert_eq!(view.window().get_own_given(), "Ada", "control: its card");
+    let title = view
+        .window()
+        .get_conversations()
+        .row_data(0)
+        .expect("a conversation")
+        .title
+        .to_string();
+    (view, model, behind, title)
+}
+
+/// Back on Your identities, on the row of `id`, no page over it.
+fn on_the_list_at(view: &View, model: &UiModel, id: &str) {
+    use interweave_human_ui_model::IdentityKey;
+    assert_eq!(
+        cards_page(view),
+        interweave_human_ui_slint::CardsPage::Identities,
+        "back on the list"
+    );
+    let ids = model.identities();
+    assert!(ids.identities_open(), "the list open");
+    assert!(ids.identity_page().is_none(), "no page over it");
+    assert_eq!(
+        ids.focus_row(),
+        Some(&IdentityKey::new(endpoint_id(id).as_str())),
+        "focus asked on its row"
+    );
+    assert!(
+        focus(view).starts_with("identities-row:"),
+        "{}",
+        focus(view)
+    );
+}
+
+/// Cards §5.2, identities §6.2: a valid Save on an identity's page closes
+/// it back to where it was opened from, as its Back does -- Your
+/// identities, on that identity's row -- here the page of an identity
+/// behind the front (#795 R2 F8).
+/// Mutation: the Save's close not told the model, which the render then
+/// takes for another page taking the pane, and closes the list.
+#[test]
+fn a_valid_save_on_a_page_behind_returns_to_its_row() {
+    let (mut view, mut model, behind) = behind_page();
+    view.window().set_own_given("Bruna".into());
+    press(&view, text(UiText::Save));
+    let (page, _front) = page_turn(&mut view, &mut model, &behind);
+    assert!(
+        page.iter()
+            .any(|i| matches!(i, Intent::SetOwnCard { name, .. } if name == "Bruna")),
+        "saved: {page:?}"
+    );
+    on_the_list_at(&view, &model, "id1");
+}
+
+/// The same for the page of the identity in front, whose Save is the
+/// front's own. Mutation: as above.
+#[test]
+fn a_valid_save_on_the_front_identitys_page_returns_to_its_row() {
+    let (mut view, mut model, behind, _) = front_page();
+    view.window().set_own_given("Augusta".into());
+    press(&view, text(UiText::Save));
+    let (_page, front) = page_turn(&mut view, &mut model, &behind);
+    assert!(
+        front
+            .iter()
+            .any(|i| matches!(i, Intent::SetOwnCard { name, .. } if name == "Augusta")),
+        "saved: {front:?}"
+    );
+    on_the_list_at(&view, &model, "id0");
+}
+
+/// The same Save on Your card opened from the app options, Your
+/// identities never opened: the editor closes to Chats, no card page and
+/// no list opened by it: a guard that the Save's tell to the identities'
+/// model leaves a card no model page shows where it was.
+#[test]
+fn a_save_on_your_card_from_the_app_options_closes_to_chats() {
+    let mut view = second_view();
+    // One held: the app options offer Your card itself.
+    let mut model = held_model(1);
+    model.identity_shown(ada(
+        false,
+        interweave_human_ui_model::OwnKey::Ready {
+            fingerprint: "0123456789abcdef".to_owned(),
+        },
+    ));
+    let behind = behind_model();
+    own_card(&mut view, &mut model);
+    assert_eq!(
+        cards_page(&view),
+        interweave_human_ui_slint::CardsPage::OwnCard
+    );
+    view.window().set_own_given("Augusta".into());
+    press(&view, text(UiText::Save));
+    let (_page, front) = page_turn(&mut view, &mut model, &behind);
+    assert!(
+        front
+            .iter()
+            .any(|i| matches!(i, Intent::SetOwnCard { name, .. } if name == "Augusta")),
+        "saved: {front:?}"
+    );
+    assert_eq!(
+        cards_page(&view),
+        interweave_human_ui_slint::CardsPage::None
+    );
+    assert!(!model.identities().identities_open(), "no list");
+    assert!(view.window().get_list_shown(), "the Chats list");
+}
+
+/// Cards §5.2, "Leaving with unsaved changes": on the page of the
+/// identity in front, holding a change, a conversation picked and Close
+/// without saving goes on to that conversation, Your identities left with
+/// the page (#795 R2 P-1). Mutation: the onward close told the model as the page's Back,
+/// which returns to the list, opened again over the conversation.
+#[test]
+fn close_without_saving_on_the_front_page_goes_on_to_the_conversation() {
+    let (mut view, mut model, behind, title) = front_page();
+    view.window().set_own_given("Grace".into());
+    labelled(&view, &title)[0].invoke_accessible_default_action();
+    settle();
+    assert!(view.window().get_own_discard_open(), "asked");
+    press(&view, text(UiText::DiscardChanges));
+    page_turn(&mut view, &mut model, &behind);
+    assert_eq!(
+        cards_page(&view),
+        interweave_human_ui_slint::CardsPage::None
+    );
+    assert_eq!(
+        view.window().get_header_title().as_str(),
+        title,
+        "the conversation open"
+    );
+    assert!(!model.identities().identities_open(), "the list left too");
+    assert!(model.identities().identity_page().is_none());
+}
+
+/// The root's Chats ([`View::show_chats`], after a store discard) from
+/// the page of the identity in front is an onward way too: no list
+/// opened again over Chats. Mutation: as above.
+#[test]
+fn chats_from_the_front_identitys_page_opens_no_list() {
+    let (mut view, mut model, behind, _) = front_page();
+    view.show_chats();
+    page_turn(&mut view, &mut model, &behind);
+    assert_eq!(
+        cards_page(&view),
+        interweave_human_ui_slint::CardsPage::None
+    );
+    assert!(!model.identities().identities_open(), "no list reopened");
+    assert!(model.identities().identity_page().is_none());
+}
+
+/// Identities §6.2 "Its Copy" and acceptance 8: Copy, named
+/// `CopyAliasName`, puts the alias alone on the clipboard and says
+/// `AliasCopied`, focus staying on Copy; a copy the platform refuses says
+/// `AliasNotCopied`, focus staying on Copy. Mutations: the line's words
+/// copied with the alias; the refusal said as a copy.
+#[test]
+fn copy_puts_the_alias_on_the_clipboard() {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    let (mut view, mut model, behind) = behind_page();
+    let copied: Rc<RefCell<Vec<String>>> = Rc::default();
+    let takes = Rc::new(std::cell::Cell::new(true));
+    let (c, t) = (Rc::clone(&copied), Rc::clone(&takes));
+    view.set_alias_clipboard(Rc::new(move |alias: &str| {
+        c.borrow_mut().push(alias.to_owned());
+        t.get()
+    }));
+    assert!(shows(&view, text(UiText::CopyAliasName)));
+    for _ in 0..20 {
+        if tab_stops(&view, 1)[0] == "page-alias-copy" {
+            break;
+        }
+    }
+    assert_eq!(focus(&view), "page-alias-copy");
+    key(&view, slint::platform::Key::Return);
+    page_turn(&mut view, &mut model, &behind);
+    assert_eq!(*copied.borrow(), ["alias-1"], "the alias alone");
+    assert_eq!(view.window().get_page_snack(), text(UiText::AliasCopied));
+    assert_eq!(focus(&view), "page-alias-copy", "focus stays");
+
+    takes.set(false);
+    key(&view, slint::platform::Key::Return);
+    page_turn(&mut view, &mut model, &behind);
+    assert_eq!(copied.borrow().len(), 2);
+    assert_eq!(view.window().get_page_snack(), text(UiText::AliasNotCopied));
+    assert!(shows(&view, text(UiText::AliasNotCopied)));
+    assert_eq!(focus(&view), "page-alias-copy", "focus stays");
+}
+
+/// A page's focus request is asked again until it lands (the desktop's
+/// event loop can lay a page out after its first asks), and never takes
+/// focus back from where the person moved it since: F5 lands on Name,
+/// the person tabs on at once, and long after, focus is where the person
+/// put it. Mutation: the retry not stopping when focus moved.
+#[test]
+fn a_page_focus_retry_never_takes_focus_back_from_the_person() {
+    use interweave_human_ui_model::AddFrom;
+    let (view, _model, _root) = add_form(AddFrom::Identities, true, 1000.0);
+    assert_eq!(focus(&view), "add-name", "F5");
+    key(&view, slint::platform::Key::Tab);
+    slint::platform::update_timers_and_animations();
+    assert_eq!(focus(&view), "add-surname");
+    for _ in 0..20 {
+        i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(30));
+        slint::platform::update_timers_and_animations();
+    }
+    assert_eq!(focus(&view), "add-surname", "not taken back");
+}

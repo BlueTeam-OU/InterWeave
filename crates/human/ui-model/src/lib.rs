@@ -19,6 +19,7 @@ pub mod cluster;
 mod connect;
 pub mod cut;
 mod identities;
+mod identity_add;
 mod identity_flow;
 mod labels;
 mod look;
@@ -36,10 +37,15 @@ mod waiting;
 
 pub use connect::{Connect, ConnectFocus, ConnectGate, ConnectInput, ConnectLine, ConnectPhase};
 pub use identities::{
-    Badge, ComposerLine, FrontOutcome, HeldChange, HeldIdentity, HeldProblem, IDENTITY_CAP,
-    Identities, IdentityFocus, IdentityIntent, IdentityKey, IdentityState, LockedEntry,
-    NotificationOpened, Pane, SWITCHING_HOLD_MS, Said, SendControl, ShownSwitchSnackbar,
-    SwitchSnackbar, SwitchView, Switched, Switcher, SwitcherRow, Transition, TryAgainControl,
+    AddControl, AliasLine, Badge, ComposerLine, FrontOutcome, HeldChange, HeldIdentity,
+    HeldProblem, IDENTITY_CAP, Identities, IdentitiesPage, IdentityFocus, IdentityIntent,
+    IdentityKey, IdentityPageView, IdentityRow, IdentityState, LockedEntry, NotificationOpened,
+    Pane, SWITCHING_HOLD_MS, Said, SendControl, ShownSwitchSnackbar, SwitchSnackbar, SwitchView,
+    Switched, Switcher, SwitcherRow, Transition, TryAgainControl,
+};
+pub use identity_add::{
+    AddDone, AddEnding, AddFocus, AddForm, AddFormView, AddFrom, AddIntent, AddValues,
+    CreateControl, InPlace, Leave, PROGRESS_AFTER_MS,
 };
 pub use identity_flow::{
     Effect, IdentityFlow, Notice, RecoveryReason, ScreenId, Start, StepFailed, UncheckedRefused,
