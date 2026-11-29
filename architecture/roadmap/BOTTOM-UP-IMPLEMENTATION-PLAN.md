@@ -8852,6 +8852,18 @@ hooked runtime behind the real IPC server.** For p2p-network-dev-02
   it (rust-ui-dev), on `main`. Until then the gate's desktop half
   stays unmet for these cases and the scripted port alone does not
   close the stage.
+- **Landed 2026-11-29 (#797, `main` 76485a042).** The helper is
+  `tests/support/src/e2e/served.rs` (`ServedRuntime`, with its own
+  tests in `tests/support/tests/served_runtime.rs`), and the cases are
+  the six tests of `apps/human-desktop/tests/hiding_served.rs`: a
+  publish not taken, a publish held and a failed overlay write, each
+  at the first lease and at the re-lease after a restart, the lease
+  read through `ServedRuntime::try_lease_held`. The desktop there is
+  composed as its window composes it and run on its facade thread.
+  What the file says it does not prove stands: a window, a screen
+  reader, and the daemon program's own start and stop around the
+  runtime. For these cases the gate's desktop half is met; what else
+  holds gate (b) open is unchanged by this note.
 
 ### Record
 
