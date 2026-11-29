@@ -31,8 +31,8 @@ use interweave_local_client_api::{
     AddressChange, AddressesChange, AdminBinding, AdminCapability, AdminPort, AdminStatus,
     BootstrapAddress, DataCapability, DataSessionBinding, DataSessionPort, EndpointAdminView,
     Generation, IngressCounts, LocalAdminPort, LocalDataSession, OwnAddresses, PeerGateView,
-    PeerLastSeen, PreAuthCounts, ReceivedBroadcast, ReceivedDirect, SessionEvent, SessionRequest,
-    TrustAdminView, TrustChange,
+    PeerLastSeen, PreAuthCounts, ReceivedBroadcast, ReceivedDirect, RelayServerView, ServedAddress,
+    ServedSource, SessionEvent, SessionRequest, TrustAdminView, TrustChange,
 };
 use interweave_transport_api::{
     BroadcastMessageV1, ChannelId, DirectDestination, DirectMessageV2, EndpointDirectoryV1,
@@ -768,6 +768,28 @@ impl InProcessAdmin {
     }
 }
 
+/// The relay server's hop gate as the neutral admin view holds it
+/// (`admin.status`'s `relay_server`): addresses as text, the source by
+/// name.
+fn relay_server_view(status: interweave_transport_libp2p::RelayServerStatus) -> RelayServerView {
+    use interweave_transport_libp2p::hop_gate::ServedSource as Source;
+    RelayServerView {
+        hop_offered: status.hop_offered,
+        served: status
+            .served
+            .into_iter()
+            .map(|row| ServedAddress {
+                address: row.address.to_string(),
+                source: match row.source {
+                    Source::Declared => ServedSource::Declared,
+                    Source::Verified => ServedSource::Verified,
+                },
+                withheld: row.withheld,
+            })
+            .collect(),
+    }
+}
+
 impl AdminPort for InProcessAdmin {
     fn port(&self) -> &LocalAdminPort {
         &self.port
@@ -790,6 +812,7 @@ impl AdminPort for InProcessAdmin {
         let (funnel, ingress) = (substrate.pre_auth, substrate.ingress);
         let events_dropped = substrate.broadcast_queue_overflow_total;
         let events_refused = substrate.broadcast_ingress_refused_total;
+        let relay_server = substrate.relay_server.map(relay_server_view);
         // Not held past the driver's answers: a strong sender outliving
         // them would keep a dropped runtime's driver alive.
         drop(driver);
@@ -816,7 +839,7 @@ impl AdminPort for InProcessAdmin {
             }),
             events_dropped: Some(events_dropped),
             events_refused: Some(events_refused),
-            relay_server: None,
+            relay_server,
         })
     }
 
