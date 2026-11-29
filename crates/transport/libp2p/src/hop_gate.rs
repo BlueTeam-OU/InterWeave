@@ -235,8 +235,16 @@ impl<B> HopGated<B> {
 
     /// Wrap `inner` with the operator's `declared` addresses, served
     /// from the first entry point the Swarm calls.
+    ///
+    /// A circuit address is dropped here, whoever built the list: the
+    /// inner `ServedAddresses` never lets one reach the server, so
+    /// counting it as told would open the gate over a server holding
+    /// nothing to put in a reservation -- the address-less grant this
+    /// gate exists to prevent. Pinned by
+    /// `a_circuit_declaration_never_opens_the_gate`.
     #[must_use]
-    pub fn with_declared(inner: B, declared: Vec<Multiaddr>) -> Self {
+    pub fn with_declared(inner: B, mut declared: Vec<Multiaddr>) -> Self {
+        declared.retain(|address| !is_relayed(address));
         Self {
             inner,
             gate: Arc::default(),
@@ -328,13 +336,19 @@ impl<B: NetworkBehaviour> HopGated<B> {
         self.sync();
     }
 
-    /// Bring what the server holds to [`Self::target`], keeping the
-    /// ordering invariant: the gate shuts BEFORE the server forgets its
-    /// last address and opens only AFTER it has learned the first, so no
-    /// request the gate lets through, at negotiation and again on
-    /// arrival, is answered by a server holding nothing to put in the
-    /// reservation. Fresh addresses are told before stale ones are
-    /// withdrawn, so a swap never passes through an empty set.
+    /// Bring what the server holds to [`Self::target`].
+    ///
+    /// The order inside -- shut before the last address is withdrawn,
+    /// fresh addresses told before stale ones, open after the first is
+    /// learned -- is defensive, and no test pins it, because nothing can
+    /// observe it: this runs to completion on the Swarm task, the server
+    /// (under the forced `Status::Enable`) only records the addresses,
+    /// and a request reaches it only through `on_connection_handler_event`,
+    /// which runs this first and then reads the gate. What keeps an
+    /// address-less grant out is that arrival check
+    /// (`a_request_on_a_stream_negotiated_open_is_dropped_when_the_gate_shut_before_it_arrived`
+    /// in `tests/relay_hop_gate.rs`); a stream a connection task lets
+    /// through mid-sync is refused there and counted as late.
     fn sync(&mut self) {
         if !self.pending {
             return;
@@ -822,6 +836,35 @@ mod tests {
                 refused_late: 2
             },
             "and the handle the runtime reads says the same"
+        );
+    }
+
+    #[test]
+    fn a_circuit_declaration_never_opens_the_gate() {
+        let circuit: Multiaddr = format!(
+            "/ip4/192.0.2.9/tcp/4001/p2p/{}/p2p-circuit",
+            PeerId::random()
+        )
+        .parse()
+        .expect("valid");
+        let direct: Multiaddr = "/ip4/8.8.8.8/tcp/4001".parse().expect("valid");
+        let (peer, id) = (PeerId::random(), ConnectionId::new_unchecked(1));
+        // A circuit-only declaration built in Rust, past profile-config:
+        // nothing is told, nothing is served, and the gate stays shut.
+        let mut gated = HopGated::with_declared(Server::default(), vec![circuit.clone()]);
+        gated.on_connection_handler_event(peer, id, Shown::Request);
+        assert!(!gated.is_open());
+        assert!(gated.inner().externals.is_empty());
+        assert!(gated.served().is_empty());
+        // The control: the same list with a direct address beside it
+        // opens the gate, and serves the direct address alone.
+        let mut gated = HopGated::with_declared(Server::default(), vec![circuit, direct.clone()]);
+        gated.on_connection_handler_event(peer, id, Shown::Request);
+        assert!(gated.is_open());
+        assert_eq!(gated.inner().externals, vec![direct.clone()]);
+        assert_eq!(
+            gated.served().into_iter().map(|s| s.address).collect::<Vec<_>>(),
+            vec![direct]
         );
     }
 }

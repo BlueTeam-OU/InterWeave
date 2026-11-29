@@ -78,7 +78,11 @@ use libp2p::{Multiaddr, PeerId};
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
+use interweave_profile_config::connectivity::MAX_DECLARED_ADDRESSES;
+use interweave_transport_runtime::reachability::is_probeable_address;
+
 use super::messages::{RelayServerOutcome, SwarmEvent};
+use crate::served_addresses::is_relayed;
 use crate::class_gate::{ClassGated, Service};
 use crate::hop_gate::HopGated;
 use crate::served_addresses::ServedAddresses;
@@ -124,9 +128,10 @@ impl RelayServerSettings {
     /// # Errors
     /// [`Self::validate`]'s.
     pub fn from_profile(config: &RelayServerConfig) -> Result<Self, &'static str> {
-        // `profile-config` held each entry to `/ip4|ip6/<literal>/tcp|udp
-        // /<port>[/quic-v1]`, which always parses; a caller that built the
-        // block in Rust and skipped validation is refused here.
+        // `profile-config` holds each entry to its shape, a global literal
+        // and a listened port; here an entry that does not parse is
+        // refused, and `validate` refuses what a caller that built the
+        // settings in Rust could still hand the gate.
         let declared_addresses = config
             .declared_addresses
             .iter()
@@ -150,11 +155,27 @@ impl RelayServerSettings {
     /// Refuse a configuration the crate would misread: a zero ceiling
     /// (the crate denies everything, or -- for a per-peer ceiling --
     /// `0 - 1` has no meaning), a per-peer ceiling above its total, a
-    /// zero duration, or a circuit duration the crate cannot hold.
+    /// zero duration, or a circuit duration the crate cannot hold; and
+    /// a declaration (ADR-0035) of more than
+    /// [`MAX_DECLARED_ADDRESSES`] entries or of an address no probe
+    /// server may be asked to dial -- a circuit, a DNS name, a private or
+    /// loopback host -- which `profile-config` refuses on the profile
+    /// path and a settings value built in Rust would otherwise hand the
+    /// hop gate.
     ///
     /// # Errors
     /// The first rule broken, named.
-    pub const fn validate(&self) -> Result<(), &'static str> {
+    pub fn validate(&self) -> Result<(), &'static str> {
+        if self.declared_addresses.len() > MAX_DECLARED_ADDRESSES {
+            return Err("relay server: more declared addresses than the profile allows");
+        }
+        if self
+            .declared_addresses
+            .iter()
+            .any(|a| is_relayed(a) || !is_probeable_address(&a.to_string()))
+        {
+            return Err("relay server: a declared address is not a global direct address");
+        }
         if self.max_reservations == 0 || self.max_reservations_per_peer == 0 {
             return Err("relay server: a reservation ceiling is zero");
         }
@@ -523,6 +544,44 @@ mod tests {
             })
             .is_err()
         );
+        // A declaration built in Rust, past profile-config: what the hop
+        // gate must never be handed is refused by `validate`, beside the
+        // accepted control above.
+        let declare = |entries: &[&str]| RelayServerSettings {
+            declared_addresses: entries
+                .iter()
+                .map(|a| a.parse::<Multiaddr>().expect("valid"))
+                .collect(),
+            ..RelayServerSettings::default()
+        };
+        let circuit = format!(
+            "/ip4/8.8.4.4/tcp/4001/p2p/{}/p2p-circuit",
+            PeerId::random()
+        );
+        for entries in [
+            vec![circuit.as_str()],
+            vec!["/ip4/10.0.0.1/tcp/4001"],
+            vec!["/ip4/127.0.0.1/tcp/4001"],
+            vec!["/dns4/relay.example/tcp/4001"],
+        ] {
+            assert_eq!(
+                declare(&entries).validate(),
+                Err("relay server: a declared address is not a global direct address"),
+                "{entries:?}"
+            );
+        }
+        let five = [
+            "/ip4/8.8.8.1/tcp/4001",
+            "/ip4/8.8.8.2/tcp/4001",
+            "/ip4/8.8.8.3/tcp/4001",
+            "/ip4/8.8.8.4/tcp/4001",
+            "/ip4/8.8.8.5/tcp/4001",
+        ];
+        assert_eq!(
+            declare(&five).validate(),
+            Err("relay server: more declared addresses than the profile allows")
+        );
+        assert_eq!(declare(&five[..4]).validate(), Ok(()));
         let rows: [(RelayServerSettings, &str); 5] = [
             (
                 RelayServerSettings {
