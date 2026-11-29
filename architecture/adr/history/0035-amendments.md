@@ -13,3 +13,19 @@ The standard-v1 AutoNAT v2 client chooses its probe server itself, uniformly at 
 `transport/libp2p/AUTONAT.md` §3 was amended the same day and carries the measurement, the consequence a reader gives up (a data-plane peer this profile dialled that also advertises the server protocol becomes an eligible observer), and a related gap in §6 that this amendment does not settle.
 
 This is a narrowing of scope rather than a reversal: the decision that configured infrastructure is preferred is unchanged, and unchanged in full for relay. A reader who followed the old sentence for relay is still right; one who followed it for AutoNAT was owed a rule that no shipped code could keep.
+
+### Amendment 2026-11-29 — A relay server may serve an operator-declared address
+
+The owner's word, 2026-11-29, given in fabric-coordinator's session and relayed by its REQUEST of that day. The question put to the owner was whether the fleet's publicly addressed second host (ADR-0055 decision 5c) should be able to relay for peers behind NAT, with three answers offered: defer, add a second public node, or lower the bar. The owner chose the third, whose text read: "Ask architect-cto for an ADR-0036/RELAY.md amendment so a single operator-declared public peer can be a relay, with the trust gap named." The record amended is this one and not ADR-0036: ADR-0036 decides who may be served, which does not change, and the rule that a served address needs outside evidence is this ADR's and `RELAY.md` §8's.
+
+**What the bar was.** `RELAY.md` §8's rule of 2026-09-26: the relay server offered the hop protocol only while it held at least one verified direct address. Verified meant `VerifiedPublic`, which needs fresh success from the configured number of distinct authorized probe servers, two by default.
+
+**Why a setting does not answer the word.** `required_distinct_successes` already admits 1, so the count is the operator's today. The count was not the obstacle at a single public node. As this amendment was written, two rules of `AUTONAT.md` stood in the way, both read from the text and neither run against that host. The client asks only a server on a connection this profile DIALLED (§3, Amendment 2026-09-09), and the only other fleet host was behind NAT and could not be dialled. The probe server dials back only to a candidate whose IP equals the observed source of the asking connection (§7), and whether that host's outbound traffic leaves from its forwarded public address had not been measured. A threshold of one therefore still needed a publicly reachable probe server, which is the second public node the owner did not choose.
+
+**What changed.** The Decision gained the section "A relay server on an operator-declared address" with five rules, and Security implications a paragraph naming what the declaration does not give. The sentence "Configured or Identify-observed addresses alone do not count as verified-public evidence" stands unchanged: a declared address is served, not verified.
+
+**Why an amendment.** A reader who followed the old text is not wrong anywhere it still applies: `VerifiedPublic`, the advertisement rule and every default are as they were, and a profile that declares nothing behaves as before. The change adds one opt-in source of a relay's served address.
+
+**Not decided here.** That any host turns its relay server role on: the owner's word of 2026-11-28 for the second host covers a public listener only, and this amendment does not widen it. The profile key's name and bound, which enter `config.schema.yaml` with the code.
+
+**Not built, not measured.** As written, no profile key existed and the hop gate asked for a verified address. The deferred public-VM row of SPIKE-004 phase B is the run that can measure a declared address behind a provider's forward: that a reservation carrying it is usable, and what a client sees when it is wrong.
