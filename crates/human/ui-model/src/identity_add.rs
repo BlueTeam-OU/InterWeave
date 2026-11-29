@@ -117,19 +117,52 @@ pub enum AddIntent {
     Discard(bool),
 }
 
-/// The form's photo.
+/// A prepared photo: the bytes a Create carries, and what is shown.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct HeldPhoto {
+    bytes: Vec<u8>,
+    shown: Photo,
+}
+
+/// The form's photo. While a choice is prepared, and once it proves
+/// unusable, `before` is the prepared photo the form held before that
+/// choice: shown, with its Change photo and Remove photo, while the
+/// choice is prepared, and the form's photo again when it is unusable
+/// (cards §5.2's photo step, "The buttons stay as they were before the
+/// choice"; identities §6.2, "the form is as it was before that
+/// picture"; the own editor's `own_photo_before`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum FormPhoto {
     None,
     /// Chosen, its preparation numbered `seq` running.
-    Preparing(u64),
-    /// Prepared: the bytes a Create carries, and what is shown.
-    Prepared {
-        bytes: Vec<u8>,
-        shown: Photo,
+    Preparing {
+        seq: u64,
+        before: Option<HeldPhoto>,
     },
+    /// Prepared.
+    Prepared(HeldPhoto),
     /// The file chosen cannot go on a card.
-    Unusable,
+    Unusable {
+        before: Option<HeldPhoto>,
+    },
+}
+
+impl FormPhoto {
+    /// The prepared photo the form holds: the one prepared, or, while a
+    /// later choice is prepared or after it proved unusable, the one
+    /// before it.
+    const fn held(&self) -> Option<&HeldPhoto> {
+        match self {
+            Self::Prepared(held)
+            | Self::Preparing {
+                before: Some(held), ..
+            }
+            | Self::Unusable { before: Some(held) } => Some(held),
+            Self::None | Self::Preparing { before: None, .. } | Self::Unusable { before: None } => {
+                None
+            }
+        }
+    }
 }
 
 /// Create as the form draws it.
@@ -167,7 +200,9 @@ pub struct AddFormView {
     pub note: UiText,
     /// The fields take no input: Create runs.
     pub fields_inert: bool,
-    /// The photo shown, prepared.
+    /// The photo shown, prepared: while a later choice is prepared, under
+    /// its progress, or after it proved unusable, the one held before
+    /// that choice. Change photo and Remove photo are offered with it.
     pub photo: Option<Photo>,
     /// The photo's line: `CardPhotoPreparing` while it is prepared,
     /// `PhotoUnusable` for a file a card cannot carry.
@@ -193,7 +228,7 @@ pub struct AddValues {
     pub name: String,
     /// The Family name field.
     pub surname: String,
-    /// Whether the form shows a photo.
+    /// Whether the form holds a photo, or one is on its way.
     pub photo: bool,
 }
 
@@ -371,33 +406,54 @@ impl AddForm {
 
     /// A photo was chosen: its preparation's number, for the root to
     /// prepare it by, or `None` while Create runs or once closed. A later
-    /// choice replaces an earlier one still being prepared.
+    /// choice replaces an earlier one still being prepared; the prepared
+    /// photo the form held before it is kept, to show while it is
+    /// prepared and to fall back to should it be unusable
+    /// (`a_picture_found_unusable_over_a_prepared_photo_keeps_that_photo`).
     pub fn photo_chosen(&mut self) -> Option<u64> {
         if self.running || self.closed {
             return None;
         }
         self.photo_seq += 1;
-        self.photo = FormPhoto::Preparing(self.photo_seq);
+        let before = match std::mem::replace(&mut self.photo, FormPhoto::None) {
+            FormPhoto::Prepared(held) => Some(held),
+            FormPhoto::Preparing { before, .. } | FormPhoto::Unusable { before } => before,
+            FormPhoto::None => None,
+        };
+        self.photo = FormPhoto::Preparing {
+            seq: self.photo_seq,
+            before,
+        };
+        // A photo on its way is a change whatever it comes to.
         self.values.photo = true;
         Some(self.photo_seq)
     }
 
     /// The preparation numbered `seq` ended: the bytes and what is shown,
-    /// or `None` for a file a card cannot carry. One a later choice
+    /// or `None` for a file a card cannot carry, which leaves the form
+    /// with the photo it held before that choice. One a later choice
     /// replaced, or a removal, changes nothing
     /// (`a_photo_answer_for_a_replaced_choice_changes_nothing`).
     pub fn photo_prepared(&mut self, seq: u64, prepared: Option<(Vec<u8>, Photo)>) {
-        if self.photo != FormPhoto::Preparing(seq) {
+        let FormPhoto::Preparing { seq: waits, before } = &mut self.photo else {
+            return;
+        };
+        if *waits != seq {
             return;
         }
         self.photo = match prepared {
-            Some((bytes, shown)) => FormPhoto::Prepared { bytes, shown },
-            None => FormPhoto::Unusable,
+            Some((bytes, shown)) => FormPhoto::Prepared(HeldPhoto { bytes, shown }),
+            None => FormPhoto::Unusable {
+                before: before.take(),
+            },
         };
-        self.values.photo = matches!(self.photo, FormPhoto::Prepared { .. });
+        self.values.photo = self.photo.held().is_some();
     }
 
-    /// The photo was removed, or a choice still prepared let go.
+    /// The photo was removed, or a choice still prepared let go: no
+    /// photo, the one held before that choice included, and the choice's
+    /// answer changes nothing
+    /// (`remove_photo_while_a_second_picture_is_prepared_cancels_it`).
     pub fn photo_removed(&mut self) -> bool {
         if self.running || self.closed {
             return false;
@@ -415,7 +471,7 @@ impl AddForm {
     /// `a_create_refused_by_the_input_rules_names_the_field_and_starts_nothing`,
     /// `create_waits_for_the_photo_being_prepared_named_and_unbounded`).
     pub fn create_checked(&mut self) -> bool {
-        if self.closed || self.running || matches!(self.photo, FormPhoto::Preparing(_)) {
+        if self.closed || self.running || matches!(self.photo, FormPhoto::Preparing { .. }) {
             return false;
         }
         let name = name_problem(&self.values.name).map(NameProblem::text);
@@ -437,14 +493,12 @@ impl AddForm {
     }
 
     /// The card a Create carries: the name, the family name when one was
-    /// given, and the prepared photo's bytes.
+    /// given, and the prepared photo's bytes -- after a picture found
+    /// unusable, the photo held before it.
     #[must_use]
     pub fn card(&self) -> (String, Option<String>, Option<Vec<u8>>) {
         let surname = (!self.values.surname.trim().is_empty()).then(|| self.values.surname.clone());
-        let photo = match &self.photo {
-            FormPhoto::Prepared { bytes, .. } => Some(bytes.clone()),
-            FormPhoto::None | FormPhoto::Preparing(_) | FormPhoto::Unusable => None,
-        };
+        let photo = self.photo.held().map(|held| held.bytes.clone());
         (self.values.name.clone(), surname, photo)
     }
 
@@ -622,7 +676,7 @@ impl AddForm {
             },
             // §6.2, "A photo still being prepared": inert with no bound,
             // until the preparation ends in any of its three ways.
-            _ if matches!(self.photo, FormPhoto::Preparing(_)) => CreateControl {
+            _ if matches!(self.photo, FormPhoto::Preparing { .. }) => CreateControl {
                 text: UiText::CreateIdentity,
                 name: Some(Said::of(UiText::IdentityAddPhotoPreparing)),
                 inert: true,
@@ -641,13 +695,10 @@ impl AddForm {
             },
             note: UiText::IdentityNewNote,
             fields_inert: self.running,
-            photo: match &self.photo {
-                FormPhoto::Prepared { shown, .. } => Some(shown.clone()),
-                FormPhoto::None | FormPhoto::Preparing(_) | FormPhoto::Unusable => None,
-            },
+            photo: self.photo.held().map(|held| held.shown.clone()),
             photo_line: match self.photo {
-                FormPhoto::Preparing(_) => Some(UiText::CardPhotoPreparing),
-                FormPhoto::Unusable => Some(UiText::PhotoUnusable),
+                FormPhoto::Preparing { .. } => Some(UiText::CardPhotoPreparing),
+                FormPhoto::Unusable { .. } => Some(UiText::PhotoUnusable),
                 FormPhoto::None | FormPhoto::Prepared { .. } => None,
             },
             name_problem: self.problems.0,
@@ -1127,9 +1178,11 @@ mod tests {
     /// The form's photo (cards §5.2's editor): a choice shows
     /// `CardPhotoPreparing` until its answer; prepared, the photo shows
     /// and a Create carries its bytes; a file a card cannot carry shows
-    /// `PhotoUnusable` and carries none; an answer for a choice a later
-    /// one replaced, or after a removal, changes nothing. A photo is an
-    /// unsaved change. Mutation: the answer taken whatever its number.
+    /// `PhotoUnusable` and leaves the form as it was before it, the
+    /// photo prepared earlier shown and carried; an answer for a choice
+    /// a later one replaced, or after a removal, changes nothing. A photo
+    /// is an unsaved change. Mutation: the answer taken whatever its
+    /// number.
     #[test]
     fn a_photo_answer_for_a_replaced_choice_changes_nothing() {
         let mut form = AddForm::open(AddFrom::Identities, true, 0);
@@ -1146,15 +1199,63 @@ mod tests {
         assert_eq!(form.card().2, Some(vec![2]));
 
         let third = form.photo_chosen().expect("a third");
+        assert_eq!(form.view().photo, Some(photo(2)), "shown while prepared");
         form.photo_prepared(third, None);
         assert_eq!(form.view().photo_line, Some(UiText::PhotoUnusable));
-        assert_eq!(form.card().2, None);
-        assert!(!form.values().changed(), "no photo held");
+        assert_eq!(form.view().photo, Some(photo(2)), "as before that picture");
+        assert_eq!(form.card().2, Some(vec![2]));
+        assert!(form.values().changed(), "the earlier photo still held");
 
         let fourth = form.photo_chosen().expect("a fourth");
         assert!(form.photo_removed());
         form.photo_prepared(fourth, Some((vec![4], photo(4))));
         assert_eq!(form.view().photo, None, "removed before its answer");
+    }
+
+    /// Cards §5.2's photo step and identities §6.2, "the form is as it
+    /// was before that picture": a second picture chosen over a prepared
+    /// one shows the first under its progress, with Change photo and
+    /// Remove photo (`photo` drawn), and found unusable leaves the first
+    /// shown, carried by Create and counted a change. Mutation: the
+    /// first dropped at the second choice.
+    #[test]
+    fn a_picture_found_unusable_over_a_prepared_photo_keeps_that_photo() {
+        let mut form = ready();
+        let first = form.photo_chosen().expect("a first picture");
+        form.photo_prepared(first, Some((vec![1], photo(1))));
+        let second = form.photo_chosen().expect("a second picture");
+        let view = form.view();
+        assert_eq!(view.photo, Some(photo(1)), "the buttons as before");
+        assert_eq!(view.photo_line, Some(UiText::CardPhotoPreparing));
+        form.photo_prepared(second, None);
+        let view = form.view();
+        assert_eq!(view.photo, Some(photo(1)));
+        assert_eq!(view.photo_line, Some(UiText::PhotoUnusable));
+        assert_eq!(form.card().2, Some(vec![1]));
+        assert!(form.values().photo);
+        assert!(form.create_checked(), "Create carries the first");
+    }
+
+    /// Cards §5.2, "Remove photo cancels the preparation": Remove photo
+    /// while a second picture is prepared over a first drops both -- no
+    /// photo, none carried, no change left -- and the second's later
+    /// answer changes nothing. Mutation: the first kept on a removal.
+    #[test]
+    fn remove_photo_while_a_second_picture_is_prepared_cancels_it() {
+        let mut form = AddForm::open(AddFrom::Identities, true, 0);
+        let first = form.photo_chosen().expect("a first picture");
+        form.photo_prepared(first, Some((vec![1], photo(1))));
+        let second = form.photo_chosen().expect("a second picture");
+        assert!(form.photo_removed());
+        let view = form.view();
+        assert_eq!(view.photo, None);
+        assert_eq!(view.photo_line, None);
+        assert_eq!(form.card().2, None);
+        assert!(!form.values().changed());
+        form.photo_prepared(second, Some((vec![2], photo(2))));
+        assert_eq!(form.view().photo, None, "its answer changes nothing");
+        assert_eq!(form.card().2, None);
+        assert!(form.view().create.is_some_and(|c| !c.inert));
     }
 
     /// A form numbers its photo choices after the number it was opened
