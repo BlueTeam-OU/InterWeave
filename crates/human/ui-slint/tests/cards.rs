@@ -5322,6 +5322,54 @@ fn create_waits_for_a_photo_being_prepared() {
     assert_eq!(focus(&view), "add-create", "F32: after");
 }
 
+/// Cards §5.2's photo step on the form, acceptance 11e's third run: a
+/// second picture chosen over a prepared one keeps the buttons as they
+/// were -- Change photo and Remove photo drawn while it is prepared, the
+/// circle read `CardPhotoPreparing` -- and Remove photo ends the wait:
+/// Create takes input, with no photo carried. Mutation: Remove photo
+/// drawn only for a prepared photo.
+#[test]
+fn remove_photo_is_drawn_while_a_second_picture_is_prepared_and_ends_the_wait() {
+    use interweave_human_ui_model::{AddFrom, AddIntent, AddValues};
+    let (mut view, mut model, mut root) = add_form(AddFrom::Identities, true, 1000.0);
+    let form = root.form.as_mut().expect("open");
+    form.edit(AddValues {
+        name: "Anna".to_owned(),
+        surname: String::new(),
+        photo: false,
+    });
+    let first = form.photo_chosen().expect("a first picture");
+    form.photo_prepared(first, Some((vec![1], photo())));
+    form_turn(&mut view, &mut model, &mut root);
+    assert!(shows(&view, text(UiText::RemovePhoto)), "a photo shown");
+
+    let _second = root
+        .form
+        .as_mut()
+        .expect("open")
+        .photo_chosen()
+        .expect("a second picture");
+    form_turn(&mut view, &mut model, &mut root);
+    assert!(shows(&view, text(UiText::CardPhotoPreparing)));
+    assert!(
+        shows(&view, text(UiText::ChangePhoto)),
+        "as before the choice"
+    );
+    assert!(
+        shows(&view, text(UiText::RemovePhoto)),
+        "as before the choice"
+    );
+    assert!(shows(&view, text(UiText::IdentityAddPhotoPreparing)));
+
+    press(&view, text(UiText::RemovePhoto));
+    let acts = form_turn(&mut view, &mut model, &mut root);
+    assert!(acts.contains(&AddIntent::RemovePhoto), "{acts:?}");
+    assert!(!shows(&view, text(UiText::IdentityAddPhotoPreparing)));
+    assert!(shows(&view, text(UiText::CreateIdentity)), "the wait ended");
+    assert!(!shows(&view, text(UiText::RemovePhoto)), "no photo now");
+    assert_eq!(root.form.as_ref().expect("open").card().2, None);
+}
+
 /// Identities §11 and §12: each line -- the line above Create, the line
 /// in its place -- is a focus stop that takes focus when it shows (F7,
 /// F8), is read by its text, and keeps its ring whole: the page's body
