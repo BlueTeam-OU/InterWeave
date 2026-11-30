@@ -542,12 +542,16 @@ fn answered_at_the_bound<T: std::fmt::Debug>(
     poll(bound).expect("ended at its bound")
 }
 
-/// A connection that opens only at the bound is not used: nothing more
-/// leaves past it, so no read and no change reaches the daemon, and the
-/// act says what the stage it was in leaves known. Mutation: the bound
-/// check removed from an act's opening answer (`out_of_time` after
-/// `Answer(Ok(..))`): the act goes on to its change or read, and the
-/// change answers `Unconfirmed` / the read is sent.
+/// In the trust read and the changes, a connection that opens only at the
+/// bound is not used: nothing more leaves past it, so no read and no
+/// change reaches the daemon, and the act says what the stage it was in
+/// leaves known. Mutation: the bound check removed from an act's opening
+/// answer (`out_of_time` after `Answer(Ok(..))`): the act goes on to its
+/// read or change, which this daemon answers in the same poll -- the
+/// trust read answers its rows (`reads` is 2), a trust change
+/// `MadeNotReadBack(Unavailable)` and an address change its outcome with
+/// the list `Unavailable` (`changes` is 1) -- and the answer's assertion
+/// fails.
 #[test]
 fn an_opening_answered_at_the_bound_sends_nothing() {
     let (daemon, client) = stopped(&[Quiet::OpenAtBound]);
@@ -598,7 +602,9 @@ fn an_opening_answered_at_the_bound_sends_nothing() {
 /// A change answered at the bound is not read back: the act says what is
 /// known and asks the daemon nothing more. Mutation: the bound check
 /// removed from a change's answer (`out_of_time` before the read-back's
-/// start): the read-back is asked (`reads` is 1).
+/// start): the read-back is asked and answered in the same poll -- the
+/// trust change answers its set (`reads` is 2, inbound and outbound), the
+/// add its list (`reads` is 1) -- and the answer's assertion fails.
 #[test]
 fn a_change_answered_at_the_bound_is_not_read_back() {
     let (daemon, client) = stopped(&[Quiet::ChangeAtBound]);

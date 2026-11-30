@@ -15,9 +15,13 @@
 //! first poll at or past it, and dropping the act -- at the bound, or by
 //! its holder -- drops its connection (`tests/silent_settings.rs`:
 //! `a_trust_read_never_answered_holds_no_poll_and_is_unavailable_at_its_bound`,
-//! `an_act_dropped_while_waited_for_drops_its_connection`). A stage that
-//! answers at or past the bound starts no stage after it
-//! (`an_opening_answered_at_the_bound_sends_nothing`).
+//! `an_act_dropped_while_waited_for_drops_its_connection`). In the trust
+//! read and the changes, a stage that answers at or past the bound starts
+//! no stage after it (`an_opening_answered_at_the_bound_sends_nothing`);
+//! the address list and the own addresses are one call each, read as soon
+//! as their connection opens, so a connection that opens at or past the
+//! bound is still read on and an answer in that poll is the act's: a read
+//! changes nothing.
 //!
 //! A change runs in stages -- the connection's opening (with the first
 //! identity's seed, for trust), the change, the list read back -- each a
