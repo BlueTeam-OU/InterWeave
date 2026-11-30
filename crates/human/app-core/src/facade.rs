@@ -501,6 +501,15 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
         self.open_key();
     }
 
+    /// How many settings acts the daemon has not answered yet: each one's
+    /// answer and its `Done` come at a later [`Self::turn`]. A loop that
+    /// waits for the client to settle waits for none to be held, since
+    /// the model side asks nothing while it waits.
+    #[must_use]
+    pub fn settings_acts_held(&self) -> usize {
+        self.settings_acts.len()
+    }
+
     /// Whether a message of this identity waits for the person: a pending
     /// row the facade will not retry on its own (`NeedsAttention`), as
     /// last reported.
