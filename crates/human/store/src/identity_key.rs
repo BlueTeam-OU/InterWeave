@@ -500,8 +500,10 @@ pub enum KeyPathTaken {
 /// unlink or the removal, or the key directory's check, failed -- the
 /// entry is where it was
 /// (`a_key_file_that_cannot_be_unlinked_stops_the_step_with_the_file_there`);
-/// [`KeyPathRefused::Unsynced`] when the entry is gone and the sync of its
-/// directory after the removal failed
+/// [`KeyPathRefused::Unsynced`] when the entry is gone, removed now or
+/// found already absent, and the sync of its directory failed: a Remove
+/// asked again after an unsynced removal is told unsynced until the
+/// directory syncs
 /// (`a_key_directory_that_cannot_be_synced_after_the_unlink_is_told_apart`).
 pub fn take_key_path(
     paths: &ProfilePaths,
@@ -527,8 +529,9 @@ pub enum KeyPathRefused {
     /// the entry is where it was and nothing changed. The persistence
     /// layer's own message.
     Stopped(String),
-    /// The entry is gone, and the sync of its directory that makes the
-    /// absence durable failed: the key is not usable from the path now,
+    /// The entry is gone (removed by this call or found already absent),
+    /// and the sync of its directory that makes the absence durable
+    /// failed: the key is not usable from the path now,
     /// but an entry whose removal was not synced may stand there again
     /// after a crash, so the step is not complete either. The persistence
     /// layer's own message.

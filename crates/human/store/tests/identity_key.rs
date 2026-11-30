@@ -27,7 +27,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use interweave_human_store::identity_key::{
     self, CipherFailure, Custody, FilesystemCustody, IdentityKey, IdentityKeyError,
-    IdentityKeyFileError, KeyCipher, KeyPathRefused,
+    IdentityKeyFileError, KeyCipher, KeyPathRefused, KeyPathTaken,
 };
 use interweave_profile_config::TrustBoundary;
 use interweave_profile_config::endpoint_key;
@@ -1303,6 +1303,9 @@ fn a_key_directory_that_cannot_be_synced_after_the_unlink_is_told_apart() {
     std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o300)).expect("chmod");
     let opens = std::fs::File::open(&folder).is_ok();
     let taken = identity_key::take_key_path(&paths, &id);
+    // Remove asked again: the entry is already absent, and the absence is
+    // still not synced, so it is told unsynced again, never Nothing.
+    let again = identity_key::take_key_path(&paths, &id);
     std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o700)).expect("chmod");
     assert!(!opens, "the premise: this process cannot open the folder");
     assert!(
@@ -1312,6 +1315,15 @@ fn a_key_directory_that_cannot_be_synced_after_the_unlink_is_told_apart() {
     assert!(
         std::fs::symlink_metadata(&file).is_err(),
         "and the key file is gone"
+    );
+    assert!(
+        matches!(again, Err(KeyPathRefused::Unsynced(_))),
+        "asked again, the absence is told unsynced: {again:?}"
+    );
+    assert_eq!(
+        identity_key::take_key_path(&paths, &id),
+        Ok(KeyPathTaken::Nothing),
+        "the control: once the folder syncs, the absence is Nothing"
     );
 }
 
