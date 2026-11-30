@@ -413,9 +413,10 @@ app-core `a_key_directory_that_cannot_be_synced_ends_unfinished`.
 
 The second review of #801 read the client beside this text (F3). As
 that review found it, a client whose Remove stopped after the key
-path was emptied, synced or not, went on holding the key it had opened
-at its start: the identity's page showed the key as ready and a card
-could still be signed with it until the process ended, where decision
+path was emptied, synced or not, and before the rows' deletion went on
+holding the key it had opened at its start: the identity's page showed
+the key as ready and a card could still be signed with it until the
+process ended, where decision
 2 has had such an identity "listed with its key missing" since
 2026-11-23 and ADR-0067 decision 5 has an identity whose key is
 missing sign nothing. The decision is not changed by that; its
