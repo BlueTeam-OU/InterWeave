@@ -19,10 +19,11 @@ pub enum RemoveEnding {
     /// lacks its id. Told after the held list without the identity.
     Done,
     /// Nothing was changed: a guard refused it, the key path's unlink or
-    /// removal failed, or -- architect-cto's ruling of Q-B1, option (b) -- the
-    /// act was taken up past its 5 s bound in the facade's queue and
-    /// stopped before its first step. `IdentityChangeFailed`'s Remove
-    /// text, whose "Nothing was changed" is then true.
+    /// removal failed on an identity whose rows are there, or --
+    /// architect-cto's ruling of Q-B1, option (b) -- the act was taken up
+    /// past its 5 s bound in the facade's queue and stopped before its
+    /// first step. `IdentityChangeFailed`'s Remove text, whose "Nothing
+    /// was changed" is then true.
     Refused,
     /// Stopped once the key file was removed, also when its directory
     /// could not then be synced, and before the rows were deleted:
@@ -31,6 +32,9 @@ pub enum RemoveEnding {
     /// Stopped after the rows were deleted, before the device was known
     /// to have removed the endpoint: `IdentityRemoveUnfinishedRows`. The
     /// root tells the identity [`crate::IdentityState::PartlyRemoved`].
+    /// Also how a Remove asked again on a partly removed identity ends
+    /// when any of its steps stops, the key path's included: its rows are
+    /// already gone (identities §7).
     UnfinishedRows,
 }
 
