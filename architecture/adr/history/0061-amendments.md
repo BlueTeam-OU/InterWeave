@@ -715,3 +715,46 @@ Propagation: decision 7, three sentences; this note; the log row; the
 digest entry's pending-add bullet; `STATE.md` §Logical tables, the
 pending-add record. As this note was written no client built the form
 or the record, so no build did otherwise.
+
+### Amendment 2026-11-30 — An assertion the daemon did not answer is the reconnecting state, and the client says so of an error the daemon answers
+
+Decision 5 said, of the `advertise` assertion the client makes before
+every lease: "an assertion that fails refuses the lease and the client
+says so, rather than taking a lease the directory could list". That was
+one sentence for two outcomes, and since 2026-11-26 the record below it
+has told them apart while the decision did not. On the owner's word of
+2026-11-30 the decision now carries the reading itself.
+
+What was already decided, and where. `human-client-ui.md` §13
+(A 2026-11-26) and plan §30's note of the same date: a daemon that
+answers the assertion with an error is the refusal, with a notice and
+the person's Try again, and nothing retries it on a timer; a daemon
+that is not there to answer is the reconnecting state a lost session
+shows, retried at that pace, each attempt asserting before its lease.
+Plan §30's note of 2026-11-29, written when rust-ui-dev ran exit gate
+(b)'s desktop cases against a served runtime: "made to fail" was two
+cases there. A publish the runtime did not take is answered
+`BackendUnavailable` (`LOCAL-IPC.md`, the endpoint set's methods, where
+the same call sent again is the whole recovery), which is the
+reconnecting state, with no notice owed; an overlay write that fails is
+answered `Internal`, and that one is the gate's "the client says why".
+
+Why the decision is amended and not left to those notes. A reader of
+decision 5 alone would take every failed assertion for a refusal the
+client announces, and would read the six desktop cases that landed for
+gate (b) as missing a notice in the `BackendUnavailable` pair, or would
+build one. The review of the gate's record raised exactly that risk.
+The reading belongs where "says so" is written.
+
+What does not change. No lease is taken in either case, so the
+invariant the sentence protected, that no listed-and-leased identity
+exists, stands as written. No client behaviour changes, and no
+contract: this folds in a refinement the decision's own §13 line had
+carried for four days. `Overloaded` stays the no-room state of §13,
+neither of the two. A failed publish is not turned into the refusal
+after some number of attempts (plan §30, 2026-11-29); the cost,
+accepted there, is that a missing administrative socket beside a live
+data socket reads as reconnecting without end, with no lease taken.
+
+Plan §30's exit gate (b) gains a pointer at its "the client says why"
+naming the case it means.
