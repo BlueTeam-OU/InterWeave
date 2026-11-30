@@ -1319,6 +1319,45 @@ fn a_key_path_that_cannot_be_emptied_sends_no_remove_and_keeps_the_record() {
     assert_eq!(device.records(), vec![id]);
 }
 
+/// The discard's key step unlinks the file and cannot sync its directory:
+/// the step is not complete, so the discard stops there as for a key path
+/// not emptied -- no platform key retired, no remove sent, the record kept
+/// for a later settle -- rather than going on as if the file were taken.
+/// A `0300` directory allows the unlink and refuses the open the sync
+/// needs; root opens it anyway, so the test is skipped as root (effective
+/// uid 0), saying so.
+#[test]
+fn a_key_directory_that_cannot_be_synced_keeps_the_record() {
+    if interweave_test_support::net::effective_uid() == Some(0) {
+        eprintln!("skipped: as root a 0300 directory opens, so the sync cannot be made to fail");
+        return;
+    }
+    let mut device = Device::new();
+    let id = device.left_by_a_form();
+    let dir = device
+        .paths
+        .state_dir()
+        .join(endpoint_key::ENDPOINT_KEYS_DIR);
+    let mode = |m| std::fs::Permissions::from_mode(m);
+    std::fs::set_permissions(&dir, mode(0o300)).unwrap();
+    let opens = std::fs::File::open(&dir).is_ok();
+    let settled = device.settle(&[], &[0]);
+    std::fs::set_permissions(&dir, mode(0o700)).unwrap();
+    assert!(
+        !opens,
+        "the premise: this process cannot open the directory"
+    );
+    assert_eq!(settled, Some(vec![kept(&id, KeptBecause::KeyNotEmptied)]));
+    assert!(!device.key_file(&id), "the file was unlinked");
+    assert_eq!(
+        device.log.count(|s| matches!(s, Step::Retired(_))),
+        0,
+        "no platform key retired"
+    );
+    assert!(remove_steps(&device).is_empty(), "no remove");
+    assert_eq!(device.records(), vec![id]);
+}
+
 /// A directory that holds anything at a record's key path is left where
 /// it is with what is in it, and the discard goes on as for a key taken:
 /// the platform key retired, the remove sent, the record deleted (ADR-0063

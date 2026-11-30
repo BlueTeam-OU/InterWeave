@@ -35,7 +35,7 @@
 
 use std::sync::Arc;
 
-use interweave_human_store::identity_key::{self, KeyCipher, KeyPathTaken};
+use interweave_human_store::identity_key::{self, KeyCipher, KeyPathRefused, KeyPathTaken};
 use interweave_human_store::{HumanStore, StoreError};
 use interweave_local_client_api::EndpointRemoveChange;
 use interweave_profile_config::paths::ProfilePaths;
@@ -66,9 +66,20 @@ impl IdentityRows for HumanStore {
 /// Where Remove stopped on this device, before anything was sent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Stopped {
-    /// The key path's step failed: nothing changed, and the identity is
-    /// whole (`IdentityChangeFailed`).
+    /// The key path's unlink or removal failed
+    /// ([`KeyPathRefused::Stopped`](identity_key::KeyPathRefused::Stopped)):
+    /// nothing changed, and the identity is whole (`IdentityChangeFailed`).
     KeyPath,
+    /// The key path's entry is gone and the sync of its directory failed
+    /// ([`KeyPathRefused::Unsynced`](identity_key::KeyPathRefused::Unsynced)):
+    /// the key was removed, so this is never told as nothing changed
+    /// (ADR-0063 decision 2, A 2026-11-23). Remove stops here, the
+    /// platform key not retired and the rows and the session untouched,
+    /// rather than going on as if the key path were taken: an absence
+    /// that was not synced may not survive a crash. Not finished
+    /// (`IdentityRemoveUnfinished`)
+    /// (`a_key_directory_that_cannot_be_synced_stops_remove_after_the_key`).
+    KeyPathUnsynced,
     /// The platform key could not be retired: the key path is taken, the
     /// rows are there and the session is untouched, and Remove is not
     /// finished (`IdentityRemoveUnfinished`).
@@ -78,13 +89,18 @@ pub enum Stopped {
 /// The key step of Remove and of the settle's discard of a pending-add
 /// record (ADR-0063 decision 2): the key path taken, then the platform
 /// key retired. Every [`KeyPathTaken`] is the key path's step completed,
-/// a directory that holds anything left where it is included.
+/// a directory that holds anything left where it is included; an unsynced
+/// removal is not, and stops before the platform key
+/// ([`Stopped::KeyPathUnsynced`]).
 pub(crate) fn take_keys(
     paths: &ProfilePaths,
     endpoint: &EndpointId,
     cipher: &dyn KeyCipher,
 ) -> Result<KeyPathTaken, Stopped> {
-    let taken = identity_key::take_key_path(paths, endpoint).map_err(|_| Stopped::KeyPath)?;
+    let taken = identity_key::take_key_path(paths, endpoint).map_err(|refused| match refused {
+        KeyPathRefused::Stopped(_) => Stopped::KeyPath,
+        KeyPathRefused::Unsynced(_) => Stopped::KeyPathUnsynced,
+    })?;
     identity_key::retire_platform_key(paths, endpoint, cipher).map_err(|_| Stopped::PlatformKey)?;
     Ok(taken)
 }

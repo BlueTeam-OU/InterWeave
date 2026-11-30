@@ -757,8 +757,10 @@ pub enum KeptBecause {
     /// The id is listed, and whether a file is at its key path could not
     /// be read: neither an identity nor a discard.
     KeyPathUnread,
-    /// The key path's step failed, or the platform key could not be
-    /// retired: no remove was sent.
+    /// The key path's step failed, or took the entry and could not sync
+    /// its directory, or the platform key could not be retired: no remove
+    /// was sent, and a later settle takes the key step again
+    /// (`a_key_directory_that_cannot_be_synced_keeps_the_record`).
     KeyNotEmptied,
     /// The remove answered something other than `removed` or
     /// `EndpointUnknown`, or nothing within the wait.

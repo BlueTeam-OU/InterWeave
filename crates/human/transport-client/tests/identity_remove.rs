@@ -454,6 +454,43 @@ fn a_key_file_that_cannot_be_unlinked_stops_with_nothing_changed_and_no_call() {
     );
 }
 
+/// A key file unlinked whose directory cannot then be synced stops Remove
+/// after the key, apart from the stop that changed nothing: the file gone,
+/// no platform key retired, no row deleted and no call. A `0300` directory
+/// allows the unlink and refuses the open the sync needs; root opens it
+/// anyway, so the test is skipped as root (effective uid 0), saying so.
+#[test]
+fn a_key_directory_that_cannot_be_synced_stops_remove_after_the_key() {
+    if interweave_test_support::net::effective_uid() == Some(0) {
+        eprintln!("skipped: as root a 0300 directory opens, so the sync cannot be made to fail");
+        return;
+    }
+    let device = Device::new();
+    let dir = device
+        .paths
+        .state_dir()
+        .join(endpoint_key::ENDPOINT_KEYS_DIR);
+    let mode = |m| std::fs::Permissions::from_mode(m);
+    std::fs::set_permissions(&dir, mode(0o300)).unwrap();
+    let opens = std::fs::File::open(&dir).is_ok();
+    let begun = device.begin();
+    std::fs::set_permissions(&dir, mode(0o700)).unwrap();
+    assert!(
+        !opens,
+        "the premise: this process cannot open the directory"
+    );
+    assert!(
+        matches!(begun, Err(Stopped::KeyPathUnsynced)),
+        "told apart from a refused unlink"
+    );
+    assert!(!device.key_path(), "the file is gone");
+    assert_eq!(
+        device.log.steps(),
+        vec![],
+        "nothing retired, deleted or sent"
+    );
+}
+
 /// A platform key that cannot be retired stops Remove after the key path
 /// was taken: no row deleted, and nothing sent.
 #[test]
