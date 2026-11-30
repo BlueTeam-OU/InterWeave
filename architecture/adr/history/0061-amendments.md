@@ -842,8 +842,8 @@ that directory is absent. The discard of a replaces record whose key
 was never sealed said the same of its key path, "its key path and
 platform key emptied already", and carries the same condition. The
 clauses now say so: Remove stops
-at the key path, not finished and before any later step, while a key
-directory that exists cannot be synced, whether this Remove removed
-the entry or found it absent; a settlement in that state has a key
+at the key path, not finished and before any later step, while its
+directory cannot be opened for the sync or synced, the entry removed
+by this Remove or found absent by it; a settlement in that state has a key
 path it could not empty, sends no remove and keeps its record to be
 settled again. The order and every other outcome are unchanged.
