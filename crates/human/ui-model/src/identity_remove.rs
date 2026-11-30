@@ -18,14 +18,15 @@ pub enum RemoveEnding {
     /// Done: the device removed the endpoint, or a list that answered
     /// lacks its id. Told after the held list without the identity.
     Done,
-    /// Nothing was changed: a guard refused it, the key path could not
-    /// be taken, or -- architect-cto's ruling of Q-B1, option (b) -- the
+    /// Nothing was changed: a guard refused it, the key path's unlink or
+    /// removal failed, or -- architect-cto's ruling of Q-B1, option (b) -- the
     /// act was taken up past its 5 s bound in the facade's queue and
     /// stopped before its first step. `IdentityChangeFailed`'s Remove
     /// text, whose "Nothing was changed" is then true.
     Refused,
-    /// Stopped after the key path was taken and before the rows were
-    /// deleted: `IdentityRemoveUnfinished`.
+    /// Stopped once the key file was removed, also when its directory
+    /// could not then be synced, and before the rows were deleted:
+    /// `IdentityRemoveUnfinished`.
     Unfinished,
     /// Stopped after the rows were deleted, before the device was known
     /// to have removed the endpoint: `IdentityRemoveUnfinishedRows`. The
