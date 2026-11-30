@@ -27,7 +27,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use interweave_human_store::identity_key::{
     self, CipherFailure, Custody, FilesystemCustody, IdentityKey, IdentityKeyError,
-    IdentityKeyFileError, KeyCipher,
+    IdentityKeyFileError, KeyCipher, KeyPathRefused,
 };
 use interweave_profile_config::TrustBoundary;
 use interweave_profile_config::endpoint_key;
@@ -1263,7 +1263,7 @@ fn a_key_file_that_cannot_be_unlinked_stops_the_step_with_the_file_there() {
     let taken = identity_key::take_key_path(&paths, &id);
     std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o700)).expect("chmod");
     assert!(
-        matches!(taken, Err(IdentityKeyFileError::Persist(_))),
+        matches!(taken, Err(KeyPathRefused::Stopped(_))),
         "the step stops: {taken:?}"
     );
     assert_eq!(
@@ -1277,6 +1277,41 @@ fn a_key_file_that_cannot_be_unlinked_stops_the_step_with_the_file_there() {
             .map(|k| k.endpoint().clone()),
         Some(id),
         "and still opens"
+    );
+}
+
+/// The unlink succeeds and the sync of its directory fails: the key file
+/// is gone, and the step says so apart from a refused unlink, never as
+/// the stop that changed nothing (ADR-0063 decision 2, A 2026-11-23). A
+/// `0300` folder can be written and searched, so the unlink is allowed,
+/// but not opened, which the sync needs. Root opens it anyway, so the
+/// test is skipped as root (effective uid 0), saying so.
+#[test]
+fn a_key_directory_that_cannot_be_synced_after_the_unlink_is_told_apart() {
+    if interweave_test_support::net::effective_uid() == Some(0) {
+        eprintln!("skipped: as root a 0300 directory opens, so the sync cannot be made to fail");
+        return;
+    }
+    let (_dir, paths) = desktop_paths();
+    let id = identity_key::create(&paths, &FilesystemCustody)
+        .expect("created")
+        .endpoint()
+        .clone();
+    let file = identity_key::key_path(&paths, &id);
+    assert!(file.is_file(), "the premise: a key file");
+    let folder = paths.state_dir().join("endpoint-keys");
+    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o300)).expect("chmod");
+    let opens = std::fs::File::open(&folder).is_ok();
+    let taken = identity_key::take_key_path(&paths, &id);
+    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o700)).expect("chmod");
+    assert!(!opens, "the premise: this process cannot open the folder");
+    assert!(
+        matches!(taken, Err(KeyPathRefused::Unsynced(_))),
+        "the removal is told unsynced, not stopped: {taken:?}"
+    );
+    assert!(
+        std::fs::symlink_metadata(&file).is_err(),
+        "and the key file is gone"
     );
 }
 

@@ -495,24 +495,59 @@ pub enum KeyPathTaken {
 /// add form left after a known refusal.
 ///
 /// # Errors
-/// [`IdentityKeyFileError::Persist`] for any other failure of the unlink
-/// or the removal, or of the key directory's check: the step stopped and
-/// the entry is where it was
-/// (`a_key_file_that_cannot_be_unlinked_stops_the_step_with_the_file_there`),
-/// so a Remove that stops here has changed nothing. A failed sync after
-/// the removal is an error too, the entry gone and its removal perhaps not
-/// durable.
+/// [`KeyPathRefused`], whose two cases a caller tells apart, since one
+/// changed nothing and the other did: [`KeyPathRefused::Stopped`] when the
+/// unlink or the removal, or the key directory's check, failed -- the
+/// entry is where it was
+/// (`a_key_file_that_cannot_be_unlinked_stops_the_step_with_the_file_there`);
+/// [`KeyPathRefused::Unsynced`] when the entry is gone and the sync of its
+/// directory after the removal failed
+/// (`a_key_directory_that_cannot_be_synced_after_the_unlink_is_told_apart`).
 pub fn take_key_path(
     paths: &ProfilePaths,
     endpoint: &EndpointId,
-) -> Result<KeyPathTaken, IdentityKeyFileError> {
+) -> Result<KeyPathTaken, KeyPathRefused> {
     match persist::remove_private_entry_within(&key_path(paths, endpoint), paths.boundary()) {
         Ok(persist::EntryRemoval::Removed) => Ok(KeyPathTaken::Taken),
         Ok(persist::EntryRemoval::Absent) => Ok(KeyPathTaken::Nothing),
         Ok(persist::EntryRemoval::NonEmptyDirectoryLeft) => Ok(KeyPathTaken::DirectoryLeft),
-        Err(e) => Err(IdentityKeyFileError::Persist(e.to_string())),
+        Err(e @ PersistError::Unsynced(_)) => Err(KeyPathRefused::Unsynced(e.to_string())),
+        Err(e) => Err(KeyPathRefused::Stopped(e.to_string())),
     }
 }
+
+/// Why Remove's key step ([`take_key_path`]) did not complete. Its two
+/// cases are kept apart because what a caller may say differs: ADR-0063
+/// decision 2 (A 2026-11-23) has only a failed unlink or removal stop the
+/// step with nothing changed, and a Remove that fails after the key path
+/// is taken say that the key was removed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum KeyPathRefused {
+    /// The unlink or the removal, or the key directory's check, failed:
+    /// the entry is where it was and nothing changed. The persistence
+    /// layer's own message.
+    Stopped(String),
+    /// The entry is gone, and the sync of its directory that makes the
+    /// absence durable failed: the key is not usable from the path now,
+    /// but an entry whose removal was not synced may stand there again
+    /// after a crash, so the step is not complete either. The persistence
+    /// layer's own message.
+    Unsynced(String),
+}
+
+impl core::fmt::Display for KeyPathRefused {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Stopped(e) => write!(f, "the identity's key path was not taken: {e}"),
+            Self::Unsynced(e) => write!(
+                f,
+                "the identity's key path was taken, its removal perhaps not durable: {e}"
+            ),
+        }
+    }
+}
+
+impl core::error::Error for KeyPathRefused {}
 
 /// Remove's second step for `endpoint`: [`alias`]`(profile, id)` retired
 /// on the platform. Remove calls it after [`take_key_path`] completed, so
