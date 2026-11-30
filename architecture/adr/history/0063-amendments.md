@@ -383,8 +383,11 @@ settlement kept its record, where the text said the step completes.
 Ruled on rust-ui-dev's question of that round, for the code: a key
 path is emptied when what was there is gone and the directory that
 held it has synced, for a removal this step made and for an entry it
-found absent alike. A directory that exists and cannot be opened or
-synced stops the step in a state of its own: the key is gone from the
+found absent alike. Once the entry is removed or found absent, a
+directory that cannot be opened for the sync or synced stops the step
+in a state of its own (a directory in which the entry cannot be looked
+up at all fails the unlink, and that stays a step that changed
+nothing): the key is gone from the
 path, so Remove never says that nothing was changed, and the step is
 not complete, so no platform key is retired, no row is deleted and no
 administrative remove is sent, and Remove again stops there until the
