@@ -14,17 +14,20 @@ use std::collections::{BTreeMap, HashMap, VecDeque};
 use interweave_human_chat_protocol::Card;
 use interweave_human_chat_protocol::{HumanChatV2, MessageKind};
 use interweave_human_client_api::{
-    ClientEvent, Destination, Diagnostics, Inbound, OutboundUpdate, RowError, SendError,
-    SessionState,
+    AddressChangeFailure, AddressProblem, ClientEvent, Destination, Diagnostics, Inbound,
+    OutboundUpdate, RowError, SendError, SessionState, TrustProblem, TrustSetFailure,
 };
 use interweave_human_store::identity_key::IdentityKey;
 use interweave_human_store::{
     AcceptUndo, ContactRestored, DeletedContact, HumanStore, PhotoAccepted, ReadEphemeral,
     RemovedPhoto, RowId, StoreError,
 };
-use interweave_human_transport_client::{CancelledSend, TransportClient};
+use interweave_human_transport_client::{
+    CancelledSend, ChangingAddresses, ReadingAddresses, ReadingOwnAddresses, ReadingTrust,
+    SettingTrust, TransportClient,
+};
 use interweave_human_ui_model::{
-    ConversationKey, PhotoBasis, PhotoEdit, Proposal, ProposalContext, Table,
+    ConversationKey, PhotoBasis, PhotoEdit, Proposal, ProposalContext, Table, TrustChange,
 };
 use interweave_local_client_api::AdminBinding;
 use interweave_transport_api::{EndpointId, TransportIdentity};
@@ -54,6 +57,103 @@ pub const CANCELLED_CAP: usize = 65;
 
 /// How many received messages one turn hands over, at most.
 const DRAIN_PER_TURN: usize = 64;
+
+/// How many settings acts -- the trust read and change, the address
+/// list, the own addresses, an add, a remove -- one facade side holds on
+/// their way at most, each on an administrative connection of its own.
+/// Past it a command of those sends nothing and is answered at once as
+/// not sent -- a read `Unavailable`, a change `NotMade(Unavailable)` --
+/// with its `Done`
+/// (`past_the_cap_a_settings_command_sends_nothing_and_is_answered_not_sent`).
+pub const SETTINGS_ACT_CAP: usize = 8;
+
+/// A settings act on its way, with what its answer's update names.
+enum SettingsAct {
+    ReadTrust(ReadingTrust),
+    SetTrust(TrustChange, SettingTrust),
+    ReadAddresses(ReadingAddresses),
+    ReadOwnAddresses(ReadingOwnAddresses),
+    AddAddresses(Vec<String>, ChangingAddresses),
+    RemoveAddress(String, ChangingAddresses),
+}
+
+impl SettingsAct {
+    /// The act `command` asks, started at `now` with nothing sent yet;
+    /// `None` for any other command.
+    fn start<B: interweave_human_transport_client::SessionBinding, A: AdminBinding>(
+        client: &TransportClient<B, A>,
+        command: &Command,
+        now: u64,
+    ) -> Option<Self> {
+        Some(match command {
+            Command::ReadTrust => Self::ReadTrust(client.start_identity_trust(now)),
+            Command::SetTrust(change) => Self::SetTrust(
+                change.clone(),
+                client.start_set_identity_trust(change.peer.clone(), change.allowed, now),
+            ),
+            Command::ReadAddresses => Self::ReadAddresses(client.start_addresses(now)),
+            Command::ReadOwnAddresses => Self::ReadOwnAddresses(client.start_own_addresses(now)),
+            // One add, all or none, whatever its lines (ADR-0062
+            // decision 4): the facade chooses the method.
+            Command::AddAddresses(lines) => Self::AddAddresses(
+                lines.clone(),
+                client.start_add_addresses(lines.clone(), now),
+            ),
+            Command::RemoveAddress(address) => Self::RemoveAddress(
+                address.clone(),
+                client.start_remove_address(address.clone(), now),
+            ),
+            _ => return None,
+        })
+    }
+
+    /// The answer's update once the act has ended; `None` while it is
+    /// waited for.
+    fn poll<B: interweave_human_transport_client::SessionBinding, A: AdminBinding>(
+        &mut self,
+        client: &TransportClient<B, A>,
+        now: u64,
+    ) -> Option<Update> {
+        Some(match self {
+            Self::ReadTrust(act) => Update::TrustRead(client.poll_identity_trust(act, now)?),
+            Self::SetTrust(change, act) => Update::TrustSet {
+                answer: client.poll_set_identity_trust(act, now)?,
+                change: change.clone(),
+            },
+            Self::ReadAddresses(act) => Update::AddressesRead(act.poll(now)?),
+            Self::ReadOwnAddresses(act) => Update::OwnAddressesRead(act.poll(now)?),
+            Self::AddAddresses(lines, act) => Update::AddressesAdded {
+                answer: act.poll(now)?,
+                lines: lines.clone(),
+            },
+            Self::RemoveAddress(address, act) => Update::AddressRemoved {
+                answer: act.poll(now)?,
+                address: address.clone(),
+            },
+        })
+    }
+
+    /// The answer of an act never sent, dropped at the cap.
+    fn not_sent(self) -> Update {
+        match self {
+            Self::ReadTrust(_) => Update::TrustRead(Err(TrustProblem::Unavailable)),
+            Self::SetTrust(change, _) => Update::TrustSet {
+                change,
+                answer: Err(TrustSetFailure::NotMade(TrustProblem::Unavailable)),
+            },
+            Self::ReadAddresses(_) => Update::AddressesRead(Err(AddressProblem::Unavailable)),
+            Self::ReadOwnAddresses(_) => Update::OwnAddressesRead(Err(AddressProblem::Unavailable)),
+            Self::AddAddresses(lines, _) => Update::AddressesAdded {
+                lines,
+                answer: Err(AddressChangeFailure::NotMade(AddressProblem::Unavailable)),
+            },
+            Self::RemoveAddress(address, _) => Update::AddressRemoved {
+                address,
+                answer: Err(AddressChangeFailure::NotMade(AddressProblem::Unavailable)),
+            },
+        }
+    }
+}
 
 /// The facade side of the root.
 pub struct FacadeSide<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> {
@@ -133,6 +233,12 @@ pub struct FacadeSide<B: interweave_human_transport_client::SessionBinding, A: A
     own_saves: VecDeque<OwnSave>,
     /// How many stored rows have been read and decoded ([`Self::rows_read`]).
     rows_read: u64,
+    /// The settings acts the daemon has not answered yet, each with its
+    /// command, in the order they started: polled at every turn, never
+    /// awaited, so a daemon that stops answering holds no turn and no
+    /// other command; at most [`SETTINGS_ACT_CAP`], and dropped -- their
+    /// connections with them -- by a close.
+    settings_acts: VecDeque<(Command, SettingsAct)>,
     /// TEST BUILDS ONLY: the faults a test lays on the windowed reads.
     #[cfg(feature = "test-hooks")]
     faults: Option<std::sync::Arc<crate::test_hooks::StoreFaults>>,
@@ -326,6 +432,7 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
             own_photo: OwnPhoto::Held(Held::Card),
             own_saves: VecDeque::new(),
             rows_read: 0,
+            settings_acts: VecDeque::new(),
             #[cfg(feature = "test-hooks")]
             faults: None,
         }
@@ -585,8 +692,10 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
     }
 
     /// One turn of the facade: run it, hand over what it received, and
-    /// report its events and any change in its counters. `now` is the
-    /// caller's monotonic clock in milliseconds.
+    /// report its events, each settings act that ended since -- its
+    /// answer, then its command's [`Update::Done`], in the order the acts
+    /// started -- and any change in its counters. `now` is the caller's
+    /// monotonic clock in milliseconds.
     pub async fn turn(&mut self, now: u64) -> Vec<Update> {
         let mut updates = Vec::new();
         self.card_rows_due(&mut updates);
@@ -612,6 +721,7 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
         while let Some(event) = self.client.next_event() {
             self.on_event(event, &mut updates);
         }
+        self.settings_acts_due(now, &mut updates);
         let diagnostics = self.client.diagnostics();
         if self.reported != Some(diagnostics) {
             self.reported = Some(diagnostics);
@@ -619,6 +729,47 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
         }
         self.own_photo_turn(&mut updates);
         updates
+    }
+
+    /// Each held settings act polled, in the order they started: one that
+    /// ended told by its answer, then its command's `Done`; the rest held.
+    fn settings_acts_due(&mut self, now: u64, updates: &mut Vec<Update>) {
+        let held = std::mem::take(&mut self.settings_acts);
+        for (command, mut act) in held {
+            match act.poll(&self.client, now) {
+                Some(answer) => {
+                    updates.push(answer);
+                    updates.push(Update::Done(command));
+                }
+                None => self.settings_acts.push_back((command, act)),
+            }
+        }
+    }
+
+    /// A settings command: its act started and polled once. Answered at
+    /// once, its answer and `Done` are told now, as any command's are;
+    /// otherwise nothing is told of it now, and the act is held for the
+    /// turns. Past [`SETTINGS_ACT_CAP`] the act is dropped unsent and
+    /// answered as not sent.
+    fn settings_command(
+        &mut self,
+        command: Command,
+        mut act: SettingsAct,
+        now: u64,
+        updates: &mut Vec<Update>,
+    ) {
+        if self.settings_acts.len() >= SETTINGS_ACT_CAP {
+            updates.push(act.not_sent());
+            updates.push(Update::Done(command));
+            return;
+        }
+        match act.poll(&self.client, now) {
+            Some(answer) => {
+                updates.push(answer);
+                updates.push(Update::Done(command));
+            }
+            None => self.settings_acts.push_back((command, act)),
+        }
     }
 
     /// The own card's photo, once a preparation is over: the editor's
@@ -809,10 +960,26 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
     }
 
     /// Carry out `command`. The updates end with [`Update::Done`] or
-    /// [`Update::Failed`] for it, whatever happened.
+    /// [`Update::Failed`] for it, whatever happened -- but for a settings
+    /// command the daemon does not answer at once: [`Command::ReadTrust`],
+    /// [`Command::SetTrust`], [`Command::ReadAddresses`],
+    /// [`Command::ReadOwnAddresses`], [`Command::AddAddresses`] and
+    /// [`Command::RemoveAddress`] are each an act on the daemon, started
+    /// and polled once here and never awaited. One not answered at once
+    /// is held, nothing told of it now, and a later [`Self::turn`] tells
+    /// its answer and its `Done` once it ends -- at the latest the first
+    /// turn at or past `ADD_WAIT_MS` from here, its answer then naming the
+    /// stage it stopped in -- so a daemon that stops answering holds no
+    /// command and no turn
+    /// (`a_settings_command_never_answered_holds_nothing_and_ends_at_its_bound`).
+    /// A close drops what is held, and tells nothing of it.
     pub async fn execute(&mut self, command: Command, now: u64) -> Vec<Update> {
         let mut updates = Vec::new();
         self.card_rows_due(&mut updates);
+        if let Some(act) = SettingsAct::start(&self.client, &command, now) {
+            self.settings_command(command, act, now, &mut updates);
+            return updates;
+        }
         let outcome: Result<(), Failure> = match &command {
             Command::Send { key, draft } => {
                 updates.push(self.send(key, draft, now).await);
@@ -917,52 +1084,13 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
                 self.client.recheck(now);
                 Ok(())
             }
-            Command::ReadTrust => {
-                updates.push(Update::TrustRead(
-                    Box::pin(self.client.identity_trust()).await,
-                ));
-                Ok(())
-            }
-            Command::SetTrust(change) => {
-                let answer = Box::pin(
-                    self.client
-                        .set_identity_trust(change.peer.clone(), change.allowed),
-                )
-                .await;
-                updates.push(Update::TrustSet {
-                    change: change.clone(),
-                    answer,
-                });
-                Ok(())
-            }
-            Command::ReadAddresses => {
-                let answer = Box::pin(self.client.addresses()).await;
-                updates.push(Update::AddressesRead(answer));
-                Ok(())
-            }
-            Command::ReadOwnAddresses => {
-                let answer = Box::pin(self.client.own_addresses()).await;
-                updates.push(Update::OwnAddressesRead(answer));
-                Ok(())
-            }
-            Command::AddAddresses(lines) => {
-                // One add, all or none, whatever its lines (ADR-0062
-                // decision 4): the facade chooses the method.
-                let answer = Box::pin(self.client.add_addresses(lines.clone())).await;
-                updates.push(Update::AddressesAdded {
-                    lines: lines.clone(),
-                    answer,
-                });
-                Ok(())
-            }
-            Command::RemoveAddress(address) => {
-                let answer = Box::pin(self.client.remove_address(address.clone())).await;
-                updates.push(Update::AddressRemoved {
-                    address: address.clone(),
-                    answer,
-                });
-                Ok(())
-            }
+            // Started as acts above, never reaching this match.
+            Command::ReadTrust
+            | Command::SetTrust(_)
+            | Command::ReadAddresses
+            | Command::ReadOwnAddresses
+            | Command::AddAddresses(_)
+            | Command::RemoveAddress(_) => Ok(()),
             Command::AcceptCard { row, shown } => self.accept_card(*row, shown, &mut updates),
             Command::DeclineCard(row) => self.decline_card(*row, &mut updates),
             Command::UndoCard(row) => self.undo_card(*row, &mut updates),
@@ -1679,7 +1807,10 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
     /// Close the session: the endpoint lease is released. The daemon is
     /// not asked to stop -- closing a window never stops the transport
     /// (ADR-0040).
+    /// Every settings act held is dropped first, closing its connection,
+    /// and told nothing (`a_close_drops_the_settings_acts_held`).
     pub async fn close(&mut self) {
+        self.settings_acts.clear();
         Box::pin(self.client.close()).await;
     }
 
@@ -1689,8 +1820,10 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
     /// (`TransportClient::close_for_remove`; ADR-0061 decision 7,
     /// A 2026-11-28;
     /// `what_the_close_hands_back_is_committed_nowhere_and_told_to_no_view`).
-    /// The side does nothing more until dropped.
+    /// The side does nothing more until dropped. Its settings acts held
+    /// are dropped as [`Self::close`] drops them.
     pub async fn close_for_remove(&mut self) {
+        self.settings_acts.clear();
         Box::pin(self.client.close_for_remove()).await;
     }
 

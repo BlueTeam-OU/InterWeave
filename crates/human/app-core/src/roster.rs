@@ -939,8 +939,12 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
     /// as far as they go without waiting ([`Self::add`]); the first turn
     /// is a settle moment. No identity's turn waits for the daemon either
     /// -- its status read, assertion and open are polled, each to its own
-    /// bound (`TransportClient::tick`) -- so a daemon that stops answering
-    /// tells an add its `Unknown` at the first turn past `ADD_WAIT_MS`
+    /// bound (`TransportClient::tick`), and so are its settings acts held
+    /// ([`FacadeSide::execute`]), whose answers and `Done`s a turn routes
+    /// to the identity that asked them
+    /// (`through_the_roster_a_held_act_is_told_to_its_own_identity`) -- so
+    /// a daemon that stops answering tells an add its `Unknown` at the
+    /// first turn past `ADD_WAIT_MS`
     /// (`a_status_read_never_answered_holds_no_add_past_its_bound`).
     pub async fn turn(&mut self, now: u64) -> Routed
     where
@@ -1310,7 +1314,10 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
         }
     }
 
-    /// Carry out `command` as `identity`. `None` when it is not held.
+    /// Carry out `command` as `identity`. `None` when it is not held. A
+    /// settings command the daemon does not answer at once is told
+    /// nothing here, and its answer and `Done` come to `identity` from a
+    /// later [`Self::turn`] ([`FacadeSide::execute`]).
     ///
     /// An identity whose rows a Remove deleted is handed no command: each
     /// is refused here, before its facade side, which would write under

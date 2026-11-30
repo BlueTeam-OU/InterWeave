@@ -34,7 +34,7 @@ mod roster;
 pub mod test_hooks;
 
 pub use alias::alias_for;
-pub use facade::{CANCELLED_CAP, FacadeSide, READ_COPY_CAP};
+pub use facade::{CANCELLED_CAP, FacadeSide, READ_COPY_CAP, SETTINGS_ACT_CAP};
 pub use facade_trait::Facade;
 /// Why the identity's key cannot be used, as a root logs it.
 pub use interweave_human_ui_model::KeyProblem;
