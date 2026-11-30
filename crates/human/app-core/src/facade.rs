@@ -23,8 +23,8 @@ use interweave_human_store::{
     RemovedPhoto, RowId, StoreError,
 };
 use interweave_human_transport_client::{
-    CancelledSend, ChangingAddresses, ReadingAddresses, ReadingOwnAddresses, ReadingTrust,
-    SettingTrust, TransportClient,
+    ADD_WAIT_MS, CancelledSend, ChangingAddresses, ReadingAddresses, ReadingOwnAddresses,
+    ReadingTrust, SettingTrust, TransportClient,
 };
 use interweave_human_ui_model::{
     ConversationKey, PhotoBasis, PhotoEdit, Proposal, ProposalContext, Table, TrustChange,
@@ -59,8 +59,10 @@ pub const CANCELLED_CAP: usize = 65;
 const DRAIN_PER_TURN: usize = 64;
 
 /// How many settings acts -- the trust read and change, the address
-/// list, the own addresses, an add, a remove -- one facade side holds on
-/// their way at most, each on an administrative connection of its own.
+/// list, the own addresses, an add, a remove -- one facade side holds at
+/// most, the one running and those queued behind it together. Only the
+/// running one holds an administrative connection (its own); a queued
+/// one has sent nothing.
 /// Past it a command of those sends nothing and is answered at once as
 /// not sent -- a read `Unavailable`, a change `NotMade(Unavailable)` --
 /// with its `Done`
@@ -133,7 +135,8 @@ impl SettingsAct {
         })
     }
 
-    /// The answer of an act never sent, dropped at the cap.
+    /// The answer of an act never sent: dropped at the cap, or queued
+    /// until its bound had passed.
     fn not_sent(self) -> Update {
         match self {
             Self::ReadTrust(_) => Update::TrustRead(Err(TrustProblem::Unavailable)),
@@ -153,6 +156,18 @@ impl SettingsAct {
             },
         }
     }
+}
+
+/// A settings act held by a facade side, with its command.
+struct HeldAct {
+    command: Command,
+    act: SettingsAct,
+    /// When its command was carried out: its bound is `ADD_WAIT_MS` from
+    /// here, however long it waited in line.
+    asked: u64,
+    /// Whether it has been polled, so has run: an act not yet polled has
+    /// sent nothing and opened no connection, since its future is lazy.
+    running: bool,
 }
 
 /// The facade side of the root.
@@ -239,12 +254,18 @@ pub struct FacadeSide<B: interweave_human_transport_client::SessionBinding, A: A
     own_saves: VecDeque<OwnSave>,
     /// How many stored rows have been read and decoded ([`Self::rows_read`]).
     rows_read: u64,
-    /// The settings acts the daemon has not answered yet, each with its
-    /// command, in the order they started: polled at every turn, never
-    /// awaited, so a daemon that stops answering holds no turn and no
-    /// other command; at most [`SETTINGS_ACT_CAP`], and dropped -- their
-    /// connections with them -- by a close.
-    settings_acts: VecDeque<(Command, SettingsAct)>,
+    /// The settings acts the daemon has not answered yet, in the order
+    /// their commands were carried out. One runs at a time, the front: it
+    /// alone is polled, at every turn and never awaited, so a daemon that
+    /// stops answering holds no turn and no other command; the rest wait
+    /// in line unpolled, nothing sent. The daemon admits few
+    /// administrative connections, and the client holds one already for
+    /// status, so acts on connections of their own at once crowd one
+    /// another out (CI run 46381935879), and which of two writes the
+    /// daemon calls superseded follows the order their connections were
+    /// admitted in. At most [`SETTINGS_ACT_CAP`], running and queued; all
+    /// dropped -- the running one's connection with it -- by a close.
+    settings_acts: VecDeque<HeldAct>,
     /// TEST BUILDS ONLY: the faults a test lays on the windowed reads.
     #[cfg(feature = "test-hooks")]
     faults: Option<std::sync::Arc<crate::test_hooks::StoreFaults>>,
@@ -501,8 +522,9 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
         self.open_key();
     }
 
-    /// How many settings acts the daemon has not answered yet: each one's
-    /// answer and its `Done` come at a later [`Self::turn`]. A loop that
+    /// How many settings acts the daemon has not answered yet, the one
+    /// running and those queued behind it: each one's answer and its
+    /// `Done` come at a later [`Self::turn`]. A loop that
     /// waits for the client to settle waits for none to be held, since
     /// the model side asks nothing while it waits.
     #[must_use]
@@ -744,9 +766,12 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
     }
 
     /// One turn of the facade: run it, hand over what it received, and
-    /// report its events, each settings act that ended since -- its
-    /// answer, then its command's [`Update::Done`], in the order the acts
-    /// started -- and any change in its counters; first, the own view a
+    /// report its events, the settings acts that ended since -- the
+    /// running one polled and, once it ends, the next in line started in
+    /// the same turn; each told by its answer, then its command's
+    /// [`Update::Done`], in the order the commands were carried out
+    /// (`settings_acts_run_one_at_a_time_in_the_order_asked`) -- and any
+    /// change in its counters; first, the own view a
     /// Remove stopped after its key step owes ([`Self::key_removed`]).
     /// `now` is the caller's monotonic clock in milliseconds.
     pub async fn turn(&mut self, now: u64) -> Vec<Update> {
@@ -785,30 +810,43 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
         updates
     }
 
-    /// Each held settings act polled, in the order they started: one that
-    /// ended told by its answer, then its command's `Done`; the rest held.
+    /// The running settings act polled; once it ends, its answer then its
+    /// command's `Done` told, and the next in line started and polled in
+    /// the same call, and so on while acts end at once. One in line whose
+    /// bound passed before it was first polled is answered not sent, with
+    /// its `Done`, and never polled: nothing is sent and no connection
+    /// opened for it
+    /// (`a_queued_act_whose_bound_passed_in_line_is_answered_not_sent`).
     fn settings_acts_due(&mut self, now: u64, updates: &mut Vec<Update>) {
-        let held = std::mem::take(&mut self.settings_acts);
-        for (command, mut act) in held {
-            match act.poll(&self.client, now) {
-                Some(answer) => {
-                    updates.push(answer);
-                    updates.push(Update::Done(command));
-                }
-                None => self.settings_acts.push_back((command, act)),
-            }
+        while let Some(front) = self.settings_acts.front_mut() {
+            // `None`: queued past its bound, never to be polled.
+            let answer = if front.running || now.saturating_sub(front.asked) < ADD_WAIT_MS {
+                front.running = true;
+                let Some(answer) = front.act.poll(&self.client, now) else {
+                    return;
+                };
+                Some(answer)
+            } else {
+                None
+            };
+            let Some(HeldAct { command, act, .. }) = self.settings_acts.pop_front() else {
+                return;
+            };
+            updates.push(answer.unwrap_or_else(|| act.not_sent()));
+            updates.push(Update::Done(command));
         }
     }
 
-    /// A settings command: its act started and polled once. Answered at
-    /// once, its answer and `Done` are told now, as any command's are;
-    /// otherwise nothing is told of it now, and the act is held for the
-    /// turns. Past [`SETTINGS_ACT_CAP`] the act is dropped unsent and
-    /// answered as not sent.
+    /// A settings command: its act queued, and with none running before
+    /// it, started and polled once. Answered at once, its answer and
+    /// `Done` are told now, as any command's are; otherwise nothing is
+    /// told of it now, and the turns run it once those before it end.
+    /// Past [`SETTINGS_ACT_CAP`] the act is dropped unsent and answered
+    /// as not sent.
     fn settings_command(
         &mut self,
         command: Command,
-        mut act: SettingsAct,
+        act: SettingsAct,
         now: u64,
         updates: &mut Vec<Update>,
     ) {
@@ -817,12 +855,18 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
             updates.push(Update::Done(command));
             return;
         }
-        match act.poll(&self.client, now) {
-            Some(answer) => {
-                updates.push(answer);
-                updates.push(Update::Done(command));
-            }
-            None => self.settings_acts.push_back((command, act)),
+        let first = self.settings_acts.is_empty();
+        self.settings_acts.push_back(HeldAct {
+            command,
+            act,
+            asked: now,
+            running: false,
+        });
+        // With one running, the new act waits for the turns: polling the
+        // running one here would tell a command's answer by another's
+        // execute.
+        if first {
+            self.settings_acts_due(now, updates);
         }
     }
 
@@ -1018,13 +1062,15 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
     /// command the daemon does not answer at once: [`Command::ReadTrust`],
     /// [`Command::SetTrust`], [`Command::ReadAddresses`],
     /// [`Command::ReadOwnAddresses`], [`Command::AddAddresses`] and
-    /// [`Command::RemoveAddress`] are each an act on the daemon, started
-    /// and polled once here and never awaited. One not answered at once
-    /// is held, nothing told of it now, and a later [`Self::turn`] tells
-    /// its answer and its `Done` once it ends -- at the latest the first
-    /// turn at or past `ADD_WAIT_MS` from here, its answer then naming the
-    /// stage it stopped in -- so a daemon that stops answering holds no
-    /// command and no turn
+    /// [`Command::RemoveAddress`] are each an act on the daemon, never
+    /// awaited, and one runs at a time, in the order carried out: with
+    /// none running, the act is started and polled once here; with one
+    /// running, it is queued, nothing sent. One not answered at once is
+    /// held, nothing told of it now, and a later [`Self::turn`] tells its
+    /// answer and its `Done` once it ends -- at the latest the first turn
+    /// at or past `ADD_WAIT_MS` from here, its answer then naming the
+    /// stage it stopped in, or, still queued then, answered not sent --
+    /// so a daemon that stops answering holds no command and no turn
     /// (`a_settings_command_never_answered_holds_nothing_and_ends_at_its_bound`).
     /// A close drops what is held, and tells nothing of it.
     pub async fn execute(&mut self, command: Command, now: u64) -> Vec<Update> {
@@ -1861,8 +1907,9 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
     /// Close the session: the endpoint lease is released. The daemon is
     /// not asked to stop -- closing a window never stops the transport
     /// (ADR-0040).
-    /// Every settings act held is dropped first, closing its connection,
-    /// and told nothing (`a_close_drops_the_settings_acts_held`).
+    /// Every settings act held, running or queued, is dropped first, the
+    /// running one's connection with it, and told nothing
+    /// (`a_close_drops_the_settings_acts_held`).
     pub async fn close(&mut self) {
         self.settings_acts.clear();
         Box::pin(self.client.close()).await;

@@ -353,7 +353,8 @@ const ASKED: u64 = 1_000;
 /// another command is carried out and answered meanwhile, and each turn
 /// before the bound tells nothing of them either; the first turn at
 /// `ADD_WAIT_MS` from the commands tells each answer, `Unavailable`, then
-/// its `Done`, in the order they were carried out. Mutations: the
+/// its `Done`, in the order they were carried out -- the list, queued
+/// behind the read until its own bound, as not sent. Mutations: the
 /// commands awaited inside execute, as before (the wait runs out); the
 /// held acts never polled by the turn (nothing told at the bound).
 #[test]
@@ -367,7 +368,8 @@ fn a_settings_command_never_answered_holds_nothing_and_ends_at_its_bound() {
         assert!(!tells(&trust, &Command::ReadTrust), "{trust:?}");
         let list = side.execute(Command::ReadAddresses, ASKED).await;
         assert!(!tells(&list, &Command::ReadAddresses), "{list:?}");
-        assert_eq!(daemon.opened(), 2, "the premise: both were asked");
+        assert_eq!(daemon.opened(), 1, "the premise: the read was asked");
+        assert_eq!(side.settings_acts_held(), 2, "the list queued behind it");
         // Other work goes on.
         let other = side.execute(Command::RecheckStorage, ASKED + 1).await;
         assert_eq!(other.last(), Some(&Update::Done(Command::RecheckStorage)));
@@ -391,7 +393,11 @@ fn a_settings_command_never_answered_holds_nothing_and_ends_at_its_bound() {
                 Update::Done(Command::ReadAddresses),
             ]
         );
-        assert_eq!(daemon.dropped(), 2, "each connection dropped with its act");
+        assert_eq!(
+            (daemon.opened(), daemon.dropped()),
+            (1, 1),
+            "the read's connection dropped with it; none opened for the list"
+        );
         let later = side.turn(bound + 1_000).await;
         assert_eq!(settings_told(&later), [], "told once");
     });
@@ -461,7 +467,9 @@ fn a_settings_command_answered_at_once_is_told_by_its_execute_with_its_done() {
 /// and is answered at once as not sent, with its `Done`: a change
 /// `NotMade(Unavailable)`, a read `Unavailable`. Mutation: the cap
 /// removed (a ninth connection is asked, nothing answered); each of the
-/// six arms of `not_sent` answering another class.
+/// six arms of `not_sent` answering another class. The cap counts the
+/// queued acts with the running one: one connection is open for all of
+/// them.
 #[test]
 fn past_the_cap_a_settings_command_sends_nothing_and_is_answered_not_sent() {
     within(|| async {
@@ -476,7 +484,12 @@ fn past_the_cap_a_settings_command_sends_nothing_and_is_answered_not_sent() {
             let executed = side.execute(command.clone(), ASKED).await;
             assert!(!tells(&executed, &command), "held: {executed:?}");
         }
-        assert_eq!(daemon.opened(), SETTINGS_ACT_CAP, "the premise: all held");
+        assert_eq!(side.settings_acts_held(), SETTINGS_ACT_CAP, "the premise");
+        assert_eq!(
+            daemon.opened(),
+            1,
+            "the premise: one running, the rest queued"
+        );
         let change = TrustChange {
             peer: peer(),
             allowed: true,
@@ -544,7 +557,12 @@ fn past_the_cap_a_settings_command_sends_nothing_and_is_answered_not_sent() {
                 Update::Done(Command::RemoveAddress(address)),
             ]
         );
-        assert_eq!(daemon.opened(), SETTINGS_ACT_CAP, "nothing more was sent");
+        assert_eq!(daemon.opened(), 1, "nothing more was sent");
+        assert_eq!(
+            side.settings_acts_held(),
+            SETTINGS_ACT_CAP,
+            "none past it held"
+        );
     });
 }
 
@@ -558,9 +576,11 @@ fn a_close_for_remove_drops_the_settings_acts_held() {
         let _ = side.start().expect("a start");
         let _ = side.execute(Command::ReadTrust, ASKED).await;
         let _ = side.execute(Command::ReadAddresses, ASKED).await;
-        assert_eq!((daemon.opened(), daemon.dropped()), (2, 0));
+        assert_eq!((daemon.opened(), daemon.dropped()), (1, 0));
+        assert_eq!(side.settings_acts_held(), 2, "one running, one queued");
         side.close_for_remove().await;
-        assert_eq!(daemon.dropped(), 2, "dropped with the close for remove");
+        assert_eq!(daemon.dropped(), 1, "dropped with the close for remove");
+        assert_eq!(side.settings_acts_held(), 0, "the queued one too");
     });
 }
 
@@ -575,9 +595,169 @@ fn a_close_drops_the_settings_acts_held() {
         let _ = side.start().expect("a start");
         let _ = side.execute(Command::ReadTrust, ASKED).await;
         let _ = side.execute(Command::ReadAddresses, ASKED).await;
-        assert_eq!((daemon.opened(), daemon.dropped()), (2, 0));
+        assert_eq!((daemon.opened(), daemon.dropped()), (1, 0));
+        assert_eq!(side.settings_acts_held(), 2, "one running, one queued");
         side.close().await;
-        assert_eq!(daemon.dropped(), 2, "dropped with the close");
+        assert_eq!(daemon.dropped(), 1, "dropped with the close");
+        assert_eq!(side.settings_acts_held(), 0, "the queued one too");
+    });
+}
+
+/// A facade runs one settings act at a time: a trust read never answered
+/// and an address list behind it open one connection between them until
+/// the read ends at its bound; that turn then starts the list, which the
+/// daemon answers at once, and tells both, in the order asked. The daemon
+/// admits few administrative connections, and acts held at once crowded
+/// out an add on CI (#802). Mutation: every held act polled at each turn,
+/// as before (a second connection at the first turn, the list told
+/// before the read).
+#[test]
+fn settings_acts_run_one_at_a_time_in_the_order_asked() {
+    within(|| async {
+        let (node, daemon) = stopped(&[human()], &[Quiet::TrustRead]);
+        let mut side = side(&node, &daemon);
+        let _ = side.start().expect("a start");
+        let _ = side.turn(0).await;
+        let trust = side.execute(Command::ReadTrust, ASKED).await;
+        assert_eq!(settings_told(&trust), [], "the read held");
+        let list = side.execute(Command::ReadAddresses, ASKED + 1).await;
+        assert_eq!(settings_told(&list), [], "the list queued");
+        assert_eq!(daemon.opened(), 1, "one connection after both executes");
+        let bound = ASKED + ADD_WAIT_MS;
+        let mut now = ASKED + 1_000;
+        while now < bound {
+            let turned = side.turn(now).await;
+            assert_eq!(settings_told(&turned), [], "told at {now}");
+            assert_eq!(daemon.opened(), 1, "a second connection at {now}");
+            now += 1_000;
+        }
+        let turned = side.turn(bound).await;
+        let told = settings_told(&turned);
+        assert!(
+            matches!(
+                told.as_slice(),
+                [
+                    Update::TrustRead(Err(TrustProblem::Unavailable)),
+                    Update::Done(Command::ReadTrust),
+                    Update::AddressesRead(Ok(_)),
+                    Update::Done(Command::ReadAddresses),
+                ]
+            ),
+            "{told:?}"
+        );
+        assert_eq!(
+            (daemon.opened(), daemon.dropped()),
+            (2, 2),
+            "the list's connection opened once the read's was dropped"
+        );
+        assert_eq!(side.settings_acts_held(), 0);
+    });
+}
+
+/// An act queued behind one that holds the line until past the queued
+/// act's own bound is answered not sent at the turn the line clears --
+/// a change `NotMade(Unavailable)` -- with its `Done`, and never polled:
+/// no connection is opened for it. Its bound runs from its command, not
+/// from when it reaches the front. Mutation: the queued act polled on
+/// its turn whatever its bound (a second connection opened).
+#[test]
+fn a_queued_act_whose_bound_passed_in_line_is_answered_not_sent() {
+    within(|| async {
+        let (node, daemon) = stopped(&[human()], &[Quiet::TrustRead, Quiet::TrustSet]);
+        let mut side = side(&node, &daemon);
+        let _ = side.start().expect("a start");
+        let _ = side.turn(0).await;
+        let _ = side.execute(Command::ReadTrust, ASKED).await;
+        let change = TrustChange {
+            peer: peer(),
+            allowed: true,
+        };
+        let set = side
+            .execute(Command::SetTrust(change.clone()), ASKED + 5)
+            .await;
+        assert_eq!(settings_told(&set), [], "queued");
+        assert_eq!(daemon.opened(), 1, "the premise: the read alone opened");
+        // The first turn comes late: past the read's bound and the set's.
+        let turned = side.turn(ASKED + 5 + ADD_WAIT_MS + 10).await;
+        assert_eq!(
+            settings_told(&turned),
+            [
+                Update::TrustRead(Err(TrustProblem::Unavailable)),
+                Update::Done(Command::ReadTrust),
+                Update::TrustSet {
+                    change: change.clone(),
+                    answer: Err(TrustSetFailure::NotMade(TrustProblem::Unavailable)),
+                },
+                Update::Done(Command::SetTrust(change)),
+            ]
+        );
+        assert_eq!(daemon.opened(), 1, "nothing opened for the set");
+        assert_eq!(side.settings_acts_held(), 0);
+    });
+}
+
+/// Whether `update` is `command`'s answer.
+fn answers(update: &Update, command: &Command) -> bool {
+    match (update, command) {
+        (Update::TrustRead(_), Command::ReadTrust)
+        | (Update::AddressesRead(_), Command::ReadAddresses)
+        | (Update::OwnAddressesRead(_), Command::ReadOwnAddresses) => true,
+        (Update::TrustSet { change, .. }, Command::SetTrust(asked)) => change == asked,
+        (Update::AddressesAdded { lines, .. }, Command::AddAddresses(asked)) => lines == asked,
+        (Update::AddressRemoved { address, .. }, Command::RemoveAddress(asked)) => address == asked,
+        _ => false,
+    }
+}
+
+/// A daemon that answers at once: a burst of every settings command,
+/// carried out at one moment, is told in the order carried out, each
+/// command's answer then its `Done`, by its execute or by the turn after,
+/// and nothing is left held. Mutation: an act within its bound answered
+/// not sent (the bound check inverted).
+#[test]
+fn a_burst_answered_at_once_is_told_in_order_by_execute_or_the_next_turn() {
+    within(|| async {
+        let (node, daemon) = stopped(&[human()], &[]);
+        let mut side = side(&node, &daemon);
+        let _ = side.start().expect("a start");
+        let _ = side.turn(0).await;
+        let address = "/ip4/192.168.1.20/tcp/4001".to_owned();
+        let commands = [
+            Command::ReadTrust,
+            Command::SetTrust(TrustChange {
+                peer: peer(),
+                allowed: true,
+            }),
+            Command::ReadAddresses,
+            Command::AddAddresses(vec![address.clone()]),
+            Command::ReadOwnAddresses,
+            Command::RemoveAddress(address),
+            Command::ReadTrust,
+        ];
+        let mut told = Vec::new();
+        for command in &commands {
+            told.extend(settings_told(&side.execute(command.clone(), ASKED).await));
+        }
+        told.extend(settings_told(&side.turn(ASKED + 1).await));
+        assert_eq!(side.settings_acts_held(), 0, "nothing held: {told:?}");
+        assert_eq!(told.len(), 2 * commands.len(), "{told:?}");
+        for (command, pair) in commands.iter().zip(told.chunks(2)) {
+            assert!(answers(&pair[0], command), "{command:?}: {pair:?}");
+            assert!(
+                matches!(
+                    &pair[0],
+                    Update::TrustRead(Ok(_))
+                        | Update::TrustSet { answer: Ok(_), .. }
+                        | Update::AddressesRead(Ok(_))
+                        | Update::AddressesAdded { answer: Ok(_), .. }
+                        | Update::OwnAddressesRead(Ok(_))
+                        | Update::AddressRemoved { answer: Ok(_), .. }
+                ),
+                "sent and answered: {pair:?}"
+            );
+            assert_eq!(pair[1], Update::Done(command.clone()), "{told:?}");
+        }
+        assert_eq!(daemon.opened(), daemon.dropped(), "every connection closed");
     });
 }
 
