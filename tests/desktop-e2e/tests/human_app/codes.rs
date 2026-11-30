@@ -251,8 +251,10 @@ async fn a_hostile_code_scanned_adds_its_addresses_and_nothing_else_the_trust_se
     }
     // The model side acts on the add's answer in the turns after it (a
     // re-read, a next step): run the loop until it has asked for nothing
-    // three passes running, so a command the answer leads to is made
-    // before what the daemon holds is read.
+    // three passes running with no settings act held (a held one's answer
+    // comes at a later turn, the model asking nothing meanwhile), so a
+    // command the answer leads to is made before what the daemon holds
+    // is read.
     let mut quiet = 0;
     // The deadline is asked before each pass, never after one: the pass
     // that settles it must end the loop, not fail it.
@@ -261,7 +263,9 @@ async fn a_hostile_code_scanned_adds_its_addresses_and_nothing_else_the_trust_se
             Instant::now() < deadline,
             "the model side never settled after the add: {commands:?}"
         );
-        if pump(&mut model, &mut facade, &mut commands, start).await {
+        if pump(&mut model, &mut facade, &mut commands, start).await
+            || facade.settings_acts_held() > 0
+        {
             quiet = 0;
         } else {
             quiet += 1;
