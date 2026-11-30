@@ -328,12 +328,16 @@ fn settings_told(updates: &[Update]) -> Vec<Update> {
                 Update::TrustRead(_)
                     | Update::TrustSet { .. }
                     | Update::AddressesRead(_)
+                    | Update::OwnAddressesRead(_)
                     | Update::AddressesAdded { .. }
+                    | Update::AddressRemoved { .. }
                     | Update::Done(
                         Command::ReadTrust
                             | Command::SetTrust(_)
                             | Command::ReadAddresses
+                            | Command::ReadOwnAddresses
                             | Command::AddAddresses(_)
+                            | Command::RemoveAddress(_)
                     )
             )
         })
@@ -456,7 +460,8 @@ fn a_settings_command_answered_at_once_is_told_by_its_execute_with_its_done() {
 /// Past `SETTINGS_ACT_CAP` acts held, a settings command sends nothing
 /// and is answered at once as not sent, with its `Done`: a change
 /// `NotMade(Unavailable)`, a read `Unavailable`. Mutation: the cap
-/// removed (a ninth connection is asked, nothing answered).
+/// removed (a ninth connection is asked, nothing answered); each of the
+/// six arms of `not_sent` answering another class.
 #[test]
 fn past_the_cap_a_settings_command_sends_nothing_and_is_answered_not_sent() {
     within(|| async {
@@ -509,7 +514,53 @@ fn past_the_cap_a_settings_command_sends_nothing_and_is_answered_not_sent() {
                 Update::Done(Command::AddAddresses(lines)),
             ]
         );
+        let trust = side.execute(Command::ReadTrust, ASKED).await;
+        assert_eq!(
+            settings_told(&trust),
+            [
+                Update::TrustRead(Err(TrustProblem::Unavailable)),
+                Update::Done(Command::ReadTrust),
+            ]
+        );
+        let own = side.execute(Command::ReadOwnAddresses, ASKED).await;
+        assert_eq!(
+            settings_told(&own),
+            [
+                Update::OwnAddressesRead(Err(AddressProblem::Unavailable)),
+                Update::Done(Command::ReadOwnAddresses),
+            ]
+        );
+        let address = "/ip4/192.168.1.20/tcp/4001".to_owned();
+        let removed = side
+            .execute(Command::RemoveAddress(address.clone()), ASKED)
+            .await;
+        assert_eq!(
+            settings_told(&removed),
+            [
+                Update::AddressRemoved {
+                    address: address.clone(),
+                    answer: Err(AddressChangeFailure::NotMade(AddressProblem::Unavailable)),
+                },
+                Update::Done(Command::RemoveAddress(address)),
+            ]
+        );
         assert_eq!(daemon.opened(), SETTINGS_ACT_CAP, "nothing more was sent");
+    });
+}
+
+/// A Remove's close drops every settings act held too, as a close does.
+/// Mutation: `close_for_remove` stops clearing them (none dropped).
+#[test]
+fn a_close_for_remove_drops_the_settings_acts_held() {
+    within(|| async {
+        let (node, daemon) = stopped(&[human()], &[Quiet::TrustRead, Quiet::List]);
+        let mut side = side(&node, &daemon);
+        let _ = side.start().expect("a start");
+        let _ = side.execute(Command::ReadTrust, ASKED).await;
+        let _ = side.execute(Command::ReadAddresses, ASKED).await;
+        assert_eq!((daemon.opened(), daemon.dropped()), (2, 0));
+        side.close_for_remove().await;
+        assert_eq!(daemon.dropped(), 2, "dropped with the close for remove");
     });
 }
 
