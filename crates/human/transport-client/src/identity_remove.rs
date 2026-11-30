@@ -68,7 +68,10 @@ impl IdentityRows for HumanStore {
 pub enum Stopped {
     /// The key path's unlink or removal failed
     /// ([`KeyPathRefused::Stopped`](identity_key::KeyPathRefused::Stopped)):
-    /// nothing changed, and the identity is whole (`IdentityChangeFailed`).
+    /// this step changed nothing. On an identity whose rows are there the
+    /// identity is whole (`IdentityChangeFailed`); on one an earlier
+    /// Remove left partly removed, the caller tells it partly removed
+    /// still.
     KeyPath,
     /// The key path's entry is gone and the sync of its directory failed
     /// ([`KeyPathRefused::Unsynced`](identity_key::KeyPathRefused::Unsynced)):
