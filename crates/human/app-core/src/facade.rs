@@ -195,8 +195,10 @@ pub struct FacadeSide<B: interweave_human_transport_client::SessionBinding, A: A
     /// The identity's own key, which signs its card: opened or made from
     /// the root's [`crate::KeySource`] ([`Self::set_key_source`]), or set
     /// directly by a test ([`Self::set_identity_key`]); without it nothing
-    /// is shared. Not made anew here: the key is the identity (ADR-0067
-    /// decision 5).
+    /// is shared. Opened again by Try again ([`Self::retry_key`]) and by a
+    /// Remove that stopped after its key step ([`Self::key_removed`]),
+    /// which finds no file. Not made anew here: the key is the identity
+    /// (ADR-0067 decision 5).
     identity: Option<IdentityKey>,
     /// Where the key lives, when the root gave it ([`Self::set_key_source`]):
     /// what opens it again.
@@ -211,6 +213,10 @@ pub struct FacadeSide<B: interweave_human_transport_client::SessionBinding, A: A
     /// no more and hands it no command
     /// (`a_partly_removed_identity_is_never_leased_again_in_this_run`).
     key_problem: Option<interweave_human_ui_model::KeyProblem>,
+    /// Whether the identity's own view is owed to the model since
+    /// [`Self::key_removed`] changed its key: told at the next turn, and
+    /// again at each turn while the store cannot read it.
+    key_view_owed: bool,
     /// The last Accept or Decline, held for its Undo until its snackbar
     /// closes ([`Command::ForgetCard`]) or the next one replaces it: one
     /// snackbar is up at a time, so one is held (message-swipe design
@@ -426,6 +432,7 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
             identity: None,
             key_source: None,
             key_problem: None,
+            key_view_owed: false,
             card_undo: None,
             contact_undo: None,
             contact_holds: 0,
@@ -528,6 +535,42 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
                 self.identity = None;
                 self.key_problem = Some(source.problem(&e));
             }
+        }
+    }
+
+    /// A Remove of this identity stopped after its key step took the key
+    /// file from its path -- its directory not synced, its platform key
+    /// not retired, or its rows' delete refused (identities §7, "Its key
+    /// path"; ADR-0063 decision 2): the key held is dropped and opened
+    /// again from its source, so the identity reads as a start without
+    /// the file reads it, a key-missing identity that receives and signs
+    /// no card, and no key is made in its place (ADR-0067 decision 5).
+    /// With no source -- a key a test set directly -- the problem is the
+    /// one a start that finds no file gives, `Missing`. Its own view is
+    /// told at its next turn ([`Update::IdentityShown`]), since the act
+    /// that stopped hands the model no update
+    /// (`a_remove_stopped_after_its_key_step_holds_no_key`).
+    pub fn key_removed(&mut self) {
+        self.identity = None;
+        if self.key_source.is_some() {
+            self.open_key();
+        } else {
+            self.key_problem = Some(interweave_human_ui_model::KeyProblem::Missing);
+        }
+        self.key_view_owed = true;
+    }
+
+    /// The own view [`Self::key_removed`] owes: told once read; with no
+    /// key and no source there is no view to tell.
+    fn key_view_due(&mut self, updates: &mut Vec<Update>) {
+        if !self.key_view_owed {
+            return;
+        }
+        // A read that fails is tried again at the next turn: the model
+        // must not go on showing a key that is no longer held.
+        if let Ok(view) = self.own_view() {
+            self.key_view_owed = false;
+            updates.extend(view.map(Update::IdentityShown));
         }
     }
 
@@ -694,10 +737,12 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
     /// One turn of the facade: run it, hand over what it received, and
     /// report its events, each settings act that ended since -- its
     /// answer, then its command's [`Update::Done`], in the order the acts
-    /// started -- and any change in its counters. `now` is the caller's
-    /// monotonic clock in milliseconds.
+    /// started -- and any change in its counters; first, the own view a
+    /// Remove stopped after its key step owes ([`Self::key_removed`]).
+    /// `now` is the caller's monotonic clock in milliseconds.
     pub async fn turn(&mut self, now: u64) -> Vec<Update> {
         let mut updates = Vec::new();
+        self.key_view_due(&mut updates);
         self.card_rows_due(&mut updates);
         self.shares_due(&mut updates);
         // Boxed: the facade's futures are large.

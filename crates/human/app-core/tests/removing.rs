@@ -22,11 +22,13 @@ use std::time::Duration;
 
 use changes::{Device, Reply, RetireRefused, Step, human, started, view};
 use interweave_human_app_core::{
-    CHANGE_QUEUE_WAIT_MS, Command, Failure, IdentityAct, IdentityTold, Roster, Update,
+    CHANGE_QUEUE_WAIT_MS, Command, Failure, IdentityAct, IdentityTold, KeyProblem, KeySource,
+    Roster, Update,
 };
 use interweave_human_store::StoreOptions;
+use interweave_human_store::identity_key::FilesystemCustody;
 use interweave_human_transport_client::ADD_WAIT_MS;
-use interweave_human_ui_model::{ConversationKey, IdentityState, PhotoEdit, RemoveEnding};
+use interweave_human_ui_model::{ConversationKey, IdentityState, OwnKey, PhotoEdit, RemoveEnding};
 use interweave_local_client_api::{EndpointRemoveChange, EndpointRemoveRefusal};
 use interweave_transport_api::{EndpointId, TransportError};
 
@@ -482,6 +484,251 @@ async fn a_key_directory_that_cannot_be_synced_ends_unfinished() {
         0,
         "no remove sent"
     );
+}
+
+/// `identity`'s key opened from its file, as a root gives it.
+fn give_key_source(
+    roster: &mut Roster<changes::Data, changes::Admins>,
+    device: &Device,
+    identity: &EndpointId,
+) {
+    roster
+        .side_mut(identity)
+        .expect("held")
+        .set_key_source(KeySource::new(
+            device.paths.clone(),
+            identity.clone(),
+            Box::new(FilesystemCustody),
+        ));
+}
+
+/// The identity's own key, as a start of its view reads it.
+fn own_key(roster: &mut Roster<changes::Data, changes::Admins>, identity: &EndpointId) -> OwnKey {
+    roster
+        .side_mut(identity)
+        .expect("held")
+        .start()
+        .expect("a start")
+        .identity
+        .expect("its view")
+        .key
+}
+
+/// A Share of `identity`'s card on a route of the peer's: its updates.
+async fn share(
+    roster: &mut Roster<changes::Data, changes::Admins>,
+    device: &Device,
+    identity: &EndpointId,
+    now: u64,
+) -> Vec<Update> {
+    let key = ConversationKey::Direct {
+        peer: device.peer.peer().clone(),
+        endpoint: Some(human()),
+    };
+    roster
+        .execute(identity, Command::ShareCard(key), now)
+        .await
+        .expect("held")
+        .into_iter()
+        .filter(|(e, _)| e == identity)
+        .flat_map(|(_, updates)| updates)
+        .collect()
+}
+
+/// After the stop: the identity holds no key -- its view reads it missing,
+/// the next turn tells the model so, and a Share is refused with no card
+/// queued.
+async fn holds_no_key(
+    roster: &mut Roster<changes::Data, changes::Admins>,
+    device: &Device,
+    identity: &EndpointId,
+    stop: &str,
+) {
+    let missing = OwnKey::Unusable(KeyProblem::Missing);
+    let told: Vec<OwnKey> = roster
+        .turn(11)
+        .await
+        .into_iter()
+        .filter(|(e, _)| e == identity)
+        .flat_map(|(_, updates)| updates)
+        .filter_map(|u| match u {
+            Update::IdentityShown(view) => Some(view.key),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        told,
+        std::slice::from_ref(&missing),
+        "{stop}: the view is told once"
+    );
+    assert_eq!(
+        own_key(roster, identity),
+        missing,
+        "{stop}: as a start reads it"
+    );
+    assert!(
+        !device.key_file(identity),
+        "{stop}: no key made in its place"
+    );
+    let shared = share(roster, device, identity, 12).await;
+    assert!(
+        shared.iter().any(|u| matches!(
+            u,
+            Update::Failed {
+                command: Command::ShareCard(_),
+                why: Failure::NoIdentityKey
+            }
+        )),
+        "{stop}: {shared:?}"
+    );
+    assert!(
+        !shared
+            .iter()
+            .any(|u| matches!(u, Update::CardQueued { .. } | Update::Sent { .. })),
+        "{stop}: nothing sent: {shared:?}"
+    );
+    assert!(
+        roster
+            .turn(13)
+            .await
+            .iter()
+            .all(|(e, updates)| e != identity
+                || !updates
+                    .iter()
+                    .any(|u| matches!(u, Update::IdentityShown(_)))),
+        "{stop}: told once, not at every turn"
+    );
+}
+
+/// A Remove that stops after its key step took the key file -- its
+/// directory not synced, its platform key not retired, its rows' delete
+/// refused -- leaves the identity holding no key: one whose key is
+/// missing, as a start without the file reads it, told so at its next
+/// turn, and signing no card (identities §7, "Its key path"; ADR-0063
+/// decision 2, ADR-0067 decision 5). The unsynced directory is skipped
+/// as root, which opens a `0300` directory anyway. Mutation: the
+/// roster's `key_removed` calls dropped -- each stop's view is still
+/// `Ready` and the Share queues a card.
+#[tokio::test]
+async fn a_remove_stopped_after_its_key_step_holds_no_key() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let ready = |key: &OwnKey| matches!(key, OwnKey::Ready { .. });
+
+    // The platform key not retired.
+    let device = Device::new(1);
+    let a = device.added(0);
+    let mut roster = device.roster_with(
+        device.open(StoreOptions::default()),
+        None,
+        Arc::new(RetireRefused),
+    );
+    started(&mut roster).await;
+    give_key_source(&mut roster, &device, &a);
+    assert!(
+        ready(&own_key(&mut roster, &a)),
+        "the premise: its key is held"
+    );
+    remove(&mut roster, &a, 10).await;
+    assert_eq!(
+        roster.take_change_told(),
+        [ended(&a, RemoveEnding::Unfinished)]
+    );
+    holds_no_key(&mut roster, &device, &a, "the platform key").await;
+
+    // The rows' delete refused.
+    let device = Device::new(1);
+    let a = device.added(0);
+    let mut roster = device.roster(None);
+    started(&mut roster).await;
+    give_key_source(&mut roster, &device, &a);
+    assert!(
+        ready(&own_key(&mut roster, &a)),
+        "the premise: its key is held"
+    );
+    device
+        .sql()
+        .execute_batch(
+            "CREATE TRIGGER planted_refusal BEFORE DELETE ON own_cards \
+             BEGIN SELECT RAISE(ABORT, 'planted'); END;",
+        )
+        .expect("planted");
+    remove(&mut roster, &a, 10).await;
+    device
+        .sql()
+        .execute_batch("DROP TRIGGER planted_refusal;")
+        .expect("dropped");
+    assert_eq!(
+        roster.take_change_told(),
+        [ended(&a, RemoveEnding::Unfinished)]
+    );
+    holds_no_key(&mut roster, &device, &a, "the rows' delete").await;
+
+    // The key directory not synced.
+    if interweave_test_support::net::effective_uid() == Some(0) {
+        eprintln!("skipped: as root a 0300 directory opens, so the sync cannot be made to fail");
+        return;
+    }
+    let device = Device::new(1);
+    let a = device.added(0);
+    let mut roster = device.roster(None);
+    started(&mut roster).await;
+    give_key_source(&mut roster, &device, &a);
+    assert!(
+        ready(&own_key(&mut roster, &a)),
+        "the premise: its key is held"
+    );
+    let file = interweave_human_store::identity_key::key_path(&device.paths, &a);
+    let dir = file.parent().expect("the key directory").to_path_buf();
+    let mode = |m| std::fs::Permissions::from_mode(m);
+    std::fs::set_permissions(&dir, mode(0o300)).expect("chmod");
+    remove(&mut roster, &a, 10).await;
+    std::fs::set_permissions(&dir, mode(0o700)).expect("chmod back");
+    assert_eq!(
+        roster.take_change_told(),
+        [ended(&a, RemoveEnding::Unfinished)]
+    );
+    holds_no_key(&mut roster, &device, &a, "the unsynced directory").await;
+}
+
+/// A Remove whose key step is refused outright -- a key directory whose
+/// mode lets others in fails its check, the file still at its path --
+/// changes nothing, and the key stays held. Mutation: the roster's
+/// `key_removed` called on that stop too -- the key is opened again in
+/// the unsafe directory and refused.
+#[tokio::test]
+async fn a_remove_whose_key_step_is_refused_keeps_the_key_held() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let device = Device::new(1);
+    let a = device.added(0);
+    let mut roster = device.roster(None);
+    started(&mut roster).await;
+    give_key_source(&mut roster, &device, &a);
+    let held = own_key(&mut roster, &a);
+    assert!(
+        matches!(held, OwnKey::Ready { .. }),
+        "the premise: {held:?}"
+    );
+    let file = interweave_human_store::identity_key::key_path(&device.paths, &a);
+    let dir = file.parent().expect("the key directory").to_path_buf();
+    let mode = |m| std::fs::Permissions::from_mode(m);
+    std::fs::set_permissions(&dir, mode(0o777)).expect("chmod");
+    remove(&mut roster, &a, 10).await;
+    std::fs::set_permissions(&dir, mode(0o700)).expect("chmod back");
+    assert_eq!(
+        roster.take_change_told(),
+        [ended(&a, RemoveEnding::Refused)]
+    );
+    assert!(device.key_file(&a), "the premise: the file is at its path");
+    assert_eq!(own_key(&mut roster, &a), held, "the key stays held");
+    for (e, updates) in roster.turn(11).await {
+        assert!(
+            e != a
+                || !updates
+                    .iter()
+                    .any(|u| matches!(u, Update::IdentityShown(_))),
+            "nothing to tell: {updates:?}"
+        );
+    }
 }
 
 /// A Remove asked again on a partly removed identity that stops before
