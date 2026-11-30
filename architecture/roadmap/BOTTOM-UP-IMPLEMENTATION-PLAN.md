@@ -8565,7 +8565,9 @@ identity's, the comparison is to the lease as it was on that day.
   unmet for those cases until a test drives a real daemon whose
   publish is made to fail and to hold; whether the hold p2p-network-dev
   built for the one-at-a-time publish (#770) serves is theirs to say.
-  The stage does not close on the scripted port alone.
+  The stage does not close on the scripted port alone. (Answered, and
+  "a real daemon" withdrawn for these cases, by the note of 2026-11-29
+  below.)
 
 **2026-11-26 (ii), the desktop holds the added identities, and an
 identity whose key is missing is leased.** For rust-ui-dev-02 (their
@@ -8791,6 +8793,79 @@ read at `main` 2c0e5d9b4, where no program under `crates/human` or
   refusal of a named id and `human-client-ui.md` §13's criteria for
   the unknown outcome and the record, which rust-ui-dev-02 proposes
   with the first change.
+
+**2026-11-29, exit gate (b)'s fail and block cases on the desktop: the
+hooked runtime behind the real IPC server.** For p2p-network-dev-02
+(their INFO 01a226a1-a28b), read at `main` f3d112510.
+
+- **The publish seams do not reach a daemon a test spawns.**
+  `fail_publishes` and #770's `hold_next_endpoint_publish` are compiled
+  under the composition's `test-hooks` feature, which `apps/transport-daemon`
+  takes as a dev-dependency and
+  `tools/checks/check_shipped_test_hooks.sh` holds out of the release
+  graph. As this note was first written their one user outside the
+  composition's own tests was
+  `tests/android-e2e/tests/advertise_assertion.rs`, against the
+  in-process runtime.
+- **The gate names a side, not a program.** "Observed from the
+  daemon's side" asks that the lease is read where it is granted and
+  not taken from what the client believes. The note of 2026-11-26
+  wrote "a real daemon", which is narrower than the gate and is
+  withdrawn for these cases: the daemon program hands the composed
+  runtime to `interweave-ipc-server` and adds the start and the stop
+  around it, and neither is what a failed or a held publish
+  exercises.
+- **The shape.** The composed runtime with `test-hooks` on, served by
+  `interweave-ipc-server` on a data socket and an administrative
+  socket in the test's process, as
+  `tests/local-client-conformance/tests/over_ipc.rs` serves it, and
+  the desktop's session code reaching it through
+  `interweave-ipc-client`. The in-process binding does not count
+  here: it is the Android half, and the desktop's difference from it
+  is the two sockets. The cases are the gate's four: the publish made
+  to fail and made to hold, at the first lease and at the re-lease
+  after the served runtime is stopped and composed again on the same
+  profile directory with the delta removed from the overlay in
+  between. In each, that no lease is held is read on the runtime's
+  side of the socket.
+- **"Made to fail" is two cases on a real runtime.** Found by
+  rust-ui-dev-02 on the served runtime (their REPLY 01a226d6-0091). A
+  publish the runtime did not take is answered `BackendUnavailable`,
+  which the note of 2026-11-26 already has as retried and read as
+  reconnecting: no lease is taken at any attempt, the identity is
+  shown still starting, and no notice is owed, the same call sent
+  again being the whole recovery (`LOCAL-IPC.md`, the endpoint
+  methods' errors). The gate's "the client says why" is the other
+  case, an error the daemon answers: an overlay write that fails is
+  answered `Internal`, the client refuses with its notice and nothing
+  retries it on a timer. Both are owed over the two sockets, at the
+  first lease and at the re-lease, beside the two hold cases. The
+  client does not change, and a failed publish is not turned into the
+  refusal after some number of attempts.
+- **Not chosen.** A second daemon build with the hooks on and a switch
+  that arms them: a binary that is not the shipped one proves no more
+  about the shipped one than the same runtime behind the same server
+  does, and it costs a build in CI and an arming surface that a
+  guard alone keeps out of a release. Carrying the desktop half to
+  the owner by name: not while a test can reach it.
+- **Owed before the stage closes.** A helper that serves the hooked
+  runtime on the two sockets (p2p-network-dev) and the cases on it
+  (rust-ui-dev), on `main`: six, the two hold cases and the four fail
+  cases of the "Made to fail" bullet. Until then the gate's desktop
+  half stays unmet for these cases and the scripted port alone does
+  not close the stage. (Met by the bullet below.)
+- **Landed 2026-11-29 (#797, `main` 76485a042).** The helper is
+  `tests/support/src/e2e/served.rs` (`ServedRuntime`, with its own
+  tests in `tests/support/tests/served_runtime.rs`), and the cases are
+  the six tests of `apps/human-desktop/tests/hiding_served.rs`: a
+  publish not taken, a publish held and a failed overlay write, each
+  at the first lease and at the re-lease after a restart, the lease
+  read through `ServedRuntime::try_lease_held`. The desktop there is
+  composed as its window composes it and run on its facade thread.
+  What the file says it does not prove stands: a window, a screen
+  reader, and the daemon program's own start and stop around the
+  runtime. For these cases the gate's desktop half is met; what else
+  holds gate (b) open is unchanged by this note.
 
 ### Record
 
