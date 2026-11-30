@@ -338,7 +338,7 @@ mod tests {
         assert_eq!(
             snackbar(&m),
             Some(
-                "People who write to your PeerId without saying who the message is for now reach you."
+                "From now on, when people write to your PeerId without saying who the message is for, they reach you."
                     .to_owned()
             )
         );
@@ -561,7 +561,7 @@ mod tests {
         assert_eq!(
             snackbar(&m),
             Some(format!(
-                "Could not tell whether {} is now the default. This page shows it once that is known.",
+                "Could not tell whether {} is now the default. This page shows the result once it is known.",
                 name("b")
             ))
         );
@@ -572,7 +572,7 @@ mod tests {
         assert_eq!(
             snackbar(&m),
             Some(
-                "Could not tell whether the default was set. This page shows it once that is known."
+                "Could not tell whether the default was set. This page shows the result once it is known."
                     .to_owned()
             )
         );

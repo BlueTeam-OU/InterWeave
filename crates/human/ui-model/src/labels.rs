@@ -1707,15 +1707,13 @@ ui_texts! {
     IdentityIsDefault => "This is your default identity.",
     /// Under `IdentityIsDefault` while two or more identities are held:
     /// who reaches the default. Never "label" (identities §13).
-    // PLACEHOLDER (en)
-    IdentityDefaultHelp => "People who write to your PeerId without saying which identity the message is for reach your default identity.",
+    IdentityDefaultHelp => "When people write to your PeerId without saying which identity the message is for, they reach your default identity.",
     /// The snackbar after Make default, with Undo, and without it when
     /// there was no default before.
     ConfirmDefaultSet => "{identity} is now your default identity",
     /// The same with one identity held, no Undo: names no identity, and
     /// never "label" (identities §13).
-    // PLACEHOLDER (en)
-    ConfirmDefaultSetOne => "People who write to your PeerId without saying who the message is for now reach you.",
+    ConfirmDefaultSetOne => "From now on, when people write to your PeerId without saying who the message is for, they reach you.",
     /// An identity that is turned off, on its page: why it offers no
     /// Make default (cards §5.2).
     IdentityDefaultNeedsOn => "To make this identity the default, first turn it on.",
@@ -1723,12 +1721,10 @@ ui_texts! {
     /// profile's default -- a default that is an endpoint but no identity
     /// included (architect-cto's ruling of Q-B3) -- two or more
     /// identities held (identities §13).
-    // PLACEHOLDER (en)
-    IdentityNoDefault => "You have no default identity. People who write to your PeerId without saying which identity the message is for do not reach any of your identities. To set a default, open an identity that is turned on and choose Make default.",
+    IdentityNoDefault => "You have no default identity. When people write to your PeerId without saying which identity the message is for, they do not reach any of your identities. To set a default, open an identity that is turned on and choose Make default.",
     /// The same with one identity held, under the card's fields: names
     /// no identity (identities §13).
-    // PLACEHOLDER (en)
-    IdentityNoDefaultOne => "People who write to your PeerId without saying who the message is for do not reach you. To let them reach you, choose Make default in the menu on this page.",
+    IdentityNoDefaultOne => "When people write to your PeerId without saying who the message is for, they do not reach you. To let them reach you, choose Make default in the menu on this page.",
     /// An identity's overflow: remove it (cards §5.2).
     RemoveIdentity => "Remove this identity",
     /// The default identity's page: why it offers no Remove.
@@ -1761,7 +1757,6 @@ ui_texts! {
     /// The Remove dialog's primary, in `error`.
     IdentityRemoveConfirm => "Remove",
     /// Remove's accessible name while it runs; not shown as text.
-    // PLACEHOLDER (en)
     IdentityRemoving => "Removing {identity}",
     /// The snackbar after a Remove that failed after its key path was
     /// taken and before its rows were deleted.
@@ -1773,7 +1768,6 @@ ui_texts! {
     IdentityRemoveUnfinishedRows => "Could not finish removing {identity}. Its key, conversations, contacts and card were removed. If this identity is still listed, choose Remove again.",
     /// A partly removed identity's row, its switcher row and its
     /// composer line, in place of `ComposerAs`.
-    // PLACEHOLDER (en)
     IdentityPartlyRemoved => "{identity} was only partly removed. It cannot send or receive.",
     /// The snackbar after Remove, no Undo.
     ConfirmIdentityRemoved => "{identity} removed",
@@ -1790,21 +1784,17 @@ ui_texts! {
     IdentityChangeFailedRemove => "Could not remove {identity}. Nothing was changed.",
     /// The overflow button's accessible name while Make default or its
     /// Undo runs (cards §5.2, "While a change runs"); not shown as text.
-    // PLACEHOLDER (en)
     IdentityChanging => "Changing {identity}",
     /// The same with one identity held, reached by Make default and its
     /// Undo alone: names no identity.
-    // PLACEHOLDER (en)
     IdentityChangingOne => "Setting the default",
     /// The snackbar when Make default's answer was lost and the list read
     /// back did not answer, one identity held, no Undo: says neither that
     /// nothing was changed nor that it was
     /// (`a_change_not_known_never_says_whether_anything_changed`).
-    // PLACEHOLDER (en)
-    IdentityChangeUnknownDefaultOne => "Could not tell whether the default was set. This page shows it once that is known.",
+    IdentityChangeUnknownDefaultOne => "Could not tell whether the default was set. This page shows the result once it is known.",
     /// The same, two or more identities held.
-    // PLACEHOLDER (en)
-    IdentityChangeUnknownDefault => "Could not tell whether {identity} is now the default. This page shows it once that is known.",
+    IdentityChangeUnknownDefault => "Could not tell whether {identity} is now the default. This page shows the result once it is known.",
 }
 
 /// Where the transport runtime runs, which decides how a text that names
@@ -2666,7 +2656,7 @@ mod tests {
             assert!(!lower.contains("was changed"), "{text}");
             assert!(lower.starts_with("could not tell whether"), "{text}");
             assert!(
-                text.ends_with(" This page shows it once that is known."),
+                text.ends_with(" This page shows the result once it is known."),
                 "{text}"
             );
         }
