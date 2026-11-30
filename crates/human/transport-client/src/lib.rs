@@ -23,6 +23,7 @@ mod identity_add;
 mod identity_remove;
 mod problem;
 mod queue;
+mod settings_acts;
 mod trust;
 
 pub use admin_call::ADD_WAIT_MS;
@@ -37,6 +38,9 @@ pub use identity_add::{
 };
 pub use identity_remove::{
     IdentityRows, KeysTaken, Removal, RemoveEnd, RowsDeleted, RowsKept, Stopped, begin_remove,
+};
+pub use settings_acts::{
+    ChangingAddresses, ReadingAddresses, ReadingOwnAddresses, ReadingTrust, SettingTrust,
 };
 pub use trust::{FirstSeed, NodePeer};
 // The caller-facing vocabulary lives in `interweave-human-client-api`,

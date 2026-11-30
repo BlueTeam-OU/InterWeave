@@ -6,8 +6,10 @@
 //! closes its connection -- once [`ADD_WAIT_MS`] has passed with no
 //! answer. The endpoint list, the remove and the default's change hold
 //! `admin.endpoints` alone. The add and the settle (`identity_add.rs`),
-//! Remove (`identity_remove.rs`) and the endpoint list and default's
-//! change (`endpoint_admin.rs`) are built on it.
+//! Remove (`identity_remove.rs`), the endpoint list and default's
+//! change (`endpoint_admin.rs`), and the settings acts
+//! (`settings_acts.rs`), whose stages all wait out one bound from the
+//! act's start, are built on it.
 
 use std::collections::BTreeSet;
 use std::future::Future;
@@ -25,7 +27,8 @@ use crate::client::AssertingBinding;
 
 /// How long the client waits for the answer to one administrative call
 /// of an identity act -- an add, a settle's, a Remove's, the endpoint
-/// list, the default's change -- in the caller's milliseconds: the
+/// list, the default's change -- and of a settings act, from its start
+/// across all its stages, in the caller's milliseconds: the
 /// design's add wait, a hypothesis to be measured (§6.2, "The outcome is
 /// unknown").
 pub const ADD_WAIT_MS: u64 = 30_000;
