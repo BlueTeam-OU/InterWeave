@@ -1345,9 +1345,12 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
     ///   the first, the default, a store that cannot write, or a Remove
     ///   already running
     ///   (`remove_is_refused_on_the_first_the_default_and_a_degraded_store_with_nothing_touched`);
-    /// - the key path's step failed: `Refused`, nothing changed; the
-    ///   platform key's: `Unfinished`, the rows there and the session
-    ///   untouched (`a_remove_stopped_at_the_platform_key_leaves_the_identity_receiving`);
+    /// - the key path's unlink or removal failed: `Refused`, nothing
+    ///   changed; the key file unlinked and its directory not synced, or
+    ///   the platform key not retired: `Unfinished`, the key removed, the
+    ///   rows there and the session untouched
+    ///   (`a_key_directory_that_cannot_be_synced_ends_unfinished`,
+    ///   `a_remove_stopped_at_the_platform_key_leaves_the_identity_receiving`);
     /// - the rows' delete refused -- a statement, or the write lock held
     ///   past the store's busy timeout -- `Unfinished`: every row kept and
     ///   the session untouched, so the identity receives with no break
@@ -1522,7 +1525,12 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
         ) {
             Ok(keys) => keys,
             Err(Stopped::KeyPath) => return Some(RemoveEnding::Refused),
-            Err(Stopped::PlatformKey) => return Some(RemoveEnding::Unfinished),
+            // The key file is gone, its removal not synced: told as a
+            // Remove stopped after the key, never as nothing changed
+            // (`a_key_directory_that_cannot_be_synced_ends_unfinished`).
+            Err(Stopped::KeyPathUnsynced | Stopped::PlatformKey) => {
+                return Some(RemoveEnding::Unfinished);
+            }
         };
         // A busy store -- the write lock held past its busy timeout --
         // is a refusal of the delete too: every row kept, the session

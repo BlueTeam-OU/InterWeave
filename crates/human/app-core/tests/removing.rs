@@ -406,6 +406,49 @@ async fn a_remove_stopped_at_the_platform_key_leaves_the_identity_receiving() {
     assert_eq!(device.unread_of(&a), 1, "it receives");
 }
 
+/// A Remove whose key file is unlinked and whose key directory cannot
+/// then be synced ends `Unfinished`, which says the key was removed --
+/// never `Refused`, whose text says nothing was changed (ADR-0063
+/// decision 2, A 2026-11-23): the key file gone, the rows there, the
+/// session untouched and no remove sent. A `0300` directory allows the
+/// unlink and refuses the open the sync needs; root opens it anyway, so
+/// the test is skipped as root (effective uid 0), saying so.
+#[tokio::test]
+async fn a_key_directory_that_cannot_be_synced_ends_unfinished() {
+    use std::os::unix::fs::PermissionsExt as _;
+    if interweave_test_support::net::effective_uid() == Some(0) {
+        eprintln!("skipped: as root a 0300 directory opens, so the sync cannot be made to fail");
+        return;
+    }
+    let device = Device::new(1);
+    let a = device.added(0);
+    let mut roster = device.roster(None);
+    started(&mut roster).await;
+    let file = interweave_human_store::identity_key::key_path(&device.paths, &a);
+    let dir = file.parent().expect("the key directory").to_path_buf();
+    let mode = |m| std::fs::Permissions::from_mode(m);
+    std::fs::set_permissions(&dir, mode(0o300)).expect("chmod");
+    let opens = std::fs::File::open(&dir).is_ok();
+    remove(&mut roster, &a, 10).await;
+    std::fs::set_permissions(&dir, mode(0o700)).expect("chmod back");
+    assert!(
+        !opens,
+        "the premise: this process cannot open the directory"
+    );
+    assert_eq!(
+        roster.take_change_told(),
+        [ended(&a, RemoveEnding::Unfinished)]
+    );
+    assert!(!device.key_file(&a), "the key file is gone");
+    assert!(device.rows_of(&a), "the rows are there");
+    assert!(device.leased(&a).await, "the session is untouched");
+    assert_eq!(
+        device.log.count(|s| matches!(s, Step::Removed { .. })),
+        0,
+        "no remove sent"
+    );
+}
+
 /// The 5 s bound on the facade's queue: a Remove taken up 5,000 ms after
 /// its press takes nothing -- the key at its path, the rows there, the
 /// session leased, no remove sent -- and ends `Refused`; one taken up
