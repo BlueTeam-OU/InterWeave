@@ -4,7 +4,8 @@
 //! path taken as ADR-0063 decision 2 has Remove take the key path -- one
 //! unlink, or one removal of an empty directory; nothing there is nothing
 //! to take; a directory that holds anything is left and said; any other
-//! failure is an error with the entry still there.
+//! failure is an error with the entry still there. With it
+//! `persist::remove_private_within`'s absence, synced like its removal.
 
 #![allow(clippy::expect_used, clippy::panic)]
 #![cfg(target_os = "linux")]
@@ -12,7 +13,9 @@
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 
-use interweave_profile_config::persist::{EntryRemoval, remove_private_entry_within};
+use interweave_profile_config::persist::{
+    EntryRemoval, remove_private_entry_within, remove_private_within,
+};
 use interweave_profile_config::{PersistError, TrustBoundary};
 
 /// A boundary at `app/` and an owner-only `app/keys/` under it, the
@@ -173,4 +176,70 @@ fn a_removal_whose_directory_cannot_be_synced_says_so() {
         "{refused:?}"
     );
     assert!(!present(&entry), "the entry is gone");
+}
+
+/// Make `dir` 0300 -- written and searched, never opened, so its sync
+/// fails -- run `f`, and put 0700 back before anything is asserted. The
+/// precondition is asserted, so a run as root fails rather than passing.
+fn with_unsyncable<T>(dir: &Path, f: impl FnOnce() -> T) -> T {
+    std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o300)).expect("chmod");
+    let opened = std::fs::File::open(dir).is_ok();
+    let out = f();
+    std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700)).expect("chmod back");
+    assert!(
+        !opened,
+        "precondition: a 0300 directory cannot be opened by this user"
+    );
+    out
+}
+
+/// A Remove asked again after an `Unsynced` must not answer `Absent` while
+/// the earlier unlink's absence is still unsynced: an absent entry in a
+/// directory that exists is synced as a removal is, so the second ask is
+/// `Unsynced` too, and `Absent` once the directory can be synced (the
+/// control that the answer came from the sync, not from the absence).
+#[test]
+fn an_absence_is_answered_only_once_its_directory_is_synced() {
+    let (_root, boundary, keys) = keys();
+    let entry = keys.join("id.key");
+    std::fs::write(&entry, b"key").expect("write");
+    let (first, again) = with_unsyncable(&keys, || {
+        (
+            remove_private_entry_within(&entry, &boundary),
+            remove_private_entry_within(&entry, &boundary),
+        )
+    });
+    assert!(matches!(first, Err(PersistError::Unsynced(_))), "{first:?}");
+    assert!(!present(&entry), "the entry is gone");
+    assert!(
+        matches!(again, Err(PersistError::Unsynced(_))),
+        "an absence whose directory cannot be synced is not answered Absent: {again:?}"
+    );
+    assert_eq!(
+        remove_private_entry_within(&entry, &boundary).expect("synced now"),
+        EntryRemoval::Absent
+    );
+}
+
+/// The same for `remove_private_within`, the file-only removal the stores'
+/// keys and the availability overlay take: its `Ok(false)` comes after
+/// the directory is synced, with the same control.
+#[test]
+fn a_file_removals_absence_is_answered_only_once_its_directory_is_synced() {
+    let (_root, boundary, keys) = keys();
+    let entry = keys.join("store.key");
+    std::fs::write(&entry, b"key").expect("write");
+    let (first, again) = with_unsyncable(&keys, || {
+        (
+            remove_private_within(&entry, &boundary),
+            remove_private_within(&entry, &boundary),
+        )
+    });
+    assert!(matches!(first, Err(PersistError::Unsynced(_))), "{first:?}");
+    assert!(!present(&entry), "the file is gone");
+    assert!(
+        matches!(again, Err(PersistError::Unsynced(_))),
+        "an absence whose directory cannot be synced is not Ok(false): {again:?}"
+    );
+    assert!(!remove_private_within(&entry, &boundary).expect("synced now"));
 }

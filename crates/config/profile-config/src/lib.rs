@@ -670,11 +670,12 @@ pub enum PersistError {
         /// The file.
         path: std::path::PathBuf,
     },
-    /// The new file IS in place -- the rename or link was published --
-    /// and syncing its directory failed, so the name may not survive a
-    /// crash. Apart from [`PersistError::Io`] because a caller that must
-    /// keep "a failed write changes nothing" has to put the previous
-    /// contents back: after this error the file holds the new ones.
+    /// The change IS made -- the rename or link was published, or the
+    /// entry is gone -- and syncing its directory failed, so the change
+    /// may not survive a crash. Apart from [`PersistError::Io`] because a
+    /// caller that must keep "a failed write changes nothing" has to put
+    /// the previous contents back: after this error the file holds the
+    /// new ones; and one that removed must not say nothing was changed.
     Unsynced(std::io::Error),
 }
 
@@ -716,7 +717,7 @@ impl core::fmt::Display for PersistError {
             }
             Self::Unsynced(e) => write!(
                 f,
-                "the file was written but its directory could not be synced: {e}"
+                "the change was made but its directory could not be synced: {e}"
             ),
         }
     }
