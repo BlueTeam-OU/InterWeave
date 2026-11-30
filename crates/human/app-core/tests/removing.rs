@@ -521,6 +521,78 @@ async fn a_remove_again_stopped_before_the_send_stays_partly_removed() {
     );
 }
 
+/// The same when the key step is refused outright: a key directory whose
+/// mode lets others in fails its check, which on an identity with rows
+/// is a Remove refused with nothing changed, but on a partly removed one
+/// is still partly removed (identities §7: each Remove again ends as the
+/// first did until the device removes the endpoint). Mutation: the key
+/// path's stop ending `Refused` whatever `closed` holds.
+#[tokio::test]
+async fn a_remove_again_whose_key_step_is_refused_stays_partly_removed() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let (device, mut roster, a) = partly_removed().await;
+    let sent = device.log.count(|s| matches!(s, Step::Removed { .. }));
+    let file = interweave_human_store::identity_key::key_path(&device.paths, &a);
+    let dir = file.parent().expect("the key directory").to_path_buf();
+    let mode = |m| std::fs::Permissions::from_mode(m);
+    std::fs::set_permissions(&dir, mode(0o777)).expect("chmod");
+    remove(&mut roster, &a, 20).await;
+    std::fs::set_permissions(&dir, mode(0o700)).expect("chmod back");
+    assert_eq!(
+        roster.take_change_told(),
+        [ended(&a, RemoveEnding::UnfinishedRows)]
+    );
+    assert_eq!(
+        device.log.count(|s| matches!(s, Step::Removed { .. })),
+        sent,
+        "no remove sent"
+    );
+}
+
+/// And when the rows' delete is refused: a row written under the id
+/// inside the window (here the last-front row) is Remove again's to take
+/// (ADR-0061 A 2026-11-28), and a delete refused there leaves the
+/// identity partly removed, never "still here". Mutation: the failed
+/// delete ending `Unfinished` whatever `closed` holds.
+#[tokio::test]
+async fn a_remove_again_whose_delete_is_refused_stays_partly_removed() {
+    let (device, mut roster, a) = partly_removed().await;
+    let sent = device.log.count(|s| matches!(s, Step::Removed { .. }));
+    device
+        .open(StoreOptions::default())
+        .set_last_front(&a)
+        .expect("a row under the id, written in the window");
+    device
+        .sql()
+        .execute_batch(
+            "CREATE TRIGGER planted_refusal BEFORE DELETE ON settings \
+             BEGIN SELECT RAISE(ABORT, 'planted'); END;",
+        )
+        .expect("planted");
+    remove(&mut roster, &a, 20).await;
+    device
+        .sql()
+        .execute_batch("DROP TRIGGER planted_refusal;")
+        .expect("dropped");
+    assert_eq!(
+        roster.take_change_told(),
+        [ended(&a, RemoveEnding::UnfinishedRows)]
+    );
+    assert_eq!(
+        device
+            .open(StoreOptions::default())
+            .last_front()
+            .expect("read"),
+        Some(a.clone()),
+        "the premise: the delete was refused, the row kept"
+    );
+    assert_eq!(
+        device.log.count(|s| matches!(s, Step::Removed { .. })),
+        sent,
+        "no remove sent"
+    );
+}
+
 /// The 5 s bound on the facade's queue: a Remove taken up 5,000 ms after
 /// its press takes nothing -- the key at its path, the rows there, the
 /// session leased, no remove sent -- and ends `Refused`; one taken up

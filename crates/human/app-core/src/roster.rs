@@ -1544,11 +1544,16 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
             return Some(RemoveEnding::Refused);
         };
         // `closed` is set exactly when an earlier Remove's rows delete
-        // succeeded, so a stop before the send on such an identity leaves
-        // it partly removed whatever the step: its rows are gone, and
-        // `Unfinished` ("the identity is still here") or `Refused`
-        // ("nothing changed") would be false
-        // (`a_remove_again_stopped_before_the_send_stays_partly_removed`).
+        // succeeded, so a stop in one of Remove's own steps (the key path,
+        // the platform key, the rows) on such an identity leaves it partly
+        // removed: its rows are gone, and `Unfinished` ("the identity is
+        // still here") or `Refused` ("nothing changed") would be false
+        // (identities §7: each Remove again ends as the first did)
+        // (`a_remove_again_stopped_before_the_send_stays_partly_removed`,
+        // `a_remove_again_whose_key_step_is_refused_stays_partly_removed`,
+        // `a_remove_again_whose_delete_is_refused_stays_partly_removed`).
+        // The guards above take no step and stay `Refused`: the act itself
+        // was not taken up.
         let stopped = |ending| {
             if self.closed.contains(identity) {
                 RemoveEnding::UnfinishedRows
