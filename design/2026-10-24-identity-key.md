@@ -467,21 +467,31 @@ The step, in this order:
    §7's Turn off turns it off; the record is kept while both exist, and
    goes if the new identity is ever removed. Whatever stands at the
    removed identity's key path is treated as Remove treats it (ADR-0063
-   decision 2, ruled on #748): one unlink, or one removal of an empty
-   directory, takes it; a directory that holds anything is left where
-   it is; and where nothing is at the path (the key file is already
-   missing), there is nothing to take. The step completes in each of
-   those three cases, so Finish replacing is never offered because of
-   a directory left there or a key file already missing (§11 says why
-   the person is told nothing of an entry left behind). A key file
-   already missing is not a failure of the unlink. If that unlink or
-   removal fails for any reason other than a directory that holds
-   anything, the step stops, whatever the entry is (a key file
+   decision 2, ruled on #748, A 2026-11-30): one unlink, or one removal
+   of an empty directory, takes it; a directory that holds anything is
+   left where it is; and where nothing is at the path (the key file is
+   already missing), there is nothing to take. In each of those three
+   cases the step goes on once `endpoint-keys/` has synced, which
+   makes the entry's absence survive a crash, for an entry the step
+   removed and for one it found absent alike; an absent
+   `endpoint-keys/` has nothing to sync. So Finish replacing is never
+   offered because of a directory left there or a key file already
+   missing (§11 says why the person is told nothing of an entry left
+   behind). A key file already missing is not a failure of the unlink.
+   Once the entry is gone, removed now or found absent, a directory
+   that cannot be opened for the sync or synced stops the step with the
+   key gone: no platform key is retired, no row of the old identity is
+   deleted, the device is not asked to remove it and the record of
+   step 1 is kept, and the page
+   shows `KeyReplaceUnfinished` and Finish replacing (below), whose
+   step 5 stops the same way until the directory syncs. If the unlink
+   or removal itself fails for any reason other than a directory that
+   holds anything, the step stops, whatever the entry is (a key file
    included), as any refusal in
    steps 2 to 5 does: `KeyReplaceUnfinished` and Finish replacing
    (below). For example, each of these stops the step: an entry that
-   this user cannot remove, a read-only or busy file system, and an I/O
-   error. Remove in identities §7 stops in the same way.
+   this user cannot remove, a directory in which the entry cannot be
+   looked up, a read-only or busy file system, and an I/O error. Remove in identities §7 stops in the same way.
 
 **Every point the step can stop at resolves to a state the person
 already knows**:
@@ -538,8 +548,10 @@ already knows**:
     Replace opens §5.2's dialog and makes a new key. Emptying the key
     path fails in the same ways as Remove's does (ADR-0063 decision 2,
     §5.3 step 5): an entry this user cannot remove, a read-only or busy
-    file system, an I/O error, or a platform key that cannot be
-    deleted. On such a failure the remove is not sent and the record
+    file system, an I/O error, a platform key that cannot be
+    deleted, or, once the entry is gone, removed now or never sealed
+    (the first case above), a directory that cannot be opened for the
+    sync or synced (ADR-0061 decision 7, A 2026-11-30). On such a failure the remove is not sent and the record
     is kept, as on the next item's answers, so a record never goes
     while the new key is still on disk: an add applied late would then
     register an identity that no record names.
@@ -1417,7 +1429,12 @@ either way. The second review of #748 corrected that last clause,
 that holds nothing has nothing to take, and any other failure of the
 unlink or of the directory's removal stops the step. §5.3 step 5 and
 acceptance 14 follow, and §11 says why the person is told nothing of an
-entry left behind.
+entry left behind. That text named no sync, and the reviews of #800
+met the case it left out: an absence never made durable could put the
+key file back at the path after a crash. ADR-0063 decision 2's
+amendment of 2026-11-30 made a path that holds nothing empty only once
+its directory has synced, and §5.3 step 5 has said so since (REQUEST
+01a22ad1-8d39, job j215).
 The question, as asked:
 
 - **Q-kind**: the read refuses anything at the key path that is
