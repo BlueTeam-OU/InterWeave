@@ -466,10 +466,10 @@ fn a_settings_command_answered_at_once_is_told_by_its_execute_with_its_done() {
 /// Past `SETTINGS_ACT_CAP` acts held, a settings command sends nothing
 /// and is answered at once as not sent, with its `Done`: a change
 /// `NotMade(Unavailable)`, a read `Unavailable`. Mutation: the cap
-/// removed (a ninth connection is asked, nothing answered); each of the
-/// six arms of `not_sent` answering another class. The cap counts the
-/// queued acts with the running one: one connection is open for all of
-/// them.
+/// removed (the ninth act is queued, nothing answered, nine held); each
+/// of the six arms of `not_sent` answering another class. The cap counts
+/// the queued acts with the running one: one connection is open for all
+/// of them, which `opened` checks as a premise, not as the cap.
 #[test]
 fn past_the_cap_a_settings_command_sends_nothing_and_is_answered_not_sent() {
     within(|| async {
@@ -557,7 +557,11 @@ fn past_the_cap_a_settings_command_sends_nothing_and_is_answered_not_sent() {
                 Update::Done(Command::RemoveAddress(address)),
             ]
         );
-        assert_eq!(daemon.opened(), 1, "nothing more was sent");
+        assert_eq!(
+            daemon.opened(),
+            1,
+            "the premise: only the running act holds a connection"
+        );
         assert_eq!(
             side.settings_acts_held(),
             SETTINGS_ACT_CAP,
