@@ -364,13 +364,17 @@ pub fn write_private_atomic_within(
 /// Remove the private file at `path`, its directory resolved under
 /// `boundary` as a private write's is, then sync the directory so the
 /// removal survives a crash. Whether there was a file to remove: an
-/// absent file, or an absent directory, is `Ok(false)`.
+/// absent file, or an absent directory, is `Ok(false)`. An absent file in
+/// a directory that exists is synced there too, so a removal asked again
+/// after an [`PersistError::Unsynced`] makes the absence durable rather
+/// than reporting one an earlier unlink left unsynced. An absent
+/// directory is not synced anywhere: its own removal was not this call's.
 ///
 /// # Errors
 /// [`PersistError`] from judging the directory or from the unlink, after
 /// which nothing changed; [`PersistError::Unsynced`] when the directory
-/// sync after the unlink fails -- the file is gone, its absence perhaps
-/// not durable.
+/// sync after the unlink, or after finding the file absent, fails -- the
+/// file is gone, its absence perhaps not durable.
 pub fn remove_private_within(path: &Path, boundary: &TrustBoundary) -> Result<bool, PersistError> {
     let parent = match resolve_private_dir_within(parent_dir(path), boundary) {
         Ok(parent) => parent,
@@ -381,7 +385,10 @@ pub fn remove_private_within(path: &Path, boundary: &TrustBoundary) -> Result<bo
     };
     match fs::remove_file(parent.join(file_name(path)?)) {
         Ok(()) => {}
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            fsync_dir(&parent)?;
+            return Ok(false);
+        }
         Err(e) => return Err(PersistError::Io(e)),
     }
     fsync_dir(&parent)?;
@@ -395,6 +402,8 @@ pub enum EntryRemoval {
     /// unlinked, or an empty directory removed.
     Removed,
     /// Nothing was there to take: the entry, or its directory, is absent.
+    /// An entry absent from a directory that exists has had that
+    /// directory synced, as after a removal.
     Absent,
     /// A directory that holds anything, left where it is: what is inside
     /// it was not written by the caller, and is not emptied.
@@ -407,6 +416,11 @@ pub enum EntryRemoval {
 /// directory resolved under `boundary` as a private write's is, then the
 /// directory synced so the removal survives a crash. A directory that
 /// holds anything is left, and answered as such rather than as an error.
+/// An entry already absent is synced the same way before it is answered
+/// absent: a Remove pressed again after an [`PersistError::Unsynced`]
+/// would otherwise go on with the earlier unlink's absence never made
+/// durable, and the key could come back after a crash. An absent
+/// directory is not synced anywhere: its own removal was not this call's.
 ///
 /// The unlink is tried first and a directory found only by its refusal,
 /// so a file is never looked at before it is taken. Linux refuses to
@@ -425,8 +439,9 @@ pub enum EntryRemoval {
 /// the removal for any other reason -- an entry this user may not
 /// remove, a busy or read-only file system, an entry replaced by another
 /// kind between the two calls -- after which nothing changed;
-/// [`PersistError::Unsynced`] when the directory sync after a removal
-/// fails -- the entry is gone, its absence perhaps not durable.
+/// [`PersistError::Unsynced`] when the directory sync after a removal,
+/// or after finding the entry absent, fails -- the entry is gone, its
+/// absence perhaps not durable.
 pub fn remove_private_entry_within(
     path: &Path,
     boundary: &TrustBoundary,
@@ -440,9 +455,10 @@ pub fn remove_private_entry_within(
         Err(e) => return Err(e),
     };
     let entry = parent.join(file_name(path)?);
+    let absent = |parent: &Path| fsync_dir(parent).map(|()| EntryRemoval::Absent);
     match fs::remove_file(&entry) {
         Ok(()) => {}
-        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(EntryRemoval::Absent),
+        Err(e) if e.kind() == ErrorKind::NotFound => return absent(&parent),
         Err(e)
             if e.kind() == ErrorKind::IsADirectory
                 || (e.kind() == ErrorKind::PermissionDenied
@@ -450,7 +466,7 @@ pub fn remove_private_entry_within(
         {
             match fs::remove_dir(&entry) {
                 Ok(()) => {}
-                Err(e) if e.kind() == ErrorKind::NotFound => return Ok(EntryRemoval::Absent),
+                Err(e) if e.kind() == ErrorKind::NotFound => return absent(&parent),
                 // POSIX lets rmdir answer a directory that holds anything
                 // with EEXIST as well as ENOTEMPTY; Linux gives the latter.
                 Err(e)
