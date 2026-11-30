@@ -358,3 +358,52 @@ the key-missing state before the store's deletion has succeeded and
 after the client's next start, no session and no lease between the two
 in the process that ran the Remove. Nothing else of this record
 changed; ADR-0061's note has the reasons.
+
+### Amendment 2026-11-30 — A key path is emptied once what was there is gone and its directory has synced
+
+Decision 2 named no sync. It said that Remove or Replace takes what is
+at the key path, that "a path that holds nothing has nothing to take",
+that any other failure of the unlink or the removal stops the step with
+nothing changed, and that after a Remove stopped later "Remove stays
+offered and completes, the key path holding nothing to take". The
+reviews of #800 met the two cases those sentences left out. In the
+first round a key directory whose sync failed after the unlink was
+answered as a step that had changed nothing; in the second a Remove
+asked again after that found the entry absent and went on, with the
+earlier unlink's absence never made durable, so that after a crash the
+key file could stand at the path again under an EndpointId the endpoint
+list no longer held. The persistence layer was corrected for both
+(p2p-network-dev, 0cc1c2036: an entry absent from a directory that
+exists is answered absent only after the directory syncs; the store's
+side is 613d2136d), and the third round then found the code ahead of
+this text: with nothing at the path and a directory that cannot be
+opened or synced, Remove and Remove again ended not finished and a
+settlement kept its record, where the text said the step completes.
+
+Ruled on rust-ui-dev's question of that round, for the code: a key
+path is emptied when what was there is gone and the directory that
+held it has synced, for a removal this step made and for an entry it
+found absent alike. A directory that exists and cannot be opened or
+synced stops the step in a state of its own: the key is gone from the
+path, so Remove never says that nothing was changed, and the step is
+not complete, so no platform key is retired, no row is deleted and no
+administrative remove is sent, and Remove again stops there until the
+directory syncs. An absent `endpoint-keys/` has nothing to take and
+nothing to sync, and completes.
+
+The reason is the one the order already had. ADR-0061 decision 7 puts
+the key path first so that every later step runs with the key gone
+("an add applied late is `key_missing`"; an identity "listed with its
+key missing"); neither holds after a crash when the absence was never
+durable. Rejected: answering an absent entry as nothing to take without
+a sync, which keeps the old sentence and lets a removed identity's
+private key come back on disk under an id nothing lists, where nothing
+on screen offers to finish. The cost accepted: a directory that never
+syncs, on a failing disk or at a mode the person set, holds Remove
+there for as long, each attempt ending not finished.
+
+What the person is told is the design note's, the case in which this
+step found the entry already absent included. Tests on main at
+e52564cfd: profile-config `tests/remove_private_entry.rs`, human-store
+`a_key_directory_that_cannot_be_synced_after_the_unlink_is_told_apart`,
+app-core `a_key_directory_that_cannot_be_synced_ends_unfinished`.
