@@ -835,10 +835,13 @@ has the reasons. Decision 7 ordered Remove "the key path first
 (ADR-0063 decision 2)" and had a settlement's discard empty the key
 path before its remove, "a path that holds nothing and a platform key
 that was never made being emptied already", with "a key path it could
-not empty sends no remove". None of the three named the directory's
+not empty sends no remove". None of these named the directory's
 sync, and the second said of a path that holds nothing what is now
 true only once the directory that would hold it has synced, or where
-that directory is absent. The three clauses now say so: Remove stops
+that directory is absent. The discard of a replaces record whose key
+was never sealed said the same of its key path, "its key path and
+platform key emptied already", and carries the same condition. The
+clauses now say so: Remove stops
 at the key path, not finished and before any later step, while a key
 directory that exists cannot be synced, whether this Remove removed
 the entry or found it absent; a settlement in that state has a key
