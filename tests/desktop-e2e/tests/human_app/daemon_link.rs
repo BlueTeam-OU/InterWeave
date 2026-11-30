@@ -6,7 +6,10 @@
 //! socket, and on the admin socket only reads: `admin.status`, the
 //! facade's status connection, and the one read of the trust list and the
 //! address list a ready session makes for the no-reach notice (ADR-0062
-//! decision 8) -- never a change, a lease or a send.
+//! decision 8), and the endpoint list the roster reads at its moments
+//! (ADR-0061 decision 7) -- with the advertise assertion before each
+//! lease (decision 5) the one change, each on a connection of its own;
+//! never a lease or a send.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -270,6 +273,16 @@ async fn the_client_keeps_data_and_admin_apart_on_their_own_sockets() {
         endpoint: None,
         methods: reads(&["admin.endpoints.set_advertise"]),
     };
+    // And the endpoint list the roster reads at its moments -- the first
+    // turn, a session becoming ready -- to learn the default and let an
+    // identity that cannot come back leave (`Roster::cleaning`): a short
+    // connection of its own, holding `admin.endpoints` alone and asking
+    // `list` alone.
+    let list_read = Asked {
+        capabilities: reads(&["admin.endpoints"]),
+        endpoint: None,
+        methods: reads(&["admin.endpoints.list"]),
+    };
     let connections: Vec<Asked> = admin
         .from(pid)
         .iter()
@@ -280,21 +293,33 @@ async fn the_client_keeps_data_and_admin_apart_on_their_own_sockets() {
         "control: the client was seen asserting on a connection of its own: {connections:?}"
     );
     assert!(
+        connections.contains(&list_read),
+        "control: the client was seen reading the endpoint list on a connection of its own: \
+         {connections:?}"
+    );
+    assert!(
         on_admin.capabilities
             == capabilities
                 .union(&assertion.capabilities)
                 .cloned()
                 .collect()
-            && on_admin.methods == methods.union(&assertion.methods).cloned().collect(),
+            && on_admin.methods
+                == methods
+                    .union(&assertion.methods)
+                    .chain(&list_read.methods)
+                    .cloned()
+                    .collect(),
         "control: the client was seen reading its status and the two lists: {on_admin:?}"
     );
     assert!(
         on_admin.endpoint.is_none()
             && connections.iter().all(|c| *c == assertion
+                || *c == list_read
                 || (c.endpoint.is_none()
                     && c.capabilities.is_subset(&capabilities)
                     && c.methods.is_subset(&methods))),
-        "on the admin socket only those reads and the assertion on its own connection, \
+        "on the admin socket only those reads, the assertion and the list read each on its own \
+         connection, \
          never another change, a lease or a send: {connections:?}"
     );
     // Every trust read and write names the identity's endpoint, none the
