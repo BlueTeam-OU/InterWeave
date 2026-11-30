@@ -272,6 +272,41 @@ async fn partly_removed() -> (Device, Roster<changes::Data, changes::Admins>, En
     (device, roster, a)
 }
 
+/// A partly removed identity is brought in front when the switcher
+/// asks, and no last-front row names it: its rows are deleted, and the
+/// store admits no write for it before its Remove ends. Mutation:
+/// `set_front` writing the row without the `closed` check -- the row
+/// names the partly removed identity.
+#[tokio::test]
+async fn a_partly_removed_identity_is_brought_in_front_and_no_row_names_it() {
+    let device = Device::new(2);
+    let (a, b) = (device.added(0), device.added(1));
+    device.script(|s| s.removes.push_back(refused_default()));
+    let mut roster = device.roster(Some(b.clone()));
+    started(&mut roster).await;
+    assert_eq!(roster.front(), &b);
+    remove(&mut roster, &a, 10).await;
+    assert_eq!(
+        roster.take_change_told(),
+        [ended(&a, RemoveEnding::UnfinishedRows)]
+    );
+    assert!(!device.rows_of(&a), "the premise: its rows are gone");
+    assert!(matches!(
+        roster.set_front(&a),
+        interweave_human_app_core::SwitchOutcome::Switched { remembered: Ok(()) }
+    ));
+    assert_eq!(roster.front(), &a, "in front");
+    assert_eq!(
+        device
+            .open(StoreOptions::default())
+            .last_front()
+            .expect("the row reads"),
+        None,
+        "no row names it"
+    );
+    assert!(!device.rows_of(&a), "still no row under its id");
+}
+
 /// The refusal a command for a partly removed identity is answered.
 fn refused_as(identity: &EndpointId, command: Command) -> Vec<(EndpointId, Vec<Update>)> {
     vec![(

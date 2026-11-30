@@ -29,6 +29,8 @@
 //!   row, and a change to the identity in front or to one not held writes
 //!   nothing
 //!   (`set_front_swaps_and_writes_the_row_and_an_unchanged_front_writes_nothing`);
+//!   a partly removed identity is brought in front without a row
+//!   (`a_partly_removed_identity_is_brought_in_front_and_no_row_names_it`);
 //! - an identity other than the first whose key cannot be opened is
 //!   asserted and leased as the first is, and given no key in its place
 //!   (`an_added_identity_without_its_key_is_leased_and_given_no_key`),
@@ -225,7 +227,8 @@ pub enum SwitchOutcome {
     Unchanged,
     /// `to` is in front. `remembered` is the write of the last-front row:
     /// a failed write leaves the switch done and the next start in front
-    /// of what the row said before.
+    /// of what the row said before. `Ok(())` also when `to` is partly
+    /// removed and no row was written for it.
     Switched {
         /// The row's write.
         remembered: Result<(), StoreError>,
@@ -1662,7 +1665,14 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
     }
 
     /// Bring `to` in front and write the last-front row: the facade's
-    /// half of a switch. The model side's half runs before it, on its own
+    /// half of a switch. A partly removed identity (one in `closed`) is
+    /// brought in front all the same but no row names it: its rows were
+    /// deleted by its Remove, and a row written now would be one the
+    /// Remove's end or the clean-up rule has to delete again, so the store
+    /// admits no write for it; the switch answers `remembered: Ok(())`,
+    /// since nothing was asked of the store and nothing failed
+    /// (`a_partly_removed_identity_is_brought_in_front_and_no_row_names_it`).
+    /// The model side's half runs before it, on its own
     /// thread, and sends the old front's commands ahead of this
     /// ([`crate::ModelSide::switch`]); each command names the identity it
     /// runs as, whatever is in front when it arrives
@@ -1673,9 +1683,12 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
             return SwitchOutcome::Unchanged;
         }
         self.front = to.clone();
-        SwitchOutcome::Switched {
-            remembered: self.store.set_last_front(to),
-        }
+        let remembered = if self.closed.contains(to) {
+            Ok(())
+        } else {
+            self.store.set_last_front(to)
+        };
+        SwitchOutcome::Switched { remembered }
     }
 
     /// The held identities as the view is told them
