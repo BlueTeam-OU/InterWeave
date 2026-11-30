@@ -13,8 +13,9 @@
 
 use std::collections::BTreeSet;
 use std::future::Future;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+use std::task::Poll;
 use std::time::Duration;
 
 use interweave_human_store::{HumanStore, StoreOptions};
@@ -55,6 +56,12 @@ enum Quiet {
     List,
     /// This device's own addresses.
     Own,
+    /// The opening of a connection, answered only once the test releases
+    /// it: the daemon answers at the bound.
+    OpenAtBound,
+    /// A trust or address change, answered only once the test releases
+    /// it.
+    ChangeAtBound,
 }
 
 /// What the stopped daemon does not answer, and what the acts did.
@@ -65,11 +72,30 @@ struct Silence {
     opened: AtomicUsize,
     /// Such connections dropped, once open.
     dropped: AtomicUsize,
+    /// What the `*AtBound` gates wait for.
+    release: AtomicBool,
+    /// Trust and address changes that reached the daemon.
+    changes: AtomicUsize,
+    /// Reads of the trust set or the address list that reached it.
+    reads: AtomicUsize,
 }
 
 impl Silence {
     fn quiet(&self, call: Quiet) -> bool {
         self.quiet.lock().unwrap().contains(&call)
+    }
+
+    /// Waits, without a waker, until the test releases it: `now_or_never`
+    /// is the only poller here.
+    async fn until_released(&self) {
+        std::future::poll_fn(|_| {
+            if self.release.load(Ordering::SeqCst) {
+                Poll::Ready(())
+            } else {
+                Poll::Pending
+            }
+        })
+        .await;
     }
 }
 
@@ -99,6 +125,21 @@ impl Port {
             std::future::pending::<()>().await;
         }
     }
+
+    /// A change reaching the daemon; it answers once released if so asked.
+    async fn changing(&self, call: Quiet) {
+        self.silence.changes.fetch_add(1, Ordering::SeqCst);
+        self.taken(call).await;
+        if self.silence.quiet(Quiet::ChangeAtBound) {
+            self.silence.until_released().await;
+        }
+    }
+
+    /// A read reaching the daemon.
+    async fn reading(&self, call: Quiet) {
+        self.silence.reads.fetch_add(1, Ordering::SeqCst);
+        self.taken(call).await;
+    }
 }
 
 impl AdminBinding for Daemon {
@@ -118,6 +159,9 @@ impl AdminBinding for Daemon {
         async move {
             if silence.quiet(Quiet::Open) {
                 std::future::pending::<()>().await;
+            }
+            if silence.quiet(Quiet::OpenAtBound) {
+                silence.until_released().await;
             }
             let inner = AdminBinding::admin(&node, capabilities).await?;
             Ok(Port { inner, silence })
@@ -173,7 +217,7 @@ impl AdminPort for Port {
         endpoint: EndpointId,
         direction: TrustDirection,
     ) -> Result<EndpointTrustView, TransportError> {
-        self.taken(Quiet::TrustRead).await;
+        self.reading(Quiet::TrustRead).await;
         self.inner.endpoint_trust(endpoint, direction).await
     }
     async fn set_endpoint_trust(
@@ -182,7 +226,7 @@ impl AdminPort for Port {
         peer: TransportIdentity,
         allowed: bool,
     ) -> Result<TrustChange, TransportError> {
-        self.taken(Quiet::TrustSet).await;
+        self.changing(Quiet::TrustSet).await;
         self.inner.set_endpoint_trust(endpoint, peer, allowed).await
     }
     async fn seed_endpoint_trust(&self, endpoint: EndpointId) -> Result<TrustSeed, TransportError> {
@@ -192,25 +236,25 @@ impl AdminPort for Port {
         &self,
         address: String,
     ) -> Result<AddressChange, TransportError> {
-        self.taken(Quiet::Add).await;
+        self.changing(Quiet::Add).await;
         self.inner.add_bootstrap_address(address).await
     }
     async fn add_bootstrap_addresses(
         &self,
         addresses: Vec<String>,
     ) -> Result<AddressesChange, TransportError> {
-        self.taken(Quiet::AddLines).await;
+        self.changing(Quiet::AddLines).await;
         self.inner.add_bootstrap_addresses(addresses).await
     }
     async fn remove_bootstrap_address(
         &self,
         address: String,
     ) -> Result<AddressChange, TransportError> {
-        self.taken(Quiet::Remove).await;
+        self.changing(Quiet::Remove).await;
         self.inner.remove_bootstrap_address(address).await
     }
     async fn bootstrap_addresses(&self) -> Result<Vec<BootstrapAddress>, TransportError> {
-        self.taken(Quiet::List).await;
+        self.reading(Quiet::List).await;
         self.inner.bootstrap_addresses().await
     }
     async fn own_addresses(&self) -> Result<OwnAddresses, TransportError> {
@@ -483,6 +527,97 @@ fn an_act_dropped_while_waited_for_drops_its_connection() {
     assert_eq!(daemon.silence.dropped.load(Ordering::SeqCst), 0);
     drop(act);
     assert_eq!(daemon.silence.dropped.load(Ordering::SeqCst), 1);
+}
+
+/// Poll `poll` once before the bound, answering nothing, then let the
+/// daemon answer and poll at the bound.
+fn answered_at_the_bound<T: std::fmt::Debug>(
+    daemon: &Daemon,
+    mut poll: impl FnMut(u64) -> Option<T>,
+) -> T {
+    let bound = STARTED + ADD_WAIT_MS;
+    let early = poll(bound - 1);
+    assert!(early.is_none(), "answered before its bound: {early:?}");
+    daemon.silence.release.store(true, Ordering::SeqCst);
+    poll(bound).expect("ended at its bound")
+}
+
+/// A connection that opens only at the bound is not used: nothing more
+/// leaves past it, so no read and no change reaches the daemon, and the
+/// act says what the stage it was in leaves known. Mutation: the bound
+/// check removed from an act's opening answer (`out_of_time` after
+/// `Answer(Ok(..))`): the act goes on to its change or read, and the
+/// change answers `Unconfirmed` / the read is sent.
+#[test]
+fn an_opening_answered_at_the_bound_sends_nothing() {
+    let (daemon, client) = stopped(&[Quiet::OpenAtBound]);
+    let mut act = client.start_identity_trust(STARTED);
+    let answer = answered_at_the_bound(&daemon, |now| client.poll_identity_trust(&mut act, now));
+    assert_eq!(answer, Err(TrustProblem::Unavailable));
+    assert_eq!(daemon.silence.reads.load(Ordering::SeqCst), 0);
+
+    let (daemon, client) = stopped(&[Quiet::OpenAtBound]);
+    let mut act = client.start_set_identity_trust(stranger(), true, STARTED);
+    let answer =
+        answered_at_the_bound(&daemon, |now| client.poll_set_identity_trust(&mut act, now));
+    assert_eq!(
+        answer,
+        Err(TrustSetFailure::NotMade(TrustProblem::Unavailable))
+    );
+    assert_eq!(daemon.silence.changes.load(Ordering::SeqCst), 0);
+
+    let one = line(&stranger());
+    let several = vec![line(&stranger()), line(&stranger())];
+    for (name, ask) in [
+        (
+            "add one",
+            Box::new(|c: &Client| c.start_add_addresses(vec![one.clone()], STARTED))
+                as Box<dyn Fn(&Client) -> _>,
+        ),
+        (
+            "add several",
+            Box::new(|c: &Client| c.start_add_addresses(several.clone(), STARTED)),
+        ),
+        (
+            "remove",
+            Box::new(|c: &Client| c.start_remove_address(one.clone(), STARTED)),
+        ),
+    ] {
+        let (daemon, client) = stopped(&[Quiet::OpenAtBound]);
+        let mut act = ask(&client);
+        let answer = answered_at_the_bound(&daemon, |now| act.poll(now));
+        assert_eq!(
+            answer,
+            Err(AddressChangeFailure::NotMade(AddressProblem::Unavailable)),
+            "{name}"
+        );
+        assert_eq!(daemon.silence.changes.load(Ordering::SeqCst), 0, "{name}");
+    }
+}
+
+/// A change answered at the bound is not read back: the act says what is
+/// known and asks the daemon nothing more. Mutation: the bound check
+/// removed from a change's answer (`out_of_time` before the read-back's
+/// start): the read-back is asked (`reads` is 1).
+#[test]
+fn a_change_answered_at_the_bound_is_not_read_back() {
+    let (daemon, client) = stopped(&[Quiet::ChangeAtBound]);
+    let mut act = client.start_set_identity_trust(stranger(), true, STARTED);
+    let answer =
+        answered_at_the_bound(&daemon, |now| client.poll_set_identity_trust(&mut act, now));
+    assert_eq!(
+        answer,
+        Err(TrustSetFailure::MadeNotReadBack(TrustProblem::Unavailable))
+    );
+    assert_eq!(daemon.silence.reads.load(Ordering::SeqCst), 0);
+
+    let one = line(&stranger());
+    let (daemon, client) = stopped(&[Quiet::ChangeAtBound]);
+    let mut act = client.start_add_addresses(vec![one], STARTED);
+    let answer =
+        answered_at_the_bound(&daemon, |now| act.poll(now)).expect("the change's own answer");
+    assert_eq!(answer.list, Err(AddressProblem::Unavailable));
+    assert_eq!(daemon.silence.reads.load(Ordering::SeqCst), 0);
 }
 
 /// Nothing is sent until an act's first poll: started and never polled,

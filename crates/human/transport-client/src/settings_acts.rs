@@ -13,7 +13,11 @@
 //! from its start, across all its stages: a daemon stopped with its
 //! socket open, which takes a call and never answers, ends the act at the
 //! first poll at or past it, and dropping the act -- at the bound, or by
-//! its holder -- drops its connection (`tests/silent_daemon.rs`).
+//! its holder -- drops its connection (`tests/silent_settings.rs`:
+//! `a_trust_read_never_answered_holds_no_poll_and_is_unavailable_at_its_bound`,
+//! `an_act_dropped_while_waited_for_drops_its_connection`). A stage that
+//! answers at or past the bound starts no stage after it
+//! (`an_opening_answered_at_the_bound_sends_nothing`).
 //!
 //! A change runs in stages -- the connection's opening (with the first
 //! identity's seed, for trust), the change, the list read back -- each a
@@ -41,7 +45,7 @@ use interweave_transport_api::{EndpointId, TransportError, TransportIdentity};
 
 use std::collections::BTreeSet;
 
-use crate::admin_call::{Answered, Call};
+use crate::admin_call::{ADD_WAIT_MS, Answered, Call};
 use crate::client::{
     AssertingBinding, added_with_peer, address_list, change_failure, line_outcome, lines_outcome,
     own_address_list, trust_set_answer,
@@ -80,9 +84,13 @@ pub(crate) enum AddressAsk {
 /// administrative binding is known to be shareable, so the client's
 /// methods that start them ask no more of their binding than the rest.
 pub(crate) trait StartActs: Send + Sync {
-    /// The identity's trust set: the connection, the seed if given, the
-    /// read.
-    fn read_trust(&self, endpoint: EndpointId, seed: Option<FirstSeed>) -> Boxed<Rows>;
+    /// The identity's trust set read's first stage: the connection and the
+    /// seed if given, handing over the read.
+    fn open_trust_read(
+        &self,
+        endpoint: EndpointId,
+        seed: Option<FirstSeed>,
+    ) -> Boxed<Result<Boxed<Rows>, TransportError>>;
     /// A trust change's first stage: the connection and the seed, handing
     /// over the change.
     fn open_trust_set(
@@ -108,11 +116,16 @@ pub(crate) trait StartActs: Send + Sync {
 pub(crate) struct Over<A>(pub(crate) Arc<A>);
 
 impl<A: AssertingBinding> StartActs for Over<A> {
-    fn read_trust(&self, endpoint: EndpointId, seed: Option<FirstSeed>) -> Boxed<Rows> {
+    fn open_trust_read(
+        &self,
+        endpoint: EndpointId,
+        seed: Option<FirstSeed>,
+    ) -> Boxed<Result<Boxed<Rows>, TransportError>> {
         let binding = Arc::clone(&self.0);
         Box::pin(async move {
             let port = IdentityTrustPort::open(&*binding, endpoint, seed.as_ref()).await?;
-            port.read().await.1
+            let read: Boxed<Rows> = Box::pin(async move { port.read().await.1 });
+            Ok(read)
         })
     }
 
@@ -192,11 +205,26 @@ impl<A: AssertingBinding> StartActs for Over<A> {
     }
 }
 
+/// Whether an act started at `since` has waited out its bound at `now`.
+fn out_of_time(since: u64, now: u64) -> bool {
+    now.saturating_sub(since) >= ADD_WAIT_MS
+}
+
+/// Where a trust read is.
+enum ReadStage {
+    /// The connection opening, and the seed asked on it.
+    Opening(Call<Result<Boxed<Rows>, TransportError>>),
+    /// The read sent.
+    Reading(Call<Rows>),
+}
+
 /// The identity's trust set, read on a connection of its own
 /// ([`TransportClient::start_identity_trust`](crate::TransportClient::start_identity_trust)).
 pub struct ReadingTrust {
+    /// When it started: both stages' wait is measured from here.
+    since: u64,
     /// `None` once the read has ended, which dropped its connection.
-    call: Option<Call<Rows>>,
+    stage: Option<ReadStage>,
 }
 
 impl ReadingTrust {
@@ -207,25 +235,54 @@ impl ReadingTrust {
         now: u64,
     ) -> Self {
         Self {
-            call: Some(Call::start(starts.read_trust(endpoint, seed), now)),
+            since: now,
+            stage: Some(ReadStage::Opening(Call::start(
+                starts.open_trust_read(endpoint, seed),
+                now,
+            ))),
         }
     }
 
-    /// The rows, or why not; at the bound `Unavailable`. `None` while
-    /// waited for, and at every poll after it ended.
+    /// The rows, or why not; at the bound `Unavailable`, and a connection
+    /// opened at or past it is not read on. `None` while waited for, and
+    /// at every poll after it ended.
     pub(crate) fn poll(&mut self, now: u64) -> Option<Result<Vec<TrustedPeer>, TrustProblem>> {
-        let answer = self.call.as_mut()?.poll(now)?;
-        self.call = None;
-        Some(match answer {
-            Answered::Answer(rows) => rows.map_err(classify_trust),
-            Answered::NoAnswer => Err(TrustProblem::Unavailable),
-        })
+        loop {
+            match self.stage.take()? {
+                ReadStage::Opening(mut call) => {
+                    let Some(answer) = call.poll(now) else {
+                        self.stage = Some(ReadStage::Opening(call));
+                        return None;
+                    };
+                    match answer {
+                        Answered::Answer(Ok(_)) if out_of_time(self.since, now) => {
+                            return Some(Err(TrustProblem::Unavailable));
+                        }
+                        Answered::Answer(Ok(read)) => {
+                            self.stage = Some(ReadStage::Reading(Call::start(read, self.since)));
+                        }
+                        Answered::Answer(Err(error)) => return Some(Err(classify_trust(error))),
+                        Answered::NoAnswer => return Some(Err(TrustProblem::Unavailable)),
+                    }
+                }
+                ReadStage::Reading(mut call) => {
+                    let Some(answer) = call.poll(now) else {
+                        self.stage = Some(ReadStage::Reading(call));
+                        return None;
+                    };
+                    return Some(match answer {
+                        Answered::Answer(rows) => rows.map_err(classify_trust),
+                        Answered::NoAnswer => Err(TrustProblem::Unavailable),
+                    });
+                }
+            }
+        }
     }
 
     /// Whether the read is still waited for.
     #[must_use]
     pub const fn is_running(&self) -> bool {
-        self.call.is_some()
+        self.stage.is_some()
     }
 }
 
@@ -276,6 +333,10 @@ impl SettingTrust {
                         return None;
                     };
                     match answer {
+                        // Opened at the bound: nothing more leaves.
+                        Answered::Answer(Ok(_)) if out_of_time(self.since, now) => {
+                            return Some(Err(TrustSetFailure::NotMade(TrustProblem::Unavailable)));
+                        }
                         Answered::Answer(Ok(set)) => {
                             self.stage = Some(TrustStage::Setting(Call::start(set, self.since)));
                         }
@@ -297,6 +358,12 @@ impl SettingTrust {
                         Answered::Answer((change, back)) => {
                             if let Err(failure) = trust_set_answer(change) {
                                 return Some(Err(failure));
+                            }
+                            // Made at the bound: no read-back is asked.
+                            if out_of_time(self.since, now) {
+                                return Some(Err(TrustSetFailure::MadeNotReadBack(
+                                    TrustProblem::Unavailable,
+                                )));
                             }
                             self.stage =
                                 Some(TrustStage::ReadingBack(Call::start(back, self.since)));
@@ -441,6 +508,12 @@ impl ChangingAddresses {
                         return None;
                     };
                     match answer {
+                        // Opened at the bound: nothing more leaves.
+                        Answered::Answer(Ok(_)) if out_of_time(self.since, now) => {
+                            return Some(Err(AddressChangeFailure::NotMade(
+                                AddressProblem::Unavailable,
+                            )));
+                        }
                         Answered::Answer(Ok(change)) => {
                             self.stage =
                                 Some(AddressStage::Changing(Call::start(change, self.since)));
@@ -464,6 +537,13 @@ impl ChangingAddresses {
                         return None;
                     };
                     match answer {
+                        // Made at the bound: no read-back is asked.
+                        Answered::Answer((Ok(outcome), _)) if out_of_time(self.since, now) => {
+                            return Some(Ok(AddressAnswer {
+                                outcome,
+                                list: Err(AddressProblem::Unavailable),
+                            }));
+                        }
                         Answered::Answer((Ok(outcome), back)) => {
                             self.stage = Some(AddressStage::ReadingBack(
                                 outcome,
