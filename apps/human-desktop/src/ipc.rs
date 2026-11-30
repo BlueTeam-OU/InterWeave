@@ -13,7 +13,9 @@
 //! The roster can also hold an identity made while it runs -- by an add
 //! form's Create, or found by a settle of a pending-add record -- over the
 //! same binding, the profile's `endpoint-keys/` and the filesystem
-//! custody each held identity's key opens under (`Roster::adding`).
+//! custody each held identity's key opens under (`Roster::adding`); and it
+//! removes one, changes the default and lets an identity that cannot come
+//! back leave, over the same binding (`Roster::change`, `Roster::cleaning`).
 
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -53,7 +55,9 @@ pub fn facade_over_ipc(
     );
     // Each identity's own key, by app-core's rule: an identity whose key
     // is missing or refused is leased as any other and shares no card
-    // (ADR-0067 decisions 3 and 5), and no key is made for it.
+    // (ADR-0067 decisions 3 and 5), and no key is made for it -- until a
+    // Remove of it deletes its rows, after which it is leased no more in
+    // this run (`Roster::change`).
     let sources: Vec<KeySource> = profile
         .held
         .iter()
@@ -98,7 +102,12 @@ pub fn facade_over_ipc(
             0,
         )
         .map_err(FacadeFault::from)?
-        .adding(factory);
+        .adding(factory)
+        // The desktop handles an identity leaving, so its roster reads the
+        // endpoint list at its moments and applies the rule "An identity
+        // that cannot come back leaves with nothing of it left" (ADR-0061
+        // decision 7); Android's does not yet (Q-N5).
+        .cleaning();
         // A file this build refuses is named on stderr by its kind, never
         // its content, and the identity's page says so and offers what it
         // can.

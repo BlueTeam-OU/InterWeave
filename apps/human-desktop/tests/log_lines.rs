@@ -27,8 +27,12 @@
 //! which the shipped desktop never writes -- the facade's `close` makes
 //! the session `Closed` in the facade thread's last step, which forwards
 //! nothing after it, and `App::close` has taken the facade, so no pump
-//! runs after it (`a_closed_session_writes_no_closed_line`);
-//! `session_class`'s unit test in `app.rs` holds its text.
+//! runs after it (`a_closed_session_writes_no_closed_line`); nor does a
+//! Remove write it, though it closes its identity's session while the
+//! client runs: from that close the roster turns that side no more, so
+//! its `Closed` is never taken (`tests/removing.rs`,
+//! `a_remove_writes_no_closed_line`, where the identity lines' classes are
+//! held too); `session_class`'s unit test in `app.rs` holds its text.
 //! The daemon's log is p2p-network-dev's.
 
 #![cfg(unix)]
