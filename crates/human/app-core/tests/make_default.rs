@@ -17,8 +17,8 @@ mod common;
 use std::time::Duration;
 
 use changes::{Device, Reply, Step, human, started, view};
-use interweave_human_app_core::{IdentityAct, IdentityTold, Roster};
-use interweave_human_ui_model::{DefaultEnding, RemoveEnding};
+use interweave_human_app_core::{AddAct, IdentityAct, IdentityTold, Roster};
+use interweave_human_ui_model::{DefaultEnding, IdentityKey, ProfileFacts, RemoveEnding};
 use interweave_local_client_api::{EndpointRemoveChange, EndpointRemoveRefusal};
 use interweave_test_support::endpoint_keys::endpoint_id;
 use interweave_transport_api::{EndpointId, TransportError};
@@ -181,6 +181,94 @@ async fn make_default_is_refused_on_an_identity_not_held_or_partly_removed() {
             .count(|s| *s == Step::Default(Some(route.clone()))),
         1
     );
+}
+
+/// A list read that started before a change of the default ended, and
+/// was answered from the profile as it was then -- the old default --
+/// does not take the default back: the list's answer and the change's
+/// are both ready before one turn, the change polled first, and after
+/// the turn the roster's default and the last facts told name the new
+/// one, so a Remove of it is refused as the default's, with its key at
+/// its path. Mutation: the list's default taken whatever the read's
+/// start -- the old default comes back and the Remove runs on the new.
+#[tokio::test]
+async fn a_list_read_before_a_change_ended_keeps_the_changed_default() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let device = Device::new(2);
+    let (a, b) = (device.added(0), device.added(1));
+    let as_default = |e: &EndpointId| {
+        let mut v = view(e);
+        v.default = true;
+        v
+    };
+    let before = vec![view(&human()), as_default(&a), view(&b)];
+    device.script(|s| s.listed.clone_from(&before));
+    let mut roster = device.roster(Some(a.clone())).cleaning();
+    started(&mut roster).await;
+    let _ = roster.take_change_told();
+
+    let gate = Arc::new(AtomicBool::new(false));
+    device.script(|s| {
+        s.lists
+            .push_back(Reply::Gated(Arc::clone(&gate), Ok(before.clone())));
+        s.defaults
+            .push_back(Reply::Gated(Arc::clone(&gate), Ok(())));
+        // What the daemon answers once the change applied.
+        s.listed = vec![view(&human()), view(&a), as_default(&b)];
+    });
+    // A list moment: the read starts, and is asked of the device, before
+    // the change is.
+    roster.add(AddAct::ListOpened, 5);
+    roster.turn(6).await;
+    make_default(&mut roster, &b, 7).await;
+    let asked: Vec<Step> = device
+        .log
+        .steps()
+        .into_iter()
+        .filter(|s| matches!(s, Step::Listed | Step::Default(_)))
+        .collect();
+    assert_eq!(
+        asked.last_chunk::<2>(),
+        Some(&[Step::Listed, Step::Default(Some(b.clone()))]),
+        "the premise: the read asked before the change"
+    );
+    assert!(default_ends(roster.take_change_told()).is_empty());
+
+    gate.store(true, Ordering::SeqCst);
+    roster.turn(8).await;
+    let told = roster.take_change_told();
+    assert!(
+        told.contains(&ended(&b, DefaultEnding::Done)),
+        "the premise: the change ended in this turn: {told:?}"
+    );
+    let facts: Vec<&ProfileFacts> = told
+        .iter()
+        .filter_map(|t| match t {
+            IdentityTold::Profile(f) => Some(f),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(facts.len(), 1, "the premise: the read answered: {told:?}");
+    assert_eq!(
+        facts[0].default,
+        Some(IdentityKey::new(b.as_str())),
+        "the facts tell the new default"
+    );
+    assert_eq!(told_default(&mut roster).as_deref(), Some(b.as_str()));
+
+    roster.change(IdentityAct::Remove(b.clone()), 9, 9).await;
+    assert!(
+        roster
+            .take_change_told()
+            .contains(&IdentityTold::RemoveEnded {
+                identity: b.clone(),
+                ending: RemoveEnding::Refused
+            }),
+        "a Remove of the default is refused"
+    );
+    assert!(device.key_file(&b), "its key is at its path");
 }
 
 /// One change at a time: a second asked while the first's answer is

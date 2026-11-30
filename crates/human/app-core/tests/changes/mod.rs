@@ -17,7 +17,9 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::future::Future;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::task::Poll;
 use std::time::Duration;
 
 use interweave_human_app_core::{AddFactory, Roster, RosterConfig};
@@ -77,6 +79,11 @@ pub(crate) enum Reply<T> {
     Now(T),
     /// Never answered.
     Holds,
+    /// This answer, fixed when the call is asked, given once the gate is
+    /// open: what the daemon computed before a later call applied. The
+    /// roster polls its calls without waiting, so a poll with the gate
+    /// shut is simply not answered yet.
+    Gated(Arc<AtomicBool>, T),
 }
 
 #[derive(Default)]
@@ -119,6 +126,17 @@ async fn answer<T>(reply: Reply<T>) -> T {
     match reply {
         Reply::Now(answer) => answer,
         Reply::Holds => std::future::pending().await,
+        Reply::Gated(gate, answer) => {
+            std::future::poll_fn(|_| {
+                if gate.load(Ordering::SeqCst) {
+                    Poll::Ready(())
+                } else {
+                    Poll::Pending
+                }
+            })
+            .await;
+            answer
+        }
     }
 }
 

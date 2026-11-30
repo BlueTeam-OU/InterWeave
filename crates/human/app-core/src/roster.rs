@@ -291,8 +291,9 @@ pub struct Roster<B: SessionBinding, A: AdminBinding> {
     /// The root asked for the endpoint list at its moments and the
     /// clean-up rule ([`Self::cleaning`]); false until it does.
     cleaning: bool,
-    /// The one list read running.
-    list: Option<EndpointsRead>,
+    /// The one list read running, with [`Self::default_ends`] as it was
+    /// when the read started.
+    list: Option<(EndpointsRead, u64)>,
     /// A list moment came and no read started since.
     list_owed: bool,
     /// The endpoints the newest list that answered named: a route among
@@ -300,6 +301,11 @@ pub struct Roster<B: SessionBinding, A: AdminBinding> {
     listed: Vec<EndpointId>,
     /// The one change of the default whose answer is waited for.
     default_change: Option<DefaultChange<A>>,
+    /// How many changes of the default have ended in this run: a list
+    /// read started at a lower count may have been answered from the
+    /// profile before that change applied, so its default is not taken
+    /// ([`Self::listed`]).
+    default_ends: u64,
 }
 
 /// The add form open now, the settle running, and what is told of them
@@ -560,6 +566,7 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
             list_owed: false,
             listed: Vec::new(),
             default_change: None,
+            default_ends: 0,
         };
         // An unreadable row is read as no row, so a start is not refused
         // over it (`the_front_at_start_is_the_last_held_else_the_default_else_the_first`);
@@ -601,8 +608,10 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
     /// awaited (`the_list_read_holds_no_identitys_turn`); a moment while
     /// it runs reads again after it.
     ///
-    /// What a list that answered does: it is the roster's default from
-    /// then on, the profile's facts are told
+    /// What a list that answered does: its default is the roster's from
+    /// then on, unless a change of the default ended while it was read
+    /// (`a_list_read_before_a_change_ended_keeps_the_changed_default`),
+    /// the profile's facts are told
     /// ([`IdentityTold::Profile`];
     /// `a_list_that_names_another_default_moves_the_rosters`), and the
     /// rows of every id it lacks whose key path holds no key file are
@@ -639,25 +648,38 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
         };
         if self.list.is_none() && self.list_owed {
             self.list_owed = false;
-            self.list = Some(EndpointsRead::new(&factory.admin, now));
+            self.list = Some((EndpointsRead::new(&factory.admin, now), self.default_ends));
         }
-        let Some(read) = self.list.as_mut() else {
+        let Some((read, started_at)) = self.list.as_mut() else {
             return;
         };
         let Some(answer) = read.poll(now) else {
             return;
         };
+        let stale_default = *started_at != self.default_ends;
         self.list = None;
         // A list that failed says nothing of the endpoints.
         let Ok(views) = answer else {
             return;
         };
-        self.listed(&views);
+        self.listed(&views, stale_default);
     }
 
     /// What a list that answered does: the default, the facts, the rule.
-    fn listed(&mut self, views: &[EndpointAdminView]) {
-        self.default = views.iter().find(|v| v.default).map(|v| v.endpoint.clone());
+    ///
+    /// `stale_default` when a change of the default -- a Make default or
+    /// its Undo -- ended after the read started: the daemon may have
+    /// answered before the change applied, so the list's default is not
+    /// taken and the facts tell the roster's own, the read back that the
+    /// change's end owes deciding
+    /// (`a_list_read_before_a_change_ended_keeps_the_changed_default`).
+    /// The rest of the answer is taken as from any read: a change of the
+    /// default changes no endpoint's presence, nor whether it is enabled,
+    /// so the held list, the endpoints and the rule read the same.
+    fn listed(&mut self, views: &[EndpointAdminView], stale_default: bool) {
+        if !stale_default {
+            self.default = views.iter().find(|v| v.default).map(|v| v.endpoint.clone());
+        }
         self.listed = views.iter().map(|v| v.endpoint.clone()).collect();
         self.stale = true;
         self.change_told.push(IdentityTold::Profile(ProfileFacts {
@@ -1476,6 +1498,7 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
         };
         let to = change.endpoint().clone();
         self.default_change = None;
+        self.default_ends += 1;
         self.stale = true;
         self.list_moment();
         let ending = match end {
