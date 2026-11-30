@@ -484,6 +484,43 @@ async fn a_key_directory_that_cannot_be_synced_ends_unfinished() {
     );
 }
 
+/// A Remove asked again on a partly removed identity that stops before
+/// the send ends `UnfinishedRows`, not `Unfinished` ("the identity is
+/// still here"): its rows were deleted by the first. A `0300` key
+/// directory refuses the open the sync needs; root opens it anyway, so
+/// the test is skipped as root. Mutation: the `closed` check dropped
+/// from the stop's ending -- it ends `Unfinished`.
+#[tokio::test]
+async fn a_remove_again_stopped_before_the_send_stays_partly_removed() {
+    use std::os::unix::fs::PermissionsExt as _;
+    if interweave_test_support::net::effective_uid() == Some(0) {
+        eprintln!("skipped: as root a 0300 directory opens, so the sync cannot be made to fail");
+        return;
+    }
+    let (device, mut roster, a) = partly_removed().await;
+    let sent = device.log.count(|s| matches!(s, Step::Removed { .. }));
+    let file = interweave_human_store::identity_key::key_path(&device.paths, &a);
+    let dir = file.parent().expect("the key directory").to_path_buf();
+    let mode = |m| std::fs::Permissions::from_mode(m);
+    std::fs::set_permissions(&dir, mode(0o300)).expect("chmod");
+    let opens = std::fs::File::open(&dir).is_ok();
+    remove(&mut roster, &a, 20).await;
+    std::fs::set_permissions(&dir, mode(0o700)).expect("chmod back");
+    assert!(
+        !opens,
+        "the premise: this process cannot open the directory"
+    );
+    assert_eq!(
+        roster.take_change_told(),
+        [ended(&a, RemoveEnding::UnfinishedRows)]
+    );
+    assert_eq!(
+        device.log.count(|s| matches!(s, Step::Removed { .. })),
+        sent,
+        "no remove sent"
+    );
+}
+
 /// The 5 s bound on the facade's queue: a Remove taken up 5,000 ms after
 /// its press takes nothing -- the key at its path, the rows there, the
 /// session leased, no remove sent -- and ends `Refused`; one taken up

@@ -1543,6 +1543,19 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
         let Some(factory) = self.factory.as_ref() else {
             return Some(RemoveEnding::Refused);
         };
+        // `closed` is set exactly when an earlier Remove's rows delete
+        // succeeded, so a stop before the send on such an identity leaves
+        // it partly removed whatever the step: its rows are gone, and
+        // `Unfinished` ("the identity is still here") or `Refused`
+        // ("nothing changed") would be false
+        // (`a_remove_again_stopped_before_the_send_stays_partly_removed`).
+        let stopped = |ending| {
+            if self.closed.contains(identity) {
+                RemoveEnding::UnfinishedRows
+            } else {
+                ending
+            }
+        };
         let keys = match begin_remove(
             Arc::clone(&factory.admin),
             identity.clone(),
@@ -1550,19 +1563,19 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
             &*factory.cipher,
         ) {
             Ok(keys) => keys,
-            Err(Stopped::KeyPath) => return Some(RemoveEnding::Refused),
+            Err(Stopped::KeyPath) => return Some(stopped(RemoveEnding::Refused)),
             // The key file is gone, its removal not synced: told as a
             // Remove stopped after the key, never as nothing changed
             // (`a_key_directory_that_cannot_be_synced_ends_unfinished`).
             Err(Stopped::KeyPathUnsynced | Stopped::PlatformKey) => {
-                return Some(RemoveEnding::Unfinished);
+                return Some(stopped(RemoveEnding::Unfinished));
             }
         };
         // A busy store -- the write lock held past its busy timeout --
         // is a refusal of the delete too: every row kept, the session
         // untouched, and the store's own health as that error left it.
         let Ok(deleted) = keys.delete_rows(&mut self.store) else {
-            return Some(RemoveEnding::Unfinished);
+            return Some(stopped(RemoveEnding::Unfinished));
         };
         // Closed once: a Remove again finds the session closed already.
         if self.closed.insert(identity.clone()) {
