@@ -37,6 +37,7 @@ mod package;
 mod reading;
 mod refusal;
 mod release;
+mod removing;
 mod retention;
 mod ring;
 mod storage;

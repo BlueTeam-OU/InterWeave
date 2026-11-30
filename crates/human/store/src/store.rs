@@ -32,6 +32,7 @@ use crate::records::{
 use crate::schema::{migrate, verify_shape};
 
 pub mod contacts;
+pub mod identity_rows;
 pub mod pending_adds;
 pub mod window;
 
@@ -678,8 +679,10 @@ impl HumanStore {
     /// nothing else. The row is the client's, not an identity's, so every
     /// handle of one open reads the same one
     /// (`the_last_front_row_is_one_for_every_handle`). `None` with no row:
-    /// a store never switched, or one recreated after a discard, which
-    /// takes the row with it. Whether the id is still held is not the
+    /// a store never switched, one recreated after a discard, which
+    /// takes the row with it, or one whose row named an identity since
+    /// removed ([`Self::remove_identity_rows`] deletes it with that
+    /// identity's rows). Whether the id is still held is not the
     /// store's to say: the root resolves a missing row, or one naming an
     /// identity it does not hold, to the default or the first.
     ///
@@ -1335,7 +1338,8 @@ impl Core {
         Ok(())
     }
 
-    /// After every release (`transport_terminal`, `mark_read`, `unkeep`):
+    /// After every release (`transport_terminal`, `mark_read`, `unkeep`,
+    /// and an identity's rows deleted, `remove_identity_rows`):
     /// the bound `RETENTION.md` §8 asks for while the store is open is
     /// ONE RELEASE -- the content leaves the log before the call returns.
     /// Measured on the Android test device (SPIKE-008, A40, API 30): a

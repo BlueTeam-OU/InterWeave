@@ -45,10 +45,12 @@ pub use profile::{
     identity_key_under, leasable_endpoints, resolve_identity,
 };
 pub use protocol::{
-    AddAct, AddTold, CardSaved, Command, Crossing, Failure, FormPhoto, Start, Update, WindowCommand,
+    AddAct, AddTold, CardSaved, Command, Crossing, Failure, FormPhoto, IdentityAct, IdentityTold,
+    Start, Update, WindowCommand,
 };
 pub use roster::{
-    AddFactory, Bindings, HoldRefused, Roster, RosterConfig, RosterError, Routed, SwitchOutcome,
+    AddFactory, Bindings, CHANGE_QUEUE_WAIT_MS, HoldRefused, Roster, RosterConfig, RosterError,
+    Routed, SwitchOutcome,
 };
 
 // ui-model does not depend on profile-config, so this is the one place

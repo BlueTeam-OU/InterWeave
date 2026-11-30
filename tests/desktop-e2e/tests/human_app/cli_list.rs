@@ -41,7 +41,28 @@ impl ListRun {
         }
     }
 
-    fn run(&self) -> std::process::Output {
+    /// One run; a run the daemon's admin socket refuses `Overloaded` --
+    /// its four admin slots held, by the desktop's own short connections
+    /// at its start (its status, trust, address and endpoint-list reads
+    /// and its advertise assertion) beside this one -- is run again after
+    /// a pause, at most [`OVERLOADED_RETRIES`] times, and counted: that is
+    /// the daemon's bound, not the store's, which this case is about.
+    fn run(&self, overloaded: &mut usize) -> std::process::Output {
+        for _ in 0..OVERLOADED_RETRIES {
+            let out = self.run_once();
+            if out.status.code() == Some(1)
+                && String::from_utf8_lossy(&out.stderr).contains("refused: Overloaded")
+            {
+                *overloaded += 1;
+                std::thread::sleep(Duration::from_millis(250));
+                continue;
+            }
+            return out;
+        }
+        self.run_once()
+    }
+
+    fn run_once(&self) -> std::process::Output {
         let roots = &self.roots;
         std::process::Command::new(&self.binary)
             .env_clear()
@@ -59,6 +80,9 @@ impl ListRun {
             .expect("interweave-human runs")
     }
 }
+
+/// How many times one run is tried again for the daemon's admin bound.
+const OVERLOADED_RETRIES: usize = 5;
 
 /// A run, when it started, and what it printed.
 struct Ran {
@@ -103,9 +127,10 @@ async fn identities_list_runs_while_the_desktop_holds_the_store_and_writes() {
     let loop_stop = Arc::clone(&stop);
     let looped = std::thread::spawn(move || {
         let mut runs = Vec::new();
+        let mut overloaded = 0;
         while !loop_stop.load(Ordering::Relaxed) {
             let started = Instant::now();
-            let out = lister.run();
+            let out = lister.run(&mut overloaded);
             runs.push(Ran { started, out });
             // Paced: back to back, the runs' admin connections outran the
             // daemon's release of them and one was refused `Overloaded`
@@ -113,7 +138,7 @@ async fn identities_list_runs_while_the_desktop_holds_the_store_and_writes() {
             // daemon's admin socket and not of the store.
             std::thread::sleep(Duration::from_millis(100));
         }
-        runs
+        (runs, overloaded)
     });
 
     let mut first = app::start(&world.a);
@@ -141,7 +166,12 @@ async fn identities_list_runs_while_the_desktop_holds_the_store_and_writes() {
     tokio::time::sleep(Duration::from_secs(1)).await;
 
     stop.store(true, Ordering::Relaxed);
-    let runs = looped.join().expect("the loop");
+    let (runs, overloaded) = looped.join().expect("the loop");
+    // Said, so a run that met the admin bound is seen, never hidden.
+    eprintln!(
+        "{} runs, {overloaded} refused Overloaded and run again",
+        runs.len()
+    );
     assert!(second.running(), "{}", second.report());
     assert!(second.terminate().success(), "{}", second.log());
 

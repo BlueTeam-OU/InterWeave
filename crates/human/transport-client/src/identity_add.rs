@@ -16,7 +16,7 @@
 //! as a trust act's is (`trust.rs`), and closed when its answer is read.
 //! Calls are polled with the caller's clock and not awaited, as the
 //! advertise assertion is (`client.rs`): a call the daemon has not
-//! answered within [`ADD_WAIT_MS`] is dropped, which closes its
+//! answered within [`ADD_WAIT_MS`](crate::ADD_WAIT_MS) is dropped, which closes its
 //! connection, and read as no answer
 //! (`an_add_unanswered_for_the_wait_is_unknown_and_no_longer_waited_for`).
 //!
@@ -36,11 +36,7 @@
 //! the key's place and custody.
 
 use std::collections::{BTreeSet, VecDeque};
-use std::future::Future;
-use std::pin::Pin;
 use std::sync::Arc;
-
-use futures::FutureExt as _;
 
 use interweave_human_store::identity_key::{self, IdentityKey, KeyCipher};
 use interweave_human_store::{HumanStore, StoreError};
@@ -53,13 +49,10 @@ use interweave_profile_config::paths::ProfilePaths;
 use interweave_profile_config::{AliasError, EndpointAlias, MAX_ENDPOINTS};
 use interweave_transport_api::{EndpointId, TransportError};
 
+use crate::admin_call::{Answered, Call, Listing, Removing, list, remove};
 use crate::client::AssertingBinding;
+use crate::identity_remove::take_keys;
 use crate::trust::FirstSeed;
-
-/// How long the client waits for the answer to one call of an add or of
-/// a settle, in the caller's milliseconds: the design's add wait, a
-/// hypothesis to be measured (§6.2, "The outcome is unknown").
-pub const ADD_WAIT_MS: u64 = 30_000;
 
 /// The most aliases a form remembers it was refused `alias_taken` for:
 /// the profile's bound on endpoints (§6.2, "The alias"). A refusal past
@@ -165,40 +158,6 @@ pub enum Left {
     DeleteFailed(EndpointId),
 }
 
-/// A call to the daemon on its way, and when it was sent by the
-/// caller's clock.
-struct Call<T> {
-    answer: Pin<Box<dyn Future<Output = T> + Send>>,
-    since: u64,
-}
-
-/// What a polled call came to.
-enum Answered<T> {
-    Answer(T),
-    /// No answer within [`ADD_WAIT_MS`]: the call was dropped.
-    NoAnswer,
-}
-
-impl<T> Call<T> {
-    fn start(answer: impl Future<Output = T> + Send + 'static, now: u64) -> Self {
-        Self {
-            answer: Box::pin(answer),
-            since: now,
-        }
-    }
-
-    /// The answer if there is one, no answer once the wait is out, and
-    /// `None` while it is still waited for.
-    fn poll(&mut self, now: u64) -> Option<Answered<T>> {
-        if let Some(answer) = self.answer.as_mut().now_or_never() {
-            return Some(Answered::Answer(answer));
-        }
-        (now.saturating_sub(self.since) >= ADD_WAIT_MS).then_some(Answered::NoAnswer)
-    }
-}
-
-type Listing = Result<Vec<EndpointAdminView>, TransportError>;
-
 /// Why an add ended without an answer the daemon gave.
 enum AddFailure {
     /// The connection did not open, so the add was not sent
@@ -209,22 +168,6 @@ enum AddFailure {
 }
 
 type Adding = Result<EndpointAddChange, AddFailure>;
-
-type Removing = Result<EndpointRemoveChange, TransportError>;
-
-/// The endpoint list, read on a connection of its own.
-fn list<A: AssertingBinding>(binding: &Arc<A>, now: u64) -> Call<Listing> {
-    let binding = Arc::clone(binding);
-    Call::start(
-        async move {
-            let port = binding
-                .admin(BTreeSet::from([AdminCapability::Endpoints]))
-                .await?;
-            port.leases().await
-        },
-        now,
-    )
-}
 
 /// The add of `key`'s file under `alias`, on a connection of its own.
 fn add<A: AssertingBinding>(
@@ -244,20 +187,6 @@ fn add<A: AssertingBinding>(
             port.add_endpoint(key, alias, kinds)
                 .await
                 .map_err(AddFailure::Error)
-        },
-        now,
-    )
-}
-
-/// The administrative remove of `endpoint`, on a connection of its own.
-fn remove<A: AssertingBinding>(binding: &Arc<A>, endpoint: EndpointId, now: u64) -> Call<Removing> {
-    let binding = Arc::clone(binding);
-    Call::start(
-        async move {
-            let port = binding
-                .admin(BTreeSet::from([AdminCapability::Endpoints]))
-                .await?;
-            port.remove_endpoint(endpoint).await
         },
         now,
     )
@@ -797,8 +726,10 @@ pub enum Settled {
         /// The list's row's alias.
         alias: Option<String>,
     },
-    /// Discarded: its key path and platform key emptied, its remove
-    /// answered `removed` or `EndpointUnknown`, and its record deleted.
+    /// Discarded: its key path taken as Remove's is (a directory that
+    /// holds anything left where it is), its platform key retired, its
+    /// remove answered `removed` or `EndpointUnknown`, and its record
+    /// deleted.
     Discarded(EndpointId),
     /// The record no longer named the id when this settle came to its
     /// next act: another settle over the same records -- the roster's, or
@@ -826,8 +757,10 @@ pub enum KeptBecause {
     /// The id is listed, and whether a file is at its key path could not
     /// be read: neither an identity nor a discard.
     KeyPathUnread,
-    /// The key path or the platform key could not be emptied: no remove
-    /// was sent.
+    /// The key path's step failed, or took the entry and could not sync
+    /// its directory, or the platform key could not be retired: no remove
+    /// was sent, and a later settle takes the key step again
+    /// (`a_key_directory_that_cannot_be_synced_keeps_the_record`).
     KeyNotEmptied,
     /// The remove answered something other than `removed` or
     /// `EndpointUnknown`, or nothing within the wait.
@@ -967,8 +900,15 @@ impl<A: AssertingBinding> Settle<A> {
             // The key path first, then the platform key, and the remove
             // after them, so an add applied late is refused `key_missing`
             // (`an_unlisted_id_is_discarded_key_path_platform_key_remove_then_record`).
+            // Remove's key step (ADR-0063 decision 2): a directory that
+            // holds anything at the key path is left where it is and the
+            // step completes, so the record is not kept for ever over it
+            // (`a_directory_that_holds_anything_at_the_key_path_is_left_and_the_record_discarded`).
+            // An add with that key path is still refused `key_missing`,
+            // a directory being no key file the daemon can read
+            // (`LOCAL-IPC.md`, the add's refusals).
             Seen::KeyGone | Seen::Absent => {
-                if identity_key::remove(local.paths, &endpoint, local.cipher).is_err() {
+                if take_keys(local.paths, &endpoint, local.cipher).is_err() {
                     return self.kept(endpoint, KeptBecause::KeyNotEmptied);
                 }
                 let call = remove(&self.binding, endpoint.clone(), now);
@@ -1030,7 +970,7 @@ impl<A: AssertingBinding> Settle<A> {
 /// seed answered in this run, and a form opened before any did asks for
 /// one itself, on an administrative connection of its own holding
 /// `admin.trust` alone, as a trust act's is (`trust.rs`). Polled with the
-/// caller's clock and never awaited: unanswered within [`ADD_WAIT_MS`],
+/// caller's clock and never awaited: unanswered within [`ADD_WAIT_MS`](crate::ADD_WAIT_MS),
 /// the call is dropped, which closes its connection. An answer --
 /// `seeded` or `present` -- is recorded in the run's one flag
 /// ([`FirstSeed::answered`]), which every clone reads; anything else

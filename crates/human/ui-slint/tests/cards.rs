@@ -6312,9 +6312,16 @@ fn a_valid_save_on_the_front_identitys_page_returns_to_its_row() {
 /// The same Save on Your card opened from the app options, Your
 /// identities never opened: the editor closes to Chats, no card page and
 /// no list opened by it: a guard that the Save's tell to the identities'
-/// model leaves a card no model page shows where it was.
+/// model leaves a card no model page shows where it was. Then the same
+/// Save while the model holds a page the view has not drawn yet -- a
+/// second identity found and its page opened by the root before the
+/// Save is taken: the Save tells the model nothing, so that page stands
+/// and is drawn next, never closed by a close that was not its own
+/// (#795's carried weak guard). Mutation: `leave_model_page` telling
+/// `ClosePage` whatever page it leaves.
 #[test]
 fn a_save_on_your_card_from_the_app_options_closes_to_chats() {
+    use interweave_human_ui_model::{IdentityIntent, IdentityKey};
     let mut view = second_view();
     // One held: the app options offer Your card itself.
     let mut model = held_model(1);
@@ -6345,6 +6352,31 @@ fn a_save_on_your_card_from_the_app_options_closes_to_chats() {
     );
     assert!(!model.identities().identities_open(), "no list");
     assert!(view.window().get_list_shown(), "the Chats list");
+
+    // Your card again, then a page the model holds and the view has not
+    // drawn: what a close the Save told wrongly would close.
+    own_card(&mut view, &mut model);
+    let two = held_model(2);
+    let ids = model.identities_mut();
+    ids.held_changed(two.identities().held().to_vec())
+        .expect("two held");
+    ids.act(IdentityIntent::OpenIdentities, false);
+    let second = IdentityKey::new(endpoint_id("id1").as_str());
+    ids.act(IdentityIntent::OpenRow(second.clone()), false);
+    assert_eq!(
+        cards_page(&view),
+        interweave_human_ui_slint::CardsPage::OwnCard,
+        "control: Your card still drawn"
+    );
+    view.window().set_own_given("Augusta".into());
+    press(&view, text(UiText::Save));
+    page_turn(&mut view, &mut model, &behind);
+    assert_eq!(
+        model.identities().identity_page().map(|p| p.key),
+        Some(second),
+        "the model's page stands"
+    );
+    assert_eq!(view.window().get_page_subtitle(), "Name 1", "and is drawn");
 }
 
 /// Cards §5.2, "Leaving with unsaved changes": on the page of the

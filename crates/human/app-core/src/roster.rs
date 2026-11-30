@@ -29,9 +29,31 @@
 //!   row, and a change to the identity in front or to one not held writes
 //!   nothing
 //!   (`set_front_swaps_and_writes_the_row_and_an_unchanged_front_writes_nothing`);
+//!   a partly removed identity is brought in front without a row
+//!   (`a_partly_removed_identity_is_brought_in_front_and_no_row_names_it`);
 //! - an identity other than the first whose key cannot be opened is
 //!   asserted and leased as the first is, and given no key in its place
-//!   (`an_added_identity_without_its_key_is_leased_and_given_no_key`);
+//!   (`an_added_identity_without_its_key_is_leased_and_given_no_key`),
+//!   until a Remove of it deletes its rows (below);
+//! - Remove of an added identity runs its order -- the key path, the
+//!   platform key, the rows, the session's close, the administrative
+//!   remove -- and an act taken up past [`CHANGE_QUEUE_WAIT_MS`] takes
+//!   nothing ([`Roster::change`] has what each step is held to and its
+//!   test); from the rows' delete its identity is turned no more, handed
+//!   no command and never leased again in this run, and told
+//!   [`IdentityState::PartlyRemoved`] once a Remove of it ends not
+//!   finished
+//!   (`a_partly_removed_identity_is_never_leased_again_in_this_run`);
+//! - Make default and its Undo change the profile's default on a
+//!   connection of their own, one at a time, never on a partly removed
+//!   identity, and a route that is no identity only as the newest list
+//!   names it ([`Roster::change`]'s `make_default` has their tests);
+//! - on a roster a root asks to clean ([`Roster::cleaning`]; the
+//!   desktop's, not Android's), the endpoint list read at its moments
+//!   sets the default and the profile's facts, and the identity that
+//!   cannot come back -- its id unlisted, its key path empty -- leaves
+//!   with its rows ([`Roster::cleaning`] has the moments, the rule and
+//!   their tests);
 //! - every identity's client asks the FIRST identity's trust seed on each
 //!   trust connection it opens, the first's alone, one record of whether
 //!   one was answered shared by them all ([`Roster::first_seeded`];
@@ -85,20 +107,33 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use interweave_human_client_api::{ClientEvent, SessionProblem, SessionState};
-use interweave_human_store::identity_key::KeyCipher;
-use interweave_human_store::{HumanStore, OwnCard, StoreError};
+use interweave_human_store::identity_key::{self, KeyCipher};
+use interweave_human_store::{HumanStore, OwnCard, StorageHealth, StoreError};
 use interweave_human_transport_client::{
-    AddOutcome, AssertingBinding, ClientConfig, FirstSeed, FormAdd, Local, NodePeer, SeedAsk,
-    SessionBinding, Settle, Settled, TransportClient,
+    AddOutcome, AssertingBinding, ClientConfig, DefaultChange, DefaultEnd, EndpointsRead,
+    FirstSeed, FormAdd, Local, NodePeer, Removal, RemoveEnd, SeedAsk, SessionBinding, Settle,
+    Settled, Stopped, TransportClient, begin_remove,
 };
-use interweave_human_ui_model::{HeldIdentity, IDENTITY_CAP, IdentityKey, IdentityState};
-use interweave_local_client_api::AdminBinding;
+use interweave_human_ui_model::{
+    DefaultEnding, HeldIdentity, IDENTITY_CAP, IdentityKey, IdentityState, ProfileEndpoint,
+    ProfileFacts, RemoveEnding,
+};
+use interweave_local_client_api::{AdminBinding, EndpointAdminView};
 use interweave_profile_config::paths::ProfilePaths;
 use interweave_transport_api::{ChannelId, EndpointId};
 
 use crate::facade::FacadeSide;
 use crate::profile::KeySource;
-use crate::protocol::{AddAct, AddTold, CardSaved, Command, Start, Update};
+use crate::protocol::{
+    AddAct, AddTold, CardSaved, Command, Failure, IdentityAct, IdentityTold, Start, Update,
+};
+
+/// How long an act that changes an identity may wait in the facade's
+/// queue, from the person's press to the roster taking it up, in the
+/// caller's milliseconds: a Remove taken up at or past it takes nothing
+/// (`design/2026-11-04-identities.md` §7, "While Remove runs", Q-B1;
+/// `a_deletion_that_waited_past_its_bound_is_dropped`).
+pub const CHANGE_QUEUE_WAIT_MS: u64 = 5_000;
 
 /// What a roster is built from: what `ClientConfig` carries on `main`,
 /// with the identities besides the first and the profile's default.
@@ -192,7 +227,8 @@ pub enum SwitchOutcome {
     Unchanged,
     /// `to` is in front. `remembered` is the write of the last-front row:
     /// a failed write leaves the switch done and the next start in front
-    /// of what the row said before.
+    /// of what the row said before. `Ok(())` also when `to` is partly
+    /// removed and no row was written for it.
     Switched {
         /// The row's write.
         remembered: Result<(), StoreError>,
@@ -244,6 +280,35 @@ pub struct Roster<B: SessionBinding, A: AdminBinding> {
     held_more: Vec<EndpointId>,
     /// The add form, the settle, and what is told of them.
     adding: Adding<A>,
+    /// The identities whose rows a Remove deleted, in this process run:
+    /// each one's session closed for good, turned no more, handed no
+    /// command and never leased again, until it leaves or the process
+    /// ends (ADR-0061 decision 7, A 2026-11-28). Nothing stores it.
+    closed: BTreeSet<EndpointId>,
+    /// The one Remove whose administrative remove is waited for, by its
+    /// identity.
+    removal: Option<(EndpointId, Removal<A>)>,
+    /// What came of the identity acts, until the root takes it
+    /// ([`Self::take_change_told`]).
+    change_told: Vec<IdentityTold>,
+    /// The root asked for the endpoint list at its moments and the
+    /// clean-up rule ([`Self::cleaning`]); false until it does.
+    cleaning: bool,
+    /// The one list read running, with [`Self::default_ends`] as it was
+    /// when the read started.
+    list: Option<(EndpointsRead, u64)>,
+    /// A list moment came and no read started since.
+    list_owed: bool,
+    /// The endpoints the newest list that answered named: a route among
+    /// them that is no identity may be made the default by an Undo.
+    listed: Vec<EndpointId>,
+    /// The one change of the default whose answer is waited for.
+    default_change: Option<DefaultChange<A>>,
+    /// How many changes of the default have ended in this run: a list
+    /// read started at a lower count may have been answered from the
+    /// profile before that change applied, so its default is not taken
+    /// ([`Self::listed`]).
+    default_ends: u64,
 }
 
 /// The add form open now, the settle running, and what is told of them
@@ -359,7 +424,10 @@ fn identities(settled: Vec<Settled>) -> impl Iterator<Item = (EndpointId, Option
 /// and whether a Try again started the re-open. The key's state is not
 /// an input: an identity whose key cannot be used is leased as any
 /// other, and its page names the key (`KeyProblem`, identity-key §4.2)
-/// (`each_session_state_is_told_as_its_identity_state`).
+/// (`each_session_state_is_told_as_its_identity_state`). An identity
+/// whose rows a Remove deleted is not told from its session here: it is
+/// [`IdentityState::PartlyRemoved`], whatever its closed session says
+/// ([`Roster::change`]).
 pub(crate) const fn identity_state(
     session: &SessionState,
     for_room: bool,
@@ -493,6 +561,15 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
             factory: None,
             held_more: Vec::new(),
             adding: Adding::new(),
+            closed: BTreeSet::new(),
+            removal: None,
+            change_told: Vec::new(),
+            cleaning: false,
+            list: None,
+            list_owed: false,
+            listed: Vec::new(),
+            default_change: None,
+            default_ends: 0,
         };
         // An unreadable row is read as no row, so a start is not refused
         // over it (`the_front_at_start_is_the_last_held_else_the_default_else_the_first`);
@@ -517,6 +594,149 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
         self
     }
 
+    /// The roster, reading the profile's endpoint list at its moments and
+    /// applying the rule "An identity that cannot come back leaves with
+    /// nothing of it left" to what each list that answers says (ADR-0061
+    /// decision 7, A 2026-11-24; identities §7), with the factory's
+    /// administrative binding and key paths. The desktop asks it;
+    /// Android does not, where nothing yet handles an identity leaving
+    /// (Q-N5), and a roster not asked reads no list and deletes nothing
+    /// (`a_roster_not_told_to_clean_reads_no_list_and_deletes_nothing`).
+    ///
+    /// The moments: the first turn; an identity's session becoming ready,
+    /// which a reconnection to the daemon is; the list of identities
+    /// opening ([`AddAct::ListOpened`]); the Remove dialog opening
+    /// ([`IdentityAct::RemoveAsked`]); a Remove or a change of the default
+    /// ending. One read runs at a time, polled at each turn and never
+    /// awaited (`the_list_read_holds_no_identitys_turn`); a moment while
+    /// it runs reads again after it.
+    ///
+    /// What a list that answered does: its default is the roster's from
+    /// then on, unless a change of the default ended while it was read
+    /// (`a_list_read_before_a_change_ended_keeps_the_changed_default`),
+    /// the profile's facts are told
+    /// ([`IdentityTold::Profile`];
+    /// `a_list_that_names_another_default_moves_the_rosters`), and the
+    /// rows of every id it lacks whose key path holds no key file are
+    /// deleted -- never the first identity's, never an id a pending-add
+    /// record names -- a held one of them un-held and told
+    /// [`IdentityTold::Left`]
+    /// (`rows_of_an_id_the_list_lacks_with_an_empty_key_path_are_deleted_and_it_is_unheld`,
+    /// `an_identity_whose_key_file_is_there_keeps_its_rows`,
+    /// `the_rule_takes_no_pending_add_record_and_never_the_first_identity`).
+    /// A list that failed does nothing
+    /// (`nothing_is_deleted_on_a_list_that_failed`).
+    #[must_use]
+    pub const fn cleaning(mut self) -> Self {
+        self.cleaning = true;
+        self.list_owed = true;
+        self
+    }
+
+    /// A moment the endpoint list is read at, on a roster that cleans.
+    const fn list_moment(&mut self) {
+        if self.cleaning {
+            self.list_owed = true;
+        }
+    }
+
+    /// The list read, as far as it goes without waiting; one owed starts
+    /// when none runs.
+    fn poll_list(&mut self, now: u64)
+    where
+        A: AssertingBinding,
+    {
+        let Some(factory) = self.factory.as_ref() else {
+            return;
+        };
+        if self.list.is_none() && self.list_owed {
+            self.list_owed = false;
+            self.list = Some((EndpointsRead::new(&factory.admin, now), self.default_ends));
+        }
+        let Some((read, started_at)) = self.list.as_mut() else {
+            return;
+        };
+        let Some(answer) = read.poll(now) else {
+            return;
+        };
+        let stale_default = *started_at != self.default_ends;
+        self.list = None;
+        // A list that failed says nothing of the endpoints.
+        let Ok(views) = answer else {
+            return;
+        };
+        self.listed(&views, stale_default);
+    }
+
+    /// What a list that answered does: the default, the facts, the rule.
+    ///
+    /// `stale_default` when a change of the default -- a Make default or
+    /// its Undo -- ended after the read started: the daemon may have
+    /// answered before the change applied, so the list's default is not
+    /// taken and the facts tell the roster's own, the read back that the
+    /// change's end owes deciding
+    /// (`a_list_read_before_a_change_ended_keeps_the_changed_default`).
+    /// The rest of the answer is taken as from any read: a change of the
+    /// default changes no endpoint's presence, nor whether it is enabled,
+    /// so the held list, the endpoints and the rule read the same.
+    fn listed(&mut self, views: &[EndpointAdminView], stale_default: bool) {
+        if !stale_default {
+            self.default = views.iter().find(|v| v.default).map(|v| v.endpoint.clone());
+        }
+        self.listed = views.iter().map(|v| v.endpoint.clone()).collect();
+        self.stale = true;
+        self.change_told.push(IdentityTold::Profile(ProfileFacts {
+            endpoints: views
+                .iter()
+                .map(|v| ProfileEndpoint {
+                    key: IdentityKey::new(v.endpoint.as_str()),
+                    on: v.enabled,
+                })
+                .collect(),
+            default: self.default.as_ref().map(|e| IdentityKey::new(e.as_str())),
+        }));
+        let Some(factory) = self.factory.as_ref() else {
+            return;
+        };
+        // A record that cannot be read takes nothing: it may name an id.
+        let Ok(pending) = self.store.pending_adds() else {
+            return;
+        };
+        let mut ids: Vec<EndpointId> = self.store.identities_with_rows().unwrap_or_default();
+        for held in &self.held {
+            if !ids.contains(&held.endpoint) {
+                ids.push(held.endpoint.clone());
+            }
+        }
+        let first = self.first().clone();
+        let key_file = |id: &EndpointId| {
+            std::fs::symlink_metadata(identity_key::key_path(&factory.paths, id))
+                .is_ok_and(|m| m.file_type().is_file())
+        };
+        let gone: Vec<EndpointId> = ids
+            .into_iter()
+            .filter(|id| {
+                id != &first
+                    && !views.iter().any(|v| &v.endpoint == id)
+                    && !pending.contains(id)
+                    && !key_file(id)
+            })
+            .collect();
+        for id in gone {
+            // A delete that fails takes nothing: the next list tries again.
+            if self.store.remove_identity_rows(&id).is_err() || !self.holds(&id) {
+                continue;
+            }
+            // A Remove running for it is over: the view's own handles the
+            // leaving and ends as done (identities §7).
+            if self.removal.as_ref().is_some_and(|(e, _)| e == &id) {
+                self.removal = None;
+            }
+            self.unhold(&id);
+            self.change_told.push(IdentityTold::Left(id));
+        }
+    }
+
     /// Hold `endpoint`, made while the roster runs -- by an add form's
     /// Create, or found by a settle -- at once and with no restart, named
     /// by `alias` until its card is read. Its client is built as a held
@@ -524,7 +744,8 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
     /// first's seed, the node's `PeerId` cell, no channel), so its
     /// unadvertised assertion runs before its lease; its key is opened
     /// under the factory's custody, and one that cannot be is leased as
-    /// any other with no key. It is held last, and the root takes it with
+    /// any other with no key, until a Remove of it deletes its rows
+    /// ([`Self::change`]). It is held last, and the root takes it with
     /// [`Self::take_held_more`]. The identity in front does not change.
     ///
     /// # Errors
@@ -665,7 +886,8 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
 
     /// The identities in the order their sessions open and their turns
     /// run: the identity in front, then the default, then the rest in
-    /// held order.
+    /// held order. An identity whose rows a Remove deleted is in none: its
+    /// session is closed for good.
     #[must_use]
     pub fn open_order(&self) -> Vec<EndpointId> {
         self.order()
@@ -689,6 +911,14 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
                 order.push(i);
             }
         }
+        // Never turned again: its side's turn would hand the view the
+        // closed session's own event and write what its side still owes
+        // under the id, where nothing of it reaches the view or the store
+        // (`a_partly_removed_identity_is_never_leased_again_in_this_run`).
+        // What keeps it unleased is its client's: a closed client never
+        // leaves `Closed` (transport-client's
+        // `a_degrade_returns_to_refused_and_never_leaves_closed`).
+        order.retain(|&i| !self.closed.contains(&self.held[i].endpoint));
         order
     }
 
@@ -724,10 +954,26 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
         for i in self.order() {
             let updates = self.held[i].side.turn(now).await;
             self.stale |= !updates.is_empty();
+            // A session ready again is a reconnection: a list moment.
+            if updates.iter().any(|u| {
+                matches!(
+                    u,
+                    Update::Client(ClientEvent::Session(SessionState::Ready { .. }))
+                )
+            }) {
+                self.list_moment();
+            }
             routed.push((i, updates));
         }
         self.poll_adding(now);
-        self.route(routed)
+        let routed = self.route(routed);
+        // After the routing, which names identities by their index: a
+        // Remove done here, or the rule, takes its identity out of the
+        // held list.
+        self.poll_removal(now);
+        self.poll_default(now);
+        self.poll_list(now);
+        routed
     }
 
     /// Carry out what the person did with the add form or the list of
@@ -857,7 +1103,10 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
                 let _ = form.add.leave(&mut local);
                 self.adding.owed = true;
             }
-            AddAct::ListOpened => self.adding.owed = true,
+            AddAct::ListOpened => {
+                self.adding.owed = true;
+                self.list_moment();
+            }
             AddAct::PreparePhoto { chosen, seq } => {
                 // Off the turn, as the own card's photo is: a large file
                 // takes its decode's time, and no identity's turn waits
@@ -882,6 +1131,7 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
             }
         }
         self.poll_adding(now);
+        self.poll_list(now);
     }
 
     /// What came of the add form's acts and of the settles since this
@@ -1061,6 +1311,16 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
     }
 
     /// Carry out `command` as `identity`. `None` when it is not held.
+    ///
+    /// An identity whose rows a Remove deleted is handed no command: each
+    /// is refused here, before its facade side, which would write under
+    /// its id -- a send commits its pending row first, a Save writes a
+    /// card row, a contact change writes the contact -- where the client
+    /// admits nothing to its store for that identity (ADR-0061 decision
+    /// 7; `from_the_deletion_no_save_writes_under_the_id`,
+    /// `from_the_deletion_no_send_writes_under_the_id`,
+    /// `from_the_deletion_no_contact_change_writes_under_the_id`). Its
+    /// Try again is refused alike, so nothing leases it again.
     pub async fn execute(
         &mut self,
         identity: &EndpointId,
@@ -1068,6 +1328,18 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
         now: u64,
     ) -> Option<Routed> {
         let i = self.index(identity)?;
+        if self.closed.contains(identity) {
+            // "The store cannot record it now" is what the person is
+            // shown of it: nothing of that identity is recorded until it
+            // leaves or the process ends.
+            return Some(vec![(
+                identity.clone(),
+                vec![Update::Failed {
+                    command,
+                    why: Failure::StorageUnavailable,
+                }],
+            )]);
+        }
         let reopen = matches!(command, Command::Reopen);
         let updates = self.held[i].side.execute(command, now).await;
         if reopen
@@ -1080,6 +1352,299 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
         }
         self.stale = true;
         Some(self.route(vec![(i, updates)]))
+    }
+
+    /// Carry out what the person did that changes an identity, which
+    /// the person asked at `asked_at` on the caller's clock, `now` being
+    /// when the roster takes it up; what came of it is
+    /// [`Self::take_change_told`]'s. A roster given no [`AddFactory`]
+    /// changes no identity: the key's custody and the administrative
+    /// binding are the factory's.
+    ///
+    /// [`IdentityAct::Remove`] runs Remove's order (ADR-0061 decision 7;
+    /// identities §7), each step's failure ending it where it stopped:
+    /// - taken up at or past [`CHANGE_QUEUE_WAIT_MS`] from the press, it
+    ///   takes nothing and ends `Refused`, the key still at its path
+    ///   (Q-B1; `a_deletion_that_waited_past_its_bound_is_dropped`);
+    /// - refused with nothing touched, `Refused`: an identity not held,
+    ///   the first, the default, a store that cannot write, or a Remove
+    ///   already running
+    ///   (`remove_is_refused_on_the_first_the_default_and_a_degraded_store_with_nothing_touched`);
+    /// - the key path's unlink or removal failed: `Refused`, nothing
+    ///   changed; the key file unlinked and its directory not synced, or
+    ///   the platform key not retired: `Unfinished`, the key removed, the
+    ///   rows there and the session untouched
+    ///   (`a_key_directory_that_cannot_be_synced_ends_unfinished`,
+    ///   `a_remove_stopped_at_the_platform_key_leaves_the_identity_receiving`);
+    /// - the rows' delete refused -- a statement, or the write lock held
+    ///   past the store's busy timeout -- `Unfinished`: every row kept and
+    ///   the session untouched, so the identity receives with no break
+    ///   (`a_failed_delete_leaves_the_session_leased_and_the_identity_receiving`);
+    /// - on the delete's success, in this same act and with no turn of
+    ///   that identity between, its session closed by the close that
+    ///   commits none of what it hands back
+    ///   ([`FacadeSide::close_for_remove`], awaited: at most the IPC
+    ///   client's close wait, and an open on its way first;
+    ///   `the_session_closes_after_the_rows_are_gone_and_the_remove_is_sent_after_it`,
+    ///   `what_the_close_hands_back_is_committed_nowhere_and_told_to_no_view`);
+    ///   from then on it is turned no more and handed no command;
+    /// - then the administrative remove, polled at each turn and never
+    ///   awaited (`the_calls_of_a_remove_hold_no_other_identitys_turn`):
+    ///   done un-holds the identity, the default -- else the first --
+    ///   coming in front when it was in front, with no last-front row
+    ///   written (the delete took one naming it, and the next start
+    ///   resolves no row to the default; Q-N6); not finished leaves it
+    ///   held and told [`IdentityState::PartlyRemoved`]
+    ///   (`a_remove_done_unholds_it_and_brings_the_default_in_front_when_it_was_in_front`).
+    ///
+    /// While a Remove runs its identity is told as it was before it was
+    /// pressed, and partly removed only at its end
+    /// (`while_a_remove_runs_its_row_is_told_as_before_and_partly_removed_only_at_its_end`).
+    /// A Remove again of a partly removed identity runs the same order:
+    /// its key path holds nothing and its rows are gone, so it completes
+    /// once the device removes the endpoint
+    /// (`a_remove_again_on_a_partly_removed_identity_completes`).
+    ///
+    /// [`IdentityAct::RemoveAsked`] tells the count of that identity's
+    /// messages that may already have arrived, its own alone, and none
+    /// for an identity whose rows are gone
+    /// (`the_count_the_dialog_asks_is_that_identitys_alone`).
+    pub async fn change(&mut self, act: IdentityAct, asked_at: u64, now: u64)
+    where
+        A: AssertingBinding,
+    {
+        // An act may change what is told, as a command may.
+        self.stale = true;
+        match act {
+            IdentityAct::RemoveAsked(identity) => {
+                // The dialog's opening is a list moment: the default the
+                // Remove is judged against is the newest list's.
+                self.list_moment();
+                if let Some(side) = self.side(&identity) {
+                    let count = if self.closed.contains(&identity) {
+                        0
+                    } else {
+                        u64::try_from(side.client().may_have_reached_count()).unwrap_or(u64::MAX)
+                    };
+                    self.change_told
+                        .push(IdentityTold::RemoveCount { identity, count });
+                }
+            }
+            IdentityAct::Remove(identity) => {
+                if let Some(ending) = self.remove(&identity, asked_at, now).await {
+                    self.list_moment();
+                    self.change_told
+                        .push(IdentityTold::RemoveEnded { identity, ending });
+                }
+                self.poll_removal(now);
+            }
+            IdentityAct::MakeDefault(to) => {
+                if let Some(ending) = self.make_default(&to, now) {
+                    self.change_told
+                        .push(IdentityTold::DefaultEnded { to, ending });
+                }
+                self.poll_default(now);
+            }
+        }
+        self.poll_list(now);
+    }
+
+    /// Start making `to` the default (cards §5.2, Make default and its
+    /// Undo; Q-B3): how it ended when it ended before anything was sent.
+    /// Refused with nothing asked of the device: an endpoint that is
+    /// neither a held identity nor a route the newest list named, a
+    /// partly removed identity -- its page offers Remove alone -- and a
+    /// change asked while one runs
+    /// (`make_default_is_refused_on_an_identity_not_held_or_partly_removed`,
+    /// `a_second_change_while_one_runs_is_refused`). The change goes on a
+    /// connection of its own, polled at each turn and never awaited
+    /// (`the_change_holds_no_identitys_turn`).
+    fn make_default(&mut self, to: &EndpointId, now: u64) -> Option<DefaultEnding>
+    where
+        A: AssertingBinding,
+    {
+        let held = self.holds(to);
+        let known = if held {
+            !self.closed.contains(to)
+        } else {
+            self.listed.contains(to)
+        };
+        if !known || self.default_change.is_some() {
+            return Some(DefaultEnding::Refused);
+        }
+        let Some(factory) = self.factory.as_ref() else {
+            return Some(DefaultEnding::Refused);
+        };
+        self.default_change = Some(DefaultChange::new(
+            Arc::clone(&factory.admin),
+            to.clone(),
+            now,
+        ));
+        None
+    }
+
+    /// The change of the default, as far as it goes without waiting: set,
+    /// it is the roster's default
+    /// (`make_default_moves_the_default_and_its_undo_moves_it_back`);
+    /// refused or not known, the default stays what the roster held
+    /// until a list says otherwise (`a_refused_make_default_changes_nothing`).
+    /// Either way its end is a list moment.
+    fn poll_default(&mut self, now: u64)
+    where
+        A: AssertingBinding,
+    {
+        let Some(change) = self.default_change.as_mut() else {
+            return;
+        };
+        let Some(end) = change.poll(now) else {
+            return;
+        };
+        let to = change.endpoint().clone();
+        self.default_change = None;
+        self.default_ends += 1;
+        self.stale = true;
+        self.list_moment();
+        let ending = match end {
+            DefaultEnd::Set => {
+                self.default = Some(to.clone());
+                DefaultEnding::Done
+            }
+            DefaultEnd::Refused => DefaultEnding::Refused,
+            DefaultEnd::Unknown => DefaultEnding::Unknown,
+        };
+        self.change_told
+            .push(IdentityTold::DefaultEnded { to, ending });
+    }
+
+    /// Remove's local steps, up to the remove sent: how it ended when it
+    /// ended before that.
+    async fn remove(
+        &mut self,
+        identity: &EndpointId,
+        asked_at: u64,
+        now: u64,
+    ) -> Option<RemoveEnding>
+    where
+        A: AssertingBinding,
+    {
+        if now.saturating_sub(asked_at) >= CHANGE_QUEUE_WAIT_MS {
+            return Some(RemoveEnding::Refused);
+        }
+        let Some(i) = self.index(identity) else {
+            return Some(RemoveEnding::Refused);
+        };
+        if i == 0
+            || self.default.as_ref() == Some(identity)
+            || self.store.health() == StorageHealth::Degraded
+            || self.removal.is_some()
+        {
+            return Some(RemoveEnding::Refused);
+        }
+        let Some(factory) = self.factory.as_ref() else {
+            return Some(RemoveEnding::Refused);
+        };
+        // `closed` is set exactly when an earlier Remove's rows delete
+        // succeeded, so a stop in one of Remove's own steps (the key path,
+        // the platform key, the rows) on such an identity leaves it partly
+        // removed: its rows are gone, and `Unfinished` ("the identity is
+        // still here") or `Refused` ("nothing changed") would be false
+        // (identities §7: each Remove again ends as the first did)
+        // (`a_remove_again_stopped_before_the_send_stays_partly_removed`,
+        // `a_remove_again_whose_key_step_is_refused_stays_partly_removed`,
+        // `a_remove_again_whose_delete_is_refused_stays_partly_removed`).
+        // The guards above take no step and stay `Refused`: the act itself
+        // was not taken up.
+        let stopped = |ending| {
+            if self.closed.contains(identity) {
+                RemoveEnding::UnfinishedRows
+            } else {
+                ending
+            }
+        };
+        let keys = match begin_remove(
+            Arc::clone(&factory.admin),
+            identity.clone(),
+            &factory.paths,
+            &*factory.cipher,
+        ) {
+            Ok(keys) => keys,
+            Err(Stopped::KeyPath) => return Some(stopped(RemoveEnding::Refused)),
+            // The key file is gone, its removal not synced: told as a
+            // Remove stopped after the key, never as nothing changed
+            // (`a_key_directory_that_cannot_be_synced_ends_unfinished`).
+            Err(Stopped::KeyPathUnsynced | Stopped::PlatformKey) => {
+                return Some(stopped(RemoveEnding::Unfinished));
+            }
+        };
+        // A busy store -- the write lock held past its busy timeout --
+        // is a refusal of the delete too: every row kept, the session
+        // untouched, and the store's own health as that error left it.
+        let Ok(deleted) = keys.delete_rows(&mut self.store) else {
+            return Some(stopped(RemoveEnding::Unfinished));
+        };
+        // Closed once: a Remove again finds the session closed already.
+        if self.closed.insert(identity.clone()) {
+            self.held[i].side.close_for_remove().await;
+        }
+        self.removal = Some((identity.clone(), deleted.send(now)));
+        None
+    }
+
+    /// The administrative remove, as far as it goes without waiting.
+    fn poll_removal(&mut self, now: u64)
+    where
+        A: AssertingBinding,
+    {
+        let Some((_, removal)) = self.removal.as_mut() else {
+            return;
+        };
+        let Some(end) = removal.poll(now) else {
+            return;
+        };
+        let Some((identity, _)) = self.removal.take() else {
+            return;
+        };
+        self.stale = true;
+        self.list_moment();
+        let ending = match end {
+            RemoveEnd::Done => {
+                self.unhold(&identity);
+                RemoveEnding::Done
+            }
+            RemoveEnd::NotFinished => RemoveEnding::UnfinishedRows,
+        };
+        self.change_told
+            .push(IdentityTold::RemoveEnded { identity, ending });
+    }
+
+    /// Take `identity` out of everything the roster holds of it: the
+    /// held list, its alias, the endpoints a client may lease, the queue
+    /// of identities waiting to be held. When it was in front, the
+    /// default comes in front, else the first, and no last-front row is
+    /// written (Q-N6).
+    fn unhold(&mut self, identity: &EndpointId) {
+        let Some(i) = self.index(identity) else {
+            return;
+        };
+        self.held.remove(i);
+        self.aliases.remove(identity);
+        self.endpoints.retain(|e| e != identity);
+        self.tried_again.remove(identity);
+        self.closed.remove(identity);
+        self.held_more.retain(|e| e != identity);
+        self.adding.unheld.retain(|(e, _)| e != identity);
+        if &self.front == identity {
+            self.front = self.resolve(None);
+        }
+        self.stale = true;
+    }
+
+    /// What came of the identity acts since this was last asked, in
+    /// order. The root tells the view the held list
+    /// ([`Self::held_if_changed`]) before these, so a Remove done is told
+    /// after the list without its identity.
+    pub fn take_change_told(&mut self) -> Vec<IdentityTold> {
+        std::mem::take(&mut self.change_told)
     }
 
     /// Each identity's updates, the first's connectivity given to every
@@ -1102,7 +1667,12 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
             routed.push((self.held[i].endpoint.clone(), updates));
         }
         if !told.is_empty() {
-            for held in self.held.iter().skip(1) {
+            for held in self
+                .held
+                .iter()
+                .skip(1)
+                .filter(|h| !self.closed.contains(&h.endpoint))
+            {
                 match routed.iter_mut().find(|(e, _)| e == &held.endpoint) {
                     Some((_, updates)) => updates.extend(told.iter().cloned()),
                     None => routed.push((held.endpoint.clone(), told.clone())),
@@ -1113,7 +1683,14 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
     }
 
     /// Bring `to` in front and write the last-front row: the facade's
-    /// half of a switch. The model side's half runs before it, on its own
+    /// half of a switch. A partly removed identity (one in `closed`) is
+    /// brought in front all the same but no row names it: its rows were
+    /// deleted by its Remove, and a row written now would be one the
+    /// Remove's end or the clean-up rule has to delete again, so the store
+    /// admits no write for it; the switch answers `remembered: Ok(())`,
+    /// since nothing was asked of the store and nothing failed
+    /// (`a_partly_removed_identity_is_brought_in_front_and_no_row_names_it`).
+    /// The model side's half runs before it, on its own
     /// thread, and sends the old front's commands ahead of this
     /// ([`crate::ModelSide::switch`]); each command names the identity it
     /// runs as, whatever is in front when it arrives
@@ -1124,9 +1701,12 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
             return SwitchOutcome::Unchanged;
         }
         self.front = to.clone();
-        SwitchOutcome::Switched {
-            remembered: self.store.set_last_front(to),
-        }
+        let remembered = if self.closed.contains(to) {
+            Ok(())
+        } else {
+            self.store.set_last_front(to)
+        };
+        SwitchOutcome::Switched { remembered }
     }
 
     /// The held identities as the view is told them
@@ -1165,6 +1745,17 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
                 .told
                 .as_ref()
                 .and_then(|told| told.iter().find(|h| h.key == key));
+            let closed = self.closed.contains(endpoint);
+            // Its Remove still runs: told as it was before, so a Remove
+            // that then finishes never shows it partly removed
+            // (identities §7).
+            if closed
+                && self.removal.as_ref().map(|(e, _)| e) == Some(endpoint)
+                && let Some(before) = before
+            {
+                out.push(before.clone());
+                continue;
+            }
             let card_name = match self.store.own_card(endpoint) {
                 Ok(card) => card.as_ref().and_then(crate::cards::chosen_card_name),
                 Err(_) => before.and_then(|h| h.card_name.clone()),
@@ -1183,24 +1774,33 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
                 key,
                 card_name,
                 alias: self.aliases.get(endpoint).cloned().unwrap_or_default(),
-                state: identity_state(
-                    session,
-                    client.retrying_for_room(),
-                    self.tried_again.contains(endpoint),
-                ),
+                state: if closed {
+                    IdentityState::PartlyRemoved
+                } else {
+                    identity_state(
+                        session,
+                        client.retrying_for_room(),
+                        self.tried_again.contains(endpoint),
+                    )
+                },
                 is_first: i == 0,
                 is_default: self.default.as_ref() == Some(endpoint),
                 unread,
-                not_sent: held.side.not_sent(),
+                // What its closed side last reported is of rows gone.
+                not_sent: !closed && held.side.not_sent(),
             });
         }
         out
     }
 
-    /// Close every identity's session: their leases are released.
+    /// Close every identity's session: their leases are released. An
+    /// identity whose rows a Remove deleted was closed then, and is not
+    /// closed again.
     pub async fn close(&mut self) {
         for held in &mut self.held {
-            held.side.close().await;
+            if !self.closed.contains(&held.endpoint) {
+                held.side.close().await;
+            }
         }
     }
 }

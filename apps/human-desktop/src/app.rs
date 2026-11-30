@@ -151,6 +151,10 @@ impl<S: Surface, O: Opener> App<S, O> {
         // (`ipc.rs`, `Roster::adding`), so this root can add: Add and Add
         // another identity are drawn, and their acts reach the roster.
         side.can_add(true);
+        // And with it the roster changes identities (`Roster::change`):
+        // Remove and Make default are drawn on an identity's page, and
+        // their acts reach the roster, stamped as each pump takes them.
+        side.can_change(true);
         // Each pump ends with `page_turn` (below), which draws the page of
         // an identity behind the front and carries out what is done on it.
         side.carries_pages(true);
@@ -242,6 +246,12 @@ impl<S: Surface, O: Opener> App<S, O> {
                     log(&format!("add: {}", told.class()));
                     self.side.add_told(told);
                 }
+                // Likewise: the class alone
+                // (`the_remove_logs_classes_and_never_an_id_an_alias_or_a_name`).
+                FromFacade::Identity(told) => {
+                    log(&format!("identity: {}", told.class()));
+                    self.side.change_told(told);
+                }
                 FromFacade::ListingFailed => {
                     self.listing_failed = true;
                     log("the message store could not be listed");
@@ -272,6 +282,17 @@ impl<S: Surface, O: Opener> App<S, O> {
         // render then shows what they did to the form.
         for act in self.side.take_add_acts() {
             if !stopped && !facade.add(act) {
+                log("the transport side has stopped");
+                stopped = true;
+            }
+        }
+        // The acts that change an identity, taken from the overflow and
+        // the Remove dialog just above, stamped now: the press's moment,
+        // from which the roster bounds how long one waits in the facade's
+        // queue.
+        let asked = std::time::Instant::now();
+        for act in self.side.take_identity_change_acts() {
+            if !stopped && !facade.change(act, asked) {
                 log("the transport side has stopped");
                 stopped = true;
             }
@@ -465,9 +486,12 @@ mod tests {
             session_class(&SessionState::StorageDegraded),
             "storage degraded"
         );
-        // Never written by the shipped desktop
-        // (`tests/log_lines.rs::a_closed_session_writes_no_closed_line`):
-        // its text is held here alone.
+        // Never written by the shipped desktop: not at its close
+        // (`tests/log_lines.rs::a_closed_session_writes_no_closed_line`),
+        // and not by a Remove, whose identity's side is turned no more
+        // once its session is closed, so its `Closed` is never taken
+        // (`tests/removing.rs::a_remove_writes_no_closed_line`). Its text
+        // is held here alone.
         assert_eq!(session_class(&SessionState::Closed), "closed");
     }
 }

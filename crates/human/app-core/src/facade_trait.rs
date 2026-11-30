@@ -11,7 +11,7 @@ use interweave_local_client_api::AdminBinding;
 use interweave_transport_api::EndpointId;
 
 use crate::facade::FacadeSide;
-use crate::protocol::{AddAct, AddTold, Command, Start};
+use crate::protocol::{AddAct, AddTold, Command, IdentityAct, IdentityTold, Start};
 use crate::roster::{Roster, Routed, SwitchOutcome};
 
 /// What a root's facade thread drives: the roster a client composes
@@ -67,6 +67,19 @@ pub trait Facade {
     fn take_add_told(&mut self) -> Vec<AddTold> {
         Vec::new()
     }
+    /// Carry out what the person did that changes an identity, asked at
+    /// `asked_at` and taken up at `now`, on the caller's clock
+    /// ([`Roster::change`]). A facade that changes no identity does
+    /// nothing and tells nothing.
+    fn change(&mut self, act: IdentityAct, asked_at: u64, now: u64) -> impl Future<Output = ()> {
+        let _ = (act, asked_at, now);
+        std::future::ready(())
+    }
+    /// What came of the identity acts since last asked; none from a
+    /// facade that changes no identity.
+    fn take_change_told(&mut self) -> Vec<IdentityTold> {
+        Vec::new()
+    }
 }
 
 impl<B: SessionBinding, A: AssertingBinding> Facade for Roster<B, A> {
@@ -116,6 +129,12 @@ impl<B: SessionBinding, A: AssertingBinding> Facade for Roster<B, A> {
     }
     fn take_add_told(&mut self) -> Vec<AddTold> {
         Roster::take_add_told(self)
+    }
+    async fn change(&mut self, act: IdentityAct, asked_at: u64, now: u64) {
+        Roster::change(self, act, asked_at, now).await;
+    }
+    fn take_change_told(&mut self) -> Vec<IdentityTold> {
+        Roster::take_change_told(self)
     }
 }
 

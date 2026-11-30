@@ -3149,15 +3149,22 @@ impl View {
             said: identities,
             focus: identity_focus,
             page_focus,
+            appears,
         } = self
             .identities
             .render(&self.window, model, &self.shared, self.host);
         if let Some(target) = identity_focus {
             self.focus_key(target.to_owned());
         }
-        // A control of a page this render may have made.
+        // A control of a page this render may have made: on a page it
+        // opened, or one the request's own act makes (the Remove dialog's
+        // Cancel, the overflow button a change brings back).
         if let Some(target) = page_focus {
-            self.focus_page_control(target);
+            if appears {
+                self.focus_new_control(target, true);
+            } else {
+                self.focus_page_control(target);
+            }
         }
         let said = [
             conversation,

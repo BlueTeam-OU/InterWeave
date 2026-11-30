@@ -15,20 +15,28 @@
 //! libp2p, a daemon or IPC, and nothing claims more than the transport
 //! proved: `Accepted` is remote queue admission, never read or seen.
 
+mod admin_call;
 mod backoff;
 mod client;
+mod endpoint_admin;
 mod identity_add;
+mod identity_remove;
 mod problem;
 mod queue;
 mod trust;
 
+pub use admin_call::ADD_WAIT_MS;
 pub use client::{
     AssertingBinding, CancelledSend, ClientConfig, OPEN_WAIT_MS, STATUS_WAIT_MS, SessionBinding,
     TransportClient, WallClock,
 };
+pub use endpoint_admin::{DefaultChange, DefaultEnd, EndpointsRead, ListFailed};
 pub use identity_add::{
-    ADD_WAIT_MS, AddOutcome, AliasRule, Ended, FormAdd, KeptBecause, Left, Local, PendingAddStore,
-    SeedAsk, Settle, Settled,
+    AddOutcome, AliasRule, Ended, FormAdd, KeptBecause, Left, Local, PendingAddStore, SeedAsk,
+    Settle, Settled,
+};
+pub use identity_remove::{
+    IdentityRows, KeysTaken, Removal, RemoveEnd, RowsDeleted, RowsKept, Stopped, begin_remove,
 };
 pub use trust::{FirstSeed, NodePeer};
 // The caller-facing vocabulary lives in `interweave-human-client-api`,

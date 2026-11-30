@@ -114,6 +114,9 @@ export struct IdListRow {
 export struct IdListView {
     statement: string,
     unlisted: string,
+    // IdentityNoDefault above the rows, while no identity held is the
+    // default (cards section 5.2): a focus stop, as the lines above it.
+    no-default: string,
     rows: [IdListRow],
     // Add an identity, on a root that can add.
     add-shown: bool,
@@ -678,6 +681,12 @@ export component IdentitySwitcher inherits Rectangle {
         root.want = key;
         root.seq += 1;
     }
+    // A stop the window asks for from outside -- "row:<n>", the row that
+    // takes the place of one that left (identities F22) -- by a new
+    // `asked-seq`.
+    in property <string> asked;
+    in property <int> asked-seq;
+    changed asked-seq => { root.go(root.asked); }
     // The scrim: a press on it closes the switcher.
     TouchArea {
         clicked => {
@@ -1108,6 +1117,17 @@ export component YourIdentities inherits VerticalLayout {
         rtl: root.rtl;
         focus-seq: root.focus-seq;
         focus-wanted: root.focus-target == "identities-unlisted";
+        focused(k) => { root.focused(k); }
+        keyboard-mode(on) => { root.keyboard-mode(on); }
+    }
+    if root.view.no-default != "": IdNote {
+        look: root.look;
+        text: root.view.no-default;
+        said: root.view.no-default;
+        focus-key: "identities-no-default";
+        rtl: root.rtl;
+        focus-seq: root.focus-seq;
+        focus-wanted: root.focus-target == "identities-no-default";
         focused(k) => { root.focused(k); }
         keyboard-mode(on) => { root.keyboard-mode(on); }
     }

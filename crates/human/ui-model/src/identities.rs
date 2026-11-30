@@ -23,6 +23,11 @@
 use unicode_segmentation::UnicodeSegmentation as _;
 
 use crate::identity_add::{AddForm, AddFrom, AddValues};
+use crate::identity_default::{
+    ChangeKind, DefaultEnding, Previous, RunningChange, SnackbarUndo, UndoOffer,
+};
+use crate::identity_profile::ProfileFacts;
+use crate::identity_remove::{RemoveDialog, RemoveDialogView, RemoveEnding};
 use crate::labels::{HostText, UiText, by_count, fill, isolated, placeholder_en};
 
 /// How many identities a profile holds at most: the profile's endpoint
@@ -82,8 +87,17 @@ pub enum IdentityState {
     /// The advertise assertion failed, so no lease was taken (§5.2,
     /// `IdentityNotHidden`), with Try again.
     NotHidden,
-    /// No lease, or its endpoint is turned off (cards §5.7.6).
+    /// No lease, or its endpoint is turned off (cards §5.7.6); never an
+    /// identity in the span of a Remove that did not finish, which is
+    /// [`Self::PartlyRemoved`].
     Unavailable,
+    /// A Remove of it ended after its rows were deleted and before the
+    /// device was known to have removed the endpoint (identities §7): its
+    /// session is closed, it cannot send or receive, and its line is
+    /// `IdentityPartlyRemoved` in place of every other state's, with no
+    /// Try again, until it leaves or the process ends
+    /// (`a_partly_removed_identity_reads_so_on_its_row_the_switcher_and_the_composer_and_cannot_send`).
+    PartlyRemoved,
 }
 
 /// One identity as the root reads it.
@@ -307,6 +321,21 @@ pub enum FrontOutcome {
     /// identity: the root opens the add form, whose back arrow returns to
     /// where it was opened from (identities §6.2).
     OpenAdd(AddFrom),
+    /// Remove was chosen in an identity's overflow and its dialog opened
+    /// ([`Identities::remove_dialog`]): the root asks the count of its
+    /// messages that may already have arrived
+    /// ([`Identities::remove_count`]). Never [`Self::AskDiscard`], whatever
+    /// the editor holds
+    /// (`remove_opens_its_own_dialog_and_never_card_discard_changes`).
+    RemoveAsked(IdentityKey),
+    /// The dialog's Remove was pressed: the root runs Remove and tells
+    /// how it ended ([`Identities::remove_ended`]).
+    Removing(IdentityKey),
+    /// Make default, or the Undo of one, was chosen: the root makes this
+    /// endpoint the profile's default -- on an Undo, possibly a route
+    /// that is no identity, by its `EndpointId` -- and tells how it ended
+    /// ([`Identities::default_ended`]). Nothing switches.
+    SettingDefault(IdentityKey),
 }
 
 /// Which notification was opened (identities §9).
@@ -364,6 +393,20 @@ pub enum IdentityIntent {
     ClosePage,
     /// The card editor's Add another identity, with one identity held.
     AddAnother,
+    /// Remove this identity, chosen in the overflow of that identity's
+    /// page, or of the card editor while it is in front: its dialog opens.
+    Remove(IdentityKey),
+    /// The Remove dialog's Cancel, Enter on it, Escape, Back or a press
+    /// outside the dialog: it closes with nothing changed, unless Remove
+    /// runs, when nothing happens (F29).
+    RemoveCancel,
+    /// The Remove dialog's Remove: it runs, once.
+    RemoveConfirm,
+    /// Make default, chosen in the overflow of that identity's page, or
+    /// of the card editor while it is in front: it runs at once.
+    MakeDefault(IdentityKey),
+    /// Undo on a change's snackbar, by the snackbar's id.
+    UndoChange(u64),
 }
 
 /// Where an act asks focus to go (identities §11's focus table).
@@ -382,6 +425,27 @@ pub enum IdentityFocus {
     Row,
     /// `IdentityLimit` under Add: Add was chosen at the bound (F8).
     Limit,
+    /// The Remove dialog's Cancel: it opened (F10).
+    RemoveCancel,
+    /// The overflow button of the page the Remove dialog was opened from:
+    /// the dialog was cancelled, or Remove ended refused or not finished
+    /// (cards §9's focus table, F29); or of the page a change of the
+    /// default runs on ([`Identities::changed_page`]): its Undo was
+    /// chosen.
+    OverflowButton,
+    /// The title of the page a change of the default ran on
+    /// ([`Identities::changed_page`]), when focus is still on its
+    /// overflow button: the change ended and left that page's overflow
+    /// with no item, so no button is drawn (identities F31). Focus
+    /// anywhere else stays (cards §5.2, "While a change runs").
+    TitleIfOnOverflow,
+    /// Chats' title: a Remove left one identity (F11, F22).
+    ChatsTitle,
+    /// An identity left the list by the rule (F22): focus goes to the row
+    /// [`Identities::focus_row`] names when it was on the row of the
+    /// identity that left ([`Identities::focus_from`]), in Your identities
+    /// or the switcher, and otherwise stays where it was.
+    RowIfOnLeft,
 }
 
 /// The switch's snackbar while it is up, by its id: a Switch back or a
@@ -581,11 +645,38 @@ pub struct AliasLine {
     pub copied: UiText,
 }
 
+/// What an item of an identity's overflow does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PageItem {
+    /// `MakeDefault`: [`IdentityIntent::MakeDefault`].
+    MakeDefault,
+    /// `RemoveIdentity`: [`IdentityIntent::Remove`].
+    Remove,
+}
+
+/// One item of an identity's overflow (cards §5.2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OverflowItem {
+    /// What it does.
+    pub item: PageItem,
+    /// Its label.
+    pub text: UiText,
+    /// Drawn disabled, opening nothing: Remove while the store cannot
+    /// write (identities acceptance 11d;
+    /// `remove_is_disabled_while_the_store_is_degraded_and_opens_no_dialog`),
+    /// and every item while a change of the default runs (cards §5.2,
+    /// "While a change runs";
+    /// `while_a_change_runs_its_items_remove_everywhere_and_undo_are_disabled`).
+    pub disabled: bool,
+}
+
 /// The page of an identity, opened from its row of Your identities
 /// (cards §5.2; identities §6.2 step 4), apart from its card's fields,
-/// which are that identity's own model's. It has no overflow while two
-/// or more are held: Make default and Remove land together, later
-/// (architect-cto's ruling of 2026-11-28, plan §30; Q-A1 (a)).
+/// which are that identity's own model's. Its overflow holds Make default
+/// and Remove where each is offered, on a root that changes identities
+/// ([`Identities::set_changes`]). A partly removed identity's page is the
+/// app bar, `KeyMissing`, the alias line and an overflow of Remove alone
+/// (identities §7).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IdentityPageView {
     /// Whose page it is.
@@ -600,8 +691,31 @@ pub struct IdentityPageView {
     /// The back arrow's accessible name, `BackToIdentities`.
     pub back: UiText,
     /// The add form's values that Done did not write: the editor opens
-    /// holding them as unsaved changes, for this session (F9).
+    /// holding them as unsaved changes, for this session (F9); never on a
+    /// partly removed identity's page, which has no card field.
     pub unsaved: Option<AddValues>,
+    /// Its overflow's items, in their order; none draws no overflow
+    /// button, unless a change runs on this page (`changing`).
+    pub overflow: Vec<OverflowItem>,
+    /// While a change of the default chosen on this page runs: the
+    /// overflow button's accessible name, `IdentityChanging`, the button
+    /// drawn with a progress indicator in place of its icon (cards §5.2,
+    /// "While a change runs").
+    pub changing: Option<Said>,
+    /// `IdentityIsDefault`, on the default identity's page.
+    pub is_default: Option<UiText>,
+    /// `IdentityDefaultHelp` under it.
+    pub default_help: Option<UiText>,
+    /// `IdentityRemoveDefault`, on an added identity that is the default:
+    /// why it offers no Remove. Never on the first identity, which Remove
+    /// is not offered on for another reason.
+    pub remove_default: Option<UiText>,
+    /// `IdentityDefaultNeedsOn`, on the page of an identity that is turned
+    /// off: why it offers no Make default (cards §5.2).
+    pub needs_on: Option<UiText>,
+    /// `KeyMissing`, on a partly removed identity's page, which then draws
+    /// no card field, photo control or Save (identities §7).
+    pub key_missing: Option<UiText>,
 }
 
 /// Your identities (cards §5.1, identities §6.1), top to bottom.
@@ -613,6 +727,11 @@ pub struct IdentitiesPage {
     pub statement: HostText,
     /// `IdentitiesUnlisted`.
     pub unlisted: UiText,
+    /// `IdentityNoDefault` above the rows, on a root that changes
+    /// identities, while no identity held is the default -- a default
+    /// that is a route and no identity included (cards §5.2, "A default
+    /// that is no identity").
+    pub no_default: Option<UiText>,
     /// Every held identity, in the order held.
     pub rows: Vec<IdentityRow>,
     /// Add an identity, on a root that can add.
@@ -677,6 +796,70 @@ pub struct Identities {
     form: Option<AddForm>,
     /// `ConfirmIdentityAdded` while it is up, by its snackbar id.
     confirm: Option<(u64, Said)>,
+    /// The root changes identities (Remove): false until it says so, so
+    /// a root that does not draws none of it.
+    changes: bool,
+    /// What Remove keeps, and the endpoint list. Boxed: every identity's
+    /// `UiModel` holds an `Identities`, and a test that holds three models
+    /// on its stack (`tests/desktop-e2e/tests/human_chat.rs`) is held
+    /// under clippy's 16 KiB stack-array limit.
+    change: Box<ChangeState>,
+}
+
+/// What Remove and a change of the default keep between the person's
+/// acts and the root's answers, and what the endpoint list told.
+#[derive(Debug, Clone, Default)]
+struct ChangeState {
+    /// The Remove dialog, while it is open.
+    remove: Option<RemoveDialog>,
+    /// The snackbar of an identity's change -- how a Remove ended, or an
+    /// identity that left -- while it is up, by its snackbar id.
+    snackbar: Option<(u64, Said)>,
+    /// What the held lists dropped, until a Remove's end or a leaving by
+    /// the rule asks: at most [`IDENTITY_CAP`], the oldest dropped first.
+    departed: Vec<Departed>,
+    /// The identity a [`IdentityFocus::RowIfOnLeft`] request is about.
+    focus_from: Option<IdentityKey>,
+    /// The newest endpoint list that answered; `None` before one has.
+    profile: Option<ProfileFacts>,
+    /// A change of the default, from its choice until its end.
+    running: Option<RunningChange>,
+    /// The Undo the change's snackbar offers, while it is up.
+    undo: Option<UndoOffer>,
+    /// The page the newest change of the default ran on, which a focus
+    /// request of it names.
+    changed_page: Option<IdentityKey>,
+}
+
+/// An identity a held list dropped, as things stood before it was.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag is one fact F11 and F22 read apart"
+)]
+struct Departed {
+    key: IdentityKey,
+    /// Its name, isolated.
+    name: String,
+    /// Its place in the list it left.
+    index: usize,
+    /// It was in front.
+    was_front: bool,
+    /// Its page was shown.
+    page_shown: bool,
+    /// Your identities was shown.
+    list_shown: bool,
+    /// The switcher was open.
+    switcher_shown: bool,
+}
+
+/// Where an identity's leaving lands, and what it says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Landing {
+    /// A Remove of it ended done (F11): its snackbar always.
+    RemoveDone,
+    /// It left by the rule (F22): a snackbar only when it was in front.
+    Rule,
 }
 
 /// What Your identities' Add depends on besides the bound.
@@ -764,6 +947,7 @@ impl Identities {
             .front_held()
             .map(|h| (h.key.clone(), h.state == IdentityState::Ready));
         let was_named = self.shows_identity();
+        self.record_departures(&held);
         self.held = held;
         // A card saved since: its row no longer says that it was not.
         let held = &self.held;
@@ -779,7 +963,9 @@ impl Identities {
             // Not a switch: the identity the snackbar names is no longer
             // in front, and Switch back would find its target already
             // there or beside the point; Remove's own snackbar and focus
-            // are the root's (cards §5.7.3, identities §7;
+            // come with its end or its leaving, which the root tells
+            // after this list ([`Self::remove_ended`], [`Self::left`];
+            // cards §5.7.3, identities §7;
             // `the_front_gone_brings_the_default_in_front`).
             self.previous = None;
             self.snackbar = None;
@@ -822,7 +1008,66 @@ impl Identities {
         if !self.shows_identity() || self.previous.is_none() {
             self.snackbar = None;
         }
+        // A dialog not yet pressed on an identity no longer held has
+        // nothing to remove; a running one waits for its end, which
+        // handles the leaving (identities §7, "While Remove runs").
+        if self
+            .change
+            .remove
+            .as_ref()
+            .is_some_and(|d| !d.is_running() && self.get(d.key()).is_none())
+        {
+            self.change.remove = None;
+        }
+        // An Undo that would make a removed identity the default again
+        // is withdrawn (cards §5.2;
+        // `undo_is_withdrawn_when_the_previous_default_is_removed`).
+        if self
+            .change
+            .undo
+            .as_ref()
+            .is_some_and(|u| u.previous.name.is_some() && self.get(&u.previous.key).is_none())
+        {
+            self.withdraw_undo();
+        }
         Ok(change)
+    }
+
+    /// The Undo of the change's snackbar is withdrawn: its snackbar
+    /// closes.
+    fn withdraw_undo(&mut self) {
+        if let Some(undo) = self.change.undo.take()
+            && self.change.snackbar.as_ref().map(|(id, _)| *id) == Some(undo.snackbar)
+        {
+            self.change.snackbar = None;
+        }
+    }
+
+    /// Keep what each identity `next` drops was, before it is dropped.
+    fn record_departures(&mut self, next: &[HeldIdentity]) {
+        self.change
+            .departed
+            .retain(|d| !next.iter().any(|h| h.key == d.key));
+        let list_shown = self.identities_open();
+        let switcher_shown = self.switcher_open();
+        for (index, h) in self.held.iter().enumerate() {
+            if next.iter().any(|n| n.key == h.key) {
+                continue;
+            }
+            self.change.departed.retain(|d| d.key != h.key);
+            if self.change.departed.len() >= IDENTITY_CAP {
+                self.change.departed.remove(0);
+            }
+            self.change.departed.push(Departed {
+                key: h.key.clone(),
+                name: isolated(&h.name()),
+                index,
+                was_front: self.front.as_ref() == Some(&h.key),
+                page_shown: self.page.as_ref() == Some(&h.key),
+                list_shown,
+                switcher_shown,
+            });
+        }
     }
 
     /// The app started (cards §5.7.3, "When the app starts"): the
@@ -839,6 +1084,9 @@ impl Identities {
         self.switcher_open = false;
         self.snackbar = None;
         self.page = None;
+        self.change.remove = None;
+        self.change.running = None;
+        self.change.undo = None;
         self.front.as_ref()
     }
 
@@ -881,8 +1129,10 @@ impl Identities {
     /// to the switch unless a notification's Chats takes it.
     fn shown(&mut self, switched: &Switched) {
         self.snackbar_seq = self.snackbar_seq.wrapping_add(1);
-        // One snackbar at a time: the switch's replaces Done's.
+        // One snackbar at a time: the switch's replaces Done's, and a
+        // change's.
         self.confirm = None;
+        self.change.snackbar = None;
         self.snackbar = Some(ShownSwitchSnackbar {
             id: self.snackbar_seq,
             snackbar: switched.snackbar.clone(),
@@ -955,8 +1205,32 @@ impl Identities {
                 if self.confirm.as_ref().map(|(seq, _)| *seq) == Some(id) {
                     self.confirm = None;
                 }
+                if self.change.snackbar.as_ref().map(|(seq, _)| *seq) == Some(id) {
+                    self.change.snackbar = None;
+                    self.change.undo = None;
+                }
                 FrontOutcome::Unchanged
             }
+            IdentityIntent::MakeDefault(key) => self.make_default(key),
+            IdentityIntent::UndoChange(id) => self.undo_change(id),
+            IdentityIntent::Remove(key) => self.open_remove(key),
+            IdentityIntent::RemoveCancel => {
+                // While Remove runs nothing closes the dialog: its first
+                // step takes the key, so it cannot be stopped (F29;
+                // `while_remove_runs_cancel_escape_back_and_a_second_press_change_nothing`).
+                if self.change.remove.as_ref().is_some_and(|d| !d.is_running()) {
+                    self.change.remove = None;
+                    self.ask_focus(IdentityFocus::OverflowButton);
+                }
+                FrontOutcome::Unchanged
+            }
+            IdentityIntent::RemoveConfirm => match &mut self.change.remove {
+                Some(dialog) if !dialog.is_running() => {
+                    dialog.run();
+                    FrontOutcome::Removing(dialog.key().clone())
+                }
+                _ => FrontOutcome::Unchanged,
+            },
             IdentityIntent::AddAnother => {
                 // Disabled while the store cannot write: it opens nothing
                 // (`add_another_is_disabled_while_the_store_is_degraded`).
@@ -1010,12 +1284,10 @@ impl Identities {
                 if !self.identities_open() || !self.add_gate.adds || self.add_gate.store_degraded {
                     return FrontOutcome::Unchanged;
                 }
-                // Interim, Q-A2 (a), until the endpoint list's read lands
-                // (the plan's PR 4): the list knows no bound but the
-                // identities it holds, so below 64 held Add always opens
-                // the form, and an add refused `bound` shows
-                // `IdentityLimit` there in Create's place. No endpoint
-                // list is read here.
+                // At the profile's bound, counted by the newest endpoint
+                // list (cards §5.1, "At the bound"); an add refused
+                // `bound` on a list gone stale shows `IdentityLimit` in
+                // Create's place (identities §6.2).
                 if self.can_add() {
                     FrontOutcome::OpenAdd(AddFrom::Identities)
                 } else {
@@ -1067,6 +1339,7 @@ impl Identities {
     pub fn confirm_added(&mut self, said: Said) {
         self.snackbar_seq = self.snackbar_seq.wrapping_add(1);
         self.snackbar = None;
+        self.change.snackbar = None;
         self.confirm = Some((self.snackbar_seq, said));
     }
 
@@ -1078,9 +1351,9 @@ impl Identities {
 
     /// The card editor's overflow item while one identity is held on a
     /// root that can add: `AddAnotherIdentity` (cards §5.2). With two or
-    /// more held the editor is the first identity's page, whose overflow
-    /// holds nothing until Make default lands with Remove (Q-A1 (a)), so
-    /// no overflow is drawn (identities F28;
+    /// more held the editor is the page of the identity in front, whose
+    /// items are [`Self::editor_items`]; where it has none, no overflow is
+    /// drawn (identities F28;
     /// `the_editors_overflow_offers_add_another_with_one_held_alone`).
     #[must_use]
     pub const fn editor_overflow(&self) -> Option<UiText> {
@@ -1093,14 +1366,370 @@ impl Identities {
 
     /// Whether the card editor's `AddAnotherIdentity` is drawn disabled:
     /// while the store cannot write, as Your identities' Add (identities
-    /// §6.2, "With the store degraded"). It stays an item of
+    /// §6.2, "With the store degraded"), and while a change of the
+    /// default runs, as every item of the menu it shares (cards §5.2,
+    /// "While a change runs"). It stays an item of
     /// [`Self::editor_overflow`], so the overflow button stays drawn
     /// (F28), and it gives no reason of its own: the app's
     /// `StorageDegraded` notice names it
     /// (`add_another_is_disabled_while_the_store_is_degraded`).
     #[must_use]
-    pub const fn editor_overflow_disabled(&self) -> bool {
-        self.add_gate.store_degraded
+    pub fn editor_overflow_disabled(&self) -> bool {
+        self.add_gate.store_degraded || self.change.running.is_some()
+    }
+
+    /// The root says whether it changes identities -- Remove and Make
+    /// default here: until it does, no page offers an item of them and no
+    /// act of them does anything
+    /// (`a_root_that_changes_no_identity_draws_no_overflow_item`).
+    pub const fn set_changes(&mut self, changes: bool) {
+        self.changes = changes;
+    }
+
+    /// The items of `key`'s overflow on a root that changes identities,
+    /// in cards §5.2's order: Make default where it is offered
+    /// ([`Self::can_make_default`]), with one identity held as with two;
+    /// Remove where it is offered ([`Self::can_remove`]), with two or more
+    /// held, disabled while the store cannot write. Every item is disabled
+    /// while a change of the default runs. A partly removed identity's is
+    /// Remove alone (identities §7).
+    #[must_use]
+    pub fn overflow(&self, key: &IdentityKey) -> Vec<OverflowItem> {
+        if !self.changes {
+            return Vec::new();
+        }
+        let running = self.change.running.is_some();
+        let mut items = Vec::new();
+        if self.can_make_default(key) {
+            items.push(OverflowItem {
+                item: PageItem::MakeDefault,
+                text: UiText::MakeDefault,
+                disabled: running,
+            });
+        }
+        if self.shows_identity() && self.can_remove(key) {
+            items.push(OverflowItem {
+                item: PageItem::Remove,
+                text: UiText::RemoveIdentity,
+                disabled: self.add_gate.store_degraded || running,
+            });
+        }
+        items
+    }
+
+    /// Whether Make default is offered on `key`: an identity that is
+    /// turned on and is not the default (cards §5.2); with one identity
+    /// held, that is while the profile has no default.
+    #[must_use]
+    pub fn can_make_default(&self, key: &IdentityKey) -> bool {
+        self.get(key)
+            .is_some_and(|h| !h.is_default && self.is_on(h))
+    }
+
+    /// Make default chosen on `key`: it runs at once, with no dialog, if
+    /// it is offered and enabled. Focus stays on the overflow button.
+    fn make_default(&mut self, key: IdentityKey) -> FrontOutcome {
+        let offered = self
+            .overflow(&key)
+            .iter()
+            .any(|i| i.item == PageItem::MakeDefault && !i.disabled);
+        let Some(name) = self.get(&key).map(|h| isolated(&h.name())) else {
+            return FrontOutcome::Unchanged;
+        };
+        if !offered {
+            return FrontOutcome::Unchanged;
+        }
+        // What the Undo gives back: the default identity, else the
+        // profile's default endpoint, a route that is no identity (Q-B3),
+        // which nothing names; from no default, nothing.
+        let previous = self
+            .held
+            .iter()
+            .find(|h| h.is_default)
+            .map(|h| h.key.clone())
+            .or_else(|| self.change.profile.as_ref().and_then(|p| p.default.clone()))
+            .map(|k| Previous {
+                name: self.get(&k).map(|h| isolated(&h.name())),
+                key: k,
+            });
+        self.change.changed_page = Some(key.clone());
+        self.change.running = Some(RunningChange {
+            page: key.clone(),
+            name,
+            kind: ChangeKind::Make { previous },
+        });
+        FrontOutcome::SettingDefault(key)
+    }
+
+    /// Undo on the change's snackbar `id`: the default moves back, the
+    /// snackbar closes, and focus goes to the page's overflow button (F31).
+    /// Nothing while a change runs or once the Undo was withdrawn.
+    fn undo_change(&mut self, id: u64) -> FrontOutcome {
+        let shown = self.change.snackbar.as_ref().map(|(s, _)| *s) == Some(id);
+        if !shown || self.change.running.is_some() {
+            return FrontOutcome::Unchanged;
+        }
+        let Some(undo) = self.change.undo.take_if(|u| u.snackbar == id) else {
+            return FrontOutcome::Unchanged;
+        };
+        self.change.snackbar = None;
+        let to = undo.previous.key.clone();
+        self.change.changed_page = Some(undo.page.clone());
+        self.change.running = Some(RunningChange {
+            page: undo.page,
+            name: undo.name,
+            kind: ChangeKind::Undo {
+                previous: undo.previous,
+            },
+        });
+        self.ask_focus(IdentityFocus::OverflowButton);
+        FrontOutcome::SettingDefault(to)
+    }
+
+    /// How the running change that makes `to` the default ended. Done is
+    /// told after the held list that shows the new default. Its snackbar
+    /// replaces whatever is up, naming the identity while two or more are
+    /// held; a Make default done from a default offers Undo. When the end
+    /// leaves the page's overflow with no item, focus is asked for the
+    /// page's title (F31), else it stays. An end of no change running for
+    /// `to` does nothing.
+    pub fn default_ended(&mut self, to: &IdentityKey, ending: DefaultEnding) {
+        let Some(change) = self.change.running.take_if(|r| r.to() == to) else {
+            return;
+        };
+        let one_held = self.held.len() == 1;
+        if let Some(said) = change.end_said(ending, one_held) {
+            self.show_change(said);
+            if let (DefaultEnding::Done, ChangeKind::Make { previous: Some(p) }) =
+                (ending, &change.kind)
+            {
+                self.change.undo = Some(UndoOffer {
+                    snackbar: self.snackbar_seq,
+                    page: change.page.clone(),
+                    name: change.name.clone(),
+                    previous: p.clone(),
+                });
+            }
+        }
+        let button_left = if one_held {
+            self.editor_overflow().is_some() || !self.overflow(&change.page).is_empty()
+        } else {
+            !self.overflow(&change.page).is_empty()
+        };
+        if !button_left {
+            self.ask_focus(IdentityFocus::TitleIfOnOverflow);
+        }
+    }
+
+    /// The Undo of the change's snackbar, while it offers one: disabled
+    /// while a change runs.
+    #[must_use]
+    pub fn change_undo(&self) -> Option<SnackbarUndo> {
+        let undo = self.change.undo.as_ref()?;
+        (self.change.snackbar.as_ref().map(|(id, _)| *id) == Some(undo.snackbar)).then(|| {
+            SnackbarUndo {
+                text: UiText::Undo,
+                enabled: self.change.running.is_none(),
+            }
+        })
+    }
+
+    /// The page the newest change of the default ran on, which
+    /// [`IdentityFocus::OverflowButton`] after an Undo and
+    /// [`IdentityFocus::TitleIfOnOverflow`] name.
+    #[must_use]
+    pub fn changed_page(&self) -> Option<&IdentityKey> {
+        self.change.changed_page.as_ref()
+    }
+
+    /// `IdentityChanging`, while a change runs on `key`'s page.
+    fn changing_on(&self, key: &IdentityKey) -> Option<Said> {
+        self.change
+            .running
+            .as_ref()
+            .filter(|r| &r.page == key)
+            .map(|r| r.changing(self.held.len() == 1))
+    }
+
+    /// The card editor's overflow button's accessible name while a change
+    /// of the default runs on the identity in front: `IdentityChanging`,
+    /// its one-identity form with one held.
+    #[must_use]
+    pub fn editor_changing(&self) -> Option<Said> {
+        self.changing_on(self.front.as_ref()?)
+    }
+
+    /// The card editor's items: the overflow of the identity in front,
+    /// whose page the editor is (cards §5.2); with one identity held,
+    /// Make default while the profile has no default, after
+    /// [`Self::editor_overflow`]'s Add another identity.
+    #[must_use]
+    pub fn editor_items(&self) -> Vec<OverflowItem> {
+        self.front
+            .as_ref()
+            .map_or_else(Vec::new, |front| self.overflow(front))
+    }
+
+    /// `IdentityRemoveDefault` on the page of an added identity that is
+    /// the default, on a root that changes identities.
+    fn remove_default_line(&self, h: &HeldIdentity) -> Option<UiText> {
+        (self.changes && self.shows_identity() && !h.is_first && h.is_default)
+            .then_some(UiText::IdentityRemoveDefault)
+    }
+
+    /// Remove chosen on `key`: its dialog opens over the page, Cancel
+    /// focused (F10), whether or not the editor holds unsaved changes,
+    /// since Remove deletes the card they would be saved to.
+    fn open_remove(&mut self, key: IdentityKey) -> FrontOutcome {
+        let offered = self
+            .overflow(&key)
+            .iter()
+            .any(|i| i.item == PageItem::Remove && !i.disabled);
+        if !offered || self.change.remove.is_some() {
+            return FrontOutcome::Unchanged;
+        }
+        let Some(name) = self.get(&key).map(|h| isolated(&h.name())) else {
+            return FrontOutcome::Unchanged;
+        };
+        self.change.remove = Some(RemoveDialog::open(key.clone(), name));
+        self.ask_focus(IdentityFocus::RemoveCancel);
+        FrontOutcome::RemoveAsked(key)
+    }
+
+    /// The Remove dialog, while it is open.
+    #[must_use]
+    pub fn remove_dialog(&self) -> Option<RemoveDialogView> {
+        self.change.remove.as_ref().map(RemoveDialog::view)
+    }
+
+    /// The count of `key`'s messages waiting to be sent that may already
+    /// have arrived, as the root read it for the open dialog: its line
+    /// shows while it is not zero.
+    pub fn remove_count(&mut self, key: &IdentityKey, count: u64) {
+        if let Some(dialog) = self.change.remove.as_mut().filter(|d| d.key() == key) {
+            dialog.count(count);
+        }
+    }
+
+    /// How the running Remove of `key` ended. The dialog closes. Done is
+    /// told after the held list without the identity, and lands by what
+    /// is left (F11, [`Self::left`]'s rule for a Remove); every other end
+    /// shows its own snackbar, naming the identity as the dialog did, and
+    /// asks focus for the page's overflow button (F29;
+    /// `each_end_has_its_own_snackbar_and_focus_on_the_overflow_button`).
+    /// An end of no Remove running for `key` does nothing.
+    pub fn remove_ended(&mut self, key: &IdentityKey, ending: RemoveEnding) {
+        let Some(dialog) = self
+            .change
+            .remove
+            .take_if(|d| d.key() == key && d.is_running())
+        else {
+            return;
+        };
+        if let Some(text) = ending.snackbar() {
+            self.show_change(Said::of(text).with("identity", dialog.name().to_owned()));
+            self.ask_focus(IdentityFocus::OverflowButton);
+            return;
+        }
+        self.land(key, Some(dialog.name()), Landing::RemoveDone);
+    }
+
+    /// `key` left the list by the rule "An identity that cannot come back
+    /// leaves with nothing of it left" (identities §7), told after the
+    /// held list without it. No snackbar, but the front's change's, and
+    /// focus as F22 says
+    /// (`an_identity_that_leaves_by_the_rule_moves_focus_as_f22_says`). A
+    /// Remove running for it handles its leaving and ends as done.
+    pub fn left(&mut self, key: &IdentityKey) {
+        if self
+            .change
+            .remove
+            .as_ref()
+            .is_some_and(|d| d.key() == key && d.is_running())
+        {
+            self.remove_ended(key, RemoveEnding::Done);
+            return;
+        }
+        self.land(key, None, Landing::Rule);
+    }
+
+    /// Where `key`'s leaving lands (cards §5.2, "Where it lands"; F11,
+    /// F22), from what the held list that dropped it recorded.
+    fn land(&mut self, key: &IdentityKey, dialog_name: Option<&str>, how: Landing) {
+        let Some(at) = self.change.departed.iter().position(|d| &d.key == key) else {
+            return;
+        };
+        let gone = self.change.departed.remove(at);
+        let name = dialog_name.map_or(gone.name.clone(), str::to_owned);
+        let one_left = self.held.len() == 1;
+        let snackbar = match (how, gone.was_front) {
+            (_, true) if !one_left => Some(
+                Said::of(UiText::ConfirmIdentityRemovedSwitched)
+                    .with("identity", name)
+                    .with(
+                        "front",
+                        self.front_held()
+                            .map(|h| isolated(&h.name()))
+                            .unwrap_or_default(),
+                    ),
+            ),
+            (Landing::RemoveDone, _) | (Landing::Rule, true) => {
+                Some(Said::of(UiText::ConfirmIdentityRemoved).with("identity", name))
+            }
+            (Landing::Rule, false) => None,
+        };
+        if let Some(said) = snackbar {
+            self.show_change(said);
+        }
+        // The row after the one that left, else the one before.
+        let next = self
+            .held
+            .get(gone.index)
+            .or_else(|| gone.index.checked_sub(1).and_then(|i| self.held.get(i)))
+            .map(|h| h.key.clone());
+        let as_removed = how == Landing::RemoveDone || gone.page_shown;
+        if one_left && (as_removed || gone.list_shown || gone.switcher_shown) {
+            // No list with one: Chats of the one left, no switch.
+            self.list_open = false;
+            self.switcher_open = false;
+            self.page = None;
+            self.ask_focus(IdentityFocus::ChatsTitle);
+        } else if as_removed {
+            self.list_open = true;
+            self.switcher_open = false;
+            self.page = None;
+            self.focus_row = next;
+            self.ask_focus(IdentityFocus::Row);
+        } else if gone.list_shown || gone.switcher_shown {
+            self.focus_row = next;
+            self.change.focus_from = Some(gone.key);
+            self.ask_focus(IdentityFocus::RowIfOnLeft);
+        }
+    }
+
+    /// A change's snackbar: it replaces whatever snackbar is up.
+    fn show_change(&mut self, said: Said) {
+        self.snackbar_seq = self.snackbar_seq.wrapping_add(1);
+        self.snackbar = None;
+        self.confirm = None;
+        self.change.undo = None;
+        self.change.snackbar = Some((self.snackbar_seq, said));
+    }
+
+    /// The snackbar of how a Remove or a change of the default ended, or
+    /// of the identity in front leaving, while it is up, by its id:
+    /// `SnackbarClosed` with that id closes it. Only a Make default done
+    /// has an action, [`Self::change_undo`].
+    #[must_use]
+    pub fn change_snackbar(&self) -> Option<(u64, &Said)> {
+        self.change.snackbar.as_ref().map(|(id, said)| (*id, said))
+    }
+
+    /// The identity that left, which an [`IdentityFocus::RowIfOnLeft`]
+    /// request is about.
+    #[must_use]
+    pub const fn focus_from(&self) -> Option<&IdentityKey> {
+        self.change.focus_from.as_ref()
     }
 
     /// A Create ended Done with `key` (identities §6.2 step 4): Your
@@ -1163,6 +1792,7 @@ impl Identities {
             title: UiText::IdentitiesTitle,
             statement: HostText::IdentitiesShareDevice,
             unlisted: UiText::IdentitiesUnlisted,
+            no_default: (self.changes && self.no_default()).then_some(UiText::IdentityNoDefault),
             rows,
             add: self.add_gate.adds.then(|| AddControl {
                 text: UiText::AddIdentity,
@@ -1187,7 +1817,20 @@ impl Identities {
     /// with two or more held, the identity held.
     #[must_use]
     pub fn identity_page(&self) -> Option<IdentityPageView> {
-        let h = self.named(self.page.as_ref()?)?;
+        self.page_view(self.page.as_ref()?)
+    }
+
+    /// The page of the identity in front, with two or more held: what the
+    /// card editor shows besides its fields, since the editor is that
+    /// identity's page (cards §5.2).
+    #[must_use]
+    pub fn editor_page(&self) -> Option<IdentityPageView> {
+        self.page_view(self.front.as_ref()?)
+    }
+
+    fn page_view(&self, key: &IdentityKey) -> Option<IdentityPageView> {
+        let h = self.named(key)?;
+        let partly = h.state == IdentityState::PartlyRemoved;
         Some(IdentityPageView {
             key: h.key.clone(),
             subtitle: h.name().into_owned(),
@@ -1202,7 +1845,16 @@ impl Identities {
                 copied: UiText::AliasCopied,
             }),
             back: UiText::BackToIdentities,
-            unsaved: self.kept_values(&h.key).cloned(),
+            unsaved: (!partly)
+                .then(|| self.kept_values(&h.key).cloned())
+                .flatten(),
+            overflow: self.overflow(&h.key),
+            changing: self.changing_on(&h.key),
+            is_default: (self.changes && h.is_default).then_some(UiText::IdentityIsDefault),
+            default_help: (self.changes && h.is_default).then_some(UiText::IdentityDefaultHelp),
+            remove_default: self.remove_default_line(h),
+            needs_on: self.needs_on_line(h),
+            key_missing: partly.then_some(UiText::KeyMissing),
         })
     }
 
@@ -1525,9 +2177,15 @@ impl Identities {
             IdentityState::Unavailable if named => {
                 Some(Said::naming(UiText::IdentityUnavailable, h))
             }
+            IdentityState::PartlyRemoved if named => {
+                Some(Said::naming(UiText::IdentityPartlyRemoved, h))
+            }
             // The design gives no one-identity form: the session's own
-            // refusal says why it cannot send.
-            IdentityState::Ready | IdentityState::Unavailable => None,
+            // refusal says why it cannot send. A partly removed identity
+            // is never the one held alone: the first is never removed.
+            IdentityState::Ready | IdentityState::Unavailable | IdentityState::PartlyRemoved => {
+                None
+            }
         }
     }
 
@@ -1598,20 +2256,117 @@ impl Identities {
         })
     }
 
-    /// Whether Add opens the form: below [`IDENTITY_CAP`] held. Interim,
-    /// Q-A2 (a): the identities held are the one count the list has until
-    /// the endpoint list's read lands, which counts every endpoint of the
-    /// profile (cards §5.1, "At the bound").
+    /// Whether Add opens the form: below [`IDENTITY_CAP`] endpoints of the
+    /// profile, identities and routes counted together, as the newest
+    /// endpoint list counts them (cards §5.1, "At the bound";
+    /// `add_opens_nothing_at_the_profiles_bound_whatever_the_number_held`);
+    /// before a list answered, the identities held are the count
+    /// (`before_a_list_answered_the_held_count_is_the_bound`).
     #[must_use]
-    pub const fn can_add(&self) -> bool {
-        self.held.len() < IDENTITY_CAP
+    pub fn can_add(&self) -> bool {
+        let count = self
+            .change
+            .profile
+            .as_ref()
+            .map_or(self.held.len(), |p| p.endpoints.len());
+        count < IDENTITY_CAP
     }
 
-    /// Whether Remove is offered on `key`: absent on the first identity
-    /// and on the default (plan §30's exit gate).
+    /// The endpoint list answered: the profile's endpoints, which of them
+    /// are on, and its default. The identities held are told apart, by
+    /// [`Self::held_changed`], from the same list.
+    ///
+    /// # Errors
+    ///
+    /// A list longer than [`IDENTITY_CAP`], or naming an endpoint twice,
+    /// is refused and the newest one kept.
+    pub fn profile_told(&mut self, facts: ProfileFacts) -> Result<(), HeldProblem> {
+        if facts.endpoints.len() > IDENTITY_CAP {
+            return Err(HeldProblem::OverBound);
+        }
+        let all = &facts.endpoints;
+        if all
+            .iter()
+            .enumerate()
+            .any(|(i, e)| all[..i].iter().any(|o| o.key == e.key))
+        {
+            return Err(HeldProblem::DuplicateKey);
+        }
+        // An Undo whose endpoint this list does not hold turned on is
+        // withdrawn: it would make a default that is off or gone (cards
+        // §5.2; `undo_is_withdrawn_when_the_previous_default_is_removed`).
+        let withdrawn = self.change.undo.as_ref().is_some_and(|u| {
+            !facts
+                .endpoints
+                .iter()
+                .any(|e| e.key == u.previous.key && e.on)
+        });
+        self.change.profile = Some(facts);
+        if withdrawn {
+            self.withdraw_undo();
+        }
+        Ok(())
+    }
+
+    /// Whether `h` is turned on: never a partly removed identity, which
+    /// cannot send or receive; by the newest list, which must name it on;
+    /// and every other identity before a list answered.
+    fn is_on(&self, h: &HeldIdentity) -> bool {
+        h.state != IdentityState::PartlyRemoved
+            && self
+                .change
+                .profile
+                .as_ref()
+                .is_none_or(|p| p.endpoints.iter().any(|e| e.key == h.key && e.on))
+    }
+
+    /// Whether Remove is offered on `key` by what is held: absent on the
+    /// first identity and on the default (plan §30's exit gate), and where
+    /// removing it would leave no identity turned on (cards §5.2's second
+    /// rule;
+    /// `remove_is_not_offered_where_it_would_leave_no_identity_on`); a
+    /// partly removed identity's own Remove is offered whatever else is
+    /// on. What a page draws is [`Self::overflow`], which also asks that
+    /// the root changes identities.
     #[must_use]
     pub fn can_remove(&self, key: &IdentityKey) -> bool {
-        self.get(key).is_some_and(|h| !h.is_first && !h.is_default)
+        self.get(key).is_some_and(|h| {
+            !h.is_first
+                && !h.is_default
+                && (h.state == IdentityState::PartlyRemoved
+                    || self.held.iter().any(|o| o.key != h.key && self.is_on(o)))
+        })
+    }
+
+    /// Whether no identity held is the profile's default: none is, or the
+    /// default is a route that is no identity (cards §5.2, "A default
+    /// that is no identity").
+    fn no_default(&self) -> bool {
+        !self.held.iter().any(|h| h.is_default)
+    }
+
+    /// `IdentityNoDefault`'s one-identity form under the card's fields,
+    /// with one identity held on a root that changes identities, while it
+    /// is not the default (cards §5.2;
+    /// `the_no_default_line_shows_above_the_rows_and_in_its_one_identity_form`).
+    /// With two or more held, Your identities says it
+    /// ([`IdentitiesPage::no_default`]).
+    #[must_use]
+    pub fn editor_no_default(&self) -> Option<UiText> {
+        (self.changes && self.held.len() == 1 && self.no_default())
+            .then_some(UiText::IdentityNoDefaultOne)
+    }
+
+    /// `IdentityDefaultNeedsOn` on the page of an identity that is turned
+    /// off, on a root that changes identities: never a partly removed
+    /// one's, whose page is Remove alone.
+    fn needs_on_line(&self, h: &HeldIdentity) -> Option<UiText> {
+        (self.changes
+            && self.shows_identity()
+            && h.state != IdentityState::PartlyRemoved
+            && !h.is_default
+            && !self.is_on(h))
+        .then_some(UiText::IdentityDefaultNeedsOn)
     }
 }
 
@@ -1633,7 +2388,8 @@ const fn try_again(state: IdentityState) -> Option<TryAgainControl> {
             after_try_again: false,
         }
         | IdentityState::Ready
-        | IdentityState::Unavailable => None,
+        | IdentityState::Unavailable
+        | IdentityState::PartlyRemoved => None,
     }
 }
 
@@ -2765,8 +3521,8 @@ mod tests {
         assert_eq!(page(&m).add, None);
     }
 
-    /// F8 and cards §5.1, "At the bound", in the interim of Q-A2 (a): the
-    /// list counts the identities held, so with 63 held Add opens the
+    /// F8 and cards §5.1, "At the bound", before an endpoint list answered:
+    /// the list counts the identities held, so with 63 held Add opens the
     /// form, and with 64 -- `IDENTITY_CAP`, the profile's bound -- it
     /// opens nothing, `IdentityLimit` stands under it and takes focus.
     /// Mutation: `<=` for `<` in `can_add`.

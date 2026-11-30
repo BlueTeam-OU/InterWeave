@@ -364,13 +364,17 @@ pub fn write_private_atomic_within(
 /// Remove the private file at `path`, its directory resolved under
 /// `boundary` as a private write's is, then sync the directory so the
 /// removal survives a crash. Whether there was a file to remove: an
-/// absent file, or an absent directory, is `Ok(false)`.
+/// absent file, or an absent directory, is `Ok(false)`. An absent file in
+/// a directory that exists is synced there too, so a removal asked again
+/// after an [`PersistError::Unsynced`] makes the absence durable rather
+/// than reporting one an earlier unlink left unsynced. An absent
+/// directory is not synced anywhere: its own removal was not this call's.
 ///
 /// # Errors
 /// [`PersistError`] from judging the directory or from the unlink, after
 /// which nothing changed; [`PersistError::Unsynced`] when the directory
-/// sync after the unlink fails -- the file is gone, its absence perhaps
-/// not durable.
+/// sync after the unlink, or after finding the file absent, fails -- the
+/// file is gone, its absence perhaps not durable.
 pub fn remove_private_within(path: &Path, boundary: &TrustBoundary) -> Result<bool, PersistError> {
     let parent = match resolve_private_dir_within(parent_dir(path), boundary) {
         Ok(parent) => parent,
@@ -381,11 +385,105 @@ pub fn remove_private_within(path: &Path, boundary: &TrustBoundary) -> Result<bo
     };
     match fs::remove_file(parent.join(file_name(path)?)) {
         Ok(()) => {}
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            fsync_dir(&parent)?;
+            return Ok(false);
+        }
         Err(e) => return Err(PersistError::Io(e)),
     }
     fsync_dir(&parent)?;
     Ok(true)
+}
+
+/// What [`remove_private_entry_within`] found at its path, and so did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EntryRemoval {
+    /// The entry is gone: a file, a link or any other non-directory entry
+    /// unlinked, or an empty directory removed.
+    Removed,
+    /// Nothing was there to take: the entry, or its directory, is absent.
+    /// An entry absent from a directory that exists has had that
+    /// directory synced, as after a removal.
+    Absent,
+    /// A directory that holds anything, left where it is: what is inside
+    /// it was not written by the caller, and is not emptied.
+    NonEmptyDirectoryLeft,
+}
+
+/// Take the one entry at `path`, whatever it is, as ADR-0063 decision 2
+/// has Remove and Replace take the key path (A 2026-11-23, the second of
+/// that day): one unlink, or one removal of an empty directory, its
+/// directory resolved under `boundary` as a private write's is, then the
+/// directory synced so the removal survives a crash. A directory that
+/// holds anything is left, and answered as such rather than as an error.
+/// An entry already absent is synced the same way before it is answered
+/// absent: a Remove pressed again after an [`PersistError::Unsynced`]
+/// would otherwise go on with the earlier unlink's absence never made
+/// durable, and the key could come back after a crash. An absent
+/// directory is not synced anywhere: its own removal was not this call's.
+///
+/// The unlink is tried first and a directory found only by its refusal,
+/// so a file is never looked at before it is taken. Linux refuses to
+/// unlink a directory with `EISDIR`; POSIX lets a platform answer `EPERM`
+/// instead, and `EACCES` (a directory this user may not write) is the
+/// same kind, so a permission refusal is followed by the removal when
+/// the entry, unfollowed, is a directory -- the removal then gives
+/// its own answer, a refusal included. A link is never followed: it is a
+/// non-directory entry, unlinked, and what it names is untouched.
+///
+/// Unlike [`remove_private_within`], which answers a directory at its
+/// path as an error and stays as it is for its callers.
+///
+/// # Errors
+/// [`PersistError`] from judging the directory, or from the unlink or
+/// the removal for any other reason -- an entry this user may not
+/// remove, a busy or read-only file system, an entry replaced by another
+/// kind between the two calls -- after which nothing changed;
+/// [`PersistError::Unsynced`] when the directory sync after a removal,
+/// or after finding the entry absent, fails -- the entry is gone, its
+/// absence perhaps not durable.
+pub fn remove_private_entry_within(
+    path: &Path,
+    boundary: &TrustBoundary,
+) -> Result<EntryRemoval, PersistError> {
+    use std::io::ErrorKind;
+    let parent = match resolve_private_dir_within(parent_dir(path), boundary) {
+        Ok(parent) => parent,
+        Err(PersistError::Io(e)) if e.kind() == ErrorKind::NotFound => {
+            return Ok(EntryRemoval::Absent);
+        }
+        Err(e) => return Err(e),
+    };
+    let entry = parent.join(file_name(path)?);
+    let absent = |parent: &Path| fsync_dir(parent).map(|()| EntryRemoval::Absent);
+    match fs::remove_file(&entry) {
+        Ok(()) => {}
+        Err(e) if e.kind() == ErrorKind::NotFound => return absent(&parent),
+        Err(e)
+            if e.kind() == ErrorKind::IsADirectory
+                || (e.kind() == ErrorKind::PermissionDenied
+                    && fs::symlink_metadata(&entry).is_ok_and(|m| m.is_dir())) =>
+        {
+            match fs::remove_dir(&entry) {
+                Ok(()) => {}
+                Err(e) if e.kind() == ErrorKind::NotFound => return absent(&parent),
+                // POSIX lets rmdir answer a directory that holds anything
+                // with EEXIST as well as ENOTEMPTY; Linux gives the latter.
+                Err(e)
+                    if matches!(
+                        e.kind(),
+                        ErrorKind::DirectoryNotEmpty | ErrorKind::AlreadyExists
+                    ) =>
+                {
+                    return Ok(EntryRemoval::NonEmptyDirectoryLeft);
+                }
+                Err(e) => return Err(PersistError::Io(e)),
+            }
+        }
+        Err(e) => return Err(PersistError::Io(e)),
+    }
+    fsync_dir(&parent)?;
+    Ok(EntryRemoval::Removed)
 }
 
 /// Give the file at `from` the name `to`, in the same directory, unless

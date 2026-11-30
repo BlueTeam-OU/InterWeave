@@ -343,3 +343,18 @@ the digest entry now carry the exception and point to ADR-0061
 decision 7: Remove stays offered, and what finishes it while the
 overlay is ahead is the daemon's next start. Nothing in this record's
 ruling changed.
+
+### Amendment 2026-11-28 — The no-admission window of Remove is the identity's session closed after the rows are deleted
+
+Consequential on ADR-0061's amendment of this date and title. Decision
+2 said that a Remove which fails before the administrative remove
+commits leaves the identity listed with its key missing, "the state of
+any identity whose key file is gone". An identity whose key file is
+gone holds its lease and receives (ADR-0067 decision 5). Since the
+window's mechanism is the identity's session closed once the store's
+rows are deleted, that is not its state inside the window: there it
+holds no session and no lease. The sentence now says when each holds:
+the key-missing state before the store's deletion has succeeded and
+after the client's next start, no session and no lease between the two
+in the process that ran the Remove. Nothing else of this record
+changed; ADR-0061's note has the reasons.

@@ -59,6 +59,37 @@ export struct ActionRow {
 // Rust shows it while the model does.
 export enum CardsPage { none, contacts, contact, own-card, identities, add-identity }
 
+// One item of the card editor's overflow, or of an identity's page's
+// (cards section 5.2), one a line in its menu: what it says, whether it
+// can be chosen -- a disabled item stays in the menu, dimmed -- and the
+// key its choice names ("add-another", "make-default", "remove"), which
+// is also its focus key after "own-".
+export struct OverflowEntry {
+    text: string,
+    enabled: bool,
+    key: string,
+}
+
+// The identity Remove dialog (identities section 7, F10, F29), every
+// string from Rust, in the design's order: the title, what goes (one
+// line each, the key's among them), the may-have-reached line when there
+// is a count, what others keep, Cancel and Remove.
+export struct RemoveDialogShown {
+    open: bool,
+    title: string,
+    loses: [string],
+    may-have-reached: string,
+    others-keep: string,
+    cancel: string,
+    remove: string,
+    // Remove's accessible name while it runs, IdentityRemoving; empty
+    // before, when its visible label is its name.
+    remove-name: string,
+    // Remove runs: its progress shows in it, Cancel is disabled and out of
+    // the Tab order, and Escape, Back and the scrim change nothing.
+    running: bool,
+}
+
 // The add form as drawn (identities section 6.2), every string from Rust.
 // The fields' text is `add-name` and `add-surname`, which the person edits.
 export struct AddFormShown {
@@ -1891,6 +1922,10 @@ component Snackbar inherits Rectangle {
     // once no conversation snackbar is up, so Peers' action has its own.
     in property <bool> action-focus-wanted;
     in property <string> action-key: "undo";
+    // The action drawn disabled, still a stop: an identity change's Undo
+    // while another change runs (cards section 5.2, "While a change
+    // runs").
+    in property <bool> action-enabled: true;
     // A right-to-left layout: the Undo sits at the line's end, the left
     // (swipe spec section 3).
     in property <bool> rtl;
@@ -1956,6 +1991,7 @@ component Snackbar inherits Rectangle {
             text-button: true;
             ink: Palette.inverse-primary;
             on-inverse: true;
+            enabled-action: root.action-enabled;
             focus-key: root.action-key;
             focus-seq: root.focus-seq;
             focus-wanted: root.action-focus-wanted;
@@ -4166,6 +4202,9 @@ component CreateButton inherits FocusScope {
     in property <bool> running;
     in property <int> progress-after;
     in property <bool> reduced-motion;
+    // A destructive action, filled in `error` with an `on-error` label and
+    // ring: the identity Remove dialog's Remove (identities section 7).
+    in property <bool> danger;
     callback pressed();
     callback focused(string);
     changed focus-seq => {
@@ -4199,7 +4238,7 @@ component CreateButton inherits FocusScope {
     min-height: 48px;
     min-width: label.preferred-width + 48px + (root.progress ? 28px : 0px);
     Rectangle {
-        background: Palette.primary;
+        background: root.danger ? Palette.error : Palette.primary;
         border-radius: self.height / 2;
         HorizontalLayout {
             padding-left: 24px;
@@ -4210,7 +4249,7 @@ component CreateButton inherits FocusScope {
                 alignment: center;
                 ProgressRing {
                     size: 20px;
-                    ink: Palette.on-primary;
+                    ink: root.danger ? Palette.on-error : Palette.on-primary;
                     reduced-motion: root.reduced-motion;
                 }
             }
@@ -4218,7 +4257,7 @@ component CreateButton inherits FocusScope {
                 text: root.text;
                 font-size: Type.label-large;
                 font-weight: 500;
-                color: Palette.on-primary;
+                color: root.danger ? Palette.on-error : Palette.on-primary;
                 vertical-alignment: center;
                 accessible-role: none;
             }
@@ -5210,15 +5249,51 @@ export component AppWindow inherits Window {
     callback add-focused(string);
     changed add-name => { root.add-edited(); }
     changed add-surname => { root.add-edited(); }
-    // The card editor's overflow (cards section 5.2): its one item while
-    // one identity is held on a root that can add, AddAnotherIdentity;
-    // empty, no button is drawn (identities F28).
-    in property <string> own-overflow;
-    // The item drawn disabled while the store cannot write; still an
-    // item, so the button stays drawn (identities section 6.2, "With the
-    // store degraded").
-    in property <bool> own-overflow-disabled;
+    // The card editor's overflow, or an identity's page's (cards section
+    // 5.2), its items in their order: Add another identity with one
+    // identity held on a root that can add, Make default and Remove where
+    // each is offered. An item the store or a running change disables is
+    // drawn disabled, still an item, so the button stays drawn (identities
+    // section 6.2, "With the store degraded"). With none, and no change
+    // running on the page, no button is drawn (identities F28, F31).
+    in property <[OverflowEntry]> own-overflow;
+    // While a change of the default chosen on this page runs: the
+    // button's accessible name, IdentityChanging, the button drawn with a
+    // progress indicator in place of its icon (cards section 5.2, "While
+    // a change runs"); empty otherwise.
+    in property <string> own-overflow-changing;
+    out property <bool> own-overflow-shown: root.own-overflow.length > 0
+        || root.own-overflow-changing != "";
+    callback own-overflow-chosen(string);
     in property <string> identity-options-label;
+    // An identity's page's lines about the default (cards section 5.2):
+    // IdentityIsDefault and its help, IdentityRemoveDefault on an added
+    // default, IdentityDefaultNeedsOn on one turned off, and with one
+    // identity held IdentityNoDefault's one-identity form; each empty when
+    // it does not show.
+    in property <string> page-is-default;
+    in property <string> page-default-help;
+    in property <string> page-remove-default;
+    in property <string> page-needs-on;
+    in property <string> page-no-default;
+    // KeyMissing, on a partly removed identity's page (identities section
+    // 7), which then draws no card field, photo control or Save.
+    in property <string> page-key-missing;
+    // The identity Remove dialog (identities section 7).
+    in property <RemoveDialogShown> id-remove;
+    callback id-remove-cancel();
+    callback id-remove-confirm();
+    // The identity snackbar is a change's -- a Remove's end, Make
+    // default's -- shown on the card page in front, where its page was,
+    // rather than in Chats' pane (cards section 5.2: "its snackbar shown
+    // on the screen in front").
+    in property <bool> id-snack-on-cards;
+    // Its action can be chosen: an Undo is disabled while a change runs.
+    in property <bool> id-snack-action-enabled: true;
+    // A switcher row the window asks focus for, "row:<n>" (identities
+    // F22), by a new `id-switcher-focus-seq`.
+    in property <string> id-switcher-focus;
+    in property <int> id-switcher-focus-seq;
     // The card pages' back arrow's name: where it leads (identities
     // section 6.2, WCAG 2.4.6).
     out property <string> cards-back: root.cards-page == CardsPage.add-identity
@@ -5249,17 +5324,16 @@ export component AppWindow inherits Window {
         root.copy-text = "";
     }
     in-out property <bool> own-menu-open;
-    callback id-add-another();
     function close-own-menu() {
         root.own-menu-open = false;
         root.focus-target = "own-options";
         root.focus-seq += 1;
     }
-    // F28: the item gone while its menu is open -- a second identity
-    // found -- closes the menu, and focus goes to the page's title, the
-    // button being gone with its item.
-    changed own-overflow => {
-        if (root.own-overflow == "" && root.own-menu-open) {
+    // F28: the items gone while the menu is open -- a second identity
+    // found -- close the menu, and focus goes to the page's title, the
+    // button being gone with its items.
+    changed own-overflow-shown => {
+        if (!root.own-overflow-shown && root.own-menu-open) {
             root.own-menu-open = false;
             root.focus-target = "cards-title";
             root.focus-seq += 1;
@@ -5989,7 +6063,10 @@ export component AppWindow inherits Window {
             }
             return true;
         }
+        // A partly removed identity's page draws no field to hold a
+        // change (identities section 7).
         if (root.cards-page != CardsPage.own-card || root.own-discard-open
+            || root.page-key-missing != ""
             || !root.own-card-unsaved(root.own-given, root.own-surname)) {
             return false;
         }
@@ -6150,6 +6227,12 @@ export component AppWindow inherits Window {
     // handler never sees. True when a screen took it; false means there
     // is no way back here, and the platform leaves the app.
     public function handle-back() -> bool {
+        // The identity Remove dialog answers Back first: Cancel, but
+        // nothing while Remove runs, the dialog staying (identities F29).
+        if (root.id-remove.open) {
+            if (!root.id-remove.running) { root.id-remove-cancel(); }
+            return true;
+        }
         // Back on the viewfinder is its Close (section 5.5).
         if (root.viewfinder-open) {
             root.peers-scanner-closed();
@@ -6174,7 +6257,7 @@ export component AppWindow inherits Window {
             root.close-share();
             return true;
         }
-        if (root.own-menu-open && root.own-overflow != "") {
+        if (root.own-menu-open && root.own-overflow-shown) {
             root.close-own-menu();
             return true;
         }
@@ -6782,7 +6865,7 @@ export component AppWindow inherits Window {
                 }
                 // A switch's snackbar, with Switch back (cards section
                 // 5.7.3), where the switch is.
-                if root.id-snack-shown: HorizontalLayout {
+                if root.id-snack-shown && !root.id-snack-on-cards: HorizontalLayout {
                     padding-left: 12px;
                     padding-right: 12px;
                     padding-bottom: 12px;
@@ -6791,6 +6874,7 @@ export component AppWindow inherits Window {
                     // ConfirmIdentityAdded has no action (identities 6.2).
                     undo: root.id-snack-action != "";
                     undo-label: root.id-snack-action;
+                    action-enabled: root.id-snack-action-enabled;
                     snack-id: root.id-snack-id;
                     action-key: "identity-switch-back";
                     rtl: root.rtl;
@@ -7932,7 +8016,7 @@ export component AppWindow inherits Window {
                 VerticalLayout {
                 padding: 12px;
                 spacing: 8px;
-                HorizontalLayout {
+                cards-bar := HorizontalLayout {
                     min-height: 64px;
                     spacing: 8px;
                     if !root.rtl: VerticalLayout {
@@ -7987,18 +8071,14 @@ export component AppWindow inherits Window {
                     }
                     // The card editor's overflow, drawn only while it
                     // holds an item (identities F28), at the bar's end.
-                    if root.cards-page == CardsPage.own-card && root.own-overflow != "": VerticalLayout {
-                        alignment: center;
-                        IconButton {
-                            glyph: Glyph.more;
-                            rtl: root.rtl;
-                            label: root.identity-options-label;
-                            focus-key: "own-options";
-                            focus-seq: root.focus-seq;
-                            focus-wanted: root.focus-target == "own-options";
-                            pressed => { root.own-menu-open = true; }
-                            focused(k) => { root.focus-id = k; }
-                        }
+                    // The overflow button's place, drawn only while the
+                    // overflow holds an item or a change runs on the page
+                    // (identities F28, F31), at the bar's end. The button
+                    // itself is placed over it from after the page (below),
+                    // so Tab reaches it after the alias's Copy (identities
+                    // section 11).
+                    if root.cards-page == CardsPage.own-card && root.own-overflow-shown: Rectangle {
+                        width: 48px;
                     }
                     if root.rtl: VerticalLayout {
                         alignment: center;
@@ -8510,9 +8590,23 @@ export component AppWindow inherits Window {
                                 focus-wanted: root.focus-target == "page-not-in-front";
                                 focused(k) => { root.focus-id = k; }
                             }
+                            // A partly removed identity's page (identities
+                            // section 7): KeyMissing, then only the alias
+                            // line and its Copy below; no card field, photo
+                            // control or Save, since the client admits
+                            // nothing to the store for it.
+                            if root.page-key-missing != "": FocusNote {
+                                text: root.page-key-missing;
+                                ink: Palette.error;
+                                rtl: root.rtl;
+                                focus-key: "page-key-missing";
+                                focus-seq: root.focus-seq;
+                                focus-wanted: root.focus-target == "page-key-missing";
+                                focused(k) => { root.focus-id = k; }
+                            }
                             // Field 1 (design 5.2): the circle, and under it its
                             // buttons, one a line, then what could not be used.
-                            VerticalLayout {
+                            if root.page-key-missing == "": VerticalLayout {
                                 spacing: 8px;
                                 HorizontalLayout {
                                     alignment: start;
@@ -8598,7 +8692,7 @@ export component AppWindow inherits Window {
                                     }
                                 }
                             }
-                            NameField {
+                            if root.page-key-missing == "": NameField {
                                 label: root.name-label;
                                 error: root.own-given-error;
                                 value <=> root.own-given;
@@ -8608,7 +8702,7 @@ export component AppWindow inherits Window {
                                 accepted => { root.own-card-save(); }
                                 focused(k) => { root.focus-id = k; }
                             }
-                            NameField {
+                            if root.page-key-missing == "": NameField {
                                 label: root.surname-label;
                                 error: root.own-surname-error;
                                 value <=> root.own-surname;
@@ -8618,7 +8712,66 @@ export component AppWindow inherits Window {
                                 accepted => { root.own-card-save(); }
                                 focused(k) => { root.focus-id = k; }
                             }
-                            Text {
+                            // Field 4 (cards section 5.2): the default's
+                            // line, or why this identity offers no Remove or
+                            // no Make default; with one identity held, that
+                            // the profile has no default. Read in order, no
+                            // stop of their own.
+                            if root.page-is-default != "" || root.page-remove-default != ""
+                                || root.page-needs-on != "" || root.page-no-default != "": VerticalLayout {
+                                spacing: 4px;
+                                if root.page-is-default != "": Text {
+                                    text: root.page-is-default;
+                                    wrap: word-wrap;
+                                    min-width: 0px;
+                                    min-height: self.preferred-height;
+                                    font-size: Type.body-large;
+                                    color: Palette.on-surface;
+                                    accessible-role: text;
+                                    accessible-label: Drawn.spoken(self.text);
+                                }
+                                if root.page-default-help != "": Text {
+                                    text: root.page-default-help;
+                                    wrap: word-wrap;
+                                    min-width: 0px;
+                                    min-height: self.preferred-height;
+                                    font-size: Type.body-medium;
+                                    color: Palette.on-surface-variant;
+                                    accessible-role: text;
+                                    accessible-label: Drawn.spoken(self.text);
+                                }
+                                if root.page-remove-default != "": Text {
+                                    text: root.page-remove-default;
+                                    wrap: word-wrap;
+                                    min-width: 0px;
+                                    min-height: self.preferred-height;
+                                    font-size: Type.body-medium;
+                                    color: Palette.on-surface-variant;
+                                    accessible-role: text;
+                                    accessible-label: Drawn.spoken(self.text);
+                                }
+                                if root.page-needs-on != "": Text {
+                                    text: root.page-needs-on;
+                                    wrap: word-wrap;
+                                    min-width: 0px;
+                                    min-height: self.preferred-height;
+                                    font-size: Type.body-medium;
+                                    color: Palette.on-surface-variant;
+                                    accessible-role: text;
+                                    accessible-label: Drawn.spoken(self.text);
+                                }
+                                if root.page-no-default != "": Text {
+                                    text: root.page-no-default;
+                                    wrap: word-wrap;
+                                    min-width: 0px;
+                                    min-height: self.preferred-height;
+                                    font-size: Type.body-medium;
+                                    color: Palette.on-surface-variant;
+                                    accessible-role: text;
+                                    accessible-label: Drawn.spoken(self.text);
+                                }
+                            }
+                            if root.page-key-missing == "": Text {
                                 text: root.own-shared-note;
                                 wrap: word-wrap;
                                 min-height: self.preferred-height;
@@ -8627,7 +8780,7 @@ export component AppWindow inherits Window {
                                 accessible-role: text;
                                 accessible-label: Drawn.spoken(self.text);
                             }
-                            HorizontalLayout {
+                            if root.page-key-missing == "": HorizontalLayout {
                                 alignment: start;
                                 ActionButton {
                                     text: root.save-label;
@@ -8643,7 +8796,7 @@ export component AppWindow inherits Window {
                             // The identity: its key's fingerprint beside the
                             // PeerId (ADR-0063 decision 1), focusable so Try
                             // again can put focus on it.
-                            if !root.own-key-problem: VerticalLayout {
+                            if !root.own-key-problem && root.page-key-missing == "": VerticalLayout {
                                 spacing: FocusMode.ring-reach;
                                 Text {
                                     text: root.fingerprint-label;
@@ -8670,7 +8823,7 @@ export component AppWindow inherits Window {
                             // the icon and the words carry it, the colour only
                             // repeats them. Nothing else is offered: a new key
                             // would be a new identity (ADR-0067 decision 5).
-                            if root.own-key-problem: VerticalLayout {
+                            if root.own-key-problem && root.page-key-missing == "": VerticalLayout {
                                 spacing: 8px;
                                 HorizontalLayout {
                                     spacing: 8px;
@@ -8758,7 +8911,7 @@ export component AppWindow inherits Window {
                                 }
                             }
                             // Spaced as the fingerprint above it, a pair alike.
-                            if root.own-peer != "": VerticalLayout {
+                            if root.own-peer != "" && root.page-key-missing == "": VerticalLayout {
                                 spacing: FocusMode.ring-reach;
                                 Text {
                                     text: root.peer-id-label;
@@ -8829,7 +8982,51 @@ export component AppWindow inherits Window {
                     undo: false;
                     rtl: root.rtl;
                 }
+                // An identity change's snackbar -- a Remove's end, Make
+                // default's with its Undo -- on the card page in front.
+                if root.id-snack-shown && root.id-snack-on-cards: Snackbar {
+                    text: root.id-snack-text;
+                    undo: root.id-snack-action != "";
+                    undo-label: root.id-snack-action;
+                    action-enabled: root.id-snack-action-enabled;
+                    snack-id: root.id-snack-id;
+                    action-key: "identity-change-undo";
+                    rtl: root.rtl;
+                    undo-pressed(id) => { root.id-snack-pressed(id); }
+                    dismissed(id) => { root.id-snack-closed(id); }
+                    focused(k) => { root.focus-id = k; }
+                }
             }
+                // The overflow button (cards section 5.2), drawn over its
+                // place at the app bar's end but declared after the page, so
+                // Tab and a screen reader reach it after the alias's Copy
+                // (identities section 11's reading order of an identity's
+                // page). While a change of the default runs on the page it
+                // shows a progress indicator in place of its icon and is
+                // named IdentityChanging; it still opens its menu.
+                if root.cards-page == CardsPage.own-card && root.own-overflow-shown: Rectangle {
+                    x: cards-bar.x + cards-bar.width - 48px - (root.rtl ? 56px : 0px);
+                    y: cards-bar.y + (cards-bar.height - 48px) / 2;
+                    width: 48px;
+                    height: 48px;
+                    IconButton {
+                        glyph: root.own-overflow-changing != "" ? Glyph.none : Glyph.more;
+                        rtl: root.rtl;
+                        label: root.own-overflow-changing != "" ? root.own-overflow-changing
+                            : root.identity-options-label;
+                        focus-key: "own-options";
+                        focus-seq: root.focus-seq;
+                        focus-wanted: root.focus-target == "own-options";
+                        pressed => { root.own-menu-open = true; }
+                        focused(k) => { root.focus-id = k; }
+                    }
+                    if root.own-overflow-changing != "": ProgressRing {
+                        x: 12px;
+                        y: 12px;
+                        size: 24px;
+                        reduced-motion: root.reduced-motion;
+                    }
+                }
             }
             // The conversation's pane, and the reader over it in the same
             // cell (design/2026-11-04-long-message.md section 5.1): on a
@@ -10865,7 +11062,7 @@ export component AppWindow inherits Window {
         // The card editor's overflow menu (cards section 5.2), under its
         // button at the pane's top end. Escape or a press outside closes
         // it, focus back on its button.
-        if root.own-menu-open && root.own-overflow != "": TouchArea {
+        if root.own-menu-open && root.own-overflow-shown: TouchArea {
             x: 0;
             y: 0;
             width: root.width;
@@ -10875,7 +11072,7 @@ export component AppWindow inherits Window {
                 root.close-own-menu();
             }
         }
-        if root.own-menu-open && root.own-overflow != "": Rectangle {
+        if root.own-menu-open && root.own-overflow-shown: Rectangle {
             x: root.rtl ? root.safe-area-insets.left + 8px
                 : root.width - self.width - root.safe-area-insets.right - 8px;
             y: root.safe-area-insets.top + 72px;
@@ -10890,18 +11087,182 @@ export component AppWindow inherits Window {
             own-menu-items := VerticalLayout {
                 padding-top: 8px;
                 padding-bottom: 8px;
-                MenuItem {
-                    text: root.own-overflow;
-                    focus-key: "own-add-another";
-                    enabled-action: !root.own-overflow-disabled;
-                    first: true;
+                // One item a line, in the model's order; a disabled one
+                // dimmed, a stop that chooses nothing.
+                for item[i] in root.own-overflow: MenuItem {
+                    text: item.text;
+                    focus-key: "own-" + item.key;
+                    enabled-action: item.enabled;
+                    first: i == 0;
                     rtl: root.rtl;
                     pressed => {
-                        root.own-menu-open = false;
-                        root.id-add-another();
+                        // Add another opens the form, which takes focus;
+                        // Make default runs at once and Remove opens its
+                        // dialog, focus first back on the button (cards
+                        // section 5.2, "While a change runs").
+                        // Chosen first: closing the menu takes this item
+                        // away.
+                        root.own-overflow-chosen(item.key);
+                        if (item.key == "add-another") {
+                            root.own-menu-open = false;
+                        } else {
+                            root.close-own-menu();
+                        }
                     }
                     closed => { root.close-own-menu(); }
                     focused(k) => { root.focus-id = k; }
+                }
+            }
+        }
+        // The identity Remove dialog (identities section 7), over a scrim.
+        // Its lines scroll and Cancel and Remove stay in view under them,
+        // at any width and text size. Focus opens on Cancel (F10), asked
+        // by Rust; Enter on it, Escape, Back and the scrim cancel. While
+        // Remove runs (F29) the dialog stays as it was: Cancel is disabled
+        // and out of the Tab order, Escape, Back and the scrim do nothing,
+        // and Remove shows its progress, named IdentityRemoving. Tab goes
+        // round inside it.
+        if root.id-remove.open: TouchArea {
+            x: 0;
+            y: 0;
+            width: root.width;
+            height: root.height;
+            clicked => {
+                FocusMode.keyboard = false;
+                if (!root.id-remove.running) { root.id-remove-cancel(); }
+            }
+            Rectangle { background: #00000052; }
+        }
+        if root.id-remove.open: remove-dialog := FocusScope {
+            focus-on-click: false;
+            focus-on-tab-navigation: false;
+            x: (root.width - self.width) / 2;
+            y: (root.height - self.height) / 2;
+            width: min(root.width - 48px, 560px);
+            height: min(remove-lines.preferred-height + remove-buttons.preferred-height + 64px,
+                root.height - 48px);
+            key-pressed(event) => {
+                if (event.text == Key.Escape) {
+                    if (!root.id-remove.running) { root.id-remove-cancel(); }
+                    return accept;
+                }
+                if (FocusMode.navigates(event)) {
+                    FocusMode.keyboard = true;
+                    if (event.text == Key.Tab && remove-confirm.has-focus) {
+                        remove-title.focus();
+                        return accept;
+                    }
+                    if (event.text == Key.Backtab && remove-title.has-focus) {
+                        remove-confirm.focus();
+                        return accept;
+                    }
+                }
+                reject
+            }
+            Rectangle {
+                background: Palette.surface-container-high;
+                border-radius: 28px;
+                clip: true;
+                TouchArea {}
+                VerticalLayout {
+                    padding: 24px;
+                    padding-top: 24px - FocusMode.ring-reach;
+                    spacing: 16px;
+                    // The rings reach past their stops: the lines are
+                    // padded by that inside the scroll, so it cuts none.
+                    remove-flick := Flickable {
+                        vertical-stretch: 1;
+                        min-height: 0px;
+                        content-height: remove-lines.preferred-height;
+                        interactive: remove-lines.preferred-height > self.height;
+                        // A line taking focus is shown with its ring's reach
+                        // of room around it: the toolkit's own reveal stops
+                        // at the line's edge, where the scroll cut the ring
+                        // (seen at 360 px and 200 %).
+                        function reveal(y: length, h: length) {
+                            if (y + h + FocusMode.ring-reach > self.height - self.content-y) {
+                                self.content-y = max(self.height - self.content-height,
+                                    self.height - y - h - FocusMode.ring-reach);
+                            }
+                            if (y - FocusMode.ring-reach < -self.content-y) {
+                                self.content-y = min(0px, FocusMode.ring-reach - y);
+                            }
+                        }
+                        remove-lines := VerticalLayout {
+                            width: parent.width;
+                            padding: FocusMode.ring-reach;
+                            spacing: 8px + FocusMode.ring-reach;
+                            remove-title := FocusNote {
+                                text: root.id-remove.title;
+                                font-size: Type.title-large;
+                                rtl: root.rtl;
+                                focus-key: "id-remove-title";
+                                focused(k) => {
+                                    root.focus-id = k;
+                                    remove-flick.reveal(self.y, self.height);
+                                }
+                            }
+                            for line[i] in root.id-remove.loses: FocusNote {
+                                text: line;
+                                rtl: root.rtl;
+                                focus-key: "id-remove-line:" + i;
+                                focused(k) => {
+                                    root.focus-id = k;
+                                    remove-flick.reveal(self.y, self.height);
+                                }
+                            }
+                            if root.id-remove.may-have-reached != "": FocusNote {
+                                text: root.id-remove.may-have-reached;
+                                rtl: root.rtl;
+                                focus-key: "id-remove-reached";
+                                focused(k) => {
+                                    root.focus-id = k;
+                                    remove-flick.reveal(self.y, self.height);
+                                }
+                            }
+                            FocusNote {
+                                text: root.id-remove.others-keep;
+                                rtl: root.rtl;
+                                focus-key: "id-remove-others";
+                                focused(k) => {
+                                    root.focus-id = k;
+                                    remove-flick.reveal(self.y, self.height);
+                                }
+                            }
+                        }
+                    }
+                    // One action a line, the full width, as the unsaved
+                    // changes dialog's: Cancel, then Remove filled in
+                    // `error`.
+                    remove-buttons := VerticalLayout {
+                        spacing: 8px;
+                        ActionButton {
+                            // Out of the Tab order while Remove runs (F29).
+                            enabled: !root.id-remove.running;
+                            enabled-action: !root.id-remove.running;
+                            text: root.id-remove.cancel;
+                            text-button: true;
+                            wraps: true;
+                            target: 48px;
+                            focus-key: "id-remove-cancel";
+                            focus-seq: root.focus-seq;
+                            focus-wanted: root.focus-target == "id-remove-cancel";
+                            pressed => { root.id-remove-cancel(); }
+                            focused(k) => { root.focus-id = k; }
+                        }
+                        remove-confirm := CreateButton {
+                            text: root.id-remove.remove;
+                            name: root.id-remove.remove-name;
+                            danger: true;
+                            running: root.id-remove.running;
+                            reduced-motion: root.reduced-motion;
+                            focus-key: "id-remove-confirm";
+                            focus-seq: root.focus-seq;
+                            focus-wanted: root.focus-target == "id-remove-confirm";
+                            pressed => { root.id-remove-confirm(); }
+                            focused(k) => { root.focus-id = k; }
+                        }
+                    }
                 }
             }
         }
@@ -10917,6 +11278,8 @@ export component AppWindow inherits Window {
             rtl: root.rtl;
             anchor-x: root.safe-area-insets.left + 8px;
             anchor-y: root.safe-area-insets.top + chats-bar.controls-bottom;
+            asked: root.id-switcher-focus;
+            asked-seq: root.id-switcher-focus-seq;
             closed => { root.id-switcher-closed(); }
             chosen(i) => { root.id-row-chosen(i); }
             try-again(i) => { root.id-try-again(i); }

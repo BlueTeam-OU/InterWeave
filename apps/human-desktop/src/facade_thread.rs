@@ -16,7 +16,8 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use interweave_human_app_core::{
-    AddAct, AddTold, Command, Crossing, Facade, RosterError, Routed, SwitchOutcome, Update,
+    AddAct, AddTold, Command, Crossing, Facade, IdentityAct, IdentityTold, RosterError, Routed,
+    SwitchOutcome, Update,
 };
 use interweave_human_store::StoreError;
 use interweave_human_ui_model::HeldIdentity;
@@ -61,6 +62,19 @@ pub enum ToFacade {
     /// What the person did with the add form or the list of identities
     /// (`Facade::add`): no identity's, so it names none.
     Add(AddAct),
+    /// What the person did that changes an identity -- the Remove
+    /// dialog's opening, its Remove, Make default or its Undo
+    /// (`Facade::change`) -- and when the window took it, which is the
+    /// press's moment: the roster judges how long the act waited in this
+    /// queue against `CHANGE_QUEUE_WAIT_MS` from it, so it is stamped on
+    /// the window's side, never when this thread takes it up
+    /// (`a_remove_taken_up_past_its_bound_ends_failed_with_the_key_at_its_path`).
+    Identity {
+        /// The act.
+        act: IdentityAct,
+        /// When the window took it.
+        asked: Instant,
+    },
     /// Close the session and stop. The lease is released; the daemon is
     /// not asked to stop (ADR-0040).
     Close,
@@ -128,6 +142,11 @@ pub enum FromFacade {
     /// What came of an add form's act or of a settle
     /// (`Facade::take_add_told`).
     Add(AddTold),
+    /// What came of an identity act, or what the endpoint list told
+    /// (`Facade::take_change_told`): sent after the held list of the same
+    /// turn, so a Remove done or an identity that left lands on the list
+    /// without it.
+    Identity(IdentityTold),
     /// The session is closed and the thread is ending.
     Closed,
 }
@@ -150,7 +169,8 @@ pub struct FacadeThread {
     /// The identities held and the one in front at start, set once the
     /// facade is built and before its first message is sent, and grown
     /// by each identity held later before its [`FromFacade::HeldMore`]
-    /// is sent. Beside the queue rather than in it: the queue's bound
+    /// is sent; an identity that leaves is out of it before the held list
+    /// without it is sent. Beside the queue rather than in it: the queue's bound
     /// counts what the window has not taken of the facade's output, as it
     /// did with one identity, and a facade waiting on a full queue must
     /// still have turned once
@@ -209,6 +229,11 @@ impl FacadeThread {
             .spawn(move || {
                 let start = Instant::now();
                 let now = || u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
+                // A moment the window stamped, on the same clock as `now`.
+                let at = |moment: Instant| {
+                    u64::try_from(moment.saturating_duration_since(start).as_millis())
+                        .unwrap_or(u64::MAX)
+                };
                 let out = |message: FromFacade| {
                     // Waits while the window holds `capacity` untaken: the
                     // backpressure the bound is for. A window that closes
@@ -355,6 +380,11 @@ impl FacadeThread {
                                     side.add(act, now());
                                     held_more(&mut side);
                                 }
+                                // What came of it is sent after this
+                                // iteration's turn and its held list.
+                                Some(ToFacade::Identity { act, asked }) => {
+                                    side.change(act, at(asked), now()).await;
+                                }
                                 Some(ToFacade::Close) | None => {
                                     closing = true;
                                     break;
@@ -375,7 +405,23 @@ impl FacadeThread {
                         // After the commands and the turn: either may
                         // change what an identity's row says.
                         if let Some(held) = side.held_identities() {
+                            // An identity a Remove or the rule took is out
+                            // of the handle's list before the list without
+                            // it is sent.
+                            if let Some(named) = named
+                                .lock()
+                                .unwrap_or_else(PoisonError::into_inner)
+                                .as_mut()
+                            {
+                                named.held = side.held();
+                            }
                             out(FromFacade::Held(held));
+                        }
+                        // After the held list: a Remove done, an identity
+                        // that left and a default set land on the list as
+                        // it now is (`ModelSide::change_told`).
+                        for told in side.take_change_told() {
+                            out(FromFacade::Identity(told));
                         }
                         if probed.is_none_or(|at| at.elapsed() >= DAEMON_PROBE) {
                             probed = Some(Instant::now());
@@ -449,11 +495,23 @@ impl FacadeThread {
         self.to_facade.send(ToFacade::Add(act)).is_ok()
     }
 
+    /// Hand over what the person did that changes an identity, taken by
+    /// the window at `asked` ([`ToFacade::Identity`]); what came of it
+    /// comes back as [`FromFacade::Identity`]. False once the facade
+    /// thread has ended.
+    #[must_use]
+    pub fn change(&self, act: IdentityAct, asked: Instant) -> bool {
+        self.to_facade
+            .send(ToFacade::Identity { act, asked })
+            .is_ok()
+    }
+
     /// The identities held, in held order, and the one in front at start:
     /// `None` until the facade is built, and set before its first message,
     /// so a [`take`](Self::take) that returns an update finds it set. An
     /// identity held later is in it before its [`FromFacade::HeldMore`]
-    /// is sent.
+    /// is sent, and one that left is out of it before the held list
+    /// without it is sent.
     #[must_use]
     pub fn held(&self) -> Option<Held> {
         self.held

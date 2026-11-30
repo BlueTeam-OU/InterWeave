@@ -11,14 +11,15 @@ use interweave_human_client_api::{ClientEvent, SessionState};
 use interweave_human_transport_client::AddOutcome;
 use interweave_human_ui_model::{
     AddDone, AddEnding, AddForm, AddIntent, AddValues, ConnectGate, ConversationKey, FrontOutcome,
-    HeldChange, HeldIdentity, HeldProblem, IdentityIntent, IdentityKey, Intent, Leave, StartBusy,
-    TrustInput, UiModel, UnlockFacts, ViewEvent, WindowEvent, WindowInput,
+    HeldChange, HeldIdentity, HeldProblem, IdentityIntent, IdentityKey, Intent, Leave,
+    RemoveEnding, StartBusy, TrustInput, UiModel, UnlockFacts, ViewEvent, WindowEvent, WindowInput,
 };
 use interweave_transport_api::EndpointId;
 
 use crate::facade::CANCELLED_CAP;
 use crate::protocol::{
-    AddAct, AddTold, CardSaved, Command, Crossing, Failure, Update, WindowCommand,
+    AddAct, AddTold, CardSaved, Command, Crossing, Failure, IdentityAct, IdentityTold, Update,
+    WindowCommand,
 };
 
 /// A view as the root drives it: show the model, then hand back what the
@@ -109,13 +110,21 @@ struct AddSide {
     /// never matches a later form's choice
     /// (`a_photo_answer_for_a_form_left_changes_nothing_on_the_next`).
     photo_seq: u64,
+    /// The root carries out Remove and Make default
+    /// ([`ModelSide::can_change`]): false until it says so.
+    changes: bool,
+    /// The identity acts for the facade side, in the person's order
+    /// ([`ModelSide::take_identity_change_acts`]).
+    change_out: Vec<IdentityAct>,
 }
 
 impl AddSide {
-    /// Tell `model` whether the root can add and the form as it is.
+    /// Tell `model` whether the root can add and change identities, and
+    /// the form as it is.
     fn tell(&self, model: &mut UiModel) {
         let identities = model.identities_mut();
         identities.set_adds(self.adds);
+        identities.set_changes(self.changes);
         identities.set_form(self.form.clone());
     }
 }
@@ -460,8 +469,11 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
         let tell = |model: &mut UiModel, own: Option<IdentityKey>| {
             let identities = model.identities_mut();
             let change = identities.held_changed(held.to_vec());
+            // An identity the list dropped is in front of none: its model
+            // goes below.
             if change.is_ok()
                 && let Some(own) = own
+                && held.iter().any(|h| h.key == own)
                 && identities.front() != Some(&own)
             {
                 identities.start(Some(own));
@@ -474,10 +486,47 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
         for (identity, behind) in &mut self.behind {
             let _ = tell(&mut behind.model, own(Some(identity)));
         }
+        self.drop_departed(held, change.came_in_front.as_ref());
         // Done waits for this list to name its identity, so the row it
         // focuses exists (F6).
         self.done_if_held();
         Ok(change)
+    }
+
+    /// The models of identities the held list no longer names are
+    /// dropped: an identity that left has no model, and what is applied
+    /// as it is dropped ([`Self::apply_as`] answers false;
+    /// `an_identity_that_left_has_no_model_and_its_updates_are_dropped`).
+    /// When the front left, the identity that came in front -- the
+    /// default, else the first, as the model chose it -- takes the
+    /// front's fields with its own model, the identities' shown state
+    /// carried from the front's as a switch carries it, the surface told;
+    /// and NOTHING of the old front is drained or sent, as a switch
+    /// drains it: it is no identity the facade side holds any more
+    /// (`the_front_removed_brings_the_next_fronts_model_and_sends_nothing_as_the_old`).
+    fn drop_departed(&mut self, held: &[HeldIdentity], came: Option<&IdentityKey>) {
+        let named = |e: &EndpointId| held.iter().any(|h| h.key.as_str() == e.as_str());
+        self.behind.retain(|(e, _)| named(e));
+        let Some(old) = self.identity.clone() else {
+            return;
+        };
+        if named(&old) {
+            return;
+        }
+        let Some(i) = came.and_then(|key| {
+            self.behind
+                .iter()
+                .position(|(e, _)| e.as_str() == key.as_str())
+        }) else {
+            return;
+        };
+        let carried = self.model.identities().clone();
+        let (new, mut behind) = self.behind.remove(i);
+        self.surface.front_changed(&old, &new, &self.model);
+        self.exchange(&mut behind);
+        // `behind` holds the old front's model now: dropped here.
+        *self.model.identities_mut() = carried;
+        self.identity = Some(new);
     }
 
     /// Carry out what the person did to the identities, sending what the
@@ -558,6 +607,11 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
             FrontOutcome::Switched(switched) => switched,
             other => {
                 *self.model.identities_mut() = decided;
+                if self.add.changes
+                    && let Some(act) = self.change_act(&other)
+                {
+                    self.add.change_out.push(act);
+                }
                 if let FrontOutcome::OpenAdd(from) = other
                     && self.add.adds
                     && self.add.form.is_none()
@@ -660,6 +714,115 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
             self.add.out.clear();
         }
         self.tell_add();
+    }
+
+    /// Whether this root carries out Remove and Make default: a root
+    /// whose facade is a roster with an add factory can
+    /// ([`crate::Roster::change`]). Until it says so every model is told
+    /// it cannot, so no page draws an item of them, and no act is taken
+    /// (`a_remove_sends_one_act_naming_its_identity_and_no_crossing`).
+    pub fn can_change(&mut self, changes: bool) {
+        self.add.changes = changes;
+        if !changes {
+            self.add.change_out.clear();
+        }
+        self.tell_add();
+    }
+
+    /// The identity act an outcome of the model asks of the facade side:
+    /// the Remove dialog's opening, its Remove, a change of the default.
+    /// The endpoint is a held identity's, or -- an Undo's route that is
+    /// no identity (Q-B3) -- the one its key names.
+    fn change_act(&self, outcome: &FrontOutcome) -> Option<IdentityAct> {
+        let endpoint = |key: &IdentityKey| {
+            self.held_endpoint(key)
+                .or_else(|| EndpointId::parse_derived(key.as_str()).ok())
+        };
+        match outcome {
+            FrontOutcome::RemoveAsked(key) => endpoint(key).map(IdentityAct::RemoveAsked),
+            FrontOutcome::Removing(key) => endpoint(key).map(IdentityAct::Remove),
+            FrontOutcome::SettingDefault(key) => endpoint(key).map(IdentityAct::MakeDefault),
+            _ => None,
+        }
+    }
+
+    /// What the person did that changes an identity, since the last
+    /// call, for the facade side to carry out ([`crate::Roster::change`]),
+    /// in the person's order; the root stamps each with the moment it
+    /// takes it, which is the press's. None on a root that cannot change.
+    pub fn take_identity_change_acts(&mut self) -> Vec<IdentityAct> {
+        std::mem::take(&mut self.add.change_out)
+    }
+
+    /// What came of an identity act, as the facade side told it. The
+    /// root tells the held list ([`Self::held_changed`]) first, so a
+    /// Remove done, a leaving and a default set land on the list as it
+    /// now is.
+    ///
+    /// The dialog, the change's snackbar and where focus goes are the
+    /// front's model's, whose identities' state a switch carries; the
+    /// profile's facts reach every model, since every page reads them
+    /// (`the_profiles_facts_reach_every_model`). A Remove that ended
+    /// with its identity's rows deleted makes that identity's model new:
+    /// its conversations, contacts and card are gone from the store, and
+    /// a model kept would show them
+    /// (`the_model_of_a_partly_removed_identity_holds_no_conversation`).
+    pub fn change_told(&mut self, told: IdentityTold) {
+        let key = |e: &EndpointId| IdentityKey::new(e.as_str());
+        match told {
+            IdentityTold::RemoveCount { identity, count } => {
+                self.model
+                    .identities_mut()
+                    .remove_count(&key(&identity), count);
+            }
+            IdentityTold::RemoveEnded { identity, ending } => {
+                if ending == RemoveEnding::UnfinishedRows {
+                    self.made_new(&identity);
+                }
+                self.model
+                    .identities_mut()
+                    .remove_ended(&key(&identity), ending);
+            }
+            IdentityTold::Left(identity) => {
+                self.model.identities_mut().left(&key(&identity));
+            }
+            IdentityTold::DefaultEnded { to, ending } => {
+                self.model.identities_mut().default_ended(&key(&to), ending);
+            }
+            IdentityTold::Profile(facts) => {
+                let models = std::iter::once(&mut self.model)
+                    .chain(self.behind.iter_mut().map(|(_, b)| &mut b.model));
+                for model in models {
+                    // A list the model refuses changes nothing it shows.
+                    let _ = model.identities_mut().profile_told(facts.clone());
+                }
+            }
+        }
+    }
+
+    /// `identity`'s model made new, told what every model is told, its
+    /// identities' shown state kept.
+    fn made_new(&mut self, identity: &EndpointId) {
+        let fresh = |old: &UiModel, facts: RootFacts, add: &AddSide| {
+            let mut model = UiModel::new();
+            facts.tell(&mut model);
+            add.tell(&mut model);
+            *model.identities_mut() = old.identities().clone();
+            model
+        };
+        if self.identity.as_ref() == Some(identity) {
+            let model = fresh(&self.model, self.facts, &self.add);
+            let mut made = Behind::new();
+            made.model = model;
+            self.exchange(&mut made);
+            self.surface.model_made();
+            return;
+        }
+        if let Some((_, behind)) = self.behind.iter_mut().find(|(e, _)| e == identity) {
+            let model = fresh(&behind.model, self.facts, &self.add);
+            *behind = Behind::new();
+            behind.model = model;
+        }
     }
 
     /// Whether this root carries the pages of identities behind the front
@@ -3388,5 +3551,180 @@ mod tests {
                 .identity_page()
                 .is_some_and(|p| p.unsaved.is_none())
         );
+    }
+
+    /// A text message from a peer, as the facade hands it over.
+    fn message(n: i64) -> Update {
+        use interweave_human_chat_protocol::{HumanChatV2, MessageKind};
+        use interweave_human_client_api::{Origin, Received};
+        use interweave_transport_api::TransportIdentity;
+        Update::Received(Received {
+            row: RowId::from_stored(n),
+            origin: Origin::Direct {
+                peer: TransportIdentity::parse(
+                    "12D3KooWDpJ7As7BWAwRMfu1VU2WCqNjvq387JEYKDBj4kx6nXTN",
+                )
+                .expect("a PeerId"),
+                endpoint: endpoint_id("peer"),
+            },
+            envelope: HumanChatV2 {
+                v: 2,
+                kind: MessageKind::Text,
+                app_message_id: format!("{n:032x}"),
+                text: "hi".to_owned(),
+                reply_to: None,
+                sent_at_ms: None,
+                from_endpoint: None,
+            },
+            received_at: 1,
+        })
+    }
+
+    /// Remove chosen and pressed on an identity's overflow is two identity
+    /// acts for the facade side -- the dialog's opening, then Remove --
+    /// each naming that identity, and no crossing; on a root that has not
+    /// said it changes identities, nothing is offered and none is taken.
+    /// Mutation: Remove's outcome taken as no act -- the second is
+    /// missing.
+    #[test]
+    fn a_remove_sends_one_act_naming_its_identity_and_no_crossing() {
+        let log = Log::default();
+        let mut side = person_side(&log);
+        let remove = || {
+            vec![
+                IdentityIntent::Remove(key_of(&second())),
+                IdentityIntent::RemoveConfirm,
+            ]
+        };
+        act(&mut side, remove());
+        assert!(side.take_identity_change_acts().is_empty(), "none offered");
+        side.can_change(true);
+        log.borrow_mut().clear();
+        act(&mut side, remove());
+        assert_eq!(
+            side.take_identity_change_acts(),
+            [
+                IdentityAct::RemoveAsked(second()),
+                IdentityAct::Remove(second())
+            ]
+        );
+        assert!(
+            log.borrow()
+                .iter()
+                .all(|l| !l.starts_with("command") && !l.starts_with("front")),
+            "{:?}",
+            log.borrow()
+        );
+    }
+
+    /// A Remove that ended with its identity's rows deleted makes that
+    /// identity's model new, behind the front or in it: the conversation
+    /// it showed is gone. Mutation: the model kept -- the conversation is
+    /// still shown.
+    #[test]
+    fn the_model_of_a_partly_removed_identity_holds_no_conversation() {
+        let log = Log::default();
+        let mut side = person_side(&log);
+        assert!(side.apply_as(&second(), message(1)));
+        let shown = |side: &ModelSide<Person, Nothing>| {
+            side.model_of(&second())
+                .expect("held")
+                .conversations()
+                .len()
+        };
+        assert_eq!(shown(&side), 1, "the premise: one conversation");
+        side.change_told(IdentityTold::RemoveEnded {
+            identity: second(),
+            ending: RemoveEnding::UnfinishedRows,
+        });
+        assert_eq!(shown(&side), 0, "behind: made new");
+
+        // In front.
+        assert!(side.switch(&second(), |_| {}));
+        assert!(side.apply_as(&second(), message(2)));
+        assert_eq!(shown(&side), 1);
+        side.change_told(IdentityTold::RemoveEnded {
+            identity: second(),
+            ending: RemoveEnding::UnfinishedRows,
+        });
+        assert_eq!(shown(&side), 0, "in front: made new");
+        assert_eq!(side.front(), Some(&second()), "still in front");
+    }
+
+    /// An identity the held list no longer names has no model, and an
+    /// update for it is applied nowhere. Mutation: the models behind not
+    /// dropped -- its model is still there.
+    #[test]
+    fn an_identity_that_left_has_no_model_and_its_updates_are_dropped() {
+        let log = Log::default();
+        let mut side = person_side(&log);
+        side.held_changed(&[held(first().as_str(), true)])
+            .expect("one held");
+        assert!(side.model_of(&second()).is_none());
+        assert!(!side.apply_as(&second(), message(1)));
+        assert_eq!(side.front(), Some(&first()));
+    }
+
+    /// The identity in front leaving brings the one that came in front
+    /// -- the default -- with its own model, the surface told, and drains
+    /// nothing of the old front: what the person did under it is still
+    /// unread, and its model is gone. Mutation: a switch made in its
+    /// place -- the old front's acts are drained and its model kept.
+    #[test]
+    fn the_front_removed_brings_the_next_fronts_model_and_sends_nothing_as_the_old() {
+        let log = Log::default();
+        let mut side = person_side(&log);
+        assert!(side.switch(&second(), |_| {}));
+        assert!(side.apply_as(&first(), message(1)));
+        log.borrow_mut().clear();
+        side.surface_mut().events = vec![ViewEvent::Intent(Intent::Reopen)];
+        side.held_changed(&[held(first().as_str(), true)])
+            .expect("one held");
+        assert_eq!(side.front(), Some(&first()));
+        assert!(side.model_of(&second()).is_none(), "the old front's model");
+        assert_eq!(
+            side.model_of(&first())
+                .expect("in front")
+                .conversations()
+                .len(),
+            1,
+            "the first's own model came in front"
+        );
+        assert_eq!(side.surface().events.len(), 1, "nothing drained");
+        assert_eq!(log.borrow().as_slice(), ["told second human"]);
+    }
+
+    /// The profile's facts reach every model, in front and behind: with
+    /// the second identity turned off, neither model offers Make default
+    /// on it. Mutation: the facts told to the front's model alone -- the
+    /// model behind still offers it.
+    #[test]
+    fn the_profiles_facts_reach_every_model() {
+        use interweave_human_ui_model::{ProfileEndpoint, ProfileFacts};
+        let log = Log::default();
+        let mut side = person_side(&log);
+        side.can_change(true);
+        let offered = |side: &ModelSide<Person, Nothing>, e: &EndpointId| {
+            side.model_of(e)
+                .expect("held")
+                .identities()
+                .can_make_default(&key_of(&second()))
+        };
+        assert!(offered(&side, &first()) && offered(&side, &second()));
+        side.change_told(IdentityTold::Profile(ProfileFacts {
+            endpoints: vec![
+                ProfileEndpoint {
+                    key: key_of(&first()),
+                    on: true,
+                },
+                ProfileEndpoint {
+                    key: key_of(&second()),
+                    on: false,
+                },
+            ],
+            default: Some(key_of(&first())),
+        }));
+        assert!(!offered(&side, &first()), "in front");
+        assert!(!offered(&side, &second()), "behind");
     }
 }

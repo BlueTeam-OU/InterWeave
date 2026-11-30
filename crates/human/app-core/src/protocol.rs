@@ -332,6 +332,96 @@ impl AddTold {
     }
 }
 
+/// What the person did that changes an identity of the profile
+/// (`design/2026-11-04-identities.md` §7; cards §5.2): apart from
+/// [`Command`], as [`AddAct`] is, since a held identity's facade side
+/// does not carry it out -- the roster does, over the identity's key, its
+/// rows and its session together ([`crate::Roster::change`]) -- and so
+/// that no exhaustive match of a [`Command`] elsewhere changes with it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum IdentityAct {
+    /// The Remove dialog opened on this identity: the count of its
+    /// messages that may already have arrived is asked
+    /// ([`IdentityTold::RemoveCount`]).
+    RemoveAsked(EndpointId),
+    /// The dialog's Remove was pressed on this identity. It ends with
+    /// [`IdentityTold::RemoveEnded`], once.
+    Remove(EndpointId),
+    /// Make this endpoint the profile's default: Make default on an
+    /// identity, or the Undo of one, which may name a route that is no
+    /// identity (cards §5.2, "A default that is no identity"). It ends
+    /// with [`IdentityTold::DefaultEnded`], once.
+    MakeDefault(EndpointId),
+}
+
+/// What became of an [`IdentityAct`], for the identities' views to show.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum IdentityTold {
+    /// How many of `identity`'s messages waiting to be sent may already
+    /// have arrived (`IdentityRemoveMayHaveReached`): that identity's
+    /// alone, and none for an identity whose rows a Remove deleted.
+    RemoveCount {
+        /// The identity the dialog is on.
+        identity: EndpointId,
+        /// The count.
+        count: u64,
+    },
+    /// How a Remove of `identity` ended. Done is told after the held list
+    /// without it ([`crate::Roster::held_if_changed`]), as the view asks
+    /// ([`interweave_human_ui_model::Identities::remove_ended`]).
+    RemoveEnded {
+        /// The identity.
+        identity: EndpointId,
+        /// How it ended.
+        ending: interweave_human_ui_model::RemoveEnding,
+    },
+    /// The profile's endpoint list answered
+    /// ([`interweave_human_ui_model::Identities::profile_told`]).
+    Profile(interweave_human_ui_model::ProfileFacts),
+    /// An identity left by the rule "An identity that cannot come back
+    /// leaves with nothing of it left" (identities §7): told after the
+    /// held list without it
+    /// ([`interweave_human_ui_model::Identities::left`]).
+    Left(EndpointId),
+    /// How a change of the default to `to` ended
+    /// ([`interweave_human_ui_model::Identities::default_ended`]); Done is
+    /// told after the held list that names the new default.
+    DefaultEnded {
+        /// The endpoint the change made, or would have made, the default.
+        to: EndpointId,
+        /// How it ended.
+        ending: interweave_human_ui_model::DefaultEnding,
+    },
+}
+
+impl IdentityTold {
+    /// What became of an identity act, as a log names it: its class,
+    /// never the identity, its alias or anything its card says
+    /// (`every_identity_told_class_names_no_id_alias_or_name`). Kept
+    /// beside the enum so that a variant added to it is named here, and
+    /// no other package matches it whole.
+    #[must_use]
+    pub const fn class(&self) -> &'static str {
+        use interweave_human_ui_model::{DefaultEnding, RemoveEnding};
+        match self {
+            Self::RemoveCount { .. } => "the remove dialog's count was read",
+            Self::RemoveEnded { ending, .. } => match ending {
+                RemoveEnding::Done => "removed",
+                RemoveEnding::Refused => "remove refused, nothing changed",
+                RemoveEnding::Unfinished => "remove not finished, the rows kept",
+                RemoveEnding::UnfinishedRows => "remove not finished, the rows deleted",
+            },
+            Self::Profile(_) => "the endpoint list answered",
+            Self::Left(_) => "an identity that cannot come back left",
+            Self::DefaultEnded { ending, .. } => match ending {
+                DefaultEnding::Done => "the default was set",
+                DefaultEnding::Refused => "the default's change refused, nothing changed",
+                DefaultEnding::Unknown => "the default's change not known",
+            },
+        }
+    }
+}
+
 /// Whether the card of a Create that made its identity was written.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CardSaved {
@@ -727,6 +817,62 @@ mod tests {
         let planted = [
             id.as_str().to_lowercase(),
             alias.to_owned(),
+            "anna".to_owned(),
+            "rossi".to_owned(),
+        ];
+        let mut classes = Vec::new();
+        for told in &every {
+            let class = told.class();
+            assert!(!class.is_empty(), "{told:?} names no class");
+            for word in &planted {
+                assert!(
+                    !class.to_lowercase().contains(word.as_str()),
+                    "{told:?}'s class {class:?} names {word:?}"
+                );
+            }
+            classes.push(class);
+        }
+        let mut distinct = classes.clone();
+        distinct.sort_unstable();
+        distinct.dedup();
+        assert_eq!(distinct.len(), classes.len(), "{classes:?}");
+    }
+
+    /// TM-45's rule for the identity acts, as the add's: no class names
+    /// the identity's id, its alias or its card's name, and each told
+    /// names its own class. Mutation: the id written into the count's
+    /// class.
+    #[test]
+    fn every_identity_told_class_names_no_id_alias_or_name() {
+        use super::IdentityTold;
+        use interweave_human_ui_model::RemoveEnding;
+        let id = EndpointId::from_ed25519_public(&[7; 32]);
+        let ended = |ending| IdentityTold::RemoveEnded {
+            identity: id.clone(),
+            ending,
+        };
+        let defaulted = |ending| IdentityTold::DefaultEnded {
+            to: id.clone(),
+            ending,
+        };
+        let every = [
+            IdentityTold::RemoveCount {
+                identity: id.clone(),
+                count: 3,
+            },
+            ended(RemoveEnding::Done),
+            ended(RemoveEnding::Refused),
+            ended(RemoveEnding::Unfinished),
+            ended(RemoveEnding::UnfinishedRows),
+            IdentityTold::Profile(interweave_human_ui_model::ProfileFacts::default()),
+            IdentityTold::Left(id.clone()),
+            defaulted(interweave_human_ui_model::DefaultEnding::Done),
+            defaulted(interweave_human_ui_model::DefaultEnding::Refused),
+            defaulted(interweave_human_ui_model::DefaultEnding::Unknown),
+        ];
+        let planted = [
+            id.as_str().to_lowercase(),
+            "anna-rossi".to_owned(),
             "anna".to_owned(),
             "rossi".to_owned(),
         ];

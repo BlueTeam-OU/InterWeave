@@ -27,7 +27,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use interweave_human_store::identity_key::{
     self, CipherFailure, Custody, FilesystemCustody, IdentityKey, IdentityKeyError,
-    IdentityKeyFileError, KeyCipher,
+    IdentityKeyFileError, KeyCipher, KeyPathRefused, KeyPathTaken,
 };
 use interweave_profile_config::TrustBoundary;
 use interweave_profile_config::endpoint_key;
@@ -1119,4 +1119,249 @@ fn a_key_file_stands_at_its_path_whether_or_not_it_can_be_read() {
         )),
         "a loose folder"
     );
+}
+
+// Remove's key step (ADR-0063 decision 2, A 2026-11-23, the second of
+// that day; ADR-0061 decision 7's order): the key path first, by one
+// unlink or one removal of an empty directory, then the platform key,
+// each its own call so a caller tells the two failures apart.
+
+/// The platform key's alias of `id` in the default profile.
+fn alias_of(id: &EndpointId) -> String {
+    format!("interweave.idk1.default.{}", id.as_str())
+}
+
+#[test]
+fn the_key_step_takes_the_file_and_leaves_the_platform_key() {
+    let (_dir, paths) = desktop_paths();
+    let keystore = SoftKeystore::default();
+    let id = identity_key::create(&paths, &keystore)
+        .expect("created")
+        .endpoint()
+        .clone();
+    let file = identity_key::key_path(&paths, &id);
+    assert!(file.is_file(), "the premise: a key file");
+    assert_eq!(
+        identity_key::take_key_path(&paths, &id),
+        Ok(identity_key::KeyPathTaken::Taken)
+    );
+    assert!(
+        std::fs::symlink_metadata(&file).is_err(),
+        "nothing stands at the key path"
+    );
+    assert!(
+        keystore.retired.borrow().is_empty(),
+        "no platform key is retired by the key step"
+    );
+    assert!(
+        keystore.keys.borrow().contains_key(&alias_of(&id)),
+        "the platform key is still held"
+    );
+    assert_eq!(
+        identity_key::retire_platform_key(&paths, &id, &keystore),
+        Ok(())
+    );
+    assert_eq!(*keystore.retired.borrow(), vec![alias_of(&id)]);
+    assert!(
+        keystore.keys.borrow().is_empty(),
+        "the second step retires it"
+    );
+}
+
+#[test]
+fn a_directory_that_holds_anything_at_the_key_path_is_left_and_the_step_completes() {
+    let (_dir, paths) = desktop_paths();
+    // A key made first, so `endpoint-keys/` is the private folder the
+    // client makes, then a directory at another id's key path.
+    identity_key::create(&paths, &FilesystemCustody).expect("a folder");
+    let id = IdentityKey::generate().expect("a key").endpoint().clone();
+    let at = identity_key::key_path(&paths, &id);
+
+    // An empty directory is taken by its one removal.
+    std::fs::create_dir(&at).expect("an empty directory");
+    assert_eq!(
+        identity_key::take_key_path(&paths, &id),
+        Ok(identity_key::KeyPathTaken::Taken)
+    );
+    assert!(std::fs::symlink_metadata(&at).is_err(), "removed");
+
+    // One that holds anything is left, with what it holds, and the step
+    // completes rather than failing.
+    std::fs::create_dir(&at).expect("a directory");
+    let inside = at.join("not-the-clients");
+    std::fs::write(&inside, b"someone else's").expect("a file inside");
+    assert_eq!(
+        identity_key::take_key_path(&paths, &id),
+        Ok(identity_key::KeyPathTaken::DirectoryLeft)
+    );
+    assert!(at.is_dir(), "the directory stays");
+    assert_eq!(
+        std::fs::read(&inside).expect("still there"),
+        b"someone else's",
+        "and nothing in it is emptied"
+    );
+    // Taken again, it is the same: nothing in Remove waits on it.
+    assert_eq!(
+        identity_key::take_key_path(&paths, &id),
+        Ok(identity_key::KeyPathTaken::DirectoryLeft)
+    );
+}
+
+#[test]
+fn a_key_path_that_holds_nothing_is_nothing_to_take() {
+    let (_dir, paths) = desktop_paths();
+    let id = IdentityKey::generate().expect("a key").endpoint().clone();
+    let folder = paths.state_dir().join("endpoint-keys");
+    assert!(!folder.exists(), "the premise: no key folder yet");
+    assert_eq!(
+        identity_key::take_key_path(&paths, &id),
+        Ok(identity_key::KeyPathTaken::Nothing),
+        "no key folder"
+    );
+    assert!(!folder.exists(), "and none is made");
+
+    identity_key::create(&paths, &FilesystemCustody).expect("a folder");
+    assert_eq!(
+        identity_key::take_key_path(&paths, &id),
+        Ok(identity_key::KeyPathTaken::Nothing),
+        "a folder without this id's file"
+    );
+
+    // A Remove again after the file was taken: nothing to take, done.
+    let made = identity_key::create(&paths, &FilesystemCustody)
+        .expect("created")
+        .endpoint()
+        .clone();
+    assert_eq!(
+        identity_key::take_key_path(&paths, &made),
+        Ok(identity_key::KeyPathTaken::Taken)
+    );
+    assert_eq!(
+        identity_key::take_key_path(&paths, &made),
+        Ok(identity_key::KeyPathTaken::Nothing)
+    );
+}
+
+#[test]
+fn a_key_file_that_cannot_be_unlinked_stops_the_step_with_the_file_there() {
+    let (_dir, paths) = desktop_paths();
+    let id = identity_key::create(&paths, &FilesystemCustody)
+        .expect("created")
+        .endpoint()
+        .clone();
+    let file = identity_key::key_path(&paths, &id);
+    let before = std::fs::read(&file).expect("the record");
+    let folder = paths.state_dir().join("endpoint-keys");
+    // Owner-only and so still private, but not writable: an unlink in it
+    // is refused, and that refusal is no directory's.
+    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o500)).expect("chmod");
+    let probe = folder.join("probe");
+    assert!(
+        std::fs::write(&probe, b"").is_err(),
+        "the premise: this process cannot write the folder"
+    );
+    let taken = identity_key::take_key_path(&paths, &id);
+    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o700)).expect("chmod");
+    assert!(
+        matches!(taken, Err(KeyPathRefused::Stopped(_))),
+        "the step stops: {taken:?}"
+    );
+    assert_eq!(
+        std::fs::read(&file).expect("the file is there"),
+        before,
+        "the key file is there as it was"
+    );
+    assert_eq!(
+        identity_key::open(&paths, &id, &FilesystemCustody)
+            .expect("opens")
+            .map(|k| k.endpoint().clone()),
+        Some(id),
+        "and still opens"
+    );
+}
+
+/// The unlink succeeds and the sync of its directory fails: the key file
+/// is gone, and the step says so apart from a refused unlink, never as
+/// the stop that changed nothing (ADR-0063 decision 2, A 2026-11-23). A
+/// `0300` folder can be written and searched, so the unlink is allowed,
+/// but not opened, which the sync needs. Root opens it anyway, so the
+/// test is skipped as root (effective uid 0), saying so.
+#[test]
+fn a_key_directory_that_cannot_be_synced_after_the_unlink_is_told_apart() {
+    if interweave_test_support::net::effective_uid() == Some(0) {
+        eprintln!("skipped: as root a 0300 directory opens, so the sync cannot be made to fail");
+        return;
+    }
+    let (_dir, paths) = desktop_paths();
+    let id = identity_key::create(&paths, &FilesystemCustody)
+        .expect("created")
+        .endpoint()
+        .clone();
+    let file = identity_key::key_path(&paths, &id);
+    assert!(file.is_file(), "the premise: a key file");
+    let folder = paths.state_dir().join("endpoint-keys");
+    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o300)).expect("chmod");
+    let opens = std::fs::File::open(&folder).is_ok();
+    let taken = identity_key::take_key_path(&paths, &id);
+    // Remove asked again: the entry is already absent, and the absence is
+    // still not synced, so it is told unsynced again, never Nothing.
+    let again = identity_key::take_key_path(&paths, &id);
+    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o700)).expect("chmod");
+    assert!(!opens, "the premise: this process cannot open the folder");
+    assert!(
+        matches!(taken, Err(KeyPathRefused::Unsynced(_))),
+        "the removal is told unsynced, not stopped: {taken:?}"
+    );
+    assert!(
+        std::fs::symlink_metadata(&file).is_err(),
+        "and the key file is gone"
+    );
+    assert!(
+        matches!(again, Err(KeyPathRefused::Unsynced(_))),
+        "asked again, the absence is told unsynced: {again:?}"
+    );
+    assert_eq!(
+        identity_key::take_key_path(&paths, &id),
+        Ok(KeyPathTaken::Nothing),
+        "the control: once the folder syncs, the absence is Nothing"
+    );
+}
+
+#[test]
+fn a_failed_retire_is_told_after_the_file_is_gone() {
+    let (_dir, paths) = desktop_paths();
+    let key = IdentityKey::generate().expect("a key");
+    let id = key.endpoint().clone();
+    let cipher = RetireFails {
+        inner: SoftKeystore::default(),
+        file: identity_key::key_path(&paths, &id),
+        file_there_at_retire: RefCell::new(None),
+    };
+    identity_key::install(&paths, &key, &cipher).expect("installed");
+
+    // Asked with the file still there, the retire leaves it: the key path
+    // is the first step's alone.
+    assert_eq!(
+        identity_key::retire_platform_key(&paths, &id, &cipher),
+        Err(CipherFailure::Platform("retire".to_owned()))
+    );
+    assert_eq!(*cipher.file_there_at_retire.borrow(), Some(true));
+    assert!(cipher.file.is_file(), "the retire never takes the key file");
+
+    // In Remove's order: the file is gone first, and the retire's failure
+    // is told as the platform's, apart from any key-path error.
+    assert_eq!(
+        identity_key::take_key_path(&paths, &id),
+        Ok(identity_key::KeyPathTaken::Taken)
+    );
+    assert_eq!(
+        identity_key::retire_platform_key(&paths, &id, &cipher),
+        Err(CipherFailure::Platform("retire".to_owned()))
+    );
+    assert_eq!(
+        *cipher.file_there_at_retire.borrow(),
+        Some(false),
+        "the file was gone when the retire was asked"
+    );
+    assert!(std::fs::symlink_metadata(&cipher.file).is_err());
 }

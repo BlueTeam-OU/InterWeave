@@ -701,7 +701,12 @@ impl Desk {
     fn create_offered(&mut self) {
         self.until("Create offered", |d| {
             let form = d.window().get_add_form();
-            form.create_shown && !form.create_checking && !form.create_running
+            // A photo being prepared holds Create back too: a press then
+            // would find it refused, not offered.
+            form.create_shown
+                && !form.create_checking
+                && !form.create_running
+                && !form.create_preparing
         });
     }
 

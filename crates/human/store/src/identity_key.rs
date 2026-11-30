@@ -444,9 +444,14 @@ pub fn open_legacy(
     )?))
 }
 
-/// Delete `endpoint`'s key file and retire its platform key (ADR-0063
-/// A 2026-10-22: Remove of an added identity deletes both). Whether
-/// there was a file.
+/// Delete `endpoint`'s key file and retire its platform key in one call.
+/// Whether there was a file. What an add form left after a known refusal
+/// deletes its key with; Remove of an added identity and the settle's
+/// discard of a pending-add record take the two apart
+/// ([`take_key_path`], then [`retire_platform_key`]), since ADR-0063
+/// decision 2 has the key step take a directory at the path too, and
+/// Remove tells a failed retire from a key path that stopped. This one
+/// answers a directory at the path as an error.
 ///
 /// # Errors
 /// A persistence or cipher error; the file is removed before the platform
@@ -462,6 +467,107 @@ pub fn remove(
         &alias(paths.profile(), endpoint),
         cipher,
     )
+}
+
+/// What Remove's key step found at an identity's key path, and so did
+/// (ADR-0063 decision 2, A 2026-11-23, the second of that day).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeyPathTaken {
+    /// What stood there is gone: a key file, a link or any other
+    /// non-directory entry unlinked, or an empty directory removed.
+    Taken,
+    /// Nothing was there to take, or no key directory exists.
+    Nothing,
+    /// A directory that holds anything, left where it is with what is in
+    /// it: the client does not empty what it did not write. The step is
+    /// complete.
+    DirectoryLeft,
+}
+
+/// Remove's first step for `endpoint` (ADR-0061 decision 7's order, the
+/// key path first), and the settle's discard of a pending-add record's:
+/// one unlink, or one removal of an empty directory, takes what stands at
+/// [`key_path`], whatever it is, by profile-config's
+/// `persist::remove_private_entry_within`, and syncs its directory. Every
+/// [`KeyPathTaken`] is the step completed; the platform key is NOT
+/// retired here, since that is the next step and fails on its own
+/// ([`retire_platform_key`]); [`remove`] is the two in one call, for an
+/// add form left after a known refusal.
+///
+/// # Errors
+/// [`KeyPathRefused`], whose two cases a caller tells apart, since one
+/// changed nothing and the other did: [`KeyPathRefused::Stopped`] when the
+/// unlink or the removal, or the key directory's check, failed -- the
+/// entry is where it was
+/// (`a_key_file_that_cannot_be_unlinked_stops_the_step_with_the_file_there`);
+/// [`KeyPathRefused::Unsynced`] when the entry is gone, removed now or
+/// found already absent, and the sync of its directory failed: a Remove
+/// asked again after an unsynced removal is told unsynced until the
+/// directory syncs
+/// (`a_key_directory_that_cannot_be_synced_after_the_unlink_is_told_apart`).
+pub fn take_key_path(
+    paths: &ProfilePaths,
+    endpoint: &EndpointId,
+) -> Result<KeyPathTaken, KeyPathRefused> {
+    match persist::remove_private_entry_within(&key_path(paths, endpoint), paths.boundary()) {
+        Ok(persist::EntryRemoval::Removed) => Ok(KeyPathTaken::Taken),
+        Ok(persist::EntryRemoval::Absent) => Ok(KeyPathTaken::Nothing),
+        Ok(persist::EntryRemoval::NonEmptyDirectoryLeft) => Ok(KeyPathTaken::DirectoryLeft),
+        Err(e @ PersistError::Unsynced(_)) => Err(KeyPathRefused::Unsynced(e.to_string())),
+        Err(e) => Err(KeyPathRefused::Stopped(e.to_string())),
+    }
+}
+
+/// Why Remove's key step ([`take_key_path`]) did not complete. Its two
+/// cases are kept apart because what a caller may say differs: ADR-0063
+/// decision 2 (A 2026-11-23) has only a failed unlink or removal stop the
+/// step with nothing changed, and a Remove that fails after the key path
+/// is taken say that the key was removed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum KeyPathRefused {
+    /// The unlink or the removal, or the key directory's check, failed:
+    /// the entry is where it was and nothing changed. The persistence
+    /// layer's own message.
+    Stopped(String),
+    /// The entry is gone (removed by this call or found already absent),
+    /// and the sync of its directory that makes the absence durable
+    /// failed: the key is not usable from the path now,
+    /// but an entry whose removal was not synced may stand there again
+    /// after a crash, so the step is not complete either. The persistence
+    /// layer's own message.
+    Unsynced(String),
+}
+
+impl core::fmt::Display for KeyPathRefused {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Stopped(e) => write!(f, "the identity's key path was not taken: {e}"),
+            Self::Unsynced(e) => write!(
+                f,
+                "the identity's key path was taken, its removal perhaps not durable: {e}"
+            ),
+        }
+    }
+}
+
+impl core::error::Error for KeyPathRefused {}
+
+/// Remove's second step for `endpoint`: [`alias`]`(profile, id)` retired
+/// on the platform. Remove calls it after [`take_key_path`] completed, so
+/// a failure here leaves a platform key that opens no record. The key path
+/// is not looked at or touched: a file standing there stays
+/// (`a_failed_retire_is_told_after_the_file_is_gone`). On the desktop's
+/// filesystem floor there is no platform key, and the retire does nothing.
+///
+/// # Errors
+/// The platform's refusal, as its own type, so a caller tells this step's
+/// failure from the key path's.
+pub fn retire_platform_key(
+    paths: &ProfilePaths,
+    endpoint: &EndpointId,
+    cipher: &dyn KeyCipher,
+) -> Result<(), CipherFailure> {
+    cipher.retire(&alias(paths.profile(), endpoint))
 }
 
 /// Delete the file a release before Stage 22 kept `label`'s key in and

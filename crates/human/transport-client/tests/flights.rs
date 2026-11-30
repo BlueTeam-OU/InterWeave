@@ -712,3 +712,50 @@ async fn a_row_held_for_attention_holds_nothing_behind_it() {
     assert_eq!(accepted(&seen), [after], "{seen:?}");
     assert_eq!(texts(&at_a).await, ["after it"]);
 }
+
+/// The rows the Remove dialog counts as ones that may have reached are
+/// the attempted rows whose outcome is unknown and the rows on the wire:
+/// of four pending rows -- one answered `Timeout`, one on the wire, one
+/// answered `Overloaded` and one waiting behind it, never attempted --
+/// two. Mutation: count every pending row -- four.
+#[tokio::test]
+async fn the_rows_that_may_have_reached_are_the_attempted_and_the_flying() {
+    let (_a, b) = FakeNetwork::pair(node_config(), node_config());
+    let gate = Arc::new(Gate::default());
+    let mut sender = client(&b, &gate);
+    ready(&mut sender).await;
+    assert_eq!(sender.may_have_reached_count(), 0, "nothing pending");
+
+    b.inject_send(TransportError::Timeout);
+    sender
+        .send(to(&peer()), &envelope("timed out"), 1)
+        .await
+        .expect("row");
+    sender.tick(1).await;
+
+    let refused = peer();
+    b.inject_send(TransportError::Overloaded);
+    sender
+        .send(to(&refused), &envelope("refused"), 2)
+        .await
+        .expect("row");
+    sender.tick(2).await;
+    sender
+        .send(to(&refused), &envelope("behind it"), 3)
+        .await
+        .expect("row");
+
+    let silent = peer();
+    gate.hold(&silent);
+    sender
+        .send(to(&silent), &envelope("on the wire"), 4)
+        .await
+        .expect("row");
+    sender.tick(4).await;
+    assert_eq!(gate.open.load(Ordering::SeqCst), 1, "one on the wire");
+
+    let seen = statuses(&mut sender);
+    assert!(accepted(&seen).is_empty(), "all four pending: {seen:?}");
+    assert_eq!(gate.started.load(Ordering::SeqCst), 3, "three attempted");
+    assert_eq!(sender.may_have_reached_count(), 2);
+}

@@ -237,8 +237,11 @@ fn claims_dir_in(base: &Path) -> PathBuf {
     ))
 }
 
-/// This process's effective uid, if `/proc/self/status` says it.
-fn effective_uid() -> Option<u32> {
+/// This process's effective uid, if `/proc/self/status` says it: also
+/// what a test whose premise is a permission refusal asks to skip as
+/// root, whom no mode refuses.
+#[must_use]
+pub fn effective_uid() -> Option<u32> {
     std::fs::read_to_string("/proc/self/status")
         .ok()?
         .lines()
