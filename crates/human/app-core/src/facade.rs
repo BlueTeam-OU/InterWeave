@@ -576,10 +576,13 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
 
     /// Why the identity's key cannot be used, as its Your identities row
     /// reads it (design/2026-10-24-identity-key.md section 4.2): what its
-    /// page was last told, so a Remove stopped after its key step changes
-    /// the row in the turn that tells the page, and Try again or a Save in
-    /// its own act (`the_row_follows_try_again_in_its_act`; after a stopped
-    /// Remove, [`Self::own_view_told`]'s tests).
+    /// page was last told: the row changes in whichever act or turn tells
+    /// the page its own view -- a Remove stopped after its key step at the
+    /// next turn; Try again, a Save or a start in its own act; a Try again
+    /// whose view could not be read at the next turn that reads it
+    /// (`the_row_follows_try_again_in_its_act`; `own_view_told`'s
+    /// tests; `the_row_follows_a_start_after_a_stopped_remove`;
+    /// `a_try_again_whose_view_cannot_be_read_moves_the_row_with_the_next_turn`).
     #[must_use]
     pub fn row_key_problem(&self) -> Option<interweave_human_ui_model::KeyProblem> {
         match &self.key_row_before {
@@ -850,7 +853,7 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
     /// (`settings_acts_run_one_at_a_time_in_the_order_asked`) -- and any
     /// change in its counters; first, the own view a Remove stopped after
     /// its key step, or a Try again whose view could not be read, owes
-    /// ([`Self::key_view_due`]).
+    /// (`key_view_due`).
     /// `now` is the caller's monotonic clock in milliseconds.
     pub async fn turn(&mut self, now: u64) -> Vec<Update> {
         let mut updates = Vec::new();

@@ -4,12 +4,13 @@
 //! facade's windowed reads -- a page or the contacts failing or held, a
 //! photo slowed or unreadable -- and on four store reads and writes whose
 //! failure the desktop logs by class (the start's listing, the unread
-//! listing, the own card rows' read, a share's record) and on the own
-//! view's read, so a Try again whose page cannot be told is driven too, so the desktop's headless tests drive
-//! design/2026-10-27-start-window.md section 10's failure paths through
-//! the real facade thread and a real store; and on a row's read or
-//! decline, so the command line's tests drive a store that refuses one
-//! after its page was read. Nothing that ships builds this module
+//! listing, the own card rows' read, a share's record), so the desktop's
+//! headless tests drive design/2026-10-27-start-window.md section 10's
+//! failure paths through the real facade thread and a real store; on a
+//! row's read or decline, so the command line's tests drive a store that
+//! refuses one after its page was read; and on the own view's read, so a
+//! Try again whose page cannot be told is driven
+//! (`a_try_again_whose_view_cannot_be_read_moves_the_row_with_the_next_turn`). Nothing that ships builds this module
 //! (architect-cto's A1 for j68).
 
 use std::collections::HashSet;
