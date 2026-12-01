@@ -334,10 +334,9 @@ fn draft_of(side: &Side, identity: &EndpointId, from: &str) -> String {
 /// the switch; asked again, Close without saving lets the switch go on:
 /// Bruno in front, the page closed with its change. Mutations: the
 /// model side passing no unsaved edit -- Bruno comes in front unasked;
-/// the dialog's answer not reaching the model -- the switch never comes;
-/// the view opening the dialog on every render the model holds the
-/// switch, not once -- the switch's own render of the old front opens it
-/// again under Bruno.
+/// the dialog's answer not reaching the model -- the switch never comes.
+/// When the dialog opens and closes is the view's rule, tested in
+/// ui-slint's `the_switch_dialog_is_open_while_the_model_holds_the_switch`.
 #[test]
 fn a_switch_over_an_unsaved_page_asks_first_and_goes_on_on_close_without_saving() {
     let mut side = two_held();
@@ -676,8 +675,8 @@ fn a_switch_closes_the_card_editor_as_its_back_does() {
 /// process of the profile removed the identity whose page it was -- so
 /// the dialog closes with no answer: the held switch goes with it, and
 /// the next switch over an unsaved change asks again. Mutation: the
-/// model keeping the held switch when its page is gone -- the next
-/// switch is held with no dialog.
+/// model keeping the held switch when its page is gone, as f30b40161
+/// did -- the dialog stays open, asking about a change no page holds.
 #[test]
 fn a_page_gone_under_the_dialog_drops_the_held_switch() {
     let mut side = three_held(true);
@@ -704,8 +703,8 @@ fn a_page_gone_under_the_dialog_drops_the_held_switch() {
 /// Close without saving toward an identity the list holds and the model
 /// side has no model for switches nothing, and holds nothing after: the
 /// next switch over the unsaved change asks again. Mutation: the model
-/// in front keeping the held switch the decided copy carried on -- the
-/// next switch is held with no dialog.
+/// in front keeping the held switch the decided copy carried on -- it
+/// is still held after the answer.
 #[test]
 fn close_without_saving_toward_an_identity_with_no_model_holds_nothing() {
     let mut side = three_held(false);
