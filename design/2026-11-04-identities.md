@@ -1838,37 +1838,38 @@ can, and the TalkBack rows of §14 are blocked until it does.
 - **The Chats bar when the switch does not fit beside the title**
   (rust-ui-dev-02's question, 2026-11-21: the desktop's 280 px list
   pane cut "Conversations" to "Conversa…" beside the switch). The bar
-  keeps one row when the whole title, the switch at its minimum and
-  the ⋮ fit on it at the current text size. The switch's minimum here
-  is the avatar, three graphemes and the ▾. This minimum is measured
-  for each identity held, and the widest of those minimums counts,
-  whichever identity is in front. So adding or removing an identity
-  can change the bar's rows, and switching identity cannot. When the
-  title, the switch at its minimum and the ⋮ do not all fit, the bar
-  takes two rows. The first row holds the title and the network-state
-  line under it, across the whole width. The second row holds the
-  switch at its start and the ⋮ at its end, the switch's name taking
-  the width between them and ellipsising as above. Whether the bar
-  has one row or two depends on the width, the text size, the title
-  and the widest minimum among the identities held, never on which
-  identity is in front, so switching identity never reflows the bar.
-  The order stays §11's for Chats: the title, the switch, the ⋮, in
-  reading order and in Tab order, in both
-  layouts. Neither the title nor the switch ellipsises to make room for
-  the other. In the two-row bar the title wraps at word boundaries, and
-  a single word wider than its row breaks inside the word: no part of
-  the title is ever ellipsised or hidden, and its accessible name is
-  always whole. (This rule was first written as "a single word wider
-  than its row ellipsises". It was changed on 2026-11-23, for two
-  reasons. rust-ui-dev-02 found that the toolkit cannot ellipsise one
-  word of a wrapped text. And an ellipsis hides part of the heading
-  from a person who enlarged the text to read it (WCAG 1.4.4), while a
-  break inside the word keeps all of it, which reflow allows (WCAG
-  1.4.10). The cost: at 200 % text on the 280 px pane, "Conversations"
-  may show split between two letters, with no hyphen.) The build sets
+  has one row when the whole title, the switch at its minimum and the ⋮
+  fit side by side at the current text size. The switch's minimum here
+  is the avatar, three graphemes and the ▾. This minimum is measured for
+  each identity held, and the widest of those minimums counts, whichever
+  identity is in front. So adding or removing an identity can change the
+  number of rows in the bar, and changing the identity in front cannot.
+  When the title, the switch at its minimum and the ⋮ do not all fit on
+  one row, the bar has two rows. The first row holds the title, with the
+  network-state line under the title, both across the whole width. The
+  second row holds the switch at its start and the ⋮ at its end, the
+  switch's name taking the width between them and ellipsising as above.
+  Whether the bar has one row or two depends on the bar's width, the
+  text size, the title and the widest minimum among the identities held,
+  never on which identity is in front, so changing the identity in front
+  never changes the bar's number of rows. The order stays §11's for
+  Chats: the title, the switch, the ⋮, in reading order and in Tab
+  order, in the one-row and in the two-row bar. Neither the title nor
+  the switch ellipsises to make room for the other. In the two-row bar
+  the title wraps at word boundaries, and a single word wider than its
+  row breaks inside the word: no part of the title is ever ellipsised or
+  hidden, and the title's accessible name is always whole. (This rule
+  was first written as "a single word wider than its row ellipsises". It
+  was changed on 2026-11-23, for two reasons. rust-ui-dev-02 found that
+  the toolkit cannot ellipsise one word of a wrapped text. And an
+  ellipsis hides part of the title from a person who enlarged the text
+  to read it (WCAG 1.4.4), while a break inside the word keeps all of it
+  and is allowed by reflow (WCAG 1.4.10). The cost: at 200 % text on the
+  280 px pane, "Conversations" may show split between two letters, with
+  no hyphen.) The build sets
   each row's height: at least the height that the Targets item above
   gives, and more when the row's content needs it. With one identity
-  held there is no switch, and the bar is one row as today.
+  held there is no switch, and the bar has one row.
   **Alternatives named:**
   - (a) Wrap the title beside the switch. Rejected: "Conversations" is
     one word, so at the default text size every desktop with two or
@@ -1876,20 +1877,21 @@ can, and the TalkBack rows of §14 are blocked until it does.
     two lines in a third of the bar's width. The two-row bar breaks a word
     only when the word is wider than the whole row, which can happen,
     for example, at 200 % text on the 280 px pane.
-  - (b) Drop the switch to the avatar alone. Rejected: §5 names the
+  - (b) Shrink the switch to the avatar alone. Rejected: §5 names the
     identity in front in words. Two identities without photos show the
     same placeholder, so the bar would no longer say who acts.
   - (c) Let the title ellipsise, as first built. Rejected: the desktop's
-    list pane is 280 px at every wide width, so every desktop with two
-    or more identities would show a cut heading at the default text
-    size.
-  - Material's medium top app bar (the controls on the first row, the
-    title under them). Rejected: it puts the heading after the switch
-    and the ⋮ in reading order, and §11's order and every focus return
-    to the heading would change with it.
+    list pane is 280 px at every window width of the wide layout, so
+    every desktop with two or more identities would show a cut title at
+    the default text size.
+  - (d) Material's medium top app bar (the controls on the first row,
+    the title under them). Rejected: it puts the title after the switch
+    and the ⋮ in reading order, and with it §11's order and every
+    return of focus to the title would change.
   (Hypothesis, from the platform convention that a top app bar's title
-  is read before its controls; falsified if people at 280 px miss the ⋮
-  on the second row more often than on the first.)
+  is read before its controls; falsified if people with the 280 px list
+  pane fail to find the ⋮ on the second row more often than on the
+  first.)
 
 ## 13. Strings
 
@@ -2565,20 +2567,22 @@ are on `main` (§1), so no case waits on one.
 26. With two identities held, on the desktop's wide layout (the 280 px
     list pane), Chats' bar has two rows: "Conversations" whole on the
     first row, with the network-state line under it; the switch and the
-    ⋮ on the second row. The same holds with a 40-grapheme name in
-    front and with a 3-grapheme name in front, and switching between
-    those two names leaves the bar's height and the title's place
-    unchanged. At 200 % text every letter of the title is shown, on one
-    line or wrapped (inside the word when the word is wider than its row),
+    ⋮ on the second row. The bar has those two rows with a 40-grapheme
+    name in front and with a 3-grapheme name in front, and changing the
+    identity in front from one of those names to the other leaves the
+    bar's height and the title's place unchanged. At 200 % text every
+    letter of the title is shown, on one line or wrapped (inside the
+    word when the word is wider than its row),
     never ellipsised, and its accessible name is "Conversations"
     either way. On a 360 dp phone at 100 % text, the
     test first measures, in the build, the width of the whole title, of
     the switch at its minimum (the avatar, three graphemes and the ▾,
-    the widest of those minimums over the identities held) and of the
-    ⋮, with the bar's paddings and gaps, and records which
-    layout the sum asks for: one row when it is at most the bar's
-    width, two rows otherwise. The bar then has that layout, and keeps
-    it with a 40-grapheme name and with a 3-grapheme name in front.
+    the widest of those minimums among the identities held) and of the
+    ⋮, with the bar's paddings and gaps, and records how many rows
+    the sum needs: one row when the sum is at most the bar's
+    width, two rows otherwise. The bar then has that number of rows
+    with a 40-grapheme name in front and with a 3-grapheme name in
+    front.
     The widest minimum is checked on the desktop's narrow layout at
     100 % text, with three identities: the first, named "iii…", and
     two added ones, named "WWW…" and "ill…", neither of them the
@@ -2587,11 +2591,11 @@ are on `main` (§1), so no case waits on one.
     title, the minimum of "iii" or of "ill", and the ⋮ fit on one row,
     and the title, the minimum of "WWW" and the ⋮ do not. In two runs,
     one with "WWW…" in front and one with "iii…" in front, the bar has
-    two rows. Once "WWW…" is removed, two identities are left and the
+    two rows. After "WWW…" is removed, two identities are left, the
     switch is still shown, and the bar has one row.
-    Tab from the title reaches the switch, then the ⋮, in both
-    layouts, and in a right-to-left window too, where the controls
-    stand mirrored. *(§12 "The Chats bar when the switch does
+    Tab from the title reaches the switch, then the ⋮, in the one-row
+    and in the two-row bar, and in a right-to-left window too, where
+    the controls stand mirrored. *(§12 "The Chats bar when the switch does
     not fit"; §11 Keys.)*
 27. With two identities, switching to one whose list the client has not
     read this session, with the store read made to answer after 1 s:
