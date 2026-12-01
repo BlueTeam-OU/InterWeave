@@ -19,6 +19,9 @@ pub mod ipc;
 pub mod refusal;
 #[cfg(unix)]
 pub mod run;
+// TEST/DEBUG BUILDS ONLY: the acceptance-9 hook (src/refuse_writes.rs).
+#[cfg(all(unix, feature = "test-hooks"))]
+mod refuse_writes;
 #[cfg(unix)]
 mod signals;
 #[cfg(unix)]
