@@ -502,11 +502,13 @@ The step, in this order:
    decision 2, ruled on #748, A 2026-11-30): one unlink, or one removal
    of an empty directory, takes it; a directory that holds anything is
    left where it is; and where nothing is at the path (the key file is
-   already missing), there is nothing to take. In each of those three
-   cases the step goes on once `endpoint-keys/` has synced, which
-   makes the entry's absence survive a crash, for an entry the step
-   removed and for one it found absent alike; an absent
-   `endpoint-keys/` has nothing to sync. So Finish replacing is never
+   already missing), there is nothing to take. A directory left
+   where it is completes the step as it stands, with no sync. Where
+   the entry is gone, removed by the step or found absent by it, the
+   step goes on once `endpoint-keys/` has synced, which makes the
+   entry's absence survive a crash, for an entry the step removed and
+   for one it found absent alike; an absent `endpoint-keys/` has
+   nothing to sync. So Finish replacing is never
    offered because of a directory left there or a key file already
    missing (§11 says why the person is told nothing of an entry left
    behind). A key file already missing is not a failure of the unlink.
