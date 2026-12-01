@@ -39,7 +39,7 @@ pub use facade_trait::Facade;
 /// Why the identity's key cannot be used, as a root logs it.
 pub use interweave_human_ui_model::KeyProblem;
 pub use listing::kind_of as stored_kind;
-pub use model_side::{ModelSide, Opener, PROBLEM_CAP, Problem, Surface};
+pub use model_side::{AddCarry, ModelSide, Opener, PROBLEM_CAP, Problem, Surface};
 pub use profile::{
     CLIENT_KIND, HeldEntry, HeldList, IdentityRefused, KeySource, held_list, identity_key,
     identity_key_under, leasable_endpoints, resolve_identity,
@@ -49,8 +49,8 @@ pub use protocol::{
     Start, Update, WindowCommand,
 };
 pub use roster::{
-    AddFactory, Bindings, CHANGE_QUEUE_WAIT_MS, HoldRefused, Roster, RosterConfig, RosterError,
-    Routed, SwitchOutcome,
+    AddFactory, Bindings, CHANGE_QUEUE_WAIT_MS, HoldRefused, ParkedForm, Roster, RosterConfig,
+    RosterError, Routed, SwitchOutcome,
 };
 
 // ui-model does not depend on profile-config, so this is the one place

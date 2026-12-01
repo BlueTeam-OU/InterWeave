@@ -1158,6 +1158,135 @@ async fn a_forms_photo_is_prepared_and_touches_no_identitys_card() {
     assert_eq!(device.card(&human()).expect("the card reads"), before);
 }
 
+/// A roster made again over the same profile takes over the form the one
+/// before it parked (identities §6.2, "When the network service stops or
+/// starts under the form"): the record of a form whose add ended unknown
+/// is the open form's, so the start settle skips it; no seed is asked,
+/// since the key was made after one answered; and a Create sends the same
+/// key, so the record's id becomes the one identity. Mutations run, each
+/// failing it: `Roster::adopt_form` not taking the form -- the settle at
+/// the first turn removes the record; `adopt_form` not answering the
+/// seed -- the Create is told `WaitsSeed`/`NoSeed`, not created;
+/// `Roster::park_form` returning `None` -- the first expect fails.
+#[tokio::test]
+async fn a_parked_form_is_adopted_and_its_record_skipped_by_the_start_settle() {
+    let mut device = Device::new();
+    device.script(|s| s.adds.push_back(Reply::Now(Err(TransportError::Internal))));
+    let mut first = device.roster(memory(), Vec::new());
+    started(&mut first).await;
+    offered(&mut first, 5);
+    first.add(create("Anna"), 5);
+    let own = device.records().first().cloned().expect("a record");
+    let parked = first.park_form().expect("a keyed form parks");
+    assert_eq!(parked.endpoint(), Some(&own));
+    drop(first);
+    let seeds = device.log.count(|s| matches!(s, Step::Seeded(_)));
+
+    let store = device
+        .rows
+        .as_ref()
+        .expect("a roster built")
+        .handle_speaking_as(human());
+    let mut second = device.roster(store, Vec::new());
+    second.adopt_form(parked);
+    started(&mut second).await;
+    assert!(
+        !device.log.steps().contains(&Step::Removed(own.clone())),
+        "the settle at the start left the open form's record"
+    );
+    assert_eq!(device.records(), std::slice::from_ref(&own));
+    assert!(device.key_file(&own));
+
+    second.add(create("Anna"), 3_000);
+    let told = second.take_add_told();
+    let (endpoint, _, _) = created(&told);
+    assert_eq!(endpoint, own, "the same key: one identity");
+    assert!(device.records().is_empty(), "the record is deleted at Done");
+    assert_eq!(second.held().len(), 2);
+    assert_eq!(
+        device.log.count(|s| matches!(s, Step::Seeded(_))),
+        seeds,
+        "no seed asked: {:?}",
+        device.log.steps()
+    );
+}
+
+/// A parked form whose key file is gone is not adopted: no form holds a
+/// key it does not have, a Create is told not started, and the record is
+/// the settle's. A form with no key and no photo parks nothing.
+/// Mutation: `adopt_form` taking the form whatever the key -- the Create
+/// is not told `NotStarted`.
+#[tokio::test]
+async fn a_parked_form_whose_key_is_gone_is_not_adopted() {
+    let mut device = Device::new();
+    device.script(|s| s.adds.push_back(Reply::Now(Err(TransportError::Internal))));
+    let mut first = device.roster(memory(), Vec::new());
+    started(&mut first).await;
+    offered(&mut first, 5);
+    assert!(first.park_form().is_none(), "no key and no photo");
+    first.add(AddAct::Opened, 6);
+    first.take_add_told();
+    first.add(create("Anna"), 6);
+    let own = device.records().first().cloned().expect("a record");
+    let parked = first.park_form().expect("a keyed form parks");
+    drop(first);
+    std::fs::remove_file(identity_key::key_path(&device.paths, &own)).expect("the file goes");
+
+    let store = device
+        .rows
+        .as_ref()
+        .expect("a roster built")
+        .handle_speaking_as(human());
+    let mut second = device.roster(store, Vec::new());
+    second.adopt_form(parked);
+    second.add(create("Anna"), 10);
+    assert_eq!(second.take_add_told(), [AddTold::NotStarted]);
+}
+
+/// The photo being prepared when the roster stops goes on: its thread
+/// answers the roster that adopts it, by the number of its choice.
+/// Mutation: `park_form` not keeping the photo -- `park_form` answers
+/// `None` and the first expect fails; `adopt_form` not keeping it -- the
+/// photo is never told.
+#[tokio::test]
+async fn a_photo_under_preparation_goes_on_in_the_roster_that_adopts_it() {
+    let mut device = Device::new();
+    let mut first = device.roster(memory(), Vec::new());
+    started(&mut first).await;
+    first.add(AddAct::Opened, 4);
+    first.add(
+        AddAct::PreparePhoto {
+            chosen: png(40, 30),
+            seq: 9,
+        },
+        5,
+    );
+    let parked = first.park_form().expect("a photo under way parks");
+    assert_eq!(parked.photo_choice(), Some(9));
+    assert_eq!(parked.endpoint(), None, "no key was made");
+    drop(first);
+
+    let store = device
+        .rows
+        .as_ref()
+        .expect("a roster built")
+        .handle_speaking_as(human());
+    let mut second = device.roster(store, Vec::new());
+    second.adopt_form(parked);
+    started(&mut second).await;
+    let (told, _) = photo_told(&mut second, 10).await;
+    assert!(
+        matches!(
+            told.as_slice(),
+            [AddTold::PhotoPrepared {
+                seq: 9,
+                photo: Some(_)
+            }]
+        ),
+        "{told:?}"
+    );
+}
+
 /// A file that is no image a card can carry is told so -- the form shows
 /// `PhotoUnusable` -- by its own number, and nothing else is told.
 /// Mutation: an unusable file told as prepared.

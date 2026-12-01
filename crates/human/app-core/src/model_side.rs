@@ -124,6 +124,10 @@ const fn page_act(intent: &Intent) -> bool {
 /// so what they show is told to every model held
 /// (`the_form_reaches_every_model_and_a_switch_keeps_it`).
 #[derive(Default)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag is one fact the root told, read apart"
+)]
 struct AddSide {
     /// The root can add an identity: false until it says so.
     adds: bool,
@@ -147,6 +151,21 @@ struct AddSide {
     /// The identity acts for the facade side, in the person's order
     /// ([`ModelSide::take_identity_change_acts`]).
     change_out: Vec<IdentityAct>,
+    /// The network service does not run, as the root last said
+    /// ([`ModelSide::add_service`]): a form opened or acted on now reaches
+    /// no daemon (identities §6.2, "When the network service stops or
+    /// starts under the form").
+    stopped: bool,
+}
+
+/// An open add form, taken from one model side to carry into the next
+/// one made over the same view ([`ModelSide::take_add_carry`],
+/// [`ModelSide::carry_add`]): the form as it was, and the number of the
+/// last photo choice, so an answer for a choice made before the change
+/// still matches.
+pub struct AddCarry {
+    form: AddForm,
+    photo_seq: u64,
 }
 
 impl AddSide {
@@ -648,8 +667,16 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
                     && self.add.adds
                     && self.add.form.is_none()
                 {
-                    self.add.form = Some(AddForm::open(from, self.add.seeded, self.add.photo_seq));
-                    self.add.out.push(AddAct::Opened);
+                    let mut form = AddForm::open(from, self.add.seeded, self.add.photo_seq);
+                    if self.add.stopped {
+                        // No daemon to ask: the seed is not answered, and
+                        // the start asks it
+                        // (`a_form_opened_while_stopped_waits_for_the_start`).
+                        form.service_stopped();
+                    } else {
+                        self.add.out.push(AddAct::Opened);
+                    }
+                    self.add.form = Some(form);
                     self.tell_add();
                 }
                 return;
@@ -873,6 +900,61 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
         self.pages = pages;
     }
 
+    /// Whether the network service runs, as this root's platform sees it:
+    /// a Create chosen while it does not stops before its add, and Try
+    /// again asks and is not answered
+    /// (`create_and_try_again_while_stopped_reach_no_daemon`). A root
+    /// that never says is the desktop's, whose daemon is a connection of
+    /// each call and not a service.
+    pub fn add_service(&mut self, runs: bool) {
+        self.add.stopped = !runs;
+    }
+
+    /// The open add form, taken to carry into the model side made next
+    /// over the same view ([`Self::carry_add`]); `None` when none is
+    /// open. The acts not yet taken go with this side.
+    pub fn take_add_carry(&mut self) -> Option<AddCarry> {
+        let form = self.add.form.take()?;
+        self.tell_add();
+        Some(AddCarry {
+            form,
+            photo_seq: self.add.photo_seq,
+        })
+    }
+
+    /// Carry an open form from the model side before this one, the
+    /// network service now running or not (`runs`): the form stays as it
+    /// was -- fields, photo, line, focus -- and is told what changed under
+    /// it (`ui_model::AddForm::service_stopped`, `service_started`). At a
+    /// start a form that asks the seed asks it once, as Try again does
+    /// (`a_start_asks_the_seed_once_for_a_form_with_no_key`). A root that
+    /// cannot add drops it.
+    pub fn carry_add(&mut self, carry: AddCarry, runs: bool) {
+        if !self.add.adds {
+            return;
+        }
+        let AddCarry {
+            mut form,
+            photo_seq,
+        } = carry;
+        self.add.photo_seq = self.add.photo_seq.max(photo_seq);
+        self.add.stopped = !runs;
+        // A Create running when a start replaces the facade has no
+        // facade to answer it either.
+        if runs && form.running() {
+            form.service_stopped();
+        }
+        if runs {
+            if form.service_started() {
+                self.add.out.push(AddAct::Opened);
+            }
+        } else {
+            form.service_stopped();
+        }
+        self.add.form = Some(form);
+        self.tell_add();
+    }
+
     /// What the person did on the add form since the last call, and what
     /// the list's acts asked: the acts for the facade side
     /// ([`crate::Roster::add`]), in the person's order
@@ -912,6 +994,9 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
                 AddIntent::RemovePhoto => {
                     form.photo_removed();
                 }
+                AddIntent::Create if self.add.stopped => {
+                    form.create_unreached();
+                }
                 AddIntent::Create => {
                     if form.create_checked() {
                         let (name, surname, photo) = form.card();
@@ -924,7 +1009,14 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
                 }
                 AddIntent::TryAgain => {
                     if form.try_again() {
-                        self.add.out.push(AddAct::Opened);
+                        if self.add.stopped {
+                            // Asked, and no connection opens: not
+                            // answered, the line stays and focus with it
+                            // (F27).
+                            form.seed_told(false);
+                        } else {
+                            self.add.out.push(AddAct::Opened);
+                        }
                     }
                 }
                 AddIntent::Leave => left = form.ask_leave() == Leave::Go,
@@ -3298,6 +3390,232 @@ mod tests {
             ]
         );
         assert!(side.model().identities().add_form().is_none(), "left");
+    }
+
+    /// The form in the front's model, as drawn.
+    fn form_view(side: &ModelSide<Person, Nothing>) -> interweave_human_ui_model::AddFormView {
+        side.model()
+            .identities()
+            .add_form()
+            .expect("a form is open")
+            .view()
+    }
+
+    /// A model side made again over the same view, that can add.
+    fn made_again(log: &Log) -> ModelSide<Person, Nothing> {
+        let mut side = person_side(log);
+        side.can_add(true);
+        side
+    }
+
+    /// The form open on a side that offers Create, the card typed.
+    fn offered_side(log: &Log) -> ModelSide<Person, Nothing> {
+        let (mut side, _) = adding_side(log);
+        side.add_told(AddTold::Offered);
+        form_acts(&mut side, vec![anna()]);
+        side
+    }
+
+    /// The network service stopping and starting under a form with no
+    /// Create chosen (identities §6.2): the stop is a seed not answered,
+    /// its line in Create's place with the fields kept and no act sent;
+    /// Try again while stopped asks nothing and leaves the line; the start
+    /// asks the seed once, as an `Opened`, and a second take asks no
+    /// more; the seed answered puts Create back. Mutations run, each
+    /// failing it: `carry_add` not applying the stop -- Create stays;
+    /// Try again sent while stopped -- the acts assert fails; `carry_add`
+    /// asking at the start whatever the form -- the second take is not
+    /// empty; `take_add_carry` leaving the form in the old model -- the
+    /// carried assert fails.
+    #[test]
+    fn a_start_asks_the_seed_once_for_a_form_with_no_key() {
+        let log: Log = std::rc::Rc::default();
+        let mut old = offered_side(&log);
+        let carry = old.take_add_carry().expect("a form is open");
+        assert!(old.model().identities().add_form().is_none(), "carried");
+
+        let mut stopped = made_again(&log);
+        stopped.add_service(false);
+        stopped.carry_add(carry, false);
+        let view = form_view(&stopped);
+        assert_eq!(view.create, None);
+        assert_eq!(
+            view.in_place.map(|p| p.said.text),
+            Some(interweave_human_ui_model::UiText::IdentityAddWaitsSeed)
+        );
+        assert_eq!(
+            stopped
+                .model()
+                .identities()
+                .add_form()
+                .map(|f| f.values().name.clone()),
+            Some("Anna".to_owned()),
+            "the fields stay"
+        );
+        assert!(
+            stopped.take_add_acts().is_empty(),
+            "nothing asked at a stop"
+        );
+
+        assert!(
+            form_acts(&mut stopped, vec![AddIntent::TryAgain]).is_empty(),
+            "Try again while stopped reaches no daemon"
+        );
+        assert!(
+            form_view(&stopped)
+                .in_place
+                .is_some_and(|p| p.try_again.is_some_and(|t| t.enabled)),
+            "the line stays, Try again enabled again"
+        );
+
+        let carry = stopped.take_add_carry().expect("still open");
+        let mut started = made_again(&log);
+        started.add_service(true);
+        started.carry_add(carry, true);
+        assert_eq!(started.take_add_acts(), [AddAct::Opened], "one ask");
+        assert!(started.take_add_acts().is_empty(), "once per start");
+        assert!(
+            form_view(&started)
+                .in_place
+                .is_some_and(|p| p.try_again.is_some_and(|t| !t.enabled && t.progress)),
+            "Try again inert with its progress"
+        );
+        started.add_told(AddTold::Offered);
+        assert!(form_view(&started).create.is_some_and(|c| !c.inert));
+    }
+
+    /// A seed not answered at the start leaves the line and asks no more
+    /// until another start. Mutation: `NoSeed` re-asking -- the acts
+    /// assert fails.
+    #[test]
+    fn a_seed_not_answered_at_the_start_leaves_the_line() {
+        let log: Log = std::rc::Rc::default();
+        let mut old = offered_side(&log);
+        let carry = old.take_add_carry().expect("a form is open");
+        let mut stopped = made_again(&log);
+        stopped.carry_add(carry, false);
+        let carry = stopped.take_add_carry().expect("still open");
+        let mut started = made_again(&log);
+        started.add_service(true);
+        started.carry_add(carry, true);
+        assert_eq!(started.take_add_acts(), [AddAct::Opened]);
+        started.add_told(AddTold::NoSeed);
+        assert!(started.take_add_acts().is_empty());
+        assert!(
+            form_view(&started)
+                .in_place
+                .is_some_and(|p| p.try_again.is_some_and(|t| t.enabled))
+        );
+    }
+
+    /// A Create chosen (the form holds a key): the start asks no seed and
+    /// the line shown stays; a Create running at the stop ends unknown; a
+    /// Create chosen while stopped sends no act and ends refused with
+    /// nothing created, or unknown again after an unknown. Mutations run,
+    /// each failing it: `carry_add` asking the seed for a keyed form --
+    /// the acts assert fails; `Create` sent while stopped -- the acts
+    /// assert fails; the unknown not remembered -- the last line is
+    /// `IdentityAddFailed`.
+    #[test]
+    fn a_create_chosen_asks_no_seed_and_ends_as_the_desktop_ends_it() {
+        use interweave_human_ui_model::UiText;
+        let log: Log = std::rc::Rc::default();
+        let mut old = offered_side(&log);
+        assert!(
+            matches!(
+                form_acts(&mut old, vec![AddIntent::Create]).as_slice(),
+                [AddAct::Create { .. }]
+            ),
+            "a Create runs"
+        );
+        let carry = old.take_add_carry().expect("a form is open");
+        let mut stopped = made_again(&log);
+        stopped.add_service(false);
+        stopped.carry_add(carry, false);
+        assert_eq!(
+            form_view(&stopped).line_above.map(|s| s.text),
+            Some(UiText::IdentityAddUnknown),
+            "the Create running at the stop ends unknown"
+        );
+        assert_eq!(form_view(&stopped).in_place, None, "no line of the seed");
+        assert!(
+            form_acts(&mut stopped, vec![AddIntent::Create]).is_empty(),
+            "no connection opens"
+        );
+        assert_eq!(
+            form_view(&stopped).line_above.map(|s| s.text),
+            Some(UiText::IdentityAddUnknown),
+            "unknown again"
+        );
+
+        let carry = stopped.take_add_carry().expect("still open");
+        let mut started = made_again(&log);
+        started.add_service(true);
+        started.carry_add(carry, true);
+        assert!(started.take_add_acts().is_empty(), "no seed asked");
+        assert!(
+            matches!(
+                form_acts(&mut started, vec![AddIntent::Create]).as_slice(),
+                [AddAct::Create { .. }]
+            ),
+            "Create runs again once the service does"
+        );
+
+        // A Create chosen while stopped, nothing earlier unknown.
+        let mut fresh = offered_side(&log);
+        fresh.add_service(false);
+        assert!(form_acts(&mut fresh, vec![AddIntent::Create]).is_empty());
+        assert_eq!(
+            form_view(&fresh).line_above.map(|s| s.text),
+            Some(UiText::IdentityAddFailed)
+        );
+    }
+
+    /// A form opened while the service does not run waits for the start,
+    /// and the number of the last photo choice is carried, so an answer
+    /// for a choice made before the change still matches. Mutations run,
+    /// each failing it: the open sending `Opened` while stopped; the
+    /// photo number not carried -- the second choice is numbered 1.
+    #[test]
+    fn a_form_opened_while_stopped_waits_for_the_start_and_photo_numbers_go_on() {
+        let log: Log = std::rc::Rc::default();
+        let mut side = made_again(&log);
+        side.add_service(false);
+        act(
+            &mut side,
+            vec![IdentityIntent::OpenIdentities, IdentityIntent::Add],
+        );
+        assert_eq!(side.take_add_acts(), [AddAct::ListOpened], "no Opened");
+        assert!(form_view(&side).in_place.is_some());
+
+        let mut old = offered_side(&log);
+        let first = form_acts(&mut old, vec![AddIntent::ChoosePhoto(vec![1])]);
+        let [AddAct::PreparePhoto { seq, .. }] = first.as_slice() else {
+            panic!("{first:?}");
+        };
+        let seq = *seq;
+        let carry = old.take_add_carry().expect("open");
+        let mut next = made_again(&log);
+        next.carry_add(carry, true);
+        // The form left and another opened: its choices are numbered
+        // after the carried form's, so an answer for the first never
+        // matches the second.
+        form_acts(&mut next, vec![AddIntent::Leave]);
+        let left = form_acts(&mut next, vec![AddIntent::Discard(true)]);
+        assert_eq!(left, [AddAct::Left]);
+        act(
+            &mut next,
+            vec![IdentityIntent::OpenIdentities, IdentityIntent::Add],
+        );
+        next.add_service(true);
+        let opened = next.take_add_acts();
+        assert!(opened.contains(&AddAct::Opened), "{opened:?}");
+        next.add_told(AddTold::Offered);
+        let second = form_acts(&mut next, vec![AddIntent::ChoosePhoto(vec![2])]);
+        assert!(
+            matches!(second.as_slice(), [AddAct::PreparePhoto { seq: s, .. }] if *s == seq + 1),
+            "{second:?}"
+        );
     }
 
     /// F6: Done closes the form and opens Your identities on the new row

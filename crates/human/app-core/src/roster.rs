@@ -111,8 +111,8 @@ use interweave_human_store::identity_key::{self, KeyCipher};
 use interweave_human_store::{HumanStore, OwnCard, StorageHealth, StoreError};
 use interweave_human_transport_client::{
     AddOutcome, AssertingBinding, ClientConfig, DefaultChange, DefaultEnd, EndpointsRead,
-    FirstSeed, FormAdd, Local, NodePeer, Removal, RemoveEnd, SeedAsk, SessionBinding, Settle,
-    Settled, Stopped, TransportClient, begin_remove,
+    FirstSeed, FormAdd, FormParked, Local, NodePeer, Removal, RemoveEnd, SeedAsk, SessionBinding,
+    Settle, Settled, Stopped, TransportClient, begin_remove,
 };
 use interweave_human_ui_model::{
     DefaultEnding, HeldIdentity, IDENTITY_CAP, IdentityKey, IdentityState, ProfileEndpoint,
@@ -309,6 +309,29 @@ pub struct Roster<B: SessionBinding, A: AdminBinding> {
     /// profile before that change applied, so its default is not taken
     /// ([`Self::listed`]).
     default_ends: u64,
+}
+
+/// What an open add form leaves for the roster that follows it
+/// ([`Roster::park_form`], [`Roster::adopt_form`]): the form's key and
+/// record, and the photo preparation under way, whose thread goes on and
+/// answers the roster that polls it next. Holds no secret.
+pub struct ParkedForm {
+    form: Option<FormParked>,
+    photo: Option<(u64, std::sync::mpsc::Receiver<Option<Vec<u8>>>)>,
+}
+
+impl ParkedForm {
+    /// The id the form's key derives, once a Create made it.
+    #[must_use]
+    pub fn endpoint(&self) -> Option<&EndpointId> {
+        self.form.as_ref().map(FormParked::endpoint)
+    }
+
+    /// Whether a photo is being prepared, by the number of its choice.
+    #[must_use]
+    pub fn photo_choice(&self) -> Option<u64> {
+        self.photo.as_ref().map(|(seq, _)| *seq)
+    }
 }
 
 /// The add form open now, the settle running, and what is told of them
@@ -1153,6 +1176,71 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
         }
         self.poll_adding(now);
         self.poll_list(now);
+    }
+
+    /// The open add form's state, to give a roster made again when the
+    /// network service stops and starts under the form
+    /// ([`Self::adopt_form`]): its key, its record and what its adds came
+    /// to, and the photo being prepared. `None` when nothing of the form
+    /// outlives this roster -- no form open, or one with no key and no
+    /// photo, which the next [`AddAct::Opened`] makes again
+    /// (`a_parked_form_is_adopted_and_its_record_skipped_by_the_start_settle`).
+    pub fn park_form(&mut self) -> Option<ParkedForm>
+    where
+        A: AssertingBinding,
+    {
+        let open = self.adding.form.take()?;
+        let form = open.add.park();
+        let photo = self.adding.photo.take();
+        if form.is_none() && photo.is_none() {
+            return None;
+        }
+        Some(ParkedForm { form, photo })
+    }
+
+    /// Take over the form a roster before this one parked, before the
+    /// first turn: its record is the open form's, so the settle at this
+    /// roster's start skips it, and the form's Create sends the same key
+    /// once more. A form that made its key holds a seed answered before
+    /// it, so it asks none. A key that cannot be read back leaves no
+    /// form, and its record to the settle
+    /// (`a_parked_form_whose_key_is_gone_is_not_adopted`).
+    pub fn adopt_form(&mut self, parked: ParkedForm)
+    where
+        A: AssertingBinding,
+    {
+        let Some(factory) = self.factory.as_ref() else {
+            return;
+        };
+        let keyed = parked.form.is_some();
+        let add = match parked.form {
+            Some(form) => FormAdd::resumed(
+                Arc::clone(&factory.admin),
+                vec![self.client_kind.clone()],
+                crate::alias::alias_for,
+                form,
+                &factory.paths,
+                &*factory.cipher,
+            ),
+            None => Some(FormAdd::new(
+                Arc::clone(&factory.admin),
+                vec![self.client_kind.clone()],
+                crate::alias::alias_for,
+            )),
+        };
+        let Some(add) = add else {
+            return;
+        };
+        if keyed {
+            self.seed.answer();
+        }
+        self.adding.form = Some(OpenForm {
+            add,
+            card: None,
+            seed: None,
+            offered: keyed,
+        });
+        self.adding.photo = parked.photo;
     }
 
     /// What came of the add form's acts and of the settles since this

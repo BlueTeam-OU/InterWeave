@@ -12,7 +12,7 @@ use interweave_transport_api::EndpointId;
 
 use crate::facade::FacadeSide;
 use crate::protocol::{AddAct, AddTold, Command, IdentityAct, IdentityTold, Start};
-use crate::roster::{Roster, Routed, SwitchOutcome};
+use crate::roster::{ParkedForm, Roster, Routed, SwitchOutcome};
 
 /// What a root's facade thread drives: the roster a client composes
 /// (the desktop's `ipc.rs`), or one facade side alone, as a test builds one. Each
@@ -66,6 +66,18 @@ pub trait Facade {
     /// asked; none from a facade that cannot add.
     fn take_add_told(&mut self) -> Vec<AddTold> {
         Vec::new()
+    }
+    /// The open add form's state, to give the facade that follows when
+    /// the network service stops and starts under the form
+    /// ([`Roster::park_form`]); none from a facade that holds no form.
+    fn park_form(&mut self) -> Option<ParkedForm> {
+        None
+    }
+    /// Take over the form the facade before this one parked, before its
+    /// first turn ([`Roster::adopt_form`]); nothing from a facade that
+    /// holds no form.
+    fn adopt_form(&mut self, parked: ParkedForm) {
+        let _ = parked;
     }
     /// Carry out what the person did that changes an identity, asked at
     /// `asked_at` and taken up at `now`, on the caller's clock
@@ -123,6 +135,12 @@ impl<B: SessionBinding, A: AssertingBinding> Facade for Roster<B, A> {
     }
     fn take_add_told(&mut self) -> Vec<AddTold> {
         Roster::take_add_told(self)
+    }
+    fn park_form(&mut self) -> Option<ParkedForm> {
+        Roster::park_form(self)
+    }
+    fn adopt_form(&mut self, parked: ParkedForm) {
+        Roster::adopt_form(self, parked);
     }
     async fn change(&mut self, act: IdentityAct, asked_at: u64, now: u64) {
         Roster::change(self, act, asked_at, now).await;
