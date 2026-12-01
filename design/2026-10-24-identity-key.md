@@ -16,8 +16,8 @@ missing key file is always the "missing" state: the silent first key
 is withdrawn (§7). The key folder is `endpoint-keys/` (ADR-0067
 decision 3). **Part 2**, the replacement of such an identity by a new
 one (plan §30 steps 1–3), is the new §5; its four questions are
-ruled by architect-cto (REPLY 01a20525, §12), and two bounds remain
-to propose with rust-ui-dev-02 (§12, Q-bound); it is built once an
+ruled by architect-cto (REPLY 01a20525, §12), and its two bounds are
+answered (§12, Q-bound, 2026-12-01); it is built once an
 identity can be created and removed, and until then part 1 stands.
 
 What part 1 adds, changes and retires (§10):
@@ -40,10 +40,10 @@ What part 1 adds, changes and retires (§10):
 What part 2 adds and changes (§10): added `KeyReplace`,
 `KeyReplaceTitle`, `KeyReplaceBody`, `KeyReplaceRemoves`,
 `KeyReplaceCarries`, `KeyReplaceKeepsList`, `KeyReplaceTurnsOff`,
-`KeyReplaceOldNewer`, `KeyReplacePending`, `KeyReplaceConfirm`,
+`KeyReplaceListOver`, `KeyReplaceOldNewer`, `KeyReplacePending`, `KeyReplaceConfirm`,
 `KeyReplacing`, `KeyReplaced`, `KeyReplacedBy`, `KeyReplaceFailed`,
 `KeyReplaceUnfinished`, `KeyReplaceTrustFull`, `KeyReplaceFinish`,
-`KeyReplaceUnknown`, `KeyReplaceNewKeyMissing`, `KeyReplaceOpenNew`,
+`KeyReplaceFinishTitle`, `KeyReplaceUnknown`, `KeyReplaceNewKeyMissing`, `KeyReplaceOpenNew`,
 `KeyReplaceNewRemove`, `KeyShareAgainDone`; brought back changed: `KeyShareAgainTitle`; reused
 unchanged from `design/2026-11-04-identities.md` §7: `IdentityRemoveLoses`,
 `IdentityRemoveKey`, `IdentityRemoveMayHaveReached`,
@@ -272,8 +272,9 @@ are ruled by architect-cto (REPLY 01a20525), all four yes with
 conditions, written below; the store's text for the link and the
 list, and the ADR amendments, are architect-cto's supply on the j185
 batch, not this note's. The list's bound and what the step does at
-the trust overlay's row bound wait for Q-bound (§12), which names the
-acceptance items it blocks. Part 2 is built with plan §30 steps 1–3,
+the trust overlay's row bound are Q-bound's two answers (§12,
+2026-12-01): §5.2 and §5.3 say what the person sees at each, and
+acceptance 33 and 35 check them. Part 2 is built with plan §30 steps 1–3,
 once an identity can be created and removed through the administrative boundary (ADR-0061
 decisions 2 and 7). Until then, part 1's interim stands: `KeyNoNewKey`
 and no action (§3, §4.1). From the Stage 22 release this replaces the
@@ -349,6 +350,21 @@ dialog; on Android `AlertDialog`'s placement). In order:
   - the first identity: `KeyReplaceTurnsOff`: it is turned off; its
     conversations and contacts stay, to read; it cannot send or
     receive (identities §7's Turn off);
+- `KeyReplaceListOver`, only when more of the old identity's
+  conversations match §5.4's list than the list holds (Q-bound (a),
+  §12): the list keeps the `{limit}` conversations where the card was
+  shared, or a share tried, most recently, and `{left}` others will not
+  be on it. `{limit}` is the list's bound, 4,096 (`STATE.md`), and
+  `{left}` the count less the bound; both are counts formatted as the
+  locale formats one, and `{left}` takes the locale's plural form. The
+  client counts the conversations when the dialog opens, over the same
+  predicate and in the same order as the list (§5.4). The line changes
+  no action: the count never refuses a replacement, which is a lost
+  key's one way out (ADR-0067 decision 5), so Replace stays offered
+  and coloured as above. For an added identity the conversations left
+  off are deleted in step 5 with the rest, so the person cannot see
+  later which they were; for the first identity they stay, to read.
+  At or under the bound the line is not shown;
 - `KeyReplaceOldNewer`, only for "possibly a newer version's": a newer
   version may be able to use this identity's key; to keep this
   identity, update InterWeave first;
@@ -434,11 +450,23 @@ The step, in this order:
    person under the new identity, through the endpoint dimension
    (Q-trust; the add itself still writes the set empty, ADR-0067
    decision 6). None of these writes sends anything. The old identity's own rows then go or stay
-   with it in step 5. The trust overlay's row bound can refuse a write
+   with it in step 5. The list is written whole or not at all, and
+   never past its bound (Q-bound (a), `STATE.md`): the client counts
+   the matching conversations again at the write and writes the first
+   4,096 of them in the list's order (§5.4), the ones the confirmation
+   said it keeps. Where more match at the write than the list holds
+   and more than the confirmation counted, a conversation would be
+   left off that the person was not told of: nothing of the list is
+   written, nothing else of step 2 is, and the step stops with
+   `KeyReplaceUnfinished` and Finish replacing (below). No line of its
+   own says why: the dialog that Finish replacing opens then says the
+   new count. Where fewer match than counted, or no more than the
+   list holds, the write goes on. The trust overlay's row bound
+   (Q-bound (b)) can refuse a write
    while both sets exist; the step then stops there, the list and the
    contacts written and the trusted set partly copied, and the person
-   finishes it with Finish replacing (below, and Q-bound for what is
-   said when it refuses again).
+   finishes it with Finish replacing once room is made (below,
+   `KeyReplaceTrustFull`).
 3. **The old identity's pending cards.** As in the Stage 21 design,
    and for the same reason (a card of an identity about to go): the
    step closes a Cancel snackbar of any of the old identity's card
@@ -572,7 +600,9 @@ already knows**:
   finish.") and,
   in place of Replace, **Finish replacing** (`KeyReplaceFinish`),
   which runs steps 2 to 5 only, without a dialog (the person
-  confirmed them), and never creates another identity. This needs the
+  confirmed them) unless the list is still to be written and more
+  conversations match than it holds (below), and never creates
+  another identity. This needs the
   record of step 1 (Q-link). Without that record, a second Replace
   would make a third identity, which this design does not accept.
   A refusal anywhere in steps 2 to 5 leaves this state too, never
@@ -588,8 +618,45 @@ already knows**:
   resumes where it stopped: a trusted peer or a contact already
   copied is not written twice. When step 2
   stopped at the trust overlay's row bound, the page also shows `KeyReplaceTrustFull`
-  under `KeyReplaceUnfinished`, and Finish replacing is offered again
-  (Q-bound).
+  under `KeyReplaceUnfinished`, and Finish replacing is offered again.
+  The bound is the overlay's `MAX_ENDPOINT_SET_ROWS` (Q-bound (b),
+  §12): 16,384 rows over every identity's trusted sets together, one
+  person trusted both ways taking two. A copy meets it only on a node
+  whose other identities already trust many people, and it can meet
+  it with far fewer than that in any one identity. `KeyReplaceTrustFull`
+  says what makes room: stopping trusting someone under an identity
+  other than this one and {new}, or removing an added identity other
+  than these two; either frees that identity's rows. Under this
+  identity or {new}, stopping trusting someone takes from {new} what
+  the replacement is there to give it, so the line does not point
+  there. It does not offer the first identity's removal, which the
+  device refuses, nor Turn off, which leaves an identity's trusted
+  sets as they are (`EndpointOverlay::set_enabled`). This identity's
+  own rows make no room for the copy: an added identity's go only in
+  step 5, after it, and the first identity's stay. It names no figure: the bound counts rows, which no screen shows
+  the person, and a number of people would not match it.
+  **Finish replacing over the list's bound** (Q-bound (a), `STATE.md`):
+  the count §5.2's dialog showed is the session's and is stored
+  nowhere, so a list still to be written is counted again when Finish
+  replacing is pressed, and where more conversations match than the
+  list holds the person is asked first, whatever an earlier
+  confirmation said: after the step stopped because the count rose,
+  and equally after a restart, after a settle, or after a stop
+  elsewhere before the list was written. The dialog is placed as
+  §5.2's and holds, in order, the title `KeyReplaceFinishTitle`
+  ("Finish replacing {identity}?"), `KeyReplaceListOver` with the new
+  count, and the actions **Cancel** and **Finish replacing**
+  (`KeyReplaceFinish`), filled, not in `error`: the deletions it leads
+  to were confirmed in §5.2's dialog, and the one consequence that is
+  new, the conversations left off, is said in the line. Focus opens on
+  Cancel; Back, Escape and a tap on the scrim cancel. Cancel changes
+  nothing: the page stays as it was, with focus on Finish replacing.
+  Confirmed, Finish replacing runs as above, its write held to this
+  dialog's count as the step's is to §5.2's: where the count has risen
+  again past both, nothing of the list is written, the page shows the
+  same state, and the next Finish replacing asks with the newer count.
+  At or under the bound, or once the list is written, no dialog
+  opens.
   **The new identity's key is missing**, however that came to be (its
   key file deleted, or an add applied late after a settle emptied its key
   path): no replacement is finished toward it (ADR-0061 decision 7, A
@@ -655,7 +722,10 @@ with the new identity's Remove. Until then it is shown on the new
 identity's card page, across leaving the page and a restart. It cannot
 be a list shown only until the page is left: for an added identity the
 conversations it is read from are deleted in step 5, so leaving the
-page would lose it for good. The list's bound is Q-bound (§12).
+page would lose it for good. The list holds at most 4,096 rows
+(Q-bound (a), §12, `STATE.md`): where more conversations match, it
+holds the 4,096 first in its order, most recently shared, as
+`KeyReplaceListOver` said before the person confirmed (§5.2, §5.3).
 
 Because the new identity trusts the old one's peers and holds a copy
 of the old one's contacts (step 2), a row opens a conversation with a
@@ -780,7 +850,10 @@ be used". §4.3's sheet: title, "as {identity}", the reason line (with
 | the new identity removed from its page while the replacement was unfinished | as identities §7's Remove done; on returning to the old identity's page, Replace with a new identity, in the block | keyboard |
 | the old identity's page with `KeyReplaceUnfinished` opened | the page title, as §4.1; Tab reaches Finish replacing after `KeyReplaceUnfinished` | keyboard |
 | Finish replacing pressed | the progress line, then as "replaced", or as one of the two refusals below | keyboard; screen reader |
-| steps 2 to 5 refused for another reason, under Replace or Finish replacing | `KeyReplaceUnfinished`, announced by being focused, not again; Tab reaches Finish replacing after it | keyboard; screen reader |
+| Finish replacing pressed with the list still to be written and over its bound (§5.3) | the dialog's Cancel | keyboard; screen reader reads `KeyReplaceFinishTitle`, then `KeyReplaceListOver` |
+| that dialog cancelled (Cancel, Back, Escape, scrim) | Finish replacing | keyboard |
+| that dialog confirmed | as "Finish replacing pressed" | keyboard; screen reader |
+| steps 2 to 5 refused for another reason (the list's count risen at the write among them, §5.3 step 2), under Replace or Finish replacing | `KeyReplaceUnfinished`, announced by being focused, not again; Tab reaches Finish replacing after it | keyboard; screen reader |
 | step 2 stopped at the trust overlay's row bound (§5.3), under Replace or Finish replacing | `KeyReplaceTrustFull`, announced by being focused, not again; Tab reaches Finish replacing after it | keyboard; screen reader |
 | a row under `KeyShareAgainTitle` | the conversation's share sheet, as cards §5.3 opens it | keyboard |
 | back on the new identity's card page from a row's conversation, the card shared | the next row of the list, else Done | keyboard |
@@ -939,8 +1012,8 @@ part 2 built, every kind that shows `KeyNoNewKey` also shows Replace
 with a new identity after it, and item 21 replaces "no action" in
 items 1, 6 and 19.
 Items 21–40 are part 2's. Q-link, Q-list, Q-trust and Q-carry are
-ruled (REPLY 01a20525); items 33 and 35 rest on Q-bound and are
-blocked, not passed, until it is answered. A cut "at a point" in
+ruled (REPLY 01a20525); items 33 and 35 check Q-bound's two answers
+(§12, 2026-12-01). A cut "at a point" in
 items 24 and 31 is a test seam that ends the process there, and so is
 item 39's end between the add and the card; rust-ui-dev is to provide
 these seams beside item 26's holding seam. Items 36 and 37 need seams on
@@ -949,7 +1022,12 @@ need one that keeps a written overlay from the running daemon. Item
 28's runs need a seam that fails the seal (on Android, after the seal
 has made the platform key) and one that fails the deletion of that
 platform key. Item 37's last run needs one that fails the unlink of
-the new key. Until each seam exists, the runs that need it are
+the new key. Item 33 needs the overlay written before the daemon
+starts, as `crates/transport/composition/tests/endpoint_set.rs`
+writes it; item 35 needs a store seeded with more matching
+conversations than the list holds, and a seam that adds or removes a
+matching conversation between the dialog's count and the write.
+Until each seam exists, the runs that need it are
 blocked.
 
 21. With part 2 built: every kind that shows `KeyNoNewKey` shows
@@ -1070,17 +1148,52 @@ blocked.
     A's contact is renamed under the new identity, the row shows the
     new name; a row whose route has no contact shows the route as the
     client shows a route. Removing the new identity removes the list.
-33. Q-bound: with the trust overlay filled by a test seam so that the
-    copy of Q is refused, the page shows `KeyReplaceUnfinished` and
-    `KeyReplaceTrustFull`, focused; once a row is freed, Finish
-    replacing copies Q and completes. Blocked until Q-bound states
-    the bound and the freeing act.
+33. Q-bound (b): the old identity, added, trusts P and Q, and another
+    added identity W and the first identity trust enough people that,
+    with the old identity's rows, the copy of P fits under
+    `MAX_ENDPOINT_SET_ROWS` and the copy of Q does not. After Replace
+    the page shows `KeyReplaceUnfinished` and `KeyReplaceTrustFull`,
+    the latter focused, Tab reaching Finish replacing after it; the
+    line names no figure; the endpoint dimension of `admin.trust.list`
+    for the new EndpointId lists P and not Q, and the old identity is
+    still listed. Finish replacing with nothing freed ends the same
+    way and writes nothing more (the control). Then, in one run, W
+    stops trusting one person: Finish replacing copies Q and
+    completes, and the new identity lists P and Q once each. In a
+    second run from the same start, W is removed: Finish replacing
+    completes the same way. In a third, W is turned off: Finish
+    replacing ends as before, with `KeyReplaceTrustFull`.
 34. On the first identity replaced, then the new identity removed: the
     record goes with it, and the first identity's page shows its block
     with Replace again and no `KeyReplacedBy`.
-35. Q-bound: the list at its bound, with more conversations matching
-    the predicate than the bound holds, behaves as Q-bound states;
-    blocked until then.
+35. Q-bound (a), with the old identity holding N conversations that
+    match §5.4's predicate, each shared at a distinct time:
+    (a) N = 4,096: §5.2's dialog shows no `KeyReplaceListOver`, and
+    after Replace the list holds 4,096 rows.
+    (b) N = 4,100: the dialog shows `KeyReplaceListOver` with 4,096
+    and 4, after the old identity's lines, and Replace as without it;
+    Cancel changes nothing. After Replace the list holds 4,096 rows,
+    the most recently shared in order, none of the four least recently
+    shared, and the store reports no error and is not degraded.
+    (c) N = 10,000: Replace is offered and completes, the line saying
+    4,096 and 5,904.
+    (d) The store alone: a write of 4,097 rows under one identity is
+    refused by its own error, writes no row, and leaves the store
+    neither degraded nor in recovery.
+    (e) N = 4,096 at the dialog and one matching conversation added
+    before the write: nothing of the list, the contacts or the
+    trusted set is written for the new identity; the page shows
+    `KeyReplaceUnfinished`, focused, and Finish replacing. Finish
+    replacing opens §5.3's dialog with 4,096 and 1, focus on Cancel;
+    Cancel leaves the page as it was, focus on Finish replacing;
+    confirmed, the list holds 4,096 rows and the replacement
+    completes. The same with 4,100 counted and 4,101 at the write.
+    (f) 4,100 counted and one removed before the write: the step does
+    not stop, and the list holds 4,096 rows.
+    (g) N = 4,100 and the process ended between the add and the list
+    (item 24's seam), the app restarted: Finish replacing opens the
+    dialog with 4,096 and 4 before anything of step 2 is written. With
+    N = 4,096 it runs without a dialog.
 
 36. Settling (§5.3), each with a test seam on the add after the record
     is written: (a) the add answers `Internal`: the old identity shows
@@ -1141,7 +1254,9 @@ ux-designer's proposals for language-culture-en to finalise, marked
 label without one (cards §5.7.6); `{path}` is the folder's full path
 as the platform shows it, isolated as a path, never translated;
 `{old}` is the replaced identity's name and `{new}` the new
-identity's, each as `{identity}` is.
+identity's, each as `{identity}` is; `{limit}` and `{left}`
+(`KeyReplaceListOver`) are counts, formatted as the locale formats a
+count.
 
 | Key | Text | Where; must say |
 |---|---|---|
@@ -1181,6 +1296,7 @@ identity's, each as `{identity}` is.
 | `KeyReplaceRemoves` | *proposed:* {identity} is then removed: | §5.2, an added identity, before identities §7's Remove list; must say the removal follows the new identity |
 | `KeyReplaceKeepsList` | Only one thing of {identity} stays: a list of the conversations where you shared its card or tried to share it, so that you can share the new card with the same people. The list holds no messages. | §5.2, an added identity, after the Remove list; must say what stays (the list, Q-list) beside what goes, that it is the only thing kept, and that it holds no messages |
 | `KeyReplaceTurnsOff` | *proposed:* {identity} is then turned off. You can still read its conversations and contacts, but it cannot send or receive messages. | §5.2, the first identity; must say what stays (to read) and what stops (send and receive) |
+| `KeyReplaceListOver` | *proposed:* The list of conversations to share the new card in can hold {limit} conversations. It keeps the {limit} where you shared the card of {identity}, or tried to, most recently, and {left} other conversations will not be on it. | §5.2, after the old identity's lines, and §5.3's Finish replacing dialog, only when more conversations match the list than it holds (Q-bound (a)); must say the bound, which are kept (the most recently shared), and how many will not be on the list; `{limit}` and `{left}` are counts formatted per locale, `{left}` plural; must not say the replacement is refused or limited in any other way; must be true for the first identity (its conversations stay) and for an added one (deleted) |
 | `KeyReplaceOldNewer` | *proposed:* A newer version of InterWeave may be able to use this identity's key. To try to keep this identity, update InterWeave first. | §5.2, "possibly a newer version's"; must say the choice is the update or the replacement, and claim no more than *may* |
 | `KeyReplacePending` | *proposed:* In some conversations, this identity's card has not reached the contact yet. If InterWeave has not sent the card yet, replacing the identity cancels it. If InterWeave has already sent the card, it cannot be canceled, and the contact may still receive it. | §5.2, only when the old identity has own-card rows not yet Accepted by remote transport; must not promise a cancellation the client cannot make |
 | `KeyReplaceConfirm` | *proposed:* Replace | §5.2 confirm |
@@ -1189,8 +1305,9 @@ identity's, each as `{identity}` is.
 | `KeyReplacedBy` | {new} has replaced this identity. | §5.4, the first identity's page after it was replaced |
 | `KeyReplaceFailed` | *proposed:* InterWeave could not make the new identity. {identity} has not changed. Choose Replace with a new identity to try again. | §5.4, step 1 failed and no record left; true only because nothing of the old identity is touched before step 1 (§5.3) and because it is never shown while a record is kept |
 | `KeyReplaceUnfinished` | {new} was made to replace this identity, but the replacement did not finish. | §5.3, the old identity's page after a stop between steps 1 and 5 |
-| `KeyReplaceTrustFull` | *proposed, first sentence final:* InterWeave stopped before {new} trusted all the people that this identity trusts, because this device cannot hold more trusted people. | §5.3, under `KeyReplaceUnfinished` when step 2 stopped at the trust overlay's row bound; must say what did not finish and why; what the person can do, and the bound's name, wait for Q-bound |
-| `KeyReplaceFinish` | *proposed:* Finish replacing | §5.3 action, in place of Replace |
+| `KeyReplaceTrustFull` | *proposed, first sentence final:* InterWeave stopped before {new} trusted all the people that this identity trusts, because this device cannot hold more trusted people. To make room, stop trusting someone in an identity other than this one and {new}, or remove an identity you no longer use, other than these two. Then choose Finish replacing. | §5.3, under `KeyReplaceUnfinished` when step 2 stopped at the trust overlay's row bound; must say what did not finish and why; then (Q-bound (b), 2026-12-01) the two acts that make room, stopping trusting someone under an identity other than this one and {new} and removing an added identity other than these two, and Finish replacing after them; no figure, since the bound counts rows (two for one person trusted both ways) over every identity, which no screen shows; must not point to the first identity's removal (refused) or to Turn off (frees nothing) |
+| `KeyReplaceFinish` | *proposed:* Finish replacing | §5.3 action, in place of Replace; also the confirm of the dialog it opens over the list's bound |
+| `KeyReplaceFinishTitle` | *proposed:* Finish replacing {identity}? | §5.3, the title of the dialog Finish replacing opens when the list is still to be written and more conversations match than it holds |
 | `KeyReplaceUnknown` | *proposed:* InterWeave could not check whether the new identity was made. {identity} has not changed. Choose Replace with a new identity to check again. Checking again does not make a second new identity. If the check finds that the new identity was made, you can then finish replacing {identity} with it. | §5.4, a replaces record kept after a settle; must not say that anything failed or promise a fresh start, and must say that no second new identity is made |
 | `KeyReplaceNewKeyMissing` | *proposed:* {new} was made to replace this identity, but the key of {new} is missing, so the replacement cannot finish. Remove {new}, then replace this identity again. | §5.3, the old identity's page, an unfinished replacement whose new identity's key is missing; must say why it cannot finish and point to the new identity's Remove |
 | `KeyReplaceOpenNew` | *proposed:* Open {new} | §5.3 action, in place of Finish replacing; opens the new identity's page, switches nothing |
@@ -1359,8 +1476,12 @@ batch. As read here:
   and their key has not changed, so the row is as true under the new
   identity as under the old.
 
-Open, for rust-ui-dev-02 (the store and the overlay), asked with this
-revision:
+Asked of rust-ui-dev-02 (the store and the overlay) with this
+revision, and answered: (b) by their REPLY 01a20adb-b016 and its
+correction 01a20adc-c8ae (2026-11-24); (a) by architect-cto's ruling
+of 2026-12-01 (REQUEST 01a230c5-cf76, `STATE.md` at 6dbf56379 and
+bedb61c62 on #801), on the number and the refusal rust-ui-dev-02
+proposed. The question, as asked:
 
 - **Q-bound**: two bounds the rulings ask for. (a) The share-again
   list needs a stated bound (REPLY 01a20525, Q-list). Proposed: the
@@ -1373,6 +1494,50 @@ revision:
   bound: its name and size, whether a replacement can reach it in
   practice, and what frees a row, so that `KeyReplaceTrustFull` can say
   what the person can do. Acceptance 33 and 35 wait for it.
+
+The answers:
+
+- (a) The list holds at most 4,096 rows for one new identity. The
+  store has no bound on an identity's conversations, so more of them
+  can match than the list holds; it truncates nothing and evicts no
+  row, and a write of more rows than the bound is refused by an error
+  of its own. The client counts the matching conversations before the
+  confirmation; over the bound, the confirmation says the list will
+  hold the 4,096 most recently shared and how many it will not hold
+  (`KeyReplaceListOver`, §5.2), and on the person's confirmation the
+  client writes those. The count never refuses a replacement (ADR-0067
+  decision 5). Where more match at the write than the confirmation
+  counted, and one would go unlisted that the person was not told of,
+  nothing of the list is written and the step stops unfinished;
+  Finish replacing asks with the new count. The count is the
+  session's and stored nowhere, so Finish replacing asks whenever the
+  list is still to be written over the bound (§5.3; architect-cto's
+  INFO 01a230ce, bedb61c62). This is the proposal's second branch: the
+  old identity's conversations have no bound to borrow, and no row
+  goes unlisted without the person being told.
+- (b) The bound is `MAX_ENDPOINT_SET_ROWS`
+  (`crates/api/trust-api/src/lib.rs`), 16,384 rows over every
+  endpoint's trusted sets together, inbound and outbound, so one
+  person trusted both ways takes two; a write that crosses it is
+  refused by name and changes nothing. A replacement meets it only
+  where the other identities already hold many rows (two identities
+  each full in both lists are exactly 16,384), and then the copy is
+  refused part way. What frees rows: stopping trusting someone under
+  any identity, and removing an added identity, whose sets go in the
+  same write (`EndpointOverlay::remove`,
+  `crates/config/profile-config/src/endpoint_overlay.rs`, and the test
+  `a_remove_drops_its_sets_in_the_same_write_and_frees_their_rows`,
+  `crates/transport/composition/tests/endpoint_set.rs`; read on main
+  by rust-ui-dev-02, REPLY 01a230c7-b5d0 as relayed by architect-cto's
+  INFO 01a230c9, and by ux-designer; neither ran the test). The first
+  identity is authored: its remove is refused and frees nothing. The
+  old identity's own rows go only in step 5, after the copy. §5.3 and
+  `KeyReplaceTrustFull` follow. rust-ui-dev-02 offered a check of the
+  copy's rows before the confirmation, as (a) counts; not taken: the
+  bound is met only on a node whose identities already trust
+  thousands of people, the stop loses nothing and Finish replacing
+  ends it once room is made, and a count before the dialog would race
+  the write as (a)'s does, so the stop would be needed anyway.
 
 Asked of architect-cto after review round 4 on #738 (F18), and
 answered with option (a) by REPLY 01a207c7 the same day: "not used
