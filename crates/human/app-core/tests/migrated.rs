@@ -424,10 +424,21 @@ async fn a_store_whose_migration_discarded_nothing_carries_no_counts() {
 }
 
 /// A row the store cannot read fails no start: no notice at this open,
-/// and the row stays, untouched, for the next. Mutation: the start
-/// propagating the read's error fails it.
+/// and the row stays, untouched, for the next; the start carries the
+/// read's class, `Corrupt`, for the root's log, and a start that read the
+/// row carries none. Mutations: the start propagating the read's error
+/// fails it; the class dropped fails the `migrated_unread` assertion.
 #[tokio::test]
 async fn a_row_that_cannot_be_read_shows_no_notice_and_stays() {
+    {
+        let (_dir, path) = v13_store(true);
+        let (a, _b) = FakeNetwork::pair(node(), node());
+        let mut side = facade(&a, open(&path));
+        let start = side.start().expect("started");
+        assert_eq!(start.migrated, Some(DISCARDED), "control: read");
+        assert_eq!(start.migrated_unread, None, "a read that worked");
+        Box::pin(side.close()).await;
+    }
     let (_dir, path) = v13_store(true);
     drop(open(&path));
     rusqlite::Connection::open(&path)
@@ -441,7 +452,9 @@ async fn a_row_that_cannot_be_read_shows_no_notice_and_stays() {
     assert!(store.discarded_at_v14().is_err(), "control: unreadable");
     let (a, _b) = FakeNetwork::pair(node(), node());
     let mut side = facade(&a, store);
-    assert_eq!(side.start().expect("started").migrated, None);
+    let start = side.start().expect("started");
+    assert_eq!(start.migrated, None);
+    assert_eq!(start.migrated_unread, Some(Failure::Corrupt), "its class");
     Box::pin(side.close()).await;
     drop(side);
     let value: String = rusqlite::Connection::open(&path)

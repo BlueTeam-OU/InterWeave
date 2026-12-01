@@ -767,15 +767,15 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
         // A read that fails shows no notice at this start, and deletes
         // nothing: the row waits for the next open
         // (`a_row_that_cannot_be_read_shows_no_notice_and_stays`).
-        let migrated = if self.migrated_acknowledged {
-            None
+        // A failed read's class goes with the start, for the root's log
+        // (`a_row_that_cannot_be_read_shows_no_notice_and_stays`).
+        let (migrated, migrated_unread) = if self.migrated_acknowledged {
+            (None, None)
         } else {
-            self.client
-                .store_mut()
-                .discarded_at_v14()
-                .ok()
-                .flatten()
-                .map(|d| migrated_counts(&d))
+            match self.client.store_mut().discarded_at_v14() {
+                Ok(row) => (row.map(|d| migrated_counts(&d)), None),
+                Err(e) => (None, Some(store_failure(&e))),
+            }
         };
         let rows = pending.len() + undecodable_pending;
         self.rows_read += u64::try_from(rows).unwrap_or(u64::MAX) + summarised.read;
@@ -796,6 +796,7 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
             contacts,
             identity,
             migrated,
+            migrated_unread,
         })
     }
 

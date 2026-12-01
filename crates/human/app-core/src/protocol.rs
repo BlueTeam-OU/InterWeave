@@ -486,6 +486,11 @@ pub struct Start {
     /// after this side, or another side its roster holds, carried out
     /// [`Command::ForgetMigrated`] in this process.
     pub migrated: Option<MigratedCounts>,
+    /// Why that row could not be read at this start, by class, when it
+    /// could not: [`Self::migrated`] is `None` then and nothing is
+    /// deleted, and the model side says the class once for the root's log
+    /// ([`crate::Problem::MigratedNotRead`]). A class, never the row.
+    pub migrated_unread: Option<Failure>,
 }
 
 /// What the facade side did, for the model side to apply.

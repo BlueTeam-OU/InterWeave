@@ -264,6 +264,12 @@ pub enum Problem {
     /// An own card was accepted and its share could not be recorded yet;
     /// the facade writes it again at each turn.
     ShareNotRecorded(Failure),
+    /// The store's row of what schema v14 discarded could not be read at
+    /// a start ([`crate::Start::migrated_unread`]): no migration notice
+    /// at that start, and the row stays. Said once per model side,
+    /// however many starts carry it
+    /// (`a_row_read_that_fails_is_one_problem_by_class`).
+    MigratedNotRead(Failure),
 }
 
 /// How many problems wait for [`ModelSide::take_problems`], at most; past
@@ -416,6 +422,9 @@ pub struct ModelSide<S: Surface, O: Opener> {
     /// calls [`Self::page_turn`], which draws them and takes what the
     /// person did on them. False until it says so ([`Self::carries_pages`]).
     pages: bool,
+    /// [`Problem::MigratedNotRead`] was said: a relist carries the same
+    /// failed read again, and the root logs it once.
+    migrated_unread_said: bool,
 }
 
 impl<S: Surface, O: Opener> ModelSide<S, O> {
@@ -438,6 +447,7 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
             facts: RootFacts::default(),
             add: AddSide::default(),
             pages: false,
+            migrated_unread_said: false,
         }
     }
 
@@ -1378,7 +1388,14 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
             contacts,
             identity,
             migrated,
+            migrated_unread,
         } = start;
+        if let Some(why) = migrated_unread
+            && !self.migrated_unread_said
+        {
+            self.migrated_unread_said = true;
+            self.problem(Problem::MigratedNotRead(why));
+        }
         self.facts.migrated = self.facts.migrated.found(migrated);
         self.tell_all();
         self.model.started(pending, summaries, counted_through);
@@ -2255,7 +2272,36 @@ mod tests {
             contacts: Ok(Vec::new()),
             identity: None,
             migrated: None,
+            migrated_unread: None,
         }))
+    }
+
+    /// Every start whose read of the migration row failed, a relist's
+    /// included, carries the class; the model side says it once, as a
+    /// problem the root logs, and shows no notice. Mutation: `started`
+    /// not keeping `migrated_unread_said` says it twice and fails the
+    /// count.
+    #[test]
+    fn a_row_read_that_fails_is_one_problem_by_class() {
+        let unread = || {
+            let Update::Started(mut start) = started(0, 0) else {
+                unreachable!("a start")
+            };
+            start.migrated_unread = Some(Failure::Corrupt);
+            Update::Started(start)
+        };
+        let mut side = ModelSide::new(Nothing, Nothing);
+        side.hold(&[first(), second()], &first());
+        side.apply_as(&first(), unread());
+        side.apply_as(&second(), unread());
+        side.apply_as(&first(), unread());
+        let said: Vec<Problem> = side
+            .take_problems()
+            .into_iter()
+            .filter(|p| matches!(p, Problem::MigratedNotRead(_)))
+            .collect();
+        assert_eq!(said, [Problem::MigratedNotRead(Failure::Corrupt)]);
+        assert!(!side.model().migrated_banner());
     }
 
     /// A start carrying the store's migration row, `None` for none.
@@ -2389,6 +2435,7 @@ mod tests {
             contacts: Ok(Vec::new()),
             identity: None,
             migrated: None,
+            migrated_unread: None,
         })));
         assert_eq!(side.kept_rows(), 3);
         side.apply(Update::SummariesListed {
