@@ -53,6 +53,10 @@ enum Adds {
 const ADD_CLASS_CAP: usize = 32;
 
 /// The model side a view attached to the hub drives.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag is one fact the hub or the platform last said, read apart"
+)]
 pub struct ViewSide<S: Surface, O: Opener> {
     side: ModelSide<S, O>,
     fresh: Box<dyn FnMut() -> ModelSide<S, O>>,
@@ -101,6 +105,9 @@ pub struct ViewSide<S: Surface, O: Opener> {
     /// Whether this root draws the add form and the pages of identities
     /// behind the front ([`Self::adding`]): every model made here is told.
     adds: Adds,
+    /// An [`AddAct::Left`] no facade took, the form having been left
+    /// while the service did not run: sent first at the next start.
+    left_owed: bool,
 }
 
 impl<S: Surface, O: Opener> ViewSide<S, O> {
@@ -125,6 +132,7 @@ impl<S: Surface, O: Opener> ViewSide<S, O> {
             refused: None,
             add_classes: Vec::new(),
             adds: Adds::Not,
+            left_owed: false,
         }
     }
 
@@ -194,7 +202,15 @@ impl<S: Surface, O: Opener> ViewSide<S, O> {
                     self.identities = None;
                 }
                 let made = self.made();
-                let last = std::mem::replace(&mut self.side, made);
+                let mut last = std::mem::replace(&mut self.side, made);
+                // The add form open stays open across the change, as the
+                // drafts do: the person did not leave it, and the app did
+                // not end (identities §6.2, "When the network service
+                // stops or starts under the form").
+                self.side.add_service(running);
+                if let Some(carry) = last.take_add_carry() {
+                    self.side.carry_add(carry, running);
+                }
                 if running {
                     // The model set aside first, then the one shown since,
                     // whose edits are the later.
@@ -343,9 +359,20 @@ impl<S: Surface, O: Opener> ViewSide<S, O> {
     /// (`a_root_that_adds_sends_the_forms_acts_in_order_and_one_that_cannot_none`).
     pub fn take_add_acts(&mut self, mut send: impl FnMut(AddAct) -> Result<(), AddAct>) -> bool {
         let mut stopped = false;
-        for act in self.side.take_add_acts() {
-            if !stopped && send(act).is_err() {
+        let mut acts = self.side.take_add_acts();
+        // A form left while nothing ran was left at no roster: the one
+        // that took it over at the start is told, first, so it holds no
+        // form the person has left
+        // (`a_form_left_while_stopped_is_left_at_the_start`).
+        if self.left_owed && self.running {
+            acts.insert(0, AddAct::Left);
+            self.left_owed = false;
+        }
+        for act in acts {
+            let left = act == AddAct::Left;
+            if stopped || send(act).is_err() {
                 stopped = true;
+                self.left_owed |= left;
             }
         }
         stopped
@@ -369,6 +396,10 @@ impl<S: Surface, O: Opener> ViewSide<S, O> {
             kept.start_busy(self.busy);
             kept.start_refused(self.refused);
             kept.carry_held_drafts(self.side.held_drafts());
+            kept.add_service(self.running);
+            if let Some(carry) = self.side.take_add_carry() {
+                kept.carry_add(carry, self.running);
+            }
             kept.remade();
             self.side = kept;
             // Set aside before the facts a refused restart learnt: the
@@ -2311,11 +2342,213 @@ mod tests {
             .expect("applied");
             open_form(&mut side, &pressed);
             let sent = sent_adds(&mut side, &hub, &mut rx);
-            assert!(
+            // Opened while the service runs; carried over a stop, the
+            // form asks its seed at the next start, not before.
+            assert_eq!(
                 sent.contains(&AddAct::Opened),
+                running,
                 "running {running}: {sent:?}"
             );
         }
+    }
+
+    /// The form as the front's model shows it.
+    fn shown(side: &ViewSide<Forming, Blank>) -> interweave_human_ui_model::AddFormView {
+        side.side()
+            .model()
+            .identities()
+            .add_form()
+            .expect("a form is open")
+            .view()
+    }
+
+    /// The service stopping and starting under an open form with no
+    /// Create chosen (identities §6.2): the form is the same one -- the
+    /// card typed stays -- with `IdentityAddWaitsSeed` at the stop and no
+    /// act sent, exactly one seed ask at the start, and Create back once
+    /// the seed is answered. Mutations run, each failing it: `apply`
+    /// not carrying the form -- the first `shown` panics; the form
+    /// carried and the start asking nothing -- the `Opened` assert
+    /// fails; the start asking at every pump -- the empty assert fails.
+    #[test]
+    fn a_stop_and_a_start_keep_the_open_form_and_ask_the_seed_once() {
+        use interweave_human_ui_model::UiText;
+        let hub = crate::Hub::new();
+        let mut rx = hub_holding_two(&hub);
+        let (mut side, pressed) = forming(true);
+        side.apply(ToView::Running(true)).expect("applied");
+        open_form(&mut side, &pressed);
+        sent_adds(&mut side, &hub, &mut rx);
+        side.apply(ToView::Add(AddTold::Offered)).expect("applied");
+        pressed.borrow_mut().1.push(anna());
+        assert!(sent_adds(&mut side, &hub, &mut rx).is_empty());
+
+        side.apply(ToView::Running(false)).expect("applied");
+        let view = shown(&side);
+        assert_eq!(view.create, None);
+        assert_eq!(
+            view.in_place.map(|p| p.said.text),
+            Some(UiText::IdentityAddWaitsSeed)
+        );
+        assert_eq!(
+            side.side()
+                .model()
+                .identities()
+                .add_form()
+                .map(|f| f.values().name.clone()),
+            Some("Anna".to_owned()),
+            "the card typed stays"
+        );
+        assert!(
+            sent_adds(&mut side, &hub, &mut rx).is_empty(),
+            "no act at a stop"
+        );
+
+        side.apply(ToView::Running(true)).expect("applied");
+        assert_eq!(
+            sent_adds(&mut side, &hub, &mut rx),
+            [AddAct::Opened],
+            "one ask"
+        );
+        assert!(sent_adds(&mut side, &hub, &mut rx).is_empty(), "once");
+        side.apply(ToView::Add(AddTold::Offered)).expect("applied");
+        assert!(shown(&side).create.is_some_and(|c| !c.inert), "Create back");
+    }
+
+    /// A Create running at the stop ends unknown; chosen while stopped,
+    /// it sends nothing and ends unknown again; the start asks no seed.
+    /// Mutations run, each failing it: the model not told the service
+    /// stopped -- the Create is sent while stopped; the start asking a
+    /// keyed form's seed -- the last assert fails.
+    #[test]
+    fn a_create_running_at_a_stop_ends_unknown_and_the_start_asks_no_seed() {
+        use interweave_human_ui_model::UiText;
+        let hub = crate::Hub::new();
+        let mut rx = hub_holding_two(&hub);
+        let (mut side, pressed) = forming(true);
+        side.apply(ToView::Running(true)).expect("applied");
+        open_form(&mut side, &pressed);
+        sent_adds(&mut side, &hub, &mut rx);
+        side.apply(ToView::Add(AddTold::Offered)).expect("applied");
+        pressed.borrow_mut().1.extend([anna(), AddIntent::Create]);
+        assert!(matches!(
+            sent_adds(&mut side, &hub, &mut rx).as_slice(),
+            [AddAct::Create { .. }]
+        ));
+
+        side.apply(ToView::Running(false)).expect("applied");
+        assert_eq!(
+            shown(&side).line_above.map(|s| s.text),
+            Some(UiText::IdentityAddUnknown)
+        );
+        pressed.borrow_mut().1.push(AddIntent::Create);
+        assert!(
+            sent_adds(&mut side, &hub, &mut rx).is_empty(),
+            "no connection"
+        );
+        assert_eq!(
+            shown(&side).line_above.map(|s| s.text),
+            Some(UiText::IdentityAddUnknown),
+            "unknown again"
+        );
+
+        side.apply(ToView::Running(true)).expect("applied");
+        assert!(
+            sent_adds(&mut side, &hub, &mut rx).is_empty(),
+            "no seed asked"
+        );
+        assert_eq!(shown(&side).in_place, None);
+    }
+
+    /// A form opened while the service does not run waits: its seed is
+    /// not answered, nothing is sent, and the start asks it once.
+    /// Mutation: the model made at a stop not told the service stopped --
+    /// `Opened` is sent at once, into no facade.
+    #[test]
+    fn a_form_opened_while_the_service_does_not_run_asks_its_seed_at_the_start() {
+        use interweave_human_ui_model::UiText;
+        let hub = crate::Hub::new();
+        let mut rx = hub_holding_two(&hub);
+        let (mut side, pressed) = forming(true);
+        side.apply(ToView::Running(true)).expect("applied");
+        side.apply(ToView::Running(false)).expect("applied");
+        // The rows a stop drops, told again as a card editor's Add
+        // another identity has them with one identity held.
+        side.apply(ToView::Identities(rows(&[
+            (me(), "mine"),
+            (other(), "work"),
+        ])))
+        .expect("applied");
+        open_form(&mut side, &pressed);
+        assert_eq!(sent_adds(&mut side, &hub, &mut rx), [AddAct::ListOpened]);
+        assert_eq!(
+            shown(&side).in_place.map(|p| p.said.text),
+            Some(UiText::IdentityAddWaitsSeed)
+        );
+        side.apply(ToView::Running(true)).expect("applied");
+        assert_eq!(sent_adds(&mut side, &hub, &mut rx), [AddAct::Opened]);
+    }
+
+    /// A stop the lock follows shows the stopped model again, and the
+    /// form open under it with it: carried back from the model shown in
+    /// the meantime. Mutation: `show_kept` not carrying it back -- the
+    /// form is gone from the model shown again.
+    #[test]
+    fn a_stop_the_lock_follows_keeps_the_open_form() {
+        use interweave_human_ui_model::UiText;
+        let hub = crate::Hub::new();
+        let mut rx = hub_holding_two(&hub);
+        let (mut side, pressed) = forming(true);
+        side.apply(ToView::Running(true)).expect("applied");
+        open_form(&mut side, &pressed);
+        sent_adds(&mut side, &hub, &mut rx);
+        side.apply(ToView::Add(AddTold::Offered)).expect("applied");
+        pressed.borrow_mut().1.push(anna());
+        sent_adds(&mut side, &hub, &mut rx);
+        side.apply(ToView::Running(false)).expect("applied");
+        side.apply(ToView::AuthenticationNeeded(true))
+            .expect("applied");
+        assert_eq!(
+            shown(&side).in_place.map(|p| p.said.text),
+            Some(UiText::IdentityAddWaitsSeed)
+        );
+        assert_eq!(
+            side.side()
+                .model()
+                .identities()
+                .add_form()
+                .map(|f| f.values().name.clone()),
+            Some("Anna".to_owned())
+        );
+    }
+
+    /// A form left while the service did not run was left at no facade:
+    /// the one that starts next is told it first, so it holds no form the
+    /// person has left. Mutation: the owed `Left` not sent -- the assert
+    /// fails.
+    #[test]
+    fn a_form_left_while_stopped_is_left_at_the_start() {
+        let hub = crate::Hub::new();
+        let mut rx = hub_holding_two(&hub);
+        let nobody = crate::Hub::new();
+        let (mut side, pressed) = forming(true);
+        side.apply(ToView::Running(true)).expect("applied");
+        open_form(&mut side, &pressed);
+        sent_adds(&mut side, &hub, &mut rx);
+        side.apply(ToView::Running(false)).expect("applied");
+        pressed.borrow_mut().1.push(AddIntent::Leave);
+        assert!(
+            side.take_add_acts(|act| nobody.add(act)),
+            "handed back: nothing runs"
+        );
+        assert!(
+            side.side().model().identities().add_form().is_none(),
+            "left"
+        );
+
+        side.apply(ToView::Running(true)).expect("applied");
+        assert_eq!(sent_adds(&mut side, &hub, &mut rx), [AddAct::Left]);
+        assert!(sent_adds(&mut side, &hub, &mut rx).is_empty(), "once");
     }
 
     /// With no facade running the acts are handed back: said, and none is

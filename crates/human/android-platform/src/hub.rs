@@ -21,7 +21,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, SyncSender, TrySendError};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use interweave_human_app_core::{AddAct, AddTold, Command, Crossing, Update};
+use interweave_human_app_core::{AddAct, AddTold, Command, Crossing, ParkedForm, Update};
 use interweave_human_ui_model::{HeldIdentity, StartBusy, UnlockFacts};
 use interweave_transport_api::EndpointId;
 
@@ -338,6 +338,11 @@ pub struct Hub {
     /// stop).
     commands: Mutex<Commands>,
     generations: std::sync::atomic::AtomicU64,
+    /// The add form the facade that last ended left open, for the one that
+    /// starts next to take over: the network service stopping and
+    /// starting under the form does not end it (identities §6.2, "When
+    /// the network service stops or starts under the form").
+    form_parked: Mutex<Option<ParkedForm>>,
     focused: AtomicBool,
     notices: Notices,
     /// Held by a test: every command waits on it before it is carried out.
@@ -383,6 +388,7 @@ impl Hub {
             slot: Mutex::new(Slot::default()),
             commands: Mutex::new(Commands::default()),
             generations: std::sync::atomic::AtomicU64::new(0),
+            form_parked: Mutex::new(None),
             focused: AtomicBool::new(false),
             notices: Notices::default(),
             #[cfg(feature = "test-hooks")]
@@ -460,6 +466,24 @@ impl Hub {
 
     fn commands(&self) -> MutexGuard<'_, Commands> {
         self.commands.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// What the facade that ended left of its open add form, replacing
+    /// what an earlier one left: a form is taken over once, or not at all
+    /// (`a_form_left_open_by_a_facade_is_taken_over_once`).
+    pub(crate) fn park_form(&self, form: Option<ParkedForm>) {
+        *self
+            .form_parked
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = form;
+    }
+
+    /// The form the facade before this one left open, once.
+    pub(crate) fn take_parked_form(&self) -> Option<ParkedForm> {
+        self.form_parked
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
     }
 
     fn slot(&self) -> MutexGuard<'_, Slot> {
@@ -662,6 +686,13 @@ impl Hub {
     #[cfg(feature = "test-hooks")]
     pub fn hold_turns_for_test(&self) {
         self.turns_held.store(true, Ordering::SeqCst);
+    }
+
+    /// Let the facades of this hub take their turns again
+    /// ([`Self::hold_turns_for_test`]). TEST BUILDS ONLY.
+    #[cfg(feature = "test-hooks")]
+    pub fn release_turns_for_test(&self) {
+        self.turns_held.store(false, Ordering::SeqCst);
     }
 
     // --- the facade's side -------------------------------------------------

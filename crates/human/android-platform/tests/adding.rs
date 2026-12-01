@@ -343,6 +343,96 @@ fn left_by_an_earlier_run(app: &App) -> (EndpointId, EndpointId) {
     (first, found)
 }
 
+/// The key files under `endpoint-keys/` now.
+fn key_files(app: &App, first: &EndpointId) -> std::collections::BTreeSet<PathBuf> {
+    let path = identity_key::key_path(&paths(app), first);
+    let Some(dir) = path.parent() else {
+        panic!("a key path has a directory");
+    };
+    std::fs::read_dir(dir)
+        .map(|entries| {
+            entries
+                .filter_map(|e| e.ok().map(|e| e.path()))
+                .filter(|p| p.extension().is_some_and(|e| e == "key"))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// The service stopping and starting under an open add form whose key
+/// was made (identities §6.2, "When the network service stops or starts
+/// under the form"; acceptance 11f's second run, with the Create held
+/// where the key and its record are written and the add not yet sent): the
+/// record is the open form's, so the settle at the new start leaves it,
+/// no seed is asked again, and a Create after the start makes the one
+/// identity of the same key, no second. Over the real embedded host and
+/// the real facade thread twice. Mutations (run, each failing it):
+/// `FacadeLoop::spawn` not taking the parked form over -- the settle at
+/// the new start discards the key and the Create ends with no identity of
+/// it; the facade not parking its form at its end -- the same;
+/// `Roster::adopt_form` not answering the seed -- the second Create is
+/// told no seed and never ends.
+#[test]
+fn a_stop_and_a_start_leave_the_open_forms_key_and_record_and_its_create_lands_the_same_key() {
+    let app = app();
+    let (service, mut view, first) = offered(&app);
+    let before = key_files(&app, &first);
+    service.hub().hold_turns_for_test();
+    // A turn under way when the hold was set may still take the Create's
+    // steps: wait past two of the facade's polls.
+    std::thread::sleep(Duration::from_millis(250));
+    create(&service, "Work");
+    let deadline = Instant::now() + WAIT;
+    while key_files(&app, &first) == before {
+        assert!(Instant::now() < deadline, "the key was made");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let made: Vec<PathBuf> = key_files(&app, &first)
+        .difference(&before)
+        .cloned()
+        .collect();
+    assert_eq!(made.len(), 1, "one key: {made:?}");
+
+    let stopped = service.stop(GRACE).expect("it ran");
+    assert!(stopped.session_closed, "the facade closed in time");
+    service.hub().release_turns_for_test();
+    start(&app, &service).expect("the service starts again");
+    view.until("the start's rows", |v| {
+        v.said.iter().filter(|s| matches!(s, Said::Rows(_))).count() >= 2
+    });
+    let seeds_told = view
+        .said
+        .iter()
+        .filter(|s| **s == Said::Add(AddTold::Offered))
+        .count();
+    // Past the first turn's settle, which is owed at the first turn.
+    std::thread::sleep(Duration::from_millis(1_500));
+    assert_eq!(
+        key_files(&app, &first).difference(&before).count(),
+        1,
+        "the settle at the start left the open form's key"
+    );
+
+    create(&service, "Work");
+    view.until("the Create ends", |v| v.created().is_some());
+    let made_id = view.created().expect("created");
+    assert!(
+        identity_key::key_path(&paths(&app), &made_id) == made[0],
+        "the same key, not a second"
+    );
+    assert_eq!(key_files(&app, &first).difference(&before).count(), 1);
+    assert_eq!(
+        view.said
+            .iter()
+            .filter(|s| **s == Said::Add(AddTold::Offered))
+            .count(),
+        seeds_told,
+        "no seed asked at the start: {:?}",
+        view.said
+    );
+    let _ = service.stop(GRACE);
+}
+
 /// What the store of the profile names as pending adds, read once the
 /// service has stopped and nothing holds the store.
 fn pending_adds(app: &App, first: &EndpointId) -> Vec<EndpointId> {

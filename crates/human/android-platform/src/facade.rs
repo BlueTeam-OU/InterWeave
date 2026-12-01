@@ -295,13 +295,19 @@ impl FacadeLoop {
             .name("human-facade".to_owned())
             .spawn(move || {
                 let hub = on_thread;
-                let facade = match make() {
+                let mut facade = match make() {
                     Ok(facade) => facade,
                     Err(e) => {
                         let _ = report.send(Err(SpawnError::from(e)));
                         return;
                     }
                 };
+                // The form the facade before this one left open, taken
+                // over before the first turn, so the settle that turn
+                // owes skips its record as it skips any open form's.
+                if let Some(parked) = hub.take_parked_form() {
+                    facade.adopt_form(parked);
+                }
                 // Said once, by class, before the start returns: the row
                 // names an identity (`an_unread_front_is_said_at_spawn`).
                 if facade.front_unread() {
@@ -435,6 +441,7 @@ impl FacadeLoop {
                     }
                     facade.close().await;
                 });
+                hub.park_form(facade.park_form());
                 // Its own generation only: a facade that outlived its close
                 // never stops one started after it, and owes it a listing.
                 drop(held);
