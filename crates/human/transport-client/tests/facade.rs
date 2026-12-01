@@ -1817,6 +1817,90 @@ async fn a_close_whose_take_meets_a_full_store_degrades_rather_than_reconnects()
     );
 }
 
+/// A lost session whose close cannot commit what it hands back degrades
+/// even though the store still calls itself healthy: the failed commit
+/// decides, not the store's health. The commit fails on a receipt time
+/// past what the store can write (`TimestampOutOfRange`), a refusal that
+/// leaves the store `Healthy`, unlike the full store above. Mutation:
+/// `lose_session` asking only the store's health -- `Reconnecting`.
+#[tokio::test]
+async fn a_lost_session_whose_remainder_fails_its_commit_degrades_on_a_healthy_store() {
+    let clock = Arc::new(std::sync::atomic::AtomicU64::new(WALL_MS));
+    let reads = Arc::clone(&clock);
+    let (a, b) = FakeNetwork::pair(node_config(), node_config());
+    let mut receiver = TransportClient::new(
+        b.clone(),
+        b.clone(),
+        memory().speaking_as(human()),
+        ClientConfig {
+            client_kind: "human-client".to_owned(),
+            endpoints: vec![human()],
+            channels: vec![room()],
+            max_payload_bytes: LIMIT,
+        },
+        Box::new(move || reads.load(std::sync::atomic::Ordering::SeqCst)),
+        0,
+    )
+    .expect("pending rows read");
+    ready(&mut receiver, 0).await;
+    let from = raw(&a, Some(agent())).await;
+    deliver(&from, b.peer(), 1, "first").await;
+    // Not drained: the direct reaches the client only as what the close
+    // hands back, for the lease the send's answer says is lost.
+    b.inject_send(TransportError::EndpointNotRegistered);
+    receiver
+        .send(to(a.peer()), &envelope("x"), 1)
+        .await
+        .expect("row");
+    clock.store(u64::MAX, std::sync::atomic::Ordering::SeqCst);
+    receiver.tick(1).await;
+    assert_eq!(
+        receiver.store_mut().health(),
+        interweave_human_store::StorageHealth::Healthy,
+        "the refusal left the store healthy"
+    );
+    assert_eq!(
+        receiver.session_state(),
+        &SessionState::StorageDegraded,
+        "degraded on the failed commit, not merely reconnecting"
+    );
+    assert!(
+        receiver
+            .store_mut()
+            .unread_inbound()
+            .expect("unread")
+            .is_empty(),
+        "the remainder's commit failed"
+    );
+}
+
+/// The close that ends the client, on a store that cannot take all of
+/// what the close hands back: there is no state left to degrade, so what
+/// the store refused is counted unstored and the client ends `Closed`
+/// (`RETENTION.md` §4). The first message fits and is its one unread
+/// row; the second meets the full store and has none. Mutation: the
+/// commit's refusal not counted in `dropped_unstored` -- zero.
+#[tokio::test]
+async fn the_final_close_on_a_full_store_counts_the_refused_remainder_and_ends_closed() {
+    let dir = common::private_tempdir();
+    let (a, b) = FakeNetwork::pair(node_config(), node_config());
+    let mut receiver = client(&b, human(), store_with_room_for_one(dir.path()));
+    ready(&mut receiver, 0).await;
+    let from = raw(&a, Some(agent())).await;
+    deliver(&from, b.peer(), 1, "first").await;
+    deliver(&from, b.peer(), 2, "second").await;
+    assert_eq!(receiver.diagnostics().dropped_unstored, 0, "none before");
+    receiver.close().await;
+    assert_eq!(receiver.session_state(), &SessionState::Closed);
+    assert_eq!(
+        receiver.diagnostics().dropped_unstored,
+        1,
+        "the refused message counted unstored"
+    );
+    let unread = receiver.store_mut().unread_inbound().expect("unread");
+    assert_eq!(unread.len(), 1, "only what fitted is a row: {unread:?}");
+}
+
 /// A close commits unread what its session's queue still held, which the
 /// close hands back (`RETENTION.md` §4, `LOCAL-CLIENT.md`): a stop is no
 /// place to drop an admitted message. Nothing is drained before the
