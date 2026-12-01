@@ -531,7 +531,8 @@ async fn a_remove_drops_its_sets_in_the_same_write_and_frees_their_rows() {
 /// with the overlay's sets at `MAX_ENDPOINT_SET_ROWS`, `agent` inherits
 /// the operator's one peer in each direction, two rows past the bound
 /// (the peer is one the full sets already hold: the admission set is
-/// bounded too). Revoking a peer the copy does not hold is refused and
+/// bounded too, `admission_bound.rs`
+/// `a_start_past_the_admission_bound_is_refused_by_name`). Revoking a peer the copy does not hold is refused and
 /// leaves the file as it was (the control); revoking the inherited peer
 /// brings the rows back to the bound and is written, `agent` holding its
 /// own empty sets.
