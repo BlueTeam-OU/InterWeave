@@ -1865,10 +1865,14 @@ impl View {
     }
 
     /// The identity in front changed (app-core's `Surface::front_changed`,
-    /// called once the old front's queued acts were taken against its own
-    /// model, before the next render, which is of the new front's): what
-    /// the view holds of the old identity closes at once, so none of it
-    /// is drawn under the new name (cards §5.7.3; identities §5.3, §5.4).
+    /// before the next render, which is of the new front's): what the
+    /// view holds of the old identity closes at once, so none of it is
+    /// drawn under the new name (cards §5.7.3; identities §5.3, §5.4).
+    /// A switch has taken the old front's queued presses against its own
+    /// model first; a front that left the held list has not, and what
+    /// the person did under it is dropped here, never taken against the
+    /// new front's model -- a draft and its Send would go out as the new
+    /// identity (`what_was_done_under_a_front_that_left_is_not_taken_as_the_next`).
     /// The
     /// conversation open closes with its reader -- the same peer's
     /// conversation under the new identity is another one, opened by the
@@ -1887,6 +1891,12 @@ impl View {
     #[must_use]
     pub fn front_changed(&mut self, left: &UiModel) -> Vec<ViewEvent> {
         let mut leaving = Vec::new();
+        // Window focus is the window's, and the root's Chats closes what
+        // is open whichever identity is in front: both stay.
+        self.shared
+            .borrow_mut()
+            .inputs
+            .retain(|input| matches!(input, Input::Focus(_) | Input::Chats));
         self.close_reader();
         self.shown = None;
         self.shared.borrow_mut().selected = None;
