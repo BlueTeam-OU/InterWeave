@@ -2815,11 +2815,9 @@ mod tests {
     /// What the surface hands back as it is told of a switch -- the
     /// closing of the pages it closes for it -- is applied to the old
     /// front's model before it goes behind, and what that asks is sent
-    /// as the old front's, ahead of the switch; the new front's model is
-    /// untouched. Mutations: what is handed back dropped --
-    /// the old model's Peers keeps its state; applied after the models
-    /// change places -- the new front's changes and the command is sent
-    /// as it.
+    /// as the old front's, ahead of the switch. Mutations: what is handed
+    /// back dropped -- nothing is sent ahead of the switch; applied after
+    /// the models change places -- the old model's add page stays open.
     #[test]
     fn a_switch_applies_what_the_surface_hands_back_to_the_old_model() {
         use interweave_human_ui_model::PeersInput;
