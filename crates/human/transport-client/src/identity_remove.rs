@@ -82,10 +82,15 @@ pub enum Stopped {
     /// that was not synced may not survive a crash. Not finished
     /// (`IdentityRemoveUnfinished`)
     /// (`a_key_directory_that_cannot_be_synced_stops_remove_after_the_key`).
+    /// On an identity an earlier Remove left partly removed its rows and
+    /// session are gone already, and the caller tells it partly removed
+    /// still.
     KeyPathUnsynced,
-    /// The platform key could not be retired: the key path is taken, the
-    /// rows are there and the session is untouched, and Remove is not
-    /// finished (`IdentityRemoveUnfinished`).
+    /// The platform key could not be retired: the key path is taken and
+    /// Remove is not finished. On an identity whose rows are there they
+    /// and the session are untouched (`IdentityRemoveUnfinished`); on one
+    /// an earlier Remove left partly removed they are gone already, and
+    /// the caller tells it partly removed still.
     PlatformKey,
 }
 
@@ -128,7 +133,8 @@ pub fn begin_remove<A: AssertingBinding>(
 }
 
 /// A Remove whose key path is taken and whose platform key is retired:
-/// no one can use the identity again, and its rows are still there.
+/// no one can use the identity again, and its rows are still there --
+/// unless an earlier Remove deleted them, leaving it partly removed.
 pub struct KeysTaken<A> {
     binding: Arc<A>,
     endpoint: EndpointId,
@@ -136,7 +142,9 @@ pub struct KeysTaken<A> {
 }
 
 /// The rows' delete failed: every row is kept, and no remove is sent, so
-/// Remove is not finished (`IdentityRemoveUnfinished`).
+/// Remove is not finished -- `IdentityRemoveUnfinished` on an identity
+/// whose rows were there, partly removed still on one an earlier Remove
+/// left partly removed, whose rows were gone already.
 #[derive(Debug)]
 pub struct RowsKept(pub StoreError);
 

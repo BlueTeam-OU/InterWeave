@@ -495,7 +495,9 @@ impl App {
     }
 
     /// Run the loop until the model side has asked for nothing three
-    /// passes running.
+    /// passes running and the facade holds no settings act: a held
+    /// trust or address act asks nothing of the model until its answer
+    /// comes at a later turn.
     async fn settle(&mut self) {
         let deadline = Instant::now() + PATIENCE;
         let mut quiet = 0;
@@ -507,7 +509,7 @@ impl App {
                 "the model side never settled: {:?}",
                 self.commands
             );
-            if self.pump().await {
+            if self.pump().await || self.facade.settings_acts_held() > 0 {
                 quiet = 0;
             } else {
                 quiet += 1;

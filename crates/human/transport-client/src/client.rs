@@ -55,6 +55,10 @@ use crate::problem::{
     classify_send, classify_trust, ends_session, may_have_reached,
 };
 use crate::queue::{Capped, EventQueue};
+use crate::settings_acts::{
+    AddressAsk, ChangingAddresses, Over, ReadingAddresses, ReadingOwnAddresses, ReadingTrust,
+    SettingTrust, StartActs,
+};
 use crate::trust::{FirstSeed, IdentityTrustPort, NodePeer};
 use interweave_human_client_api::{
     AddressAnswer, AddressChangeFailure, AddressList, AddressOrigin, AddressOutcome,
@@ -491,6 +495,9 @@ pub struct TransportClient<B: DataSessionBinding, A: AdminBinding> {
     read_status: ReadStatus<A::Admin>,
     /// The status read on its way, and when it was asked.
     reading: Option<(u64, Reading<A::Admin>)>,
+    /// What starts the settings acts over `admin_binding`, made where
+    /// the binding is known to be shareable (`settings_acts.rs`).
+    acts: Box<dyn StartActs>,
     state: SessionState,
     /// Where a degrade came from, if it was `Refused`: a recovered store
     /// returns there rather than re-opening on a timer.
@@ -561,10 +568,11 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
             Box::pin(async move { assert_hidden(&*binding, endpoint).await })
         }));
         let read_status = status_reader(&admin_binding);
+        let acts: Box<dyn StartActs> = Box::new(Over(Arc::clone(&admin_binding)));
         Self::build(
             binding,
             admin_binding,
-            (hiding, read_status),
+            (hiding, read_status, acts),
             store,
             config,
             wall,
@@ -597,10 +605,11 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
     {
         let admin_binding = Arc::new(admin_binding);
         let read_status = status_reader(&admin_binding);
+        let acts: Box<dyn StartActs> = Box::new(Over(Arc::clone(&admin_binding)));
         Self::build(
             binding,
             admin_binding,
-            (Hiding::NotAsserted, read_status),
+            (Hiding::NotAsserted, read_status, acts),
             store,
             config,
             wall,
@@ -611,7 +620,7 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
     fn build(
         binding: B,
         admin_binding: Arc<A>,
-        (hiding, read_status): (Hiding, ReadStatus<A::Admin>),
+        (hiding, read_status, acts): (Hiding, ReadStatus<A::Admin>, Box<dyn StartActs>),
         store: HumanStore,
         config: ClientConfig,
         wall: WallClock,
@@ -634,6 +643,7 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
             admin: None,
             read_status,
             reading: None,
+            acts,
             state: SessionState::Reconnecting {
                 attempt: 0,
                 next_at: now,
@@ -1185,8 +1195,8 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
     /// `Internal`.
     pub async fn identity_trust(&self) -> Result<TrustList, TrustProblem> {
         let port = self.identity_trust_port().await?;
-        let rows = port.read().await.map_err(classify_trust)?;
-        Ok(self.trust_list(rows))
+        let (_, rows) = port.read().await;
+        Ok(self.trust_list(rows.map_err(classify_trust)?))
     }
 
     /// Allow `peer` for the identity this client speaks as, or revoke it
@@ -1210,25 +1220,10 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
             .identity_trust_port()
             .await
             .map_err(TrustSetFailure::NotMade)?;
-        let change = port.set(peer, allowed).await.map_err(|error| {
-            if may_have_reached(error) {
-                TrustSetFailure::Unconfirmed(classify_trust(error))
-            } else {
-                TrustSetFailure::NotMade(classify_trust(error))
-            }
-        })?;
-        // A refusal wrote nothing: no list is read back as this change's
-        // (`a_trust_failure_says_whether_the_change_was_made`).
-        match change {
-            TrustChange::Set => {}
-            TrustChange::Refused(TrustRefusal::Superseded) => {
-                return Err(TrustSetFailure::Superseded);
-            }
-        }
-        let rows = port
-            .read()
-            .await
-            .map_err(|error| TrustSetFailure::MadeNotReadBack(classify_trust(error)))?;
+        let (port, change) = port.set(peer, allowed).await;
+        trust_set_answer(change)?;
+        let (_, rows) = port.read().await;
+        let rows = rows.map_err(|error| TrustSetFailure::MadeNotReadBack(classify_trust(error)))?;
         Ok(self.trust_list(rows))
     }
 
@@ -1260,7 +1255,7 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
     /// The failure's class.
     pub async fn addresses(&self) -> Result<AddressList, AddressProblem> {
         let admin = self.peers_port().await?;
-        read_addresses(&admin).await
+        address_list(admin.bootstrap_addresses().await)
     }
 
     /// Add `address` as typed, then read the list back. The runtime
@@ -1275,12 +1270,12 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
         address: String,
     ) -> Result<AddressAnswer, AddressChangeFailure> {
         let peer = PeerAddress::peer_of(&address);
-        self.change_address(address, true).await.map(|mut answer| {
-            if answer.outcome == (AddressOutcome::Added { peer: None }) {
-                answer.outcome = AddressOutcome::Added { peer };
-            }
-            answer
-        })
+        self.change_address(address, true)
+            .await
+            .map(|answer| AddressAnswer {
+                outcome: added_with_peer(answer.outcome, peer),
+                list: answer.list,
+            })
     }
 
     /// Add `lines` as one add, all or none (ADR-0062 decision 4), then
@@ -1310,30 +1305,8 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
             .add_bootstrap_addresses(lines.clone())
             .await
             .map_err(change_failure)?;
-        let outcome = match change {
-            AddressesChange::Added(rows) if rows.iter().all(|r| *r == LineChange::Unchanged) => {
-                AddressOutcome::Unchanged
-            }
-            AddressesChange::Added(rows) => AddressOutcome::AddedLines(
-                rows.into_iter()
-                    .zip(&lines)
-                    .map(|(row, line)| LineAdded {
-                        added: row == LineChange::Added,
-                        peer: PeerAddress::peer_of(line),
-                    })
-                    .collect(),
-            ),
-            AddressesChange::Refused {
-                reason,
-                line: Some(line),
-                ..
-            } => AddressOutcome::RefusedLine {
-                why: refused(reason),
-                line,
-            },
-            AddressesChange::Refused { reason, .. } => AddressOutcome::Refused(refused(reason)),
-        };
-        let list = read_addresses(&admin).await;
+        let outcome = lines_outcome(change, &lines);
+        let list = address_list(admin.bootstrap_addresses().await);
         Ok(AddressAnswer { outcome, list })
     }
 
@@ -1345,12 +1318,7 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
     /// The failure's class: `Incompatible` below 2.8, nothing sent.
     pub async fn own_addresses(&self) -> Result<ShowAddresses, AddressProblem> {
         let admin = self.peers_port().await?;
-        let own = admin.own_addresses().await.map_err(classify_address)?;
-        Ok(ShowAddresses {
-            peer: own.peer,
-            addresses: own.addresses.into_iter().map(|a| a.address).collect(),
-            truncated: own.truncated,
-        })
+        own_address_list(admin.own_addresses().await)
     }
 
     /// Remove `address`, then read the list back. A configuration entry
@@ -1379,15 +1347,114 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
         } else {
             admin.remove_bootstrap_address(address).await
         };
-        let change = change.map_err(change_failure)?;
-        let outcome = match change {
-            AddressChange::Added => AddressOutcome::Added { peer: None },
-            AddressChange::Removed => AddressOutcome::Removed,
-            AddressChange::Unchanged => AddressOutcome::Unchanged,
-            AddressChange::Refused { reason, .. } => AddressOutcome::Refused(refused(reason)),
-        };
-        let list = read_addresses(&admin).await;
+        let outcome = line_outcome(&change.map_err(change_failure)?);
+        let list = address_list(admin.bootstrap_addresses().await);
         Ok(AddressAnswer { outcome, list })
+    }
+
+    /// [`Self::identity_trust`] as an owned act, held across the caller's
+    /// turns and polled with [`Self::poll_identity_trust`], never
+    /// awaited: on a connection of its own, the seed asked first as there,
+    /// and ended at [`ADD_WAIT_MS`](crate::ADD_WAIT_MS) from `now`
+    /// (`settings_acts.rs`). Nothing is sent until its first poll.
+    #[must_use]
+    pub fn start_identity_trust(&self, now: u64) -> ReadingTrust {
+        ReadingTrust::start(
+            &*self.acts,
+            self.store.identity().clone(),
+            self.seed.clone(),
+            now,
+        )
+    }
+
+    /// What [`Self::identity_trust`] answers, once `act` has its answer;
+    /// at its bound `Unavailable`
+    /// (`a_trust_read_never_answered_holds_no_poll_and_is_unavailable_at_its_bound`).
+    /// `None` while it is waited for, and at every poll after it ended.
+    pub fn poll_identity_trust(
+        &self,
+        act: &mut ReadingTrust,
+        now: u64,
+    ) -> Option<Result<TrustList, TrustProblem>> {
+        act.poll(now)
+            .map(|rows| rows.map(|rows| self.trust_list(rows)))
+    }
+
+    /// [`Self::set_identity_trust`] as an owned act, polled with
+    /// [`Self::poll_set_identity_trust`], as [`Self::start_identity_trust`]
+    /// is.
+    #[must_use]
+    pub fn start_set_identity_trust(
+        &self,
+        peer: TransportIdentity,
+        allowed: bool,
+        now: u64,
+    ) -> SettingTrust {
+        SettingTrust::start(
+            &*self.acts,
+            self.store.identity().clone(),
+            self.seed.clone(),
+            (peer, allowed),
+            now,
+        )
+    }
+
+    /// What [`Self::set_identity_trust`] answers, once `act` has its
+    /// answer. At its bound, what the stage it stopped in leaves known:
+    /// not open, `NotMade(Unavailable)`; the set sent and unanswered,
+    /// `Unconfirmed(Unavailable)`; the set made and its read-back
+    /// unanswered, `MadeNotReadBack(Unavailable)`
+    /// (`a_trust_change_never_answered_says_the_stage_it_stopped_in`).
+    /// `None` while it is waited for, and at every poll after it ended.
+    pub fn poll_set_identity_trust(
+        &self,
+        act: &mut SettingTrust,
+        now: u64,
+    ) -> Option<Result<TrustList, TrustSetFailure>> {
+        act.poll(now)
+            .map(|rows| rows.map(|rows| self.trust_list(rows)))
+    }
+
+    /// [`Self::addresses`] as an owned act, polled with
+    /// [`ReadingAddresses::poll`], as [`Self::start_identity_trust`] is.
+    #[must_use]
+    pub fn start_addresses(&self, now: u64) -> ReadingAddresses {
+        ReadingAddresses::start(&*self.acts, now)
+    }
+
+    /// [`Self::own_addresses`] as an owned act, polled with
+    /// [`ReadingOwnAddresses::poll`], as [`Self::start_identity_trust`]
+    /// is.
+    #[must_use]
+    pub fn start_own_addresses(&self, now: u64) -> ReadingOwnAddresses {
+        ReadingOwnAddresses::start(&*self.acts, now)
+    }
+
+    /// [`Self::add_addresses`] as an owned act, polled with
+    /// [`ChangingAddresses::poll`], as [`Self::start_identity_trust`] is:
+    /// one line as [`Self::add_address`] adds it, its outcome naming the
+    /// line's peer, several in one call. At its bound, what the stage it
+    /// stopped in leaves known: not open, `NotMade(Unavailable)`; the add
+    /// sent and unanswered, `Unconfirmed(Unavailable)`; the add answered
+    /// and its read-back unanswered, its outcome with the list
+    /// `Err(Unavailable)`
+    /// (`an_address_change_never_answered_says_the_stage_it_stopped_in`).
+    #[must_use]
+    pub fn start_add_addresses(&self, lines: Vec<String>, now: u64) -> ChangingAddresses {
+        let mut lines = lines;
+        let ask = if lines.len() == 1 {
+            AddressAsk::AddOne(lines.pop().unwrap_or_default())
+        } else {
+            AddressAsk::AddLines(lines)
+        };
+        ChangingAddresses::start(&*self.acts, ask, now)
+    }
+
+    /// [`Self::remove_address`] as an owned act, as
+    /// [`Self::start_add_addresses`] is.
+    #[must_use]
+    pub fn start_remove_address(&self, address: String, now: u64) -> ChangingAddresses {
+        ChangingAddresses::start(&*self.acts, AddressAsk::Remove(address), now)
     }
 
     async fn peers_port(&self) -> Result<A::Admin, AddressProblem> {
@@ -2438,7 +2505,7 @@ fn connectivity_of(health: Health, summary: Option<&ConnectivitySummary>) -> Opt
 /// their failed write of the list, which changed nothing
 /// (`AdminPort::add_bootstrap_address`); only an answer lost after the
 /// request left is unknown.
-fn change_failure(error: TransportError) -> AddressChangeFailure {
+pub(crate) fn change_failure(error: TransportError) -> AddressChangeFailure {
     if may_have_reached(error) && error != TransportError::Internal {
         AddressChangeFailure::Unconfirmed(classify_address(error))
     } else {
@@ -2458,13 +2525,91 @@ const fn refused(reason: AddressRefusal) -> AddressRefused {
     }
 }
 
+/// Whether a trust set's answer lets the list be read back: a refusal
+/// wrote nothing, so no list is read back as this change's
+/// (`a_trust_failure_says_whether_the_change_was_made`), and a failure
+/// says whether the set may have reached the daemon.
+pub(crate) fn trust_set_answer(
+    change: Result<TrustChange, TransportError>,
+) -> Result<(), TrustSetFailure> {
+    match change {
+        Ok(TrustChange::Set) => Ok(()),
+        Ok(TrustChange::Refused(TrustRefusal::Superseded)) => Err(TrustSetFailure::Superseded),
+        Err(error) if may_have_reached(error) => {
+            Err(TrustSetFailure::Unconfirmed(classify_trust(error)))
+        }
+        Err(error) => Err(TrustSetFailure::NotMade(classify_trust(error))),
+    }
+}
+
+/// What a one-address change did, as the runtime answered it.
+pub(crate) const fn line_outcome(change: &AddressChange) -> AddressOutcome {
+    match change {
+        AddressChange::Added => AddressOutcome::Added { peer: None },
+        AddressChange::Removed => AddressOutcome::Removed,
+        AddressChange::Unchanged => AddressOutcome::Unchanged,
+        AddressChange::Refused { reason, .. } => AddressOutcome::Refused(refused(*reason)),
+    }
+}
+
+/// A one-line add's outcome naming the peer its line ends in: the
+/// runtime's answer names none.
+pub(crate) fn added_with_peer(
+    outcome: AddressOutcome,
+    peer: Option<TransportIdentity>,
+) -> AddressOutcome {
+    if outcome == (AddressOutcome::Added { peer: None }) {
+        AddressOutcome::Added { peer }
+    } else {
+        outcome
+    }
+}
+
+/// What an add of several `lines` did, line by line.
+pub(crate) fn lines_outcome(change: AddressesChange, lines: &[String]) -> AddressOutcome {
+    match change {
+        AddressesChange::Added(rows) if rows.iter().all(|r| *r == LineChange::Unchanged) => {
+            AddressOutcome::Unchanged
+        }
+        AddressesChange::Added(rows) => AddressOutcome::AddedLines(
+            rows.into_iter()
+                .zip(lines)
+                .map(|(row, line)| LineAdded {
+                    added: row == LineChange::Added,
+                    peer: PeerAddress::peer_of(line),
+                })
+                .collect(),
+        ),
+        AddressesChange::Refused {
+            reason,
+            line: Some(line),
+            ..
+        } => AddressOutcome::RefusedLine {
+            why: refused(reason),
+            line,
+        },
+        AddressesChange::Refused { reason, .. } => AddressOutcome::Refused(refused(reason)),
+    }
+}
+
+/// This device's own addresses as the show screen takes them.
+pub(crate) fn own_address_list(
+    own: Result<interweave_local_client_api::OwnAddresses, TransportError>,
+) -> Result<ShowAddresses, AddressProblem> {
+    let own = own.map_err(classify_address)?;
+    Ok(ShowAddresses {
+        peer: own.peer,
+        addresses: own.addresses.into_iter().map(|a| a.address).collect(),
+        truncated: own.truncated,
+    })
+}
+
 /// The list in the daemon's order; an address authored in the
 /// configuration is `Configured`, one added at runtime `AddedHere`.
-async fn read_addresses<P: AdminPort>(admin: &P) -> Result<AddressList, AddressProblem> {
-    let rows = admin
-        .bootstrap_addresses()
-        .await
-        .map_err(classify_address)?;
+pub(crate) fn address_list(
+    rows: Result<Vec<interweave_local_client_api::BootstrapAddress>, TransportError>,
+) -> Result<AddressList, AddressProblem> {
+    let rows = rows.map_err(classify_address)?;
     Ok(AddressList {
         addresses: rows
             .into_iter()

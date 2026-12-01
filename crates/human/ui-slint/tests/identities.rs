@@ -2028,3 +2028,61 @@ fn the_pages_and_the_list_say_what_the_default_is() {
     assert!(list_drawn(&view));
     assert_eq!(labelled(&view, en(UiText::IdentityNoDefault)).len(), 1);
 }
+
+/// Cards §5.2: `CardDiscardChanges` is open while the model holds a
+/// switch it asks about, and only then. A render that finds the switch
+/// held opens it, once; its answer closes it in the window before the
+/// root takes it, and no render opens it again while that answer waits;
+/// a dialog the window closed with no answer reaching the model -- its
+/// page closed under it, the answer refused -- opens again; and it
+/// closes when the model no longer holds the switch. Mutations: opening
+/// only as the model starts holding -- not open again after the close;
+/// opening whenever held and closed -- open again under the waiting
+/// answer; no close -- a dialog for a switch no one holds.
+#[test]
+fn the_switch_dialog_is_open_while_the_model_holds_the_switch() {
+    let mut view = view(1200.0);
+    let (mut model, _) = model_with(&["a", "b"]);
+    model
+        .identities_mut()
+        .act(IdentityIntent::OpenSwitcher, true);
+    model
+        .identities_mut()
+        .act(IdentityIntent::Choose(key("b")), true);
+    assert!(model.identities().discard_asked(), "control: held");
+    view.render(&model);
+    assert!(view.window().get_own_discard_open(), "opened");
+    view.render(&model);
+    assert!(view.window().get_own_discard_open(), "still open");
+
+    one(&view, en(UiText::KeepEditing)).invoke_accessible_default_action();
+    assert!(
+        !view.window().get_own_discard_open(),
+        "the answer closed it"
+    );
+    view.render(&model);
+    assert!(
+        !view.window().get_own_discard_open(),
+        "not again while its answer waits"
+    );
+    assert_eq!(view.take_identity_intents(), [IdentityIntent::KeepEditing]);
+
+    // The answer taken by no model: the switch is still held.
+    view.render(&model);
+    assert!(view.window().get_own_discard_open(), "asked again");
+    view.window().set_own_discard_open(false);
+    view.render(&model);
+    assert!(
+        view.window().get_own_discard_open(),
+        "closed by the window with no answer: asked again"
+    );
+
+    model
+        .identities_mut()
+        .act(IdentityIntent::KeepEditing, false);
+    view.render(&model);
+    assert!(
+        !view.window().get_own_discard_open(),
+        "closed with the switch it asked about"
+    );
+}

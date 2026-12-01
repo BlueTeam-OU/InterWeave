@@ -122,8 +122,9 @@ struct Script {
     defaults: VecDeque<Result<(), TransportError>>,
     /// Each default asked, in order.
     defaults_asked: Vec<Option<EndpointId>>,
-    /// The next trust connection is held this long before it opens: a
-    /// command ahead of an identity act in the facade's queue.
+    /// The next trust connection's opening holds the thread that polls
+    /// it this long: a command ahead of an identity act in the facade's
+    /// queue that takes the facade thread itself.
     trust_hold: Option<Duration>,
 }
 
@@ -154,7 +155,12 @@ impl AdminBinding for Admins {
             None
         };
         if let Some(hold) = hold {
-            tokio::time::sleep(hold).await;
+            // A blocking sleep, not an awaited one: the facade polls a
+            // trust read and never awaits it, so a connection that is
+            // merely slow to answer holds no command behind it any more
+            // (app-core's `tests/silent_settings.rs`). What delays the
+            // queue here is a call that takes the thread itself.
+            std::thread::sleep(hold);
         }
         Ok(Port(self.0.admin(capabilities).await?, Arc::clone(&self.1)))
     }
@@ -799,7 +805,8 @@ fn a_remove_applied_late_leaves_at_the_next_list_with_no_snackbar() {
 
 /// Acceptance 13a, through the window, and architect-cto's ruling of
 /// Q-B1 (b): a command held ahead of the Remove in the facade's queue --
-/// a trust read whose connection takes six seconds to open -- makes the
+/// a trust read whose connection's opening holds the facade thread six
+/// seconds -- makes the
 /// roster take the Remove up past `CHANGE_QUEUE_WAIT_MS` from the press,
 /// so it takes nothing: `IdentityChangeFailed` (Remove's form), the key
 /// still at its path, the rows there, the session leased, no remove

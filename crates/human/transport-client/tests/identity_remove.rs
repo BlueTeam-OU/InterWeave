@@ -491,6 +491,60 @@ fn a_key_directory_that_cannot_be_synced_stops_remove_after_the_key() {
     );
 }
 
+/// A Remove of an identity whose rows are there and whose key entry is
+/// already absent, its directory unsyncable, stops as an unlink unsynced
+/// does (human-client-ui.md §13; ADR-0063 decision 2, A 2026-11-30):
+/// an absence that was not synced may not survive a crash, so it is not
+/// the key path taken -- no platform key retired, no row deleted, no
+/// remove sent. Asked again it stops the same, and once the directory
+/// syncs it completes. Skipped as root, as above. Mutation: persist
+/// answering an absent entry without the directory's sync (613d2136d)
+/// -- the first Remove goes on past the key.
+#[test]
+fn a_remove_with_the_key_entry_absent_and_the_directory_unsynced_stops_until_it_syncs() {
+    if interweave_test_support::net::effective_uid() == Some(0) {
+        eprintln!("skipped: as root a 0300 directory opens, so the sync cannot be made to fail");
+        return;
+    }
+    let mut device = Device::new();
+    std::fs::remove_file(identity_key::key_path(&device.paths, &device.id)).unwrap();
+    let dir = device
+        .paths
+        .state_dir()
+        .join(endpoint_key::ENDPOINT_KEYS_DIR);
+    let mode = |m| std::fs::Permissions::from_mode(m);
+    std::fs::set_permissions(&dir, mode(0o300)).unwrap();
+    let opens = std::fs::File::open(&dir).is_ok();
+    let first = device.begin();
+    let again = device.begin();
+    std::fs::set_permissions(&dir, mode(0o700)).unwrap();
+    assert!(
+        !opens,
+        "the premise: this process cannot open the directory"
+    );
+    assert!(
+        matches!(first, Err(Stopped::KeyPathUnsynced)),
+        "an absence unsynced is not the key path taken"
+    );
+    assert!(
+        matches!(again, Err(Stopped::KeyPathUnsynced)),
+        "asked again, the same"
+    );
+    assert_eq!(
+        device.log.steps(),
+        vec![],
+        "nothing retired, deleted or sent"
+    );
+    let keys = device.begin().expect("the directory syncs: the keys taken");
+    assert_eq!(keys.key_path(), KeyPathTaken::Nothing);
+    let mut removal = keys
+        .delete_rows(&mut device.rows)
+        .expect("the rows deleted")
+        .send(0);
+    assert_eq!(removal.poll(0), Some(RemoveEnd::Done), "it completes");
+    assert_eq!(device.removes(), 1);
+}
+
 /// A platform key that cannot be retired stops Remove after the key path
 /// was taken: no row deleted, and nothing sent.
 #[test]

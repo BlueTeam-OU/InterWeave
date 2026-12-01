@@ -141,32 +141,49 @@ impl<P: AdminPort> IdentityTrustPort<P> {
     /// The two directions are two reads, not one atomic answer: a write
     /// between them can show a peer in one and not the other, which reads
     /// as not trusted until the next read, which sees both again.
-    pub(crate) async fn read(&self) -> Result<Vec<TrustedPeer>, TransportError> {
-        let inbound = self
+    ///
+    /// The connection is taken and handed back with the answer, rather
+    /// than borrowed: a borrow held across the calls would make the
+    /// future `Send` only for a port that is also `Sync`, and the settings
+    /// acts hold it as a `Send` future across turns (`settings_acts.rs`).
+    pub(crate) async fn read(self) -> (Self, Result<Vec<TrustedPeer>, TransportError>) {
+        let inbound = match self
             .port
             .endpoint_trust(self.endpoint.clone(), TrustDirection::Inbound)
-            .await?;
-        let outbound = self
+            .await
+        {
+            Ok(inbound) => inbound,
+            Err(e) => return (self, Err(e)),
+        };
+        let outbound = match self
             .port
             .endpoint_trust(self.endpoint.clone(), TrustDirection::Outbound)
-            .await?;
+            .await
+        {
+            Ok(outbound) => outbound,
+            Err(e) => return (self, Err(e)),
+        };
         let held: BTreeSet<&TransportIdentity> =
             outbound.allowed.iter().map(|row| &row.peer).collect();
-        Ok(inbound
+        let rows = inbound
             .allowed
             .into_iter()
             .filter(|row| held.contains(&row.peer))
-            .collect())
+            .collect();
+        (self, Ok(rows))
     }
 
-    /// Write `peer` into, or out of, both members of the identity's set.
+    /// Write `peer` into, or out of, both members of the identity's set;
+    /// the connection handed back as [`Self::read`] hands it.
     pub(crate) async fn set(
-        &self,
+        self,
         peer: TransportIdentity,
         allowed: bool,
-    ) -> Result<TrustChange, TransportError> {
-        self.port
+    ) -> (Self, Result<TrustChange, TransportError>) {
+        let change = self
+            .port
             .set_endpoint_trust(self.endpoint.clone(), peer, allowed)
-            .await
+            .await;
+        (self, change)
     }
 }
