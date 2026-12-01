@@ -622,6 +622,17 @@ already knows**:
   copied is not written twice. When step 2
   stopped at the trust overlay's row bound, the page also shows `KeyReplaceTrustFull`
   under `KeyReplaceUnfinished`, and Finish replacing is offered again.
+  The daemon's answer does not say that it was the row bound: it is
+  `InvalidArgument`, shared with the refusal of the local peer and of
+  a write past the admission set's bound (`LOCAL-IPC.md`,
+  `admin.trust.set`). The client is to take an `InvalidArgument` on
+  a write of the copy as the row bound, on the ground that the copy
+  writes only peers the old identity's set already holds, which the
+  node already admits (ADR-0067 decision 5) and none of which is the
+  local peer. That ground is this note's reading and is not proved
+  against the daemon here: rust-ui-dev confirms it when the copy is
+  built, and where the two refusals cannot be told apart the page
+  shows `KeyReplaceUnfinished` without `KeyReplaceTrustFull`.
   The bound is the overlay's `MAX_ENDPOINT_SET_ROWS` (Q-bound (b),
   §12): 16,384 rows over every identity's trusted sets together, one
   person trusted both ways taking two. A copy meets it only on a node
@@ -1535,7 +1546,10 @@ The answers:
   (`crates/api/trust-api/src/lib.rs`), 16,384 rows over every
   endpoint's trusted sets together, inbound and outbound, so one
   person trusted both ways takes two; a write that crosses it is
-  refused by name and changes nothing. A replacement meets it only
+  refused and changes nothing: the overlay names the refusal
+  (`SetRowsExceeded`), and the client is answered `InvalidArgument`,
+  the answer the local peer and the admission set's bound also get
+  (`LOCAL-IPC.md`, `admin.trust.set`), with no cause in it. A replacement meets it only
   where the other identities already hold many rows (two identities
   each full in both lists are exactly 16,384), and then the copy is
   refused part way. What frees rows: stopping trusting someone under
