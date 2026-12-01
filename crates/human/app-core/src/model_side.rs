@@ -45,14 +45,30 @@ pub trait Surface {
     fn model_made(&mut self) {}
     /// The identity in front changes from `old` to `new` (identities
     /// §5.3): `left` is `old`'s model, its switch snackbar closed, and the
-    /// next render is of `new`'s. Called after `old`'s queued acts were
-    /// taken against `left`, so what the surface still holds of `old` --
-    /// an open conversation, a composer's text, a page of one identity --
-    /// is dropped here, so the next render does not draw it over `new`'s
-    /// model (the desktop's view, apps/human-desktop's
-    /// `tests/switching.rs`). Nothing by default: a
-    /// surface holding nothing per identity has nothing to change.
-    fn front_changed(&mut self, _old: &EndpointId, _new: &EndpointId, _left: &UiModel) {}
+    /// next render is of `new`'s. What the surface still holds of `old`
+    /// -- an open conversation, a composer's text, a page of one identity
+    /// -- is dropped here, so the next render does not draw it over
+    /// `new`'s model (the desktop's view, apps/human-desktop's
+    /// `tests/switching.rs`); so is any act of the person's it has not
+    /// handed over, which is `old`'s and never `new`'s. A switch takes
+    /// `old`'s queued acts against `left` before this call
+    /// ([`ModelSide::switch`]); a front that LEFT the held list is told
+    /// with nothing taken, as nothing of it is sent any more
+    /// (`drop_departed`). Returned: what closing those pages hands the
+    /// model, as any other way off them does -- a waiting trust change
+    /// dropped, Peers' add page closed -- which a switch applies to
+    /// `left` before it goes behind, and a departed front drops with its
+    /// model (`a_switch_applies_what_the_surface_hands_back_to_the_old_model`).
+    /// Nothing by default: a surface holding nothing per identity has
+    /// nothing to change or hand back.
+    fn front_changed(
+        &mut self,
+        _old: &EndpointId,
+        _new: &EndpointId,
+        _left: &UiModel,
+    ) -> Vec<ViewEvent> {
+        Vec::new()
+    }
     /// Whether the card editor or an identity's page shows with an
     /// unsaved change: an act that would switch the identity in front
     /// then asks `CardDiscardChanges` first, the model holding the switch
@@ -537,7 +553,9 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
         };
         let carried = self.model.identities().clone();
         let (new, mut behind) = self.behind.remove(i);
-        self.surface.front_changed(&old, &new, &self.model);
+        // What the surface hands back is the departed front's, whose
+        // model is dropped below: nothing of it is applied or sent.
+        let _ = self.surface.front_changed(&old, &new, &self.model);
         self.exchange(&mut behind);
         // `behind` holds the old front's model now: dropped here.
         *self.model.identities_mut() = carried;
@@ -1067,7 +1085,9 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
     /// order (ruling of 2026-11-25): what the person did under the old
     /// front that its model has not yet asked is drained into commands
     /// and sent as the old front's; the old front's switch snackbar
-    /// closes; the surface is told; the models change places; and the
+    /// closes; the surface is told, and what it closes for the switch is
+    /// closed in the old front's model, sent as the old front's; the
+    /// models change places; and the
     /// switch is sent, naming `to`. Everything goes through `send`, in
     /// that order, so a facade that carries out what it is sent in order
     /// runs the old front's commands before its own swap
@@ -1092,7 +1112,20 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
                 .identities_mut()
                 .act(IdentityIntent::SnackbarClosed(id), false);
         }
-        self.surface.front_changed(&old, to, &self.model);
+        // The pages the surface closes for the switch close in the old
+        // front's model too, as any other way off them closes them, and
+        // what that asks is sent as the old front's
+        // (`a_switch_applies_what_the_surface_hands_back_to_the_old_model`).
+        let mut leaving = Vec::new();
+        for event in self.surface.front_changed(&old, to, &self.model) {
+            let _ = self.take_event(event, &mut leaving);
+        }
+        for command in leaving {
+            send(Crossing::Command {
+                identity: old.clone(),
+                command,
+            });
+        }
         let (_, mut behind) = self.behind.remove(i);
         self.exchange(&mut behind);
         self.behind.insert(i, (old, behind));
@@ -1655,88 +1688,96 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
                 return commands;
             }
             for event in events {
-                match event {
-                    ViewEvent::DraftChanged { key, draft } => {
-                        self.model.draft_changed(key, draft);
-                    }
-                    ViewEvent::Peers(input) => {
-                        unrendered = true;
-                        for intent in self.model.peers_input(input) {
-                            if let Some(command) = self.command_for(intent) {
-                                commands.push(command);
-                            }
-                        }
-                    }
-                    ViewEvent::Connect(input) => {
-                        unrendered = true;
-                        for intent in self.model.connect_input(input) {
-                            if let Some(command) = self.command_for(intent) {
-                                commands.push(command);
-                            }
-                        }
-                    }
-                    ViewEvent::Trust(input) => {
-                        unrendered = true;
-                        if input == TrustInput::Opened
-                            && let Some(start) = self.model.unlock_line_seen()
-                        {
-                            // Seen for every identity held: a switch does
-                            // not offer the line again in this start.
-                            self.facts.unlock_seen = true;
-                            self.tell_all();
-                            self.opener.unlock_line_seen(start);
-                        }
-                        if let Some(intent) = self.model.trust_settings_mut().input(input)
-                            && let Some(command) = self.command_for(intent)
-                        {
-                            commands.push(command);
-                        }
-                    }
-                    // Trust reaches the daemon only through the settings'
-                    // inputs, which confirm the change shown: a trust
-                    // intent handed over bare, by any surface, is dropped
-                    // (`a_trust_intent_handed_over_bare_reaches_nothing`).
-                    // The addresses likewise reach the runtime only through
-                    // Peers' inputs, after the client's own rules
-                    // (`a_bare_address_intent_reaches_nothing`).
-                    ViewEvent::Intent(
-                        Intent::ReadTrust
-                        | Intent::SetTrust(_)
-                        | Intent::ReadAddresses
-                        | Intent::AddAddresses(_)
-                        | Intent::RemoveAddress(_)
-                        | Intent::ReadOwnAddresses,
-                    ) => {}
-                    ViewEvent::Intent(intent) => {
-                        unrendered |=
-                            matches!(intent, Intent::Hide(_) | Intent::HideConversation(_));
-                        if let Some(command) = self.command_for(intent) {
-                            commands.push(command);
-                        }
-                    }
-                    ViewEvent::Undo(id) => {
-                        unrendered = true;
-                        if let Some(intent) = self.model.undo(id)
-                            && let Some(command) = self.command_for(intent)
-                        {
-                            commands.push(command);
-                        }
-                    }
-                    ViewEvent::SnackbarClosed(id) => {
-                        unrendered = true;
-                        self.model.snackbar_closed(id);
-                    }
-                    ViewEvent::IdentifierCopied(key) => {
-                        unrendered = true;
-                        self.model.identifier_copied(key);
-                    }
-                    ViewEvent::MessageCopied(key) => {
-                        unrendered = true;
-                        self.model.message_copied(key);
+                unrendered |= self.take_event(event, &mut commands);
+            }
+        }
+    }
+
+    /// One thing the person did, applied to the front's model, the
+    /// commands it asks pushed to `commands`. True when it changes what
+    /// is drawn with no answer to come, so the turn draws again.
+    fn take_event(&mut self, event: ViewEvent, commands: &mut Vec<Command>) -> bool {
+        let mut unrendered = false;
+        match event {
+            ViewEvent::DraftChanged { key, draft } => {
+                self.model.draft_changed(key, draft);
+            }
+            ViewEvent::Peers(input) => {
+                unrendered = true;
+                for intent in self.model.peers_input(input) {
+                    if let Some(command) = self.command_for(intent) {
+                        commands.push(command);
                     }
                 }
             }
+            ViewEvent::Connect(input) => {
+                unrendered = true;
+                for intent in self.model.connect_input(input) {
+                    if let Some(command) = self.command_for(intent) {
+                        commands.push(command);
+                    }
+                }
+            }
+            ViewEvent::Trust(input) => {
+                unrendered = true;
+                if input == TrustInput::Opened
+                    && let Some(start) = self.model.unlock_line_seen()
+                {
+                    // Seen for every identity held: a switch does
+                    // not offer the line again in this start.
+                    self.facts.unlock_seen = true;
+                    self.tell_all();
+                    self.opener.unlock_line_seen(start);
+                }
+                if let Some(intent) = self.model.trust_settings_mut().input(input)
+                    && let Some(command) = self.command_for(intent)
+                {
+                    commands.push(command);
+                }
+            }
+            // Trust reaches the daemon only through the settings'
+            // inputs, which confirm the change shown: a trust
+            // intent handed over bare, by any surface, is dropped
+            // (`a_trust_intent_handed_over_bare_reaches_nothing`).
+            // The addresses likewise reach the runtime only through
+            // Peers' inputs, after the client's own rules
+            // (`a_bare_address_intent_reaches_nothing`).
+            ViewEvent::Intent(
+                Intent::ReadTrust
+                | Intent::SetTrust(_)
+                | Intent::ReadAddresses
+                | Intent::AddAddresses(_)
+                | Intent::RemoveAddress(_)
+                | Intent::ReadOwnAddresses,
+            ) => {}
+            ViewEvent::Intent(intent) => {
+                unrendered |= matches!(intent, Intent::Hide(_) | Intent::HideConversation(_));
+                if let Some(command) = self.command_for(intent) {
+                    commands.push(command);
+                }
+            }
+            ViewEvent::Undo(id) => {
+                unrendered = true;
+                if let Some(intent) = self.model.undo(id)
+                    && let Some(command) = self.command_for(intent)
+                {
+                    commands.push(command);
+                }
+            }
+            ViewEvent::SnackbarClosed(id) => {
+                unrendered = true;
+                self.model.snackbar_closed(id);
+            }
+            ViewEvent::IdentifierCopied(key) => {
+                unrendered = true;
+                self.model.identifier_copied(key);
+            }
+            ViewEvent::MessageCopied(key) => {
+                unrendered = true;
+                self.model.message_copied(key);
+            }
         }
+        unrendered
     }
 
     /// What the windowed mode asks to read, since the last turn: its
@@ -2574,9 +2615,12 @@ mod tests {
     /// What a recording surface and the crossing saw, in one order.
     type Log = std::rc::Rc<std::cell::RefCell<Vec<String>>>;
 
+    #[derive(Default)]
     struct Recording {
         log: Log,
         events: Vec<ViewEvent>,
+        /// Handed back by the next `front_changed`.
+        leaving: Vec<ViewEvent>,
     }
 
     impl Surface for Recording {
@@ -2584,7 +2628,12 @@ mod tests {
         fn take_events(&mut self, _model: &UiModel) -> Vec<ViewEvent> {
             std::mem::take(&mut self.events)
         }
-        fn front_changed(&mut self, old: &EndpointId, new: &EndpointId, left: &UiModel) {
+        fn front_changed(
+            &mut self,
+            old: &EndpointId,
+            new: &EndpointId,
+            left: &UiModel,
+        ) -> Vec<ViewEvent> {
             self.log.borrow_mut().push(format!(
                 "told {} {} snackbar={} drafts={}",
                 name(old),
@@ -2592,6 +2641,7 @@ mod tests {
                 left.identities().switch_snackbar().is_some(),
                 left.drafts().len()
             ));
+            std::mem::take(&mut self.leaving)
         }
     }
 
@@ -2709,6 +2759,7 @@ mod tests {
             Recording {
                 log: log.clone(),
                 events: vec![ViewEvent::Intent(Intent::Reopen)],
+                leaving: Vec::new(),
             },
             Nothing,
         );
@@ -2717,6 +2768,7 @@ mod tests {
             Recording {
                 log: log.clone(),
                 events: vec![ViewEvent::Intent(Intent::Reopen)],
+                leaving: Vec::new(),
             },
             Nothing,
         );
@@ -2760,6 +2812,48 @@ mod tests {
         assert!(side.model().drafts().is_empty(), "the new front's shown");
     }
 
+    /// What the surface hands back as it is told of a switch -- the
+    /// closing of the pages it closes for it -- is applied to the old
+    /// front's model before it goes behind, and what that asks is sent
+    /// as the old front's, ahead of the switch; the new front's model is
+    /// untouched. Mutations: what is handed back dropped --
+    /// the old model's Peers keeps its state; applied after the models
+    /// change places -- the new front's changes and the command is sent
+    /// as it.
+    #[test]
+    fn a_switch_applies_what_the_surface_hands_back_to_the_old_model() {
+        use interweave_human_ui_model::PeersInput;
+        let log: Log = std::rc::Rc::default();
+        let mut side = ModelSide::new(
+            Recording {
+                log: log.clone(),
+                ..Recording::default()
+            },
+            Nothing,
+        );
+        side.hold(&[first(), second()], &first());
+        let _ = side.model.peers_input(PeersInput::OpenAdd);
+        assert!(side.model().peers().add_open(), "control: open");
+        side.surface_mut().leaving = vec![
+            ViewEvent::Peers(PeersInput::Close),
+            ViewEvent::Intent(Intent::ForgetOwnPhoto),
+        ];
+        let mut sent = Vec::new();
+        assert!(side.switch(&second(), |c| sent.push(c)));
+        assert_eq!(
+            sent,
+            [
+                Crossing::Command {
+                    identity: first(),
+                    command: Command::ForgetOwnPhoto,
+                },
+                Crossing::Front(second()),
+            ]
+        );
+        let left = side.model_of(&first()).expect("held");
+        assert!(!left.peers().add_open(), "closed in the old model");
+    }
+
     /// What one identity has in flight is its own: a command its model
     /// sent and that is not answered holds back the same command of that
     /// identity, never another's, across switches. Mutation: `exchange`
@@ -2772,6 +2866,7 @@ mod tests {
             Recording {
                 log,
                 events: vec![ViewEvent::Intent(Intent::Reopen)],
+                leaving: Vec::new(),
             },
             Nothing,
         );
@@ -2815,10 +2910,16 @@ mod tests {
         fn take_events(&mut self, _model: &UiModel) -> Vec<ViewEvent> {
             std::mem::take(&mut self.events)
         }
-        fn front_changed(&mut self, old: &EndpointId, new: &EndpointId, _left: &UiModel) {
+        fn front_changed(
+            &mut self,
+            old: &EndpointId,
+            new: &EndpointId,
+            _left: &UiModel,
+        ) -> Vec<ViewEvent> {
             self.log
                 .borrow_mut()
                 .push(format!("told {} {}", name(old), name(new)));
+            Vec::new()
         }
         fn take_identity_intents(&mut self) -> Vec<IdentityIntent> {
             std::mem::take(&mut self.intents)
