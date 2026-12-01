@@ -621,8 +621,10 @@ already knows**:
   contacts it is shared with would get a card with no name. Step 2
   resumes where it stopped: a trusted peer or a contact already
   copied is not written twice. When step 2
-  stopped at the trust overlay's row bound, the page also shows `KeyReplaceTrustFull`
-  under `KeyReplaceUnfinished`, and Finish replacing is offered again.
+  stopped at the trust overlay's row bound, the page also shows
+  `KeyReplaceTrustFull` or `KeyReplaceTrustFullOutside` under
+  `KeyReplaceUnfinished` (below, "Which line shows"), and Finish
+  replacing is offered again.
   The daemon's answer does not say that it was the row bound: it is
   `InvalidArgument`, shared with the refusal of the local peer and of
   a write past the admission set's bound (`LOCAL-IPC.md`,
@@ -929,12 +931,12 @@ be used". §4.3's sheet: title, "as {identity}", the reason line (with
 | Open {new} pressed | the new identity's page title, as §4.1; `KeyReplaceNewRemove` read in order, then the page's controls; Back returns to the old identity's page, focus on Open {new} | keyboard |
 | the new identity removed from its page while the replacement was unfinished | as identities §7's Remove done; on returning to the old identity's page, Replace with a new identity, in the block | keyboard |
 | the old identity's page with `KeyReplaceUnfinished` opened | the page title, as §4.1; Tab reaches Finish replacing after `KeyReplaceUnfinished` | keyboard |
-| Finish replacing pressed | the progress line, then as "replaced", or as one of the two refusals below | keyboard; screen reader |
+| Finish replacing pressed | the progress line, then as "replaced", or as one of the three stops below | keyboard; screen reader |
 | Finish replacing pressed with the list still to be written and over its bound (§5.3) | the dialog's Cancel | keyboard; screen reader reads `KeyReplaceFinishTitle`, then `KeyReplaceListOver` |
 | that dialog cancelled (Cancel, Back, Escape, scrim) | Finish replacing | keyboard |
 | that dialog confirmed | as "Finish replacing pressed" | keyboard; screen reader |
-| steps 2 to 5 refused for another reason (the list's count risen at the write among them, §5.3 step 2), under Replace or Finish replacing | `KeyReplaceUnfinished`, announced by being focused, not again; Tab reaches Finish replacing after it | keyboard; screen reader |
-| step 2 stopped at the trust overlay's row bound (§5.3), under Replace or Finish replacing | `KeyReplaceTrustFull`, announced by being focused, not again; `KeyReplaceTrustFullRemove`, where shown, is text, read in order after it, not a stop of its own; Tab reaches Finish replacing after it | keyboard; screen reader reads `KeyReplaceTrustFullRemove` once, after `KeyReplaceTrustFull` |
+| steps 2 to 5 refused for another reason (the list's count risen at the write among them, §5.3 step 2), or step 2 stopped at a refusal the client cannot take as the row bound, or at the row bound with the read of "Which line shows" not answered (§5.3), under Replace or Finish replacing | `KeyReplaceUnfinished`, announced by being focused, not again; Tab reaches Finish replacing after it | keyboard; screen reader |
+| step 2 stopped at the trust overlay's row bound with another identity of this client trusting someone (§5.3, "Which line shows"), under Replace or Finish replacing | `KeyReplaceTrustFull`, announced by being focused, not again; `KeyReplaceTrustFullRemove`, where shown, is text, read in order after it, not a stop of its own; Tab reaches Finish replacing after it | keyboard; screen reader reads `KeyReplaceTrustFullRemove` once, after `KeyReplaceTrustFull` |
 | step 2 stopped at the trust overlay's row bound with no other identity of this client trusting anyone (§5.3, "Which line shows"), under Replace or Finish replacing | `KeyReplaceTrustFullOutside`, announced by being focused, not again; Tab reaches Finish replacing after it | keyboard; screen reader reads `KeyReplaceTrustFullOutside` once, and no `KeyReplaceTrustFullRemove` |
 | a row under `KeyShareAgainTitle` | the conversation's share sheet, as cards §5.3 opens it | keyboard |
 | back on the new identity's card page from a row's conversation, the card shared | the next row of the list, else Done | keyboard |
