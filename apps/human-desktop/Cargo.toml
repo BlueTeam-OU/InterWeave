@@ -67,6 +67,9 @@ image = { workspace = true }
 # graph that resolves `test-hooks` anywhere.
 interweave-human-app-core = { path = "../../crates/human/app-core", features = ["test-hooks"] }
 interweave-local-client-fake = { path = "../../tests/local-client-fake" }
+# A message's envelope, handed to a model as the facade hands it
+# (tests/switching.rs).
+interweave-human-chat-protocol = { path = "../../crates/human/chat-protocol" }
 # The admin port a test scripts beside the fake's own (tests/adding.rs).
 interweave-local-client-api = { path = "../../crates/api/local-client-api" }
 interweave-profile-identity = { path = "../../crates/identity/profile-identity" }
