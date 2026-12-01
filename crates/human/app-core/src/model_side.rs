@@ -45,9 +45,24 @@ pub trait Surface {
     fn model_made(&mut self) {}
     /// The identity in front changes from `old` to `new` (identities
     /// §5.3): `left` is `old`'s model, its switch snackbar closed, and the
-    /// next render is of `new`'s. Nothing by default: a surface holding
-    /// nothing per identity has nothing to change.
+    /// next render is of `new`'s. Called after `old`'s queued acts were
+    /// taken against `left`, so what the surface still holds of `old` --
+    /// an open conversation, a composer's text, a page of one identity --
+    /// is dropped here, so the next render does not draw it over `new`'s
+    /// model (the desktop's view, apps/human-desktop's
+    /// `tests/switching.rs`). Nothing by default: a
+    /// surface holding nothing per identity has nothing to change.
     fn front_changed(&mut self, _old: &EndpointId, _new: &EndpointId, _left: &UiModel) {}
+    /// Whether the card editor or an identity's page shows with an
+    /// unsaved change: an act that would switch the identity in front
+    /// then asks `CardDiscardChanges` first, the model holding the switch
+    /// until the surface answers it with [`IdentityIntent::DiscardChanges`]
+    /// or [`IdentityIntent::KeepEditing`] (cards §5.2, §5.7.3;
+    /// `an_unsaved_edit_holds_the_switch_until_the_answer`). False by
+    /// default: a surface that draws no editor holds no change.
+    fn unsaved_edit(&self) -> bool {
+        false
+    }
     /// What the person did to the identity switch, the switcher and their
     /// rows since the last call ([`ModelSide::take_identity_acts`]). None
     /// by default: a surface that draws no switch reports nothing.
@@ -591,12 +606,11 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
         }
         let mut decided = self.model.identities().clone();
         let was_listed = decided.identities_open();
-        // No identity's page with unsaved changes reaches the model on
-        // this root: the desktop's own card editor asks its discard
-        // question in the view, the add form's leaving asks in the form
-        // ([`Self::take_add_acts`]), and no act answers
-        // `Identities::discard_confirmed` yet.
-        let outcome = decided.act(intent, false);
+        // A switch over an unsaved card edit is held by the model and
+        // asked first; the surface's answer comes back as an act, and
+        // Close without saving switches here as any choice does. The add
+        // form's leaving asks in the form ([`Self::take_add_acts`]).
+        let outcome = decided.act(intent, self.surface.unsaved_edit());
         // The list's opening is a settle moment, once per opening, and
         // only on a root that can add
         // (`opening_the_list_sends_one_settle_moment_per_opening`).
@@ -2776,9 +2790,14 @@ mod tests {
         events: Vec<ViewEvent>,
         intents: Vec<IdentityIntent>,
         add_intents: Vec<AddIntent>,
+        /// The editor shows an unsaved change.
+        unsaved: bool,
     }
 
     impl Surface for Person {
+        fn unsaved_edit(&self) -> bool {
+            self.unsaved
+        }
         fn render(&mut self, model: &UiModel) {
             let ids = model.identities();
             self.log.borrow_mut().push(format!(
@@ -2823,6 +2842,7 @@ mod tests {
                 events: Vec::new(),
                 intents: Vec::new(),
                 add_intents: Vec::new(),
+                unsaved: false,
             },
             Nothing,
         );
@@ -2930,6 +2950,58 @@ mod tests {
         assert_eq!(ids.previous(), Some(&key_of(&second())));
         let back = ids.switch_snackbar().expect("its own snackbar").id;
         assert!(back > shown, "a new snackbar, announced");
+    }
+
+    /// A choice or a Switch back while the surface's editor holds an
+    /// unsaved change is held by the front's model, asked, and nothing
+    /// sent or told; Continue editing drops it, the first still in front;
+    /// Close without saving carries it on through the switch, in the
+    /// switch's order. Mutation: `identity_act` deciding with no unsaved
+    /// edit -- the second comes in front unasked.
+    #[test]
+    fn an_unsaved_edit_holds_the_switch_until_the_answer() {
+        let log: Log = std::rc::Rc::default();
+        let mut side = person_side(&log);
+        side.surface_mut().unsaved = true;
+        act(&mut side, vec![IdentityIntent::OpenSwitcher]);
+        log.borrow_mut().clear();
+        act(&mut side, vec![IdentityIntent::Choose(key_of(&second()))]);
+        assert!(log.borrow().is_empty(), "nothing sent: {:?}", log.borrow());
+        assert_eq!(side.front(), Some(&first()));
+        assert!(side.model().identities().discard_asked(), "asked");
+
+        act(&mut side, vec![IdentityIntent::KeepEditing]);
+        assert!(!side.model().identities().discard_asked());
+        assert_eq!(side.front(), Some(&first()), "the switch not made");
+        assert!(log.borrow().is_empty());
+
+        act(&mut side, vec![IdentityIntent::OpenSwitcher]);
+        act(&mut side, vec![IdentityIntent::Choose(key_of(&second()))]);
+        log.borrow_mut().clear();
+        act(&mut side, vec![IdentityIntent::DiscardChanges]);
+        assert_eq!(
+            *log.borrow(),
+            [
+                "drawn human switcher=false",
+                "told human second",
+                "front second"
+            ]
+        );
+        assert_eq!(side.front(), Some(&second()));
+        assert!(!side.model().identities().discard_asked());
+        assert!(
+            side.model_of(&first())
+                .is_some_and(|m| !m.identities().discard_asked()),
+            "nothing held behind"
+        );
+
+        // Switch back on the snackbar is held alike.
+        let shown = side.model().identities().switch_snackbar().expect("up").id;
+        log.borrow_mut().clear();
+        act(&mut side, vec![IdentityIntent::SwitchBack(shown)]);
+        assert!(log.borrow().is_empty());
+        assert_eq!(side.front(), Some(&second()));
+        assert!(side.model().identities().discard_asked());
     }
 
     /// The acts that switch nothing change what the front's model shows
