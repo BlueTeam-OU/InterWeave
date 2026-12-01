@@ -621,10 +621,11 @@ already knows**:
   contacts it is shared with would get a card with no name. Step 2
   resumes where it stopped: a trusted peer or a contact already
   copied is not written twice. When step 2
-  stopped at the trust overlay's row bound, the page also shows
-  `KeyReplaceTrustFull` or `KeyReplaceTrustFullOutside` under
-  `KeyReplaceUnfinished` (below, "Which line shows"), and Finish
-  replacing is offered again.
+  stopped at the trust overlay's row bound, the page shows under
+  `KeyReplaceUnfinished`, as "Which line shows" below decides,
+  `KeyReplaceTrustFull`, `KeyReplaceTrustFullOutside` or, where its
+  read is not answered, neither, and Finish replacing is offered
+  again.
   The daemon's answer does not say that it was the row bound: it is
   `InvalidArgument`, shared with the refusal of the local peer and of
   a write past the admission set's bound (`LOCAL-IPC.md`,
