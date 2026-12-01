@@ -1924,6 +1924,8 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
                 self.model.hide_conversation(&key);
                 return None;
             }
+            // No model offers it until the root tells it the notice.
+            Intent::AcknowledgeMigrated => return None,
             Intent::Reopen => Command::Reopen,
             Intent::RecheckStorage => Command::RecheckStorage,
             Intent::ReadTrust => Command::ReadTrust,

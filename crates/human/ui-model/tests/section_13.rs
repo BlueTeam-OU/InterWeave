@@ -108,7 +108,10 @@ fn reaches_trust_admin_or_recovery(intent: &Intent) -> bool {
         // So does deleting one of its routes, and writing back a deleted
         // contact or a removed photo: contacts, never trust.
         | Intent::DeleteRoute { .. }
-        | Intent::UndoContact { .. } => false,
+        | Intent::UndoContact { .. }
+        // OK on the migration notice deletes one content-free row of
+        // counts: no trust, no route.
+        | Intent::AcknowledgeMigrated => false,
         // The addresses are administration (`admin.peers`, ADR-0062):
         // what the device dials, never a message's to ask.
         Intent::ReadTrust

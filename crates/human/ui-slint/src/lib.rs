@@ -5847,6 +5847,8 @@ fn action_text(intent: &Intent) -> Option<&'static str> {
         // The key's actions are the card page's own controls.
         | Intent::RetryKey
         | Intent::CloseKeyStep
+        // OK is the migration dialog's own control, never an item's.
+        | Intent::AcknowledgeMigrated
         | Intent::ReadTrust
         | Intent::SetTrust(_)
         // The addresses come from Peers' own controls, never an item's.
