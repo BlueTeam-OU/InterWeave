@@ -1876,7 +1876,17 @@ impl View {
     /// identity's draft in its own model; Trust, Peers and a card page of
     /// one identity close, Your identities and the add form staying
     /// (`tests/switching.rs` in apps/human-desktop).
-    pub fn front_changed(&mut self) {
+    ///
+    /// Returned: what closing them tells `left`, the old front's model,
+    /// as every other way off them does -- Trust's waiting change
+    /// dropped, Peers' add page or Show closed, the card editor's key
+    /// step and unsaved photo let go -- so none of it is there when that
+    /// identity is back in front
+    /// (`a_switch_drops_what_trust_and_peers_wait_on_in_the_old_identitys_model`,
+    /// `a_switch_closes_the_card_editor_as_its_back_does`).
+    #[must_use]
+    pub fn front_changed(&mut self, left: &UiModel) -> Vec<ViewEvent> {
+        let mut leaving = Vec::new();
         self.close_reader();
         self.shown = None;
         self.shared.borrow_mut().selected = None;
@@ -1892,11 +1902,17 @@ impl View {
         self.leaving_conversations.clear();
         self.previews.clear();
         let emptied = match self.page {
-            Page::Trust | Page::Peers => {
+            Page::Trust => {
                 self.page = Page::Conversation;
+                leaving.push(ViewEvent::Trust(TrustInput::Cancel));
                 true
             }
-            Page::Cards => self.front_changed_cards(),
+            Page::Peers => {
+                self.page = Page::Conversation;
+                leaving.extend(leaving_peers_closes(left));
+                true
+            }
+            Page::Cards => self.front_changed_cards(left, &mut leaving),
             Page::Conversation => true,
             // Onboarding's Connect covers the switch: no switch is made
             // under it.
@@ -1905,6 +1921,7 @@ impl View {
         if emptied {
             self.window.set_list_shown(true);
         }
+        leaving
     }
 
     /// Read times from `now` (Unix milliseconds) and the local zone from
