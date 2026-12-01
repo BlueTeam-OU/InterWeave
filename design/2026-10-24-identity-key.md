@@ -672,7 +672,9 @@ already knows**:
     list alone, and none of those identities has anyone to stop
     trusting: the page shows `KeyReplaceTrustFullOutside` in
     `KeyReplaceTrustFull`'s place, saying what did not finish and why,
-    that none of the person's other identities trusts anyone, and
+    that none of the person's identities other than this one and
+    {new} trusts anyone ({new} may: a copy stopped part way has given
+    it the first peers), and
     that the room is taken by trust set on this device outside the
     app. It names no act in the client and no command: what is set
     outside the app is changed there, by whoever set it, and a
@@ -1284,6 +1286,10 @@ blocked.
     first identity seeded from authored subsets that differed), which
     its Trust page shows as not trusted: the page shows
     `KeyReplaceTrustFullOutside`, not `KeyReplaceTrustFull`.
+    In a run from a start with that endpoint trusting all but one
+    of those peers (16,382 rows together): Replace copies one peer,
+    the page shows `KeyReplaceTrustFullOutside`, and the new identity
+    lists that one peer.
     In a last run, from a start that differs in two things, that
     endpoint trusting all but one of those peers (8,190 rows) and the
     first identity trusting one of them (2 rows), 16,384 together:
@@ -1435,7 +1441,7 @@ count.
 | `KeyReplaceUnfinished` | {new} was made to replace this identity, but the replacement did not finish. | §5.3, the old identity's page after a stop between steps 1 and 5 |
 | `KeyReplaceTrustFull` | InterWeave stopped before {new} trusted all the people that this identity trusts, because this device cannot hold more trusted people. To make room, choose one of your other identities, not {new}, and stop trusting someone as that identity. Then choose Finish replacing. | §5.3, under `KeyReplaceUnfinished` when step 2 stopped at the trust overlay's row bound, only where an identity of this client other than this one and {new} trusts at least one peer, in both its lists as its Trust page shows it ("Which line shows"; else `KeyReplaceTrustFullOutside`); must say what did not finish and why; then (Q-bound (b), 2026-12-01) the act that makes room, stopping trusting someone under an identity other than this one and {new}, and Finish replacing after it; the removal is `KeyReplaceTrustFullRemove`'s; no figure, since the bound counts rows (two for one person trusted both ways) over every endpoint, which no screen shows; must not point to the first identity's removal (refused) or to Turn off (frees nothing) |
 | `KeyReplaceTrustFullRemove` | Or, to make room, remove one of your other identities that you added and no longer use, but not {new}. | §5.3, after `KeyReplaceTrustFull`, only where the node has an added identity other than this one and {new}; must say the removal makes room and exclude the two identities of the replacement; must say the identity to remove is one the person added, since the first identity cannot be removed and is not one of the two, so without it the line reads as offering a removal the device refuses; never shown where the only other identity is the first one, whose removal the device refuses, nor with `KeyReplaceTrustFullOutside` |
-| `KeyReplaceTrustFullOutside` | *proposed:* InterWeave stopped before {new} trusted all the people that this identity trusts, because this device cannot hold more trusted people. None of your other identities trusts anyone, so there is no one to stop trusting. The room is taken by trust that was set on this device outside this app. | §5.3, under `KeyReplaceUnfinished` in `KeyReplaceTrustFull`'s place, when step 2 stopped at the row bound and no identity of this client other than this one and {new} trusts anyone, a peer in one list alone not counting ("Which line shows"); must say what did not finish and why, as `KeyReplaceTrustFull`'s first sentence does; that none of the person's other identities trusts anyone; that the room is taken by trust set on this device outside the app; must name no act in the app and no command; must not say that nothing in the app can make room (false where a row in one list alone can be freed, §5.3) |
+| `KeyReplaceTrustFullOutside` | *proposed:* InterWeave stopped before {new} trusted all the people that this identity trusts, because this device cannot hold more trusted people. Apart from {new}, none of your other identities trusts anyone. The room is taken by trust that was set on this device outside this app. | §5.3, under `KeyReplaceUnfinished` in `KeyReplaceTrustFull`'s place, when step 2 stopped at the row bound and no identity of this client other than this one and {new} trusts anyone, a peer in one list alone not counting ("Which line shows"); must say what did not finish and why, as `KeyReplaceTrustFull`'s first sentence does; that none of the person's identities other than this one and {new} trusts anyone, {new} excluded in words since it may trust the peers already copied; that the room is taken by trust set on this device outside the app; must name no act in the app and no command; must not say that nothing in the app can make room (false where a row in one list alone can be freed, §5.3) |
 | `KeyReplaceFinish` | *proposed:* Finish replacing | §5.3 action, in place of Replace; also the confirm of the dialog it opens over the list's bound |
 | `KeyReplaceFinishTitle` | Finish replacing {identity}? | §5.3, the title of the dialog Finish replacing opens when the list is still to be written and more conversations match than it holds |
 | `KeyReplaceUnknown` | *proposed:* InterWeave could not check whether the new identity was made. {identity} has not changed. Choose Replace with a new identity to check again. Checking again does not make a second new identity. If the check finds that the new identity was made, you can then finish replacing {identity} with it. | §5.4, a replaces record kept after a settle; must not say that anything failed or promise a fresh start, and must say that no second new identity is made |
