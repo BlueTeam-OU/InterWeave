@@ -120,15 +120,7 @@ type Side = ModelSide<SlintSurface, NoLinks>;
 /// Two identities held, "Ada" (the first) in front and "Bruno" behind,
 /// each with its own card and one conversation of its own with `P`.
 fn two_held() -> Side {
-    i_slint_backend_testing::init_no_event_loop();
-    let mut view = View::new(RuntimeHost::Daemon).expect("a window");
-    view.set_clock(|| NOW, |_| 0);
-    view.window().show().expect("shown");
-    view.window()
-        .window()
-        .set_size(slint::LogicalSize::new(1200.0, 1600.0));
-    let mut side = ModelSide::new(SlintSurface(view), NoLinks);
-    side.carries_pages(true);
+    let mut side = new_side();
     assert!(side.hold(&[first(), second()], &first()));
     side.held_changed(&[held(&first(), "Ada", true), held(&second(), "Bruno", false)])
         .expect("two held");
@@ -139,6 +131,54 @@ fn two_held() -> Side {
     ));
     assert!(side.apply_as(&first(), message(10, "for ada")));
     assert!(side.apply_as(&second(), message(10, "for bruno")));
+    pump(&mut side);
+    side
+}
+
+/// The model side over a wide window, no identity named yet.
+fn new_side() -> Side {
+    i_slint_backend_testing::init_no_event_loop();
+    let mut view = View::new(RuntimeHost::Daemon).expect("a window");
+    view.set_clock(|| NOW, |_| 0);
+    view.window().show().expect("shown");
+    view.window()
+        .window()
+        .set_size(slint::LogicalSize::new(1200.0, 1600.0));
+    let mut side = ModelSide::new(SlintSurface(view), NoLinks);
+    side.carries_pages(true);
+    side
+}
+
+fn third() -> EndpointId {
+    endpoint_id("third")
+}
+
+/// Ada, Bruno and "Carol" held by the list, Ada in front; Carol with a
+/// model of her own when `carol_has_model`, else one the list holds and
+/// the model side was never named (added after the identities were
+/// named).
+fn three_held(carol_has_model: bool) -> Side {
+    let mut side = new_side();
+    let named = if carol_has_model {
+        vec![first(), second(), third()]
+    } else {
+        vec![first(), second()]
+    };
+    assert!(side.hold(&named, &first()));
+    side.held_changed(&[
+        held(&first(), "Ada", true),
+        held(&second(), "Bruno", false),
+        held(&third(), "Carol", false),
+    ])
+    .expect("three held");
+    assert!(side.apply_as(&first(), Update::IdentityShown(card(&first(), "Ada", Q))));
+    assert!(side.apply_as(
+        &second(),
+        Update::IdentityShown(card(&second(), "Bruno", R))
+    ));
+    if carol_has_model {
+        assert!(side.apply_as(&third(), Update::IdentityShown(card(&third(), "Carol", P))));
+    }
     pump(&mut side);
     side
 }
@@ -538,4 +578,204 @@ fn a_switch_closes_contacts_trust_and_peers_and_keeps_your_identities() {
         CardsPage::Identities,
         "Your identities stays"
     );
+}
+
+/// Identities §5.3 and the trust settings' own rule: a switch away from
+/// Trust drops the change waiting there in the old identity's model, as
+/// every other way off the settings does, and one from Peers its add
+/// page; neither is shown again when that identity is back in front.
+/// Mutations: the view's leaving events not applied to the old model --
+/// Ada's confirmation and Bruno's add page are still held behind.
+#[test]
+fn a_switch_drops_what_trust_and_peers_wait_on_in_the_old_identitys_model() {
+    let mut side = two_held();
+    press(&mut side, text(UiText::AppOptions));
+    press(&mut side, text(UiText::TrustHeading));
+    assert!(side.apply_as(
+        &first(),
+        Update::TrustRead(Ok(interweave_human_transport_client::TrustList::default()))
+    ));
+    pump(&mut side);
+    window(&side).invoke_trust_entry_edited(R.into());
+    window(&side).invoke_trust_add();
+    pump(&mut side);
+    assert!(
+        side.model().trust_settings().pending().is_some(),
+        "control: a change waits"
+    );
+    switch_to(&mut side, "Bruno");
+    assert_eq!(side.front(), Some(&second()));
+    assert_eq!(
+        side.model_of(&first())
+            .expect("held")
+            .trust_settings()
+            .pending(),
+        None,
+        "dropped with the page"
+    );
+
+    press(&mut side, text(UiText::AppOptions));
+    press_last(&mut side, text(UiText::PeersTitle));
+    window(&side).invoke_peers_open_add();
+    pump(&mut side);
+    assert!(side.model().peers().add_open(), "control: the add page");
+    switch_to(&mut side, "Ada");
+    assert_eq!(side.front(), Some(&first()));
+    assert!(
+        !side.model_of(&second()).expect("held").peers().add_open(),
+        "closed with Peers"
+    );
+}
+
+/// The card editor opened from a conversation's share sheet is the
+/// front's own, not an identity's page, and can be open with two held;
+/// a switch closes it as its Back does: the photo chosen and not saved
+/// goes with it, in the old identity's model. Mutation: the switch
+/// closing the editor in the view only -- Ada's model keeps the photo.
+#[test]
+fn a_switch_closes_the_card_editor_as_its_back_does() {
+    let mut side = two_held();
+    let asked = std::rc::Rc::new(std::cell::Cell::new(None));
+    let seen = std::rc::Rc::clone(&asked);
+    side.surface_mut().0.photo_picker_hook(move |pick| {
+        if let interweave_human_ui_slint::PhotoPick::Open(request) = pick {
+            seen.set(Some(request));
+        }
+    });
+    open_the_conversation(&mut side);
+    window(&side).invoke_share_open_card();
+    pump(&mut side);
+    assert_eq!(window(&side).get_cards_page(), CardsPage::OwnCard);
+    assert!(
+        side.model().identities().identity_page().is_none(),
+        "the editor, not a page"
+    );
+    window(&side).invoke_own_card_choose_photo();
+    pump(&mut side);
+    let request = asked.get().expect("the picker asked");
+    view(&side).photo_picked(request, Some(vec![1, 2, 3]));
+    pump(&mut side);
+    assert!(
+        side.model().own_photo().is_some(),
+        "control: a photo chosen"
+    );
+    switch_to(&mut side, "Bruno");
+    if window(&side).get_own_discard_open() {
+        press(&mut side, text(UiText::DiscardChanges));
+    }
+    assert_eq!(side.front(), Some(&second()));
+    assert!(
+        side.model_of(&first()).expect("held").own_photo().is_none(),
+        "the photo went with the editor"
+    );
+}
+
+// ---- 3. A held switch no answer reached (cards §5.2) --------------------
+
+/// The page holding the change closed under the dialog -- another
+/// process of the profile removed the identity whose page it was -- so
+/// the dialog closes with no answer: the held switch goes with it, and
+/// the next switch over an unsaved change asks again. Mutation: the
+/// model keeping the held switch when its page is gone -- the next
+/// switch is held with no dialog.
+#[test]
+fn a_page_gone_under_the_dialog_drops_the_held_switch() {
+    let mut side = three_held(true);
+    page_with_a_change(&mut side, "Bruno");
+    switch_to(&mut side, "Carol");
+    assert!(window(&side).get_own_discard_open(), "asked");
+    side.held_changed(&[held(&first(), "Ada", true), held(&third(), "Carol", false)])
+        .expect("Bruno gone");
+    pump(&mut side);
+    assert!(!window(&side).get_own_discard_open(), "gone with the page");
+    assert!(
+        !side.model().identities().discard_asked(),
+        "nothing held for no one to answer"
+    );
+    assert_eq!(side.front(), Some(&first()));
+
+    page_with_a_change(&mut side, "Ada");
+    switch_to(&mut side, "Carol");
+    assert!(window(&side).get_own_discard_open(), "asked again");
+    press(&mut side, text(UiText::DiscardChanges));
+    assert_eq!(side.front(), Some(&third()));
+}
+
+/// Close without saving toward an identity the list holds and the model
+/// side has no model for switches nothing, and holds nothing after: the
+/// next switch over the unsaved change asks again. Mutation: the model
+/// in front keeping the held switch the decided copy carried on -- the
+/// next switch is held with no dialog.
+#[test]
+fn close_without_saving_toward_an_identity_with_no_model_holds_nothing() {
+    let mut side = three_held(false);
+    page_with_a_change(&mut side, "Ada");
+    switch_to(&mut side, "Carol");
+    assert!(window(&side).get_own_discard_open(), "asked");
+    press(&mut side, text(UiText::DiscardChanges));
+    assert_eq!(side.front(), Some(&first()), "no model: nothing switched");
+    assert!(!side.model().identities().discard_asked(), "nothing held");
+
+    switch_to(&mut side, "Bruno");
+    assert!(window(&side).get_own_discard_open(), "asked again");
+    press(&mut side, text(UiText::DiscardChanges));
+    assert_eq!(side.front(), Some(&second()));
+}
+
+/// The dialog's answer refused at the view's press bound never reaches
+/// the model, which still holds the switch: the dialog opens again, and
+/// the answer given then is taken. Mutation: the view opening the dialog
+/// only as the model starts holding -- it never opens again.
+#[test]
+fn an_answer_refused_at_the_bound_asks_again() {
+    let mut side = two_held();
+    page_with_a_change(&mut side, "Ada");
+    switch_to(&mut side, "Bruno");
+    assert!(window(&side).get_own_discard_open(), "asked");
+    for _ in 0..interweave_human_ui_slint::INPUT_CAP {
+        window(&side).invoke_id_snack_closed(9_999);
+    }
+    let refused = view(&side).refused_identity_intents();
+    labelled(&side, text(UiText::DiscardChanges))[0].invoke_accessible_default_action();
+    assert_eq!(
+        view(&side).refused_identity_intents(),
+        refused + 1,
+        "control: the answer refused"
+    );
+    assert!(!window(&side).get_own_discard_open(), "closed by the press");
+    pump(&mut side);
+    assert_eq!(side.front(), Some(&first()), "nothing switched");
+    assert!(window(&side).get_own_discard_open(), "asked again");
+    press(&mut side, text(UiText::DiscardChanges));
+    assert_eq!(side.front(), Some(&second()));
+}
+
+/// What the person did under an identity that leaves before it is taken
+/// -- another process removed the identity in front -- is not taken
+/// against the identity that comes in front: a draft typed and sent
+/// under Ada is neither sent nor kept as Bruno's. Mutation: the view's
+/// queue kept across the change of front -- Bruno sends Ada's text.
+#[test]
+fn what_was_done_under_a_front_that_left_is_not_taken_as_the_next() {
+    let mut side = two_held();
+    open_the_conversation(&mut side);
+    window(&side).set_draft("from ada".into());
+    window(&side).invoke_draft_edited("from ada".into());
+    window(&side).invoke_send();
+    side.held_changed(&[held(&second(), "Bruno", true)])
+        .expect("Ada gone");
+    assert_eq!(side.front(), Some(&second()));
+    let mut sent = Vec::new();
+    for _ in 0..3 {
+        side.take_identity_acts(|_: Crossing| {});
+        sent.extend(side.turn());
+        settle();
+    }
+    assert!(
+        !sent
+            .iter()
+            .any(|c| matches!(c, interweave_human_app_core::Command::Send { .. })),
+        "{sent:?}"
+    );
+    assert_eq!(draft_of(&side, &second(), P), "", "not Bruno's draft");
 }
