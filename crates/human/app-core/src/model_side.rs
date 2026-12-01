@@ -1318,6 +1318,19 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
         self.tell_all();
     }
 
+    /// The person pressed the migration notice's OK earlier in this
+    /// process, through a model side made before this one: a root that
+    /// makes its model side again (Android's, at an Activity made again
+    /// or a link reattached) tells it so, and no later start brings the
+    /// notice back, though the facade that carries OK's command out may
+    /// still read the row (design 2026-11-19-stage22-migration-notice.md
+    /// section 5; `a_model_told_of_an_earlier_ok_shows_no_notice_from_a_later_start`).
+    /// Sends no command: the earlier OK's model sent it.
+    pub fn migrated_acknowledged(&mut self) {
+        self.facts.migrated = self.facts.migrated.acknowledged();
+        self.tell_all();
+    }
+
     /// The unlock note's facts as the platform says them, the count of
     /// the start they are from, and whether its P-up line was seen.
     pub fn unlock_facts(&mut self, facts: Option<UnlockFacts>, start: u64, seen: bool) {
@@ -2309,6 +2322,33 @@ mod tests {
             None,
             "a second OK deletes nothing"
         );
+    }
+
+    /// A model side made again after OK, told so, shows no notice from a
+    /// later start of any identity it holds, sends no second delete, and a
+    /// switch does not bring the notice back. Mutation:
+    /// `migrated_acknowledged` not folding into the facts fails the first
+    /// assertion after the starts.
+    #[test]
+    fn a_model_told_of_an_earlier_ok_shows_no_notice_from_a_later_start() {
+        let counts = interweave_human_ui_model::MigratedCounts {
+            not_sent: 1,
+            ..interweave_human_ui_model::MigratedCounts::default()
+        };
+        let mut control = ModelSide::new(Nothing, Nothing);
+        control.hold(&[first(), second()], &first());
+        control.apply_as(&second(), started_with(Some(counts)));
+        assert!(control.model().migrated_banner(), "control: not told");
+
+        let mut side = ModelSide::new(Nothing, Nothing);
+        side.hold(&[first(), second()], &first());
+        side.migrated_acknowledged();
+        side.apply_as(&first(), started_with(Some(counts)));
+        side.apply_as(&second(), started_with(Some(counts)));
+        assert!(!side.model().migrated_banner());
+        assert!(side.switch(&second(), |_| {}));
+        assert!(!side.model().migrated_banner(), "nor behind");
+        assert_eq!(side.command_for(Intent::AcknowledgeMigrated), None);
     }
 
     fn relisted(undecodable: usize) -> Update {
