@@ -33,6 +33,23 @@ impl Surface for SlintSurface {
         self.0.take_identity_intents()
     }
 
+    fn unsaved_edit(&self) -> bool {
+        self.0.unsaved_edit()
+    }
+
+    // The view holds the old front's open conversation, composer text and
+    // pages, which the next render would otherwise draw over the new
+    // front's model; what closing those pages tells the old front's model
+    // goes back to it (`tests/switching.rs`).
+    fn front_changed(
+        &mut self,
+        _old: &EndpointId,
+        _new: &EndpointId,
+        left: &UiModel,
+    ) -> Vec<ViewEvent> {
+        self.0.front_changed(left)
+    }
+
     fn take_add_intents(&mut self) -> Vec<AddIntent> {
         self.0.take_add_intents()
     }

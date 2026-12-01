@@ -252,6 +252,15 @@ impl IdentityViews {
             }
         });
         let (p, s) = (Rc::clone(&presses), Rc::clone(shared));
+        window.on_id_discard_answered(move |close| {
+            let intent = if close {
+                IdentityIntent::DiscardChanges
+            } else {
+                IdentityIntent::KeepEditing
+            };
+            press(&p, &s, intent);
+        });
+        let (p, s) = (Rc::clone(&presses), Rc::clone(shared));
         window.on_id_snack_closed(move |id| {
             if let Ok(id) = u64::try_from(id) {
                 press(&p, &s, IdentityIntent::SnackbarClosed(id));
@@ -591,6 +600,28 @@ impl IdentityViews {
         };
         self.render_list(window, model, host);
         Self::render_remove_dialog(window, model);
+        // CardDiscardChanges is open while the model holds a switch, and
+        // only then: whatever closed it in the window -- its page closed
+        // under it, its answer refused at the press bound -- it opens
+        // again while the hold stands, and it closes once the model drops
+        // the hold. Its answer closes it in the window before the root
+        // takes it, so while that answer waits in the queue nothing is
+        // opened or closed: it is the model's to take
+        // (`the_switch_dialog_is_open_while_the_model_holds_the_switch`
+        // in tests/identities.rs).
+        let answer_waits = self.presses.borrow().queue.iter().any(|i| {
+            matches!(
+                i,
+                IdentityIntent::DiscardChanges | IdentityIntent::KeepEditing
+            )
+        });
+        if !answer_waits {
+            if !ids.discard_asked() {
+                window.invoke_switch_ask_dropped();
+            } else if !window.get_own_discard_open() {
+                window.invoke_ask_for_switch();
+            }
+        }
 
         let switch = ids.switch_view();
         window.set_id_switch(switch.as_ref().map_or_else(IdSwitch::default, |v| {
@@ -873,6 +904,16 @@ impl View {
     #[must_use]
     pub fn refused_identity_intents(&self) -> u64 {
         self.identities.presses.borrow().refused
+    }
+
+    /// Whether the card editor or an identity's page shows with an
+    /// unsaved change: the `unsaved_edit` a switch is decided with
+    /// (`Identities::act`), so that `CardDiscardChanges` is asked first
+    /// (cards §5.2, §5.7.3). The window's own test, the one every other
+    /// way off the editor asks (app.slint's `editor-unsaved`).
+    #[must_use]
+    pub fn unsaved_edit(&self) -> bool {
+        self.window.invoke_editor_unsaved()
     }
 }
 
