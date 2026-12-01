@@ -873,7 +873,7 @@ be used". §4.3's sheet: title, "as {identity}", the reason line (with
 | that dialog cancelled (Cancel, Back, Escape, scrim) | Finish replacing | keyboard |
 | that dialog confirmed | as "Finish replacing pressed" | keyboard; screen reader |
 | steps 2 to 5 refused for another reason (the list's count risen at the write among them, §5.3 step 2), under Replace or Finish replacing | `KeyReplaceUnfinished`, announced by being focused, not again; Tab reaches Finish replacing after it | keyboard; screen reader |
-| step 2 stopped at the trust overlay's row bound (§5.3), under Replace or Finish replacing | `KeyReplaceTrustFull`, announced by being focused, not again; Tab reaches Finish replacing after it | keyboard; screen reader |
+| step 2 stopped at the trust overlay's row bound (§5.3), under Replace or Finish replacing | `KeyReplaceTrustFull`, announced by being focused, not again; `KeyReplaceTrustFullRemove`, where shown, is text, read in order after it, not a stop of its own; Tab reaches Finish replacing after it | keyboard; screen reader reads `KeyReplaceTrustFullRemove` once, after `KeyReplaceTrustFull` |
 | a row under `KeyShareAgainTitle` | the conversation's share sheet, as cards §5.3 opens it | keyboard |
 | back on the new identity's card page from a row's conversation, the card shared | the next row of the list, else Done | keyboard |
 | back on the new identity's card page from a row's conversation, not shared | the row that opened it | keyboard |
@@ -1185,7 +1185,8 @@ blocked.
     completes the same way. In a third, W is turned off: Finish
     replacing ends as before, with `KeyReplaceTrustFull`. In each
     of these runs the page shows `KeyReplaceTrustFullRemove` after
-    `KeyReplaceTrustFull` while W is listed; from a start without W,
+    `KeyReplaceTrustFull`, read in order and not a stop of its own,
+    while W is listed; from a start without W,
     in which the first identity and the old one are each full in both
     lists (16,384 rows, §12) so that the first copy is refused, it shows
     `KeyReplaceTrustFull` and no `KeyReplaceTrustFullRemove`.
