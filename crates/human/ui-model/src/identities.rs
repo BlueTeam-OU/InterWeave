@@ -29,6 +29,7 @@ use crate::identity_default::{
 use crate::identity_profile::ProfileFacts;
 use crate::identity_remove::{RemoveDialog, RemoveDialogView, RemoveEnding};
 use crate::labels::{HostText, UiText, by_count, fill, isolated, placeholder_en};
+use crate::model::cards::KeyProblem;
 
 /// How many identities a profile holds at most: the profile's endpoint
 /// bound (`interweave-profile-config`'s `MAX_ENDPOINTS`), which this crate
@@ -121,6 +122,10 @@ pub struct HeldIdentity {
     pub unread: u32,
     /// Whether a message of it was not sent.
     pub not_sent: bool,
+    /// Why its own key cannot be used, while it cannot: the kind its card
+    /// page names (design/2026-10-24-identity-key.md section 3), `None`
+    /// once the key opens.
+    pub key_problem: Option<KeyProblem>,
 }
 
 impl HeldIdentity {
@@ -609,6 +614,10 @@ pub struct IdentityRow {
     pub try_again: Option<TryAgainControl>,
     /// `IdentityCardNotSaved`: Done made it and did not write its card.
     pub card_not_saved: Option<UiText>,
+    /// `KeyStateRow` after the warning icon, in `error`: its own key
+    /// cannot be used, of whatever kind (design/2026-10-24-identity-key.md
+    /// section 4.2). Read after the second line (section 8).
+    pub key_line: Option<UiText>,
 }
 
 /// Your identities' primary and what stands under it.
@@ -1785,6 +1794,7 @@ impl Identities {
                     card_not_saved: self
                         .kept_values(&h.key)
                         .map(|_| UiText::IdentityCardNotSaved),
+                    key_line: key_line(h),
                 }
             })
             .collect();
@@ -2370,6 +2380,20 @@ impl Identities {
     }
 }
 
+/// A row's `KeyStateRow` line: on every identity whose own key cannot be
+/// used, whatever its kind (design/2026-10-24-identity-key.md section
+/// 4.2; `every_kind_of_unusable_key_reads_key_state_row_on_its_row_alone`),
+/// except a partly removed one, whose `IdentityPartlyRemoved` already
+/// says it cannot send or receive: its key is always gone, Remove's key
+/// step coming before its rows' delete, so the line would be a second
+/// reason for the same outcome
+/// (`a_partly_removed_row_reads_no_key_line`; ux-designer's answer to
+/// QUESTION 01a2310c).
+fn key_line(h: &HeldIdentity) -> Option<UiText> {
+    (h.key_problem.is_some() && h.state != IdentityState::PartlyRemoved)
+        .then_some(UiText::KeyStateRow)
+}
+
 const fn try_again(state: IdentityState) -> Option<TryAgainControl> {
     match state {
         IdentityState::NotHidden => Some(TryAgainControl {
@@ -2415,6 +2439,7 @@ mod tests {
             is_default: false,
             unread: 0,
             not_sent: false,
+            key_problem: None,
         }
     }
 
@@ -3299,6 +3324,103 @@ mod tests {
         );
         assert_eq!(m.front(), Some(&key("a")));
         assert_eq!(m.switch_snackbar(), None);
+    }
+
+    /// Every kind of section 3's table, once each. The match has no
+    /// wildcard, so a kind added to `KeyProblem` fails to compile here
+    /// until it is listed.
+    fn every_key_kind() -> Vec<KeyProblem> {
+        let every = vec![
+            KeyProblem::LostOnDevice,
+            KeyProblem::BelowDevice,
+            KeyProblem::OtherDevice,
+            KeyProblem::NewerVersion,
+            KeyProblem::Damaged,
+            KeyProblem::Exposed,
+            KeyProblem::DirUnsafe {
+                folder: "/home/someone/.local/share/interweave/endpoint-keys".to_owned(),
+            },
+            KeyProblem::NotNow,
+            KeyProblem::Missing,
+        ];
+        for kind in &every {
+            match kind {
+                KeyProblem::LostOnDevice
+                | KeyProblem::BelowDevice
+                | KeyProblem::OtherDevice
+                | KeyProblem::NewerVersion
+                | KeyProblem::Damaged
+                | KeyProblem::Exposed
+                | KeyProblem::DirUnsafe { .. }
+                | KeyProblem::NotNow
+                | KeyProblem::Missing => {}
+            }
+        }
+        every
+    }
+
+    /// Identity-key section 4.2 and acceptance 3: with two identities, the
+    /// row of the one whose key cannot be used reads `KeyStateRow`, of
+    /// every kind, and only that row; the row of one whose key opens
+    /// carries none. The row still opens the identity's page (section
+    /// 4.1). Mutation: `key_line` returning `None` fails every kind; one
+    /// that ignores `key_problem` fails the other row.
+    #[test]
+    fn every_kind_of_unusable_key_reads_key_state_row_on_its_row_alone() {
+        for kind in every_key_kind() {
+            let mut m = model(&["a", "b"]);
+            let mut held = holding(&["a", "b"]);
+            held[1].key_problem = Some(kind.clone());
+            m.held_changed(held).ok();
+            m.act(IdentityIntent::OpenSwitcher, false);
+            m.act(IdentityIntent::OpenIdentities, false);
+            let p = page(&m);
+            assert_eq!(row(&p, "b").key_line, Some(UiText::KeyStateRow), "{kind:?}");
+            assert_eq!(row(&p, "a").key_line, None, "{kind:?}: a key that opens");
+            m.act(IdentityIntent::OpenRow(key("b")), false);
+            assert!(
+                m.identity_page().is_some_and(|v| v.key == key("b")),
+                "{kind:?}: the row opens its page as before"
+            );
+        }
+    }
+
+    /// A key that opens again -- Try again, section 6 -- takes the line
+    /// off the row at the list's next telling.
+    #[test]
+    fn a_key_that_opens_again_takes_its_line_off_the_row() {
+        let mut m = model(&["a", "b"]);
+        let mut held = holding(&["a", "b"]);
+        held[1].key_problem = Some(KeyProblem::NotNow);
+        m.held_changed(held).ok();
+        m.act(IdentityIntent::OpenSwitcher, false);
+        m.act(IdentityIntent::OpenIdentities, false);
+        assert_eq!(row(&page(&m), "b").key_line, Some(UiText::KeyStateRow));
+        m.held_changed(holding(&["a", "b"])).ok();
+        assert_eq!(row(&page(&m), "b").key_line, None);
+    }
+
+    /// A partly removed identity's key is always gone (Remove's key step
+    /// comes before its rows' delete), and its row reads
+    /// `IdentityPartlyRemoved` alone, not `KeyStateRow` too (identities
+    /// section 7; ux-designer's answer to QUESTION 01a2310c). Mutation:
+    /// `key_line` without its `PartlyRemoved` clause fails.
+    #[test]
+    fn a_partly_removed_row_reads_no_key_line() {
+        let mut m = model(&["a", "b"]);
+        let mut held = holding(&["a", "b"]);
+        held[1].key_problem = Some(KeyProblem::Missing);
+        held[1].state = IdentityState::PartlyRemoved;
+        m.held_changed(held).ok();
+        m.act(IdentityIntent::OpenSwitcher, false);
+        m.act(IdentityIntent::OpenIdentities, false);
+        let p = page(&m);
+        let b = row(&p, "b");
+        assert_eq!(
+            b.state.as_ref().map(|s| s.text),
+            Some(UiText::IdentityPartlyRemoved)
+        );
+        assert_eq!(b.key_line, None);
     }
 
     #[test]

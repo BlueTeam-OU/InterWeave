@@ -1809,6 +1809,7 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
                 unread,
                 // What its closed side last reported is of rows gone.
                 not_sent: !closed && held.side.not_sent(),
+                key_problem: None,
             });
         }
         out

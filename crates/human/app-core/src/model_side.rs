@@ -2665,6 +2665,7 @@ mod tests {
             is_default: is_first,
             unread: 0,
             not_sent: false,
+            key_problem: None,
         }
     }
 
