@@ -219,10 +219,11 @@ pub struct ServiceHost {
     #[cfg(feature = "dev-stand-ins")]
     refuse_store: Mutex<Option<StartRefused>>,
     /// A handle on the running start's store (every handle shares the one
-    /// connection), kept for [`refuse_writes_now`](Self::refuse_writes_now)
-    /// and dropped before a stop closes the facade, so it never holds the
-    /// store open past the run it belongs to
-    /// (`the_writes_hook_degrades_the_running_session_and_ends_with_the_run`).
+    /// connection), kept for [`refuse_writes_now`](Self::refuse_writes_now):
+    /// dropped before a stop closes the facade
+    /// (`the_writes_hook_degrades_the_running_session_and_ends_with_the_run`),
+    /// at the next start's store open, and at a refused start's answer
+    /// (`a_refused_start_lets_go_of_the_writes_hooks_store`).
     #[cfg(feature = "dev-stand-ins")]
     store_hook: Mutex<Option<HumanStore>>,
     /// Told as a stop passes its drain and then its facade's close: a
@@ -858,7 +859,17 @@ impl ServiceHost {
     /// lock: a discard reads the hub's count under it too, so every answer
     /// counted past the discard's came from a start after it (#377 review
     /// r3, risk 2).
+    ///
+    /// Every start's answer passes here, so a start refused after its
+    /// store opened -- the facade's spawn refused, the offline executor
+    /// not built -- lets go of the hook's handle here too, which would
+    /// otherwise keep that store's connection open with no run to stop
+    /// (`a_refused_start_lets_go_of_the_writes_hooks_store`).
     fn answer(&self, started: &Result<(), StartRefused>) {
+        #[cfg(feature = "dev-stand-ins")]
+        if started.is_err() {
+            self.drop_store_hook();
+        }
         let answer = match started {
             Ok(()) => Some(StoreAnswer::Opened),
             Err(why) => store_answer(why),
@@ -1579,6 +1590,42 @@ mod tests {
         assert!(busy_hook::take());
         assert!(busy_hook::take());
         assert!(!busy_hook::take(), "two, then none");
+    }
+
+    /// A refused start's answer lets go of the writes hook's store, which
+    /// a start refused after its store opened would otherwise keep open
+    /// with no run to stop; an opened start's answer keeps it. No test
+    /// seam refuses a start between the store's open and the facade's run
+    /// (the roster's bound is the profile's endpoint bound, and the reads
+    /// `Roster::new` makes take no fault), so the answer every start
+    /// passes through is what is held here. Mutation: `answer` not
+    /// dropping the hook fails the refused case.
+    #[cfg(feature = "dev-stand-ins")]
+    #[test]
+    fn a_refused_start_lets_go_of_the_writes_hooks_store() {
+        let hook = || {
+            HumanStore::open_in_memory(
+                &interweave_test_support::endpoint_keys::endpoint_id("human"),
+                StoreOptions::default(),
+            )
+            .expect("a store")
+        };
+        let held = |host: &ServiceHost| {
+            host.store_hook
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .is_some()
+        };
+        let host = ServiceHost::new();
+        *host
+            .store_hook
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = Some(hook());
+        host.answer(&Ok(()));
+        assert!(held(&host), "an opened start keeps it");
+        host.answer(&Err(StartRefused::Thread("refused".to_owned())));
+        assert!(!held(&host), "a refused start lets go of it");
+        assert!(!host.refuse_writes_now(), "nothing left to refuse");
     }
 
     /// A runtime refused network access answers nothing: the Service goes
