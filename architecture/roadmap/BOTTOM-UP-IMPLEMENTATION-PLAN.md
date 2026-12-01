@@ -8458,8 +8458,10 @@ close without it.
 
 *Met 2026-12-01.* The notice reached `main` with #807 (merge
 8b5c78775, rust-ui-dev-02), on the desktop and on Android: the app-core
-facade reads the row at each start of a session and deletes it on the
-person's OK. What this note owed is carried by
+facade reads the row at each start of a session until the person's OK
+and deletes it on that OK; after an OK no later start in that process
+reads it, also where the store refused the delete, and the next open
+of the app reads it again. What this note owed is carried by
 `crates/human/app-core/tests/migrated.rs`:
 `the_start_carries_the_counts_and_ok_deletes_the_row`,
 `without_ok_the_row_outlives_the_session` and
@@ -8812,12 +8814,15 @@ read at `main` 2c0e5d9b4, where no program under `crates/human` or
   `bound` being a known refusal. The first clause, Add not offered
   at the profile's bound with authored and agent endpoints counted,
   was owed with Remove's change, whose list read gives the count,
-  and is on the desktop from 2026-12-01: the model counts the
-  endpoints of the newest list that answered, identities and routes
-  together, whatever the number held (8408b1cf9,
+  and is on the desktop from 2026-11-30 (#800, merge e52564cfd): the
+  model counts the endpoints of the newest list that answered,
+  identities and routes together, whatever the number held
+  (8408b1cf9,
   `add_opens_nothing_at_the_profiles_bound_whatever_the_number_held`),
-  and the list draws the limit's line with Add opening nothing
-  (#804, 353314f55,
+  told of them by the roster, the model side and the desktop's facade
+  thread (912466472, e1aef1296, bd771d0af). Its view test is from
+  2026-12-01: the list draws the limit's line with Add opening
+  nothing (#804, merge b9b24386a, 353314f55,
   `at_the_profiles_bound_add_shows_the_limit_whatever_the_number_held`:
   two identities held and 62 routes). Before a list answered the
   count is still the identities held
@@ -8827,9 +8832,19 @@ read at `main` 2c0e5d9b4, where no program under `crates/human` or
   through nothing in the Android crates, so a model there counts
   the identities held; Android's Add is carried above, and the
   count from the list is owed with it (rust-ui-dev-01's j353). The
-  design's acceptance 9 is claimed on the desktop by those tests,
-  at the model and at the view; no test under `tests/` or the
-  desktop program's own drives it against a daemon.
+  first clause of the design's acceptance 9 is claimed on the
+  desktop by those tests, at the model and at the view. Its second
+  clause, `IdentityLimit` from the add's `bound` refusal on a list
+  gone stale, is tested a layer at a time and not as the design
+  states it: a scripted `bound` answer read as the limit
+  (transport-client `each_answer_of_a_first_add_is_read_as_decided`),
+  the limit's ending shown as its line in the model and in the view
+  (ui-model `each_ending_shows_its_own_line_and_takes_focus_there`,
+  ui-slint `each_line_is_a_focus_stop_revealed_and_read`); no test
+  holds a stale list, none carries a `bound` refusal through
+  app-core, and the leaving after a known refusal is tested with
+  another refusal than `bound`. No test under `tests/` or the
+  desktop program's own drives either clause against a daemon.
 - **Not built as this note is written:** the form, the record, the
   refusal of a named id and `human-client-ui.md` §13's criteria for
   the unknown outcome and the record, which rust-ui-dev-02 proposes
