@@ -1658,10 +1658,11 @@ The answers:
   by rust-ui-dev-02, REPLY 01a230c7-b5d0 as relayed by architect-cto's
   INFO 01a230c9, and by ux-designer; neither ran the test). The first
   identity is authored: its remove is refused and frees nothing. The
-  old identity's own rows go only in step 5, after the copy. §5.3 and
-  `KeyReplaceTrustFull` follow. rust-ui-dev-02 offered a check of the
+  old identity's own rows go only in step 5, after the copy. §5.3,
+  `KeyReplaceTrustFull`, `KeyReplaceTrustFullRemove` and
+  `KeyReplaceTrustFullOutside` follow. rust-ui-dev-02 offered a check of the
   copy's rows before the confirmation, as (a) counts; not taken: the
-  bound is met only on a node whose identities already trust
+  bound is met only on a node whose endpoints already trust
   thousands of people, the stop loses nothing and Finish replacing
   ends it once room is made, and a count before the dialog would race
   the write as (a)'s does, so the stop would be needed anyway.
