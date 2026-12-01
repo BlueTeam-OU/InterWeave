@@ -8780,18 +8780,36 @@ read at `main` 2c0e5d9b4, where no program under `crates/human` or
   but Remove's, so Make default lands with Remove and is owed with
   it). Carried by name past the second change: the command-line
   client's create verb, and Android's Add.
-- **The bound, between the screens and Remove** (ruled 2026-11-28).
-  The second change's list counts the identities it holds and reads
-  no endpoint list for the count, so on a profile whose 64 endpoints
-  are not all held identities Add opens the form, and
-  `IdentityLimit` shows from the add's `bound` refusal, which
-  `human-client-ui.md` §13's bullet has as its second clause; the
-  form left after that refusal deletes its key and its record and
-  sends no remove, `bound` being a known refusal. The first clause,
-  Add not offered at the profile's bound with authored and agent
-  endpoints counted, is owed with Remove's change, whose list read
-  gives the count, and the design's acceptance 9 is not claimed
-  before it.
+- **The bound, between the screens and Remove** (ruled 2026-11-28;
+  restated 2026-12-01, the first clause being on `main`). As the
+  second change landed, its list counted the identities it held and
+  read no endpoint list for the count, so on a profile whose 64
+  endpoints were not all held identities Add opened the form, and
+  `IdentityLimit` showed from the add's `bound` refusal alone, which
+  `human-client-ui.md` §13's bullet has as its second clause. That
+  clause stands for a list gone stale: the form left after the
+  refusal deletes its key and its record and sends no remove,
+  `bound` being a known refusal. The first clause, Add not offered
+  at the profile's bound with authored and agent endpoints counted,
+  was owed with Remove's change, whose list read gives the count,
+  and is on the desktop from 2026-12-01: the model counts the
+  endpoints of the newest list that answered, identities and routes
+  together, whatever the number held (8408b1cf9,
+  `add_opens_nothing_at_the_profiles_bound_whatever_the_number_held`),
+  and the list draws the limit's line with Add opening nothing
+  (#804, 353314f55,
+  `at_the_profiles_bound_add_shows_the_limit_whatever_the_number_held`:
+  two identities held and 62 routes). Before a list answered the
+  count is still the identities held
+  (`before_a_list_answered_the_held_count_is_the_bound`), the
+  refusal covering that moment. Not on Android: the roster's facts
+  of a list reach a model through the desktop's facade thread and
+  through nothing in the Android crates, so a model there counts
+  the identities held; Android's Add is carried above, and the
+  count from the list is owed with it (rust-ui-dev-01's j353). The
+  design's acceptance 9 is claimed on the desktop by those tests,
+  at the model and at the view; no test under `tests/` or the
+  desktop program's own drives it against a daemon.
 - **Not built as this note is written:** the form, the record, the
   refusal of a named id and `human-client-ui.md` §13's criteria for
   the unknown outcome and the record, which rust-ui-dev-02 proposes
