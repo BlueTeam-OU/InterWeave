@@ -645,6 +645,47 @@ fn a_session_notice_rising_under_the_dialog_takes_focus_after_ok() {
     assert!(!banner_shown(&view), "gone for the session");
 }
 
+/// Section 6's row for a session notice with no action raised under the
+/// dialog: Reconnecting, which offers nothing to press, takes the slot,
+/// and OK then puts focus on the Chats list heading, as OK alone does --
+/// on a narrow window, where the slot is Chats', and on a wide one, where
+/// it is the pane's. Mutation: `migrated_closed` deciding the notice's
+/// stop without `get_has_notice_action()` asks a focus no control holds
+/// and fails the focus on both widths.
+#[test]
+fn ok_under_a_session_notice_with_no_action_focuses_the_list_heading() {
+    for width in [390.0, 1000.0] {
+        let mut view = view(width);
+        let (mut model, _) = model(ALL);
+        draw(&mut view, &model);
+        details(&view).invoke_accessible_default_action();
+        settle();
+        assert!(view.window().get_migrated_open(), "control: open");
+
+        model.client_event(ClientEvent::Session(SessionState::Reconnecting {
+            attempt: 1,
+            next_at: 2,
+        }));
+        draw(&mut view, &model);
+        assert!(view.window().get_migrated_open(), "the dialog stays open");
+        assert!(view.window().get_has_notice(), "the notice takes the slot");
+        assert!(
+            !view.window().get_has_notice_action(),
+            "control: a notice with no action"
+        );
+
+        the(&view, text(UiText::MigratedOk)).invoke_accessible_default_action();
+        assert!(!view.window().get_migrated_open(), "OK closes it");
+        assert_eq!(take(&mut view, &mut model), [Intent::AcknowledgeMigrated]);
+        draw(&mut view, &model);
+        assert_eq!(
+            focus(&view),
+            "conversations-heading",
+            "{width} px: the list heading"
+        );
+    }
+}
+
 /// Section 6's last row: back from the background with the dialog open,
 /// focus is on OK, wherever it was in the dialog. Mutation: the
 /// `Input::Focus` arm without its dialog check fails it.
