@@ -169,6 +169,7 @@ mod tests {
                 is_default: Some(*t) == default,
                 unread: 0,
                 not_sent: false,
+                key_problem: None,
             })
             .collect()
     }

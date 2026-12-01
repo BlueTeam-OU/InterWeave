@@ -1467,7 +1467,18 @@ where focus lands — with its dialog changed for ADR-0067:
     other state of §5.2 for that identity, `IdentityUnavailable`
     included while the device cannot store new messages (whose notice
     still shows): the closed session, not the device, is why it cannot
-    send. They are never shown after the process ends, when the
+    send. On its row in Your identities it also takes the place of
+    identity-key §4.2's third line, `KeyStateRow` with its warning
+    icon, though the key is gone (Remove's key step comes first): the
+    key went by the person's own Remove, and the line would give a
+    second reason for the one outcome, with no action of its own,
+    beside the one that names what ends it (Nielsen's heuristics 8,
+    aesthetic and minimalist design, and 9). The key's state is not
+    hidden: the page shows `KeyMissing`. Where there is no span — a
+    Remove that failed before its rows were deleted — and once the
+    span ends with the process, the identity is one whose key is
+    missing, and its row carries `KeyStateRow` as identity-key §4.2
+    says. The `IdentityPartlyRemoved` lines are never shown after the process ends, when the
     identity receives again (the next item). The line appears when
     Remove ends without finishing, as its dialog closes; while the
     dialog is open, the rows show what they showed before Remove was
@@ -2413,8 +2424,12 @@ are on `main` (§1), so no case waits on one.
     conversations, contacts and card are gone and it is named by its
     alias, its trusted set is unchanged (D2), and a message sent to it
     before the restart is not shown, its sender answered `no_route`;
+    in the run at the alias, its row in Your identities shows
+    `KeyStateRow` with its icon (identity-key §4.2) and not
+    `IdentityPartlyRemoved`;
     before the restart its row in Your identities and in the switcher
-    reads `IdentityPartlyRemoved`, and still does after the client
+    reads `IdentityPartlyRemoved`, the Your identities row with no
+    `KeyStateRow` line and no icon of it, and still does after the client
     reconnects to the device, with no lease taken for it; in one more
     run, the store is made to refuse writes after Remove has ended
     unfinished, and the row still reads `IdentityPartlyRemoved`, with
@@ -2429,7 +2444,8 @@ are on `main` (§1), so no case waits on one.
     is in front, `IdentityNotInFront`; in a run with no default, the
     first identity and this one on, the first identity's page offers
     no Turn off;
-    after the restart neither row shows it;
+    after the restart neither row shows it, and its row in Your
+    identities shows `KeyStateRow` with its icon;
     Remove chosen again completes as above, with no snackbar of
     failure. With a seam that drops the connection after the device has
     removed the endpoint and before the device's answer arrives: the

@@ -237,6 +237,8 @@ of 2026-10-24 refuses Save with `NoIdentityKey`; that refusal goes.)
 The identity's row gains a third line, `KeyStateRow` ("Key cannot be
 used"), after the warning icon, in `error`. The icon and the words
 carry it; the colour only repeats them. The row opens §4.1 as before.
+A partly removed identity's row shows `IdentityPartlyRemoved` in the
+line's place, and no icon of this note, while identities §7 says.
 
 With one identity there is no list: the menu's Your card opens §4.1
 directly, so the state is one tap from the menu either way.
@@ -744,7 +746,7 @@ reason line (for "key folder not safe", `KeyDirUnsafe`, then
 where §3 gives it, then the actions, if any; it sits where the
 fingerprint row would, so it is read in the page's order. §4.2's row
 reads its third line with the row: "{name}, {route label}, key cannot
-be used". §4.3's sheet: title, "as {identity}", the reason line (with
+be used" (not on a partly removed identity's row, §4.2). §4.3's sheet: title, "as {identity}", the reason line (with
 `KeyDirUnsafePath` after it, as one item, for "key folder not safe"),
 `KeyCannotShareHere`, Cancel, Open your card.
 

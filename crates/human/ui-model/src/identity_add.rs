@@ -1062,6 +1062,7 @@ mod tests {
             is_default: tag == "a",
             unread: 0,
             not_sent: false,
+            key_problem: None,
         };
         let mut ids = Identities::new();
         ids.held_changed(vec![held("a"), held("n")]).expect("held");
