@@ -703,6 +703,9 @@ pub enum Update {
     /// A command finished. Every command ends with this or `Failed`, so
     /// the model side can offer the same action again; an admin command
     /// whose answer is an update of its own is freed by that answer too.
+    /// A settings command the daemon does not answer at once ends at a
+    /// later turn, its answer then this (`FacadeSide::execute`), and one
+    /// still held when the side closes ends with neither.
     Done(Command),
     /// A command could not be carried out; nothing changed.
     Failed {

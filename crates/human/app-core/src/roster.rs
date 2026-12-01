@@ -939,8 +939,12 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
     /// as far as they go without waiting ([`Self::add`]); the first turn
     /// is a settle moment. No identity's turn waits for the daemon either
     /// -- its status read, assertion and open are polled, each to its own
-    /// bound (`TransportClient::tick`) -- so a daemon that stops answering
-    /// tells an add its `Unknown` at the first turn past `ADD_WAIT_MS`
+    /// bound (`TransportClient::tick`), and so are its settings acts held
+    /// ([`FacadeSide::execute`]), whose answers and `Done`s a turn routes
+    /// to the identity that asked them
+    /// (`through_the_roster_a_held_act_is_told_to_its_own_identity`) -- so
+    /// a daemon that stops answering tells an add its `Unknown` at the
+    /// first turn past `ADD_WAIT_MS`
     /// (`a_status_read_never_answered_holds_no_add_past_its_bound`).
     pub async fn turn(&mut self, now: u64) -> Routed
     where
@@ -1310,7 +1314,10 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
         }
     }
 
-    /// Carry out `command` as `identity`. `None` when it is not held.
+    /// Carry out `command` as `identity`. `None` when it is not held. A
+    /// settings command the daemon does not answer at once is told
+    /// nothing here, and its answer and `Done` come to `identity` from a
+    /// later [`Self::turn`] ([`FacadeSide::execute`]).
     ///
     /// An identity whose rows a Remove deleted is handed no command: each
     /// is refused here, before its facade side, which would write under
@@ -1371,15 +1378,22 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
     ///   already running
     ///   (`remove_is_refused_on_the_first_the_default_and_a_degraded_store_with_nothing_touched`);
     /// - the key path's unlink or removal failed: `Refused`, nothing
-    ///   changed; the key file unlinked and its directory not synced, or
-    ///   the platform key not retired: `Unfinished`, the key removed, the
-    ///   rows there and the session untouched
+    ///   changed, the key still held; the key file unlinked and its
+    ///   directory not synced, or the platform key not retired:
+    ///   `Unfinished`, the key removed, the rows there and the session
+    ///   untouched
     ///   (`a_key_directory_that_cannot_be_synced_ends_unfinished`,
     ///   `a_remove_stopped_at_the_platform_key_leaves_the_identity_receiving`);
     /// - the rows' delete refused -- a statement, or the write lock held
     ///   past the store's busy timeout -- `Unfinished`: every row kept and
     ///   the session untouched, so the identity receives with no break
     ///   (`a_failed_delete_leaves_the_session_leased_and_the_identity_receiving`);
+    /// - on either of those stops the identity's side holds its key no
+    ///   more: it is opened again and found missing, as a start without
+    ///   the file finds it, its own view told so at its next turn, and no
+    ///   card signed from then on ([`FacadeSide::key_removed`];
+    ///   `a_remove_stopped_after_its_key_step_holds_no_key`); a partly
+    ///   removed identity is turned no more, so its view is not told;
     /// - on the delete's success, in this same act and with no turn of
     ///   that identity between, its session closed by the close that
     ///   commits none of what it hands back
@@ -1568,11 +1582,17 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
             &*factory.cipher,
         ) {
             Ok(keys) => keys,
+            // The file is still at its path: the key stays held
+            // (`a_remove_whose_key_step_is_refused_keeps_the_key_held`).
             Err(Stopped::KeyPath) => return Some(stopped(RemoveEnding::Refused)),
             // The key file is gone, its removal not synced: told as a
             // Remove stopped after the key, never as nothing changed
             // (`a_key_directory_that_cannot_be_synced_ends_unfinished`).
+            // The side lets go of the key it held, as from here on of
+            // every stop: the file is gone, so the identity is one whose
+            // key is missing (`a_remove_stopped_after_its_key_step_holds_no_key`).
             Err(Stopped::KeyPathUnsynced | Stopped::PlatformKey) => {
+                self.held[i].side.key_removed();
                 return Some(stopped(RemoveEnding::Unfinished));
             }
         };
@@ -1580,6 +1600,7 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
         // is a refusal of the delete too: every row kept, the session
         // untouched, and the store's own health as that error left it.
         let Ok(deleted) = keys.delete_rows(&mut self.store) else {
+            self.held[i].side.key_removed();
             return Some(stopped(RemoveEnding::Unfinished));
         };
         // Closed once: a Remove again finds the session closed already.

@@ -1358,6 +1358,52 @@ fn a_key_directory_that_cannot_be_synced_keeps_the_record() {
     assert_eq!(device.records(), vec![id]);
 }
 
+/// A discard whose key path holds nothing while the directory cannot be
+/// synced keeps the record and sends no remove (human-client-ui.md §13;
+/// ADR-0063 decision 2, A 2026-11-30): the absence is not synced, so the
+/// key step is not complete. Once the directory syncs, the next settle
+/// discards it. Skipped as root, as above. Mutation: persist answering
+/// an absent entry without the directory's sync (613d2136d) -- the first
+/// settle discards the record.
+#[test]
+fn a_discard_with_the_key_path_empty_and_the_directory_unsynced_keeps_the_record_until_it_syncs() {
+    if interweave_test_support::net::effective_uid() == Some(0) {
+        eprintln!("skipped: as root a 0300 directory opens, so the sync cannot be made to fail");
+        return;
+    }
+    let mut device = Device::new();
+    let id = device.left_by_a_form();
+    std::fs::remove_file(identity_key::key_path(&device.paths, &id)).unwrap();
+    let dir = device
+        .paths
+        .state_dir()
+        .join(endpoint_key::ENDPOINT_KEYS_DIR);
+    let mode = |m| std::fs::Permissions::from_mode(m);
+    std::fs::set_permissions(&dir, mode(0o300)).unwrap();
+    let opens = std::fs::File::open(&dir).is_ok();
+    let settled = device.settle(&[], &[0]);
+    std::fs::set_permissions(&dir, mode(0o700)).unwrap();
+    assert!(
+        !opens,
+        "the premise: this process cannot open the directory"
+    );
+    assert_eq!(settled, Some(vec![kept(&id, KeptBecause::KeyNotEmptied)]));
+    assert_eq!(
+        device.log.count(|s| matches!(s, Step::Retired(_))),
+        0,
+        "no platform key retired"
+    );
+    assert!(remove_steps(&device).is_empty(), "no remove");
+    assert_eq!(device.records(), vec![id.clone()], "the record kept");
+    assert_eq!(
+        device.settle(&[], &[0]),
+        Some(vec![Settled::Discarded(id)]),
+        "the directory syncs: discarded"
+    );
+    assert_eq!(remove_steps(&device).len(), 1, "the remove is sent");
+    assert!(device.records().is_empty(), "the record is deleted");
+}
+
 /// A directory that holds anything at a record's key path is left where
 /// it is with what is in it, and the discard goes on as for a key taken:
 /// the platform key retired, the remove sent, the record deleted (ADR-0063
