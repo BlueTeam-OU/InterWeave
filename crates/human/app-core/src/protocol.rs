@@ -483,7 +483,8 @@ pub struct Start {
     /// person acknowledges it (design/2026-11-19-stage22-migration-notice.md):
     /// `None` when the store holds no row, when the row could not be read
     /// -- no notice then, and the row waits for the next open -- and
-    /// after this side carried out [`Command::ForgetMigrated`].
+    /// after this side, or another side its roster holds, carried out
+    /// [`Command::ForgetMigrated`] in this process.
     pub migrated: Option<MigratedCounts>,
 }
 

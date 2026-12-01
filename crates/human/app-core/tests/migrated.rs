@@ -243,6 +243,173 @@ async fn an_acknowledgement_the_store_refuses_leaves_the_row_and_degrades_the_se
     );
 }
 
+fn second() -> EndpointId {
+    endpoint_id("second")
+}
+
+fn third() -> EndpointId {
+    endpoint_id("third")
+}
+
+/// A roster over `store` holding [`me`] and [`second`], able to hold
+/// [`third`] later, every identity on the one fake node.
+fn roster(
+    store: HumanStore,
+    keys: &std::path::Path,
+) -> interweave_human_app_core::Roster<FakeNode, FakeNode> {
+    use interweave_human_app_core::{AddFactory, Roster, RosterConfig};
+    let (a, _b) = FakeNetwork::pair(
+        FakeConfig {
+            endpoints: vec![
+                FakeEndpoint::open(me(), false),
+                FakeEndpoint::open(second(), false),
+                FakeEndpoint::open(third(), false),
+            ],
+            ..node()
+        },
+        node(),
+    );
+    let paths = interweave_profile_config::paths::ProfilePaths::resolve_embedded(
+        "default",
+        interweave_profile_config::TrustBoundary::new(keys).expect("a boundary"),
+    )
+    .expect("paths");
+    let bindings = a.clone();
+    Roster::new(
+        RosterConfig {
+            client_kind: "human-client".to_owned(),
+            endpoints: vec![me(), second()],
+            channels: Vec::new(),
+            max_payload_bytes: 49_152,
+            others: vec![second()],
+            default: None,
+            aliases: std::collections::BTreeMap::new(),
+        },
+        store,
+        |_| (a.clone(), a.clone()),
+        || 1,
+        0,
+    )
+    .expect("a roster")
+    .adding(AddFactory {
+        bindings: Box::new(move |_| (bindings.clone(), bindings.clone())),
+        admin: std::sync::Arc::new(a.clone()),
+        paths,
+        cipher: std::sync::Arc::new(interweave_human_store::identity_key::FilesystemCustody),
+    })
+}
+
+/// Every held identity's start carries the row's counts: the control
+/// before an OK.
+async fn every_start_carries_the_counts(
+    roster: &mut interweave_human_app_core::Roster<FakeNode, FakeNode>,
+) {
+    let _ = roster.turn(2).await;
+    let starts = roster.start();
+    assert_eq!(starts.len(), 2);
+    for (identity, start) in starts {
+        assert_eq!(
+            start.expect("started").migrated,
+            Some(DISCARDED),
+            "control: {identity:?} reads the row"
+        );
+    }
+}
+
+/// OK is the person's for the session, not for the identity in front
+/// (design section 5): with two identities held and the store refusing
+/// the delete, OK through the first leaves the row, and still the second
+/// identity's later start carries no counts, though its side never
+/// carried the command out. Mutation: the roster's `execute` not telling
+/// its held sides fails it.
+#[tokio::test]
+async fn ok_through_one_identity_leaves_no_counts_in_any_other_start() {
+    let (_dir, path) = v13_store(true);
+    let keys = store_common::private_tempdir();
+    let store = open(&path);
+    let mut hook = store.handle_speaking_as(me());
+    let mut roster = roster(store, keys.path());
+    every_start_carries_the_counts(&mut roster).await;
+
+    hook.refuse_writes().expect("the hook runs");
+    let routed = roster
+        .execute(&me(), Command::ForgetMigrated, 3)
+        .await
+        .expect("held");
+    assert_eq!(
+        failed(&routed[0].1, &Command::ForgetMigrated),
+        Some(Failure::StorageUnavailable),
+        "the delete is refused: {routed:?}"
+    );
+    let _ = roster.turn(4).await;
+    let starts = roster.start();
+    assert_eq!(starts.len(), 2);
+    for (identity, start) in starts {
+        assert_eq!(
+            start.expect("started").migrated,
+            None,
+            "{identity:?}: acknowledged in this session"
+        );
+    }
+    Box::pin(roster.close()).await;
+    drop(roster);
+    drop(hook);
+    assert!(
+        open(&path).discarded_at_v14().expect("read").is_some(),
+        "the refused delete leaves the row for the next open"
+    );
+}
+
+/// An identity held after the OK starts with no counts either, though
+/// the row is there for it to read. A store that refuses writes refuses
+/// a new identity's start (its first start makes its own card), so here the delete is
+/// let through and the row written back past the store, as a delete
+/// refused would have left it. Mutation: `hold_added` not telling the
+/// side it builds fails it.
+#[tokio::test]
+async fn an_identity_held_after_ok_starts_with_no_counts() {
+    let (_dir, path) = v13_store(true);
+    drop(open(&path));
+    let row: String = rusqlite::Connection::open(&path)
+        .expect("a second connection")
+        .query_row(
+            "SELECT value FROM settings WHERE key = 'v14_discarded'",
+            [],
+            |r| r.get(0),
+        )
+        .expect("the row the migration wrote");
+    let keys = store_common::private_tempdir();
+    let mut roster = roster(open(&path), keys.path());
+    every_start_carries_the_counts(&mut roster).await;
+
+    let routed = roster
+        .execute(&me(), Command::ForgetMigrated, 3)
+        .await
+        .expect("held");
+    assert!(done(&routed[0].1, &Command::ForgetMigrated), "{routed:?}");
+    rusqlite::Connection::open(&path)
+        .expect("a second connection")
+        .execute(
+            "INSERT INTO settings (key, value) VALUES ('v14_discarded', ?1)",
+            [&row],
+        )
+        .expect("the row, back");
+    assert!(
+        open(&path).discarded_at_v14().expect("read").is_some(),
+        "control: the row is there to read"
+    );
+
+    roster.hold_added(third(), None).expect("held");
+    let more = roster.take_held_more();
+    assert_eq!(more.len(), 1);
+    assert_eq!(
+        more[0].1.as_ref().expect("started").migrated,
+        None,
+        "held after the OK"
+    );
+    Box::pin(roster.close()).await;
+}
+
 /// A store whose migration discarded nothing holds no row, and its start
 /// carries no counts (acceptance 1).
 #[tokio::test]

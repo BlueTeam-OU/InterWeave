@@ -279,10 +279,11 @@ pub struct FacadeSide<B: interweave_human_transport_client::SessionBinding, A: A
     /// admitted in. At most [`SETTINGS_ACT_CAP`], running and queued; all
     /// dropped -- the running one's connection with it -- by a close.
     settings_acts: VecDeque<HeldAct>,
-    /// [`Command::ForgetMigrated`] was carried out here: the person
-    /// pressed OK, so a later start of this side carries no counts, even
-    /// when the store refused the delete and the row is still there (the
-    /// migration notice design, section 5:
+    /// [`Command::ForgetMigrated`] was carried out here, or by another
+    /// side the same roster holds ([`Self::acknowledge_migrated`]): the
+    /// person pressed OK, so a later start of this side carries no counts,
+    /// even when the store refused the delete and the row is still there
+    /// (the migration notice design, section 5:
     /// `an_acknowledgement_the_store_refuses_leaves_the_row_and_degrades_the_session`).
     migrated_acknowledged: bool,
     /// TEST BUILDS ONLY: the faults a test lays on the windowed reads.
@@ -549,6 +550,15 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
     pub fn set_key_source(&mut self, source: crate::KeySource) {
         self.key_source = Some(source);
         self.open_key();
+    }
+
+    /// The person pressed the migration notice's OK in this process,
+    /// through this side or another the client holds: a later start of
+    /// this side carries no counts. The roster tells every side it holds,
+    /// and each it holds later
+    /// (`ok_through_one_identity_leaves_no_counts_in_any_other_start`).
+    pub(crate) const fn acknowledge_migrated(&mut self) {
+        self.migrated_acknowledged = true;
     }
 
     /// How many settings acts the daemon has not answered yet, the one
@@ -1293,7 +1303,7 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
                 // as every store write's medium failure does, and the
                 // client's next tick enters storage degraded on it, whose
                 // notice is the person's.
-                self.migrated_acknowledged = true;
+                self.acknowledge_migrated();
                 self.client
                     .store_mut()
                     .forget_discarded_at_v14()
