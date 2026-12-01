@@ -59,11 +59,19 @@ crash-points = []
 # store's rules, for tests that put a store into a state no client
 # writes. Enabled by test crates' dev-dependencies and by no client.
 test-support = []
+# `HumanStore::refuse_writes`: the open store refuses every write from
+# then on as a failing medium does (SQLITE_READONLY), so a tester can
+# watch the storage-degraded notice rise through the real path. TEST/DEBUG
+# BUILDS ONLY: turned on by the debug desktop build's `test-hooks` and the
+# debug APK's `dev-stand-ins`, by no shipped build --
+# `tools/checks/check_shipped_test_hooks.sh` holds it off every shipped
+# graph.
+test-hooks = []
 
 [dev-dependencies]
 # This crate with its crash points, for tests/at_rest.rs, and with
 # `open_writable_for_tests`, for tests/pending_adds.rs's read-only cases.
-interweave-human-store = { path = ".", features = ["crash-points", "test-support"] }
+interweave-human-store = { path = ".", features = ["crash-points", "test-support", "test-hooks"] }
 tempfile = { workspace = true }
 # TEST-ONLY: deterministic keys and the EndpointIds they derive (ADR-0067),
 # for the identity a store opens as and for every key a route records.

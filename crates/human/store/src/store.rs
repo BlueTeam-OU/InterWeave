@@ -759,6 +759,27 @@ impl HumanStore {
         self.lock().recheck_health()
     }
 
+    /// Make the open connection refuse every write from now on, as a
+    /// medium gone read-only does, and note the failure through the real
+    /// health probe so the store reads `Degraded` at once. TEST/DEBUG
+    /// BUILDS ONLY (feature `test-hooks`); it is the hook of the migration
+    /// notice's acceptance item 9
+    /// (`design/2026-11-19-stage22-migration-notice.md` section 9).
+    ///
+    /// `PRAGMA query_only` is the connection's, so it lasts until the
+    /// connection is closed: the next open is writable and healthy. Every
+    /// handle of the open is refused, they share the one connection.
+    /// Reads still answer.
+    ///
+    /// # Errors
+    /// A storage error if the pragma itself cannot be set. The probe's own
+    /// refusal is the expected outcome and is answered as the degraded
+    /// health it leaves.
+    #[cfg(feature = "test-hooks")]
+    pub fn refuse_writes(&mut self) -> Result<StorageHealth, StoreError> {
+        self.lock().refuse_writes()
+    }
+
     /// Commit a pending-outbound record.
     ///
     /// Call this **before** invoking transport. The order is the contract
@@ -1355,6 +1376,15 @@ impl Core {
     #[must_use]
     pub(crate) const fn health(&self) -> StorageHealth {
         self.health
+    }
+
+    #[cfg(feature = "test-hooks")]
+    pub(crate) fn refuse_writes(&mut self) -> Result<StorageHealth, StoreError> {
+        self.conn.pragma_update(None, "query_only", true)?;
+        // The real probe, so the refusal is noted by the path a failing
+        // medium takes (`note_failure`), not by setting `health` here.
+        let _ = self.recheck_health();
+        Ok(self.health)
     }
 
     pub(crate) fn recheck_health(&mut self) -> Result<StorageHealth, StoreError> {
