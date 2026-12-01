@@ -8,9 +8,9 @@
 //! Over the real embedded host -- its real administrative port, real
 //! `endpoint-keys/` and the real store -- in this process, and the real
 //! facade thread; the view is a hub link read directly. What this does
-//! NOT prove: a screen (Android offers no Add control yet), a device, or
-//! the Keystore: every key here is TEST-ONLY, sealed under the
-//! filesystem custody.
+//! NOT prove: a screen (the Activity-level `ViewSide` is host-tested in
+//! `view_side.rs`), a device, or the Keystore: every key here is TEST-ONLY,
+//! sealed under the filesystem custody.
 
 #![allow(clippy::expect_used, clippy::panic)]
 #![cfg(unix)]

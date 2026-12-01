@@ -40,6 +40,14 @@ use crate::hub::{Held, StoreAnswer, StoreGeneration, ToView, UnlockSaid};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ListingFailed;
 
+/// Whether the root draws the add form ([`ViewSide::adding`]); an enum so
+/// the struct holds no more flags than its lint allows.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Adds {
+    Not,
+    Yes,
+}
+
 /// How many add classes wait for [`ViewSide::take_add_classes`] at most;
 /// past it the oldest goes (`add_classes_name_no_id_alias_or_card`).
 const ADD_CLASS_CAP: usize = 32;
@@ -86,8 +94,13 @@ pub struct ViewSide<S: Surface, O: Opener> {
     refused: Option<StartBusy>,
     /// What the add form's acts and the settles came to, as classes for
     /// the platform log, until the root takes them
-    /// ([`Self::take_add_classes`]): no screen shows them yet.
+    /// ([`Self::take_add_classes`]): the form shows what concerns it, and
+    /// the log is the only place a settle at the start, told with no form
+    /// open, is seen.
     add_classes: Vec<&'static str>,
+    /// Whether this root draws the add form and the pages of identities
+    /// behind the front ([`Self::adding`]): every model made here is told.
+    adds: Adds,
 }
 
 impl<S: Surface, O: Opener> ViewSide<S, O> {
@@ -111,7 +124,26 @@ impl<S: Surface, O: Opener> ViewSide<S, O> {
             busy: None,
             refused: None,
             add_classes: Vec::new(),
+            adds: Adds::Not,
         }
+    }
+
+    /// This root can add an identity and carries the pages of identities
+    /// behind the front, as the desktop's root does
+    /// (`ModelSide::can_add`, `ModelSide::carries_pages`): the model now
+    /// shown and every model made after it is told, so none draws an Add
+    /// it cannot carry out or lacks one it can
+    /// (`every_model_made_can_add_once_the_root_says_it_adds`).
+    #[must_use]
+    pub fn adding(mut self) -> Self {
+        self.adds = Adds::Yes;
+        Self::told_adds(&mut self.side);
+        self
+    }
+
+    fn told_adds(side: &mut ModelSide<S, O>) {
+        side.can_add(true);
+        side.carries_pages(true);
     }
 
     /// The last start's answer as the store saw it (ADR-0060 decision 6),
@@ -127,6 +159,9 @@ impl<S: Surface, O: Opener> ViewSide<S, O> {
     /// (`a_model_made_again_is_told_the_identities_again`).
     fn made(&mut self) -> ModelSide<S, O> {
         let mut side = (self.fresh)();
+        if self.adds == Adds::Yes {
+            Self::told_adds(&mut side);
+        }
         if let Some(held) = &self.held {
             side.hold(&held.held, &held.front);
         }
@@ -218,6 +253,8 @@ impl<S: Surface, O: Opener> ViewSide<S, O> {
                 // alias or its card (app-core's
                 // `every_told_class_names_no_id_alias_or_name`).
                 self.add_classes.push(told.class());
+                // The form and the list show it, as on the desktop.
+                self.side.add_told(told);
             }
             ToView::Identities(identities) => {
                 if let Err(problem) = self.side.held_changed(&identities) {
@@ -295,6 +332,31 @@ impl<S: Surface, O: Opener> ViewSide<S, O> {
     /// (`an_add_act_reaches_the_facade_in_the_order_sent_and_none_once_nothing_runs`).
     pub fn add(&mut self, act: AddAct, send: impl FnOnce(AddAct) -> Result<(), AddAct>) -> bool {
         send(act).is_ok()
+    }
+
+    /// What the person did on the add form and the list of identities,
+    /// taken as the desktop's pump takes it (`ModelSide::take_add_acts`)
+    /// and handed to `send` -- the hub's [`add`](crate::Hub::add) -- in
+    /// the person's order, before the model's turn. True when one was
+    /// handed back, and the rest not sent: no facade takes them. A root
+    /// that cannot add sends none
+    /// (`a_root_that_adds_sends_the_forms_acts_in_order_and_one_that_cannot_none`).
+    pub fn take_add_acts(&mut self, mut send: impl FnMut(AddAct) -> Result<(), AddAct>) -> bool {
+        let mut stopped = false;
+        for act in self.side.take_add_acts() {
+            if !stopped && send(act).is_err() {
+                stopped = true;
+            }
+        }
+        stopped
+    }
+
+    /// The page of an identity behind the front, after the model's turn:
+    /// drawn from that identity's own model, what is done there crossed
+    /// as it (`ModelSide::page_turn`). True when a crossing was handed
+    /// back, the rest not sent and each command failed to its model.
+    pub fn page_turn(&mut self, cross: impl FnMut(Crossing) -> Result<(), Crossing>) -> bool {
+        self.carry(cross, |side, send| side.page_turn(send))
     }
 
     /// The model the last stop set aside, shown again: the restart is
@@ -505,7 +567,9 @@ mod tests {
     use interweave_human_chat_protocol::{HumanChatV2, MessageKind};
     use interweave_human_client_api::{ClientEvent, Origin, Received, SessionState};
     use interweave_human_core::RowId;
-    use interweave_human_ui_model::{IdentityIntent, SessionNotice, StartBusy, UiModel, ViewEvent};
+    use interweave_human_ui_model::{
+        AddIntent, IdentityIntent, SessionNotice, StartBusy, UiModel, ViewEvent,
+    };
     use interweave_profile_identity::ProfileIdentity;
 
     use super::*;
@@ -2096,5 +2160,176 @@ mod tests {
             )),
             "failed explicitly"
         );
+    }
+
+    type Pressed = std::rc::Rc<std::cell::RefCell<(Vec<IdentityIntent>, Vec<AddIntent>)>>;
+
+    /// A view whose identity and add presses a test scripts, each taken
+    /// once.
+    struct Forming(Pressed);
+
+    impl Surface for Forming {
+        fn render(&mut self, _model: &UiModel) {}
+
+        fn take_events(&mut self, _model: &UiModel) -> Vec<ViewEvent> {
+            Vec::new()
+        }
+
+        fn take_identity_intents(&mut self) -> Vec<IdentityIntent> {
+            std::mem::take(&mut self.0.borrow_mut().0)
+        }
+
+        fn take_add_intents(&mut self) -> Vec<AddIntent> {
+            std::mem::take(&mut self.0.borrow_mut().1)
+        }
+    }
+
+    fn forming(adds: bool) -> (ViewSide<Forming, Blank>, Pressed) {
+        let pressed: Pressed = Pressed::default();
+        let made = std::rc::Rc::clone(&pressed);
+        let mut side =
+            ViewSide::new(move || ModelSide::new(Forming(std::rc::Rc::clone(&made)), Blank));
+        if adds {
+            side = side.adding();
+        }
+        let both = Held {
+            held: vec![me(), other()],
+            front: me(),
+        };
+        side.apply(ToView::Held(both)).expect("applied");
+        side.apply(ToView::Identities(rows(&[
+            (me(), "mine"),
+            (other(), "work"),
+        ])))
+        .expect("applied");
+        (side, pressed)
+    }
+
+    fn hub_holding_two(hub: &crate::Hub) -> tokio::sync::mpsc::UnboundedReceiver<crate::ToFacade> {
+        let (commands, rx) = tokio::sync::mpsc::unbounded_channel();
+        hub.started(
+            commands,
+            Held {
+                held: vec![me(), other()],
+                front: me(),
+            },
+        );
+        rx
+    }
+
+    /// The acts the presses came to, sent to a hub whose facade the test
+    /// reads.
+    fn sent_adds(
+        side: &mut ViewSide<Forming, Blank>,
+        hub: &crate::Hub,
+        rx: &mut tokio::sync::mpsc::UnboundedReceiver<crate::ToFacade>,
+    ) -> Vec<AddAct> {
+        assert!(
+            !side.take_add_acts(|act| hub.add(act)),
+            "a facade took them"
+        );
+        let mut sent = Vec::new();
+        while let Ok(crate::ToFacade::Add(act)) = rx.try_recv() {
+            sent.push(act);
+        }
+        sent
+    }
+
+    fn open_form(side: &mut ViewSide<Forming, Blank>, pressed: &Pressed) {
+        pressed
+            .borrow_mut()
+            .0
+            .extend([IdentityIntent::OpenIdentities, IdentityIntent::Add]);
+        side.take_identity_acts(|_| Ok(()));
+    }
+
+    fn anna() -> AddIntent {
+        AddIntent::Edited {
+            name: "Anna".to_owned(),
+            surname: String::new(),
+        }
+    }
+
+    /// A root that adds sends Your identities' opening and the form's
+    /// opening in the person's order, and Create only once the seed was
+    /// answered `Offered` in the run: before it Create sends nothing
+    /// (plan section 30, note of 2026-11-27); the answer reaches the form
+    /// through `ToView::Add`. Mutations: `apply` not handing the told to
+    /// the model -- the Create assert fails; `take_add_acts` dropping the
+    /// acts -- the first assert fails.
+    #[test]
+    fn a_root_that_adds_sends_the_forms_acts_in_order_and_create_only_once_offered() {
+        let hub = crate::Hub::new();
+        let mut rx = hub_holding_two(&hub);
+        let (mut side, pressed) = forming(true);
+        open_form(&mut side, &pressed);
+        assert_eq!(
+            sent_adds(&mut side, &hub, &mut rx),
+            [AddAct::ListOpened, AddAct::Opened],
+            "the list's opening, then the form's"
+        );
+        pressed.borrow_mut().1.extend([anna(), AddIntent::Create]);
+        assert!(
+            sent_adds(&mut side, &hub, &mut rx).is_empty(),
+            "no Create before the seed was answered"
+        );
+        side.apply(ToView::Add(AddTold::Offered)).expect("applied");
+        pressed.borrow_mut().1.push(AddIntent::Create);
+        let sent = sent_adds(&mut side, &hub, &mut rx);
+        assert!(
+            matches!(sent.as_slice(), [AddAct::Create { name, .. }] if name == "Anna"),
+            "{sent:?}"
+        );
+    }
+
+    /// A root that does not say it adds sends no add act, whatever was
+    /// pressed. Mutation: `new` turning `can_add` on -- the assert fails.
+    #[test]
+    fn a_root_that_cannot_add_sends_no_add_act() {
+        let hub = crate::Hub::new();
+        let mut rx = hub_holding_two(&hub);
+        let (mut side, pressed) = forming(false);
+        open_form(&mut side, &pressed);
+        pressed.borrow_mut().1.extend([anna(), AddIntent::Create]);
+        assert!(sent_adds(&mut side, &hub, &mut rx).is_empty());
+    }
+
+    /// Every model made -- at a start, a stop, a start again -- can add:
+    /// the form opens and sends its acts after each. Mutation: `made`
+    /// not telling the model it makes -- the later rounds send nothing.
+    #[test]
+    fn every_model_made_can_add_once_the_root_says_it_adds() {
+        let hub = crate::Hub::new();
+        let mut rx = hub_holding_two(&hub);
+        let (mut side, pressed) = forming(true);
+        for running in [true, false, true] {
+            side.apply(ToView::Running(running)).expect("applied");
+            side.apply(ToView::Identities(rows(&[
+                (me(), "mine"),
+                (other(), "work"),
+            ])))
+            .expect("applied");
+            open_form(&mut side, &pressed);
+            let sent = sent_adds(&mut side, &hub, &mut rx);
+            assert!(
+                sent.contains(&AddAct::Opened),
+                "running {running}: {sent:?}"
+            );
+        }
+    }
+
+    /// With no facade running the acts are handed back: said, and none is
+    /// sent past the first. Mutation: the result always false.
+    #[test]
+    fn an_add_act_handed_back_is_said_by_the_turn() {
+        let hub = crate::Hub::new();
+        let (mut side, pressed) = forming(true);
+        open_form(&mut side, &pressed);
+        let mut offered = 0;
+        assert!(side.take_add_acts(|act| {
+            offered += 1;
+            hub.add(act)
+        }));
+        assert_eq!(offered, 1, "none after the first handed back");
     }
 }
