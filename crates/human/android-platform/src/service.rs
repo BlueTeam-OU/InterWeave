@@ -218,6 +218,13 @@ pub struct ServiceHost {
     /// whose key the Keystore invalidated; the last armed wins.
     #[cfg(feature = "dev-stand-ins")]
     refuse_store: Mutex<Option<StartRefused>>,
+    /// A handle on the running start's store (every handle shares the one
+    /// connection), kept for [`refuse_writes_now`](Self::refuse_writes_now)
+    /// and dropped before a stop closes the facade, so it never holds the
+    /// store open past the run it belongs to
+    /// (`the_writes_hook_degrades_the_running_session_and_ends_with_the_run`).
+    #[cfg(feature = "dev-stand-ins")]
+    store_hook: Mutex<Option<HumanStore>>,
     /// Told as a stop passes its drain and then its facade's close: a
     /// test orders a send inside the close's wait by them, not by a sleep
     /// ([`Self::stop_stages_for_test`]).
@@ -265,6 +272,8 @@ impl ServiceHost {
             held_count: std::sync::atomic::AtomicUsize::new(1),
             #[cfg(feature = "dev-stand-ins")]
             refuse_store: Mutex::new(None),
+            #[cfg(feature = "dev-stand-ins")]
+            store_hook: Mutex::new(None),
             #[cfg(feature = "test-hooks")]
             stop_stages: Mutex::new(None),
         }
@@ -290,6 +299,22 @@ impl ServiceHost {
     #[cfg(feature = "dev-stand-ins")]
     pub fn invalidate_next_store_key(&self) {
         self.arm_store_refusal(StartRefused::StoreKeyInvalidated);
+    }
+
+    /// Make the running start's store refuse every write from now on, as a
+    /// failing medium does: the debug build's adb hook for the migration
+    /// notice's acceptance item 9 (`design/2026-11-19-stage22-migration-notice.md`
+    /// section 9). The session then degrades on the facade's next tick and
+    /// raises the storage notice by the real path. The refusal lasts until
+    /// the run stops; the next start's store is writable. Whether a store
+    /// was open and refused.
+    #[cfg(feature = "dev-stand-ins")]
+    pub fn refuse_writes_now(&self) -> bool {
+        self.store_hook
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_mut()
+            .is_some_and(|store| store.refuse_writes().is_ok())
     }
 
     #[cfg(feature = "dev-stand-ins")]
@@ -331,8 +356,31 @@ impl ServiceHost {
         {
             return Err(refused);
         }
-        HumanStore::open_profile(paths, cipher, identity, StoreOptions::default())
-            .map_err(|e| classify(&e))
+        #[cfg(feature = "dev-stand-ins")]
+        self.drop_store_hook();
+        let store = HumanStore::open_profile(paths, cipher, identity, StoreOptions::default())
+            .map_err(|e| classify(&e))?;
+        #[cfg(feature = "dev-stand-ins")]
+        {
+            *self
+                .store_hook
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner) =
+                Some(store.handle_speaking_as(identity.clone()));
+        }
+        Ok(store)
+    }
+
+    /// Let go of the hook's handle: a handle left alive keeps the store's
+    /// connection open after the facade closed its own.
+    #[cfg(feature = "dev-stand-ins")]
+    fn drop_store_hook(&self) {
+        drop(
+            self.store_hook
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .take(),
+        );
     }
 
     /// The process's host: one per process, because the profile lock is
@@ -1153,6 +1201,8 @@ impl ServiceHost {
     /// BLOCKS; call it off the Service's main thread.
     #[must_use]
     pub fn stop(&self, grace: Duration) -> Option<Stopped> {
+        #[cfg(feature = "dev-stand-ins")]
+        self.drop_store_hook();
         let Running {
             host,
             executor,
