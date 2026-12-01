@@ -52,8 +52,21 @@ rustix = { workspace = true, features = ["time"], optional = true }
 # fails a shipped build whose graph turns any `ui-trace` on, and refuses
 # a release command line that gains a feature flag.
 ui-trace = ["interweave-human-ui-slint/ui-trace", "dep:rustix"]
+# TEST/DEBUG BUILDS ONLY: SIGUSR1 makes the open store refuse every write
+# (src/refuse_writes.rs), for the migration notice's acceptance item 9.
+# Built by the tester's own command; off by default, and
+# tools/checks/check_shipped_test_hooks.sh fails a shipped build whose
+# graph turns any `test-hooks` on. The module's unit tests are compiled
+# without it, in the lib's own test build alone (src/lib.rs), so no
+# binary a workspace test run builds carries the hook.
+test-hooks = ["interweave-human-store/test-hooks"]
 
 [dev-dependencies]
+# TEST-ONLY: the store's `refuse_writes`, for the unit tests of
+# src/refuse_writes.rs, which the lib's test build compiles with no
+# feature of this crate. The store's hook is inert unless called, and
+# nothing outside that module calls it.
+interweave-human-store = { path = "../../crates/human/store", features = ["test-hooks"] }
 # The real view, headless: the app names no Slint crate in its own graph
 # (dev-dependencies are not followed by the human-layering check).
 i-slint-backend-testing = { workspace = true }

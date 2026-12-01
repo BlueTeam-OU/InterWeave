@@ -26,6 +26,7 @@ mod identity_profile;
 mod identity_remove;
 mod labels;
 mod look;
+mod migrated;
 mod model;
 mod order;
 mod peers;
@@ -65,6 +66,7 @@ pub use labels::{
     short_peer, visible_destination,
 };
 pub use look::{Avatar, AvatarHue, Day, LocalTime, Weekday, local_time};
+pub use migrated::{MigratedCounts, MigratedLine, MigratedNotice};
 pub use model::cards::{
     AcceptLine, CardAnswer, CardOutcome, CardSwipe, ContactRef, ContactView, IdentityView,
     KeyProblem, KeyStep, KeyView, NameProblem, OwnKey, OwnPhotoStep, Photo, PhotoBasis,

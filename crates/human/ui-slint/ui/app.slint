@@ -1000,6 +1000,10 @@ component ActionButton inherits FocusScope {
     // identity section 8 counts a tap on the keypad's delete or clear key
     // as typing, and a press by Enter or Space as navigating.
     out property <bool> by-tap;
+    // Whether it came from Enter or Space: the migration notice's Details
+    // puts focus on the dialog's OK for a key and on its title for a
+    // screen reader's activate or a tap (migration notice section 6).
+    out property <bool> by-key;
     accessible-role: button;
     accessible-label: Drawn.spoken(root.name != "" ? root.name : root.text);
     accessible-description: Drawn.spoken(detail);
@@ -1007,6 +1011,7 @@ component ActionButton inherits FocusScope {
     accessible-action-default => {
         if (root.enabled-action) {
             root.by-tap = false;
+            root.by-key = false;
             root.pressed();
         }
     }
@@ -1014,6 +1019,7 @@ component ActionButton inherits FocusScope {
         if (event.text == Key.Return || event.text == " ") {
             if (root.enabled-action) {
                 root.by-tap = false;
+                root.by-key = true;
                 root.pressed();
             }
             return accept;
@@ -1094,6 +1100,7 @@ component ActionButton inherits FocusScope {
         enabled: root.enabled-action;
         tapped => {
             root.by-tap = true;
+            root.by-key = false;
             root.pressed();
         }
     }
@@ -2178,6 +2185,9 @@ component NoticeCard inherits Rectangle {
     in property <bool> focus-wanted;
     // Disabled, the action keeps its stop and focus, and presses nothing.
     in property <bool> action-enabled: true;
+    // Whether the press `pressed` runs for came from Enter or Space
+    // (ActionButton's `by-key`).
+    out property <bool> by-key;
     callback pressed();
     callback focused(string);
     background: Palette.notice-background;
@@ -2207,7 +2217,10 @@ component NoticeCard inherits Rectangle {
             focus-wanted: root.focus-wanted;
             enabled-action: root.action-enabled;
             on-notice: true;
-            pressed => { root.pressed(); }
+            pressed => {
+                root.by-key = self.by-key;
+                root.pressed();
+            }
             focused(k) => { root.focused(k); }
         }
     }
@@ -5381,13 +5394,34 @@ export component AppWindow inherits Window {
     // Show recovery phrase, each a block of its own and a focus stop.
     in property <[UnlockRow]> unlock-lines;
     // Android: the P-up notice (unlock note section 4), the lowest of the
-    // notices: Rust sets it only while no session or discard notice shows;
+    // notices: Rust sets it only while no session, discard or migration notice shows;
     // the pane's offline line goes before it too. Chats' slot on a narrow
     // window, the pane's on a wide one -- never a narrow window's open
     // conversation.
     in property <bool> unlock-notice-shown;
     in property <string> unlock-notice;
     in property <string> unlock-details-label;
+    // The migration notice (design/2026-11-19-stage22-migration-notice.md):
+    // the banner, set by Rust only while no session notice, offline line
+    // or discard's notice is in its slot, and drawn where the discard's
+    // is -- Chats' slot on a narrow window while the list shows, the
+    // pane's on a wide one, never a narrow window's open conversation
+    // (section 3). Above the P-up notice, which Rust holds back under it.
+    in property <bool> migrated-shown;
+    in property <string> migrated-banner;
+    in property <string> migrated-details-label;
+    // Its dialog (section 4): open over everything until OK, Escape, Back
+    // or a press on the scrim; a session notice rising under it leaves it
+    // open (section 5). `migrated-by-key`: Details was pressed by Enter or
+    // Space, so the dialog opens with focus on OK, else on its title
+    // (section 6).
+    in-out property <bool> migrated-open;
+    in-out property <bool> migrated-by-key;
+    in property <string> migrated-title;
+    in property <[string]> migrated-lines;
+    in property <string> migrated-why;
+    in property <string> migrated-kept-what;
+    in property <string> migrated-ok-label;
     // Trust was opened by the notice's Details: leaving it hands focus to
     // the list heading, which Rust asks, not to the app options button.
     in-out property <bool> trust-by-details;
@@ -5740,6 +5774,9 @@ export component AppWindow inherits Window {
     callback open-trust();
     callback show-phrase();
     callback unlock-details();
+    // The migration dialog closed: by OK (`true`), or by Escape, Back or
+    // the scrim, which change nothing (section 5).
+    callback migrated-closed(bool);
     callback close-trust();
     callback trust-entry-edited(string);
     callback trust-add();
@@ -5878,11 +5915,14 @@ export component AppWindow inherits Window {
     // The pane carries the P-up notice only on a wide window, below every
     // other notice (unlock note section 4).
     property <bool> pane-unlock: !root.narrow && !root.has-notice && root.unlock-notice-shown;
+    // The migration banner in the pane: a wide window's, as the discard's
+    // notice is drawn there (migration notice section 3).
+    property <bool> pane-migrated: !root.narrow && !root.has-notice && root.migrated-shown;
     property <length> messages-left: root.above-keyboard - root.pane-chrome
         - root.composer-height - root.bar-height
-        - (root.has-notice || root.pane-unlock ? root.notice-height : 0px);
+        - (root.has-notice || root.pane-unlock || root.pane-migrated ? root.notice-height : 0px);
     out property <bool> list-aside: root.typing && !root.narrow && root.messages-left < root.least-messages;
-    out property <bool> notice-aside: root.typing && (root.has-notice || root.pane-unlock) && root.messages-left < root.least-messages;
+    out property <bool> notice-aside: root.typing && (root.has-notice || root.pane-unlock || root.pane-migrated) && root.messages-left < root.least-messages;
     out property <bool> bar-aside: root.typing
         && root.above-keyboard - root.pane-chrome - root.composer-height - root.bar-height < root.least-messages;
 
@@ -6238,6 +6278,18 @@ export component AppWindow inherits Window {
         root.list-shown = false;
         root.unlock-details();
     }
+    // The migration banner's Details: the dialog over Chats (migration
+    // notice section 4), its first focus by how Details was pressed.
+    function open-migrated(by-key: bool) {
+        root.migrated-by-key = by-key;
+        root.migrated-open = true;
+    }
+    // Escape, Back or the scrim: closed, nothing changed; Rust puts focus
+    // back on Details (section 6).
+    function close-migrated() {
+        root.migrated-open = false;
+        root.migrated-closed(false);
+    }
     function go-to-trust() {
         root.list-shown = false;
         root.open-trust();
@@ -6271,6 +6323,12 @@ export component AppWindow inherits Window {
     // handler never sees. True when a screen took it; false means there
     // is no way back here, and the platform leaves the app.
     public function handle-back() -> bool {
+        // The migration dialog is over everything: Back closes it and
+        // changes nothing (migration notice section 4).
+        if (root.migrated-open) {
+            root.close-migrated();
+            return true;
+        }
         // The identity Remove dialog answers Back first: Cancel, but
         // nothing while Remove runs, the dialog staying (identities F29).
         if (root.id-remove.open) {
@@ -6653,8 +6711,25 @@ export component AppWindow inherits Window {
                         focused(k) => { root.focus-id = k; }
                     }
                 }
-                // The P-up notice: Rust shows it only where no session or
-                // discard notice is in this slot. It never takes focus: its
+                // The migration banner (migration notice section 3): Rust
+                // shows it only where no session or discard notice is in
+                // this slot. Its Details opens the dialog.
+                if root.narrow && root.list-shown && root.migrated-shown: HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    NoticeCard {
+                        message: root.migrated-banner;
+                        has-action: true;
+                        action: root.migrated-details-label;
+                        action-key: "migrated-details";
+                        focus-seq: root.focus-seq;
+                        focus-wanted: root.focus-target == "migrated-details";
+                        pressed => { root.open-migrated(self.by-key); }
+                        focused(k) => { root.focus-id = k; }
+                    }
+                }
+                // The P-up notice: Rust shows it only where no session,
+                // discard or migration notice is in this slot. It never takes focus: its
                 // text is said by the card's live region.
                 if root.narrow && root.list-shown && root.unlock-notice-shown: HorizontalLayout {
                     padding-left: 12px;
@@ -9202,6 +9277,18 @@ export component AppWindow inherits Window {
                     init => { root.notice-height = self.height; }
                     changed height => { root.notice-height = self.height; }
                     pressed => { root.notice-pressed(); }
+                    focused(k) => { root.focus-id = k; }
+                }
+                if root.pane-migrated && !root.notice-aside: NoticeCard {
+                    message: root.migrated-banner;
+                    has-action: true;
+                    action: root.migrated-details-label;
+                    action-key: "migrated-details";
+                    focus-seq: root.focus-seq;
+                    focus-wanted: root.focus-target == "migrated-details";
+                    init => { root.notice-height = self.height; }
+                    changed height => { root.notice-height = self.height; }
+                    pressed => { root.open-migrated(self.by-key); }
                     focused(k) => { root.focus-id = k; }
                 }
                 if root.pane-unlock && !root.notice-aside: NoticeCard {
@@ -11922,6 +12009,140 @@ export component AppWindow inherits Window {
                             target: 48px;
                             focus-key: "discard-keep";
                             pressed => { root.keep-editing(); }
+                            focused(k) => { root.focus-id = k; }
+                        }
+                    }
+                }
+            }
+        }
+
+        // What the Stage 22 update removed (migration notice section 4): a
+        // basic dialog over a scrim, in the discard dialogs' colours. Its
+        // title, the count lines in Rust's order, why, what stayed, then OK;
+        // the text scrolls when the dialog is taller than the window, OK
+        // under it and always shown. Modal: Tab moves between the title and
+        // OK only. Escape, Back and the scrim close it with nothing changed;
+        // OK acknowledges (section 5). Focus opens on OK after a key's
+        // Details, on the title after a screen reader's or a tap (section 6).
+        if root.migrated-open: TouchArea {
+            x: 0;
+            y: 0;
+            width: root.width;
+            height: root.height;
+            clicked => {
+                FocusMode.keyboard = false;
+                root.close-migrated();
+            }
+            Rectangle { background: #00000052; }
+        }
+        if root.migrated-open: migrated := FocusScope {
+            focus-gained(reason) => {
+                if (reason == FocusReason.tab-navigation) { FocusMode.keyboard = true; }
+                if (reason == FocusReason.pointer-click) { FocusMode.keyboard = false; }
+            }
+            x: (root.width - self.width) / 2;
+            y: (root.height - self.height) / 2;
+            width: min(root.width - 32px, 560px);
+            height: min(root.height - 32px, migrated-box.preferred-height);
+            key-pressed(event) => {
+                if (event.text == Key.Escape) {
+                    root.close-migrated();
+                    return accept;
+                }
+                if (FocusMode.navigates(event)) {
+                    if (migrated-ok.has-focus) {
+                        migrated-title.focus();
+                    } else {
+                        migrated-ok.focus();
+                    }
+                    return accept;
+                }
+                reject
+            }
+            property <bool> taken;
+            Timer {
+                interval: 1ms;
+                running: !migrated.taken;
+                triggered => {
+                    migrated.taken = true;
+                    if (root.migrated-by-key) {
+                        migrated-ok.focus();
+                    } else {
+                        migrated-title.focus();
+                    }
+                }
+            }
+            migrated-box := Rectangle {
+                background: Palette.surface-container-high;
+                border-radius: 28px;
+                // A press on the dialog is the dialog's, not the scrim's.
+                TouchArea {}
+                VerticalLayout {
+                    padding: 24px;
+                    spacing: 16px;
+                    migrated-title := FocusHeading {
+                        text: root.migrated-title;
+                        focus-key: "migrated-title";
+                        font-size: Type.title-large;
+                        font-weight: 400;
+                        rtl: root.rtl;
+                        wraps: true;
+                        focused(k) => { root.focus-id = k; }
+                    }
+                    Flickable {
+                        vertical-stretch: 1;
+                        content-height: migrated-body.preferred-height;
+                        min-height: min(migrated-body.preferred-height, 120px);
+                        migrated-body := VerticalLayout {
+                            width: parent.width;
+                            spacing: 8px;
+                            for line in root.migrated-lines: Text {
+                                text: line;
+                                font-size: Type.body-medium;
+                                color: Palette.on-surface;
+                                wrap: word-wrap;
+                                min-height: self.preferred-height;
+                                horizontal-alignment: root.rtl ? TextHorizontalAlignment.right : TextHorizontalAlignment.left;
+                                accessible-role: text;
+                                accessible-label: Drawn.spoken(self.text);
+                            }
+                            Text {
+                                text: root.migrated-why;
+                                font-size: Type.body-medium;
+                                color: Palette.on-surface-variant;
+                                wrap: word-wrap;
+                                min-height: self.preferred-height;
+                                horizontal-alignment: root.rtl ? TextHorizontalAlignment.right : TextHorizontalAlignment.left;
+                                accessible-role: text;
+                                accessible-label: Drawn.spoken(self.text);
+                            }
+                            Text {
+                                text: root.migrated-kept-what;
+                                font-size: Type.body-medium;
+                                color: Palette.on-surface-variant;
+                                wrap: word-wrap;
+                                min-height: self.preferred-height;
+                                horizontal-alignment: root.rtl ? TextHorizontalAlignment.right : TextHorizontalAlignment.left;
+                                accessible-role: text;
+                                accessible-label: Drawn.spoken(self.text);
+                            }
+                        }
+                    }
+                    HorizontalLayout {
+                        alignment: end;
+                        migrated-ok := ActionButton {
+                            text: root.migrated-ok-label;
+                            text-button: true;
+                            target: 48px;
+                            focus-key: "migrated-ok";
+                            // Asked by Rust: back from the background with
+                            // the dialog open, OK has focus (section 6).
+                            focus-seq: root.focus-seq;
+                            focus-wanted: root.focus-target == "migrated-ok";
+                            pressed => {
+                                root.migrated-open = false;
+                                root.migrated-closed(true);
+                            }
                             focused(k) => { root.focus-id = k; }
                         }
                     }

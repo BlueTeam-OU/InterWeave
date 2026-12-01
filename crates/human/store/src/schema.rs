@@ -204,8 +204,8 @@ fn run_migrations(
 /// The `settings` key of what schema v14 discarded (STATE.md §Migrations):
 /// one content-free row, written only when a count is not zero and kept
 /// until the person acknowledges it and the client deletes it
-/// ([`crate::HumanStore::discarded_at_v14`]); the notice that shows it is
-/// not built yet (plan §30, 2026-11-24).
+/// ([`crate::HumanStore::discarded_at_v14`]), which the client's
+/// migration notice reads at each start.
 pub(crate) const V14_DISCARDED: &str = "v14_discarded";
 
 /// The scratch table v14 maps each keyed route's `{peer, label}` to the

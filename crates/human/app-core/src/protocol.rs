@@ -14,8 +14,8 @@ use interweave_human_client_api::{
 use interweave_human_store::RowId;
 use interweave_human_ui_model::{
     CardOutcome, ContactChange, ConversationKey, DirectoryContact, IdentityView, ItemKey,
-    ListedOutbound, PageAsk, PageRows, Photo, PhotoAsk, PhotoEdit, Proposal, ProposalContext,
-    ReplyAsk, StoredSummary, Table, TrustChange,
+    ListedOutbound, MigratedCounts, PageAsk, PageRows, Photo, PhotoAsk, PhotoEdit, Proposal,
+    ProposalContext, ReplyAsk, StoredSummary, Table, TrustChange,
 };
 use interweave_transport_api::{EndpointId, TransportIdentity};
 
@@ -78,6 +78,11 @@ pub enum Command {
     Reopen,
     /// Re-check storage now.
     RecheckStorage,
+    /// Delete the store's row of what schema v14 discarded: the person
+    /// pressed OK on the migration notice, and on nothing else
+    /// (STATE.md §Migrations). The row is the client's, not an identity's,
+    /// so whichever identity carries it out deletes the one row.
+    ForgetMigrated,
     /// Read the trust of the identity this side speaks as: its own set,
     /// never the operator's list.
     ReadTrust,
@@ -474,6 +479,18 @@ pub struct Start {
     pub contacts: Result<Vec<DirectoryContact>, Failure>,
     /// The identity in front, when the root holds its key.
     pub identity: Option<IdentityView>,
+    /// What schema v14 discarded, as the store's row counts it, until the
+    /// person acknowledges it (design/2026-11-19-stage22-migration-notice.md):
+    /// `None` when the store holds no row, when the row could not be read
+    /// -- no notice then, and the row waits for the next open -- and
+    /// after this side, or another side its roster holds, carried out
+    /// [`Command::ForgetMigrated`] in this process.
+    pub migrated: Option<MigratedCounts>,
+    /// Why that row could not be read at this start, by class, when it
+    /// could not: [`Self::migrated`] is `None` then and nothing is
+    /// deleted, and the model side says the class once for the root's log
+    /// ([`crate::Problem::MigratedNotRead`]). A class, never the row.
+    pub migrated_unread: Option<Failure>,
 }
 
 /// What the facade side did, for the model side to apply.

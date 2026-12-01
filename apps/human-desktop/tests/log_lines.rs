@@ -11,7 +11,7 @@
 //! ([`App::with_log`]), and holds it to its exact class and every line
 //! to none of the planted words.
 //!
-//! `App::pump` writes seven failure-path lines, and all seven are held
+//! `App::pump` writes eight failure-path lines, and all eight are held
 //! here: "the message store's pending rows could not be read", "the
 //! transport side has stopped", a command's "<name> failed: <class>" (as
 //! a page read and as a mark-read), and -- by the app-core test hooks
@@ -19,8 +19,10 @@
 //! read and a share's record -- "the message store could not be listed",
 //! "unread messages could not be read again", "cards or contacts could not
 //! be read" and "a card was accepted and its share could not be recorded
-//! yet". The last three carry or may carry the `{why:?}` of a `Failure`, a
-//! fieldless class enum (`app-core`'s `protocol.rs`). Four session lines
+//! yet"; and, by a row of what schema v14 discarded that does not parse,
+//! "what the update removed could not be read". The last four carry or
+//! may carry the `{why:?}` of a `Failure`, a fieldless class enum
+//! (`app-core`'s `protocol.rs`). Four session lines
 //! are held too: ready, refused, "reconnecting, attempt N" (the fake
 //! runtime restarted under the session) and "storage degraded" (a store
 //! opened under a page ceiling below its size). Not reached: "closed",
@@ -775,6 +777,74 @@ fn an_unread_listing_that_fails_is_logged_by_the_class() {
     );
     assert_content_free();
     assert!(app.close(Duration::from_secs(5)), "the facade thread ended");
+}
+
+/// A row of what schema v14 discarded that the store cannot read -- its
+/// value the planted body, so the line can be seen to hold none of it --
+/// is said once, by its class, however many starts read it: the start's
+/// and a relist's alike. Mutations: the line (`app.rs`,
+/// `Problem::MigratedNotRead`) printing the row or `{:?}` of the store's
+/// error -- the exact-line assertion fails; the model side saying it at
+/// every start -- the count fails.
+#[test]
+fn a_migration_row_that_cannot_be_read_is_logged_once_by_the_class() {
+    let dir = common::private_tempdir();
+    let path = dir.path().join("state").join("human.sqlite3");
+    let mut store = HumanStore::open(&path, &human(), StoreOptions::default()).expect("opens");
+    plant(&mut store, &peer(), 1);
+    rusqlite::Connection::open(&path)
+        .expect("a second connection")
+        .execute(
+            "INSERT INTO settings (key, value) VALUES ('v14_discarded', ?1)",
+            [BODY],
+        )
+        .expect("a row this build cannot read");
+    assert!(store.discarded_at_v14().is_err(), "control: unreadable");
+    let faults = Arc::new(StoreFaults::default());
+    let mut app = desktop(store, &faults, &WORKING);
+    let line = until_line(&mut app, "what the update removed could not be read");
+    assert_eq!(line, "what the update removed could not be read: Corrupt");
+    // A relist reads the row again: the facade starts once more.
+    app.side_mut()
+        .apply(interweave_human_app_core::Update::Started(Box::new(
+            app_start_again(&path),
+        )));
+    app.pump();
+    let said = lines()
+        .iter()
+        .filter(|l| l.starts_with("what the update removed"))
+        .count();
+    assert_eq!(said, 1, "once");
+    assert_content_free();
+    assert!(app.close(Duration::from_secs(5)), "the facade thread ended");
+}
+
+/// A second start of the store at `path`, as a relist reads it.
+fn app_start_again(path: &std::path::Path) -> interweave_human_app_core::Start {
+    let (a, _b) = FakeNetwork::pair(node(true), node(true));
+    let store = HumanStore::open(path, &human(), StoreOptions::default()).expect("opens");
+    let client = TransportClient::new(
+        a.clone(),
+        a,
+        store,
+        ClientConfig {
+            client_kind: "human-client".to_owned(),
+            endpoints: vec![human()],
+            channels: vec![],
+            max_payload_bytes: 49_152,
+        },
+        Box::new(|| 1_786_600_000_000),
+        0,
+    )
+    .expect("facade");
+    let start = FacadeSide::new(client, || 1_786_600_000_000)
+        .start()
+        .expect("started");
+    assert!(
+        start.migrated_unread.is_some(),
+        "control: read again, failed"
+    );
+    start
 }
 
 /// An own card the remote end accepts while the store cannot record the
