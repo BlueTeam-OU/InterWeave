@@ -363,6 +363,10 @@ pub const INPUT_CAP: usize = 64;
 /// The `focus-id` the snackbar's Undo reports (`app.slint`'s `Snackbar`).
 const UNDO_FOCUS: &str = "undo";
 
+/// The migration banner's Details, as its focus target and `focus-id`
+/// (`app.slint`'s two migration cards).
+const MIGRATED_DETAILS: &str = "migrated-details";
+
 /// How long a leaving row's space takes to close (swipe spec §5: 150 ms),
 /// with a frame to spare before it is dropped.
 const LEAVING: Duration = Duration::from_millis(170);
@@ -553,6 +557,8 @@ struct Shared {
     /// came to (design/2026-10-21-contact-cards.md section 7.3). Held by
     /// the view alone, never stored.
     once_notice: Option<UiText>,
+    /// How the migration dialog closed ([`MigratedCloses`]).
+    migrated: MigratedCloses,
     /// What the next Trust page open came from: the P-up notice's
     /// Details puts focus on the P-up line, and leaving that page hands
     /// focus to the list heading (unlock note section 6, F2 and F3).
@@ -838,6 +844,45 @@ impl Shared {
     }
 }
 
+/// How the migration dialog closed, held outside the input queue
+/// (design/2026-11-19-stage22-migration-notice.md sections 5 and 6).
+#[derive(Debug, Default, Clone, Copy)]
+struct MigratedCloses {
+    /// Closed since the last take: by OK (`true`) or with nothing
+    /// changed. Outside the queue, as `reader_built` is, so a full queue
+    /// cannot refuse OK after the dialog has gone; taken once the queue
+    /// has drained.
+    pending: Option<bool>,
+    /// OK was pressed: the banner is gone for the session from that
+    /// press, before the root has applied the intent (section 5).
+    ok: bool,
+}
+
+/// The migration notice's words, and its dialog's closes: OK takes the
+/// banner away at once, as the discard's Close takes its notice, and
+/// for good (`View::render_migrated`).
+fn wire_migrated(window: &AppWindow, shared: &Rc<RefCell<Shared>>) {
+    let text = |t| SharedString::from(placeholder_en::text(t));
+    window.set_migrated_banner(text(UiText::MigratedBanner));
+    window.set_migrated_details_label(text(UiText::Details));
+    window.set_migrated_title(text(UiText::MigratedTitle));
+    window.set_migrated_why(text(UiText::MigratedWhy));
+    window.set_migrated_kept_what(text(UiText::MigratedKeptWhat));
+    window.set_migrated_ok_label(text(UiText::MigratedOk));
+    let s = Rc::clone(shared);
+    let weak = slint::ComponentHandle::as_weak(window);
+    window.on_migrated_closed(move |ok| {
+        if ok && let Some(window) = weak.upgrade() {
+            window.set_migrated_shown(false);
+        }
+        flag(&s, |shared| {
+            let closes = &mut shared.migrated;
+            closes.ok |= ok;
+            closes.pending = Some(ok || closes.pending == Some(true));
+        });
+    });
+}
+
 /// The composer's edits, each one queued as the draft it leaves.
 fn wire_draft(window: &AppWindow, shared: &Rc<RefCell<Shared>>) {
     // The field has replaced a character past the cluster bound in its own
@@ -1089,6 +1134,17 @@ pub struct View {
     /// The discard's notice asks focus once it shows
     /// ([`Self::focus_once_notice`]).
     once_focus_wanted: std::cell::Cell<bool>,
+    /// The migration banner asks focus on its Details the first time it
+    /// shows with nothing over it, unless the person has put focus on
+    /// Chats themselves by then ([`Self::follow_migrated`]). Asked from
+    /// the start: the banner shows at an open.
+    migrated_focus_wanted: std::cell::Cell<bool>,
+    /// The migration dialog's count lines as last handed to the window.
+    migrated_lines: RefCell<Vec<interweave_human_ui_model::MigratedLine>>,
+    /// The focus target the app last asked ([`Self::focus_key`],
+    /// [`Self::focus_key_after_draw`]): focus there is not the person's
+    /// move ([`Self::follow_migrated`]).
+    app_target: RefCell<Option<String>>,
     /// The trust settings' outcome count last announced.
     trust_announced: u64,
     /// The Trust page's unlock lines as last drawn (unlock note section 5).
@@ -1524,6 +1580,7 @@ impl View {
                 window.set_notice_action(SharedString::new());
             }
         });
+        wire_migrated(&window, &shared);
         wire_draft(&window, &shared);
 
         let s = Rc::clone(&shared);
@@ -1596,6 +1653,9 @@ impl View {
             locked_focus_wanted: std::cell::Cell::new(false),
             refused_focus_wanted: std::cell::Cell::new(false),
             once_focus_wanted: std::cell::Cell::new(false),
+            migrated_focus_wanted: std::cell::Cell::new(true),
+            migrated_lines: RefCell::new(Vec::new()),
+            app_target: RefCell::new(None),
             trust_announced: 0,
             unlock_lines: unlock::Lines::default(),
             unlock_notice: std::cell::Cell::new(false),
@@ -2566,6 +2626,11 @@ impl View {
                     }
                 }
                 Input::Focus(focused) => {
+                    // Back from the background with the migration dialog
+                    // open: OK has focus (migration notice section 6).
+                    if focused && !self.focused && self.window.get_migrated_open() {
+                        self.focus_key_after_draw("migrated-ok".to_owned());
+                    }
                     self.focused = focused;
                     if let Some(key) = self.read_on_screen() {
                         out.extend(
@@ -2758,6 +2823,10 @@ impl View {
     /// The end of a take, once the queue has drained: the selection
     /// rendered, an off-screen snackbar closed and what is on screen read.
     fn take_drained(&mut self, model: &UiModel, out: &mut Vec<ViewEvent>) {
+        let closed = self.shared.borrow_mut().migrated.pending.take();
+        if let Some(ok) = closed {
+            self.migrated_closed(model, ok, out);
+        }
         let built = self.shared.borrow_mut().reader_built.take();
         if built.is_some() && built == self.opening.as_ref().map(|opening| opening.seq) {
             self.reader_built();
@@ -4473,7 +4542,7 @@ impl View {
     }
 
     /// The P-up notice (unlock note section 4): the lowest of the
-    /// notices, so offered only when `free`, no session notice or discard's
+    /// notices, so offered only when `free`, no session notice, discard's or migration
     /// notice in its slot, and drawn where the window places it, below the
     /// pane's `offline` line too. When it goes with focus on its Details --
     /// cleared, or another notice in its place -- focus goes to the list
@@ -4560,10 +4629,150 @@ impl View {
         }
     }
 
+    /// The migration notice (design/2026-11-19-stage22-migration-notice.md
+    /// sections 3 and 4): the banner, offered when the model wants it, OK
+    /// was not pressed and the slot is `free` -- no session notice, no
+    /// offline line and no discard's notice in it, each of which goes
+    /// first -- and the dialog's count lines whenever the model has them,
+    /// so a dialog left open under a session notice keeps its lines.
+    ///
+    /// The discard's notice goes before the banner, though the two cannot
+    /// both be live from one store in practice: a discard deletes the
+    /// store and makes it again at this build's schema, so no v14 row
+    /// survives it (STATE.md §Migrations). Kept first so that, were both
+    /// ever held, the one-off notice about the store's loss is the one
+    /// seen first, and the banner, which returns at every open until OK,
+    /// waits (`the_migration_banner_waits_under_the_discards_notice`).
+    ///
+    /// Returns whether the banner is wanted -- offered, or held under
+    /// another notice -- and whether it is drawn: offered, on Chats' slot
+    /// of a narrow window while the list shows, or the pane's of a wide
+    /// one; never a narrow window's open conversation (section 3,
+    /// "Never").
+    fn render_migrated(&self, model: &UiModel, free: bool) -> (bool, bool) {
+        let window = &self.window;
+        let wanted = model.migrated_banner() && !self.shared.borrow().migrated.ok;
+        let offered = wanted && free;
+        window.set_migrated_shown(offered);
+        let lines = model.migrated_lines();
+        if *self.migrated_lines.borrow() != lines {
+            let drawn: Vec<SharedString> = lines
+                .iter()
+                .map(|line| {
+                    fill(
+                        placeholder_en::text(line.text),
+                        &[("n", &line.n.to_string())],
+                    )
+                    .into()
+                })
+                .collect();
+            window.set_migrated_lines(ModelRc::new(VecModel::from(drawn)));
+            *self.migrated_lines.borrow_mut() = lines;
+        }
+        let drawn = offered && (!window.get_narrow() || window.get_list_shown());
+        (wanted, drawn)
+    }
+
+    /// The banner's focus (section 6): the first time it is `drawn` with
+    /// no identity screen or reader over it, focus goes to its Details --
+    /// at an open, and when a session notice, an identity screen or the
+    /// reader that held it goes -- unless the person had put focus on
+    /// Chats themselves by then, where it stays (the late-banner row). On
+    /// another page the ask is spent: leaving that page hands focus to
+    /// what opened it.
+    fn follow_migrated(&self, drawn: bool) {
+        if !self.migrated_focus_wanted.get() {
+            return;
+        }
+        if self.page != Page::Conversation {
+            self.migrated_focus_wanted.set(false);
+            return;
+        }
+        if !drawn || self.window.get_identity_active() || self.reader.is_some() {
+            return;
+        }
+        self.migrated_focus_wanted.set(false);
+        let before = self.window.get_focus_id();
+        if self.moved_by_person(before.as_str()) {
+            return;
+        }
+        self.focus_key_after_draw(MIGRATED_DETAILS.to_owned());
+        // The card is made by this render, and on the desktop's real event
+        // loop both bumps can pass before it is laid out, focusing nothing
+        // (desktop-e2e `human_app/migrated.rs`, seen 2026-12-01): bumped
+        // again until it lands, as a page's new control is
+        // ([`Self::focus_new_control`]), never once focus has moved.
+        let moves = self.window.get_focus_moves();
+        retry_page_focus(
+            swipe::weak(&self.window),
+            Rc::clone(&self.focus_wanted),
+            MIGRATED_DETAILS.to_owned(),
+            (before, moves),
+            PAGE_FOCUS_TRIES,
+        );
+    }
+
+    /// Whether focus at `id` is where the person put it on Chats: not
+    /// nowhere, not on a control that went with its screen -- a session
+    /// notice's action, which reports "notice", an identity screen's, the
+    /// reader's -- and not where the app last placed it (section 6: focus
+    /// moved on an identity screen or the reader is that screen's row,
+    /// not the late banner's). Focus ids outlive their controls: a gone
+    /// control's id stays until another takes focus.
+    fn moved_by_person(&self, id: &str) -> bool {
+        let placed = self.app_target.borrow().as_deref().is_some_and(|target| {
+            target == id
+                || (target == "heading" && id == "conversations-heading")
+                || (matches!(target, "chats-notice" | "pane-notice") && id == "notice")
+        });
+        !(id.is_empty()
+            || id == "notice"
+            || on_identity_page(id)
+            || id.starts_with("reader-")
+            || placed)
+    }
+
+    /// The migration dialog closed (section 5 and 6): by OK, the intent if
+    /// the model still offers it, and focus on a session notice that rose
+    /// under the dialog, else the Chats list heading -- the Chats pane's on
+    /// a wide window, a conversation open or not; with nothing changed,
+    /// back on Details, or where Details was when a session notice took
+    /// its slot meanwhile. A notice with no action has no stop, and focus
+    /// goes to the heading then.
+    fn migrated_closed(&self, model: &UiModel, ok: bool, out: &mut Vec<ViewEvent>) {
+        if ok && model.offers(&Intent::AcknowledgeMigrated) {
+            out.push(ViewEvent::Intent(Intent::AcknowledgeMigrated));
+        }
+        let window = &self.window;
+        let banner = !ok && window.get_migrated_shown();
+        let on_chats = window.get_narrow() && window.get_list_shown();
+        // The card the slot draws: Chats' holds session notices, the
+        // pane's the offline line too (app.slint's two cards).
+        let notice_stop = window.get_has_notice_action()
+            && if on_chats {
+                window.get_has_session_notice()
+            } else {
+                window.get_has_notice()
+            };
+        let target = if banner {
+            MIGRATED_DETAILS
+        } else if notice_stop {
+            if on_chats {
+                "chats-notice"
+            } else {
+                "pane-notice"
+            }
+        } else {
+            "heading"
+        };
+        self.focus_key_after_draw(target.to_owned());
+    }
+
     /// Focus the control whose focus key is `target`, once the render that
     /// draws it is done.
     fn focus_key(&self, target: String) {
         self.marks.app_placed(&target);
+        self.app_target.replace(Some(target.clone()));
         if self.focus_wanted.borrow_mut().replace(target).is_some() {
             // Already scheduled: it applies this target instead.
             return;
@@ -4590,6 +4799,7 @@ impl View {
     /// to (swipe.rs, measured).
     fn focus_key_after_draw(&self, target: String) {
         self.marks.app_placed(&target);
+        self.app_target.replace(Some(target.clone()));
         if self.focus_wanted.borrow_mut().replace(target).is_some() {
             // Already scheduled: it applies this target instead.
             return;
@@ -4653,11 +4863,15 @@ impl View {
         } else {
             None
         };
+        let (migrated_wanted, migrated) = self.render_migrated(
+            model,
+            notice.is_none() && offline.is_none() && once.is_none(),
+        );
         // Before the locked notice's, whose ask, if any, is the later and
         // wins.
         let unlock = self.render_unlock_notice(
             model,
-            notice.is_none() && self.shared.borrow().once_notice.is_none(),
+            notice.is_none() && self.shared.borrow().once_notice.is_none() && !migrated_wanted,
             offline.is_some(),
         );
         // The notice drawn in Chats' slot or the pane's, for the trace:
@@ -4667,6 +4881,7 @@ impl View {
             notice
                 .map(trace::session_notice)
                 .or_else(|| once.map(trace::once_notice))
+                .or_else(|| migrated.then_some(trace::MIGRATED))
                 .or_else(|| unlock.then_some("unlock-pending")),
         );
         #[cfg(not(feature = "ui-trace"))]
@@ -4676,6 +4891,10 @@ impl View {
             self.shared.borrow().once_notice.is_some(),
             notice.is_none() && once.is_some(),
         );
+        // After the locked notice's: its leaving asks the list heading, and
+        // the banner showing in its place asks Details instead (section 6,
+        // "a session notice was shown first, and goes").
+        self.follow_migrated(migrated);
         window.set_has_notice(notice.is_some() || offline.is_some() || once.is_some());
         // The discard's notice is about the whole client, as a session
         // notice is: Chats shows it too.
