@@ -449,7 +449,10 @@ The step, in this order:
    trusted set is written as the new identity's, as trust acts of the
    person under the new identity, through the endpoint dimension
    (Q-trust; the add itself still writes the set empty, ADR-0067
-   decision 6). None of these writes sends anything. The old identity's own rows then go or stay
+   decision 6), one peer after another in the order in which
+   `admin.trust.list` returned the old identity's set to the client,
+   so that a copy stopped part way holds the first peers of that
+   list and no others. None of these writes sends anything. The old identity's own rows then go or stay
    with it in step 5. The list is written whole or not at all, and
    never past its bound (Q-bound (a), `STATE.md`): the client counts
    the matching conversations again at the write and writes the first
@@ -1153,7 +1156,9 @@ blocked.
     A's contact is renamed under the new identity, the row shows the
     new name; a row whose route has no contact shows the route as the
     client shows a route. Removing the new identity removes the list.
-33. Q-bound (b): the old identity, added, trusts P and Q, and another
+33. Q-bound (b): the old identity, added, trusts P and Q, P before Q
+    in the list `admin.trust.list` returns for it (§5.3 step 2's
+    order), and another
     added identity W and the first identity trust enough people that,
     with the old identity's rows, the copy of P fits under
     `MAX_ENDPOINT_SET_ROWS` and the copy of Q does not. After Replace
