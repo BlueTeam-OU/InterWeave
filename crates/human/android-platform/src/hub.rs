@@ -149,6 +149,13 @@ pub enum ToView {
     /// §6, An answer after the bound). Kept and sent as
     /// [`Self::StartBusy`] is.
     StartRefused(Option<StartBusy>),
+    /// The person pressed the migration notice's OK earlier in this
+    /// process: sent at an attach once pressed, and once when it is, so a
+    /// model made again shows no notice from a later start, though the
+    /// facade may not have carried OK's command out yet, or the store
+    /// refused its delete (design 2026-11-19-stage22-migration-notice.md
+    /// section 5).
+    MigratedAcknowledged,
 }
 
 /// The unlock note's facts with the start they are from and whether its
@@ -236,6 +243,10 @@ impl Viewer {
     }
 }
 
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag is one fact the process holds for a view, said apart"
+)]
 struct Slot {
     viewer: Option<Viewer>,
     running: bool,
@@ -263,6 +274,9 @@ struct Slot {
     busy: Option<StartBusy>,
     /// `Refused`'s, as [`ToView::StartRefused`] says it.
     refused: Option<StartBusy>,
+    /// The migration notice's OK was pressed in this process
+    /// ([`ToView::MigratedAcknowledged`]); never unset.
+    migrated_acknowledged: bool,
     /// What the facade that runs told of an add while no view took it,
     /// oldest first, handed to the view that attaches next
     /// ([`Hub::attach`]) and cleared there. A settle at a service's start
@@ -290,6 +304,7 @@ impl Default for Slot {
             unlock: None,
             busy: None,
             refused: None,
+            migrated_acknowledged: false,
             adds: Vec::new(),
         }
     }
@@ -517,6 +532,10 @@ impl Hub {
         if slot.refused.is_some() {
             viewer.send(ToView::StartRefused(slot.refused));
         }
+        // After the running state, whose message makes the model told.
+        if slot.migrated_acknowledged {
+            viewer.send(ToView::MigratedAcknowledged);
+        }
         slot.viewer = Some(viewer);
         ViewLink {
             from,
@@ -563,6 +582,14 @@ impl Hub {
     pub fn command(&self, identity: Option<EndpointId>, command: Command) -> Result<(), Command> {
         #[cfg(feature = "dev-stand-ins")]
         self.read_asked(&command);
+        if matches!(command, Command::ForgetMigrated) {
+            // As the view raises it, before the facade takes it or not: a
+            // view attached while the command still waits behind the
+            // facade's relist, or after a delete the store refused, is
+            // told (`a_model_made_again_after_ok_shows_no_notice`,
+            // `a_view_attached_before_ok_is_carried_out_shows_no_notice`).
+            self.migrated_acknowledged();
+        }
         match self.to_facade(ToFacade::Command { identity, command }) {
             Ok(()) => Ok(()),
             Err(ToFacade::Command { command, .. }) => Err(command),
@@ -1055,6 +1082,21 @@ impl Hub {
         // same rule (§6, The comparison outlasts the bound).
         let refused = running(slot.refused);
         Self::say_refused(&mut slot, refused);
+    }
+
+    /// The migration notice's OK was pressed: kept for the process, and
+    /// said to the attached view the first time.
+    fn migrated_acknowledged(&self) {
+        let mut slot = self.slot();
+        if slot.migrated_acknowledged {
+            return;
+        }
+        slot.migrated_acknowledged = true;
+        if let Some(viewer) = slot.viewer.as_ref()
+            && !viewer.send(ToView::MigratedAcknowledged)
+        {
+            slot.viewer = None;
+        }
     }
 
     /// `refused`, kept and said to the attached view when it changed.

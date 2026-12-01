@@ -45,6 +45,10 @@ pub struct ListingFailed;
 const ADD_CLASS_CAP: usize = 32;
 
 /// The model side a view attached to the hub drives.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag is one fact the hub said, told to every model made"
+)]
 pub struct ViewSide<S: Surface, O: Opener> {
     side: ModelSide<S, O>,
     fresh: Box<dyn FnMut() -> ModelSide<S, O>>,
@@ -84,6 +88,10 @@ pub struct ViewSide<S: Surface, O: Opener> {
     /// `Refused`'s, for a start that compared with C4's `PeerId`
     /// ([`ToView::StartRefused`]), kept as `busy` is.
     refused: Option<StartBusy>,
+    /// The migration notice's OK was pressed in this process, as the hub
+    /// said ([`ToView::MigratedAcknowledged`]): told to every model made
+    /// here, and to one set aside and shown again.
+    migrated_acknowledged: bool,
     /// What the add form's acts and the settles came to, as classes for
     /// the platform log, until the root takes them
     /// ([`Self::take_add_classes`]): no screen shows them yet.
@@ -110,6 +118,7 @@ impl<S: Surface, O: Opener> ViewSide<S, O> {
             kept: None,
             busy: None,
             refused: None,
+            migrated_acknowledged: false,
             add_classes: Vec::new(),
         }
     }
@@ -134,6 +143,9 @@ impl<S: Surface, O: Opener> ViewSide<S, O> {
             && let Err(problem) = side.held_changed(identities)
         {
             self.held_refused = Some(problem);
+        }
+        if self.migrated_acknowledged {
+            side.migrated_acknowledged();
         }
         side
     }
@@ -263,6 +275,10 @@ impl<S: Surface, O: Opener> ViewSide<S, O> {
                 self.refused = refused;
                 self.side.start_refused(refused);
             }
+            ToView::MigratedAcknowledged => {
+                self.migrated_acknowledged = true;
+                self.side.migrated_acknowledged();
+            }
             ToView::Store(answer, generation) => {
                 // Any other answer is a start that ran or was refused for
                 // a reason other than the lock: what it showed replaced the
@@ -306,6 +322,9 @@ impl<S: Surface, O: Opener> ViewSide<S, O> {
             kept.authentication_needed(self.authentication);
             kept.start_busy(self.busy);
             kept.start_refused(self.refused);
+            if self.migrated_acknowledged {
+                kept.migrated_acknowledged();
+            }
             kept.carry_held_drafts(self.side.held_drafts());
             kept.remade();
             self.side = kept;
@@ -2095,6 +2114,220 @@ mod tests {
                 }
             )),
             "failed explicitly"
+        );
+    }
+
+    /// A view whose events a test pushes, shared by every model made.
+    struct Pushed(std::rc::Rc<std::cell::RefCell<Vec<ViewEvent>>>);
+
+    impl Surface for Pushed {
+        fn render(&mut self, _model: &UiModel) {}
+
+        fn take_events(&mut self, _model: &UiModel) -> Vec<ViewEvent> {
+            std::mem::take(&mut *self.0.borrow_mut())
+        }
+    }
+
+    /// Where a test pushes the person's OK.
+    type OkButton = std::rc::Rc<std::cell::RefCell<Vec<ViewEvent>>>;
+
+    /// A view side as the Activity's root makes one, with OK pressable.
+    fn pressable() -> (ViewSide<Pushed, Blank>, OkButton) {
+        let events: OkButton = std::rc::Rc::default();
+        let shared = std::rc::Rc::clone(&events);
+        let side =
+            ViewSide::new(move || ModelSide::new(Pushed(std::rc::Rc::clone(&shared)), Blank));
+        (side, events)
+    }
+
+    fn drain(side: &mut ViewSide<Pushed, Blank>, link: &mut crate::ViewLink) {
+        for message in link.take() {
+            let _ = side.apply(message);
+        }
+    }
+
+    const COUNTS: interweave_human_ui_model::MigratedCounts =
+        interweave_human_ui_model::MigratedCounts {
+            not_sent: 1,
+            may_have_reached: 0,
+            cards: 0,
+            unread: 0,
+            kept: 0,
+            conversations: 0,
+            contacts: 0,
+            combined: 0,
+        };
+
+    /// Each identity's windowed start, carrying the row's counts: what a
+    /// facade lists whose side has not carried OK's command out -- the
+    /// command still waits behind the relist, or another identity's side
+    /// was never told.
+    fn listing_with_counts(ids: &[EndpointId]) -> Vec<ToView> {
+        ids.iter()
+            .map(|id| {
+                ToView::Update(
+                    id.clone(),
+                    Box::new(Update::Started(Box::new(
+                        interweave_human_app_core::Start {
+                            pending: Vec::new(),
+                            summaries: Vec::new(),
+                            counted_through: None,
+                            undecodable_unread: 0,
+                            undecodable_other: 0,
+                            kept: 0,
+                            contacts: Ok(Vec::new()),
+                            identity: None,
+                            migrated: Some(COUNTS),
+                        },
+                    ))),
+                )
+            })
+            .collect()
+    }
+
+    /// Two identities held and their starts listed with the row's counts
+    /// to a view attached now, which shows the banner: the hub, the
+    /// facade's generation and command queue, the view and its OK.
+    fn shown() -> (
+        crate::Hub,
+        u64,
+        tokio::sync::mpsc::UnboundedReceiver<crate::hub::ToFacade>,
+        ViewSide<Pushed, Blank>,
+        crate::ViewLink,
+        OkButton,
+    ) {
+        let hub = crate::Hub::new();
+        let (commands, rx) = tokio::sync::mpsc::unbounded_channel();
+        let both = Held {
+            held: vec![me(), other()],
+            front: me(),
+        };
+        let generation = hub.started(commands, both);
+        let (mut side, ok) = pressable();
+        let mut link = attached(&hub);
+        drain(&mut side, &mut link);
+        let relists = hub.wants_listing(generation).expect("a listing owed");
+        hub.listed(generation, relists, listing_with_counts(&[me(), other()]));
+        drain(&mut side, &mut link);
+        assert!(side.side().model().migrated_banner(), "control: shown");
+        (hub, generation, rx, side, link, ok)
+    }
+
+    /// OK pressed: the model's turn hands its command to the hub, as the
+    /// Activity's pump does.
+    fn press_ok(hub: &crate::Hub, side: &mut ViewSide<Pushed, Blank>, ok: &OkButton) {
+        ok.borrow_mut().push(ViewEvent::Intent(
+            interweave_human_ui_model::Intent::AcknowledgeMigrated,
+        ));
+        let front = side.side().front().cloned();
+        let commands = side.side_mut().turn();
+        assert_eq!(commands, [Command::ForgetMigrated]);
+        for command in commands {
+            hub.command(front.clone(), command)
+                .expect("a facade takes it");
+        }
+        assert!(!side.side().model().migrated_banner(), "gone at OK");
+    }
+
+    /// A view attached again -- the Activity made again, or its lost link
+    /// reattached -- with a new model side, listed by the facade.
+    fn made_again(
+        hub: &crate::Hub,
+        generation: u64,
+        ids: &[EndpointId],
+    ) -> ViewSide<Pushed, Blank> {
+        let (mut side, _ok) = pressable();
+        let mut link = attached(hub);
+        drain(&mut side, &mut link);
+        let relists = hub.wants_listing(generation).expect("a listing owed");
+        hub.listed(generation, relists, listing_with_counts(ids));
+        drain(&mut side, &mut link);
+        side
+    }
+
+    /// After OK, the delete refused, a model side made again shows no
+    /// banner, though the second identity's start still carries the row's
+    /// counts; nor does a model made at a later start of the service, nor
+    /// one shown for a switch; and it sends no second delete (design
+    /// section 5: gone for the session). Mutations: the hub not saying the
+    /// acknowledgement at an attach fails the first assertion after the
+    /// reattach; `made` not telling a model it makes fails the one after
+    /// the restart.
+    #[test]
+    fn a_model_made_again_after_ok_shows_no_notice() {
+        let (hub, generation, mut rx, mut side, _link, ok) = shown();
+        press_ok(&hub, &mut side, &ok);
+        assert!(
+            matches!(
+                rx.try_recv(),
+                Ok(crate::hub::ToFacade::Command {
+                    command: Command::ForgetMigrated,
+                    ..
+                })
+            ),
+            "the facade takes OK's command"
+        );
+        hub.update(
+            generation,
+            &me(),
+            Update::Failed {
+                command: Command::ForgetMigrated,
+                why: Failure::StorageUnavailable,
+            },
+        );
+
+        let mut again = made_again(&hub, generation, &[me(), other()]);
+        assert!(
+            !again.side().model().migrated_banner(),
+            "a model made again after OK"
+        );
+        assert!(
+            !again
+                .side()
+                .model_of(&other())
+                .expect("held")
+                .migrated_banner(),
+            "nor the identity behind"
+        );
+        assert!(again.side_mut().turn().is_empty(), "no second delete");
+
+        // The service stops and starts again in the same process: the
+        // view's model is made again from `made`.
+        again.apply(ToView::Running(false)).expect("applied");
+        again.apply(ToView::Running(true)).expect("applied");
+        for start in listing_with_counts(&[me(), other()]) {
+            again.apply(start).expect("applied");
+        }
+        assert!(
+            !again.side().model().migrated_banner(),
+            "a model made at a later start"
+        );
+    }
+
+    /// OK's command still queued for the facade when a view attaches
+    /// again, and the facade's relist -- read before it drains its
+    /// commands -- carrying the counts: the new model shows no banner.
+    /// Mutation: the hub recording the acknowledgement from the facade's
+    /// answer to the command, rather than as the view hands it over --
+    /// here, not recording it in `Hub::command` -- fails it.
+    #[test]
+    fn a_view_attached_before_ok_is_carried_out_shows_no_notice() {
+        let (hub, generation, mut rx, mut side, _link, ok) = shown();
+        press_ok(&hub, &mut side, &ok);
+        let again = made_again(&hub, generation, &[me(), other()]);
+        assert!(
+            !again.side().model().migrated_banner(),
+            "the relist ran before the command"
+        );
+        assert!(
+            matches!(
+                rx.try_recv(),
+                Ok(crate::hub::ToFacade::Command {
+                    command: Command::ForgetMigrated,
+                    ..
+                })
+            ),
+            "control: the command was still queued"
         );
     }
 }
