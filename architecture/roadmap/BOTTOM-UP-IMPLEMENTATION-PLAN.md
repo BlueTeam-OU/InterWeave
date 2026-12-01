@@ -8458,10 +8458,15 @@ close without it.
 
 *Met 2026-12-01.* The notice reached `main` with #807 (merge
 8b5c78775, rust-ui-dev-02), on the desktop and on Android: the app-core
-facade reads the row at each start of a session until the person's OK
-and deletes it on that OK; after an OK no later start in that process
-reads it, also where the store refused the delete, and the next open
-of the app reads it again. What this note owed is carried by
+facade reads the row at the starts of a session, shows its counts
+until the person's OK and deletes it on that OK. After an OK the
+notice is not shown again in that process, also where the store
+refused the delete and the row stays: on the desktop, whose one
+roster lives as long as the process, no later start reads the row;
+on Android each start of the service builds a new roster, whose
+start reads the row again, and the hub and the view keep the OK for
+the process (`a_model_made_again_after_ok_shows_no_notice`). A new
+process shows a row that stayed. What this note owed is carried by
 `crates/human/app-core/tests/migrated.rs`:
 `the_start_carries_the_counts_and_ok_deletes_the_row`,
 `without_ok_the_row_outlives_the_session` and
