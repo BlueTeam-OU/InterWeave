@@ -809,10 +809,10 @@ reconnecting state, with no notice owed; an overlay write that fails is
 answered `Internal`, and that one is the gate's "the client says why".
 
 Why the decision is amended and not left to those notes. A reader of
-decision 5 alone would take every failed assertion for a refusal the
-client announces, and would read the six desktop cases that landed for
-gate (b) as missing a notice in the `BackendUnavailable` pair, or would
-build one. The review of the gate's record raised exactly that risk.
+decision 5 as it stood would have taken every failed assertion for a
+refusal the client announces, and would have read the six desktop
+cases that landed for gate (b) as missing a notice in the
+`BackendUnavailable` pair, or would have built one. The review of the gate's record raised exactly that risk.
 The reading belongs where "says so" is written.
 
 What does not change. No lease is taken in either case, so the
