@@ -634,14 +634,26 @@ already knows**:
   `InvalidArgument`, shared with the refusal of the local peer and of
   a write past the admission set's bound (`LOCAL-IPC.md`,
   `admin.trust.set`). The client is to take an `InvalidArgument` on
-  a write of the copy as the row bound, on the ground that the copy
-  writes only peers the old identity's set already holds, which the
-  node already admits (ADR-0067 decision 5) and none of which is the
-  local peer. That ground is this note's reading and is not proved
-  against the daemon here: rust-ui-dev confirms it when the copy is
-  built, and where the two refusals cannot be told apart the page
-  shows `KeyReplaceUnfinished` without `KeyReplaceTrustFull` or
-  `KeyReplaceTrustFullOutside`.
+  a write of the copy as the row bound, on this ground (architect-cto's
+  ruling R3, 2026-12-01): the method's other `InvalidArgument` answers
+  are the local peer, a list past `MAX_ALLOWED_PEERS` and the
+  admission set past `MAX_ALLOWED_PEERS` (`set_endpoint_trust`,
+  `TrustSources::per_endpoint`). The admission set unions every
+  configured endpoint's own set, on or off, with the operator's list
+  (`PeerTrustPolicy::admission`), so a peer the old identity's list
+  answered is already in it, whatever set the old identity has: the
+  copy cannot grow the admission set, and so cannot take {new}'s list
+  past `MAX_ALLOWED_PEERS` either, and the local peer is in no set.
+  That ground holds by construction and is not proved against the
+  daemon here: rust-ui-dev confirms it when the copy is built, and
+  where the two refusals cannot be told apart the page shows
+  `KeyReplaceUnfinished` without `KeyReplaceTrustFull` or
+  `KeyReplaceTrustFullOutside`. One gap stays: a peer whose trust is
+  removed from the old identity outside the app between the client's
+  read of its list and the write of the copy leaves the admission set,
+  and the write of that peer can then be the admission bound's
+  refusal, which the client takes as the row bound. No line changes
+  for it.
   The bound is the overlay's `MAX_ENDPOINT_SET_ROWS` (Q-bound (b),
   §12): 16,384 rows over every endpoint's trusted sets together, one
   person trusted both ways taking two: the identities' and those of
@@ -658,20 +670,39 @@ already knows**:
   shows it: the peer is in both of its lists (`LOCAL-IPC.md`, where
   the two members of an own set differ: the person's view is the
   peers both hold, and a peer in one list alone is shown as not
-  trusted). Such a peer has
+  trusted). It counts toward a line only where its
+  `admin.trust.list` answer carries `set: own` (architect-cto's ruling
+  R1, 2026-12-01): an identity answering `inherited` or `authored`
+  holds no overlay row, so nothing under it frees one. Its first
+  Remove trust copies its effective set into the overlay before the
+  removal (`LOCAL-IPC.md`, "The first write creates the set from what
+  the endpoint admitted"), and the row bound counts that copy: at a
+  stop of the copy at most one row is free, so that write is refused,
+  or, with one inherited peer, ends at an empty own set, and no row is
+  freed either way. Only the first identity can be in that state,
+  where its `admin.trust.seed` was refused or failed: an added
+  identity is given an empty own set at its add. Such a peer of an
+  identity with its own set has
   Remove trust, which frees its two rows. A peer in one list alone
   has none: the only act on it is Trust, which adds a row, and no
   line points to it. A list of that shape comes from authored
   subsets that differed or from an overlay written by hand
   (`LOCAL-IPC.md`), never from an act in the app, so its rows are
   counted with those set outside the app:
-  - where at least one of them trusts at least one peer, the page
-    shows `KeyReplaceTrustFull`, which says what makes
+  - where at least one of them with its own set trusts at least one
+    peer, the page shows `KeyReplaceTrustFull`, which says what makes
     room: stopping trusting someone under an identity other than this
     one and {new}, which frees that identity's rows. One such act may
     not be enough: the line shows again after each Finish replacing
-    until the copy fits (acceptance 33);
-  - where none of them trusts anyone, the rows are held by endpoints
+    until the copy fits (acceptance 33). A stated limit of this line,
+    which names no identity: where the first identity has no own set
+    and shows trusted peers, "one of your other identities" can lead
+    the person to it, and its Remove trust is refused there (above).
+    What its Trust page shows on that refusal is the Trust page's
+    design, not this note's;
+  - where none of them with its own set trusts anyone, and the first
+    identity, where it has no own set, shows no peer as trusted, the
+    rows are held by endpoints
     that are no identity of this client, or by an identity in one
     list alone, and none of those identities has anyone to stop
     trusting: the page shows `KeyReplaceTrustFullOutside` in
@@ -691,6 +722,14 @@ already knows**:
     names those acts; the pages that offer them still do.
     `KeyReplaceTrustFullRemove` is not shown with it.
     Finish replacing stays offered, since the rows may be freed;
+  - where none of them with its own set trusts anyone and the first
+    identity has no own set and shows trusted peers, neither line is
+    true: `KeyReplaceTrustFull` would point to a removal that is
+    refused (above) and frees nothing, and
+    `KeyReplaceTrustFullOutside` would say that none of the other
+    identities trusts anyone, which the first identity's Trust page
+    contradicts. The page shows `KeyReplaceUnfinished` alone, and
+    Finish replacing stays offered;
   - where that read is not answered, the page shows
     `KeyReplaceUnfinished` alone, as for a refusal it cannot tell
     apart (above), and Finish replacing stays offered.
@@ -708,7 +747,7 @@ already knows**:
   turned off, by an earlier replacement or by Turn off, as the only
   other identity: its trust stays (identities §7), it can still come
   in front (cards §5.7.6), and its Trust page removes trust as for
-  any identity, since `admin.trust.set` refuses no write for a
+  any identity with its own set (without one, as above), since `admin.trust.set` refuses no write for a
   turned-off endpoint (`LOCAL-IPC.md`). The Trust page of an identity
   that is off offers Remove trust as when it is on, and acceptance 33
   checks it.
@@ -947,9 +986,9 @@ be used" (not on a partly removed identity's row, §4.2). §4.3's sheet: title, 
 | Finish replacing pressed with the list still to be written and over its bound (§5.3) | the dialog's Cancel | keyboard; screen reader reads `KeyReplaceFinishTitle`, then `KeyReplaceListOver` |
 | that dialog cancelled (Cancel, Back, Escape, scrim) | Finish replacing | keyboard |
 | that dialog confirmed | as "Finish replacing pressed" | keyboard; screen reader |
-| steps 2 to 5 refused for another reason (the list's count risen at the write among them, §5.3 step 2), or step 2 stopped at a refusal the client cannot take as the row bound, or at the row bound with the read of "Which line shows" not answered (§5.3), under Replace or Finish replacing | `KeyReplaceUnfinished`, announced by being focused, not again; Tab reaches Finish replacing after it | keyboard; screen reader |
-| step 2 stopped at the trust overlay's row bound with an identity of this client other than this one and {new} trusting someone in both its lists (§5.3, "Which line shows"), under Replace or Finish replacing | `KeyReplaceTrustFull`, announced by being focused, not again; `KeyReplaceTrustFullRemove`, where shown, is text, read in order after it, not a stop of its own; Tab reaches Finish replacing after it | keyboard; screen reader reads `KeyReplaceTrustFullRemove` once, after `KeyReplaceTrustFull` |
-| step 2 stopped at the trust overlay's row bound with no identity of this client other than this one and {new} trusting anyone in both its lists (§5.3, "Which line shows"), under Replace or Finish replacing | `KeyReplaceTrustFullOutside`, announced by being focused, not again; Tab reaches Finish replacing after it | keyboard; screen reader reads `KeyReplaceTrustFullOutside` once, and no `KeyReplaceTrustFullRemove` |
+| steps 2 to 5 refused for another reason (the list's count risen at the write among them, §5.3 step 2), or step 2 stopped at a refusal the client cannot take as the row bound, or at the row bound with the read of "Which line shows" not answered, or with no identity with its own set trusting anyone while the first identity, without its own set, shows trusted peers (§5.3), under Replace or Finish replacing | `KeyReplaceUnfinished`, announced by being focused, not again; Tab reaches Finish replacing after it | keyboard; screen reader |
+| step 2 stopped at the trust overlay's row bound with an identity of this client other than this one and {new}, with its own set, trusting someone in both its lists (§5.3, "Which line shows"), under Replace or Finish replacing | `KeyReplaceTrustFull`, announced by being focused, not again; `KeyReplaceTrustFullRemove`, where shown, is text, read in order after it, not a stop of its own; Tab reaches Finish replacing after it | keyboard; screen reader reads `KeyReplaceTrustFullRemove` once, after `KeyReplaceTrustFull` |
+| step 2 stopped at the trust overlay's row bound with no identity of this client other than this one and {new}, with its own set, trusting anyone in both its lists and no first identity without its own set showing trusted peers (§5.3, "Which line shows"), under Replace or Finish replacing | `KeyReplaceTrustFullOutside`, announced by being focused, not again; Tab reaches Finish replacing after it | keyboard; screen reader reads `KeyReplaceTrustFullOutside` once, and no `KeyReplaceTrustFullRemove` |
 | a row under `KeyShareAgainTitle` | the conversation's share sheet, as cards §5.3 opens it | keyboard |
 | back on the new identity's card page from a row's conversation, the card shared | the next row of the list, else Done | keyboard |
 | back on the new identity's card page from a row's conversation, not shared | the row that opened it | keyboard |
@@ -1243,7 +1282,17 @@ blocked.
     A's contact is renamed under the new identity, the row shows the
     new name; a row whose route has no contact shows the route as the
     client shows a route. Removing the new identity removes the list.
-33. Q-bound (b): the old identity, added, trusts P and Q, P before Q
+33. Q-bound (b). Every start of this item takes the shipped
+    `human-and-claude.yaml` for its endpoints only, with
+    `trust.allowed_peers` empty, and every identity holding its own set
+    (`admin.trust.list` answering `set: own`), except the run that says
+    otherwise (architect-cto's ruling R2, 2026-12-01): the node's
+    admission set unions the operator's list with every own set and is
+    refused past `MAX_ALLOWED_PEERS` (`PeerTrustPolicy::admission`), so
+    the file's `PEER_A` would take the full starts past it, and with
+    `PEER_A` in the operator's list an unseeded first identity trusts
+    it and a seeded one holds its two rows. The old identity, added,
+    trusts P and Q, P before Q
     in the list `admin.trust.list` returns for it (§5.3 step 2's
     order), and another
     added identity W and the first identity trust enough people that,
@@ -1299,6 +1348,16 @@ blocked.
     first identity trusting one of them (2 rows), 16,384 together:
     the page shows `KeyReplaceTrustFull`, not
     `KeyReplaceTrustFullOutside`.
+    In the run that differs from the item's starts (ruling R1): the
+    first identity holds no own set (as where its `admin.trust.seed`
+    was refused at the row bound) and inherits at least one peer, the
+    operator's list carrying peers the old identity trusts and only
+    those; no identity with its own set other than the old one and
+    {new} trusts anyone; and the copy stops at the bound. The page
+    shows `KeyReplaceUnfinished` alone, focused, Tab reaching Finish
+    replacing after it, and none of `KeyReplaceTrustFull`,
+    `KeyReplaceTrustFullRemove` or `KeyReplaceTrustFullOutside`;
+    Finish replacing with nothing freed ends the same way.
 34. On the first identity replaced, then the new identity removed: the
     record goes with it, and the first identity's page shows its block
     with Replace again and no `KeyReplacedBy`.
@@ -1444,9 +1503,9 @@ count.
 | `KeyReplacedBy` | {new} has replaced this identity. | §5.4, the first identity's page after it was replaced |
 | `KeyReplaceFailed` | *proposed:* InterWeave could not make the new identity. {identity} has not changed. Choose Replace with a new identity to try again. | §5.4, step 1 failed and no record left; true only because nothing of the old identity is touched before step 1 (§5.3) and because it is never shown while a record is kept |
 | `KeyReplaceUnfinished` | {new} was made to replace this identity, but the replacement did not finish. | §5.3, the old identity's page after a stop between steps 1 and 5 |
-| `KeyReplaceTrustFull` | InterWeave stopped before {new} trusted all the people that this identity trusts, because this device cannot hold more trusted people. To make room, choose one of your other identities, not {new}, and stop trusting someone as that identity. Then choose Finish replacing. | §5.3, under `KeyReplaceUnfinished` when step 2 stopped at the trust overlay's row bound, only where an identity of this client other than this one and {new} trusts at least one peer, in both its lists as its Trust page shows it ("Which line shows"; else `KeyReplaceTrustFullOutside`); must say what did not finish and why; then (Q-bound (b), 2026-12-01) the act that makes room, stopping trusting someone under an identity other than this one and {new}, and Finish replacing after it; the removal is `KeyReplaceTrustFullRemove`'s; no figure, since the bound counts rows (two for one person trusted both ways) over every endpoint, which no screen shows; must not point to the first identity's removal (refused) or to Turn off (frees nothing) |
+| `KeyReplaceTrustFull` | InterWeave stopped before {new} trusted all the people that this identity trusts, because this device cannot hold more trusted people. To make room, choose one of your other identities, not {new}, and stop trusting someone as that identity. Then choose Finish replacing. | §5.3, under `KeyReplaceUnfinished` when step 2 stopped at the trust overlay's row bound, only where an identity of this client other than this one and {new}, holding its own set (`set: own`, ruling R1), trusts at least one peer, in both its lists as its Trust page shows it ("Which line shows"; else `KeyReplaceTrustFullOutside` or `KeyReplaceUnfinished` alone); must say what did not finish and why; then (Q-bound (b), 2026-12-01) the act that makes room, stopping trusting someone under an identity other than this one and {new}, and Finish replacing after it; the removal is `KeyReplaceTrustFullRemove`'s; no figure, since the bound counts rows (two for one person trusted both ways) over every endpoint, which no screen shows; must not point to the first identity's removal (refused) or to Turn off (frees nothing); a stated limit: naming no identity, its "one of your other identities" can lead the person to a first identity without its own set, whose Remove trust is refused at the bound (§5.3) |
 | `KeyReplaceTrustFullRemove` | Or, to make room, remove one of your other identities that you added and no longer use, but not {new}. | §5.3, after `KeyReplaceTrustFull`, only where the node has an added identity other than this one and {new}; must say the removal makes room and exclude the two identities of the replacement; must say the identity to remove is one the person added, since the first identity cannot be removed and is not one of the two, so without it the line reads as offering a removal the device refuses; never shown where the only other identity is the first one, whose removal the device refuses, nor with `KeyReplaceTrustFullOutside` |
-| `KeyReplaceTrustFullOutside` | InterWeave stopped before {new} trusted all the people that this identity trusts, because this device cannot hold more trusted people. This identity and {new} are the two identities in this replacement. None of your other identities trusts anyone. This device is full because of trust that was set on it outside this app. | §5.3, under `KeyReplaceUnfinished` in `KeyReplaceTrustFull`'s place, when step 2 stopped at the row bound and no identity of this client other than this one and {new} trusts anyone, a peer in one list alone not counting ("Which line shows"); must say what did not finish and why, as `KeyReplaceTrustFull`'s first sentence does; that none of the person's identities other than this one and {new} trusts anyone, {new} excluded in words since it may trust the peers already copied, and in words that neither say nor imply that {new} trusts anyone, since where the first copy was refused it trusts no one; that the room is taken by trust set on this device outside the app; must name no act in the app and no command; must not say that nothing in the app can make room (false where a row in one list alone can be freed, §5.3) |
+| `KeyReplaceTrustFullOutside` | InterWeave stopped before {new} trusted all the people that this identity trusts, because this device cannot hold more trusted people. This identity and {new} are the two identities in this replacement. None of your other identities trusts anyone. This device is full because of trust that was set on it outside this app. | §5.3, under `KeyReplaceUnfinished` in `KeyReplaceTrustFull`'s place, when step 2 stopped at the row bound, no identity of this client other than this one and {new} holding its own set trusts anyone, a peer in one list alone not counting, and the first identity, where it has no own set, shows no peer as trusted ("Which line shows"; where it shows one, `KeyReplaceUnfinished` alone, ruling R1); must say what did not finish and why, as `KeyReplaceTrustFull`'s first sentence does; that none of the person's identities other than this one and {new} trusts anyone, {new} excluded in words since it may trust the peers already copied, and in words that neither say nor imply that {new} trusts anyone, since where the first copy was refused it trusts no one; that the room is taken by trust set on this device outside the app; must name no act in the app and no command; must not say that nothing in the app can make room (false where a row in one list alone can be freed, §5.3) |
 | `KeyReplaceFinish` | *proposed:* Finish replacing | §5.3 action, in place of Replace; also the confirm of the dialog it opens over the list's bound |
 | `KeyReplaceFinishTitle` | Finish replacing {identity}? | §5.3, the title of the dialog Finish replacing opens when the list is still to be written and more conversations match than it holds |
 | `KeyReplaceUnknown` | *proposed:* InterWeave could not check whether the new identity was made. {identity} has not changed. Choose Replace with a new identity to check again. Checking again does not make a second new identity. If the check finds that the new identity was made, you can then finish replacing {identity} with it. | §5.4, a replaces record kept after a settle; must not say that anything failed or promise a fresh start, and must say that no second new identity is made |
