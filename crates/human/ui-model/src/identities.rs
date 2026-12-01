@@ -2445,12 +2445,14 @@ impl Identities {
 /// A row's `KeyStateRow` line: on every identity whose own key cannot be
 /// used, whatever its kind (design/2026-10-24-identity-key.md section
 /// 4.2; `every_kind_of_unusable_key_reads_key_state_row_on_its_row_alone`),
-/// except a partly removed one, whose `IdentityPartlyRemoved` already
-/// says it cannot send or receive: its key is always gone, Remove's key
-/// step coming before its rows' delete, so the line would be a second
-/// reason for the same outcome
-/// (`a_partly_removed_row_reads_no_key_line`; ux-designer's answer to
-/// QUESTION 01a2310c).
+/// except a partly removed one, whose `IdentityPartlyRemoved` takes its
+/// place for the span design/2026-11-04-identities.md section 7 gives it:
+/// its key is always gone, Remove's key step coming before its rows'
+/// delete, so the line would be a second reason for the same outcome
+/// (`a_partly_removed_row_reads_no_key_line`; identities acceptance 13).
+/// Outside the span -- a Remove stopped before the rows' delete, or after
+/// the process that held it ends -- the state is not `PartlyRemoved`, and
+/// the missing key reads `KeyStateRow` like any other.
 fn key_line(h: &HeldIdentity) -> Option<UiText> {
     (h.key_problem.is_some() && h.state != IdentityState::PartlyRemoved)
         .then_some(UiText::KeyStateRow)
@@ -3567,7 +3569,7 @@ mod tests {
     /// A partly removed identity's key is always gone (Remove's key step
     /// comes before its rows' delete), and its row reads
     /// `IdentityPartlyRemoved` alone, not `KeyStateRow` too (identities
-    /// section 7; ux-designer's answer to QUESTION 01a2310c). Mutation:
+    /// section 7, acceptance 13). Mutation:
     /// `key_line` without its `PartlyRemoved` clause fails.
     #[test]
     fn a_partly_removed_row_reads_no_key_line() {
