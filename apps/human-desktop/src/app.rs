@@ -389,6 +389,13 @@ impl<S: Surface, O: Opener> App<S, O> {
                         "a card was accepted and its share could not be recorded yet: {why:?}"
                     ));
                 }
+                // The class alone: the row's counts are content-free, and
+                // still not the log's (no notice shows them either).
+                Problem::MigratedNotRead(why) => {
+                    log(&format!(
+                        "what the update removed could not be read: {why:?}"
+                    ));
+                }
             }
         }
     }
