@@ -362,6 +362,7 @@ impl IdentityViews {
                     let description = sentences(
                         [
                             Some(r.second_line_label.english()),
+                            r.key_line.map(|t| placeholder_en::text(t).to_owned()),
                             r.default.map(|t| placeholder_en::text(t).to_owned()),
                             r.description.map(|t| placeholder_en::text(t).to_owned()),
                             (!state.is_empty()).then(|| state.clone()),
@@ -374,6 +375,7 @@ impl IdentityViews {
                         name: r.name.as_str().into(),
                         name_said: spoken(&r.name).into(),
                         second_line: r.second_line.as_str().into(),
+                        key_line: text_of(r.key_line).into(),
                         description: spoken(&description).into(),
                         default: text_of(r.default).into(),
                         in_front: r.in_front,
