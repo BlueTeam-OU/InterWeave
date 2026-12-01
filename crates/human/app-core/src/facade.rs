@@ -1997,7 +1997,6 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
     }
 }
 
-/// A store error's class: what a person or a log may be told.
 /// The store's v14 counts under the names the notice's lines use. The
 /// destructuring names every field, so a count added to the store does not
 /// build until it is carried.
@@ -2026,6 +2025,7 @@ const fn migrated_counts(
     }
 }
 
+/// A store error's class: what a person or a log may be told.
 fn store_failure(error: &StoreError) -> Failure {
     match error {
         StoreError::NoSuchRow => Failure::NoSuchRow,
