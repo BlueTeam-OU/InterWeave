@@ -95,10 +95,6 @@ impl Presses {
 }
 
 /// What the identity views drew, and what their presses name.
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "each flag is one thing a render last drew, read apart"
-)]
 pub(crate) struct IdentityViews {
     presses: Rc<RefCell<Presses>>,
     /// The switcher's rows as last drawn, by place.
@@ -133,9 +129,6 @@ pub(crate) struct IdentityViews {
     /// The identity snackbar drawn is a change's, whose action is Undo:
     /// what a press of the action asks.
     snack_is_change: Rc<Cell<bool>>,
-    /// The model held a switch asking `CardDiscardChanges` at the last
-    /// render: the dialog was opened for it.
-    discard_drawn: bool,
 }
 
 /// What [`IdentityViews::render`] asks of the view: what to announce,
@@ -340,7 +333,6 @@ impl IdentityViews {
             list_set: false,
             overflow_key,
             snack_is_change,
-            discard_drawn: false,
         }
     }
 
@@ -606,14 +598,28 @@ impl IdentityViews {
         };
         self.render_list(window, model, host);
         Self::render_remove_dialog(window, model);
-        // CardDiscardChanges opens once as the model starts holding a
-        // switch, never again for the same hold: the answer closes the
-        // dialog in the window before the model has taken it.
-        let asked = ids.discard_asked();
-        if asked && !self.discard_drawn {
-            window.invoke_ask_for_switch();
+        // CardDiscardChanges is open while the model holds a switch, and
+        // only then: whatever closed it in the window -- its page closed
+        // under it, its answer refused at the press bound -- it opens
+        // again while the hold stands, and it closes once the model drops
+        // the hold. Its answer closes it in the window before the root
+        // takes it, so while that answer waits in the queue nothing is
+        // opened or closed: it is the model's to take
+        // (`the_switch_dialog_is_open_while_the_model_holds_the_switch`
+        // in tests/identities.rs).
+        let answer_waits = self.presses.borrow().queue.iter().any(|i| {
+            matches!(
+                i,
+                IdentityIntent::DiscardChanges | IdentityIntent::KeepEditing
+            )
+        });
+        if !answer_waits {
+            if !ids.discard_asked() {
+                window.invoke_switch_ask_dropped();
+            } else if !window.get_own_discard_open() {
+                window.invoke_ask_for_switch();
+            }
         }
-        self.discard_drawn = asked;
 
         let switch = ids.switch_view();
         window.set_id_switch(switch.as_ref().map_or_else(IdSwitch::default, |v| {

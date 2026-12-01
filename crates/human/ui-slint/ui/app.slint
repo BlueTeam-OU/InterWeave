@@ -6097,6 +6097,19 @@ export component AppWindow inherits Window {
         root.own-discard-return = "identity-switch";
         root.own-discard-open = true;
     }
+    // The model no longer holds the switch the dialog asks about -- the
+    // identity it would bring in front, or the change it was held for,
+    // left (cards section 5.2): the dialog closes as Continue editing
+    // does, with no answer left to give
+    // (`the_switch_dialog_is_open_while_the_model_holds_the_switch`).
+    public function switch-ask-dropped() {
+        if (root.own-discard-open && root.own-discard-then == 5) {
+            root.own-discard-then = 0;
+            root.own-discard-open = false;
+            root.focus-target = root.own-discard-return;
+            root.focus-seq += 1;
+        }
+    }
     // Back on a card page: the own card's editor with unsaved changes
     // asks first (contact-cards design 5.2), else the page closes.
     function close-cards-page() {
