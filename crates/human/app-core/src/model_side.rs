@@ -638,6 +638,12 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
             }
         };
         let old = self.identity.clone();
+        // The decided copy carried on whatever the front's model held for
+        // `CardDiscardChanges`: the front's model, drawn once more by the
+        // switch's drain and kept as it is when no switch follows, holds
+        // nothing either, or no dialog would ask about what it held
+        // (`close_without_saving_toward_no_model_leaves_nothing_held`).
+        self.model.identities_mut().discard_cancelled();
         let switched_in = self
             .held_endpoint(&switched.to)
             .is_some_and(|to| self.switch(&to, &mut *send));
@@ -3002,6 +3008,30 @@ mod tests {
         assert!(log.borrow().is_empty());
         assert_eq!(side.front(), Some(&second()));
         assert!(side.model().identities().discard_asked());
+    }
+
+    /// Close without saving toward an identity the list holds and this
+    /// side has no model for switches nothing, and the model in front
+    /// holds nothing after: the answer was taken, so no later switch is
+    /// held for a dialog no one opens. Mutation: the front's model kept
+    /// as it was when the decided copy is dropped -- still asked.
+    #[test]
+    fn close_without_saving_toward_no_model_leaves_nothing_held() {
+        let log: Log = std::rc::Rc::default();
+        let mut side = person_side(&log);
+        side.held_changed(&[
+            held(first().as_str(), true),
+            held(second().as_str(), false),
+            held(third().as_str(), false),
+        ])
+        .expect("three held");
+        side.surface_mut().unsaved = true;
+        act(&mut side, vec![IdentityIntent::OpenSwitcher]);
+        act(&mut side, vec![IdentityIntent::Choose(key_of(&third()))]);
+        assert!(side.model().identities().discard_asked(), "asked");
+        act(&mut side, vec![IdentityIntent::DiscardChanges]);
+        assert_eq!(side.front(), Some(&first()), "no model: nothing switched");
+        assert!(!side.model().identities().discard_asked(), "nothing held");
     }
 
     /// The acts that switch nothing change what the front's model shows
