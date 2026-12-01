@@ -158,6 +158,12 @@ impl SettingsAct {
     }
 }
 
+/// What an identity's row read of its key, held while the view a Remove
+/// stopped after its key step owes is untold
+/// ([`FacadeSide::row_key_problem`]): `None` inside is a key that opened.
+#[derive(Debug)]
+struct RowKey(Option<interweave_human_ui_model::KeyProblem>);
+
 /// A settings act held by a facade side, with its command.
 struct HeldAct {
     command: Command,
@@ -232,6 +238,11 @@ pub struct FacadeSide<B: interweave_human_transport_client::SessionBinding, A: A
     /// [`Self::key_removed`] changed its key: told at the next turn, and
     /// again at each turn while the store cannot read it.
     key_view_owed: bool,
+    /// What the identity's row read of its key when [`Self::key_removed`]
+    /// changed it, held while the view it owes is untold: the row
+    /// follows the page in the act that tells it, never a turn before
+    /// (`the_row_follows_a_stopped_remove_in_the_turn_that_tells_the_page`).
+    key_row_before: Option<RowKey>,
     /// The last Accept or Decline, held for its Undo until its snackbar
     /// closes ([`Command::ForgetCard`]) or the next one replaces it: one
     /// snackbar is up at a time, so one is held (message-swipe design
@@ -454,6 +465,7 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
             key_source: None,
             key_problem: None,
             key_view_owed: false,
+            key_row_before: None,
             card_undo: None,
             contact_undo: None,
             contact_holds: 0,
@@ -552,6 +564,33 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
         self.key_problem.as_ref()
     }
 
+    /// Why the identity's key cannot be used, as its Your identities row
+    /// reads it (design/2026-10-24-identity-key.md section 4.2): what its
+    /// page was last told, so a Remove stopped after its key step changes
+    /// the row in the turn that tells the page, and Try again in its own
+    /// act (`the_row_follows_try_again_in_its_act`).
+    #[must_use]
+    pub fn row_key_problem(&self) -> Option<interweave_human_ui_model::KeyProblem> {
+        match &self.key_row_before {
+            Some(RowKey(before)) => before.clone(),
+            None => self.key_problem_now(),
+        }
+    }
+
+    /// Why the key cannot be used now, as [`Self::own_view`] reads it:
+    /// with no key held and a source to open it from; none with neither,
+    /// which has no page either.
+    fn key_problem_now(&self) -> Option<interweave_human_ui_model::KeyProblem> {
+        match (&self.identity, &self.key_source) {
+            (None, Some(_)) => Some(
+                self.key_problem
+                    .clone()
+                    .unwrap_or(interweave_human_ui_model::KeyProblem::NotNow),
+            ),
+            _ => None,
+        }
+    }
+
     /// Open the key from its source: held, or its refusal kept.
     fn open_key(&mut self) {
         let Some(source) = &self.key_source else {
@@ -582,6 +621,9 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
     /// that stopped hands the model no update
     /// (`a_remove_stopped_after_its_key_step_holds_no_key`).
     pub fn key_removed(&mut self) {
+        if self.key_row_before.is_none() {
+            self.key_row_before = Some(RowKey(self.key_problem_now()));
+        }
         self.identity = None;
         if self.key_source.is_some() {
             self.open_key();
@@ -601,6 +643,7 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
         // must not go on showing a key that is no longer held.
         if let Ok(view) = self.own_view() {
             self.key_view_owed = false;
+            self.key_row_before = None;
             updates.extend(view.map(Update::IdentityShown));
         }
     }
@@ -1337,6 +1380,8 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
             .map_err(|e| store_failure(&e))?
             .ok_or(Failure::NoIdentityKey)?;
         updates.push(Update::KeyRetried(view));
+        // Told here: the row follows it in this act.
+        self.key_row_before = None;
         Ok(())
     }
 

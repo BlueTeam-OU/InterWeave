@@ -1751,7 +1751,8 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
     /// Each held identity as its row reads it: its card's name and unread
     /// count from the store (a read that fails keeps what was last told),
     /// its alias, its state ([`identity_state`]), whether it is the first
-    /// or the default, whether a message of it was not sent.
+    /// or the default, whether a message of it was not sent, and why its
+    /// own key cannot be used ([`FacadeSide::row_key_problem`]).
     fn held_identities(&mut self) -> Vec<HeldIdentity> {
         let mut out = Vec::with_capacity(self.held.len());
         for (i, held) in self.held.iter().enumerate() {
@@ -1809,7 +1810,14 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
                 unread,
                 // What its closed side last reported is of rows gone.
                 not_sent: !closed && held.side.not_sent(),
-                key_problem: None,
+                // A partly removed identity's key file is gone: its page
+                // reads `KeyMissing` (identities section 7), whatever
+                // key its closed side still holds.
+                key_problem: if closed {
+                    Some(interweave_human_ui_model::KeyProblem::Missing)
+                } else {
+                    held.side.row_key_problem()
+                },
             });
         }
         out
