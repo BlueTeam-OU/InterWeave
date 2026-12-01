@@ -258,9 +258,8 @@ pub struct Roster<B: SessionBinding, A: AdminBinding> {
     tried_again: BTreeSet<EndpointId>,
     /// The held identities as last told ([`Self::held_if_changed`]).
     told: Option<Vec<HeldIdentity>>,
-    /// Something ran that may change what is told: a turn with updates, a
-    /// command, a listing, an identity held more, or a start. Set at
-    /// build, so the first ask tells.
+    /// Something ran that may change what is told: set by each path that
+    /// may change a row, and at build, so the first ask tells.
     stale: bool,
     /// The first identity's seed, a clone given to every held client.
     seed: FirstSeed,
@@ -1751,10 +1750,8 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
     /// The held identities as the view is told them
     /// ([`interweave_human_ui_model::Identities::held_changed`]), in held
     /// order, when they may have changed since last told and did: `None`
-    /// otherwise. Read again only after what may change them -- a turn
-    /// that brought updates, a command, a listing, an identity held more
-    /// or a start -- so an idle client reads and tells
-    /// nothing
+    /// otherwise. Read again only after something marked them stale, so an
+    /// idle client reads and tells nothing
     /// (`the_held_identities_are_told_at_start_and_on_change_alone`).
     pub fn held_if_changed(&mut self) -> Option<Vec<HeldIdentity>> {
         if !std::mem::take(&mut self.stale) {

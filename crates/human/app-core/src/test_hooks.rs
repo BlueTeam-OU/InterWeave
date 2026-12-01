@@ -10,8 +10,8 @@
 //! row's read or decline, so the command line's tests drive a store that
 //! refuses one after its page was read; and on the own view's read, so a
 //! Try again whose page cannot be told is driven
-//! (`a_try_again_whose_view_cannot_be_read_moves_the_row_with_the_next_turn`). Nothing that ships builds this module
-//! (architect-cto's A1 for j68).
+//! (`a_try_again_whose_view_cannot_be_read_moves_the_row_with_the_next_turn`).
+//! Nothing that ships builds this module (architect-cto's A1 for j68).
 
 use std::collections::HashSet;
 use std::sync::{Condvar, Mutex, PoisonError};
