@@ -1419,7 +1419,12 @@ impl EndpointOverlay {
     }
 
     /// This overlay with `endpoint`'s own sets created from the seeds,
-    /// when it has none; the flag says whether they were created.
+    /// when it has none; the flag says whether they were created. The
+    /// row bound is not checked here: a seed is refused on the copy, a
+    /// write on the state after its change, the copy and the change being
+    /// one write (`LOCAL-IPC.md` §`admin.trust.set`), so each caller
+    /// checks its own result
+    /// (`a_first_write_is_bounded_on_its_result_not_on_its_copy`).
     fn with_sets(
         &self,
         config: &EndpointsConfig,
@@ -1442,7 +1447,7 @@ impl EndpointOverlay {
             endpoint.clone(),
             bounded_set(OverlayMember::Outbound, endpoint, seed_outbound)?,
         );
-        Ok((next.within_rows()?, true))
+        Ok((next, true))
     }
 
     /// The overlay after giving `endpoint` its own sets from the seeds
@@ -1465,7 +1470,7 @@ impl EndpointOverlay {
         seed_outbound: impl IntoIterator<Item = TransportIdentity>,
     ) -> Result<Seeded, EndpointOverlayError> {
         match self.with_sets(config, endpoint, seed_inbound, seed_outbound)? {
-            (next, true) => Ok(Seeded::Created(next)),
+            (next, true) => Ok(Seeded::Created(next.within_rows()?)),
             (_, false) => Ok(Seeded::AlreadyPresent),
         }
     }
@@ -1476,6 +1481,10 @@ impl EndpointOverlay {
     /// caller computed ([`Self::seed_sets`]), and that creation is itself
     /// a change: the result is `Some` even when the peer was already in,
     /// or not in, the seeds.
+    ///
+    /// The row bound is checked once, on the result: a first write whose
+    /// copy alone would cross it is admitted when its change brings the
+    /// rows back within it.
     ///
     /// # Errors
     /// As [`Self::seed_sets`], and [`EndpointOverlayError::SetTooLarge`]

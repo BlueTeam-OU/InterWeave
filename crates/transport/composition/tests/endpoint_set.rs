@@ -526,6 +526,79 @@ async fn a_remove_drops_its_sets_in_the_same_write_and_frees_their_rows() {
     runtime.stop().await.expect("stops");
 }
 
+/// A first `admin.trust.set` is bounded on the state after it, its copy
+/// and its change being one write (`LOCAL-IPC.md` §`admin.trust.set`):
+/// with the overlay's sets at `MAX_ENDPOINT_SET_ROWS`, `agent` inherits
+/// the operator's one peer in each direction, two rows past the bound
+/// (the peer is one the full sets already hold: the admission set is
+/// bounded too, `admission_bound.rs`
+/// `a_start_past_the_admission_bound_is_refused_by_name`). Revoking a peer the copy does not hold is refused and
+/// leaves the file as it was (the control); revoking the inherited peer
+/// brings the rows back to the bound and is written, `agent` holding its
+/// own empty sets.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_first_trust_write_is_bounded_on_its_result_not_on_its_copy() {
+    let p = paths();
+    let full = peers(PeerTrustPolicy::MAX_ALLOWED_PEERS);
+    let list: Vec<&str> = full.iter().map(TransportIdentity::as_str).collect();
+    let (work, work_key) = mint(&p);
+    let sets = serde_json::json!({
+        ep("human").as_str(): list,
+        work.as_str(): list,
+    });
+    let file = serde_json::json!({
+        "enabled": {},
+        "added": [{"key": work_key, "alias": "work", "enabled": true, "advertise": false}],
+        "inbound": sets,
+        "outbound": sets,
+    });
+    std::fs::write(&p.overlay, file.to_string()).expect("written");
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::set_permissions(&p.overlay, std::fs::Permissions::from_mode(0o600))
+            .expect("private");
+    }
+    let inherited = full[0].clone();
+    let (identity, _) = id();
+    let runtime = ComposedRuntime::start(
+        &identity,
+        &profile_with(&[&inherited], &[], &[], 8),
+        options(&p),
+    )
+    .await
+    .expect("composes");
+    let port = admin(&runtime).await;
+    let before = std::fs::read(&p.overlay).expect("read");
+    assert_eq!(
+        port.set_endpoint_trust(ep("agent"), full[1].clone(), false)
+            .await,
+        Err(TransportError::InvalidArgument),
+        "the copy is kept whole: two rows past"
+    );
+    assert_eq!(
+        std::fs::read(&p.overlay).expect("read"),
+        before,
+        "a refusal writes nothing"
+    );
+    assert_eq!(
+        port.set_endpoint_trust(ep("agent"), inherited.clone(), false)
+            .await,
+        Ok(TrustChange::Set),
+        "the revoke brings the result to the bound"
+    );
+    let written: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&p.overlay).expect("read")).expect("json");
+    for direction in ["inbound", "outbound"] {
+        assert_eq!(
+            written[direction][ep("agent").as_str()],
+            serde_json::json!([]),
+            "{direction}: agent's own set, without the revoked peer"
+        );
+    }
+    drop(port);
+    runtime.stop().await.expect("stops");
+}
+
 /// `set_advertise` changes the directory's answer BEFORE it returns: a
 /// querier that asks after the answer, and never asked before, is listed
 /// the endpoint; one that asked before it was advertised was not (the
