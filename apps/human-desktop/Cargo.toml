@@ -54,12 +54,23 @@ rustix = { workspace = true, features = ["time"], optional = true }
 ui-trace = ["interweave-human-ui-slint/ui-trace", "dep:rustix"]
 # TEST/DEBUG BUILDS ONLY: SIGUSR1 makes the open store refuse every write
 # (src/refuse_writes.rs), for the migration notice's acceptance item 9.
-# Built by the tester's own command; off by default, and
-# tools/checks/check_shipped_test_hooks.sh fails a shipped build whose
-# graph turns any `test-hooks` on.
+# Off by default; on in every build that compiles this crate's test
+# targets, through the self dev-dependency below -- so also in the
+# `human-desktop` a workspace test run builds and desktop-e2e starts --
+# and tools/checks/check_shipped_test_hooks.sh fails a shipped build
+# whose graph turns any `test-hooks` on.
 test-hooks = ["interweave-human-store/test-hooks"]
 
 [dev-dependencies]
+# TEST-ONLY: this crate with its own `test-hooks` on, so the default
+# workspace runs CI makes (`clippy --workspace --all-targets`, `nextest
+# run --workspace --all-targets`) compile, lint and test
+# src/refuse_writes.rs, which no other target builds. A dev-dependency's
+# features reach the test builds alone; the release archive's
+# `cargo build --release -p interweave-human-desktop` does not resolve
+# them, and tools/checks/check_shipped_test_hooks.sh fails a shipped
+# graph that resolves `test-hooks` anywhere.
+interweave-human-desktop = { path = ".", features = ["test-hooks"] }
 # The real view, headless: the app names no Slint crate in its own graph
 # (dev-dependencies are not followed by the human-layering check).
 i-slint-backend-testing = { workspace = true }

@@ -3766,6 +3766,7 @@ dependencies = [
  "image",
  "interweave-human-app-core",
  "interweave-human-chat-protocol",
+ "interweave-human-desktop",
  "interweave-human-store",
  "interweave-human-transport-client",
  "interweave-human-ui-model",
