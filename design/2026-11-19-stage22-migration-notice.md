@@ -35,6 +35,13 @@ ruled on Q3 (§11). Before, §5 said that any session notice refused the delete,
 and §3 had the client delete an all-zero row, which STATE.md's "on
 nothing else" forbids.
 
+Revised 2026-12-01, at rust-ui-dev-02's question on #807 (REPLY
+01a232f4). On a wide window the banner is in the right-hand pane's
+session-notice slot, where the build and the discard's notice put it
+(§3). OK under a session notice with no action puts focus on the Chats
+list heading (§5, §6, acceptance 9's second run). Before, §3 named the
+Chats pane's slot, and focus went to the session notice whatever it held.
+
 Owner of the design: ux-designer. The words are language-culture's: §7
 names each string and what it must say. No new colour: the banner is
 the existing `NoticeCard` (`design/2026-10-16-android-look.md` §3) and
@@ -89,7 +96,8 @@ the desktop and on Android; the command-line client's form is left out
   counts and nothing else. The notice therefore cannot say which
   conversation, contact or message went, and it names no peer and no
   identity (OBSERVATION 01a1f387).
-- The build has a notice shown once in the session-notice slot of Chats
+- The build has a notice shown once in the session-notice slot (Chats'
+  on a narrow window, the right-hand pane's on a wide one)
   (`View::show_once`, used by the discard of contact-cards §7.3): it
   waits under a session notice, takes focus on its action when it shows,
   and is not stored. Its test is
@@ -114,9 +122,11 @@ someone for whom nothing was lost.
 
 ## 3. Where, and when
 
-- **Place.** Chats, in the session-notice slot, as the discard's notice
-  is: the banner `MigratedBanner` with one action, **Details**. On a
-  wide window the slot is the Chats pane's, as for the discard's notice.
+- **Place.** The session-notice slot, as the discard's notice is: the
+  banner `MigratedBanner` with one action, **Details**. On a narrow
+  window the slot is Chats'. On a wide window it is the right-hand
+  pane's, the one every session notice uses there, as for the discard's
+  notice.
   The banner is one short line, so it fits the slot at every text size
   the slot already serves; the counts are in the dialog (§4), whose
   content scrolls.
@@ -141,7 +151,7 @@ someone for whom nothing was lost.
   front. Every row it counts was written before the update, when the
   client held one identity, and its words name none: it is about the
   update, not about an identity.
-- **Never** in a conversation's notice slot alone: a narrow window that
+- **On a narrow window, never** in a conversation's notice slot alone: a narrow window that
   opens on a conversation (from a notification) shows the banner when
   Chats is shown.
 
@@ -184,9 +194,13 @@ dialog; OK stays reachable.
 - **A session notice rises while the dialog is open** (authentication
   needed, storage degraded, the device offline): the dialog stays open
   and keeps focus, and under it the notice takes the slot from the
-  banner, as at any time (§3). A press on OK then closes the dialog and
-  focus goes to the session notice: it rose behind the dialog, so the
-  person has not seen it yet. (Heuristic: visibility of system status.)
+  banner, as at any time (§3). A press on OK then closes the dialog.
+  When the session notice has an action (storage degraded,
+  authentication needed), focus goes to that action: the notice rose
+  behind the dialog, so the person has not seen it yet. (Heuristic:
+  visibility of system status.) When it has none (the device offline,
+  no daemon, reconnecting), focus goes to the Chats list heading, as
+  for OK alone: there is nothing on the notice to press.
   Only storage degraded refuses the delete, as above, so the banner
   comes back at the next open; under authentication needed or the
   device offline the store is writable, OK deletes the row, and the
@@ -210,7 +224,8 @@ dialog; OK stays reachable.
 | Details pressed | the dialog's title (screen reader), OK (keyboard) | keyboard: Enter on Details, then Enter presses OK; desktop screen reader reads title, the lines in order, the explanation, then OK |
 | dialog closed without OK (Back, Escape, outside) | Details | keyboard: Escape returns to Details |
 | OK | the Chats list heading, as when the locked notice leaves (unlock note F14) | keyboard |
-| OK with a session notice raised while the dialog was open (§5; the delete refused only under storage degraded) | that session notice | keyboard: acceptance 9 |
+| OK with a session notice raised while the dialog was open, the notice with an action (§5; the delete refused only under storage degraded) | that notice's action | keyboard: acceptance 9, first run |
+| OK with a session notice raised while the dialog was open, the notice with no action (the device offline, no daemon, reconnecting; §5) | the Chats list heading, as for OK | keyboard: acceptance 9, second run |
 | OK on a wide window with a conversation open | the Chats pane's heading | keyboard |
 | return from the background with the dialog open | OK | keyboard: Alt+Tab away and back (desktop) |
 
@@ -307,15 +322,16 @@ cases named (the store's own migration tests build such stores).
    a debug or test hook on each platform: the dialog stays open with
    focus where it was, and storage degraded takes the slot under it.
    OK then closes the dialog, the banner is gone for the session,
-   focus is on the storage-degraded notice, the row stays (store
+   focus is on the storage-degraded notice's action, the row stays (store
    query), and the next healthy open shows the banner. No such hook
    exists today (Android's `REFUSE_STORE`, `DebugHooks.kt`, refuses
    the store at the next start; the view tests feed only the session
    state, which refuses no write), so this first run is blocked, not
    passed, until rust-ui-dev adds one. A second run, on Android, raises the
    device-offline notice under the open dialog (airplane mode on): OK
-   closes the dialog, focus is on that notice, the row is gone (store
-   query), and the next open shows no banner.
+   closes the dialog, focus is on the Chats list heading (the notice
+   has no action), the row is gone (store query), and the next open
+   shows no banner.
 10. With a second identity added and in front before OK, the banner
     still shows on Chats, and no string in the banner or the dialog
     names either identity (read the strings).
