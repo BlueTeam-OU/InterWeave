@@ -439,6 +439,7 @@ fn add_is_disabled_while_this_session_says_the_store_is_degraded() {
         is_default: first,
         unread: 0,
         not_sent: false,
+        key_problem: None,
     };
     let mut model = UiModel::new();
     let identities = model.identities_mut();

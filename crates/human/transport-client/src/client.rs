@@ -2418,9 +2418,11 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
         // merely reconnecting
         // (`a_close_whose_take_meets_a_full_store_degrades_rather_than_reconnects`).
         // A commit that failed degrades whatever the store's health says,
-        // as `drain_inbound` does; no test reaches a failure that leaves
-        // the health `Healthy`, nor the settle's: the store's test seams
-        // make neither.
+        // as `drain_inbound` does
+        // (`a_lost_session_whose_remainder_fails_its_commit_degrades_on_a_healthy_store`).
+        // A settle's failure is not answered here: it degrades through the
+        // health it leaves, and no test reaches a settle that fails, since
+        // the store's test seams make none.
         if failed == StoreFailed::Yes || self.store.health() == StorageHealth::Degraded {
             self.enter_degraded(now).await;
             return;

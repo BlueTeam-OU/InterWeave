@@ -68,6 +68,7 @@ fn held(e: &EndpointId, alias: &str, is_first: bool) -> HeldIdentity {
         is_default: is_first,
         unread: 0,
         not_sent: false,
+        key_problem: None,
     }
 }
 

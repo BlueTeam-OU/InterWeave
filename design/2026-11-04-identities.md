@@ -1010,8 +1010,8 @@ Outcomes other than Done, each with nothing half-made shown as made:
   place, focused, with Back enabled. The form keeps its fields until
   it is left. Back leaves the form as "The form is left" says. Under
   its first bullet, whatever is at the key path is deleted (an empty
-  path counts as deleted already), then the platform key and the
-  record. Under its second, the record is kept, and the settle
+  path counts as deleted once `endpoint-keys/` has synced, as that
+  bullet says), then the platform key and the record. Under its second, the record is kept, and the settle
   discards the id when its key path is empty, so that no identity is
   left without its key: that covers an add that ended unknown and may
   have landed, and an add that answered `added` before the key went
@@ -1109,9 +1109,13 @@ Outcomes other than Done, each with nothing half-made shown as made:
     created" names as those in which the client knows that nothing was
     created): on Back, or another way of leaving,
     the client deletes the key file and, on Android, the platform key,
-    then the record; a key path that holds nothing, and a platform key
-    that was never made, count as deleted already. If a delete fails,
-    the record is kept.
+    then the record; a platform key that was never made counts as
+    deleted already, and so does a key path that holds nothing once
+    `endpoint-keys/` has synced, as Remove's key path is (§7, "Its key
+    path"; ADR-0063 decision 2, A 2026-11-30). If a delete fails, a key
+    path whose directory cannot then be opened for the sync or synced
+    included, the
+    record is kept; the form has closed, and nothing is shown of it.
     If the app ends, nothing is deleted.
     A record kept in either of these two ways, a failed delete or the
     app's end, is then settled as the next item says.
@@ -1158,16 +1162,19 @@ Outcomes other than Done, each with nothing half-made shown as made:
     path is empty, whether the id is listed or not) the record is
     discarded, with no second add. The client first empties the key
     path and the platform key, as Remove does (§7, "Its key path";
-    identity-key §5.3 step 5); a key path that holds nothing, and a
-    platform key that was never made (a process that ended between the
-    record and the seal), count as emptied already (ADR-0061 decision
-    7, A 2026-11-26). After that, an add applied late is
+    identity-key §5.3 step 5); a platform key that was never made (a
+    process that ended between the record and the seal) counts as
+    emptied already (ADR-0061 decision 7, A 2026-11-26), and so does a
+    key path that holds nothing once `endpoint-keys/` has synced
+    (ADR-0063 decision 2, A 2026-11-30). After that, an add applied late is
     refused `key_missing` (D1). The client then sends the
     administrative remove of the id, which takes out an entry left
     ahead of the running device (D1). On `removed` or
     `EndpointUnknown` it deletes the record. If the key path or the
-    platform key cannot be emptied, no remove is sent and the record
-    is kept. On any other answer of the remove, or if it gets no
+    platform key cannot be emptied, a key path that holds nothing while
+    `endpoint-keys/` cannot be opened for the sync or synced included, no remove is
+    sent and the record is kept; nothing is shown, since the id is no
+    identity (step 2), and the next settle tries again. On any other answer of the remove, or if it gets no
     answer, the record is kept.
     A kept record is settled again at the next of the four moments
     at which a record is settled.
@@ -1388,13 +1395,59 @@ where focus lands — with its dialog changed for ADR-0067:
   set holds them; nothing on the remaining identities' screens changes.
 - **Its key path** is the first thing Remove takes, as ADR-0063
   decision 2 says (identity-key §5.3 step 5): a directory that holds
-  anything is left and Remove goes on; where nothing is at the path
-  (the key file is already missing), there is nothing to take, and
-  Remove goes on; every other failure to remove the entry stops
-  Remove before anything else is removed, and the
-  snackbar is `IdentityChangeFailed`'s Remove text; its words "Nothing
-  was changed" are then true. Remove never reports done while the key file
-  is still there.
+  anything is left and Remove goes on; the path is empty once what was
+  there is gone and the directory that held it (`endpoint-keys/`) has
+  synced, so that the absence survives a crash, both when this Remove
+  removed the entry and when it found nothing there (the key file
+  already missing, or taken by an earlier Remove), and Remove then goes
+  on (ADR-0063 decision 2, A 2026-11-30). An absent `endpoint-keys/`
+  has nothing to take and nothing to sync, and Remove goes on. Two
+  ways stop Remove at its key path:
+  - the entry cannot be removed: every failure to remove it, other
+    than a directory that holds anything, stops Remove before anything
+    else is removed, a directory in which the entry cannot even be
+    looked up (no search permission) included, and the snackbar is `IdentityChangeFailed`'s
+    Remove text; its words "Nothing was changed" are then true;
+  - once the entry is gone, removed now or found absent,
+    `endpoint-keys/` cannot be opened for the sync or synced: the key
+    is gone from the path, so Remove never says
+    that nothing was changed, and the key path is not emptied, so no
+    platform key is retired, no row is deleted and the device is not
+    asked to remove the endpoint. Remove ends as one that did not
+    finish, with `IdentityRemoveUnfinished` (the next item), whether
+    this Remove removed the key file or found none there, and Remove
+    chosen again ends the same until the directory syncs, then goes on.
+    The identity stays listed with `KeyMissing` and keeps its rows, so
+    this stop does not make it partly removed: it receives messages,
+    like any other identity whose key is missing, and
+    `IdentityPartlyRemoved` is not shown. A Remove again of an identity
+    an earlier Remove left partly removed that stops here ends as that
+    Remove did, with `IdentityRemoveUnfinishedRows`, its rows already
+    gone.
+  Remove never reports done while the key file is still there, nor
+  before its absence has synced.
+  **The words for a key Remove found already gone** (architect-cto's
+  question, REQUEST 01a22ad1-8d39): `IdentityRemoveUnfinished` stands
+  as it is for that case too. Its "Its key was removed" reports what
+  the dialog's key item (`IdentityRemoveKey`) said Remove would do,
+  and that is true when the snackbar shows: nothing is at the key
+  path, and no one can use the key. Which Remove took it, or whether
+  the file was lost before any Remove, changes nothing the person can
+  do next, which in every case is Remove again; and the cause, a
+  folder the device cannot save, is an implementation concept the
+  person cannot act on in the app (Nielsen's heuristic 2, match
+  between the system and the real world). **Alternative named:** words
+  of its own for the found-absent case, saying that the key was
+  already gone. Rejected: a second text for one state, that the person
+  would meet only after a Remove that already failed once and that
+  tells them nothing new to do. **Hypothesis:** a person who meets the
+  line after a key that was already missing chooses Remove again;
+  falsified if, in a test, such a person reads it as removing a key
+  that was still in use, or does not choose Remove again. What the
+  line does not say: that Remove again will finish while the directory
+  cannot sync. That cost is the ADR's (a directory that never syncs
+  holds Remove there for as long), and it is the same cost as a
+  Keystore alias that cannot be retired.
 - **Remove's order, and a Remove that does not finish** (ADR-0061
   decision 7 and ADR-0063 decision 2, as ruled on #751): Remove takes
   its key path first, then the platform key (the Keystore alias, on
@@ -1407,13 +1460,15 @@ where focus lands — with its dialog changed for ADR-0067:
   endpoint, is a Remove that did not finish, whatever the device
   answered: a refusal, and `Internal` too, since the client cannot tell
   a write that failed from a configuration left ahead of the running
-  device (ADR-0028, D1). The first five items below say what follows
-  such a failure; the sixth says how the client reads a lost answer,
+  device (ADR-0028, D1). So is a stop at the key path whose directory
+  cannot be synced ("Its key path" above). The first five items below
+  say what follows such a failure; the sixth says how the client reads a lost answer,
   and the last says when nothing of the identity is left:
   - The snackbar is `IdentityRemoveUnfinishedRows` when the
     identity's rows were deleted before the failure, and
-    `IdentityRemoveUnfinished` when they were not (a failure at the
-    Keystore alias, or at the deletion of the rows, refused), so that it says what was removed (ADR-0061
+    `IdentityRemoveUnfinished` when they were not (a key path whose
+    directory cannot be synced, "Its key path" above; a failure at the
+    Keystore alias; or the deletion of the rows, refused), so that it says what was removed (ADR-0061
     decision 7). Neither is ever `IdentityChangeFailed`, and neither
     has an Undo. Each names the identity by
     the name the Remove dialog showed. The dialog has closed and focus
@@ -1467,7 +1522,18 @@ where focus lands — with its dialog changed for ADR-0067:
     other state of §5.2 for that identity, `IdentityUnavailable`
     included while the device cannot store new messages (whose notice
     still shows): the closed session, not the device, is why it cannot
-    send. They are never shown after the process ends, when the
+    send. On its row in Your identities it also takes the place of
+    identity-key §4.2's third line, `KeyStateRow` with its warning
+    icon, though the key is gone (Remove's key step comes first): the
+    key went by the person's own Remove, and the line would give a
+    second reason for the one outcome, with no action of its own,
+    beside the one that names what ends it (Nielsen's heuristics 8,
+    aesthetic and minimalist design, and 9). The key's state is not
+    hidden: the page shows `KeyMissing`. Where there is no span — a
+    Remove that failed before its rows were deleted — and once the
+    span ends with the process, the identity is one whose key is
+    missing, and its row carries `KeyStateRow` as identity-key §4.2
+    says. The `IdentityPartlyRemoved` lines are never shown after the process ends, when the
     identity receives again (the next item). The line appears when
     Remove ends without finishing, as its dialog closes; while the
     dialog is open, the rows show what they showed before Remove was
@@ -1507,9 +1573,10 @@ where focus lands — with its dialog changed for ADR-0067:
     messages it received after the restart go with the rest of its
     rows.
   - Remove stays offered on that page. If the person chooses Remove
-    again, that Remove completes once the device removes the endpoint,
-    because
-    the key path now holds nothing to take. The Remove dialog is the
+    again, that Remove finds nothing at the key path and goes on once
+    `endpoint-keys/` syncs ("Its key path" above), and completes once
+    the device removes the endpoint; while the directory cannot sync,
+    it ends as the earlier Remove did, and deletes no row. The Remove dialog is the
     same as before: its key item (`IdentityRemoveKey`) still says that
     no one can use this identity again.
   - **The configuration is left ahead of the running device** (the
@@ -1797,7 +1864,7 @@ can, and the TalkBack rows of §14 are blocked until it does.
 | F26 | `CardDiscardChanges` opens on the add form, and closes (§6.2, "Leaving asks first") | as cards §5.2 gives it: Continue editing on opening; on Continue editing, the control that had focus when the dialog opened, or, if that control no longer exists, the control that cards §5.2's rule gives for that case; on Close without saving, where the leaving puts it | keyboard, with acceptance 10 (w) |
 | F27 | Try again under `IdentityAddWaitsSeed` (§6.2) | stays on Try again, inert, while the seed is asked; on a seed not answered, stays on Try again, enabled again; on a seed answered, as F25 | keyboard, with acceptance 10 (u) |
 | F28 | a settle finds a second identity while the card editor shows (§6.2, the settle) | if focus was on an item of the editor's overflow menu, the menu closes, and focus goes to the overflow button; when the overflow then holds no item (Make default and Turn off not offered there, cards §5.2), no overflow button is drawn, and focus goes to the page's title (rust-ui-dev-02's QUESTION 01a21fa9, U2); otherwise focus stays where it was | keyboard, with acceptance 10 (t)'s second variant, once with the first identity not the default (the overflow keeps an item, its Make default) and once with it the default (it keeps none) |
-| F29 | Remove chosen in the identity Remove dialog (§7, "While Remove runs") | stays on Remove, its accessible name `IdentityRemoving`, while it runs; Tab and Shift+Tab do not reach the disabled Cancel; when it ends done, F11; when it ends with `IdentityChangeFailed`, `IdentityRemoveUnfinished` or `IdentityRemoveUnfinishedRows`, the overflow button of the identity's page | keyboard, with acceptance 13's refusal run, its run with the unlink made to fail, a run whose remove answer is held past the add's wait, and 13a's run with a command held ahead of Remove's local steps; desktop screen reader: Remove read as "Removing {identity}" while it runs |
+| F29 | Remove chosen in the identity Remove dialog (§7, "While Remove runs") | stays on Remove, its accessible name `IdentityRemoving`, while it runs; Tab and Shift+Tab do not reach the disabled Cancel; when it ends done, F11; when it ends with `IdentityChangeFailed`, `IdentityRemoveUnfinished` or `IdentityRemoveUnfinishedRows`, the overflow button of the identity's page | keyboard, with acceptance 13's refusal run, its run with the unlink made to fail, its runs with `endpoint-keys/` at mode 0300, a run whose remove answer is held past the add's wait, and 13a's run with a command held ahead of Remove's local steps; desktop screen reader: Remove read as "Removing {identity}" while it runs |
 | F30 | Create ends Done with the identity made and not held yet (§6.2) | the title of the screen Done lands on: Your identities with two or more held before, the card editor with one; when the identity is held later, F28 in the card editor, and otherwise focus stays where it was | keyboard, with acceptance 11b's runs |
 | F31 | Make default leaves the identity page's overflow with no item (§6.2's settle, the overflow button's rule) | the page's title; on its Undo, as cards §9 item 1's focus table gives it (the overflow button, back with Make default); on an Undo the device refuses, the page's title, with no button drawn | keyboard, with acceptance 14a and its refused-Undo run |
 | F32 | Create is inert while the form's photo is being prepared, and the preparation ends (§6.2, "A photo still being prepared") | stays where it was throughout: on Create, Create stays focused while inert and after it takes input again; on a photo button, as cards §5.2's photo step gives it | keyboard, with acceptance 11e: focus on Create while the picture is prepared, once to each of its three ends; desktop screen reader: Create read as `IdentityAddPhotoPreparing` while inert |
@@ -1948,7 +2015,7 @@ front.
 | `IdentityOptions` | Identity options | an identity's page, its overflow button's accessible name (§6.2) | new text, proposal; the options of this identity, told apart from `AppOptions` and `MoreOptions` |
 | `IdentityRemoving` | Removing {identity} | Remove's accessible name in the identity Remove dialog while Remove runs (§7, "While Remove runs"); never visible text | new text, proposal; the identity is being removed now, and the button is not waiting to be pressed; as `IdentityCreating` |
 | `IdentityRemoveKey` | The key of {identity}. No one can use this identity again. | Remove dialog, an item of `IdentityRemoveLoses` | its key, so it can never be used again |
-| `IdentityRemoveUnfinished` | Could not finish removing {identity}. Its key was removed, but the identity is still here. Choose Remove again to finish. | snackbar after a Remove that failed after its key path was taken and before its rows were deleted (§7) | the key is gone, the identity is still there; Remove chosen again finishes it |
+| `IdentityRemoveUnfinished` | Could not finish removing {identity}. Its key was removed, but the identity is still here. Choose Remove again to finish. | snackbar after a Remove that failed after its key path was taken and before its rows were deleted, and after one that stopped at a key path, removed now or found empty, whose directory cannot be synced (§7, "Its key path", which says why one text serves both) | the key is gone, the identity is still there; Remove chosen again finishes it |
 | `IdentityRemoveUnfinishedRows` | Could not finish removing {identity}. Its key, conversations, contacts and card were removed. If this identity is still listed, choose Remove again. | snackbar after a Remove that failed after its rows were deleted, or whose answer from the device was lost, and before the device was known to have removed the endpoint (§7) | the key, conversations, contacts and card are gone; the identity may still be listed, or may leave the list a moment later or at the device's next start, so the text never says it is still here or that Remove again will finish it; while it is listed, Remove again is the way on |
 | `IdentityPartlyRemoved` | {identity} was only partly removed. It cannot send or receive. | the identity's row in Your identities and in the switcher, and its composer line in place of `ComposerAs`, from the end of a Remove that did not finish after deleting its rows until the identity leaves or the app's process ends (§7) | new text, proposal; Remove of this identity was begun and did not end; it sends and receives nothing now; never "right now" or "try again later", since waiting does not end it; never that Remove again will finish it (`IdentityRemoveUnfinishedRows`'s reason) |
 | `IdentityRemoveOthersKeep` | People who saved {identity} as a contact still have its name and photo. Their messages to it reach no one. To them, an identity that you add later is a different one. | Remove dialog | others keep its name and photo, their messages reach no one, a new identity is a different one to them |
@@ -2393,7 +2460,21 @@ are on `main` (§1), so no case waits on one.
     key file deleted before Remove is chosen (the page shows
     `KeyMissing`), Remove completes: the identity and everything that
     the first part of this item lists are gone, and no snackbar shows
-    `IdentityChangeFailed`. With the key file of a listed identity
+    `IdentityChangeFailed`. Desktop, two runs with `endpoint-keys/` at
+    mode 0300 while Remove runs, so that the entry can be removed and
+    the directory cannot be opened for its sync (app-core's
+    `a_key_directory_that_cannot_be_synced_ends_unfinished` makes it
+    so; not as root), one with the key file there and one with it
+    deleted before Remove is chosen: the snackbar is
+    `IdentityRemoveUnfinished`, never `IdentityChangeFailed`; focus is
+    on the overflow button; the key file is not at the path; the
+    identity is still listed with `KeyMissing` and its conversations,
+    contacts, trusted set and card are all still there, its row not
+    `IdentityPartlyRemoved`; the device still lists its id; Remove
+    chosen again with the mode unchanged ends the same; with the mode
+    set back to 0700, Remove chosen again completes. Android is not
+    run: no person sets the mode of the app's private directory, and
+    the client's code for the stop is the same. With the key file of a listed identity
     deleted, no Remove chosen, and `admin.endpoints.list` made to fail
     at the app's start and at a reconnection: its conversations,
     contacts and card are all still there, and are still there after a
@@ -2411,8 +2492,12 @@ are on `main` (§1), so no case waits on one.
     conversations, contacts and card are gone and it is named by its
     alias, its trusted set is unchanged (D2), and a message sent to it
     before the restart is not shown, its sender answered `no_route`;
+    in the run at the alias, its row in Your identities shows
+    `KeyStateRow` with its icon (identity-key §4.2) and not
+    `IdentityPartlyRemoved`;
     before the restart its row in Your identities and in the switcher
-    reads `IdentityPartlyRemoved`, and still does after the client
+    reads `IdentityPartlyRemoved`, the Your identities row with no
+    `KeyStateRow` line and no icon of it, and still does after the client
     reconnects to the device, with no lease taken for it; in one more
     run, the store is made to refuse writes after Remove has ended
     unfinished, and the row still reads `IdentityPartlyRemoved`, with
@@ -2427,7 +2512,8 @@ are on `main` (§1), so no case waits on one.
     is in front, `IdentityNotInFront`; in a run with no default, the
     first identity and this one on, the first identity's page offers
     no Turn off;
-    after the restart neither row shows it;
+    after the restart neither row shows it, and its row in Your
+    identities shows `KeyStateRow` with its icon;
     Remove chosen again completes as above, with no snackbar of
     failure. With a seam that drops the connection after the device has
     removed the endpoint and before the device's answer arrives: the

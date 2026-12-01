@@ -4930,6 +4930,7 @@ fn held_model(n: usize) -> UiModel {
             is_default: i == 0,
             unread: 0,
             not_sent: false,
+            key_problem: None,
         })
         .collect();
     model
