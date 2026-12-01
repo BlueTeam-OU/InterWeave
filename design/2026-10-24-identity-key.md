@@ -42,7 +42,7 @@ What part 2 adds and changes (§10): added `KeyReplace`,
 `KeyReplaceCarries`, `KeyReplaceKeepsList`, `KeyReplaceTurnsOff`,
 `KeyReplaceListOver`, `KeyReplaceOldNewer`, `KeyReplacePending`, `KeyReplaceConfirm`,
 `KeyReplacing`, `KeyReplaced`, `KeyReplacedBy`, `KeyReplaceFailed`,
-`KeyReplaceUnfinished`, `KeyReplaceTrustFull`, `KeyReplaceFinish`,
+`KeyReplaceUnfinished`, `KeyReplaceTrustFull`, `KeyReplaceTrustFullRemove`, `KeyReplaceFinish`,
 `KeyReplaceFinishTitle`, `KeyReplaceUnknown`, `KeyReplaceNewKeyMissing`, `KeyReplaceOpenNew`,
 `KeyReplaceNewRemove`, `KeyShareAgainDone`; brought back changed: `KeyShareAgainTitle`; reused
 unchanged from `design/2026-11-04-identities.md` §7: `IdentityRemoveLoses`,
@@ -625,8 +625,13 @@ already knows**:
   whose other identities already trust many people, and it can meet
   it with far fewer than that in any one identity. `KeyReplaceTrustFull`
   says what makes room: stopping trusting someone under an identity
-  other than this one and {new}, or removing an added identity other
-  than these two; either frees that identity's rows. Under this
+  other than this one and {new}, which frees that identity's rows.
+  Removing an added identity other than these two frees its rows
+  too, and `KeyReplaceTrustFullRemove`, a line of its own after it,
+  says so only where the node has such an identity: where the only
+  other identity is the first one, which has no Remove (identities
+  §7), the line is not shown, so nothing on the page points to a
+  removal the person cannot make. Under this
   identity or {new}, stopping trusting someone takes from {new} what
   the replacement is there to give it, so the line does not point
   there. It does not offer the first identity's removal, which the
@@ -1162,7 +1167,12 @@ blocked.
     completes, and the new identity lists P and Q once each. In a
     second run from the same start, W is removed: Finish replacing
     completes the same way. In a third, W is turned off: Finish
-    replacing ends as before, with `KeyReplaceTrustFull`.
+    replacing ends as before, with `KeyReplaceTrustFull`. In each
+    of these runs the page shows `KeyReplaceTrustFullRemove` after
+    `KeyReplaceTrustFull` while W is listed; from a start without W,
+    in which the first identity and the old one are each full in both
+    lists (16,384 rows, §12) so that the first copy is refused, it shows
+    `KeyReplaceTrustFull` and no `KeyReplaceTrustFullRemove`.
 34. On the first identity replaced, then the new identity removed: the
     record goes with it, and the first identity's page shows its block
     with Replace again and no `KeyReplacedBy`.
@@ -1305,7 +1315,8 @@ count.
 | `KeyReplacedBy` | {new} has replaced this identity. | §5.4, the first identity's page after it was replaced |
 | `KeyReplaceFailed` | *proposed:* InterWeave could not make the new identity. {identity} has not changed. Choose Replace with a new identity to try again. | §5.4, step 1 failed and no record left; true only because nothing of the old identity is touched before step 1 (§5.3) and because it is never shown while a record is kept |
 | `KeyReplaceUnfinished` | {new} was made to replace this identity, but the replacement did not finish. | §5.3, the old identity's page after a stop between steps 1 and 5 |
-| `KeyReplaceTrustFull` | *proposed, first sentence final:* InterWeave stopped before {new} trusted all the people that this identity trusts, because this device cannot hold more trusted people. To make room, stop trusting someone in an identity other than this one and {new}, or remove an identity you no longer use, other than these two. Then choose Finish replacing. | §5.3, under `KeyReplaceUnfinished` when step 2 stopped at the trust overlay's row bound; must say what did not finish and why; then (Q-bound (b), 2026-12-01) the two acts that make room, stopping trusting someone under an identity other than this one and {new} and removing an added identity other than these two, and Finish replacing after them; no figure, since the bound counts rows (two for one person trusted both ways) over every identity, which no screen shows; must not point to the first identity's removal (refused) or to Turn off (frees nothing) |
+| `KeyReplaceTrustFull` | *proposed, first sentence final:* InterWeave stopped before {new} trusted all the people that this identity trusts, because this device cannot hold more trusted people. To make room, stop trusting someone in an identity other than this one and {new}. Then choose Finish replacing. | §5.3, under `KeyReplaceUnfinished` when step 2 stopped at the trust overlay's row bound; must say what did not finish and why; then (Q-bound (b), 2026-12-01) the act that always makes room, stopping trusting someone under an identity other than this one and {new}, and Finish replacing after it; the removal is `KeyReplaceTrustFullRemove`'s; no figure, since the bound counts rows (two for one person trusted both ways) over every identity, which no screen shows; must not point to the first identity's removal (refused) or to Turn off (frees nothing) |
+| `KeyReplaceTrustFullRemove` | *proposed:* You can also make room by removing an identity that you no longer use, other than these two. | §5.3, after `KeyReplaceTrustFull`, only where the node has an added identity other than this one and {new}; must say the removal makes room and exclude the two identities of the replacement; never shown where the only other identity is the first one, whose removal the device refuses |
 | `KeyReplaceFinish` | *proposed:* Finish replacing | §5.3 action, in place of Replace; also the confirm of the dialog it opens over the list's bound |
 | `KeyReplaceFinishTitle` | *proposed:* Finish replacing {identity}? | §5.3, the title of the dialog Finish replacing opens when the list is still to be written and more conversations match than it holds |
 | `KeyReplaceUnknown` | *proposed:* InterWeave could not check whether the new identity was made. {identity} has not changed. Choose Replace with a new identity to check again. Checking again does not make a second new identity. If the check finds that the new identity was made, you can then finish replacing {identity} with it. | §5.4, a replaces record kept after a settle; must not say that anything failed or promise a fresh start, and must say that no second new identity is made |
