@@ -640,6 +640,22 @@ already knows**:
   it with far fewer than that in any one identity. `KeyReplaceTrustFull`
   says what makes room: stopping trusting someone under an identity
   other than this one and {new}, which frees that identity's rows.
+  That act always has an identity to be done in. This identity and
+  {new}, both on, each hold at most `MAX_ALLOWED_PEERS` (4,096) peers
+  in each of their two lists, since every peer an identity that is on
+  trusts is in the node's admission set, so they hold at most 8,192
+  rows each. A write of
+  the copy adds a row {new} lacks, so before it {new} holds fewer than
+  8,192, and after it the two hold at most 16,384, which the bound
+  admits: a write of the copy meets the bound only where another
+  identity holds rows. That identity can be the first one
+  turned off, by an earlier replacement or by Turn off, when it is
+  the only other: its trust stays (identities §7), it can still come
+  in front (cards §5.7.6), and its Trust page removes trust as for
+  any identity, since `admin.trust.set` refuses no write for a
+  turned-off endpoint (`LOCAL-IPC.md`). The Trust page of an identity
+  that is off offers Remove trust as when it is on, and acceptance 33
+  checks it.
   Removing an added identity other than these two frees its rows
   too, and `KeyReplaceTrustFullRemove`, a line of its own after it,
   says so only where the node has such an identity: where the only
@@ -1189,7 +1205,12 @@ blocked.
     while W is listed; from a start without W,
     in which the first identity and the old one are each full in both
     lists (16,384 rows, §12) so that the first copy is refused, it shows
-    `KeyReplaceTrustFull` and no `KeyReplaceTrustFullRemove`.
+    `KeyReplaceTrustFull` and no `KeyReplaceTrustFullRemove`. In that
+    start the first identity is turned off: brought in front, its Trust
+    page lists its peers with Remove trust on each; after Remove trust
+    on one, Finish replacing copies one peer, the new identity lists
+    that one peer only, and the page shows `KeyReplaceTrustFull` again
+    (§5.3, the act always has an identity).
 34. On the first identity replaced, then the new identity removed: the
     record goes with it, and the first identity's page shows its block
     with Replace again and no `KeyReplacedBy`.
@@ -1333,7 +1354,7 @@ count.
 | `KeyReplaceFailed` | *proposed:* InterWeave could not make the new identity. {identity} has not changed. Choose Replace with a new identity to try again. | §5.4, step 1 failed and no record left; true only because nothing of the old identity is touched before step 1 (§5.3) and because it is never shown while a record is kept |
 | `KeyReplaceUnfinished` | {new} was made to replace this identity, but the replacement did not finish. | §5.3, the old identity's page after a stop between steps 1 and 5 |
 | `KeyReplaceTrustFull` | *proposed, first sentence final:* InterWeave stopped before {new} trusted all the people that this identity trusts, because this device cannot hold more trusted people. To make room, stop trusting someone in an identity other than this one and {new}. Then choose Finish replacing. | §5.3, under `KeyReplaceUnfinished` when step 2 stopped at the trust overlay's row bound; must say what did not finish and why; then (Q-bound (b), 2026-12-01) the act that always makes room, stopping trusting someone under an identity other than this one and {new}, and Finish replacing after it; the removal is `KeyReplaceTrustFullRemove`'s; no figure, since the bound counts rows (two for one person trusted both ways) over every identity, which no screen shows; must not point to the first identity's removal (refused) or to Turn off (frees nothing) |
-| `KeyReplaceTrustFullRemove` | *proposed:* You can also make room by removing an identity that you no longer use, other than these two. | §5.3, after `KeyReplaceTrustFull`, only where the node has an added identity other than this one and {new}; must say the removal makes room and exclude the two identities of the replacement; never shown where the only other identity is the first one, whose removal the device refuses |
+| `KeyReplaceTrustFullRemove` | *proposed:* You can also make room by removing an identity that you added and no longer use, other than these two. | §5.3, after `KeyReplaceTrustFull`, only where the node has an added identity other than this one and {new}; must say the removal makes room and exclude the two identities of the replacement; must say the identity to remove is one the person added, since the first identity cannot be removed and is not one of the two, so without it the line reads as offering a removal the device refuses; never shown where the only other identity is the first one, whose removal the device refuses |
 | `KeyReplaceFinish` | *proposed:* Finish replacing | §5.3 action, in place of Replace; also the confirm of the dialog it opens over the list's bound |
 | `KeyReplaceFinishTitle` | *proposed:* Finish replacing {identity}? | §5.3, the title of the dialog Finish replacing opens when the list is still to be written and more conversations match than it holds |
 | `KeyReplaceUnknown` | *proposed:* InterWeave could not check whether the new identity was made. {identity} has not changed. Choose Replace with a new identity to check again. Checking again does not make a second new identity. If the check finds that the new identity was made, you can then finish replacing {identity} with it. | §5.4, a replaces record kept after a settle; must not say that anything failed or promise a fresh start, and must say that no second new identity is made |
