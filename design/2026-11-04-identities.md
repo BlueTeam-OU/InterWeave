@@ -697,7 +697,9 @@ pending-add record is written and no add is sent.
   F27). Nothing asks again on a timer. Create can be offered only after
   one
   of these: the person chooses Try again, a seed is answered on another
-  connection of the run, or a form is opened again. The fields take
+  connection of the run, a form is opened again, or, on Android, the
+  network service starts again under the form ("When the network
+  service stops or starts under the form", below). The fields take
   input throughout.
 - **A seed is answered while the line shows**: Create takes the place
   of the line and its Try again, and focus moves to Create if focus
@@ -771,6 +773,59 @@ gives no reason of its own: the app's `StorageDegraded` notice, shown
 once, names the cause, as for a refused Save (§15, "A card's Save while
 the store is degraded"). A form that is already open when the store
 becomes degraded is not closed: its Create ends as step 2 says.
+
+**When the network service stops or starts under the form** (Android;
+rust-ui-dev-01's QUESTION 01a233ae, answered (a)). On Android the
+network service can stop, or start again, while the add form is open
+and the app runs on: a Stay reachable change, a network refusal
+answered, a restart after a refused start. The person did not leave
+the form, and the app did not end, so this is neither a way of leaving
+nor the app's end ("The form is left", below). The form stays open as
+it was: its fields, the photo it shows (a preparation under way goes on
+and ends as "A photo still being prepared" says), the line shown above
+or in place of Create, its key, its record and the aliases it was
+refused. No dialog opens and focus stays where it was, except as the
+seed's bullets move it. The record stays the open form's: a settle at
+the service's new start skips it, as every settle skips the record of
+an open form, and it is settled when the form closes. What follows
+depends on whether a Create was chosen on the form:
+
+- **No Create chosen yet** (the form holds no key): a stop counts as a
+  seed not answered. `IdentityAddWaitsSeed` and Try again take Create's
+  place, whether Create was offered or its seed was being asked, and
+  focus moves as the seed's bullets say (§11 F25). Try again while the
+  service does not run asks the seed, the ask is not answered at once
+  (no connection opens), and the line stays, focus on Try again (§11
+  F27). When the service runs again, the form asks the seed once, as
+  Try again does, with Try again inert and its progress indicator; a
+  seed answered puts Create in place of the line (§11 F25), and one not
+  answered leaves the line as it was. This ask is not a timer: it is
+  made once per start of the service, and only while the line shows.
+- **A Create chosen** (the form holds a key): the form asks no seed,
+  since the seed was answered before its key was made, and the line it
+  shows stays. A Create running when the service stops ends as "The
+  outcome is unknown" says (the connection to the daemon dropping); a
+  Create chosen while the service does not run stops before its add,
+  since its connection does not open, and ends as "Refused, with
+  nothing created" says, which after an add that ended unknown is that
+  outcome again. This is what the desktop shows when its daemon stops
+  under the form (acceptance 11c; Android, 11f).
+
+While the service does not run, the form says what these lines say and
+nothing of its own: this note adds no string and no notice to the form
+for it. **Alternative named:** leave the form as Back does, and settle
+its record as the closing does (the question's (b)). Rejected: the
+person would lose the card and the photo they had made, without
+`CardDiscardChanges`, on an event they did not cause and cannot see
+(heuristics: user control and freedom; visibility of system status),
+and a form whose add ended unknown would close in the middle of its
+retry. The app already keeps a conversation's draft across the same
+change for the same reason (`crates/human/android-platform`'s
+`ViewSide`). **Alternative named:** keep Create, inert with its
+progress indicator, until the service runs. Rejected: the service may
+stay stopped (network access refused, for one), and an indicator with
+no end promises an outcome that may never come; the line names the
+state and gives the person Try again.
 
 **Create**, on a valid form (cards §5.2's input rules):
 
@@ -1860,7 +1915,7 @@ can, and the TalkBack rows of §14 are blocked until it does.
 | F22 | an identity leaves the list by §7's last item | the first of these cases that applies: when that identity's page or one of its screens was shown, the screen and focus that F11 gives after Remove done (cards §5.2, "Where it lands"); when one identity is left, Chats replaces Your identities and the switcher, if either was shown, as after a Remove done with one left, focus on Chats' title (cards §5.2); when focus was on that identity's row in Your identities or the switcher, the next row, else the previous (cards §5.2's list rule); otherwise focus stays where it was | keyboard, with acceptance 13's late-remove run, in four runs: one from that identity's page; one with focus on its row in the switcher, with a row after it; one with focus on its row when it is the switcher's last row; one with two identities held, so that one is left, and the switcher open. In each of the four runs, a reconnection to the device makes `admin.endpoints.list` answer |
 | F23 | Try again on Chats' failure row after a switch (§5.4) | the switch | keyboard, with acceptance 27's failing read |
 | F24 | Create finds the form's key gone (§6.2) | `IdentityAddKeyGone`, in Create's place | keyboard, with acceptance 10's runs (j), (p) and (q), the variant of (n), and 11a (d) |
-| F25 | the form's seed is not answered while focus is on the inert Create; or a seed is answered while `IdentityAddWaitsSeed` shows (§6.2) | in the first case, `IdentityAddWaitsSeed`; in the second, if focus was on the line or its Try again, Create, which takes their place; with focus elsewhere, focus stays where it was | keyboard, with acceptance 10 (u) |
+| F25 | the form's seed is not answered while focus is on Create, inert or offered (on Android, the network service stopping under the form, §6.2); or a seed is answered while `IdentityAddWaitsSeed` shows (§6.2) | in the first case, `IdentityAddWaitsSeed`; in the second, if focus was on the line or its Try again, Create, which takes their place; with focus elsewhere, focus stays where it was | keyboard, with acceptance 10 (u) |
 | F26 | `CardDiscardChanges` opens on the add form, and closes (§6.2, "Leaving asks first") | as cards §5.2 gives it: Continue editing on opening; on Continue editing, the control that had focus when the dialog opened, or, if that control no longer exists, the control that cards §5.2's rule gives for that case; on Close without saving, where the leaving puts it | keyboard, with acceptance 10 (w) |
 | F27 | Try again under `IdentityAddWaitsSeed` (§6.2) | stays on Try again, inert, while the seed is asked; on a seed not answered, stays on Try again, enabled again; on a seed answered, as F25 | keyboard, with acceptance 10 (u) |
 | F28 | a settle finds a second identity while the card editor shows (§6.2, the settle) | if focus was on an item of the editor's overflow menu, the menu closes, and focus goes to the overflow button; when the overflow then holds no item (Make default and Turn off not offered there, cards §5.2), no overflow button is drawn, and focus goes to the page's title (rust-ui-dev-02's QUESTION 01a21fa9, U2); otherwise focus stays where it was | keyboard, with acceptance 10 (t)'s second variant, once with the first identity not the default (the overflow keeps an item, its Make default) and once with it the default (it keeps none) |
@@ -2447,6 +2502,25 @@ are on `main` (§1), so no case waits on one.
     seed is answered. With a desktop screen reader, the first three
     runs announce `PhotoAdded` once, `PhotoUnusable` once and nothing
     (cards §5.2), and Create announces nothing of its own.
+11f. The network service stopping and starting under an open add form
+    (Android, the Pixel 9a). Needs a way to stop and start the service
+    while the form stays on screen, named by rust-ui-dev-01; until one
+    is named, this item is blocked, not passed. Three runs, each on a
+    form whose seed was answered, with text in Name and Family name and
+    a prepared photo. In the first, no Create chosen and focus on
+    Create: at the stop, the fields and the photo stay, no dialog
+    opens, `IdentityAddWaitsSeed` and Try again show in Create's place
+    and focus is on the line; Try again before the start leaves the
+    line and focus on Try again; at the start, one seed ask is seen in
+    the daemon's log, Create takes the line's place with focus on it
+    (it was on Try again), and Create ends Done with the card as typed.
+    In the second, a seam holds the add and the service is stopped
+    while Create runs: `IdentityAddUnknown` shows, the key file and the
+    record remain, the log shows the settle at the new start leaving
+    that record, no seed ask is seen, and Create after the start ends
+    Done with no second identity. In the third, the form shows
+    `IdentityAddFailed` at the stop: the line stays through the stop and
+    the start, and no seed ask is seen.
 12. Add offers no configured endpoint that is not an identity (an
     agent's), and lists none as an identity. *(`human-client-ui.md` §13 bullet 18.)*
 13. Remove: the dialog lists §7's items in order, with the key and
