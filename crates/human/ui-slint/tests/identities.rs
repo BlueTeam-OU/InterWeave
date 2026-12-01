@@ -1234,6 +1234,49 @@ fn a_row_whose_key_cannot_be_used_reads_key_state_row_after_its_short_id() {
     );
 }
 
+/// The key line's warning icon is drawn on the row whose key cannot be used
+/// alone, inside that row, at the line's start: left of the row's middle
+/// left to right, right of it right to left, on a wide window and a narrow
+/// one. Mutations: the icon removed from the line -- none drawn; the RTL
+/// branch's icon placed before the text -- on the left right to left.
+#[test]
+fn the_key_lines_icon_is_drawn_at_its_start_in_both_directions() {
+    let (mut view, mut model) = listed(&["a", "b"], 1000.0);
+    let mut identities = held(&["a", "b"]);
+    identities[1].key_problem = Some(KeyProblem::Exposed);
+    hold(&mut model, identities);
+    for rtl in [false, true] {
+        view.window().set_rtl(rtl);
+        for width in [1000.0, 390.0] {
+            resize(&view, width);
+            turn(&mut view, &mut model);
+            let icons: Vec<_> =
+                ElementHandle::find_by_element_type_name(view.window(), "IdWarningIcon").collect();
+            assert_eq!(icons.len(), 1, "b's row alone, rtl={rtl} {width}");
+            let row: Vec<_> = labelled(&view, "Name b")
+                .into_iter()
+                .filter(|e| e.accessible_description().is_some_and(|d| !d.is_empty()))
+                .collect();
+            let (row_at, row_size) = (row[0].absolute_position(), row[0].size());
+            let (at, size) = (icons[0].absolute_position(), icons[0].size());
+            assert!(
+                at.x >= row_at.x && at.x + size.width <= row_at.x + row_size.width,
+                "inside the row, rtl={rtl} {width}: {at:?} {row_at:?} {row_size:?}"
+            );
+            assert!(
+                at.y >= row_at.y && at.y + size.height <= row_at.y + row_size.height,
+                "inside the row, rtl={rtl} {width}: {at:?} {row_at:?} {row_size:?}"
+            );
+            let middle = row_at.x + row_size.width / 2.0;
+            assert_eq!(
+                at.x > middle,
+                rtl,
+                "at the line's start, rtl={rtl} {width}: {at:?} middle {middle}"
+            );
+        }
+    }
+}
+
 /// Identities acceptance 9's first clause (`human-client-ui.md` §13): on
 /// a profile at its 64 endpoints of which two are held identities and
 /// the rest routes, Your identities draws `IdentityLimit`, and Add opens

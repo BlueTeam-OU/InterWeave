@@ -285,9 +285,6 @@ component IdTextButton inherits FocusScope {
     }
 }
 
-// One line that may be a person's name: elided at its end inside a box
-// that clips it, as app.slint's OneLine (a stacked character's ink is
-// drawn wherever it reaches under `elide` alone).
 // The warning icon, app.slint's Glyph.error drawn the same (this file
 // cannot import app.slint, above), sized to a body-medium line.
 component IdWarningIcon inherits Path {
@@ -302,6 +299,9 @@ component IdWarningIcon inherits Path {
     accessible-role: none;
 }
 
+// One line that may be a person's name: elided at its end inside a box
+// that clips it, as app.slint's OneLine (a stacked character's ink is
+// drawn wherever it reaches under `elide` alone).
 component IdOneLine inherits Rectangle {
     in property <string> value;
     in property <length> font-size;
@@ -1033,8 +1033,10 @@ component IdListItem inherits FocusScope {
             }
             // The third line (identity-key section 4.2): the warning icon,
             // then KeyStateRow, both in error. The icon and the words carry
-            // it, the colour only repeats them; read in the row's
-            // description, so neither is a stop of its own.
+            // it, the colour only repeats them
+            // (`the_key_lines_icon_is_drawn_at_its_start_in_both_directions`);
+            // read in the row's description, so neither is a stop of its
+            // own (`a_row_whose_key_cannot_be_used_reads_key_state_row_after_its_short_id`).
             if root.item.key-line != "": HorizontalLayout {
                 spacing: 4px;
                 if !root.rtl: VerticalLayout {
