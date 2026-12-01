@@ -186,7 +186,10 @@ async fn the_row_follows_try_again_after_a_stopped_remove_in_its_act() {
         .execute(&a, Command::RetryKey, 11)
         .await
         .expect("held");
-    assert_eq!(told_keys(updates, &a), [OwnKey::Unusable(KeyProblem::Missing)]);
+    assert_eq!(
+        told_keys(updates, &a),
+        [OwnKey::Unusable(KeyProblem::Missing)]
+    );
     let held = roster.held_if_changed().expect("told in the same act");
     assert_eq!(row_key(&held, &a), Some(KeyProblem::Missing));
 }
@@ -204,7 +207,10 @@ async fn the_row_follows_a_save_after_a_stopped_remove_in_its_act() {
         photo: interweave_human_ui_model::PhotoEdit::Keep,
     };
     let updates = roster.execute(&a, save, 11).await.expect("held");
-    assert_eq!(told_keys(updates, &a), [OwnKey::Unusable(KeyProblem::Missing)]);
+    assert_eq!(
+        told_keys(updates, &a),
+        [OwnKey::Unusable(KeyProblem::Missing)]
+    );
     let held = roster.held_if_changed().expect("told in the same act");
     assert_eq!(row_key(&held, &a), Some(KeyProblem::Missing));
 }
