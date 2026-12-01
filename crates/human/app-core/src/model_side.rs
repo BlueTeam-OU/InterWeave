@@ -12,7 +12,8 @@ use interweave_human_transport_client::AddOutcome;
 use interweave_human_ui_model::{
     AddDone, AddEnding, AddForm, AddIntent, AddValues, ConnectGate, ConversationKey, FrontOutcome,
     HeldChange, HeldIdentity, HeldProblem, IdentityIntent, IdentityKey, Intent, Leave,
-    RemoveEnding, StartBusy, TrustInput, UiModel, UnlockFacts, ViewEvent, WindowEvent, WindowInput,
+    MigratedNotice, RemoveEnding, StartBusy, TrustInput, UiModel, UnlockFacts, ViewEvent,
+    WindowEvent, WindowInput,
 };
 use interweave_transport_api::EndpointId;
 
@@ -263,6 +264,12 @@ pub enum Problem {
     /// An own card was accepted and its share could not be recorded yet;
     /// the facade writes it again at each turn.
     ShareNotRecorded(Failure),
+    /// The store's row of what schema v14 discarded could not be read at
+    /// a start ([`crate::Start::migrated_unread`]): no migration notice
+    /// at that start, and the row stays. Said once per model side,
+    /// however many starts carry it
+    /// (`a_row_read_that_fails_is_one_problem_by_class`).
+    MigratedNotRead(Failure),
 }
 
 /// How many problems wait for [`ModelSide::take_problems`], at most; past
@@ -319,6 +326,13 @@ struct RootFacts {
     unlock: Option<UnlockFacts>,
     unlock_start: u64,
     unlock_seen: bool,
+    /// The migration notice: the client's, not an identity's (design
+    /// 2026-11-19-stage22-migration-notice.md section 3), so one for the
+    /// session, folded from every start any identity's model applies and
+    /// told to every model held -- a switch neither loses a notice not yet
+    /// acknowledged nor brings back one that was
+    /// (`the_migration_notice_is_the_sessions_across_switches_and_starts`).
+    migrated: MigratedNotice,
 }
 
 impl Default for RootFacts {
@@ -333,6 +347,7 @@ impl Default for RootFacts {
             unlock: None,
             unlock_start: 0,
             unlock_seen: false,
+            migrated: MigratedNotice::Absent,
         }
     }
 }
@@ -350,7 +365,9 @@ impl RootFacts {
             unlock,
             unlock_start,
             unlock_seen,
+            migrated,
         } = self;
+        model.migrated_notice(migrated);
         model.daemon_seen(daemon);
         model.network_access(network_allowed);
         model.authentication_needed(authentication_needed);
@@ -405,6 +422,9 @@ pub struct ModelSide<S: Surface, O: Opener> {
     /// calls [`Self::page_turn`], which draws them and takes what the
     /// person did on them. False until it says so ([`Self::carries_pages`]).
     pages: bool,
+    /// [`Problem::MigratedNotRead`] was said: a relist carries the same
+    /// failed read again, and the root logs it once.
+    migrated_unread_said: bool,
 }
 
 impl<S: Surface, O: Opener> ModelSide<S, O> {
@@ -427,6 +447,7 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
             facts: RootFacts::default(),
             add: AddSide::default(),
             pages: false,
+            migrated_unread_said: false,
         }
     }
 
@@ -1072,12 +1093,19 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
             return false;
         };
         let (named, mut behind) = self.behind.remove(i);
+        let started = matches!(update, Update::Started(_));
         // The update is applied as the front's would be, then the models
         // go back: applying touches neither the surface nor the opener.
         self.exchange(&mut behind);
         self.apply(update);
         self.exchange(&mut behind);
         self.behind.insert(i, (named, behind));
+        // A start folds the migration notice into the facts and tells
+        // every model; the front's model was out of the list while it
+        // applied, so it is told now.
+        if started {
+            self.tell_all();
+        }
         true
     }
 
@@ -1300,6 +1328,19 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
         self.tell_all();
     }
 
+    /// The person pressed the migration notice's OK earlier in this
+    /// process, through a model side made before this one: a root that
+    /// makes its model side again (Android's, at an Activity made again
+    /// or a link reattached) tells it so, and no later start brings the
+    /// notice back, though the facade that carries OK's command out may
+    /// still read the row (design 2026-11-19-stage22-migration-notice.md
+    /// section 5; `a_model_told_of_an_earlier_ok_shows_no_notice_from_a_later_start`).
+    /// Sends no command: the earlier OK's model sent it.
+    pub fn migrated_acknowledged(&mut self) {
+        self.facts.migrated = self.facts.migrated.acknowledged();
+        self.tell_all();
+    }
+
     /// The unlock note's facts as the platform says them, the count of
     /// the start they are from, and whether its P-up line was seen.
     pub fn unlock_facts(&mut self, facts: Option<UnlockFacts>, start: u64, seen: bool) {
@@ -1346,7 +1387,17 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
             kept,
             contacts,
             identity,
+            migrated,
+            migrated_unread,
         } = start;
+        if let Some(why) = migrated_unread
+            && !self.migrated_unread_said
+        {
+            self.migrated_unread_said = true;
+            self.problem(Problem::MigratedNotRead(why));
+        }
+        self.facts.migrated = self.facts.migrated.found(migrated);
+        self.tell_all();
         self.model.started(pending, summaries, counted_through);
         self.hidden_unread = undecodable_unread;
         self.hidden_other = undecodable_other;
@@ -1924,6 +1975,14 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
                 self.model.hide_conversation(&key);
                 return None;
             }
+            // Gone for the session, in every identity's model, before the
+            // delete is answered: a refused delete changes nothing the
+            // person sees (design section 5).
+            Intent::AcknowledgeMigrated => {
+                self.facts.migrated = self.facts.migrated.acknowledged();
+                self.tell_all();
+                Command::ForgetMigrated
+            }
             Intent::Reopen => Command::Reopen,
             Intent::RecheckStorage => Command::RecheckStorage,
             Intent::ReadTrust => Command::ReadTrust,
@@ -2212,7 +2271,130 @@ mod tests {
             kept: 0,
             contacts: Ok(Vec::new()),
             identity: None,
+            migrated: None,
+            migrated_unread: None,
         }))
+    }
+
+    /// Every start whose read of the migration row failed, a relist's
+    /// included, carries the class; the model side says it once, as a
+    /// problem the root logs, and shows no notice. Mutation: `started`
+    /// not keeping `migrated_unread_said` says it twice and fails the
+    /// count.
+    #[test]
+    fn a_row_read_that_fails_is_one_problem_by_class() {
+        let unread = || {
+            let Update::Started(mut start) = started(0, 0) else {
+                unreachable!("a start")
+            };
+            start.migrated_unread = Some(Failure::Corrupt);
+            Update::Started(start)
+        };
+        let mut side = ModelSide::new(Nothing, Nothing);
+        side.hold(&[first(), second()], &first());
+        side.apply_as(&first(), unread());
+        side.apply_as(&second(), unread());
+        side.apply_as(&first(), unread());
+        let said: Vec<Problem> = side
+            .take_problems()
+            .into_iter()
+            .filter(|p| matches!(p, Problem::MigratedNotRead(_)))
+            .collect();
+        assert_eq!(said, [Problem::MigratedNotRead(Failure::Corrupt)]);
+        assert!(!side.model().migrated_banner());
+    }
+
+    /// A start carrying the store's migration row, `None` for none.
+    fn started_with(migrated: Option<interweave_human_ui_model::MigratedCounts>) -> Update {
+        let Update::Started(mut start) = started(0, 0) else {
+            unreachable!("a start")
+        };
+        start.migrated = migrated;
+        Update::Started(start)
+    }
+
+    /// The migration notice is the session's, not an identity's (design
+    /// 2026-11-19-stage22-migration-notice.md section 3): a start applied
+    /// to the identity behind shows the banner on the front's Chats, a
+    /// switch keeps it, OK takes it from every model and issues the delete
+    /// once, and neither a later start carrying the row again -- the
+    /// delete may have been refused -- nor a switch brings it back.
+    /// Mutations: `apply_as` not telling every model after a start behind
+    /// fails "the front shows it"; OK not folded into the facts fails the
+    /// assertion right after OK; the facts' notice replaced by a fresh
+    /// one's `found` at each start fails the one after the start that
+    /// carries no row.
+    #[test]
+    fn the_migration_notice_is_the_sessions_across_switches_and_starts() {
+        let counts = interweave_human_ui_model::MigratedCounts {
+            not_sent: 1,
+            ..interweave_human_ui_model::MigratedCounts::default()
+        };
+        let mut side = ModelSide::new(Nothing, Nothing);
+        side.hold(&[first(), second()], &first());
+        side.apply_as(&first(), started_with(None));
+        assert!(
+            !side.model().migrated_banner(),
+            "control: no row, no banner"
+        );
+
+        side.apply_as(&second(), started_with(Some(counts)));
+        assert!(side.model().migrated_banner(), "the front shows it");
+        assert!(side.model_of(&second()).expect("held").migrated_banner());
+        // A start carrying no row (its read failed) takes nothing away.
+        side.apply_as(&first(), started_with(None));
+        assert!(side.model().migrated_banner());
+
+        assert!(side.switch(&second(), |_| {}));
+        assert!(side.model().migrated_banner(), "a switch keeps it");
+        assert_eq!(
+            side.command_for(Intent::AcknowledgeMigrated),
+            Some(Command::ForgetMigrated)
+        );
+        assert!(!side.model().migrated_banner());
+        assert!(side.switch(&first(), |_| {}));
+        assert!(
+            !side.model().migrated_banner(),
+            "gone for the identity behind too"
+        );
+
+        side.apply_as(&first(), started_with(Some(counts)));
+        side.apply_as(&second(), started_with(Some(counts)));
+        assert!(!side.model().migrated_banner(), "a later start: still gone");
+        assert!(side.switch(&second(), |_| {}));
+        assert!(!side.model().migrated_banner(), "and after a switch");
+        assert_eq!(
+            side.command_for(Intent::AcknowledgeMigrated),
+            None,
+            "a second OK deletes nothing"
+        );
+    }
+
+    /// A model side made again after OK, told so, shows no notice from a
+    /// later start of any identity it holds, sends no second delete, and a
+    /// switch does not bring the notice back. Mutation:
+    /// `migrated_acknowledged` not folding into the facts fails the first
+    /// assertion after the starts.
+    #[test]
+    fn a_model_told_of_an_earlier_ok_shows_no_notice_from_a_later_start() {
+        let counts = interweave_human_ui_model::MigratedCounts {
+            not_sent: 1,
+            ..interweave_human_ui_model::MigratedCounts::default()
+        };
+        let mut control = ModelSide::new(Nothing, Nothing);
+        control.hold(&[first(), second()], &first());
+        control.apply_as(&second(), started_with(Some(counts)));
+        assert!(control.model().migrated_banner(), "control: not told");
+
+        let mut side = ModelSide::new(Nothing, Nothing);
+        side.hold(&[first(), second()], &first());
+        side.migrated_acknowledged();
+        side.apply_as(&first(), started_with(Some(counts)));
+        side.apply_as(&second(), started_with(Some(counts)));
+        assert!(!side.model().migrated_banner());
+        assert!(side.switch(&second(), |_| {}));
+        assert!(!side.model().migrated_banner(), "nor behind");
+        assert_eq!(side.command_for(Intent::AcknowledgeMigrated), None);
     }
 
     fn relisted(undecodable: usize) -> Update {
@@ -2252,6 +2434,8 @@ mod tests {
             kept: 3,
             contacts: Ok(Vec::new()),
             identity: None,
+            migrated: None,
+            migrated_unread: None,
         })));
         assert_eq!(side.kept_rows(), 3);
         side.apply(Update::SummariesListed {

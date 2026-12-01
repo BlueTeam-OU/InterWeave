@@ -1795,6 +1795,54 @@ ui_texts! {
     IdentityChangeUnknownDefaultOne => "Could not tell whether the default was set. This page shows the result once it is known.",
     /// The same, two or more identities held.
     IdentityChangeUnknownDefault => "Could not tell whether {identity} is now the default. This page shows the result once it is known.",
+    /// THE STAGE 22 MIGRATION NOTICE
+    /// (design/2026-11-19-stage22-migration-notice.md §7; every value
+    /// below language-culture-en's final English, j386): the banner on
+    /// Chats, whose one action is [`UiText::Details`]. Names no peer and no
+    /// identity, as none of these does.
+    MigratedBanner => "This update removed some saved items.",
+    /// The dialog's title.
+    MigratedTitle => "What this update removed",
+    /// A pending row never attempted: not sent, and never sent now.
+    MigratedNotSentOne => "{n} message you were sending was not sent. InterWeave will not send it.",
+    /// The same, `{n}` other than 1.
+    MigratedNotSent => "{n} messages you were sending were not sent. InterWeave will not send them.",
+    /// A pending row attempted before the update: may have reached the
+    /// peer, never said as not sent.
+    MigratedMayHaveReachedOne => "{n} message you were sending may have reached the peer before the update. InterWeave will not send it again.",
+    /// The same, `{n}` other than 1.
+    MigratedMayHaveReached => "{n} messages you were sending may each have reached its peer before the update. InterWeave will not send them again.",
+    /// An unread contact card proposal.
+    MigratedCardsOne => "{n} contact card that you had not accepted or declined was removed. The sender can share it again.",
+    /// The same, `{n}` other than 1.
+    MigratedCards => "{n} contact cards that you had not accepted or declined were removed. The senders can share their cards again.",
+    /// An unread message, never a card.
+    MigratedUnreadOne => "{n} unread message was removed.",
+    /// The same, `{n}` other than 1.
+    MigratedUnread => "{n} unread messages were removed.",
+    /// A kept message.
+    MigratedKeptOne => "{n} message you had kept was removed.",
+    /// The same, `{n}` other than 1.
+    MigratedKept => "{n} messages you had kept were removed.",
+    /// A conversation with no accepted card behind it.
+    MigratedConversationsOne => "{n} conversation was removed. You had not accepted a contact card from the other person.",
+    /// The same, `{n}` other than 1.
+    MigratedConversations => "{n} conversations were removed. In each, you had not accepted a contact card from the other person.",
+    /// A contact deleted with its last route.
+    MigratedContactsOne => "{n} contact was removed. You had not accepted a contact card from them.",
+    /// The same, `{n}` other than 1.
+    MigratedContacts => "{n} contacts were removed. You had not accepted a contact card from any of them.",
+    /// A contact joined to another contact of the same person.
+    MigratedCombinedOne => "{n} contact was merged into another contact of the same person. The contact it was merged into stays, but the name and notes you had given the merged one were removed.",
+    /// The same, `{n}` other than 1.
+    MigratedCombined => "{n} contacts were each merged into another contact of the same person. The contacts they were merged into stay, but the names and notes you had given the merged ones were removed.",
+    /// Why it happened, and that the app cannot show which items.
+    MigratedWhy => "InterWeave now recognizes each contact by the key on the contact card you accepted from them. Conversations and contacts without an accepted contact card could not stay. InterWeave cannot show which items were removed.",
+    /// What stayed.
+    MigratedKeptWhat => "Your contacts with an accepted contact card, and your conversations with them, are still in InterWeave.",
+    /// The dialog's one action: acknowledges, and the notice does not
+    /// return. Not Close, which elsewhere dismisses with no effect.
+    MigratedOk => "OK",
 }
 
 /// Where the transport runtime runs, which decides how a text that names

@@ -398,6 +398,35 @@ fn switch_back_over_an_unsaved_page_asks_first() {
     assert_eq!(window(&side).get_cards_page(), CardsPage::Identities);
 }
 
+/// Switch back over an unsaved page, then Continue editing (cards §5.2,
+/// §5.7.3, acceptance 20): the snackbar closed when Switch back was
+/// pressed and stays gone -- shown again it would offer the switch the
+/// person just declined -- and focus goes to the switch, Switch back
+/// being gone with its snackbar. Mutations, each seen to fail here:
+/// `SwitchBack` leaving its snackbar up (the model's assert); Continue
+/// editing on a held switch returning focus to `cards-title` instead of
+/// `identity-switch`.
+#[test]
+fn switch_back_then_continue_editing_leaves_the_snackbar_gone_and_focus_on_the_switch() {
+    let mut side = two_held();
+    switch_to(&mut side, "Bruno");
+    page_with_a_change(&mut side, "Bruno");
+    assert!(shows_switch_back(&side), "the snackbar is up before");
+    press(&mut side, text(UiText::SwitchBack));
+    assert!(window(&side).get_own_discard_open(), "asked");
+
+    press(&mut side, text(UiText::KeepEditing));
+    assert!(!window(&side).get_own_discard_open());
+    assert_eq!(side.front(), Some(&second()), "nothing switched");
+    assert_eq!(window(&side).get_own_given(), "Grace", "nothing lost");
+    assert!(
+        side.model().identities().switch_snackbar().is_none(),
+        "the model holds no snackbar"
+    );
+    assert!(!shows_switch_back(&side), "none drawn");
+    assert_eq!(window(&side).get_focus_id(), "identity-switch");
+}
+
 fn shows_switch_back(side: &Side) -> bool {
     !labelled(side, text(UiText::SwitchBack)).is_empty()
 }

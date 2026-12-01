@@ -32,6 +32,7 @@ mod harness;
 mod identities;
 mod kept_disable;
 mod lifecycle;
+mod migrated;
 mod opening;
 mod package;
 mod reading;
