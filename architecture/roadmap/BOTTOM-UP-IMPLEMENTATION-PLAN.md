@@ -8456,6 +8456,26 @@ released upgrade that discards a person's pending messages without a
 word is the case the criterion exists for; and the stage does not
 close without it.
 
+*Met 2026-12-01.* The notice reached `main` with #807 (merge
+8b5c78775, rust-ui-dev-02), on the desktop and on Android: the app-core
+facade reads the row at each start of a session and deletes it on the
+person's OK. What this note owed is carried by
+`crates/human/app-core/tests/migrated.rs`:
+`the_start_carries_the_counts_and_ok_deletes_the_row`,
+`without_ok_the_row_outlives_the_session` and
+`an_acknowledgement_the_store_refuses_leaves_the_row_and_degrades_the_session`;
+a row the client cannot read is not shown at that start and stays
+(`a_row_that_cannot_be_read_shows_no_notice_and_stays`). So a tree
+from that merge on shows the notice, and the bar on a release from a
+tree that runs v14 is lifted for it; `clients/human/STATE.md`
+§Migrations says the deferral in the past tense from the same day.
+What that pull request's own account leaves unproved, not run for this
+record and carried to the stage's close: the notice on a phone (the
+Android target is checked for its build and no device run was made),
+the desktop's screen-reader reading order, and its two rendered
+desktop cases, which need a hooked build and are run by hand, not by
+CI.
+
 **2026-11-25, step 1's wiring may land before the administrative
 methods, with the first identity alone.** Ruled for rust-ui-dev-02
 (their QUESTION 01a21199-ebc6 and REPLY 01a2119d-6077; architect-cto's
