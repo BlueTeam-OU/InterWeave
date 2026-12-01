@@ -1450,6 +1450,7 @@ mod tests {
                 is_default: false,
                 unread: 0,
                 not_sent: false,
+                key_problem: None,
             })
             .collect()
     }

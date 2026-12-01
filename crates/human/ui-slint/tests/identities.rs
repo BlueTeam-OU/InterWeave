@@ -20,8 +20,9 @@ use interweave_human_chat_protocol::{HumanChatV2, MessageKind};
 use interweave_human_client_api::{Origin, Received};
 use interweave_human_core::RowId;
 use interweave_human_ui_model::{
-    ConversationKey, HeldIdentity, IdentityIntent, IdentityKey, IdentityState, Intent, RuntimeHost,
-    Said, UiModel, UiText, cluster, isolated, placeholder_en,
+    ConversationKey, HeldIdentity, IDENTITY_CAP, IdentityIntent, IdentityKey, IdentityState,
+    Intent, KeyProblem, ProfileEndpoint, ProfileFacts, RuntimeHost, Said, UiModel, UiText, cluster,
+    isolated, placeholder_en,
 };
 use interweave_human_ui_slint::{CardsPage, View, ViewEvent};
 use slint::Model as _;
@@ -49,6 +50,7 @@ fn held(tags: &[&str]) -> Vec<HeldIdentity> {
             is_default: i == 0,
             unread: 0,
             not_sent: false,
+            key_problem: None,
         })
         .collect()
 }
@@ -1193,6 +1195,132 @@ fn a_row_speaks_its_name_short_id_default_and_in_use() {
         drawn,
         [key("a").short(), key("b").short(), key("c").short()]
     );
+}
+
+/// Identity-key §4.2 and §8 (acceptance 3): the row of the identity whose
+/// key cannot be used draws `KeyStateRow` as its third line and reads it
+/// straight after the short id ("{name}, {route label}, key cannot be
+/// used"); the other row draws and reads none; the row still opens its
+/// page. Mutation: the key line left out of the description, or drawn on
+/// every row.
+#[test]
+fn a_row_whose_key_cannot_be_used_reads_key_state_row_after_its_short_id() {
+    let (mut view, mut model) = listed(&["a", "b"], 1000.0);
+    let mut identities = held(&["a", "b"]);
+    identities[1].key_problem = Some(KeyProblem::Damaged);
+    hold(&mut model, identities);
+    turn(&mut view, &mut model);
+    assert!(list_drawn(&view));
+    let line = en(UiText::KeyStateRow);
+    let rows = view.window().get_id_list().rows;
+    let drawn: Vec<String> = (0..rows.row_count())
+        .filter_map(|i| rows.row_data(i))
+        .map(|r| r.key_line.to_string())
+        .collect();
+    assert_eq!(drawn, [String::new(), line.to_owned()], "b's row alone");
+    let id_line = |tag: &str| en(UiText::IdentityIdLabel).replace("{short}", &key(tag).short());
+    let b = row_description(&view, "b");
+    assert!(
+        b.starts_with(&format!("{}. {line}", id_line("b"))),
+        "read after the short id: {b:?}"
+    );
+    let a = row_description(&view, "a");
+    assert!(!a.contains(line), "{a:?}");
+    tab_to(&view, "identities-row:1", 12);
+    press(&view, Key::Return);
+    assert_eq!(
+        turn(&mut view, &mut model),
+        [IdentityIntent::OpenRow(key("b"))]
+    );
+}
+
+/// The key line's warning icon is drawn on the row whose key cannot be used
+/// alone, inside that row, at the line's start: left of the row's middle
+/// left to right, right of it right to left, on a wide window and a narrow
+/// one. Mutations: the icon removed from the line -- none drawn; the RTL
+/// branch's icon placed before the text -- on the left right to left.
+#[test]
+fn the_key_lines_icon_is_drawn_at_its_start_in_both_directions() {
+    let (mut view, mut model) = listed(&["a", "b"], 1000.0);
+    let mut identities = held(&["a", "b"]);
+    identities[1].key_problem = Some(KeyProblem::Exposed);
+    hold(&mut model, identities);
+    for rtl in [false, true] {
+        view.window().set_rtl(rtl);
+        for width in [1000.0, 390.0] {
+            resize(&view, width);
+            turn(&mut view, &mut model);
+            let icons: Vec<_> =
+                ElementHandle::find_by_element_type_name(view.window(), "IdWarningIcon").collect();
+            assert_eq!(icons.len(), 1, "b's row alone, rtl={rtl} {width}");
+            let row: Vec<_> = labelled(&view, "Name b")
+                .into_iter()
+                .filter(|e| e.accessible_description().is_some_and(|d| !d.is_empty()))
+                .collect();
+            let (row_at, row_size) = (row[0].absolute_position(), row[0].size());
+            let (at, size) = (icons[0].absolute_position(), icons[0].size());
+            assert!(
+                at.x >= row_at.x && at.x + size.width <= row_at.x + row_size.width,
+                "inside the row, rtl={rtl} {width}: {at:?} {row_at:?} {row_size:?}"
+            );
+            assert!(
+                at.y >= row_at.y && at.y + size.height <= row_at.y + row_size.height,
+                "inside the row, rtl={rtl} {width}: {at:?} {row_at:?} {row_size:?}"
+            );
+            let middle = row_at.x + row_size.width / 2.0;
+            assert_eq!(
+                at.x > middle,
+                rtl,
+                "at the line's start, rtl={rtl} {width}: {at:?} middle {middle}"
+            );
+        }
+    }
+}
+
+/// Identities acceptance 9's first clause (`human-client-ui.md` §13): on
+/// a profile at its 64 endpoints of which two are held identities and
+/// the rest routes, Your identities draws `IdentityLimit`, and Add opens
+/// nothing, focus going to the limit's line; with one endpoint fewer the
+/// line is gone. The count is the endpoint list's, never the number
+/// held. Mutation: `can_add` counting the identities held -- no line at
+/// the bound.
+#[test]
+fn at_the_profiles_bound_add_shows_the_limit_whatever_the_number_held() {
+    let (mut view, mut model) = listed(&["a", "b"], 1000.0);
+    let routes: Vec<String> = (0..IDENTITY_CAP - 2).map(|n| format!("route{n}")).collect();
+    let mut tags = vec!["a", "b"];
+    tags.extend(routes.iter().map(String::as_str));
+    let facts = |n: usize| ProfileFacts {
+        endpoints: tags[..n]
+            .iter()
+            .map(|t| ProfileEndpoint {
+                key: key(t),
+                on: true,
+            })
+            .collect(),
+        default: Some(key("a")),
+    };
+    let limit = en(UiText::IdentityLimit);
+
+    model
+        .identities_mut()
+        .profile_told(facts(IDENTITY_CAP))
+        .expect("64 endpoints");
+    turn(&mut view, &mut model);
+    assert_eq!(labelled(&view, limit).len(), 1, "the limit's line");
+    one(&view, en(UiText::AddIdentity)).invoke_accessible_default_action();
+    assert_eq!(turn(&mut view, &mut model), [IdentityIntent::Add]);
+    turn(&mut view, &mut model);
+    assert!(list_drawn(&view), "no form opened");
+    assert_eq!(focus_id(&view), "identities-limit");
+
+    model
+        .identities_mut()
+        .profile_told(facts(IDENTITY_CAP - 1))
+        .expect("63 endpoints");
+    turn(&mut view, &mut model);
+    assert!(labelled(&view, limit).is_empty(), "below the bound");
+    assert!(model.identities().can_add());
 }
 
 /// Plan §1.1, "Root can add": Add an identity is drawn only on a root

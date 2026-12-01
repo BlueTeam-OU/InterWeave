@@ -258,8 +258,8 @@ pub struct Roster<B: SessionBinding, A: AdminBinding> {
     tried_again: BTreeSet<EndpointId>,
     /// The held identities as last told ([`Self::held_if_changed`]).
     told: Option<Vec<HeldIdentity>>,
-    /// Something ran that may change what is told: a turn with updates,
-    /// or a command. Set at build, so the first ask tells.
+    /// Something ran that may change what is told: set by each path that
+    /// may change a row, and at build, so the first ask tells.
     stale: bool,
     /// The first identity's seed, a clone given to every held client.
     seed: FirstSeed,
@@ -817,6 +817,23 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
         self.held_more.push(endpoint);
         self.stale = true;
         Ok(())
+    }
+
+    /// Every held identity's windowed start ([`FacadeSide::start`]), in
+    /// the order held: what a view that lists again is told. Each start
+    /// tells its page the identity's own view, so the rows are read again
+    /// with it (`the_row_follows_a_start_after_a_stopped_remove`).
+    pub fn start(&mut self) -> Vec<(EndpointId, Result<Start, StoreError>)> {
+        let held: Vec<EndpointId> = self.held().cloned().collect();
+        let starts = held
+            .into_iter()
+            .filter_map(|identity| {
+                let start = self.side_mut(&identity)?.start();
+                Some((identity, start))
+            })
+            .collect();
+        self.stale = true;
+        starts
     }
 
     /// The identities held since this was last asked
@@ -1733,8 +1750,8 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
     /// The held identities as the view is told them
     /// ([`interweave_human_ui_model::Identities::held_changed`]), in held
     /// order, when they may have changed since last told and did: `None`
-    /// otherwise. Read again only after a turn that brought updates or a
-    /// command, so an idle client reads and tells nothing
+    /// otherwise. Read again only after something marked them stale, so an
+    /// idle client reads and tells nothing
     /// (`the_held_identities_are_told_at_start_and_on_change_alone`).
     pub fn held_if_changed(&mut self) -> Option<Vec<HeldIdentity>> {
         if !std::mem::take(&mut self.stale) {
@@ -1751,7 +1768,8 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
     /// Each held identity as its row reads it: its card's name and unread
     /// count from the store (a read that fails keeps what was last told),
     /// its alias, its state ([`identity_state`]), whether it is the first
-    /// or the default, whether a message of it was not sent.
+    /// or the default, whether a message of it was not sent, and why its
+    /// own key cannot be used ([`FacadeSide::row_key_problem`]).
     fn held_identities(&mut self) -> Vec<HeldIdentity> {
         let mut out = Vec::with_capacity(self.held.len());
         for (i, held) in self.held.iter().enumerate() {
@@ -1809,6 +1827,14 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
                 unread,
                 // What its closed side last reported is of rows gone.
                 not_sent: !closed && held.side.not_sent(),
+                // A partly removed identity's key file is gone: its page
+                // reads `KeyMissing` (identities section 7), whatever
+                // key its closed side still holds.
+                key_problem: if closed {
+                    Some(interweave_human_ui_model::KeyProblem::Missing)
+                } else {
+                    held.side.row_key_problem()
+                },
             });
         }
         out
