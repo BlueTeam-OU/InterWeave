@@ -5218,6 +5218,9 @@ export component AppWindow inherits Window {
     callback id-your-identities();
     callback id-snack-pressed(int);
     callback id-snack-closed(int);
+    // CardDiscardChanges asked for the model's held switch, answered:
+    // true for Close without saving.
+    callback id-discard-answered(bool);
     // Your identities (cards section 5.1), drawn as a card page: the app
     // options' item reads its title and opens it while two or more are
     // held (`id-listed`), and Your card with one.
@@ -6036,7 +6039,7 @@ export component AppWindow inherits Window {
     // "Leaving asks first"), with an unsaved change asks first, and on
     // Close without saving the way taken goes on -- 0 Back, 1 the
     // conversation picked (its handle below), 2 Trust, 3 Peers, 4
-    // Contacts
+    // Contacts, 5 an identity switch the model holds (`ask-for-switch`)
     // (`a_conversation_picked_beside_the_editor_with_a_change_asks_first`,
     // `a_page_from_the_app_options_with_a_change_asks_first`,
     // `another_page_from_a_filled_add_form_asks_and_goes_on_after_close_without_saving`).
@@ -6063,11 +6066,7 @@ export component AppWindow inherits Window {
             }
             return true;
         }
-        // A partly removed identity's page draws no field to hold a
-        // change (identities section 7).
-        if (root.cards-page != CardsPage.own-card || root.own-discard-open
-            || root.page-key-missing != ""
-            || !root.own-card-unsaved(root.own-given, root.own-surname)) {
+        if (root.own-discard-open || !root.editor-unsaved()) {
             return false;
         }
         root.own-discard-then = then;
@@ -6075,6 +6074,28 @@ export component AppWindow inherits Window {
         root.own-discard-return = back-to;
         root.own-discard-open = true;
         return true;
+    }
+    // Whether the own card's editor -- the card editor, or an identity's
+    // page -- shows with an unsaved change: what every way off it asks
+    // about first, a switch included, which Rust reads as the model's
+    // `unsaved_edit` (`View::unsaved_edit`). A partly removed identity's
+    // page draws no field to hold a change (identities section 7).
+    public pure function editor-unsaved() -> bool {
+        return root.cards-page == CardsPage.own-card
+            && root.page-key-missing == ""
+            && root.own-card-unsaved(root.own-given, root.own-surname);
+    }
+    // The model holds a switch and asks CardDiscardChanges first (cards
+    // section 5.7.3): the dialog opens, its answer going back to the
+    // model (`id-discard-answered`), and Continue editing returning
+    // focus to the switch, the control that opened the switcher or the
+    // snackbar's Switch back, both gone with what they were on
+    // (`a_switch_over_an_unsaved_page_asks_first_and_goes_on_on_close_without_saving`).
+    public function ask-for-switch() {
+        root.own-discard-then = 5;
+        root.own-discard-then-handle = -1;
+        root.own-discard-return = "identity-switch";
+        root.own-discard-open = true;
     }
     // Back on a card page: the own card's editor with unsaved changes
     // asks first (contact-cards design 5.2), else the page closes.
@@ -6113,7 +6134,10 @@ export component AppWindow inherits Window {
     // options item being gone with its menu, the app options button.
     function keep-editing() {
         root.own-discard-open = false;
-        if (root.cards-page == CardsPage.add-identity) {
+        if (root.own-discard-then == 5) {
+            root.own-discard-then = 0;
+            root.id-discard-answered(false);
+        } else if (root.cards-page == CardsPage.add-identity) {
             root.own-discard-then = 0;
             root.add-discard(false);
         }
@@ -6128,6 +6152,13 @@ export component AppWindow inherits Window {
     // way taken goes on.
     function discard-changes() {
         root.own-discard-open = false;
+        // The model's held switch goes on, and the switch closes the
+        // editor with the identity's other pages (cards section 5.7.3).
+        if (root.own-discard-then == 5) {
+            root.own-discard-then = 0;
+            root.id-discard-answered(true);
+            return;
+        }
         // The add form: the model leaves it, and Rust shows what is next,
         // the way taken going on by `add-form-went`.
         if (root.cards-page == CardsPage.add-identity) {

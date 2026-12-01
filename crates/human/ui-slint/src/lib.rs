@@ -1864,6 +1864,49 @@ impl View {
         let _ = self.shared.borrow_mut().push(Input::Chats);
     }
 
+    /// The identity in front changed (app-core's `Surface::front_changed`,
+    /// called once the old front's queued acts were taken against its own
+    /// model, before the next render, which is of the new front's): what
+    /// the view holds of the old identity closes at once, so none of it
+    /// is drawn under the new name (cards §5.7.3; identities §5.3, §5.4).
+    /// The
+    /// conversation open closes with its reader -- the same peer's
+    /// conversation under the new identity is another one, opened by the
+    /// person -- and the composer's text goes with it, kept as the old
+    /// identity's draft in its own model; Trust, Peers and a card page of
+    /// one identity close, Your identities and the add form staying
+    /// (`tests/switching.rs` in apps/human-desktop).
+    pub fn front_changed(&mut self) {
+        self.close_reader();
+        self.shown = None;
+        self.shared.borrow_mut().selected = None;
+        self.selection_unrendered = true;
+        self.window.set_draft(SharedString::new());
+        // The old list leaves at once, never sliding out under the new
+        // name (`no_row_of_the_old_identity_is_drawn_under_the_new_one`),
+        // and a preview is drawn again: a conversation key and a row id
+        // name a different message in each identity's store
+        // (`a_switch_closes_the_open_conversation_and_draws_none_of_the_old_rows`).
+        self.conversations.set_vec(Vec::new());
+        self.conversation_keys.clear();
+        self.leaving_conversations.clear();
+        self.previews.clear();
+        let emptied = match self.page {
+            Page::Trust | Page::Peers => {
+                self.page = Page::Conversation;
+                true
+            }
+            Page::Cards => self.front_changed_cards(),
+            Page::Conversation => true,
+            // Onboarding's Connect covers the switch: no switch is made
+            // under it.
+            Page::Connect => false,
+        };
+        if emptied {
+            self.window.set_list_shown(true);
+        }
+    }
+
     /// Read times from `now` (Unix milliseconds) and the local zone from
     /// `offset` (seconds east of UTC at a given Unix millisecond) rather
     /// than the system's: for a test, or a root that pins them.

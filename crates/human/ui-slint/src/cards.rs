@@ -1101,6 +1101,27 @@ impl View {
         }
     }
 
+    /// The identity in front changed ([`View::front_changed`]): a card
+    /// page of one identity -- Contacts, a contact, the card editor --
+    /// closes with its ways back, while the profile's pages stay: Your
+    /// identities and the add form. An identity's page opened from its
+    /// row is the model's, which the switch closed
+    /// (`Identities::switch`); the render after this one shows what is
+    /// under it. True when the pane is left with no page.
+    pub(crate) fn front_changed_cards(&mut self) -> bool {
+        let model_page = self.cards.model_shown == Some(ModelPage::Page);
+        match self.cards.page {
+            Some(CardsPage::Identities | CardsPage::AddIdentity) => false,
+            Some(CardsPage::OwnCard) if model_page => false,
+            _ => {
+                self.forget_page();
+                let window = self.window.clone_strong();
+                self.close_cards(&window);
+                true
+            }
+        }
+    }
+
     /// A card page opening in place of the one shown: the ways back are
     /// forgotten, and what an editor before it asked the picker is
     /// dropped.

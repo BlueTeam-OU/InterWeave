@@ -95,6 +95,10 @@ impl Presses {
 }
 
 /// What the identity views drew, and what their presses name.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag is one thing a render last drew, read apart"
+)]
 pub(crate) struct IdentityViews {
     presses: Rc<RefCell<Presses>>,
     /// The switcher's rows as last drawn, by place.
@@ -129,6 +133,9 @@ pub(crate) struct IdentityViews {
     /// The identity snackbar drawn is a change's, whose action is Undo:
     /// what a press of the action asks.
     snack_is_change: Rc<Cell<bool>>,
+    /// The model held a switch asking `CardDiscardChanges` at the last
+    /// render: the dialog was opened for it.
+    discard_drawn: bool,
 }
 
 /// What [`IdentityViews::render`] asks of the view: what to announce,
@@ -252,6 +259,15 @@ impl IdentityViews {
             }
         });
         let (p, s) = (Rc::clone(&presses), Rc::clone(shared));
+        window.on_id_discard_answered(move |close| {
+            let intent = if close {
+                IdentityIntent::DiscardChanges
+            } else {
+                IdentityIntent::KeepEditing
+            };
+            press(&p, &s, intent);
+        });
+        let (p, s) = (Rc::clone(&presses), Rc::clone(shared));
         window.on_id_snack_closed(move |id| {
             if let Ok(id) = u64::try_from(id) {
                 press(&p, &s, IdentityIntent::SnackbarClosed(id));
@@ -324,6 +340,7 @@ impl IdentityViews {
             list_set: false,
             overflow_key,
             snack_is_change,
+            discard_drawn: false,
         }
     }
 
@@ -589,6 +606,14 @@ impl IdentityViews {
         };
         self.render_list(window, model, host);
         Self::render_remove_dialog(window, model);
+        // CardDiscardChanges opens once as the model starts holding a
+        // switch, never again for the same hold: the answer closes the
+        // dialog in the window before the model has taken it.
+        let asked = ids.discard_asked();
+        if asked && !self.discard_drawn {
+            window.invoke_ask_for_switch();
+        }
+        self.discard_drawn = asked;
 
         let switch = ids.switch_view();
         window.set_id_switch(switch.as_ref().map_or_else(IdSwitch::default, |v| {
@@ -871,6 +896,16 @@ impl View {
     #[must_use]
     pub fn refused_identity_intents(&self) -> u64 {
         self.identities.presses.borrow().refused
+    }
+
+    /// Whether the card editor or an identity's page shows with an
+    /// unsaved change: the `unsaved_edit` a switch is decided with
+    /// (`Identities::act`), so that `CardDiscardChanges` is asked first
+    /// (cards §5.2, §5.7.3). The window's own test, the one every other
+    /// way off the editor asks (app.slint's `editor-unsaved`).
+    #[must_use]
+    pub fn unsaved_edit(&self) -> bool {
+        self.window.invoke_editor_unsaved()
     }
 }
 
