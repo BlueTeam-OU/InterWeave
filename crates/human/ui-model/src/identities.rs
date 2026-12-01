@@ -407,6 +407,15 @@ pub enum IdentityIntent {
     MakeDefault(IdentityKey),
     /// Undo on a change's snackbar, by the snackbar's id.
     UndoChange(u64),
+    /// `CardDiscardChanges`, asked for a switch the model holds
+    /// ([`Identities::discard_asked`]), answered Close without saving:
+    /// the switch goes on, as [`Identities::discard_confirmed`] carries
+    /// it on.
+    DiscardChanges,
+    /// That dialog answered Continue editing -- its button, Enter, Escape,
+    /// Back or a press outside it: the held act is dropped, as
+    /// [`Identities::discard_cancelled`] drops it.
+    KeepEditing,
 }
 
 /// Where an act asks focus to go (identities §11's focus table).
@@ -756,6 +765,15 @@ enum Pending {
     Open(IdentityKey),
 }
 
+impl Pending {
+    /// The identity the held act would bring in front.
+    const fn to(&self) -> &IdentityKey {
+        match self {
+            Self::Switch(to) | Self::Open(to) => to,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Opening {
     to: IdentityKey,
@@ -947,6 +965,7 @@ impl Identities {
             .front_held()
             .map(|h| (h.key.clone(), h.state == IdentityState::Ready));
         let was_named = self.shows_identity();
+        let had_page = self.page.is_some();
         self.record_departures(&held);
         self.held = held;
         // A card saved since: its row no longer says that it was not.
@@ -1004,6 +1023,22 @@ impl Identities {
         // with one held the card editor is that identity's page.
         if !self.shows_identity() || self.page.as_ref().is_some_and(|p| self.get(p).is_none()) {
             self.page = None;
+        }
+        // A held act outlives neither what it would bring in front nor
+        // the change it was held for: with its identity gone, the
+        // identity in front gone (the change was that front's), or the
+        // page holding the change closed with its identity, nothing is
+        // left to ask about, and a hold no dialog asks about would hold
+        // every later switch (cards §5.2;
+        // `a_held_switch_goes_with_its_target_its_page_its_front_or_a_switch`).
+        if self
+            .pending
+            .as_ref()
+            .is_some_and(|p| self.get(p.to()).is_none())
+            || change.came_in_front.is_some()
+            || (had_page && self.page.is_none())
+        {
+            self.pending = None;
         }
         if !self.shows_identity() || self.previous.is_none() {
             self.snackbar = None;
@@ -1120,6 +1155,10 @@ impl Identities {
         // An identity's page is one identity's pane, which a switch
         // closes (`Pane::IdentityPage`; `a_switch_closes_an_identitys_page`).
         self.page = None;
+        // Whatever was held is answered by the switch made: the change it
+        // was held for was the old front's
+        // (`a_held_switch_goes_with_its_target_its_page_its_front_or_a_switch`).
+        self.pending = None;
         let switched = self.switched(to, previous, true, false);
         self.shown(&switched);
         FrontOutcome::Switched(switched)
@@ -1295,7 +1334,30 @@ impl Identities {
                     FrontOutcome::Unchanged
                 }
             }
+            // A held switch goes on; a held notification opening is left
+            // held, since it starts its transition at a time this act does
+            // not carry: its root answers it with `discard_confirmed(now)`
+            // (`close_without_saving_carries_on_a_held_switch_and_leaves_a_held_opening`).
+            IdentityIntent::DiscardChanges => match self.pending.take() {
+                Some(Pending::Switch(to)) => self.switch(&to, false),
+                held => {
+                    self.pending = held;
+                    FrontOutcome::Unchanged
+                }
+            },
+            IdentityIntent::KeepEditing => {
+                self.discard_cancelled();
+                FrontOutcome::Unchanged
+            }
         }
+    }
+
+    /// Whether `CardDiscardChanges` is asked for an act the model holds --
+    /// a switch, or a notification's opening -- until it is answered: the
+    /// view opens the dialog as this becomes true.
+    #[must_use]
+    pub const fn discard_asked(&self) -> bool {
+        self.pending.is_some()
     }
 
     /// Whether Your identities is shown: opened, and two or more held.
@@ -2704,6 +2766,108 @@ mod tests {
         let s = switched(m.discard_confirmed(0));
         assert_eq!(s.to, key("b"));
         assert_eq!(m.front(), Some(&key("b")));
+    }
+
+    /// The dialog's answers as acts, for a view that asks through the
+    /// identities' intents: a choice over an unsaved edit is held and
+    /// asked (`discard_asked`); Continue editing drops it, nothing
+    /// switched; Close without saving carries it on. Mutations: either
+    /// arm a no-op -- the switch never comes, or stays asked.
+    #[test]
+    fn the_dialogs_answers_as_acts_carry_on_or_drop_a_held_switch() {
+        let mut m = model(&["a", "b"]);
+        assert!(!m.discard_asked());
+        m.act(IdentityIntent::OpenSwitcher, true);
+        assert_eq!(
+            m.act(IdentityIntent::Choose(key("b")), true),
+            FrontOutcome::AskDiscard
+        );
+        assert!(m.discard_asked(), "asked");
+        assert!(!m.switcher_open(), "the switcher closed under the dialog");
+        assert_eq!(
+            m.act(IdentityIntent::KeepEditing, false),
+            FrontOutcome::Unchanged
+        );
+        assert!(!m.discard_asked());
+        assert_eq!(m.front(), Some(&key("a")), "nothing switched");
+        assert_eq!(
+            m.act(IdentityIntent::DiscardChanges, false),
+            FrontOutcome::Unchanged,
+            "nothing held"
+        );
+
+        m.act(IdentityIntent::OpenSwitcher, true);
+        m.act(IdentityIntent::Choose(key("b")), true);
+        let s = switched(m.act(IdentityIntent::DiscardChanges, false));
+        assert_eq!((s.to, s.previous), (key("b"), key("a")));
+        assert!(!m.discard_asked());
+        assert_eq!(m.front(), Some(&key("b")));
+    }
+
+    /// Close without saving as an act carries on a held switch only: a
+    /// held notification opening stays held, still asked, for
+    /// `discard_confirmed(now)`, which carries it on at the time it is
+    /// given. Mutation: the act carrying on whatever is held -- the
+    /// opening starts with no time.
+    #[test]
+    fn close_without_saving_carries_on_a_held_switch_and_leaves_a_held_opening() {
+        let mut m = model(&["a", "b"]);
+        assert_eq!(
+            m.open_notification(NotificationOpened::Identity(key("b")), true, 5),
+            FrontOutcome::AskDiscard
+        );
+        assert_eq!(
+            m.act(IdentityIntent::DiscardChanges, false),
+            FrontOutcome::Unchanged
+        );
+        assert!(m.discard_asked(), "still held");
+        assert_eq!(m.front(), Some(&key("a")));
+        assert!(matches!(m.discard_confirmed(7), FrontOutcome::Opening(_)));
+        assert!(!m.discard_asked());
+    }
+
+    /// A held switch outlives neither what it was held for nor the edit
+    /// that held it: its target no longer held, the page holding the
+    /// change closed with its identity, the identity in front gone, or a
+    /// switch made meanwhile -- each drops it, so no later switch is held
+    /// for a dialog no one opens. Mutations: `held_changed` keeping it in
+    /// any of the three cases, or `switch_now` keeping it -- still asked.
+    #[test]
+    fn a_held_switch_goes_with_its_target_its_page_its_front_or_a_switch() {
+        let ask = |m: &mut Identities, to: &str| {
+            m.act(IdentityIntent::OpenSwitcher, true);
+            assert_eq!(
+                m.act(IdentityIntent::Choose(key(to)), true),
+                FrontOutcome::AskDiscard
+            );
+        };
+        let mut m = model(&["a", "b", "c"]);
+        ask(&mut m, "b");
+        m.held_changed(holding(&["a", "c"])).expect("b gone");
+        assert!(!m.discard_asked(), "its target gone");
+
+        let mut m = model(&["a", "b", "c"]);
+        m.act(IdentityIntent::OpenIdentities, false);
+        m.act(IdentityIntent::OpenRow(key("b")), false);
+        ask(&mut m, "c");
+        m.held_changed(holding(&["a", "c"])).expect("b gone");
+        assert_eq!(m.identity_page(), None);
+        assert!(!m.discard_asked(), "the page holding the change gone");
+
+        let mut m = model(&["a", "b", "c"]);
+        ask(&mut m, "c");
+        m.held_changed(holding(&["b", "c"])).expect("a gone");
+        assert_eq!(m.front(), Some(&key("b")));
+        assert!(!m.discard_asked(), "the front gone");
+
+        let mut m = model(&["a", "b", "c"]);
+        ask(&mut m, "c");
+        m.held_changed(holding(&["a", "b", "c", "d"]))
+            .expect("one more");
+        assert!(m.discard_asked(), "control: an arrival changes nothing");
+        m.act(IdentityIntent::OpenSwitcher, false);
+        switched(m.act(IdentityIntent::Choose(key("b")), false));
+        assert!(!m.discard_asked(), "a switch made");
     }
 
     #[test]
