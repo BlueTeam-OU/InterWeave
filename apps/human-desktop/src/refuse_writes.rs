@@ -12,11 +12,12 @@
 //!
 //! The refusal lasts until the process ends; the next start opens a
 //! writable store. Compiled under this app's `test-hooks` feature, off by
-//! default and on in every build of this crate's test targets (its self
-//! dev-dependency), so CI's workspace clippy and test runs build and run
-//! the tests below; `tools/checks/check_shipped_test_hooks.sh` fails a
-//! shipped build whose graph turns it on, and a release command line that
-//! gains a feature flag.
+//! default; `tools/checks/check_shipped_test_hooks.sh` fails a shipped
+//! build whose graph turns it on, and a release command line that gains a
+//! feature flag. The lib's own unit-test build compiles this module
+//! without the feature (`cfg(test)`, src/lib.rs), so CI's workspace clippy
+//! and test runs build and run the tests below while the binary, which
+//! links the lib built without `cfg(test)`, carries none of it.
 
 use std::sync::mpsc;
 
