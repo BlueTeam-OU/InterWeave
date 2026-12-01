@@ -1260,7 +1260,9 @@ blocked.
     From a start in which the old identity is full in both lists, an
     endpoint the profile configures that is no identity of this client
     (in the shipped `human-and-claude.yaml`, the `claude` entry) is
-    full in both lists (16,384 rows together), and no other identity,
+    full in both lists with the old identity's peers (16,384 rows
+    together; with other peers the node's admission set would be
+    over its own bound), and no other identity,
     added or first, trusts anyone: after Replace the page shows
     `KeyReplaceUnfinished` and `KeyReplaceTrustFullOutside`, the latter
     focused, Tab reaching Finish replacing after it, and neither
@@ -1269,12 +1271,14 @@ blocked.
     in the app and no command. Finish replacing with nothing freed ends
     the same way (the control). Then that endpoint's set is emptied
     outside the app: Finish replacing copies the rest and completes.
-    In a run from that start with one row fewer in that endpoint's
-    set and one peer in the first identity's inbound list alone (a
+    In a run from a start with one row fewer in that endpoint's
+    set and one of those peers in the first identity's inbound list alone (a
     first identity seeded from authored subsets that differed), which
     its Trust page shows as not trusted: the page shows
     `KeyReplaceTrustFullOutside`, not `KeyReplaceTrustFull`.
-    In a last run from that start, the first identity trusts one peer:
+    In a last run, from a start that differs in two things, that
+    endpoint trusting all but one of those peers (8,190 rows) and the
+    first identity trusting one of them (2 rows), 16,384 together:
     the page shows `KeyReplaceTrustFull`, not
     `KeyReplaceTrustFullOutside`.
 34. On the first identity replaced, then the new identity removed: the
