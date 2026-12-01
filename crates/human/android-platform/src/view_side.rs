@@ -2178,6 +2178,7 @@ mod tests {
                             contacts: Ok(Vec::new()),
                             identity: None,
                             migrated: Some(COUNTS),
+                            migrated_unread: None,
                         },
                     ))),
                 )
