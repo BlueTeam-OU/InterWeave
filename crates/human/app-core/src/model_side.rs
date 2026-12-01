@@ -12,7 +12,8 @@ use interweave_human_transport_client::AddOutcome;
 use interweave_human_ui_model::{
     AddDone, AddEnding, AddForm, AddIntent, AddValues, ConnectGate, ConversationKey, FrontOutcome,
     HeldChange, HeldIdentity, HeldProblem, IdentityIntent, IdentityKey, Intent, Leave,
-    RemoveEnding, StartBusy, TrustInput, UiModel, UnlockFacts, ViewEvent, WindowEvent, WindowInput,
+    MigratedNotice, RemoveEnding, StartBusy, TrustInput, UiModel, UnlockFacts, ViewEvent,
+    WindowEvent, WindowInput,
 };
 use interweave_transport_api::EndpointId;
 
@@ -319,6 +320,13 @@ struct RootFacts {
     unlock: Option<UnlockFacts>,
     unlock_start: u64,
     unlock_seen: bool,
+    /// The migration notice: the client's, not an identity's (design
+    /// 2026-11-19-stage22-migration-notice.md section 3), so one for the
+    /// session, folded from every start any identity's model applies and
+    /// told to every model held -- a switch neither loses a notice not yet
+    /// acknowledged nor brings back one that was
+    /// (`the_migration_notice_is_the_sessions_across_switches_and_starts`).
+    migrated: MigratedNotice,
 }
 
 impl Default for RootFacts {
@@ -333,6 +341,7 @@ impl Default for RootFacts {
             unlock: None,
             unlock_start: 0,
             unlock_seen: false,
+            migrated: MigratedNotice::Absent,
         }
     }
 }
@@ -350,7 +359,9 @@ impl RootFacts {
             unlock,
             unlock_start,
             unlock_seen,
+            migrated,
         } = self;
+        model.migrated_notice(migrated);
         model.daemon_seen(daemon);
         model.network_access(network_allowed);
         model.authentication_needed(authentication_needed);
@@ -1072,12 +1083,19 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
             return false;
         };
         let (named, mut behind) = self.behind.remove(i);
+        let started = matches!(update, Update::Started(_));
         // The update is applied as the front's would be, then the models
         // go back: applying touches neither the surface nor the opener.
         self.exchange(&mut behind);
         self.apply(update);
         self.exchange(&mut behind);
         self.behind.insert(i, (named, behind));
+        // A start folds the migration notice into the facts and tells
+        // every model; the front's model was out of the list while it
+        // applied, so it is told now.
+        if started {
+            self.tell_all();
+        }
         true
     }
 
@@ -1346,7 +1364,10 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
             kept,
             contacts,
             identity,
+            migrated,
         } = start;
+        self.facts.migrated = self.facts.migrated.found(migrated);
+        self.tell_all();
         self.model.started(pending, summaries, counted_through);
         self.hidden_unread = undecodable_unread;
         self.hidden_other = undecodable_other;
@@ -1924,8 +1945,14 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
                 self.model.hide_conversation(&key);
                 return None;
             }
-            // No model offers it until the root tells it the notice.
-            Intent::AcknowledgeMigrated => return None,
+            // Gone for the session, in every identity's model, before the
+            // delete is answered: a refused delete changes nothing the
+            // person sees (design section 5).
+            Intent::AcknowledgeMigrated => {
+                self.facts.migrated = self.facts.migrated.acknowledged();
+                self.tell_all();
+                Command::ForgetMigrated
+            }
             Intent::Reopen => Command::Reopen,
             Intent::RecheckStorage => Command::RecheckStorage,
             Intent::ReadTrust => Command::ReadTrust,
@@ -2214,7 +2241,74 @@ mod tests {
             kept: 0,
             contacts: Ok(Vec::new()),
             identity: None,
+            migrated: None,
         }))
+    }
+
+    /// A start carrying the store's migration row, `None` for none.
+    fn started_with(migrated: Option<interweave_human_ui_model::MigratedCounts>) -> Update {
+        let Update::Started(mut start) = started(0, 0) else {
+            unreachable!("a start")
+        };
+        start.migrated = migrated;
+        Update::Started(start)
+    }
+
+    /// The migration notice is the session's, not an identity's (design
+    /// 2026-11-19-stage22-migration-notice.md section 3): a start applied
+    /// to the identity behind shows the banner on the front's Chats, a
+    /// switch keeps it, OK takes it from every model and issues the delete
+    /// once, and neither a later start carrying the row again -- the
+    /// delete may have been refused -- nor a switch brings it back.
+    /// Mutations: `apply_as` not telling every model after a start behind
+    /// fails "the front shows it"; OK not folded into the facts fails the
+    /// assertion right after OK; the facts' notice replaced by a fresh
+    /// one's `found` at each start fails the one after the start that
+    /// carries no row.
+    #[test]
+    fn the_migration_notice_is_the_sessions_across_switches_and_starts() {
+        let counts = interweave_human_ui_model::MigratedCounts {
+            not_sent: 1,
+            ..interweave_human_ui_model::MigratedCounts::default()
+        };
+        let mut side = ModelSide::new(Nothing, Nothing);
+        side.hold(&[first(), second()], &first());
+        side.apply_as(&first(), started_with(None));
+        assert!(
+            !side.model().migrated_banner(),
+            "control: no row, no banner"
+        );
+
+        side.apply_as(&second(), started_with(Some(counts)));
+        assert!(side.model().migrated_banner(), "the front shows it");
+        assert!(side.model_of(&second()).expect("held").migrated_banner());
+        // A start carrying no row (its read failed) takes nothing away.
+        side.apply_as(&first(), started_with(None));
+        assert!(side.model().migrated_banner());
+
+        assert!(side.switch(&second(), |_| {}));
+        assert!(side.model().migrated_banner(), "a switch keeps it");
+        assert_eq!(
+            side.command_for(Intent::AcknowledgeMigrated),
+            Some(Command::ForgetMigrated)
+        );
+        assert!(!side.model().migrated_banner());
+        assert!(side.switch(&first(), |_| {}));
+        assert!(
+            !side.model().migrated_banner(),
+            "gone for the identity behind too"
+        );
+
+        side.apply_as(&first(), started_with(Some(counts)));
+        side.apply_as(&second(), started_with(Some(counts)));
+        assert!(!side.model().migrated_banner(), "a later start: still gone");
+        assert!(side.switch(&second(), |_| {}));
+        assert!(!side.model().migrated_banner(), "and after a switch");
+        assert_eq!(
+            side.command_for(Intent::AcknowledgeMigrated),
+            None,
+            "a second OK deletes nothing"
+        );
     }
 
     fn relisted(undecodable: usize) -> Update {
@@ -2254,6 +2348,7 @@ mod tests {
             kept: 3,
             contacts: Ok(Vec::new()),
             identity: None,
+            migrated: None,
         })));
         assert_eq!(side.kept_rows(), 3);
         side.apply(Update::SummariesListed {

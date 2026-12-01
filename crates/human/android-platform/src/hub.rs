@@ -1239,6 +1239,7 @@ mod tests {
                 kept: 0,
                 contacts: Ok(Vec::new()),
                 identity: None,
+                migrated: None,
             }))),
         )
     }

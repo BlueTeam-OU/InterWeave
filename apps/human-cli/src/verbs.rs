@@ -235,6 +235,7 @@ const fn command_name(command: &Command) -> &'static str {
         Command::RemoveOwnPhoto => "removing the card's photo",
         Command::Reopen => "reopen",
         Command::RecheckStorage => "re-checking storage",
+        Command::ForgetMigrated => "forgetting what the update removed",
         Command::ReadTrust => "reading trust",
         Command::SetTrust(_) => "changing trust",
         Command::ReadAddresses => "reading the addresses",
