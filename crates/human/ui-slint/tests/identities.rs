@@ -20,8 +20,9 @@ use interweave_human_chat_protocol::{HumanChatV2, MessageKind};
 use interweave_human_client_api::{Origin, Received};
 use interweave_human_core::RowId;
 use interweave_human_ui_model::{
-    ConversationKey, HeldIdentity, IdentityIntent, IdentityKey, IdentityState, Intent, KeyProblem,
-    RuntimeHost, Said, UiModel, UiText, cluster, isolated, placeholder_en,
+    ConversationKey, HeldIdentity, IDENTITY_CAP, IdentityIntent, IdentityKey, IdentityState,
+    Intent, KeyProblem, ProfileEndpoint, ProfileFacts, RuntimeHost, Said, UiModel, UiText, cluster,
+    isolated, placeholder_en,
 };
 use interweave_human_ui_slint::{CardsPage, View, ViewEvent};
 use slint::Model as _;
@@ -1231,6 +1232,52 @@ fn a_row_whose_key_cannot_be_used_reads_key_state_row_after_its_short_id() {
         turn(&mut view, &mut model),
         [IdentityIntent::OpenRow(key("b"))]
     );
+}
+
+/// Identities acceptance 9's first clause (`human-client-ui.md` §13): on
+/// a profile at its 64 endpoints of which two are held identities and
+/// the rest routes, Your identities draws `IdentityLimit`, and Add opens
+/// nothing, focus going to the limit's line; with one endpoint fewer the
+/// line is gone. The count is the endpoint list's, never the number
+/// held. Mutation: `can_add` counting the identities held -- no line at
+/// the bound.
+#[test]
+fn at_the_profiles_bound_add_shows_the_limit_whatever_the_number_held() {
+    let (mut view, mut model) = listed(&["a", "b"], 1000.0);
+    let routes: Vec<String> = (0..IDENTITY_CAP - 2).map(|n| format!("route{n}")).collect();
+    let mut tags = vec!["a", "b"];
+    tags.extend(routes.iter().map(String::as_str));
+    let facts = |n: usize| ProfileFacts {
+        endpoints: tags[..n]
+            .iter()
+            .map(|t| ProfileEndpoint {
+                key: key(t),
+                on: true,
+            })
+            .collect(),
+        default: Some(key("a")),
+    };
+    let limit = en(UiText::IdentityLimit);
+
+    model
+        .identities_mut()
+        .profile_told(facts(IDENTITY_CAP))
+        .expect("64 endpoints");
+    turn(&mut view, &mut model);
+    assert_eq!(labelled(&view, limit).len(), 1, "the limit's line");
+    one(&view, en(UiText::AddIdentity)).invoke_accessible_default_action();
+    assert_eq!(turn(&mut view, &mut model), [IdentityIntent::Add]);
+    turn(&mut view, &mut model);
+    assert!(list_drawn(&view), "no form opened");
+    assert_eq!(focus_id(&view), "identities-limit");
+
+    model
+        .identities_mut()
+        .profile_told(facts(IDENTITY_CAP - 1))
+        .expect("63 endpoints");
+    turn(&mut view, &mut model);
+    assert!(labelled(&view, limit).is_empty(), "below the bound");
+    assert!(model.identities().can_add());
 }
 
 /// Plan §1.1, "Root can add": Add an identity is drawn only on a root
