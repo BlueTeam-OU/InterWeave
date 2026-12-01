@@ -58,8 +58,12 @@ impl FirstSeed {
         self.answered.load(Ordering::Acquire)
     }
 
-    /// Record that a seed was answered, for every clone.
-    pub(crate) fn answer(&self) {
+    /// Record that a seed was answered, for every clone. Public for a
+    /// roster that takes over an open add form whose key was made after
+    /// a seed answered in the run before it: that form asks no seed
+    /// (identities §6.2, "When the network service stops or starts under
+    /// the form").
+    pub fn answer(&self) {
         self.answered.store(true, Ordering::Release);
     }
 }
