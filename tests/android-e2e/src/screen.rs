@@ -449,6 +449,170 @@ impl Screens {
         self.answer("leave_add", left)
     }
 
+    /// Chats -> the app's menu -> its last item, then the cards page with
+    /// its title focused (identities F4): Your identities when two or
+    /// more are held, the identity's own card when one is (cards section
+    /// 4). The trace names the page `cards` for both, so
+    /// [`Self::open_add_identity`] tells them apart by the controls TAB
+    /// reaches.
+    pub fn open_identities_page(&mut self, patience: Duration) -> Step {
+        let opened = self
+            .press("app-options", &["focus=app-trust"], patience)
+            .and_then(|()| {
+                self.press(
+                    "app-own-card",
+                    &["page=cards", "focus=cards-title"],
+                    patience,
+                )
+            });
+        self.answer("open_identities_page", opened)
+    }
+
+    /// From the page [`Self::open_identities_page`] opened, the add
+    /// identity form, focus on its Name field (identities F5): by the
+    /// list's Add an identity when it stands there, else by the card
+    /// editor's overflow and its Add another identity (identities 6.1,
+    /// 6.2). The step carries `opener`, the focus key of the control
+    /// that opened the form -- `identities-add` or `own-options` --
+    /// which is where Back gives focus back.
+    pub fn open_add_identity(&mut self, patience: Duration) -> Step {
+        let name = "open_add_identity";
+        let reached = self.tab_until(
+            "the list's Add an identity or the card editor's overflow",
+            TABS,
+            |f| f == "identities-add" || f == "own-options",
+        );
+        if let Err(why) = reached {
+            return step(name, false, why);
+        }
+        let opener = self.focus.clone();
+        let from = self.seen.len();
+        let entered = self.key("KEYCODE_ENTER").and_then(|()| {
+            if opener == "own-options" {
+                // The menu's first item takes focus when it opens.
+                self.wait_all(from, &["focus=own-add-another"], patience)?;
+                let from = self.seen.len();
+                self.key("KEYCODE_ENTER")?;
+                self.wait_all(from, &["focus=add-name"], patience)
+            } else {
+                self.wait_all(from, &["focus=add-name"], patience)
+            }
+        });
+        let mut out = self.answer(name, entered);
+        out.insert("opener".to_owned(), Value::String(opener));
+        out
+    }
+
+    /// `text` typed into the control whose focus key is `key`, which TAB
+    /// reaches first. The same keys as the address field's: a lowercase
+    /// letter, a digit, `/`, `.` or `-` and nothing else ([`typable`]).
+    pub fn type_into(&mut self, key: &str, text: &str) -> Step {
+        let name = "type_into";
+        if !typable(text) {
+            return step(
+                name,
+                false,
+                format!(
+                    "{text:?} holds a character `input text` would mangle or key events cannot type"
+                ),
+            );
+        }
+        let typed = self
+            .tab_to(key)
+            .and_then(|()| self.adb_ok(&["shell", "input", "text", text]).map(drop));
+        self.answer(name, typed)
+    }
+
+    /// The control whose focus key is `key` reached by TAB and pressed
+    /// with ENTER, and every one of `then` seen after the press: any
+    /// control the trace names, for a case whose step has no method of
+    /// its own.
+    pub fn press_control(&mut self, key: &str, then: &[&str], patience: Duration) -> Step {
+        let pressed = self.press(key, then, patience);
+        self.answer("press_control", pressed)
+    }
+
+    /// Focus settled where it is, then TAB pressed until it returns to
+    /// the key it started on, at most `limit` times: the step carries
+    /// `cycle`, the focus keys visited in order from the first, space
+    /// separated (a TAB that moved no focus line is `(none)`), and fails
+    /// if focus never came back.
+    pub fn tab_cycle(&mut self, limit: usize) -> Step {
+        let name = "tab_cycle";
+        let cycled = self.settle().and_then(|_| {
+            let start = self.focus.clone();
+            let mut visited = vec![start.clone()];
+            for _ in 0..limit {
+                self.key("KEYCODE_TAB")?;
+                let moved = self.settle()?;
+                if moved && self.focus == start {
+                    return Ok((visited, true));
+                }
+                visited.push(if moved {
+                    self.focus.clone()
+                } else {
+                    "(none)".to_owned()
+                });
+            }
+            Ok((visited, false))
+        });
+        match cycled {
+            Err(why) => step(name, false, why),
+            Ok((visited, closed)) => {
+                let mut out = if closed {
+                    step(name, true, self.where_now())
+                } else {
+                    step(
+                        name,
+                        false,
+                        format!(
+                            "{limit} TABs never came back to {:?}; focus went {visited:?}",
+                            visited[0]
+                        ),
+                    )
+                };
+                out.insert("cycle".to_owned(), Value::String(visited.join(" ")));
+                out
+            }
+        }
+    }
+
+    /// The identity switch on Chats opened and its `row` (0 is the first
+    /// identity) chosen: `identity-switch` focused again is the switch
+    /// back in its place (identities F3). Which identity is in front is
+    /// not in the trace: the step says the switcher took a choice, not
+    /// whose.
+    pub fn switch_to(&mut self, row: usize, patience: Duration) -> Step {
+        let switched = self
+            .press(
+                "identity-switch",
+                &["focus=identity-switcher-title"],
+                patience,
+            )
+            .and_then(|()| {
+                self.press(
+                    &format!("identity-row:{row}"),
+                    &["focus=identity-switch"],
+                    patience,
+                )
+            });
+        self.answer("switch_to", switched)
+    }
+
+    /// TAB pressed until focus is on `key` (a prefix ending in `:`
+    /// matches any handle), nothing pressed on it: for a case that
+    /// presses the control some other way than ENTER.
+    pub fn reach(&mut self, key: &str) -> Step {
+        let reached = self.tab_to(key);
+        self.answer("reach", reached)
+    }
+
+    /// The focus key the trace last named, as the last step settled it.
+    #[must_use]
+    pub fn focus(&self) -> &str {
+        &self.focus
+    }
+
     /// The field route: `line` typed into the address field (one line:
     /// `input text` types no newline, and the field splits on newlines
     /// alone), Add pressed, the add answered `added` and its trust step
