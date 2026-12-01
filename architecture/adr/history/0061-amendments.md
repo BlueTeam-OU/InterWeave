@@ -846,4 +846,10 @@ at the key path, not finished and before any later step, while its
 directory cannot be opened for the sync or synced, the entry removed
 by this Remove or found absent by it; a settlement in that state has a key
 path it could not empty, sends no remove and keeps its record to be
-settled again. The order and every other outcome are unchanged.
+settled again. The form left after a known refusal "deletes its key
+file and platform key and then the record" and named neither a key
+file already absent nor a delete that failed; it now counts a key
+path that holds nothing as deleted on the same condition, and keeps
+its record on a delete that fails, a directory that exists and cannot
+be synced included, to be settled like any other. The order and every
+other outcome are unchanged.
