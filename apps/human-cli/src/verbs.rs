@@ -185,19 +185,23 @@ pub(crate) fn problems<B: interweave_human_transport_client::SessionBinding, A: 
     s.side()
         .take_problems()
         .into_iter()
-        .next()
-        .map_or(Ok(()), |problem| Err(problem_failure(problem)))
+        .find_map(problem_failure)
+        .map_or(Ok(()), Err)
 }
 
-/// A problem the model side reported, as the failure it is said as.
-fn problem_failure(problem: Problem) -> Failure {
+/// A problem the model side reported, as the failure it is said as;
+/// `None` for one that fails no verb: the migration row's failed read,
+/// which only took away a notice this client does not show
+/// (`a_failed_migration_row_read_fails_no_verb`).
+pub(crate) fn problem_failure(problem: Problem) -> Option<Failure> {
     let (what, why) = match problem {
         Problem::Command { command, why } => (command_name(&command), why),
         Problem::UnreadNotListed(why) => ("reading the unread messages again", why),
         Problem::CardsNotRead(why) => ("reading the cards and contacts", why),
         Problem::ShareNotRecorded(why) => ("recording a card's share", why),
+        Problem::MigratedNotRead(_) => return None,
     };
-    match why {
+    Some(match why {
         Why::StorageUnavailable => {
             Failure::Store(format!("{what}: the message store cannot record it now"))
         }
@@ -214,7 +218,7 @@ fn problem_failure(problem: Problem) -> Failure {
             Failure::Refused(format!("{what}: the proposal changed since it was shown"))
         }
         Why::ServiceStopped => Failure::Refused(format!("{what}: the service was not running")),
-    }
+    })
 }
 
 const fn command_name(command: &Command) -> &'static str {
@@ -1442,7 +1446,9 @@ pub(crate) async fn listen<
                 continue;
             }
             let row = refused.map(|row| format!("u{}", row.get()));
-            let failure = problem_failure(problem);
+            let Some(failure) = problem_failure(problem) else {
+                continue;
+            };
             let line = if json {
                 output::json_line(
                     &json!({ "event": "failed", "id": row, "reason": failure.message() }),
