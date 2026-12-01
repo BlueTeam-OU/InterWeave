@@ -567,8 +567,9 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
     /// Why the identity's key cannot be used, as its Your identities row
     /// reads it (design/2026-10-24-identity-key.md section 4.2): what its
     /// page was last told, so a Remove stopped after its key step changes
-    /// the row in the turn that tells the page, and Try again in its own
-    /// act (`the_row_follows_try_again_in_its_act`).
+    /// the row in the turn that tells the page, and Try again or a Save in
+    /// its own act (`the_row_follows_try_again_in_its_act`; after a stopped
+    /// Remove, [`Self::own_view_told`]'s tests).
     #[must_use]
     pub fn row_key_problem(&self) -> Option<interweave_human_ui_model::KeyProblem> {
         match &self.key_row_before {
@@ -621,9 +622,7 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
     /// that stopped hands the model no update
     /// (`a_remove_stopped_after_its_key_step_holds_no_key`).
     pub fn key_removed(&mut self) {
-        if self.key_row_before.is_none() {
-            self.key_row_before = Some(RowKey(self.key_problem_now()));
-        }
+        self.hold_row_key();
         self.identity = None;
         if self.key_source.is_some() {
             self.open_key();
@@ -642,10 +641,27 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
         // A read that fails is tried again at the next turn: the model
         // must not go on showing a key that is no longer held.
         if let Ok(view) = self.own_view() {
-            self.key_view_owed = false;
-            self.key_row_before = None;
+            self.own_view_told();
             updates.extend(view.map(Update::IdentityShown));
         }
+    }
+
+    /// Before an act changes the key the page was told: the row goes on
+    /// reading what the page reads until [`Self::own_view_told`]. A
+    /// snapshot already held is the page's still, and is kept.
+    fn hold_row_key(&mut self) {
+        if self.key_row_before.is_none() {
+            self.key_row_before = Some(RowKey(self.key_problem_now()));
+        }
+    }
+
+    /// An own view reached the page, in whichever act or turn told it: the
+    /// row reads the key as it is now, and no view is owed
+    /// (`the_row_follows_try_again_after_a_stopped_remove_in_its_act`,
+    /// `the_row_follows_a_save_after_a_stopped_remove_in_its_act`).
+    fn own_view_told(&mut self) {
+        self.key_view_owed = false;
+        self.key_row_before = None;
     }
 
     /// The identity in front as its page shows it: its card, and its key
@@ -1373,15 +1389,22 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
 
     /// Try again: the key opened once more, and the identity as it finds
     /// it (design/2026-10-24-identity-key.md section 6).
+    /// A view that cannot be read leaves the page as it was, so the row
+    /// keeps what the page shows and the view is owed to the next turn,
+    /// which tells both ([`Self::key_view_due`]).
     fn retry_key(&mut self, updates: &mut Vec<Update>) -> Result<(), Failure> {
+        self.hold_row_key();
         self.open_key();
-        let view = self
-            .own_view()
-            .map_err(|e| store_failure(&e))?
-            .ok_or(Failure::NoIdentityKey)?;
-        updates.push(Update::KeyRetried(view));
-        // Told here: the row follows it in this act.
-        self.key_row_before = None;
+        let view = match self.own_view() {
+            Ok(view) => view,
+            Err(e) => {
+                self.key_view_owed = true;
+                return Err(store_failure(&e));
+            }
+        };
+        // No key and no source: no page, and the row has no key to read.
+        self.own_view_told();
+        updates.push(Update::KeyRetried(view.ok_or(Failure::NoIdentityKey)?));
         Ok(())
     }
 
@@ -1690,6 +1713,7 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
             )
             .map_err(|e| store_failure(&e))?;
         if let Some(view) = self.own_view().map_err(|e| store_failure(&e))? {
+            self.own_view_told();
             updates.push(Update::IdentityShown(view));
         }
         Ok(())

@@ -153,3 +153,58 @@ async fn the_row_follows_a_stopped_remove_in_the_turn_that_tells_the_page() {
     let held = roster.held_if_changed().expect("told in the same turn");
     assert_eq!(row_key(&held, &a), Some(KeyProblem::Missing));
 }
+
+/// A roster whose identity `a` (returned) had a Remove stopped after its
+/// key step, its page not yet told so.
+async fn stopped_remove() -> (Device, Roster<changes::Data, changes::Admins>, EndpointId) {
+    let device = Device::new(1);
+    let a = device.added(0);
+    let mut roster = device.roster_with(
+        device.open(StoreOptions::default()),
+        None,
+        Arc::new(RetireRefused),
+    );
+    give_key_source(&mut roster, &device, &a);
+    started(&mut roster).await;
+    roster.held_if_changed().expect("told at the start");
+    roster.change(IdentityAct::Remove(a.clone()), 10, 10).await;
+    roster.take_change_told();
+    if let Some(held) = roster.held_if_changed() {
+        assert_eq!(row_key(&held, &a), None, "the premise: the page is untold");
+    }
+    (device, roster, a)
+}
+
+/// Try again after a stopped Remove, before the turn that would tell the
+/// page: the act tells the page the key is missing, and the row reads it
+/// in that act, not a turn after. Mutation: `own_view_told` leaving
+/// `key_row_before` -- the row reads no problem after the act.
+#[tokio::test]
+async fn the_row_follows_try_again_after_a_stopped_remove_in_its_act() {
+    let (_device, mut roster, a) = stopped_remove().await;
+    let updates = roster
+        .execute(&a, Command::RetryKey, 11)
+        .await
+        .expect("held");
+    assert_eq!(told_keys(updates, &a), [OwnKey::Unusable(KeyProblem::Missing)]);
+    let held = roster.held_if_changed().expect("told in the same act");
+    assert_eq!(row_key(&held, &a), Some(KeyProblem::Missing));
+}
+
+/// A Save after a stopped Remove tells the page its own view, the key
+/// missing, and the row reads it in the Save's act. Mutation:
+/// `set_own_card` not calling `own_view_told` -- the row reads no problem
+/// after the Save.
+#[tokio::test]
+async fn the_row_follows_a_save_after_a_stopped_remove_in_its_act() {
+    let (_device, mut roster, a) = stopped_remove().await;
+    let save = Command::SetOwnCard {
+        name: "Anna".to_owned(),
+        surname: None,
+        photo: interweave_human_ui_model::PhotoEdit::Keep,
+    };
+    let updates = roster.execute(&a, save, 11).await.expect("held");
+    assert_eq!(told_keys(updates, &a), [OwnKey::Unusable(KeyProblem::Missing)]);
+    let held = roster.held_if_changed().expect("told in the same act");
+    assert_eq!(row_key(&held, &a), Some(KeyProblem::Missing));
+}
