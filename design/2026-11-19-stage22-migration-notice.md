@@ -41,6 +41,8 @@ session-notice slot, where the build and the discard's notice put it
 (§3). OK under a session notice with no action puts focus on the Chats
 list heading (§5, §6, acceptance 9's second run). Before, §3 named the
 Chats pane's slot, and focus went to the session notice whatever it held.
+Acceptance 9 names the hooks #807 added; before, it said none existed
+and its first run was blocked.
 
 Owner of the design: ux-designer. The words are language-culture's: §7
 names each string and what it must say. No new colour: the banner is
@@ -323,15 +325,14 @@ cases named (the store's own migration tests build such stores).
    focus where it was, and storage degraded takes the slot under it.
    OK then closes the dialog, the banner is gone for the session,
    focus is on the storage-degraded notice's action, the row stays (store
-   query), and the next healthy open shows the banner. No such hook
-   exists today (Android's `REFUSE_STORE`, `DebugHooks.kt`, refuses
-   the store at the next start; the view tests feed only the session
-   state, which refuses no write), so this first run is blocked, not
-   passed, until rust-ui-dev adds one. A second run, on Android, raises the
-   device-offline notice under the open dialog (airplane mode on): OK
-   closes the dialog, focus is on the Chats list heading (the notice
-   has no action), the row is gone (store query), and the next open
-   shows no banner.
+   query), and the next healthy open shows the banner. The hooks are
+   SIGUSR1 in the desktop's `test-hooks` build and the debug broadcast
+   `REFUSE_WRITES` on Android (`DebugHooks.kt`), not `REFUSE_STORE`,
+   which refuses the store only at the next start. A second run, on
+   Android, raises the device-offline notice under the open dialog
+   (airplane mode on): OK closes the dialog, focus is on the Chats
+   list heading (the notice has no action), the row is gone (store
+   query), and the next open shows no banner.
 10. With a second identity added and in front before OK, the banner
     still shows on Chats, and no string in the banner or the dialog
     names either identity (read the strings).
