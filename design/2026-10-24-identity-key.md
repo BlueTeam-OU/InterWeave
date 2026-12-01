@@ -1480,7 +1480,7 @@ Asked of rust-ui-dev-02 (the store and the overlay) with this
 revision, and answered: (b) by their REPLY 01a20adb-b016 and its
 correction 01a20adc-c8ae (2026-11-24); (a) by architect-cto's ruling
 of 2026-12-01 (REQUEST 01a230c5-cf76, `STATE.md` at 6dbf56379 and
-bedb61c62 on #801), on the number and the refusal rust-ui-dev-02
+bedb61c62 on #801, ADR-0067 decision 5 as amended 2026-12-01), on the number and the refusal rust-ui-dev-02
 proposed. The question, as asked:
 
 - **Q-bound**: two bounds the rulings ask for. (a) The share-again
