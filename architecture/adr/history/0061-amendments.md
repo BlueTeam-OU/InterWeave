@@ -784,3 +784,72 @@ row; `human-client-ui.md` §13, the N-sessions, Remove and key-missing
 bullets; `STATE.md`, the last-front row. The design note
 (`design/2026-11-04-identities.md`) already showed the span as a
 closed session with no lease.
+
+### Amendment 2026-11-30 — An assertion the daemon did not answer is the reconnecting state, and the client says so of an error the daemon answers
+
+Decision 5 said, of the `advertise` assertion the client makes before
+every lease: "an assertion that fails refuses the lease and the client
+says so, rather than taking a lease the directory could list". That was
+one sentence for two outcomes, and since 2026-11-26 the record below it
+has told them apart while the decision did not. On the owner's word of
+2026-11-30 the decision now carries the reading itself.
+
+What was already decided, and where. `human-client-ui.md` §13
+(A 2026-11-26) and plan §30's note of the same date: a daemon that
+answers the assertion with an error is the refusal, with a notice and
+the person's Try again, and nothing retries it on a timer; a daemon
+that is not there to answer is the reconnecting state a lost session
+shows, retried at that pace, each attempt asserting before its lease.
+Plan §30's note of 2026-11-29, written when rust-ui-dev ran exit gate
+(b)'s desktop cases against a served runtime: "made to fail" was two
+cases there. A publish the runtime did not take is answered
+`BackendUnavailable` (`LOCAL-IPC.md`, the endpoint set's methods, where
+the same call sent again is the whole recovery), which is the
+reconnecting state, with no notice owed; an overlay write that fails is
+answered `Internal`, and that one is the gate's "the client says why".
+
+Why the decision is amended and not left to those notes. A reader of
+decision 5 as it stood would have taken every failed assertion for a
+refusal the client announces, and would have read the six desktop
+cases that landed for gate (b) as missing a notice in the
+`BackendUnavailable` pair, or would have built one. The review of the gate's record raised exactly that risk.
+The reading belongs where "says so" is written.
+
+What does not change. No lease is taken in either case, so the
+invariant the sentence protected, that no listed-and-leased identity
+exists, stands as written. No client behaviour changes, and no
+contract: this folds in a refinement the decision's own §13 line had
+carried for four days. `Overloaded` stays the no-room state of §13,
+neither of the two. A failed publish is not turned into the refusal
+after some number of attempts (plan §30, 2026-11-29); the cost,
+accepted there, is that a missing administrative socket beside a live
+data socket reads as reconnecting without end, with no lease taken.
+
+Plan §30's exit gate (b) gains a pointer at its "the client says why"
+naming the case it means.
+
+### Amendment 2026-11-30 — A key path is emptied once what was there is gone and its directory has synced
+
+Consequential on ADR-0063's amendment of this date and title, which
+has the reasons. Decision 7 ordered Remove "the key path first
+(ADR-0063 decision 2)" and had a settlement's discard empty the key
+path before its remove, "a path that holds nothing and a platform key
+that was never made being emptied already", with "a key path it could
+not empty sends no remove". None of these named the directory's
+sync, and the second said of a path that holds nothing what is now
+true only once the directory that would hold it has synced, or where
+that directory is absent. The discard of a replaces record whose key
+was never sealed said the same of its key path, "its key path and
+platform key emptied already", and carries the same condition. The
+clauses now say so: Remove stops
+at the key path, not finished and before any later step, while its
+directory cannot be opened for the sync or synced, the entry removed
+by this Remove or found absent by it; a settlement in that state has a key
+path it could not empty, sends no remove and keeps its record to be
+settled again. The form left after a known refusal "deletes its key
+file and platform key and then the record" and named neither a key
+file already absent nor a delete that failed; it now counts a key
+path that holds nothing as deleted on the same condition, and keeps
+its record on a delete that fails, a directory that exists and cannot
+be synced included, to be settled like any other. The order and every
+other outcome are unchanged.
