@@ -819,6 +819,23 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
         Ok(())
     }
 
+    /// Every held identity's windowed start ([`FacadeSide::start`]), in
+    /// the order held: what a view that lists again is told. Each start
+    /// tells its page the identity's own view, so the rows are read again
+    /// with it (`the_row_follows_a_start_after_a_stopped_remove`).
+    pub fn start(&mut self) -> Vec<(EndpointId, Result<Start, StoreError>)> {
+        let held: Vec<EndpointId> = self.held().cloned().collect();
+        let starts = held
+            .into_iter()
+            .filter_map(|identity| {
+                let start = self.side_mut(&identity)?.start();
+                Some((identity, start))
+            })
+            .collect();
+        self.stale = true;
+        starts
+    }
+
     /// The identities held since this was last asked
     /// ([`Self::hold_added`]), in the order held, each with its windowed
     /// start ([`FacadeSide::start`]): what the root names to its model

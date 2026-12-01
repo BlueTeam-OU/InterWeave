@@ -235,12 +235,14 @@ pub struct FacadeSide<B: interweave_human_transport_client::SessionBinding, A: A
     /// (`a_partly_removed_identity_is_never_leased_again_in_this_run`).
     key_problem: Option<interweave_human_ui_model::KeyProblem>,
     /// Whether the identity's own view is owed to the model since
-    /// [`Self::key_removed`] changed its key: told at the next turn, and
+    /// [`Self::key_removed`], or a Try again whose view could not be read
+    /// ([`Self::retry_key`]), changed its key: told at the next turn, and
     /// again at each turn while the store cannot read it.
     key_view_owed: bool,
     /// What the identity's row read of its key when [`Self::key_removed`]
-    /// changed it, held while the view it owes is untold: the row
-    /// follows the page in the act that tells it, never a turn before
+    /// or [`Self::retry_key`] changed it, held while the view it owes is
+    /// untold: the row follows the page in the act that tells it, never a
+    /// turn before
     /// (`the_row_follows_a_stopped_remove_in_the_turn_that_tells_the_page`).
     key_row_before: Option<RowKey>,
     /// The last Accept or Decline, held for its Undo until its snackbar
@@ -291,6 +293,7 @@ enum Hooked {
     UnreadListing,
     OwnCards,
     ShareRecord,
+    OwnView,
 }
 
 /// What the own card's editor holds of its photo, on the facade side.
@@ -485,8 +488,14 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
         mut self,
         faults: std::sync::Arc<crate::test_hooks::StoreFaults>,
     ) -> Self {
-        self.faults = Some(faults);
+        self.lay_store_faults(faults);
         self
+    }
+
+    /// TEST BUILDS ONLY: lay `faults` on a side a roster already holds.
+    #[cfg(feature = "test-hooks")]
+    pub fn lay_store_faults(&mut self, faults: std::sync::Arc<crate::test_hooks::StoreFaults>) {
+        self.faults = Some(faults);
     }
 
     /// Whether a hooked `read` may go on; always, in a build without the
@@ -502,6 +511,7 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
                 Hooked::UnreadListing => crate::test_hooks::Read::UnreadListing,
                 Hooked::OwnCards => crate::test_hooks::Read::OwnCards,
                 Hooked::ShareRecord => crate::test_hooks::Read::ShareRecord,
+                Hooked::OwnView => crate::test_hooks::Read::OwnView,
             });
         }
         true
@@ -632,8 +642,9 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
         self.key_view_owed = true;
     }
 
-    /// The own view [`Self::key_removed`] owes: told once read; with no
-    /// key and no source there is no view to tell.
+    /// The own view [`Self::key_removed`], or a Try again whose view could
+    /// not be read, owes: told once read; with no key and no source there
+    /// is no view to tell.
     fn key_view_due(&mut self, updates: &mut Vec<Update>) {
         if !self.key_view_owed {
             return;
@@ -668,6 +679,9 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
     /// or why it cannot be used. `None` with neither a key nor a source.
     fn own_view(&mut self) -> Result<Option<interweave_human_ui_model::IdentityView>, StoreError> {
         use interweave_human_ui_model::{KeyProblem, OwnKey};
+        if !self.admits(Hooked::OwnView) {
+            return Err(StoreError::Degraded);
+        }
         let (endpoint, key) = match (&self.identity, &self.key_source) {
             (Some(key), _) => (
                 key.endpoint().clone(),
@@ -733,6 +747,10 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
         let rows = pending.len() + undecodable_pending;
         self.rows_read += u64::try_from(rows).unwrap_or(u64::MAX) + summarised.read;
         self.read_card_rows()?;
+        let identity = self.own_view()?;
+        // The start tells the page its own view: the row reads the key as
+        // that view does (`the_row_follows_a_start_after_a_stopped_remove`).
+        self.own_view_told();
         Ok(Start {
             pending,
             summaries: summarised.summaries,
@@ -743,7 +761,7 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
                 .saturating_add(undecodable_pending),
             kept: usize::try_from(counts.kept).unwrap_or(usize::MAX),
             contacts,
-            identity: self.own_view()?,
+            identity,
         })
     }
 
@@ -830,8 +848,9 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
     /// the same turn; each told by its answer, then its command's
     /// [`Update::Done`], in the order the commands were carried out
     /// (`settings_acts_run_one_at_a_time_in_the_order_asked`) -- and any
-    /// change in its counters; first, the own view a
-    /// Remove stopped after its key step owes ([`Self::key_removed`]).
+    /// change in its counters; first, the own view a Remove stopped after
+    /// its key step, or a Try again whose view could not be read, owes
+    /// ([`Self::key_view_due`]).
     /// `now` is the caller's monotonic clock in milliseconds.
     pub async fn turn(&mut self, now: u64) -> Vec<Update> {
         let mut updates = Vec::new();

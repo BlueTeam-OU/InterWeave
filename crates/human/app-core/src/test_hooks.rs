@@ -4,7 +4,8 @@
 //! facade's windowed reads -- a page or the contacts failing or held, a
 //! photo slowed or unreadable -- and on four store reads and writes whose
 //! failure the desktop logs by class (the start's listing, the unread
-//! listing, the own card rows' read, a share's record), so the desktop's headless tests drive
+//! listing, the own card rows' read, a share's record) and on the own
+//! view's read, so a Try again whose page cannot be told is driven too, so the desktop's headless tests drive
 //! design/2026-10-27-start-window.md section 10's failure paths through
 //! the real facade thread and a real store; and on a row's read or
 //! decline, so the command line's tests drive a store that refuses one
@@ -42,6 +43,7 @@ struct Faults {
     unread_listing: Fault,
     cards_read: Fault,
     share_record: Fault,
+    own_view: Fault,
     photo_delay: Duration,
     unreadable_photos: HashSet<String>,
     refused_rows: HashSet<RowId>,
@@ -64,6 +66,7 @@ pub(crate) enum Read {
     UnreadListing,
     OwnCards,
     ShareRecord,
+    OwnView,
 }
 
 impl StoreFaults {
@@ -99,6 +102,12 @@ impl StoreFaults {
     /// does from now.
     pub fn set_share_record(&self, fault: Fault) {
         self.set(|f| f.share_record = fault);
+    }
+
+    /// What the read of the identity's own view (its card and key, as its
+    /// page shows them) does from now.
+    pub fn set_own_view(&self, fault: Fault) {
+        self.set(|f| f.own_view = fault);
     }
 
     /// How long each photo read takes from now.
@@ -145,6 +154,7 @@ impl StoreFaults {
             Read::UnreadListing => f.unread_listing,
             Read::OwnCards => f.cards_read,
             Read::ShareRecord => f.share_record,
+            Read::OwnView => f.own_view,
         };
         let guard = self.faults.lock().unwrap_or_else(PoisonError::into_inner);
         let (guard, _) = self

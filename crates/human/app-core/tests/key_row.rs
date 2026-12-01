@@ -214,3 +214,77 @@ async fn the_row_follows_a_save_after_a_stopped_remove_in_its_act() {
     let held = roster.held_if_changed().expect("told in the same act");
     assert_eq!(row_key(&held, &a), Some(KeyProblem::Missing));
 }
+
+/// Try again that opens the key while the own view cannot be read: the
+/// act fails and tells the page nothing, so the row keeps reading the
+/// problem the page shows; the next turn that reads the view tells the
+/// page the key opened, and the row with it. Mutations: `retry_key` not
+/// calling `hold_row_key` -- the row reads no problem after the failed
+/// act; not owing the view -- the turn tells the page nothing.
+#[tokio::test]
+async fn a_try_again_whose_view_cannot_be_read_moves_the_row_with_the_next_turn() {
+    use interweave_human_app_core::test_hooks::{Fault, StoreFaults};
+    let device = Device::new(1);
+    let a = device.added(0);
+    let mut roster = device.roster(None);
+    let dir = key_dir(&device, &a);
+    chmod(&dir, 0o777);
+    give_key_source(&mut roster, &device, &a);
+    started(&mut roster).await;
+    let held = roster.held_if_changed().expect("told at the start");
+    assert!(
+        matches!(row_key(&held, &a), Some(KeyProblem::DirUnsafe { .. })),
+        "the premise: {held:?}"
+    );
+
+    let faults = Arc::new(StoreFaults::default());
+    roster
+        .side_mut(&a)
+        .expect("held")
+        .lay_store_faults(faults.clone());
+    faults.set_own_view(Fault::Fail);
+    chmod(&dir, 0o700);
+    let updates = roster
+        .execute(&a, Command::RetryKey, 10)
+        .await
+        .expect("held");
+    assert_eq!(told_keys(updates, &a), [], "the page is told nothing");
+    if let Some(held) = roster.held_if_changed() {
+        assert!(
+            matches!(row_key(&held, &a), Some(KeyProblem::DirUnsafe { .. })),
+            "not before the page: {held:?}"
+        );
+    }
+
+    faults.set_own_view(Fault::Pass);
+    let told = told_keys(roster.turn(11).await, &a);
+    assert!(
+        matches!(told[..], [OwnKey::Ready { .. }]),
+        "the next turn tells the page the key opened: {told:?}"
+    );
+    let held = roster.held_if_changed().expect("told in the same turn");
+    assert_eq!(row_key(&held, &a), None);
+}
+
+/// A start listing after a stopped Remove (Android lists again on every
+/// view) tells the page its own view, the key missing, and the row reads
+/// it with the listing. Mutations: `FacadeSide::start` not calling
+/// `own_view_told` -- the row reads no problem after the start; the
+/// roster's start not reading the rows again -- no rows are told.
+#[tokio::test]
+async fn the_row_follows_a_start_after_a_stopped_remove() {
+    let (_device, mut roster, a) = stopped_remove().await;
+    let start = roster
+        .start()
+        .into_iter()
+        .find(|(identity, _)| *identity == a)
+        .expect("its start")
+        .1
+        .expect("listed");
+    assert_eq!(
+        start.identity.map(|view| view.key),
+        Some(OwnKey::Unusable(KeyProblem::Missing))
+    );
+    let held = roster.held_if_changed().expect("told with the start");
+    assert_eq!(row_key(&held, &a), Some(KeyProblem::Missing));
+}

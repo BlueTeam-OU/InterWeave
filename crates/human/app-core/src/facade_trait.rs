@@ -90,13 +90,7 @@ impl<B: SessionBinding, A: AssertingBinding> Facade for Roster<B, A> {
         Roster::front(self).clone()
     }
     fn start(&mut self) -> Vec<(EndpointId, Result<Start, StoreError>)> {
-        let held = Facade::held(self);
-        held.into_iter()
-            .filter_map(|identity| {
-                let start = self.side_mut(&identity)?.start();
-                Some((identity, start))
-            })
-            .collect()
+        Roster::start(self)
     }
     async fn turn(&mut self, now: u64) -> Routed {
         Roster::turn(self, now).await
