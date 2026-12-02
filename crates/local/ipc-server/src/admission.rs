@@ -59,9 +59,9 @@ pub(crate) struct Slots {
 }
 
 /// One held slot: released, and the open-connection count lowered, when
-/// it is dropped -- however the connection ends. It travels with the
-/// connection's write half ([`Releasing`]), so it is dropped before the
-/// server's half of the stream ends.
+/// it is dropped -- however the connection ends. It is held by the
+/// connection's [`Place`], which drops it once the connection has ended
+/// and its writer is done.
 #[derive(Debug)]
 pub(crate) struct Slot {
     slots: Arc<Slots>,
