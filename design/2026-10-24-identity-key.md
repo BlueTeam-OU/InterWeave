@@ -329,8 +329,9 @@ the new card from the old card's name and photo, and a settle makes
 the alias from that name (§5.3), so there is nothing to take them
 from. An added identity has no card when a Remove, or step 5 of a
 replacement, deleted its rows before the device removed it
-(identities §7), also after a restart, when nothing stored says that
-it was being removed or had been replaced; Remove is its way on. It
+(identities §7). It has none after a restart too, when nothing stored
+says that it was being removed or had been replaced; Remove is its way
+on. It
 also has none when its card was never written (identities §6.2). Such
 a page shows the block with `KeyNoNewKey` and no action, as part 1
 does. Once the person saves a card on it, which the page allows
@@ -361,8 +362,9 @@ offered on Android only once both Add and Remove are built in the
 Android app, and on the first identity only once Turn off and a start
 with the first identity off are built there too, as on the desktop.
 Until then part 1's interim stands on Android for every identity that
-the condition leaves out. A page that shows the interim says nothing
-of a replacement to come: `KeyNoNewKey` is true there as it stands.
+is not yet offered Replace there. A page that shows the interim says
+nothing of a replacement to come: `KeyNoNewKey` is true there as
+written.
 
 ### 5.2 The confirmation
 
@@ -415,15 +417,16 @@ dialog; on Android `AlertDialog`'s placement). In order:
   later which they were; for the first identity they stay, to read.
   At or under the bound the line is not shown. A count that cannot be
   read (a store read that fails, the pending own-card rows included)
-  shows no line and holds nothing back: the dialog opens as at or
-  under the bound, and the replacement is sent with no count told to
-  the person (rust-ui-dev-02's QUESTION 01a23829-7c38, option (a)).
-  The write counts again (§5.3, step 2), so where more match then
-  than the bound, the step stops before writing and Finish replacing
-  asks with that count, and no conversation is left off that the
-  person was not told of. An error line of its own that opened no
-  dialog until the count read was rejected: it would hold back a lost
-  key's one way out on a read that the write makes again anyway;
+  shows no line and blocks nothing: the dialog opens as at or under
+  the bound, and the replacement goes ahead with no count told to the
+  person (rust-ui-dev-02's QUESTION 01a23829-7c38, option (a)). The
+  write counts again (§5.3, step 2), so where, at the write, more
+  conversations match than the list holds, the step stops before
+  writing and Finish replacing asks with that count, and no
+  conversation is left off that the person was not told of. An error
+  line of its own, with no dialog until the count could be read, was
+  rejected: it would block a lost key's one way out on a read that the
+  write makes again anyway;
 - `KeyReplaceOldNewer`, only for "possibly a newer version's": a newer
   version may be able to use this identity's key; to keep this
   identity, update InterWeave first;
@@ -490,8 +493,8 @@ The step, in this order:
    names the key and carries an alias and the client kinds of an
    identity. The client chooses that alias from the old card's name, in
    the way it chooses an alias for any new identity. An endpoint list
-   that the client reads before the add and that fails is read as Add
-   reads one (identities §6.2: a failed read never ends a Create by
+   that the client reads before the add and that fails is treated as Add
+   treats one (identities §6.2: a failed read never ends a Create by
    itself), and the add is sent; its answer decides as below
    (architect-cto's ruling 7, REPLY 01a237a6-be74). The record holds no
    key, alias or client kinds: it holds the two ids and one marker that
@@ -579,8 +582,9 @@ The step, in this order:
    §7's Turn off turns it off; the record is kept while both exist, and
    goes if the new identity is ever removed, or with the first
    identity's rows where identities §7's clean-up rule deletes them
-   (ruling 8, REPLY 01a237a6-be74), which it does only once the list
-   holds the new id (ADR-0061 decision 7, A 2026-12-02 (ii)). Whatever stands at the
+   (ruling 8, REPLY 01a237a6-be74); the rule deletes them only once the
+   list holds the new id (ADR-0061 decision 7, A 2026-12-02 (ii)).
+   Whatever stands at the
    removed identity's key path is treated as Remove treats it (ADR-0063
    decision 2, ruled on #748, A 2026-11-30): one unlink, or one removal
    of an empty directory, takes it; a directory that holds anything is
@@ -925,8 +929,8 @@ already knows**:
   then ends in it without a write.
 - **stopped in step 5 after the old identity's rows are deleted** (an
   added identity only; the record went in that transaction, ruling 1
-  of REPLY 01a237a6-be74): this is identities §7's Remove that did not
-  finish after deleting its rows, on the old identity, and the
+  of REPLY 01a237a6-be74): on the old identity this is identities §7's
+  Remove that did not finish after deleting its rows, and the
   replacement is shown as done. Everything the person confirmed for
   the new identity is then stored (its card, the list, the contacts,
   the trusted set, the default), and the old identity can neither send
@@ -935,7 +939,8 @@ already knows**:
   switch to {new}, `KeyReplaced` focused, and the share-again list.
   After it, the snackbar `IdentityRemoveUnfinishedRows` names the old
   identity by the name the step read from its card just before step 5
-  deleted it, under Replace and under Finish replacing alike, as it does after a Remove
+  deleted the card, under Replace and under Finish replacing alike,
+  as it does after a Remove
   (identities §7), announced after `KeyReplaced` and never over it,
   with no Undo; focus stays on `KeyReplaced`. The old identity stays
   listed as identities §7 says for that state, `IdentityPartlyRemoved`
@@ -1309,7 +1314,8 @@ Items 21–40 are part 2's. On a client that does not yet offer Replace
 on the first identity (§5.1, ruling 6 of REPLY 01a237a6-be74), the
 first identity's page shows part 1's interim as items 1, 6 and 19
 say, and every run that expects Replace on the first identity is
-blocked there until it does: item 15's "and Replace, with part 2
+blocked there until the client offers it: item 15's "and Replace,
+with part 2
 built" and its Tab to Replace (where the identity is the first),
 item 21's on the first identity, item 22's, 23's and 29's first-identity
 runs, item 30's on the first identity's key (a desktop configuration
@@ -1393,7 +1399,7 @@ blocked.
     identity as identities §7 says after a restart (§5.3, ruling 1 of
     REPLY 01a237a6-be74), its page showing `KeyNoNewKey` with no
     Replace, since it has no card (§5.1), and Remove; after a Save of
-    a name on that page, Replace shows, and pressed opens §5.2's
+    a name on that page, Replace shows and, when pressed, opens §5.2's
     dialog for a new replacement; after, as item 23. In the run that cuts
     the step between the record and the seal, no key file is at the
     new id's key path before the settle. One more run: the add is left
@@ -1597,12 +1603,12 @@ blocked.
     (h) The order (§5.4, ruling 4 of REPLY 01a237a6-be74): N = 4,097,
     where conversation X has the oldest `card_shared_at` of all and an
     own-card row Not sent made after every other conversation's
-    `card_shared_at`: the dialog says 4,096 and 1, and after Replace X
+    `card_shared_at`: the dialog says 4,096 and 1, and after Replace, X
     is the list's first row and the conversation with the next oldest
     `card_shared_at` is not on it.
     (i) The count unreadable (a test seam failing the dialog's count
     read): with N = 4,100, the dialog opens with no
-    `KeyReplaceListOver` and Replace as without it; after Replace the
+    `KeyReplaceListOver` and Replace as without it; after Replace, the
     step stops before writing the list, the page shows
     `KeyReplaceUnfinished`, and Finish replacing opens §5.3's dialog
     with 4,096 and 4. With N = 4,096 the replacement completes with no
@@ -1656,9 +1662,10 @@ blocked.
     and `KeyReplaceUnknown` where a seam fails the add. The settle's add makes its alias again, the lowest suffix the
     list leaves free (§5.3), and the old endpoint's removal frees the
     old alias. So the run reaches `unchanged` only where the old alias
-    is not lower than the new one: with identities `anna`, `anna-2`
-    and the old one `anna-3`, `anna-2` removed before the replacement,
-    so that the new identity takes `anna-2`. There the add is answered
+    is not lower than the new one. In the `unchanged` set-up the
+    identities are `anna`, `anna-2` and the old one, `anna-3`, and
+    `anna-2` is removed before the replacement, so the new identity
+    takes `anna-2`. There the add is answered
     `unchanged` (the endpoint registered), and the next list that
     answers deletes the old identity's rows and the record. In the
     plain set-up, the old identity `anna` and the new `anna-2`, the
