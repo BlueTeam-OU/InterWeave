@@ -987,12 +987,12 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
         }
         if runs {
             // Every carried form tells the roster it is open, whether or
-            // not it asks the seed: the roster made at this start
-            // adopted a form only when one held a key or a photo, and a
-            // form it did not adopt, a keyed one whose Create ended
-            // before its add included, would be told `NotStarted` at
-            // each Create
-            // (`a_start_tells_the_roster_every_carried_form_is_open`).
+            // not it asks the seed: the roster made at this start adopts
+            // a form for a key it can read or a photo, and a form it did
+            // not adopt, a keyed one whose Create ended before its add
+            // included, would be told `NotStarted` at each Create
+            // (`a_parked_form_whose_key_is_gone_is_not_adopted`,
+            // `a_start_tells_the_roster_every_carried_form_is_open`).
             let _ = form.service_started();
             if !form.closed() {
                 self.add.out.push(AddAct::Opened);
@@ -1110,6 +1110,11 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
         let mut done = None;
         match told {
             AddTold::Offered => form.seed_told(true),
+            // A Create answered `WaitsSeed` or `NoSeed` began no add: the
+            // form stops running and its seed follows the roster's
+            // (`a_create_told_the_seed_is_not_answered_is_not_running_and_waits_for_it`).
+            AddTold::NoSeed if form.running() => form.create_refused_for_seed(false),
+            AddTold::WaitsSeed if form.running() => form.create_refused_for_seed(true),
             AddTold::NoSeed => form.seed_told(false),
             // Nothing was made, written or sent.
             AddTold::OutOfBounds | AddTold::NotStarted => {
@@ -3721,7 +3726,7 @@ mod tests {
     }
 
     /// A Create chosen (the form holds a key): the start shows no seed
-    /// line and the line shown stays, and its `Opened` only tells the
+    /// line and the line shown stays, and its `Opened` tells the
     /// roster the form is open; a Create running at the stop ends unknown; a
     /// Create chosen while stopped sends no act and ends refused with
     /// nothing created, or unknown again after an unknown. Mutations run,
@@ -3790,10 +3795,10 @@ mod tests {
 
     /// A start tells the roster every carried form is open, one that
     /// holds a key and one that asks no seed included: the roster made at
-    /// the start adopted a form only for a key it could read or a photo,
-    /// and a Create at a form it did not adopt would end `NotStarted`.
-    /// Mutation: `carry_add` sending `Opened` only when the form asks
-    /// its seed -- the keyed assert fails.
+    /// the start adopted a form for a key it could read or a photo, and
+    /// a Create at a form it did not adopt would end `NotStarted`.
+    /// Mutation: `carry_add` sending `Opened` for a form that asks its
+    /// seed alone -- the keyed assert fails.
     #[test]
     fn a_start_tells_the_roster_every_carried_form_is_open() {
         let log: Log = std::rc::Rc::default();
@@ -3840,6 +3845,56 @@ mod tests {
         stopped.add_service(false);
         stopped.carry_add(carry, false);
         assert_eq!(form_view(&stopped).line_above, None, "no add ended unknown");
+    }
+
+    /// A Create the roster answered `WaitsSeed` or `NoSeed` began no add
+    /// whatever the form held: it is not running, so Create waits for
+    /// `Offered` (or Try again takes its place), leaving is not inert and
+    /// a stop that follows ends nothing unknown. Mutations: `add_told`
+    /// ignoring `WaitsSeed` while running -- the first create assert
+    /// fails; `NoSeed` going to `seed_told` alone -- the last one fails.
+    #[test]
+    fn a_create_told_the_seed_is_not_answered_is_not_running() {
+        let log: Log = std::rc::Rc::default();
+        for told in [AddTold::WaitsSeed, AddTold::NoSeed] {
+            let mut side = offered_side(&log);
+            assert!(
+                matches!(
+                    form_acts(&mut side, vec![AddIntent::Create]).as_slice(),
+                    [AddAct::Create { .. }]
+                ),
+                "a Create runs"
+            );
+            side.add_told(told.clone());
+            let view = form_view(&side);
+            assert!(
+                view.create.is_none_or(|c| c.inert),
+                "no Create offered for {told:?}"
+            );
+            assert!(
+                form_acts(&mut side, vec![AddIntent::Create]).is_empty(),
+                "inert for {told:?}"
+            );
+            let leave = side
+                .model()
+                .identities()
+                .add_form()
+                .map(interweave_human_ui_model::AddForm::leave);
+            assert_ne!(
+                leave,
+                Some(interweave_human_ui_model::Leave::Inert),
+                "not running for {told:?}"
+            );
+            let carry = side.take_add_carry().expect("a form is open");
+            let mut stopped = made_again(&log);
+            stopped.add_service(false);
+            stopped.carry_add(carry, false);
+            assert_eq!(
+                form_view(&stopped).line_above,
+                None,
+                "nothing ended unknown"
+            );
+        }
     }
 
     /// A form opened while the service does not run waits for the start,

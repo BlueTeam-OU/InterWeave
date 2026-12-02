@@ -1271,8 +1271,7 @@ async fn a_form_the_roster_did_not_adopt_is_made_by_the_opened_of_the_start() {
     let mut second = device.roster(store, Vec::new());
     second.adopt_form(parked);
     started(&mut second).await;
-    second.add(AddAct::Opened, 10);
-    second.take_add_told();
+    // The one `Opened` the view sends at the start.
     second.add(AddAct::Opened, 10);
     let told = second.take_add_told();
     assert!(told.contains(&AddTold::Offered), "{told:?}");
@@ -1281,6 +1280,52 @@ async fn a_form_the_roster_did_not_adopt_is_made_by_the_opened_of_the_start() {
     assert!(!told.contains(&AddTold::NotStarted), "{told:?}");
     let (endpoint, _, _) = created(&told);
     assert_ne!(endpoint, own, "a key of its own");
+}
+
+/// The same form with the new roster's seed reply late: the view offers
+/// Create at once, so the Create that comes before `Offered` is told
+/// `WaitsSeed` -- no add began, nothing is made -- and the one after the
+/// seed answered runs. Mutation: `Roster::add`'s Create passing on while
+/// the seed is not answered -- the first told is not `WaitsSeed`.
+#[tokio::test]
+async fn a_create_before_the_new_rosters_seed_answers_waits_and_the_next_runs() {
+    let mut device = Device::new();
+    device.script(|s| s.adds.push_back(Reply::Now(Err(TransportError::Internal))));
+    let mut first = device.roster(memory(), Vec::new());
+    started(&mut first).await;
+    offered(&mut first, 5);
+    first.add(create("Anna"), 5);
+    let own = device.records().first().cloned().expect("a record");
+    let parked = first.park_form().expect("a keyed form parks");
+    drop(first);
+    std::fs::remove_file(identity_key::key_path(&device.paths, &own)).expect("the file goes");
+
+    device.script(|s| s.seeds.push_back(Reply::Holds));
+    let store = device
+        .rows
+        .as_ref()
+        .expect("a roster built")
+        .handle_speaking_as(human());
+    let mut second = device.roster(store, Vec::new());
+    second.adopt_form(parked);
+    started(&mut second).await;
+    second.add(AddAct::Opened, 10);
+    assert_eq!(second.take_add_told(), [AddTold::WaitsSeed]);
+    second.add(create("Anna"), 11);
+    assert_eq!(second.take_add_told(), [AddTold::WaitsSeed]);
+    assert!(
+        device.records().iter().all(|r| r == &own),
+        "nothing made: {:?}",
+        device.records()
+    );
+    second.turn(10 + ADD_WAIT_MS).await;
+    assert_eq!(second.take_add_told(), [AddTold::NoSeed]);
+    second.add(AddAct::Opened, 20 + ADD_WAIT_MS);
+    let told = second.take_add_told();
+    assert!(told.contains(&AddTold::Offered), "{told:?}");
+    second.add(create("Anna"), 20 + ADD_WAIT_MS);
+    let (endpoint, _, _) = created(&second.take_add_told());
+    assert_ne!(endpoint, own);
 }
 
 /// The photo being prepared when the roster stops goes on: its thread
