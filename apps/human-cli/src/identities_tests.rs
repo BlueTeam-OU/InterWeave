@@ -944,7 +944,8 @@ fn each_remove_ending_prints_its_token_and_exits_by_its_class() {
 /// read through a store speaking as it, and of those the ones a send was
 /// attempted for; a store speaking as another identity counts that one's.
 /// Without `--confirm remove` the verb lists them, removes nothing, and
-/// exits 0. Mutation: the attempt filter dropped -- every pending
+/// exits 1, as `store discard` without `--confirm` does. Mutation: the
+/// attempt filter dropped -- every pending
 /// message counts as one that may have arrived.
 #[test]
 fn the_list_counts_that_identitys_pending_messages_alone() {
