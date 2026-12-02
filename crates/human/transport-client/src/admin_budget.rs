@@ -6,7 +6,7 @@
 //! settings acts, the roster's list, remove, default, add and settle, and
 //! the standing status connection -- takes a slot of one shared budget
 //! before it opens, and gives it back when its port is dropped. Each of
-//! those calls is bounded per identity already; together, N identities
+//! those calls is limited per identity already; together, N identities
 //! could open more connections than the daemon's `ipc.max_admin_clients`,
 //! past which it closes the newest with `Overloaded`.
 //!
@@ -31,8 +31,7 @@
 //!
 //! The command-line client, the channel bridge and `transportctl` do not
 //! use this; nor does Android, whose admin side is in-process. An
-//! `Overloaded` answer is handled exactly as before: this only makes it
-//! rarer.
+//! `Overloaded` answer is handled as before: this makes it rarer.
 //!
 //! Waiting needs no runtime: the queue is a mutex and a list of wakers,
 //! not a runtime's semaphore, since the headless root this crate sits
