@@ -71,8 +71,10 @@ record.
   launch does -- the stopped period RESTART's stop and start back to
   back cannot hold, for identities acceptance 11f (a form open while
   the service stops, Try again while it is stopped, a Create in flight
-  at a stop). Neither acts while Show my phrase holds the service
-  offline. `logcat -s interweave` shows `stop hook:` and `start hook:`.
+  at a stop). The hold is the hook's own, apart from Show my phrase's:
+  STOP while the words hold the service offline only records it, START
+  while they do starts nothing, and the end of the words starts nothing
+  while STOP still holds it. `logcat -s interweave` shows `stop hook:` and `start hook:`.
 - **Hold, or refuse, the identity add**
   (`adb shell am broadcast -a org.interweave.human.debug.HOLD_ADDS -p org.interweave.human`,
   `.REFUSE_ADDS`, `.RELEASE_ADDS`): each `admin.endpoints.add` of an
