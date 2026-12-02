@@ -346,6 +346,64 @@ fn while_it_runs_the_actions_and_remove_are_gone() {
     );
 }
 
+/// The root refuses a Replace while another identity's replacement or
+/// settle runs, so `b`'s page draws none then, `KeyNoNewKey` still read,
+/// and Tab from the block goes on to the page's next control; once the
+/// other run ends, Replace is drawn again. Mutation: the model's
+/// `held_off` ignored -- Replace drawn while `c` runs.
+#[test]
+fn while_another_replacement_runs_replace_is_not_drawn() {
+    let (mut view, mut model) = lost_b(KeyProblem::Missing);
+    assert!(shows(&view, en(UiText::KeyReplace)), "control: offered");
+    model
+        .identities_mut()
+        .replace_told(&key("c"), ReplaceStanding::Running);
+    turn(&mut view, &mut model);
+    assert!(!shows(&view, en(UiText::KeyReplace)), "not while c runs");
+    assert!(shows(&view, en(UiText::KeyNoNewKey)));
+    model
+        .identities_mut()
+        .replace_told(&key("c"), ReplaceStanding::Failed);
+    turn(&mut view, &mut model);
+    assert!(shows(&view, en(UiText::KeyReplace)), "offered again");
+}
+
+/// §8: a Replace confirmed and then refused -- a settle of `c` began
+/// while the dialog was open -- leaves focus on the page's title, the
+/// block drawing no action and no line that is a stop; refused with
+/// nothing else running, focus goes to Replace. Never on the dialog,
+/// which is gone. Mutation: the refusal's focus request not mapped by the
+/// view -- focus left where the dialog's confirm was.
+#[test]
+fn a_refusal_after_the_confirm_lands_focus_on_the_page() {
+    let confirm = |view: &mut View, model: &mut UiModel| {
+        press(view, Key::Tab);
+        slint::platform::update_timers_and_animations();
+        assert_eq!(focus_id(view), "id-replace-confirm");
+        press(view, Key::Return);
+        assert_eq!(turn(view, model), [IdentityIntent::ReplaceConfirm]);
+        assert!(!view.window().get_id_replace().open, "the dialog gone");
+    };
+    let (mut view, mut model) = lost_b(KeyProblem::Missing);
+    open_dialog(&mut view, &mut model, Some(1));
+    model
+        .identities_mut()
+        .replace_told(&key("c"), ReplaceStanding::Running);
+    turn(&mut view, &mut model);
+    confirm(&mut view, &mut model);
+    model.identities_mut().replace_refused(&key("b"));
+    turn(&mut view, &mut model);
+    assert!(!shows(&view, en(UiText::KeyReplace)), "none while c runs");
+    assert_eq!(focus_id(&view), "cards-title");
+
+    let (mut view, mut model) = lost_b(KeyProblem::Missing);
+    open_dialog(&mut view, &mut model, Some(1));
+    confirm(&mut view, &mut model);
+    model.identities_mut().replace_refused(&key("b"));
+    turn(&mut view, &mut model);
+    assert_eq!(focus_id(&view), "own-key-replace");
+}
+
 /// §5.3, §5.4, §8: each way a run ends draws its line where the design
 /// puts it and focuses it -- `KeyReplaceFailed` and `KeyReplaceUnknown`
 /// under the actions, `KeyReplaceUnfinished` and its trust lines before

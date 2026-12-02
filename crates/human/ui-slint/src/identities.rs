@@ -539,6 +539,13 @@ impl IdentityViews {
             {
                 Some((replace_focus_key(to)?, true))
             }
+            // A Replace refused after its confirm, on a block that draws no
+            // stop: the page's title, where §4.1's page opens focus.
+            IdentityFocus::ReplaceTitle
+                if window.get_cards_page() == crate::generated::CardsPage::OwnCard =>
+            {
+                Some((crate::cards::CARDS_TITLE_FOCUS.to_owned(), false))
+            }
             IdentityFocus::RowIfOnLeft => {
                 let (left, row) = (ids.focus_from()?, ids.focus_row()?);
                 let was = |place: Option<&str>, keys: &[IdentityKey]| {
