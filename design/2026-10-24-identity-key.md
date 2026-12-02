@@ -1651,8 +1651,9 @@ blocked.
     answering without either id leaves the old identity's rows, the
     record and the new key file, and the old identity is still listed,
     reading `IdentityUnavailable`, its page showing `KeyReplacing` and
-    then `KeyReplaceUnknown` or `KeyReplaceUnfinished` by the settle's
-    add. The settle's add makes its alias again, the lowest suffix the
+    then what the settle's add leaves: `KeyReplaceUnfinished` in the
+    `unchanged` set-up below, `KeyReplaceFailed` in the plain set-up,
+    and `KeyReplaceUnknown` where a seam fails the add. The settle's add makes its alias again, the lowest suffix the
     list leaves free (§5.3), and the old endpoint's removal frees the
     old alias. So the run reaches `unchanged` only where the old alias
     is not lower than the new one: with identities `anna`, `anna-2`
