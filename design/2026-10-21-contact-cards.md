@@ -510,7 +510,8 @@ never drops the changes.
   when the dialog opened: an editor field, or the back arrow when it
   was used; the switch; the picked row. If that control no longer exists, as with an item of a
   menu that has closed, focus goes to the control that opened the
-  menu: the app options button.
+  menu: the app options button; after Switch back, whose snackbar
+  closed as it was pressed (§5.7.3), it goes to the switch.
 
 The dialog has no body line and no Save. The title says what Close
 without saving does, so the person knows what happens to the changes
@@ -1510,7 +1511,16 @@ either layout. **An unsaved card edit** (an identity's page with changes,
 §5.2) is asked about before any switch: `CardDiscardChanges` opens
 first; Close without saving lets the switch go on, and Continue editing cancels it,
 leaving everything as it was — for a notification's switch too, whose
-conversation the person then finds in Chats once they switch. What
+conversation the person then finds in Chats once they switch.
+Switch back is asked about the same way, and its snackbar closes as
+Switch back is pressed, before the dialog opens, as a snackbar closes
+on its action: Continue editing does not bring it back, and focus goes
+to the switch, from which the same switch is one choice away (§5.2).
+A snackbar shown again would announce a switch that had not just
+happened, and offer again the act the person had just declined
+(heuristic 1, visibility of system status; Material's snackbar
+closes when its action is pressed, the convention both apps follow).
+What
 the person had in hand stays with its
 identity: a draft stays in its conversation's composer, sends in
 progress go on under their own lease, and nothing of the old identity's
@@ -2035,7 +2045,7 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
    | the editor's photo prepared | stays on that button, which now reads Change photo; `PhotoAdded` announced once | keyboard; desktop screen reader: `PhotoAdded` heard once, and the circle reads `CardPhotoPreparing` while the picture is being prepared, then `CardPhotoLabel`; TalkBack blocked (§8) |
    | the editor's picture unusable | stays on that button; `PhotoUnusable` announced once | keyboard, choosing a file named `.png` that holds no image; desktop screen reader: heard once; TalkBack blocked (§8) |
    | the editor's Remove photo, also while a picture is being prepared (§5.2) | Add a photo; nothing is announced, also when the dropped picture would have been ready | keyboard; on a card with a saved photo, choose a large picture and press Remove photo before it is ready: focus on Add a photo, the circle shows the initials, and Save leaves the card with no photo; the same steps and results on a card saved with no photo, after a first picture is prepared and the person chooses a second one with Change photo |
-   | unsaved-changes dialog opens / closes on Continue editing (whichever control asked it, §5.2) | Continue editing / the control that had focus when it opened (an editor field, or the back arrow when it was used; the switch; the picked row), else the app options button when a menu item asked; on Close without saving, wherever the action that asked would put focus if there were no unsaved change (§5.2) | keyboard: from an editor field press Escape (desktop) or Back; on a wide window move focus to a conversation row and press Enter; open the app options and choose Contacts; each time Continue editing returns focus as this row says and the editor keeps its change; then the same three with Close without saving: after Back, focus on the identity's row or the control that opened the editor; after the picked row, on the conversation's header title; after Contacts, on its page title |
+   | unsaved-changes dialog opens / closes on Continue editing (whichever control asked it, §5.2) | Continue editing / the control that had focus when it opened (an editor field, or the back arrow when it was used; the switch; the picked row), else the app options button when a menu item asked, and the switch when Switch back asked; on Close without saving, wherever the action that asked would put focus if there were no unsaved change (§5.2) | keyboard: from an editor field press Escape (desktop) or Back; on a wide window move focus to a conversation row and press Enter; open the app options and choose Contacts; each time Continue editing returns focus as this row says and the editor keeps its change; on a wide window, switch, open the new identity's card, change a field and, while the switch's snackbar shows, Tab to Switch back and press Enter: Continue editing puts focus on the switch, and the switch's snackbar does not show again; then the same three with Close without saving: after Back, focus on the identity's row or the control that opened the editor; after the picked row, on the conversation's header title; after Contacts, on its page title |
    | an identity added | its new row in the list | keyboard |
    | Add an identity at the bound | `IdentityLimit` | keyboard |
    | Make default, and its Undo | stays on the overflow button | keyboard |
@@ -2293,7 +2303,10 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
     identity's page to the placeholder, and leaves Trust and Your
     identities open; with a card's unsaved changes, the
     unsaved-changes dialog comes first and Continue editing cancels the
-    switch.
+    switch; on a wide window, with the switch's snackbar showing beside
+    the editor, Switch back opens the same dialog with the snackbar
+    gone, and Continue editing leaves it gone, focus on the switch, the
+    editor's change kept and the identity in front unchanged.
 21. **A conversation never changes identity.** Messages and a card sent
     from a `work` conversation all carry `source_endpoint` `work`,
     measured at the counterparty, before and after any switch; nothing

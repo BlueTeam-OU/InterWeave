@@ -8456,6 +8456,33 @@ released upgrade that discards a person's pending messages without a
 word is the case the criterion exists for; and the stage does not
 close without it.
 
+*Met 2026-12-01.* The notice reached `main` with #807 (merge
+8b5c78775, rust-ui-dev-02), on the desktop and on Android: the app-core
+facade reads the row at the starts of a session, shows its counts
+until the person's OK and deletes it on that OK. After an OK the
+notice is not shown again in that process, also where the store
+refused the delete and the row stays: on the desktop, whose one
+roster lives as long as the process, no later start reads the row;
+on Android each start of the service builds a new roster, whose
+start reads the row again, and the hub and the view keep the OK for
+the process (`a_model_made_again_after_ok_shows_no_notice`). A new
+process shows a row that stayed. What this note owed is carried by
+`crates/human/app-core/tests/migrated.rs`:
+`the_start_carries_the_counts_and_ok_deletes_the_row`,
+`without_ok_the_row_outlives_the_session` and
+`an_acknowledgement_the_store_refuses_leaves_the_row_and_degrades_the_session`;
+a row the client cannot read is not shown at that start and stays
+(`a_row_that_cannot_be_read_shows_no_notice_and_stays`). So a tree
+from that merge on shows the notice, and the bar on a release from a
+tree that runs v14 is lifted for it; `clients/human/STATE.md`
+§Migrations says the deferral in the past tense from the same day.
+What that pull request's own account leaves unproved, not run for this
+record and carried to the stage's close: the notice on a phone (the
+Android target is checked for its build and no device run was made),
+the desktop's screen-reader reading order, and its two rendered
+desktop cases, which need a hooked build and are run by hand, not by
+CI.
+
 **2026-11-25, step 1's wiring may land before the administrative
 methods, with the first identity alone.** Ruled for rust-ui-dev-02
 (their QUESTION 01a21199-ebc6 and REPLY 01a2119d-6077; architect-cto's
@@ -8780,18 +8807,49 @@ read at `main` 2c0e5d9b4, where no program under `crates/human` or
   but Remove's, so Make default lands with Remove and is owed with
   it). Carried by name past the second change: the command-line
   client's create verb, and Android's Add.
-- **The bound, between the screens and Remove** (ruled 2026-11-28).
-  The second change's list counts the identities it holds and reads
-  no endpoint list for the count, so on a profile whose 64 endpoints
-  are not all held identities Add opens the form, and
-  `IdentityLimit` shows from the add's `bound` refusal, which
-  `human-client-ui.md` §13's bullet has as its second clause; the
-  form left after that refusal deletes its key and its record and
-  sends no remove, `bound` being a known refusal. The first clause,
-  Add not offered at the profile's bound with authored and agent
-  endpoints counted, is owed with Remove's change, whose list read
-  gives the count, and the design's acceptance 9 is not claimed
-  before it.
+- **The bound, between the screens and Remove** (ruled 2026-11-28;
+  restated 2026-12-01, the first clause being on `main`). As the
+  second change landed, its list counted the identities it held and
+  read no endpoint list for the count, so on a profile whose 64
+  endpoints were not all held identities Add opened the form, and
+  `IdentityLimit` showed from the add's `bound` refusal alone, which
+  `human-client-ui.md` §13's bullet has as its second clause. That
+  clause stands for a list gone stale: the form left after the
+  refusal deletes its key and its record and sends no remove,
+  `bound` being a known refusal. The first clause, Add not offered
+  at the profile's bound with authored and agent endpoints counted,
+  was owed with Remove's change, whose list read gives the count,
+  and is on the desktop from 2026-11-30 (#800, merge e52564cfd): the
+  model counts the endpoints of the newest list that answered,
+  identities and routes together, whatever the number held
+  (8408b1cf9,
+  `add_opens_nothing_at_the_profiles_bound_whatever_the_number_held`),
+  told of them by the roster, the model side and the desktop's facade
+  thread (912466472, e1aef1296, bd771d0af). Its view test is from
+  2026-12-01: the list draws the limit's line with Add opening
+  nothing (#804, merge b9b24386a, 353314f55,
+  `at_the_profiles_bound_add_shows_the_limit_whatever_the_number_held`:
+  two identities held and 62 routes). Before a list answered the
+  count is still the identities held
+  (`before_a_list_answered_the_held_count_is_the_bound`), the
+  refusal covering that moment. Not on Android: the roster's facts
+  of a list reach a model through the desktop's facade thread and
+  through nothing in the Android crates, so a model there counts
+  the identities held; Android's Add is carried above, and the
+  count from the list is owed with it (rust-ui-dev-01's j353). The
+  first clause of the design's acceptance 9 is claimed on the
+  desktop by those tests, at the model and at the view. Its second
+  clause, `IdentityLimit` from the add's `bound` refusal on a list
+  gone stale, is tested a layer at a time and not as the design
+  states it: a scripted `bound` answer read as the limit
+  (transport-client `each_answer_of_a_first_add_is_read_as_decided`),
+  the limit's ending shown as its line in the model and in the view
+  (ui-model `each_ending_shows_its_own_line_and_takes_focus_there`,
+  ui-slint `each_line_is_a_focus_stop_revealed_and_read`); no test
+  holds a stale list, none carries a `bound` refusal through
+  app-core, and the leaving after a known refusal is tested with
+  another refusal than `bound`. No test under `tests/` or the
+  desktop program's own drives either clause against a daemon.
 - **Not built as this note is written:** the form, the record, the
   refusal of a named id and `human-client-ui.md` §13's criteria for
   the unknown outcome and the record, which rust-ui-dev-02 proposes

@@ -604,6 +604,12 @@ pub enum Intent {
     /// which showed its exact `PeerId` and scope (`human-client-ui.md` §8).
     /// Only [`crate::TrustSettings::confirm`] makes one.
     SetTrust(TrustChange),
+    /// OK in the migration notice's dialog
+    /// (design/2026-11-19-stage22-migration-notice.md §5): the notice is
+    /// gone for the session, and the store's row of what the update
+    /// removed is deleted. Offered only while the banner is
+    /// ([`UiModel::migrated_banner`]).
+    AcknowledgeMigrated,
 }
 
 /// How often a composer was edited, and at which count Send was pressed.
@@ -817,6 +823,9 @@ pub struct UiModel {
     /// the start they are from and whether the person saw the Trust
     /// page's line in that start (unlock note sections 3 and 4).
     unlock: Option<UnlockSaid>,
+    /// The migration notice, as the root last said it: the session's, not
+    /// this model's identity's.
+    migrated: crate::MigratedNotice,
     connectivity: Connectivity,
     /// The path to each peer a direct conversation is with, once the
     /// runtime has said: the route indicator's (`human-client-ui.md` §7).
@@ -880,6 +889,7 @@ impl UiModel {
             start_busy: None,
             start_refused: None,
             unlock: None,
+            migrated: crate::MigratedNotice::Absent,
             connectivity: Connectivity::Unknown,
             paths: HashMap::new(),
             session: SessionState::Reconnecting {
@@ -1290,6 +1300,36 @@ impl UiModel {
         Some(said.start)
     }
 
+    /// The migration notice for this session, as the root holds it
+    /// ([`crate::MigratedNotice::found`], [`crate::MigratedNotice::acknowledged`]):
+    /// one for the client, told to every identity's model alike, so the
+    /// banner shows whichever identity is in front (design §3).
+    pub fn migrated_notice(&mut self, notice: crate::MigratedNotice) {
+        self.migrated = notice;
+    }
+
+    /// The migration notice as last told.
+    #[must_use]
+    pub const fn migrated(&self) -> crate::MigratedNotice {
+        self.migrated
+    }
+
+    /// Whether Chats wants the migration banner: a start carried a count
+    /// above zero and OK was not pressed. Its place below every session
+    /// notice, and under an identity screen or the reader, is the view's
+    /// (design §3).
+    #[must_use]
+    pub const fn migrated_banner(&self) -> bool {
+        self.migrated.banner()
+    }
+
+    /// The migration dialog's count lines, in design §4's order, one per
+    /// count above zero; none while the banner is not wanted.
+    #[must_use]
+    pub fn migrated_lines(&self) -> Vec<crate::MigratedLine> {
+        self.migrated.lines()
+    }
+
     /// Whether a person may send now: false while the platform withholds
     /// network access, so the view offers no composer.
     #[must_use]
@@ -1664,6 +1704,8 @@ impl UiModel {
                 return self.start_busy == Some(StartBusy::Shown)
                     || self.start_refused == Some(StartBusy::Shown);
             }
+            // A second OK, or one with no notice, deletes nothing.
+            Intent::AcknowledgeMigrated => return self.migrated_banner(),
             _ => return true,
         };
         key.is_some_and(|key| match intent {

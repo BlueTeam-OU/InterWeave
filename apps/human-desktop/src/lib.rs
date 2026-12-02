@@ -19,6 +19,12 @@ pub mod ipc;
 pub mod refusal;
 #[cfg(unix)]
 pub mod run;
+// TEST/DEBUG BUILDS ONLY: the acceptance-9 hook (src/refuse_writes.rs).
+// Under `cfg(test)` too, so the lib's own unit-test build compiles and
+// runs its tests with no feature; the binary links the lib built without
+// `cfg(test)`, and run.rs calls the hook under the feature alone.
+#[cfg(all(unix, any(test, feature = "test-hooks")))]
+mod refuse_writes;
 #[cfg(unix)]
 mod signals;
 #[cfg(unix)]

@@ -241,6 +241,10 @@ struct Held<B: SessionBinding, A: AdminBinding> {
 }
 
 /// The identities a client holds, the first first.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag is one fact of the client's run, set and read apart"
+)]
 pub struct Roster<B: SessionBinding, A: AdminBinding> {
     /// In held order; index 0 is the first identity.
     held: Vec<Held<B, A>>,
@@ -309,6 +313,13 @@ pub struct Roster<B: SessionBinding, A: AdminBinding> {
     /// profile before that change applied, so its default is not taken
     /// ([`Self::listed`]).
     default_ends: u64,
+    /// A held side carried out [`Command::ForgetMigrated`] in this
+    /// process: the person pressed the migration notice's OK, which is a
+    /// fact of the session and not of one identity (design
+    /// 2026-11-19-stage22-migration-notice.md section 5), so every side
+    /// held then and every side held later starts with no counts
+    /// (`ok_through_one_identity_leaves_no_counts_in_any_other_start`).
+    migrated_acknowledged: bool,
 }
 
 /// The add form open now, the settle running, and what is told of them
@@ -570,6 +581,7 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
             listed: Vec::new(),
             default_change: None,
             default_ends: 0,
+            migrated_acknowledged: false,
         };
         // An unreadable row is read as no row, so a start is not refused
         // over it (`the_front_at_start_is_the_last_held_else_the_default_else_the_first`);
@@ -806,6 +818,9 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
             endpoint.clone(),
             Box::new(Arc::clone(&factory.cipher)),
         ));
+        if self.migrated_acknowledged {
+            side.acknowledge_migrated();
+        }
         self.endpoints = endpoints;
         if let Some(alias) = alias {
             self.aliases.insert(endpoint.clone(), alias);
@@ -1365,6 +1380,14 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
             )]);
         }
         let reopen = matches!(command, Command::Reopen);
+        if matches!(command, Command::ForgetMigrated) {
+            // Before the delete, which the store may refuse: OK is the
+            // person's whatever the delete does (design section 5).
+            self.migrated_acknowledged = true;
+            for held in &mut self.held {
+                held.side.acknowledge_migrated();
+            }
+        }
         let updates = self.held[i].side.execute(command, now).await;
         if reopen
             && matches!(
