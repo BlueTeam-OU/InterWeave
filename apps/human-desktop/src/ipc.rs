@@ -46,7 +46,9 @@ fn wall_ms() -> u64 {
 /// roster's own, the add's and the standing status connection -- draws
 /// on one budget of the profile's [`Profile::admin_budget`]
 /// (architect-cto's ruling A for j172;
-/// `every_identity_and_the_add_draw_on_one_budget`).
+/// `every_identity_and_the_add_draw_on_one_budget`, and for the roster
+/// [`facade_over_sides`] builds,
+/// `the_built_roster_and_its_add_hold_the_one_budget`).
 pub struct IpcSides {
     data: IpcBinding,
     admin: AdminBudget<IpcBinding>,
@@ -91,7 +93,19 @@ pub fn facade_over_ipc(
     store: HumanStore,
 ) -> impl FnOnce() -> Result<Roster<IpcBinding, AdminBudget<IpcBinding>>, FacadeFault> + Send + 'static
 {
-    let sides = Arc::new(IpcSides::new(profile));
+    facade_over_sides(IpcSides::new(profile), profile, store)
+}
+
+/// [`facade_over_ipc`] over `sides`: every identity, the roster and the
+/// add factory take their bindings from `sides` and from nothing else, so
+/// a test holding a handle of its budget sees what the roster holds of it.
+pub fn facade_over_sides(
+    sides: IpcSides,
+    profile: &Profile,
+    store: HumanStore,
+) -> impl FnOnce() -> Result<Roster<IpcBinding, AdminBudget<IpcBinding>>, FacadeFault> + Send + 'static
+{
+    let sides = Arc::new(sides);
     // Each identity's own key, by app-core's rule: an identity whose key
     // is missing or refused is leased as any other and shares no card
     // (ADR-0067 decisions 3 and 5), and no key is made for it -- until a

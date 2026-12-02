@@ -463,3 +463,30 @@ fn every_identity_and_the_add_draw_on_one_budget() {
     assert!(first.shares_budget_with(&add));
     assert_eq!(first.budget(), 5);
 }
+
+/// The roster `facade_over_sides` builds -- every identity's admin side
+/// and the add factory's -- holds handles of the one budget it was given,
+/// and no other budget is made beside it: every handle the roster holds
+/// is one of it, and dropping the roster leaves this test's alone.
+/// Mutation: the factory's admin from a budget of its own
+/// (`IpcSides::new(profile).add_admin()` in `facade_over_sides`).
+#[test]
+fn the_built_roster_and_its_add_hold_the_one_budget() {
+    use interweave_human_desktop::ipc::{IpcSides, facade_over_sides};
+    use interweave_human_store::{HumanStore, StoreOptions};
+
+    let profile = resolved_with_ipc(
+        "ipc: { enabled: true, socket_layout: split-data-admin, max_admin_clients: 6 }",
+    );
+    let sides = IpcSides::new(&profile);
+    let (_, witness) = sides.identity();
+    assert_eq!(witness.holders(), 2, "the premise: the sides and this test");
+    let store = HumanStore::open_in_memory(&profile.held[0].endpoint, StoreOptions::default())
+        .expect("store");
+    let roster = facade_over_sides(sides, &profile, store)().expect("the roster");
+    // This test's handle, the sides the factory's identity maker keeps,
+    // the factory's admin binding and the one identity's client.
+    assert_eq!(witness.holders(), 4);
+    drop(roster);
+    assert_eq!(witness.holders(), 1, "the roster held every other handle");
+}
