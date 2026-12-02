@@ -697,7 +697,9 @@ pending-add record is written and no add is sent.
   F27). Nothing asks again on a timer. Create can be offered only after
   one
   of these: the person chooses Try again, a seed is answered on another
-  connection of the run, or a form is opened again. The fields take
+  connection of the run, a form is opened again, or, on Android, the
+  network service starts again under the form ("When the network
+  service stops or starts under the form", below). The fields take
   input throughout.
 - **A seed is answered while the line shows**: Create takes the place
   of the line and its Try again, and focus moves to Create if focus
@@ -771,6 +773,59 @@ gives no reason of its own: the app's `StorageDegraded` notice, shown
 once, names the cause, as for a refused Save (§15, "A card's Save while
 the store is degraded"). A form that is already open when the store
 becomes degraded is not closed: its Create ends as step 2 says.
+
+**When the network service stops or starts under the form** (Android;
+rust-ui-dev-01's QUESTION 01a233ae, answered (a)). On Android the
+network service can stop, or start again, while the add form is open
+and the app runs on: a Stay reachable change, a network refusal
+answered, a restart after a refused start. The person did not leave
+the form, and the app did not end, so this is neither a way of leaving
+nor the app's end ("The form is left", below). The form stays open as
+it was: its fields, the photo it shows (a preparation under way goes on
+and ends as "A photo still being prepared" says), the line shown above
+or in place of Create, its key, its record and the aliases it was
+refused. No dialog opens and focus stays where it was, except as the
+seed's bullets move it. The record stays the open form's: a settle at
+the service's new start skips it, as every settle skips the record of
+an open form, and it is settled when the form closes. What follows
+depends on whether a Create was chosen on the form:
+
+- **No Create chosen yet** (the form holds no key): a stop counts as a
+  seed not answered. `IdentityAddWaitsSeed` and Try again take Create's
+  place, whether Create was offered or its seed was being asked, and
+  focus moves as the seed's bullets say (§11 F25). Try again while the
+  service does not run asks the seed, the ask is not answered at once
+  (no connection opens), and the line stays, focus on Try again (§11
+  F27). When the service runs again, the form asks the seed once, as
+  Try again does, with Try again inert and its progress indicator; a
+  seed answered puts Create in place of the line (§11 F25), and one not
+  answered leaves the line as it was. This ask is not a timer: it is
+  made once per start of the service, and only while the line shows.
+- **A Create chosen** (the form holds a key): the form asks no seed,
+  since the seed was answered before its key was made, and the line it
+  shows stays. A Create running when the service stops ends as "The
+  outcome is unknown" says (the connection to the daemon dropping); a
+  Create chosen while the service does not run stops before its add,
+  since its connection does not open, and ends as "Refused, with
+  nothing created" says, which after an add that ended unknown is that
+  outcome again. This is what the desktop shows when its daemon stops
+  under the form (acceptance 11c; Android, 11f).
+
+While the service does not run, the form says what these lines say and
+nothing of its own: this note adds no string and no notice to the form
+for it. **Alternative named:** leave the form as Back does, and settle
+its record as the closing does (the question's (b)). Rejected: the
+person would lose the card and the photo they had made, without
+`CardDiscardChanges`, on an event they did not cause and cannot see
+(heuristics: user control and freedom; visibility of system status),
+and a form whose add ended unknown would close in the middle of its
+retry. The app already keeps a conversation's draft across the same
+change for the same reason (`crates/human/android-platform`'s
+`ViewSide`). **Alternative named:** keep Create, inert with its
+progress indicator, until the service runs. Rejected: the service may
+stay stopped (network access refused, for one), and an indicator with
+no end promises an outcome that may never come; the line names the
+state and gives the person Try again.
 
 **Create**, on a valid form (cards §5.2's input rules):
 
@@ -1860,9 +1915,9 @@ can, and the TalkBack rows of §14 are blocked until it does.
 | F22 | an identity leaves the list by §7's last item | the first of these cases that applies: when that identity's page or one of its screens was shown, the screen and focus that F11 gives after Remove done (cards §5.2, "Where it lands"); when one identity is left, Chats replaces Your identities and the switcher, if either was shown, as after a Remove done with one left, focus on Chats' title (cards §5.2); when focus was on that identity's row in Your identities or the switcher, the next row, else the previous (cards §5.2's list rule); otherwise focus stays where it was | keyboard, with acceptance 13's late-remove run, in four runs: one from that identity's page; one with focus on its row in the switcher, with a row after it; one with focus on its row when it is the switcher's last row; one with two identities held, so that one is left, and the switcher open. In each of the four runs, a reconnection to the device makes `admin.endpoints.list` answer |
 | F23 | Try again on Chats' failure row after a switch (§5.4) | the switch | keyboard, with acceptance 27's failing read |
 | F24 | Create finds the form's key gone (§6.2) | `IdentityAddKeyGone`, in Create's place | keyboard, with acceptance 10's runs (j), (p) and (q), the variant of (n), and 11a (d) |
-| F25 | the form's seed is not answered while focus is on the inert Create; or a seed is answered while `IdentityAddWaitsSeed` shows (§6.2) | in the first case, `IdentityAddWaitsSeed`; in the second, if focus was on the line or its Try again, Create, which takes their place; with focus elsewhere, focus stays where it was | keyboard, with acceptance 10 (u) |
+| F25 | the form's seed is not answered while focus is on Create, inert or offered (on Android, the network service stopping under the form, §6.2); or a seed is answered while `IdentityAddWaitsSeed` shows (§6.2) | in the first case, `IdentityAddWaitsSeed`; in the second, if focus was on the line or its Try again, Create, which takes their place; with focus elsewhere, focus stays where it was | keyboard, with acceptance 10 (u) and, on Android, 11f |
 | F26 | `CardDiscardChanges` opens on the add form, and closes (§6.2, "Leaving asks first") | as cards §5.2 gives it: Continue editing on opening; on Continue editing, the control that had focus when the dialog opened, or, if that control no longer exists, the control that cards §5.2's rule gives for that case; on Close without saving, where the leaving puts it | keyboard, with acceptance 10 (w) |
-| F27 | Try again under `IdentityAddWaitsSeed` (§6.2) | stays on Try again, inert, while the seed is asked; on a seed not answered, stays on Try again, enabled again; on a seed answered, as F25 | keyboard, with acceptance 10 (u) |
+| F27 | Try again under `IdentityAddWaitsSeed` (§6.2) | stays on Try again, inert, while the seed is asked; on a seed not answered, stays on Try again, enabled again; on a seed answered, as F25 | keyboard, with acceptance 10 (u) and, on Android, 11f |
 | F28 | a settle finds a second identity while the card editor shows (§6.2, the settle) | if focus was on an item of the editor's overflow menu, the menu closes, and focus goes to the overflow button; when the overflow then holds no item (Make default and Turn off not offered there, cards §5.2), no overflow button is drawn, and focus goes to the page's title (rust-ui-dev-02's QUESTION 01a21fa9, U2); otherwise focus stays where it was | keyboard, with acceptance 10 (t)'s second variant, once with the first identity not the default (the overflow keeps an item, its Make default) and once with it the default (it keeps none) |
 | F29 | Remove chosen in the identity Remove dialog (§7, "While Remove runs") | stays on Remove, its accessible name `IdentityRemoving`, while it runs; Tab and Shift+Tab do not reach the disabled Cancel; when it ends done, F11; when it ends with `IdentityChangeFailed`, `IdentityRemoveUnfinished` or `IdentityRemoveUnfinishedRows`, the overflow button of the identity's page | keyboard, with acceptance 13's refusal run, its run with the unlink made to fail, its runs with `endpoint-keys/` at mode 0300, a run whose remove answer is held past the add's wait, and 13a's run with a command held ahead of Remove's local steps; desktop screen reader: Remove read as "Removing {identity}" while it runs |
 | F30 | Create ends Done with the identity made and not held yet (§6.2) | the title of the screen Done lands on: Your identities with two or more held before, the card editor with one; when the identity is held later, F28 in the card editor, and otherwise focus stays where it was | keyboard, with acceptance 11b's runs |
@@ -1905,37 +1960,38 @@ can, and the TalkBack rows of §14 are blocked until it does.
 - **The Chats bar when the switch does not fit beside the title**
   (rust-ui-dev-02's question, 2026-11-21: the desktop's 280 px list
   pane cut "Conversations" to "Conversa…" beside the switch). The bar
-  keeps one row when the whole title, the switch at its minimum and
-  the ⋮ fit on it at the current text size. The switch's minimum here
-  is the avatar, three graphemes and the ▾. This minimum is measured
-  for each identity held, and the widest of those minimums counts,
-  whichever identity is in front. So adding or removing an identity
-  can change the bar's rows, and switching identity cannot. When the
-  title, the switch at its minimum and the ⋮ do not all fit, the bar
-  takes two rows. The first row holds the title and the network-state
-  line under it, across the whole width. The second row holds the
-  switch at its start and the ⋮ at its end, the switch's name taking
-  the width between them and ellipsising as above. Whether the bar
-  has one row or two depends on the width, the text size, the title
-  and the widest minimum among the identities held, never on which
-  identity is in front, so switching identity never reflows the bar.
-  The order stays §11's for Chats: the title, the switch, the ⋮, in
-  reading order and in Tab order, in both
-  layouts. Neither the title nor the switch ellipsises to make room for
-  the other. In the two-row bar the title wraps at word boundaries, and
-  a single word wider than its row breaks inside the word: no part of
-  the title is ever ellipsised or hidden, and its accessible name is
-  always whole. (This rule was first written as "a single word wider
-  than its row ellipsises". It was changed on 2026-11-23, for two
-  reasons. rust-ui-dev-02 found that the toolkit cannot ellipsise one
-  word of a wrapped text. And an ellipsis hides part of the heading
-  from a person who enlarged the text to read it (WCAG 1.4.4), while a
-  break inside the word keeps all of it, which reflow allows (WCAG
-  1.4.10). The cost: at 200 % text on the 280 px pane, "Conversations"
-  may show split between two letters, with no hyphen.) The build sets
+  has one row when the whole title, the switch at its minimum and the ⋮
+  fit side by side at the current text size. The switch's minimum here
+  is the avatar, three graphemes and the ▾. This minimum is measured for
+  each identity held, and the widest of those minimums counts, whichever
+  identity is in front. So adding or removing an identity can change the
+  number of rows in the bar, and changing the identity in front cannot.
+  When the title, the switch at its minimum and the ⋮ do not all fit on
+  one row, the bar has two rows. The first row holds the title, with the
+  network-state line under the title, both across the whole width. The
+  second row holds the switch at its start and the ⋮ at its end, the
+  switch's name taking the width between them and ellipsising as above.
+  Whether the bar has one row or two depends on the bar's width, the
+  text size, the title and the widest minimum among the identities held,
+  never on which identity is in front, so changing the identity in front
+  never changes the bar's number of rows. The order stays §11's for
+  Chats: the title, the switch, the ⋮, in reading order and in Tab
+  order, in the one-row and in the two-row bar. Neither the title nor
+  the switch ellipsises to make room for the other. In the two-row bar
+  the title wraps at word boundaries, and a single word wider than its
+  row breaks inside the word: no part of the title is ever ellipsised or
+  hidden, and the title's accessible name is always whole. (This rule
+  was first written as "a single word wider than its row ellipsises". It
+  was changed on 2026-11-23, for two reasons. rust-ui-dev-02 found that
+  the toolkit cannot ellipsise one word of a wrapped text. And an
+  ellipsis hides part of the title from a person who enlarged the text
+  to read it (WCAG 1.4.4), while a break inside the word keeps all of it
+  and is allowed by reflow (WCAG 1.4.10). The cost: at 200 % text on the
+  280 px pane, "Conversations" may show split between two letters, with
+  no hyphen.) The build sets
   each row's height: at least the height that the Targets item above
   gives, and more when the row's content needs it. With one identity
-  held there is no switch, and the bar is one row as today.
+  held there is no switch, and the bar has one row.
   **Alternatives named:**
   - (a) Wrap the title beside the switch. Rejected: "Conversations" is
     one word, so at the default text size every desktop with two or
@@ -1943,20 +1999,21 @@ can, and the TalkBack rows of §14 are blocked until it does.
     two lines in a third of the bar's width. The two-row bar breaks a word
     only when the word is wider than the whole row, which can happen,
     for example, at 200 % text on the 280 px pane.
-  - (b) Drop the switch to the avatar alone. Rejected: §5 names the
+  - (b) Shrink the switch to the avatar alone. Rejected: §5 names the
     identity in front in words. Two identities without photos show the
     same placeholder, so the bar would no longer say who acts.
   - (c) Let the title ellipsise, as first built. Rejected: the desktop's
-    list pane is 280 px at every wide width, so every desktop with two
-    or more identities would show a cut heading at the default text
-    size.
-  - Material's medium top app bar (the controls on the first row, the
-    title under them). Rejected: it puts the heading after the switch
-    and the ⋮ in reading order, and §11's order and every focus return
-    to the heading would change with it.
+    list pane is 280 px at every window width of the wide layout, so
+    every desktop with two or more identities would show a cut title at
+    the default text size.
+  - (d) Material's medium top app bar (the controls on the first row,
+    the title under them). Rejected: it puts the title after the switch
+    and the ⋮ in reading order, and with it §11's order and every
+    return of focus to the title would change.
   (Hypothesis, from the platform convention that a top app bar's title
-  is read before its controls; falsified if people at 280 px miss the ⋮
-  on the second row more often than on the first.)
+  is read before its controls; falsified if people with the 280 px list
+  pane fail to find the ⋮ on the second row more often than on the
+  first.)
 
 ## 13. Strings
 
@@ -2006,7 +2063,7 @@ front.
 | `IdentityAddNotFinished` | {name} was created, but InterWeave could not finish setting it up. Choose Create to finish. Create does not create a second one. | the add form, above Create | it exists, but is not ready yet; Create finishes it and makes nothing new |
 | `IdentityAddKeyGone` | {name} cannot be created from this form, because the key that InterWeave made for it is missing or cannot be read. Go back, then choose Add an identity to start again. | the add form, in Create's place | this form can no longer create it, since its key is missing or cannot be read; leave and start a new form |
 | `IdentityCardNotSaved` | The name and photo were not saved. Open this identity to try again. | a row | name and photo not saved; open it to try again |
-| `IdentityAddWaitsSeed` | InterWeave cannot create an identity yet. Choose Try again to check again. What you entered stays on this form. | the add form, in Create's place, with Try again under it (§6.2, "Create waits for the first identity's seed") | new text, proposal; creating is not possible yet; Try again checks again; what was entered stays. Must not promise a moment it cannot keep, nor name the seed or the daemon |
+| `IdentityAddWaitsSeed` | InterWeave cannot create an identity yet. Choose Try again to check again. What you entered stays on this form. | the add form, in Create's place, with Try again under it (§6.2, "Create waits for the first identity's seed" and, on Android, "When the network service stops or starts under the form") | new text, proposal; creating is not possible yet; Try again checks again; what was entered stays. Must not promise a moment it cannot keep, nor name the seed or the daemon |
 | `IdentityAddChecking` | Checking whether an identity can be created | Create's accessible name while the form asks the seed (§6.2); never visible text | new text, proposal; the app is checking, and Create cannot be chosen yet |
 | `IdentityAddPhotoPreparing` | Create, after the photo is ready | Create's accessible name while the form's photo is being prepared and no seed is being asked (§6.2, "A photo still being prepared"); never visible text | new text, proposal; Create cannot be chosen until the photo is ready; must name both the control and why it waits |
 | `IdentityCreating` | Creating {name} | Create's accessible name while it runs (§6.2 step 1); never visible text | new text, proposal; the identity is being made now, and the button is not waiting to be pressed |
@@ -2445,6 +2502,25 @@ are on `main` (§1), so no case waits on one.
     seed is answered. With a desktop screen reader, the first three
     runs announce `PhotoAdded` once, `PhotoUnusable` once and nothing
     (cards §5.2), and Create announces nothing of its own.
+11f. The network service stopping and starting under an open add form
+    (Android, the Pixel 9a). Needs a way to stop and start the service
+    while the form stays on screen, named by rust-ui-dev-01; until one
+    is named, this item is blocked, not passed. Three runs, each on a
+    form whose seed was answered, with text in Name and Family name and
+    a prepared photo. In the first, no Create chosen and focus on
+    Create: at the stop, the fields and the photo stay, no dialog
+    opens, `IdentityAddWaitsSeed` and Try again show in Create's place
+    and focus is on the line; Try again before the start leaves the
+    line and focus on Try again; at the start, one seed ask is seen in
+    the daemon's log, Create takes the line's place with focus on it
+    (it was on Try again), and Create ends Done with the card as typed.
+    In the second, a seam holds the add and the service is stopped
+    while Create runs: `IdentityAddUnknown` shows, the key file and the
+    record remain, the log shows the settle at the new start leaving
+    that record, no seed ask is seen, and Create after the start ends
+    Done with no second identity. In the third, the form shows
+    `IdentityAddFailed` at the stop: the line stays through the stop and
+    the start, and no seed ask is seen.
 12. Add offers no configured endpoint that is not an identity (an
     agent's), and lists none as an identity. *(`human-client-ui.md` §13 bullet 18.)*
 13. Remove: the dialog lists §7's items in order, with the key and
@@ -2651,20 +2727,22 @@ are on `main` (§1), so no case waits on one.
 26. With two identities held, on the desktop's wide layout (the 280 px
     list pane), Chats' bar has two rows: "Conversations" whole on the
     first row, with the network-state line under it; the switch and the
-    ⋮ on the second row. The same holds with a 40-grapheme name in
-    front and with a 3-grapheme name in front, and switching between
-    those two names leaves the bar's height and the title's place
-    unchanged. At 200 % text every letter of the title is shown, on one
-    line or wrapped (inside the word when the word is wider than its row),
+    ⋮ on the second row. The bar has those two rows with a 40-grapheme
+    name in front and with a 3-grapheme name in front, and changing the
+    identity in front from one of those names to the other leaves the
+    bar's height and the title's place unchanged. At 200 % text every
+    letter of the title is shown, on one line or wrapped (inside the
+    word when the word is wider than its row),
     never ellipsised, and its accessible name is "Conversations"
     either way. On a 360 dp phone at 100 % text, the
     test first measures, in the build, the width of the whole title, of
     the switch at its minimum (the avatar, three graphemes and the ▾,
-    the widest of those minimums over the identities held) and of the
-    ⋮, with the bar's paddings and gaps, and records which
-    layout the sum asks for: one row when it is at most the bar's
-    width, two rows otherwise. The bar then has that layout, and keeps
-    it with a 40-grapheme name and with a 3-grapheme name in front.
+    the widest of those minimums among the identities held) and of the
+    ⋮, with the bar's paddings and gaps, and records how many rows
+    the sum needs: one row when the sum is at most the bar's
+    width, two rows otherwise. The bar then has that number of rows
+    with a 40-grapheme name in front and with a 3-grapheme name in
+    front.
     The widest minimum is checked on the desktop's narrow layout at
     100 % text, with three identities: the first, named "iii…", and
     two added ones, named "WWW…" and "ill…", neither of them the
@@ -2673,11 +2751,11 @@ are on `main` (§1), so no case waits on one.
     title, the minimum of "iii" or of "ill", and the ⋮ fit on one row,
     and the title, the minimum of "WWW" and the ⋮ do not. In two runs,
     one with "WWW…" in front and one with "iii…" in front, the bar has
-    two rows. Once "WWW…" is removed, two identities are left and the
+    two rows. After "WWW…" is removed, two identities are left, the
     switch is still shown, and the bar has one row.
-    Tab from the title reaches the switch, then the ⋮, in both
-    layouts, and in a right-to-left window too, where the controls
-    stand mirrored. *(§12 "The Chats bar when the switch does
+    Tab from the title reaches the switch, then the ⋮, in the one-row
+    and in the two-row bar, and in a right-to-left window too, where
+    the controls stand mirrored. *(§12 "The Chats bar when the switch does
     not fit"; §11 Keys.)*
 27. With two identities, switching to one whose list the client has not
     read this session, with the store read made to answer after 1 s:

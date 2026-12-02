@@ -17,7 +17,9 @@
 //! feature flag. The lib's own unit-test build compiles this module
 //! without the feature (`cfg(test)`, src/lib.rs), so CI's workspace clippy
 //! and test runs build and run the tests below while the binary, which
-//! links the lib built without `cfg(test)`, carries none of it.
+//! links the lib built without `cfg(test)`, carries none of it
+//! (desktop-e2e's `the_client_this_suite_starts_has_no_write_refusal_hook`
+//! sends that binary SIGUSR1 and expects its default action).
 
 use std::sync::mpsc;
 

@@ -31,6 +31,10 @@ usage:
   interweave-human --profile <name> identities list [--json]
   interweave-human --profile <name> identities enable|disable <endpoint>
   interweave-human --profile <name> identities default <endpoint>|--none
+  interweave-human --profile <name> identities create <name> [<surname>]
+                   [--photo <file>|--no-photo] [--json]
+  interweave-human --profile <name> identities remove <endpoint> [--confirm remove]
+                   [--json]
   interweave-human --profile <name> identity show [<endpoint>] [--json]
   interweave-human --profile <name> store health [--json]
   interweave-human --profile <name> store discard
@@ -63,6 +67,11 @@ pending, u<row> unread, k<row> kept; a proposal's is its card's u<row>,
 as proposals prints it. A <contact> is its id, as contacts prints it. `send ... -` reads the text from
 stdin. `--` ends the flags. `store discard` without --confirm lists what
 it would remove and removes nothing; --confirm names what it listed.
+`identities create` makes a new identity with that card: its id derives
+from the key it makes, so it takes no <endpoint>. `identities remove`
+without --confirm remove lists what Remove deletes, removes nothing and
+exits 1;
+the profile's first identity and its default are never removed.
 
 Exit codes:
   0  done
@@ -74,7 +83,14 @@ Exit codes:
      private to this user, cannot be opened now, or (store health)
      cannot hold new messages now
   6  a message is still on its way when --wait ends: it stays pending
-     in the message store, and its id is printed";
+     in the message store, and its id is printed
+  7  an identity's create or remove did not finish: run it again (a
+     create's is finished by another identities create, the desktop
+     client's start, or identities remove <endpoint> --confirm remove,
+     which then removes it)
+  8  whether an identity was created is not known: its key and record
+     are kept, and another identities create, the desktop client's
+     start, or identities remove <endpoint> --confirm remove settles it";
 
 /// What the command line asks for.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -93,9 +109,10 @@ pub(crate) enum Command {
         json: bool,
         /// How long to wait for the session and for an answer.
         wait: Duration,
-        /// The one of the profile's human endpoints to lease, in place of
-        /// the first (`--endpoint`, G2): its alias or its id, resolved
-        /// once the profile is read (ADR-0067 decision 3).
+        /// The one of the identities the profile holds to lease, in place
+        /// of the first (`--endpoint`, G2): its alias or its id, resolved
+        /// once the profile is read (ADR-0067 decision 3;
+        /// `startup::identity`).
         endpoint: Option<EndpointSelector>,
     },
 }
@@ -236,8 +253,29 @@ pub(crate) enum Verb {
     SetEnabled(EndpointSelector, bool),
     /// Set the default one, by its alias or its id, or clear it.
     SetDefault(Option<EndpointSelector>),
-    /// An identity's fingerprint: the one in front, or the named human
-    /// endpoint's, by its alias or its id.
+    /// Remove an identity the client added (plan §30 step 1), by its
+    /// alias or its id, or settle an add a pending-add record names by
+    /// its id: without `confirm`, list what Remove deletes and remove
+    /// nothing.
+    IdentityRemove {
+        /// The identity.
+        endpoint: EndpointSelector,
+        /// `--confirm remove` was given.
+        confirm: bool,
+    },
+    /// Create an identity with its card (plan §30 step 1): its id derives
+    /// from the key the client makes, so none is given.
+    IdentityCreate {
+        /// The card's name.
+        name: String,
+        /// The card's surname, if any.
+        surname: Option<String>,
+        /// The card's photo: a file, or none (`--no-photo`, or neither
+        /// flag).
+        photo: PhotoArg,
+    },
+    /// An identity's fingerprint: the one in front, or the named
+    /// identity's, by its alias or its id.
     IdentityShow(Option<EndpointSelector>),
     /// The store's health, and its key and files at rest.
     StoreHealth,
@@ -575,24 +613,33 @@ pub(crate) fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Command, 
             true,
         ),
         ["card", "show"] => (Verb::CardShow, true),
-        ["card", "set", name, rest @ ..] if rest.len() <= 1 => {
-            let photo = match (flags.photo.take(), std::mem::take(&mut flags.no_photo)) {
-                (Some(_), true) => {
-                    return Err("--photo and --no-photo together".to_owned());
-                }
-                (Some(file), false) => PhotoArg::File(file.into()),
-                (None, true) => PhotoArg::Remove,
-                (None, false) => PhotoArg::Keep,
-            };
-            (
-                Verb::CardSet {
-                    name: (*name).to_owned(),
-                    surname: rest.first().map(|s| (*s).to_owned()),
-                    photo,
+        ["card", "set", name, rest @ ..] if rest.len() <= 1 => (
+            Verb::CardSet {
+                name: (*name).to_owned(),
+                surname: rest.first().map(|s| (*s).to_owned()),
+                photo: photo_of(&mut flags)?,
+            },
+            false,
+        ),
+        ["identities", "create", name, rest @ ..] if rest.len() <= 1 => (
+            Verb::IdentityCreate {
+                name: (*name).to_owned(),
+                surname: rest.first().map(|s| (*s).to_owned()),
+                photo: photo_of(&mut flags)?,
+            },
+            true,
+        ),
+        ["identities", "remove", id] => (
+            Verb::IdentityRemove {
+                endpoint: endpoint(id)?,
+                confirm: match flags.confirm.take().as_deref() {
+                    None => false,
+                    Some("remove") => true,
+                    Some(_) => return Err("--confirm takes remove on identities remove".to_owned()),
                 },
-                false,
-            )
-        }
+            },
+            true,
+        ),
         ["card", "share", c] => (Verb::CardShare(conversation(c)?), true),
         ["proposals"] => (Verb::Proposals, true),
         ["proposals", "read", c] => (
@@ -655,7 +702,7 @@ pub(crate) fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Command, 
     };
     if json && !json_allowed {
         return Err(
-            "--json applies to the verbs that read, and to send, cancel, retry, unkeep, card share and store discard"
+            "--json applies to the verbs that read, and to send, cancel, retry, unkeep, card share, store discard and identities create|remove"
                 .to_owned(),
         );
     }
@@ -667,6 +714,17 @@ pub(crate) fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Command, 
         wait,
         endpoint,
     })
+}
+
+/// `--photo <file>` or `--no-photo`, taken from `flags`; neither is
+/// [`PhotoArg::Keep`].
+fn photo_of(flags: &mut Flags) -> Result<PhotoArg, String> {
+    match (flags.photo.take(), std::mem::take(&mut flags.no_photo)) {
+        (Some(_), true) => Err("--photo and --no-photo together".to_owned()),
+        (Some(file), false) => Ok(PhotoArg::File(file.into())),
+        (None, true) => Ok(PhotoArg::Remove),
+        (None, false) => Ok(PhotoArg::Keep),
+    }
 }
 
 /// A contact's route: `<peer>/<endpoint>`, as `contacts show` prints it.
@@ -712,10 +770,12 @@ fn unused(flags: &Flags) -> Result<(), String> {
         return Err("--accept and --decline apply to proposals read only".to_owned());
     }
     if flags.confirm.is_some() {
-        return Err("--confirm applies to store discard only".to_owned());
+        return Err("--confirm applies to store discard and identities remove only".to_owned());
     }
     if flags.photo.is_some() || flags.no_photo {
-        return Err("--photo and --no-photo apply to card set only".to_owned());
+        return Err(
+            "--photo and --no-photo apply to card set and identities create only".to_owned(),
+        );
     }
     if flags.file.is_some() {
         return Err("--file applies to peers add, in place of its address".to_owned());
@@ -776,6 +836,36 @@ mod tests {
             &["--profile", "p", "identities", "disable", "human"],
             &["--profile", "p", "identities", "default", "human"],
             &["--profile", "p", "identities", "default", "--none"],
+            &["--profile", "p", "identities", "create", "Ada"],
+            &[
+                "--profile",
+                "p",
+                "identities",
+                "create",
+                "Ada",
+                "Lovelace",
+                "--photo",
+                "a.jpg",
+                "--json",
+            ],
+            &[
+                "--profile",
+                "p",
+                "identities",
+                "create",
+                "Ada",
+                "--no-photo",
+            ],
+            &["--profile", "p", "identities", "remove", "ada", "--json"],
+            &[
+                "--profile",
+                "p",
+                "identities",
+                "remove",
+                "ada",
+                "--confirm",
+                "remove",
+            ],
             &["--profile", "p", "store", "health", "--json"],
             &["--profile", "p", "identity", "show"],
             &["--profile", "p", "identity", "show", "second", "--json"],
@@ -862,6 +952,9 @@ mod tests {
             "identities list",
             "identities enable|disable",
             "identities default",
+            "identities create",
+            "identities remove",
+            "--confirm remove",
             "store health",
             "identity show",
             "card show",
@@ -879,6 +972,116 @@ mod tests {
         ] {
             assert!(USAGE.contains(word), "{word} in the usage");
         }
+    }
+
+    /// `identities create` takes a name, a surname and the photo flags,
+    /// and no endpoint: its id derives from the key it makes, so
+    /// `--endpoint` and a third word are usage errors, as is a photo
+    /// asked both ways. Mutation: `--endpoint` taken on create.
+    #[test]
+    fn identities_create_takes_a_card_and_no_endpoint() {
+        assert_eq!(
+            verb(&[
+                "--profile",
+                "p",
+                "identities",
+                "create",
+                "Ada",
+                "Lovelace",
+                "--photo",
+                "a.jpg"
+            ]),
+            Verb::IdentityCreate {
+                name: "Ada".to_owned(),
+                surname: Some("Lovelace".to_owned()),
+                photo: PhotoArg::File("a.jpg".into()),
+            }
+        );
+        assert_eq!(
+            verb(&[
+                "--profile",
+                "p",
+                "identities",
+                "create",
+                "Ada",
+                "--no-photo"
+            ]),
+            Verb::IdentityCreate {
+                name: "Ada".to_owned(),
+                surname: None,
+                photo: PhotoArg::Remove,
+            }
+        );
+        for wrong in [
+            vec![
+                "--profile",
+                "p",
+                "identities",
+                "create",
+                "Ada",
+                "--endpoint",
+                "human",
+            ],
+            vec!["--profile", "p", "identities", "create"],
+            vec!["--profile", "p", "identities", "create", "A", "B", "C"],
+            vec![
+                "--profile",
+                "p",
+                "identities",
+                "create",
+                "A",
+                "--photo",
+                "x",
+                "--no-photo",
+            ],
+            vec![
+                "--profile",
+                "p",
+                "identities",
+                "create",
+                "A",
+                "--confirm",
+                "remove",
+            ],
+        ] {
+            assert!(run(&wrong).is_err(), "{wrong:?}");
+        }
+    }
+
+    /// `identities remove` names one identity and takes `--confirm
+    /// remove` alone: without it the verb lists and removes nothing, and
+    /// any other word is a usage error, as `--endpoint` is. Mutation:
+    /// any `--confirm` value taken as remove.
+    #[test]
+    fn identities_remove_takes_one_endpoint_and_confirm_remove_alone() {
+        let remove = |extra: &[&str]| {
+            let mut args = vec!["--profile", "p", "identities", "remove", "ada"];
+            args.extend_from_slice(extra);
+            run(&args)
+        };
+        let confirm = |extra: &[&str]| match remove(extra) {
+            Ok(Command::Run {
+                verb: Verb::IdentityRemove { confirm, .. },
+                ..
+            }) => Some(confirm),
+            _ => None,
+        };
+        assert_eq!(confirm(&[]), Some(false));
+        assert_eq!(confirm(&["--confirm", "remove"]), Some(true));
+        for wrong in [
+            &["--confirm", "yes"][..],
+            &["--confirm", "everything"],
+            &["--confirm"],
+            &["--endpoint", "human"],
+            &["extra"],
+        ] {
+            assert!(remove(wrong).is_err(), "{wrong:?}");
+        }
+        assert!(run(&["--profile", "p", "identities", "remove"]).is_err());
+        assert!(
+            run(&["--profile", "p", "identities", "remove", "Not An Alias"]).is_err(),
+            "neither an alias nor an id"
+        );
     }
 
     #[test]
@@ -1004,7 +1207,7 @@ mod tests {
         assert_eq!(
             run(&["--profile", "p", "trust", "allow", PEER, "--json"]),
             Err(
-                "--json applies to the verbs that read, and to send, cancel, retry, unkeep, card share and store discard"
+                "--json applies to the verbs that read, and to send, cancel, retry, unkeep, card share, store discard and identities create|remove"
                     .to_owned()
             )
         );

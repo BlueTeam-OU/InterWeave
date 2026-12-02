@@ -152,8 +152,6 @@ export struct ProposalRow {
     full-name: string,
     // That the card has a photo, or empty.
     photo-line: string,
-    // A key change in plain words with both fingerprints, or empty.
-    key-change: string,
     peer-label: string,
     peer: string,
     fingerprint-label: string,
@@ -4472,10 +4470,10 @@ component FocusLine inherits FocusScope {
 
 // A received card in its conversation (design section 5.4): a row of its
 // own, not a bubble, so the peer's claim never reads as a message the app
-// wrote. Read in order: the claim, the photo line, a key change, the
-// PeerId, the fingerprint, what Accept will do, the notes, the "goes at
-// close" line; then Copy PeerId, Decline and Accept. Accept and Decline
-// show at rest: a proposal exists to be answered.
+// wrote. Read in order: the claim, the photo line, the PeerId, the
+// fingerprint, what Accept will do, the notes, the "goes at close" line;
+// then Copy PeerId, Decline and Accept. Accept and Decline show at rest:
+// a proposal exists to be answered.
 component ProposalCard inherits Rectangle {
     in property <ProposalRow> card;
     in property <string> code-font;
@@ -4619,16 +4617,6 @@ component ProposalCard inherits Rectangle {
             wrap: word-wrap;
             min-height: self.preferred-height;
             color: Palette.on-surface-variant;
-            accessible-role: text;
-            accessible-label: Drawn.spoken(self.text);
-        }
-        if root.card.key-change != "": Text {
-            text: root.card.key-change;
-            font-size: Type.body-medium;
-            font-weight: 700;
-            wrap: word-wrap;
-            min-height: self.preferred-height;
-            color: Palette.error;
             accessible-role: text;
             accessible-label: Drawn.spoken(self.text);
         }

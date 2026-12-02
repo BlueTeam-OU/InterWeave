@@ -6455,7 +6455,8 @@ none is the status value's, which stays on this stage.
   assignment architect-cto's, REPLY 01a17549-2349): TM-52 and
   TM-55 move to `—`, TM-52's cell adding the rendered half's own test
   (`crates/human/ui-slint/tests/cards.rs`, the key change read before
-  Accept with both fingerprints); TM-54 moves
+  Accept with both fingerprints; removed with the flow 2026-12-02,
+  §30's note of 2026-11-24); TM-54 moves
   to `S12 (rust-ui-dev)`, since the identity key's Keystore cipher,
   alias retirement and invalidation had no device run then (the cipher
   and the alias retirement ran on the A40 on 2026-11-03,
@@ -7628,7 +7629,10 @@ vectors' `every_frozen_card_gets_its_verdict_and_its_one_reason` and
 the replay by `a_malformed_card_is_counted_as_a_card_and_never_stored`;
 the key change by
 `a_changed_key_is_a_key_change_and_accepting_it_replaces_the_key_on_that_route_alone`
-and `a_key_change_is_accepted_only_by_the_flag_named_for_it`; the
+and `a_key_change_is_accepted_only_by_the_flag_named_for_it` (neither
+is in the tree since ADR-0067 decision 5 withdrew the key change: the
+second went 2026-11-22 with the flag, `0d9f5eaf3`, the first
+2026-12-02 with the flow, §30's note of 2026-11-24); the
 identity key out of the store by `the_identity_key_never_enters_the_store`
 (raw, base64 and hex, with a control) and out of the logs, IPC and
 output by
@@ -7648,7 +7652,10 @@ and `a_store_without_its_key_is_discarded_only_on_its_confirmed_scope`;
 every action of steps 2 and 3 from a shell with no display by the
 `human_cli.rs` cases run under a cleared environment
 (`a_card_shared_accepted_edited_and_deleted_across_two_daemons`,
-`a_key_change_is_made_and_accepted_only_on_its_flags_across_two_daemons`,
+`a_key_change_is_made_and_accepted_only_on_its_flags_across_two_daemons`
+— since 2026-11-24, `5a56206bc`,
+`a_first_card_is_accepted_the_only_route_is_kept_and_a_damaged_key_file_is_shown`,
+its key-change half cut —
 the photo case and the discard case above) over the verbs ADR-0059
 decision 9 names, complete with #429; the photo not decoded before
 Accept by
@@ -8434,6 +8441,27 @@ report, REPLY 01a20abb; not run for this note), is fixed. The cut is
 made no later than the change that fixes that key path. The test's
 name in §29's record above and in `apps/human-cli/README.md` changes
 with it, as a dated note there.
+
+Discharged 2026-12-02 by rust-ui-dev-02's removal (their j146). The
+end-to-end case's key-change half had gone on 2026-11-24 (`5a56206bc`,
+the case now
+`a_first_card_is_accepted_the_only_route_is_kept_and_a_damaged_key_file_is_shown`).
+The removal takes the rest: the store's third key standing and its
+replace, the model's and the screen's key-change label and field, and
+`key.state` `changed` in the command line's JSON, with
+`a_changed_key_is_a_key_change_and_accepting_it_replaces_the_key_on_that_route_alone`,
+`a_card_replayed_under_the_key_its_route_changed_away_from_is_a_key_change_back`
+and
+`a_key_change_is_read_before_accept_with_both_fingerprints_and_accept_has_no_focus`.
+What stands in their place: a route's recorded key is not replaced,
+and a recorded key that differs from its own route's card is a damaged
+row, refused as corrupt with nothing written
+(`crates/human/store/tests/contacts.rs::a_recorded_key_that_differs_from_its_routes_card_is_refused_and_nothing_is_written`);
+the screen's fingerprint-before-Accept reading is
+`a_proposals_fingerprint_is_read_before_accept_and_accept_has_no_focus`.
+STATE.md's `contact_routes` line, `human-client-ui.md` §13's
+key-change bullets, §29's record above and TM-52 and TM-55 are
+restated in the same change.
 
 **2026-11-24, owed before this stage closes and before any release
 from a tree that runs schema v14: the migration notice.** The Stage 22

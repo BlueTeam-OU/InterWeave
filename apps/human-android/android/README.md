@@ -54,6 +54,18 @@ record.
   and its key left as they are, so K shows. Its Delete stored data… is a
   real discard. Armed after the store hook and before a start, it is the
   one met. Its line is `store hook:` too.
+- **Refuse every write from now on, as a failing medium does**
+  (`adb shell am broadcast -a org.interweave.human.debug.REFUSE_WRITES -p org.interweave.human`):
+  the store the running Service holds open refuses every write from
+  then on, so the session degrades on its next tick and the storage
+  notice rises by the real path (the migration notice's acceptance item
+  9, `design/2026-11-19-stage22-migration-notice.md` section 9). It
+  lasts until the Service stops; the next start's store is writable.
+  The Service registers the receiver while it runs, asking the sender
+  for `DUMP`, which adb's shell holds. The native entry is the debug
+  library's alone, as the store hook's is. `logcat -s interweave` shows
+  `store hook: the open store now refuses every write`, or
+  `store hook: no store is open to refuse writes` when none is open.
 - **Refuse the identity once, as needing recovery**
   (`adb shell am broadcast -a org.interweave.human.debug.REFUSE_IDENTITY -p org.interweave.human`):
   the next start the Service makes -- the restart hook's, Try again's, a

@@ -39,8 +39,10 @@
 //!   platform key, the rows, the session's close, the administrative
 //!   remove -- and an act taken up past [`CHANGE_QUEUE_WAIT_MS`] takes
 //!   nothing ([`Roster::change`] has what each step is held to and its
-//!   test); from the rows' delete its identity is turned no more, handed
-//!   no command and never leased again in this run, and told
+//!   test); from the rows' delete its identity is turned no more, its
+//!   side handed no command (the migration notice's OK the roster carries
+//!   out itself: [`Roster::execute`]) and never leased again in this
+//!   run, and told
 //!   [`IdentityState::PartlyRemoved`] once a Remove of it ends not
 //!   finished
 //!   (`a_partly_removed_identity_is_never_leased_again_in_this_run`);
@@ -122,7 +124,7 @@ use interweave_local_client_api::{AdminBinding, EndpointAdminView};
 use interweave_profile_config::paths::ProfilePaths;
 use interweave_transport_api::{ChannelId, EndpointId};
 
-use crate::facade::FacadeSide;
+use crate::facade::{FacadeSide, store_failure};
 use crate::profile::KeySource;
 use crate::protocol::{
     AddAct, AddTold, CardSaved, Command, Failure, IdentityAct, IdentityTold, Start, Update,
@@ -285,8 +287,10 @@ pub struct Roster<B: SessionBinding, A: AdminBinding> {
     /// The add form, the settle, and what is told of them.
     adding: Adding<A>,
     /// The identities whose rows a Remove deleted, in this process run:
-    /// each one's session closed for good, turned no more, handed no
-    /// command and never leased again, until it leaves or the process
+    /// each one's session closed for good, turned no more, its side
+    /// handed no command (the migration notice's OK is carried out by
+    /// [`Self::execute`] itself) and never leased again, until it leaves
+    /// or the process
     /// ends (ADR-0061 decision 7, A 2026-11-28). Nothing stores it.
     closed: BTreeSet<EndpointId>,
     /// The one Remove whose administrative remove is waited for, by its
@@ -313,8 +317,9 @@ pub struct Roster<B: SessionBinding, A: AdminBinding> {
     /// profile before that change applied, so its default is not taken
     /// ([`Self::listed`]).
     default_ends: u64,
-    /// A held side carried out [`Command::ForgetMigrated`] in this
-    /// process: the person pressed the migration notice's OK, which is a
+    /// [`Command::ForgetMigrated`] was executed in this process, as
+    /// whichever identity was in front, a partly removed one included
+    /// ([`Self::execute`]): the person pressed the migration notice's OK, which is a
     /// fact of the session and not of one identity (design
     /// 2026-11-19-stage22-migration-notice.md section 5), so every side
     /// held then and every side held later starts with no counts
@@ -1448,6 +1453,17 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
     /// `from_the_deletion_no_send_writes_under_the_id`,
     /// `from_the_deletion_no_contact_change_writes_under_the_id`). Its
     /// Try again is refused alike, so nothing leases it again.
+    ///
+    /// The one exception is the migration notice's OK,
+    /// [`Command::ForgetMigrated`]: a partly removed identity can be in
+    /// front ([`Self::set_front`]), and OK is the person's whatever is in
+    /// front (design 2026-11-19-stage22-migration-notice.md section 5).
+    /// Every held side is told it acknowledged, and the row it deletes
+    /// is the client's, not an identity's, so the delete writes nothing
+    /// for the closed identity: it is carried out on the roster's own
+    /// store handle and answered `Done` or `Failed` as its side would
+    /// answer it
+    /// (`ok_through_a_partly_removed_identity_in_front_deletes_the_row_and_acknowledges_every_side`).
     pub async fn execute(
         &mut self,
         identity: &EndpointId,
@@ -1455,27 +1471,42 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
         now: u64,
     ) -> Option<Routed> {
         let i = self.index(identity)?;
-        if self.closed.contains(identity) {
-            // "The store cannot record it now" is what the person is
-            // shown of it: nothing of that identity is recorded until it
-            // leaves or the process ends.
-            return Some(vec![(
-                identity.clone(),
-                vec![Update::Failed {
-                    command,
-                    why: Failure::StorageUnavailable,
-                }],
-            )]);
-        }
-        let reopen = matches!(command, Command::Reopen);
         if matches!(command, Command::ForgetMigrated) {
-            // Before the delete, which the store may refuse: OK is the
-            // person's whatever the delete does (design section 5).
+            // Before the delete, which the store may refuse, and before
+            // the closed check below: OK is the person's whatever the
+            // delete does and whatever is in front (design section 5;
+            // `ok_through_one_identity_leaves_no_counts_in_any_other_start`,
+            // `ok_through_a_partly_removed_identity_in_front_deletes_the_row_and_acknowledges_every_side`).
             self.migrated_acknowledged = true;
             for held in &mut self.held {
                 held.side.acknowledge_migrated();
             }
         }
+        if self.closed.contains(identity) {
+            let answer = if matches!(command, Command::ForgetMigrated) {
+                // The `v14_discarded` row is the client's (as the
+                // last-front row is), so deleting it admits nothing to
+                // the store for the closed identity (ADR-0061 decision
+                // 7): carried out here, its side being handed nothing.
+                match self.store.forget_discarded_at_v14() {
+                    Ok(()) => Update::Done(command),
+                    Err(e) => Update::Failed {
+                        command,
+                        why: store_failure(&e),
+                    },
+                }
+            } else {
+                // "The store cannot record it now" is what the person is
+                // shown of it: nothing of that identity is recorded until
+                // it leaves or the process ends.
+                Update::Failed {
+                    command,
+                    why: Failure::StorageUnavailable,
+                }
+            };
+            return Some(vec![(identity.clone(), vec![answer])]);
+        }
+        let reopen = matches!(command, Command::Reopen);
         let updates = self.held[i].side.execute(command, now).await;
         if reopen
             && matches!(
@@ -1529,7 +1560,8 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
     ///   client's close wait, and an open on its way first;
     ///   `the_session_closes_after_the_rows_are_gone_and_the_remove_is_sent_after_it`,
     ///   `what_the_close_hands_back_is_committed_nowhere_and_told_to_no_view`);
-    ///   from then on it is turned no more and handed no command;
+    ///   from then on it is turned no more and its side handed no command
+    ///   ([`Self::execute`] has the one command it answers itself);
     /// - then the administrative remove, polled at each turn and never
     ///   awaited (`the_calls_of_a_remove_hold_no_other_identitys_turn`):
     ///   done un-holds the identity, the default -- else the first --

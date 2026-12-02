@@ -8,8 +8,9 @@
 //! Exit codes: 0 done; 1 refused, by this tool, the store or the daemon;
 //! 2 a usage error; 3 no daemon answered; 4 another client holds the
 //! profile's message store; 5 the message store cannot be used; 6 a
-//! message is still on its way when `--wait` ends. `--help` prints the
-//! same.
+//! message is still on its way when `--wait` ends; 7 an identity's
+//! create or remove did not finish; 8 whether an identity was created is
+//! not known. `--help` prints the same.
 
 #![cfg(unix)]
 #![forbid(unsafe_code)]
@@ -19,6 +20,9 @@ mod cards;
 #[cfg(test)]
 mod cards_tests;
 mod cli;
+mod identities;
+#[cfg(test)]
+mod identities_tests;
 mod identity;
 #[cfg(test)]
 mod listen_stops;
@@ -64,26 +68,40 @@ pub(crate) enum Failure {
     /// A message is still on its way when the wait ended: it stays
     /// pending in the store. Exit 6.
     Pending(String),
+    /// What the command line gave is outside a bound the verb checks
+    /// once the profile is read: a usage error. Exit 2.
+    Usage(String),
+    /// An identity's create or remove did not finish: run it again.
+    /// Exit 7.
+    Unfinished(String),
+    /// Whether an identity was created is not known. Exit 8.
+    Unknown(String),
 }
 
 impl Failure {
     const fn code(&self) -> u8 {
         match self {
             Self::Refused(_) => 1,
+            Self::Usage(_) => 2,
             Self::Unreachable(_) => 3,
             Self::Locked(_) => 4,
             Self::Store(_) => 5,
             Self::Pending(_) => 6,
+            Self::Unfinished(_) => 7,
+            Self::Unknown(_) => 8,
         }
     }
 
     pub(crate) fn message(&self) -> &str {
         match self {
             Self::Refused(m)
+            | Self::Usage(m)
             | Self::Unreachable(m)
             | Self::Locked(m)
             | Self::Store(m)
-            | Self::Pending(m) => m,
+            | Self::Pending(m)
+            | Self::Unfinished(m)
+            | Self::Unknown(m) => m,
         }
     }
 }
@@ -161,9 +179,9 @@ fn facade(
 
 /// This client's facade: the one built with no advertise assertion
 /// (`TransportClient::for_command_line`). Plan §30's note: a run leases
-/// the one entry `--endpoint` names, authored or added, with no
-/// assertion, so a deployed profile that authors an entry advertised on
-/// purpose stays as authored however often a script runs; the graphical
+/// the one identity `--endpoint` names, the first authored or an added
+/// one, with no assertion, so a deployed profile that authors an entry
+/// advertised on purpose stays as authored however often a script runs; the graphical
 /// clients assert before every lease (ADR-0061 decision 5)
 /// (`tests::the_command_line_facade_leases_with_no_advertise_assertion`).
 ///
@@ -221,6 +239,38 @@ fn run(
     if let Some(Err(failure)) = endpoint.map(|selector| startup::narrow(&mut profile, selector)) {
         return failure.into();
     }
+    // The new identity's card is read and held to its bounds before the
+    // lock, the store or any socket.
+    let new_card = match verb {
+        cli::Verb::IdentityCreate {
+            name,
+            surname,
+            photo,
+        } => match identities::new_card(name, surname.as_deref(), photo) {
+            Ok(card) => Some(card),
+            Err(failure) => return failure.into(),
+        },
+        _ => None,
+    };
+    // The identity to remove resolves within the held list, and the
+    // first is refused, before the lock, the store or any socket. An id
+    // the profile does not hold goes on to the lock only when a pending-add
+    // record names it, read here without the lock as `identities list`
+    // reads it, so an id no record names is still refused before the lock.
+    let removed = match verb {
+        cli::Verb::IdentityRemove { endpoint, confirm } => {
+            match identities::removable(&profile, endpoint, || {
+                interweave_human_store::at_rest::pending_adds_read_only(
+                    &profile.paths,
+                    &FilesystemCustody,
+                )
+            }) {
+                Ok(target) => Some((target, *confirm)),
+                Err(failure) => return failure.into(),
+            }
+        }
+        _ => None,
+    };
     // One worker, as the desktop's facade runtime: the IPC client's reader
     // task runs there, so a store call blocking this thread cannot starve
     // the session's keepalive.
@@ -288,6 +338,55 @@ fn run(
         Ok(lock) => lock,
         Err(failure) => return failure.into(),
     };
+    // `identities create` writes the pending-add record and the new
+    // identity's card, so it holds the lock and the store; it opens no
+    // data session and takes no lease.
+    if let Some(card) = new_card {
+        let (_lock, mut store) = match startup::open_store(&profile) {
+            Ok(store) => (lock, store),
+            Err(failure) => return failure.into(),
+        };
+        return identities::run_create(&runtime, &profile, &mut store, card, json);
+    }
+    // `identities remove` deletes the identity's rows: the lock and the
+    // store, opened speaking as that identity so its own pending rows are
+    // the ones counted.
+    if let Some((target, confirm)) = removed {
+        let (_lock, mut store) = match startup::open_store_at(
+            &profile.paths,
+            &profile.store_identity,
+            &FilesystemCustody,
+        ) {
+            Ok(store) => (lock, store.speaking_as(target.id().clone())),
+            Err((_, failure)) => return failure.into(),
+        };
+        // An id admitted by its record is admitted again, or refused as
+        // unknown, by the records read under the lock.
+        let target = match identities::recheck(target, || store.pending_adds()) {
+            Ok(target) => target,
+            Err(failure) => return failure.into(),
+        };
+        let endpoint = target.id().clone();
+        // Without the person's word nothing is settled and no socket
+        // opens, so an id a pending-add record names -- every id admitted
+        // by its record -- is refused here; with it, `identities::remove`
+        // settles the records first and decides by what the settle left
+        // of that id.
+        if !confirm {
+            if let Err(failure) = startup::refuse_recorded(&store, &endpoint) {
+                return failure.into();
+            }
+            return match identities::pending_counts(&store) {
+                Ok(counts) => identities::listed_outcome(&endpoint, counts, json),
+                Err(e) => Failure::Store(format!(
+                    "the message store's pending messages could not be read: {}",
+                    output::one_line(&e.to_string())
+                ))
+                .into(),
+            };
+        }
+        return identities::run_remove(&runtime, &profile, &mut store, &target, json);
+    }
     if matches!(verb, cli::Verb::StoreHealth | cli::Verb::StoreDiscard(_)) {
         let identity = &profile.store_identity;
         match verb {
