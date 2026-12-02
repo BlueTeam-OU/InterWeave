@@ -871,6 +871,11 @@ impl ServiceHost {
         let cipher = SharedCipher::new(launch.store_cipher);
         let sources = key_sources(host.paths(), &held, || Box::new(cipher.clone()));
         let (data, admin) = (data(&host), host.binding());
+        // The debug build's gate on the identity add (`DebugHooks`'
+        // HOLD_ADDS and REFUSE_ADDS): every port the roster opens goes
+        // through it, and only `add_endpoint` meets it.
+        #[cfg(feature = "dev-stand-ins")]
+        let admin = crate::add_hold::HoldAdds::new(admin, crate::add_hold::Gate::global());
         // What an identity made while the client runs is held with
         // (Create through the embedded host, ADR-0061 decision 7): the
         // same bindings and the same custody the identities held at the
