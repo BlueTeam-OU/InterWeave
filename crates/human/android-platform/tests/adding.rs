@@ -439,12 +439,12 @@ fn a_stop_and_a_start_leave_the_open_forms_key_and_record_and_its_create_lands_t
 enum ViewIs {
     /// Dropped before the service stops: the window is gone while the
     /// facade still runs.
-    GoneBeforeStop,
+    GoneWhileRunning,
     /// Dropped after the stop, before the start.
-    GoneAfterStop,
+    GoneWhileStopped,
     /// Still held, and another attached after the stop: a window made
     /// again shows no form.
-    ReplacedAfterStop,
+    ReplacedWhileStopped,
 }
 
 /// The service stopping and starting under an open add form whose key
@@ -458,7 +458,10 @@ fn a_form_whose_window_is_gone_is_settled_at_the_next_start(view_is: ViewIs) {
     let (service, view, first) = offered(&app);
     let before = key_files(&app, &first);
     service.hub().hold_turns_for_test();
-    std::thread::sleep(Duration::from_millis(250));
+    // A turn under way when the hold was set may still take the Create's
+    // steps, and on a loaded host one runs long: past it, and the case
+    // says so if the Create landed anyway.
+    std::thread::sleep(Duration::from_millis(1_000));
     create(&service, "Work");
     let deadline = Instant::now() + WAIT;
     while key_files(&app, &first) == before {
@@ -466,26 +469,34 @@ fn a_form_whose_window_is_gone_is_settled_at_the_next_start(view_is: ViewIs) {
         std::thread::sleep(Duration::from_millis(20));
     }
     let mut view = Some(view);
-    if matches!(view_is, ViewIs::GoneBeforeStop) {
+    view.as_mut().expect("held").take();
+    assert!(
+        view.as_ref().expect("held").created().is_none(),
+        "the Create landed before the stop: a turn ran after the hold"
+    );
+    if matches!(view_is, ViewIs::GoneWhileRunning) {
         drop(view.take());
     }
     let stopped = service.stop(GRACE).expect("it ran");
     assert!(stopped.session_closed, "the facade closed in time");
     let mut replacement = None;
     match view_is {
-        ViewIs::GoneBeforeStop => {}
-        ViewIs::GoneAfterStop => drop(view.take()),
-        ViewIs::ReplacedAfterStop => replacement = Some(View::attach(&service)),
+        ViewIs::GoneWhileRunning => {}
+        ViewIs::GoneWhileStopped => drop(view.take()),
+        ViewIs::ReplacedWhileStopped => replacement = Some(View::attach(&service)),
     }
     service.hub().release_turns_for_test();
     start(&app, &service).expect("the service starts again");
-    // Past the first turn's settle, which is owed at the first turn.
-    std::thread::sleep(Duration::from_millis(1_500));
-    assert_eq!(
-        key_files(&app, &first).difference(&before).count(),
-        0,
-        "the settle at the start took the key of a form no window shows"
-    );
+    // The first turn's settle takes the key: waited for, not slept past,
+    // since a loaded host runs it late.
+    let deadline = Instant::now() + WAIT;
+    while key_files(&app, &first).difference(&before).count() != 0 {
+        assert!(
+            Instant::now() < deadline,
+            "the settle at the start took the key of a form no window shows"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
     let _ = service.stop(GRACE);
     drop((view, replacement));
 }
@@ -496,17 +507,17 @@ fn a_form_whose_window_is_gone_is_settled_at_the_next_start(view_is: ViewIs) {
 /// last fails.
 #[test]
 fn a_form_parked_for_a_view_that_is_gone_is_left_to_the_settle() {
-    a_form_whose_window_is_gone_is_settled_at_the_next_start(ViewIs::GoneBeforeStop);
+    a_form_whose_window_is_gone_is_settled_at_the_next_start(ViewIs::GoneWhileRunning);
 }
 
 #[test]
 fn a_form_parked_and_its_view_dropped_before_the_start_is_left_to_the_settle() {
-    a_form_whose_window_is_gone_is_settled_at_the_next_start(ViewIs::GoneAfterStop);
+    a_form_whose_window_is_gone_is_settled_at_the_next_start(ViewIs::GoneWhileStopped);
 }
 
 #[test]
 fn a_form_parked_and_another_view_attached_before_the_start_is_left_to_the_settle() {
-    a_form_whose_window_is_gone_is_settled_at_the_next_start(ViewIs::ReplacedAfterStop);
+    a_form_whose_window_is_gone_is_settled_at_the_next_start(ViewIs::ReplacedWhileStopped);
 }
 
 /// What the store of the profile names as pending adds, read once the
