@@ -39,6 +39,9 @@ const IDENTITY_TABLES: &[&str] = &[
     "contact_routes",
     "contacts",
     "conversation_index",
+    // The share-again list is the NEW identity's (schema v16), deleted
+    // with its Remove (STATE.md's replacement paragraph).
+    "share_again",
 ];
 
 impl HumanStore {

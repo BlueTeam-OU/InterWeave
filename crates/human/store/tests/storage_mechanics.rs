@@ -256,12 +256,14 @@ fn a_fresh_store_has_exactly_the_allowed_tables() {
             "pending_adds".to_owned(),
             "pending_outbound".to_owned(),
             "read_pairs".to_owned(),
+            "replaces".to_owned(),
             "settings".to_owned(),
+            "share_again".to_owned(),
             "unread_inbound".to_owned(),
         ],
         "the three retention tables and the content-free metadata (settings, contacts, \
          their routes, the conversation index, the read pairs, each identity's own card, \
-         the pending-add record), nothing more"
+         the pending-add record, the replaces record, the share-again list), nothing more"
     );
 }
 

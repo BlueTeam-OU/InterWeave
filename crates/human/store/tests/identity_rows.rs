@@ -144,6 +144,12 @@ fn seed(path: &Path, store: &mut HumanStore, identity: &EndpointId, base: u32, p
         rusqlite::params![contact, identity.as_str(), PEER, remote().as_str()],
     )
     .expect("its route");
+    conn.execute(
+        "INSERT INTO share_again (local_endpoint_id, position, peer_id, endpoint_id)
+         VALUES (?1, 0, ?2, ?3)",
+        rusqlite::params![identity.as_str(), PEER, remote().as_str()],
+    )
+    .expect("a share-again row");
 }
 
 /// Two identities on one store, each holding every kind of row on the

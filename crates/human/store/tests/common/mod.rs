@@ -40,15 +40,34 @@ pub(crate) fn private_tempdir_in(dir: impl AsRef<Path>) -> tempfile::TempDir {
     temp
 }
 
+/// What v16 added (a replacement's two records: STATE.md's replacement
+/// paragraph), undone on a file this build made, back at v15. A macro, so
+/// every earlier undo begins with the same text: a file faked at v14 that
+/// kept v16's tables would refuse the migration that builds them.
+macro_rules! undo_v16 {
+    () => {
+        "DROP TABLE replaces;
+     DROP TABLE share_again;
+     PRAGMA user_version = 15;
+     "
+    };
+}
+
+/// [`undo_v16!`] as a string: a file this build made, back at v15.
+pub(crate) const UNDO_V16: &str = undo_v16!();
+
 /// What v15 added (the pending-add record: STATE.md's pending-add
-/// paragraph), undone on a file this build made, back at v14. A macro, so
-/// every earlier undo begins with the same text: a file faked at v13 that
-/// kept v15's table would refuse the migration that builds it.
+/// paragraph), undone after v16's on a file this build made, back at v14.
+/// A macro, so every earlier undo begins with the same text: a file faked
+/// at v13 that kept v15's table would refuse the migration that builds it.
 macro_rules! undo_v15 {
     () => {
-        "DROP TABLE pending_adds;
+        concat!(
+            undo_v16!(),
+            "DROP TABLE pending_adds;
      PRAGMA user_version = 14;
      "
+        )
     };
 }
 
