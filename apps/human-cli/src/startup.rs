@@ -107,18 +107,28 @@ fn resolve_in(profile: &str, roots: &XdgRoots) -> Result<Profile, Failure> {
     })
 }
 
-/// The id of the human endpoint `selector` names in `profile`: what a
-/// session claims and an admin call carries, never the alias
-/// (`interweave_human_app_core::resolve_identity`).
+/// The id of the identity `selector` names in `profile`: what a session
+/// claims and an admin call carries, never the alias
+/// (`interweave_human_app_core::resolve_identity`). It resolves within
+/// the identities the profile holds ([`held`]): the first authored entry
+/// admitting this client kind and the entries the endpoint overlay added
+/// for it (plan §30's note of 2026-11-25, its fourth bullet). A later
+/// entry `config.yaml` authors for this client kind is a route and no
+/// identity (`human-client-ui.md` §13), refused with a sentence of its own
+/// by alias and by id
+/// (`a_later_authored_entry_is_refused_by_alias_and_by_id_as_no_identity`).
+/// An id the overlay added resolves as its alias does
+/// (`an_added_identity_resolves_by_its_id_as_by_its_alias`), though
+/// `resolve_identity` judges an id against `config.yaml` alone.
 ///
 /// # Errors
 /// [`Failure::Refused`] naming what was given and why it names no
-/// endpoint this client may use.
+/// identity of this client.
 pub(crate) fn identity(
     profile: &Profile,
     selector: &EndpointSelector,
 ) -> Result<EndpointId, Failure> {
-    resolve_identity(&profile.paths, &profile.config, selector).map_err(|e| {
+    let refused = |e: IdentityRefused| {
         Failure::Refused(match e {
             // The overlay's own text may carry a path: its class is enough
             // to look at the file.
@@ -128,7 +138,25 @@ pub(crate) fn identity(
             ),
             other => other.to_string(),
         })
-    })
+    };
+    let id = match resolve_identity(&profile.paths, &profile.config, selector) {
+        Ok(id) => id,
+        Err(e @ IdentityRefused::Unknown(_)) => match selector {
+            EndpointSelector::Id(id) if held(profile)?.contains(id) => return Ok(id.clone()),
+            _ => return Err(refused(e)),
+        },
+        Err(e) => return Err(refused(e)),
+    };
+    // The first identity needs no overlay read.
+    if id == profile.store_identity || held(profile)?.contains(&id) {
+        return Ok(id);
+    }
+    Err(Failure::Refused(format!(
+        "{:?} is an endpoint configured in config.yaml for a human client, and no identity \
+         of this client: its identities are the profile's first human endpoint and the \
+         ones this client added",
+        selector.to_string()
+    )))
 }
 
 /// The identities `identities list` prints, in their order: the profile's
@@ -136,8 +164,8 @@ pub(crate) fn identity(
 /// client kind, as the desktop holds them
 /// (`interweave_human_app_core::held_list`). A later entry `config.yaml`
 /// authors for this client kind is a route and no identity (§13), so it
-/// is not among them (`a_later_authored_human_entry_is_not_listed`),
-/// while [`Profile::endpoints`] keeps it for the verbs that lease.
+/// is not among them (`a_later_authored_human_entry_is_not_listed`), and
+/// no verb names it ([`identity`]).
 ///
 /// # Errors
 /// [`Failure::Refused`] naming the endpoint overlay when it is there and
@@ -157,10 +185,10 @@ pub(crate) fn held(profile: &Profile) -> Result<Vec<EndpointId>, Failure> {
         })
 }
 
-/// `--endpoint`: one of the profile's human endpoints, by its alias or its
-/// id, is the one a run speaks as, in place of the first: the only one its
-/// session leases and its store's scope. Never one the profile does not
-/// offer: no endpoint is made here (G2; ENDPOINTS.md, configured only).
+/// `--endpoint`: one of the identities the profile holds ([`identity`]),
+/// by its alias or its id, is the one a run speaks as, in place of the
+/// first: the only one its session leases and its store's scope. No
+/// endpoint is made here (G2; ENDPOINTS.md, configured only).
 ///
 /// # Errors
 /// As [`identity`].
@@ -240,9 +268,10 @@ pub(crate) fn open_store(profile: &Profile) -> Result<HumanStore, Failure> {
 /// Refuse a run that speaks as an id a pending-add record names, before
 /// any socket opens (ADR-0061 decision 7: the client "opens no data session
 /// and holds no lease for an id a record names and so admits nothing to its
-/// store under it"). `--endpoint` resolves any entry the profile offers,
-/// and a record's id is one the daemon already holds, so without this a
-/// data verb would lease it and write rows under it. Exit 1, as any other
+/// store under it"). `--endpoint` resolves any identity the profile
+/// holds, an added one included, and a record's id is one the daemon may
+/// already hold, so without this a data verb would lease it and write
+/// rows under it. Exit 1, as any other
 /// refused identity.
 ///
 /// # Errors
@@ -455,12 +484,10 @@ channels: {{ desired: [] }}
         let dir = tempfile::tempdir().expect("tempdir");
         std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700))
             .expect("private");
-        let roots = profile_with(dir.path(), &["spare"]);
+        let roots = profile_in(dir.path());
         let plain = resolve_in(PROFILE, &roots).expect("resolves");
-        assert_eq!(
-            plain.endpoints,
-            [endpoint_id("human"), endpoint_id("spare")]
-        );
+        add_identity(&plain, "spare");
+        assert_eq!(plain.endpoints, [endpoint_id("human")]);
         let mut narrowed = plain.clone();
         narrow(
             &mut narrowed,
@@ -632,6 +659,84 @@ channels: {{ desired: [] }}
         std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).expect("a mode");
     }
 
+    /// The overlay adds `alias`'s entry for this client kind, by its
+    /// test-only key, as the daemon's add writes it.
+    fn add_identity(profile: &Profile, alias: &str) {
+        let id = endpoint_id(alias);
+        write_overlay(
+            profile,
+            &format!(
+                r#"{{"enabled":{{}},"added":[{{"key":"{a}.key","alias":"{alias}","enabled":true,"advertise":false,"allowed_client_kinds":["human-client"]}}],"inbound":{{"{a}":[]}},"outbound":{{"{a}":[]}}}}"#,
+                a = id.as_str(),
+            ),
+        );
+    }
+
+    /// The selector `text` names.
+    fn selector(text: &str) -> EndpointSelector {
+        EndpointSelector::parse(text).expect("a selector")
+    }
+
+    /// A later entry `config.yaml` authors for this client kind is no
+    /// identity: named by its alias or by its id, by `--endpoint` or an
+    /// identity verb, it is refused with the sentence that says so, the
+    /// run's endpoints untouched; the first identity, the control, is
+    /// not. Mutation: `identity` returning a resolved id with no held
+    /// check -- `second` resolves.
+    #[test]
+    fn a_later_authored_entry_is_refused_by_alias_and_by_id_as_no_identity() {
+        let (_dir, profile) = resolved(&["second"]);
+        for text in ["second", endpoint_id("second").as_str()] {
+            match identity(&profile, &selector(text)) {
+                Err(Failure::Refused(why)) => assert!(
+                    why.contains("configured in config.yaml")
+                        && why.contains("no identity of this client")
+                        && why.contains(text),
+                    "{text}: {why}"
+                ),
+                other => panic!("{text}: refused as no identity: {other:?}"),
+            }
+            let mut narrowed = profile.clone();
+            assert!(
+                matches!(
+                    narrow(&mut narrowed, &selector(text)),
+                    Err(Failure::Refused(_))
+                ),
+                "{text}"
+            );
+            assert_eq!(narrowed.endpoints, profile.endpoints, "{text}: untouched");
+        }
+        for text in ["human", endpoint_id("human").as_str()] {
+            assert_eq!(
+                identity(&profile, &selector(text)).expect("the control"),
+                endpoint_id("human"),
+                "{text}"
+            );
+        }
+    }
+
+    /// An entry the overlay added resolves by its id as by its alias,
+    /// though the alias resolution reads the overlay and the id's does
+    /// not. Mutation: the `Unknown` arm refusing every selector -- the id
+    /// is refused.
+    #[test]
+    fn an_added_identity_resolves_by_its_id_as_by_its_alias() {
+        let (_dir, profile) = resolved(&[]);
+        add_identity(&profile, "added");
+        for text in ["added", endpoint_id("added").as_str()] {
+            assert_eq!(
+                identity(&profile, &selector(text)).expect("resolves"),
+                endpoint_id("added"),
+                "{text}"
+            );
+        }
+        // An id neither authored nor added stays unknown.
+        assert!(matches!(
+            identity(&profile, &selector(endpoint_id("nobody").as_str())),
+            Err(Failure::Refused(_))
+        ));
+    }
+
     /// An entry the overlay added for this client is an identity the list
     /// prints, with no `--endpoint` naming it; one added for another
     /// client kind is not. Mutation: `held` walking `profile.endpoints` --
@@ -653,16 +758,16 @@ channels: {{ desired: [] }}
     }
 
     /// A second human entry `config.yaml` authors is a route, not an
-    /// identity: the list does not print it, though a leasing verb may
-    /// still name it. Mutation: `held` as `leasable_endpoints` -- `second`
-    /// is printed.
+    /// identity: the list does not print it, and no verb names it
+    /// (`a_later_authored_entry_is_refused_by_alias_and_by_id_as_no_identity`).
+    /// Mutation: `held` as `leasable_endpoints` -- `second` is printed.
     #[test]
     fn a_later_authored_human_entry_is_not_listed() {
         let (_dir, profile) = resolved(&["second"]);
         assert_eq!(
             profile.endpoints,
             [endpoint_id("human"), endpoint_id("second")],
-            "the control: it is leasable"
+            "the control: config.yaml authors it for this client kind"
         );
         assert_eq!(held(&profile).expect("held"), [endpoint_id("human")]);
     }

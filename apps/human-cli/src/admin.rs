@@ -5,8 +5,8 @@
 //! from the data session (ADR-0040) -- as `transportctl`'s endpoint
 //! commands reach them (`apps/transportctl/src/admin.rs`). No model holds
 //! an endpoint's administration, so these are the daemon's methods,
-//! narrowed to the endpoints a human client may lease: any other endpoint
-//! is `transportctl`'s to administer, and refused here.
+//! narrowed to the identities the profile holds (`startup::held`): any
+//! other endpoint is `transportctl`'s to administer, and refused here.
 
 use std::fmt::Write as _;
 use std::future::Future;
@@ -59,8 +59,11 @@ pub(crate) enum Identities {
     SetDefault(Option<EndpointId>),
 }
 
-/// Refuse a change to an endpoint that is not one of `ours`, before any
-/// socket: it is `transportctl`'s to administer.
+/// Refuse a change to an endpoint that is not one of `ours`, the
+/// identities the profile holds (`startup::held`), before any socket: a
+/// later authored human entry is a route, and any other endpoint is
+/// `transportctl`'s to administer
+/// (`a_change_to_an_endpoint_not_the_human_clients_is_refused`).
 fn narrowed(ours: &[EndpointId], verb: &Identities) -> Result<(), Failure> {
     match verb {
         Identities::SetEnabled(endpoint, _) | Identities::SetDefault(Some(endpoint))
@@ -407,7 +410,9 @@ pub(crate) async fn identities(
     json: bool,
     out: &mut String,
 ) -> Result<(), Failure> {
-    narrowed(&profile.endpoints, verb)?;
+    if !matches!(verb, Identities::List(_) | Identities::SetDefault(None)) {
+        narrowed(&crate::startup::held(profile)?, verb)?;
+    }
     let binding = IpcBinding::new(
         SocketPaths {
             data: profile.data_socket.clone(),
@@ -748,10 +753,14 @@ mod tests {
     #[test]
     fn a_change_to_an_endpoint_not_the_human_clients_is_refused() {
         let id = interweave_test_support::endpoint_keys::endpoint_id;
-        let ours = [id("human")];
+        // The held list: the first identity and one the overlay added. A
+        // later authored human entry (`second`) is not in it.
+        let ours = [id("human"), id("added")];
         for verb in [
             Identities::SetEnabled(id("agent"), false),
             Identities::SetDefault(Some(id("agent"))),
+            Identities::SetEnabled(id("second"), true),
+            Identities::SetDefault(Some(id("second"))),
         ] {
             assert!(
                 matches!(narrowed(&ours, &verb), Err(Failure::Refused(_))),
@@ -767,6 +776,7 @@ mod tests {
         for verb in [
             Identities::SetEnabled(id("human"), false),
             Identities::SetDefault(Some(id("human"))),
+            Identities::SetEnabled(id("added"), false),
             Identities::SetDefault(None),
             Identities::List(vec![id("added")]),
         ] {

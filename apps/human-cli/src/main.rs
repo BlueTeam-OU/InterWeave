@@ -161,9 +161,9 @@ fn facade(
 
 /// This client's facade: the one built with no advertise assertion
 /// (`TransportClient::for_command_line`). Plan §30's note: a run leases
-/// the one entry `--endpoint` names, authored or added, with no
-/// assertion, so a deployed profile that authors an entry advertised on
-/// purpose stays as authored however often a script runs; the graphical
+/// the one identity `--endpoint` names, the first authored or an added
+/// one, with no assertion, so a deployed profile that authors an entry
+/// advertised on purpose stays as authored however often a script runs; the graphical
 /// clients assert before every lease (ADR-0061 decision 5)
 /// (`tests::the_command_line_facade_leases_with_no_advertise_assertion`).
 ///

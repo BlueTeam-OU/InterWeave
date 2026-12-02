@@ -93,9 +93,10 @@ pub(crate) enum Command {
         json: bool,
         /// How long to wait for the session and for an answer.
         wait: Duration,
-        /// The one of the profile's human endpoints to lease, in place of
-        /// the first (`--endpoint`, G2): its alias or its id, resolved
-        /// once the profile is read (ADR-0067 decision 3).
+        /// The one of the identities the profile holds to lease, in place
+        /// of the first (`--endpoint`, G2): its alias or its id, resolved
+        /// once the profile is read (ADR-0067 decision 3;
+        /// `startup::identity`).
         endpoint: Option<EndpointSelector>,
     },
 }
@@ -236,8 +237,8 @@ pub(crate) enum Verb {
     SetEnabled(EndpointSelector, bool),
     /// Set the default one, by its alias or its id, or clear it.
     SetDefault(Option<EndpointSelector>),
-    /// An identity's fingerprint: the one in front, or the named human
-    /// endpoint's, by its alias or its id.
+    /// An identity's fingerprint: the one in front, or the named
+    /// identity's, by its alias or its id.
     IdentityShow(Option<EndpointSelector>),
     /// The store's health, and its key and files at rest.
     StoreHealth,

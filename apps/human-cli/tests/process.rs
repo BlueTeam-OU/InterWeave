@@ -175,9 +175,11 @@ fn a_message_on_stdin_past_its_bound_is_refused_before_anything_opens() {
     }
 }
 
-/// A profile `p` under private roots in `xdg`, two human entries: `human`
-/// and `spare`, by key. The daemon's data socket is returned listening, and
-/// counts what connects to it.
+/// A profile `p` under private roots in `xdg` holding two identities, by
+/// key: `human`, authored, and `spare`, which the endpoint overlay added
+/// (a later authored human entry is no identity a verb may name). The
+/// daemon's data socket is returned listening, and counts what connects
+/// to it.
 fn profile_with_a_listening_socket(
     xdg: &std::path::Path,
 ) -> (
@@ -227,14 +229,28 @@ endpoints:
   registration_policy: configured-only
   default_direct_endpoint: human
   entries:
-{}{}ipc: {{ enabled: true, socket_layout: split-data-admin }}
+{}ipc: {{ enabled: true, socket_layout: split-data-admin }}
 channels: {{ desired: [] }}
 ",
         entry("human"),
-        entry("spare")
     );
     std::fs::write(&file, text).expect("config");
     std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644)).expect("a mode");
+    let overlay = interweave_profile_config::endpoint_overlay::EndpointOverlay::path_for(&paths);
+    std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(overlay.parent().expect("a state dir"))
+        .expect("the state dir");
+    std::fs::write(
+        &overlay,
+        format!(
+            r#"{{"enabled":{{}},"added":[{{"key":"{a}.key","alias":"spare","enabled":true,"advertise":false,"allowed_client_kinds":["human-client"]}}],"inbound":{{"{a}":[]}},"outbound":{{"{a}":[]}}}}"#,
+            a = endpoint_id("spare").as_str(),
+        ),
+    )
+    .expect("the overlay");
+    std::fs::set_permissions(&overlay, std::fs::Permissions::from_mode(0o600)).expect("a mode");
 
     let socket = paths.data_socket().expect("socket");
     std::fs::DirBuilder::new()

@@ -955,12 +955,14 @@ async fn a_list_of_addresses_is_added_whole_or_refused_by_its_line() {
     b_daemon.terminate().await;
 }
 
-/// With no daemon at all: `identity show` names any human endpoint of the
-/// profile -- the one in front by name or not, another one's key file
-/// read and never made -- and a list of addresses this client refuses is
+/// With no daemon at all: `identity show` names any identity the profile
+/// holds -- the one in front by name or not, an added one's key file read
+/// and never made -- and refuses a later human endpoint `config.yaml`
+/// authors, by alias and by id, as no identity of this client (plan §30,
+/// the note of 2026-11-25); a list of addresses this client refuses is
 /// refused before any socket, exit 1 rather than 3.
 #[test]
-fn identity_show_names_any_human_endpoint_and_a_list_is_judged_before_any_daemon() {
+fn identity_show_names_any_identity_held_and_a_list_is_judged_before_any_daemon() {
     let home = Home::new("human-desktop");
     let peer = Home::new("human-desktop").write_key();
     home.write_key();
@@ -974,9 +976,11 @@ fn identity_show_names_any_human_endpoint_and_a_list_is_judged_before_any_daemon
     let claude = claude_row();
     assert_eq!(shipped.matches(&claude).count(), 1, "the example's shape");
     let (shipped, _human) = key_the_human_endpoint(&home, &shipped);
-    home.write_config(
-        &shipped.replace(&claude, &format!("{}{claude}", human_entry("human-spare"))),
-    );
+    home.write_config(&shipped.replace(
+        &claude,
+        &format!("{}{claude}", human_entry("human-authored")),
+    ));
+    let spare = overlay_added(&home, "human-spare");
 
     let out = human(&home, &["identity", "show", "--json"], "");
     assert_eq!(code(&out), Some(0), "{}", said(&out));
@@ -1003,13 +1007,21 @@ fn identity_show_names_any_human_endpoint_and_a_list_is_judged_before_any_daemon
         by_id.stdout, out.stdout,
         "the id names it as the alias does"
     );
-    let spare = interweave_test_support::endpoint_keys::endpoint_id("human-spare");
     assert!(
         !interweave_human_store::identity_key::key_path(&home.paths, &spare).exists(),
         "no key is made for it"
     );
     let out = human(&home, &["identity", "show", "claude"], "");
     assert_eq!(code(&out), Some(1), "{}", said(&out));
+    for named in ["human-authored".to_owned(), id_of("human-authored")] {
+        let out = human(&home, &["identity", "show", &named], "");
+        assert_eq!(code(&out), Some(1), "{named}: {}", said(&out));
+        assert!(
+            said(&out).contains(NO_IDENTITY) && out.stdout.is_empty(),
+            "{named}: {}",
+            said(&out)
+        );
+    }
 
     let list = home.paths.state_dir().join("empty.txt");
     std::fs::write(&list, "\n  \n").expect("written");
@@ -1036,7 +1048,37 @@ fn identity_show_names_any_human_endpoint_and_a_list_is_judged_before_any_daemon
     );
 }
 
-/// A profile with two human endpoints, `human` first, and no daemon.
+/// The sentence a later authored human endpoint is refused by, wherever a
+/// verb names it (`startup::identity`).
+const NO_IDENTITY: &str = "no identity of this client";
+
+/// `alias`'s entry, by its test-only key, written into `home`'s endpoint
+/// overlay as one this client added, as the daemon's add writes it: for a
+/// case with no daemon, which no add can reach. The overlay is replaced
+/// whole, so it holds this one added identity.
+fn overlay_added(home: &Home, alias: &str) -> EndpointId {
+    use std::os::unix::fs::{DirBuilderExt as _, PermissionsExt as _};
+    let id = interweave_test_support::endpoint_keys::endpoint_id(alias);
+    let file = interweave_profile_config::endpoint_overlay::EndpointOverlay::path_for(&home.paths);
+    std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(file.parent().expect("a state dir"))
+        .expect("the state dir");
+    std::fs::write(
+        &file,
+        format!(
+            r#"{{"enabled":{{}},"added":[{{"key":"{a}.key","alias":"{alias}","enabled":true,"advertise":false,"allowed_client_kinds":["human-client"]}}],"inbound":{{"{a}":[]}},"outbound":{{"{a}":[]}}}}"#,
+            a = id.as_str(),
+        ),
+    )
+    .expect("the overlay");
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).expect("a mode");
+    id
+}
+
+/// A profile holding two identities, `human` first and `human-spare` the
+/// endpoint overlay added, and no daemon.
 fn two_human_endpoints_home() -> Home {
     let home = Home::new("human-desktop");
     let peer = Home::new("human-desktop").write_key();
@@ -1048,11 +1090,8 @@ fn two_human_endpoints_home() -> Home {
         &format!("/ip4/{ip}/tcp/{}", free_port(ip)),
         None,
     );
-    let claude = claude_row();
-    assert_eq!(shipped.matches(&claude).count(), 1, "the example's shape");
-    home.write_config(
-        &shipped.replace(&claude, &format!("{}{claude}", human_entry("human-spare"))),
-    );
+    home.write_config(&shipped);
+    overlay_added(&home, "human-spare");
     home
 }
 
@@ -1834,10 +1873,14 @@ async fn the_control_plane_carrier_sends_consumes_and_names_its_endpoint() {
     a_daemon.terminate().await;
 }
 
-/// G2 through the binary: on a profile with a second human endpoint,
-/// `listen --endpoint` leases that one and no other, and its events name
-/// it. Mutation: `--endpoint` parsed and the profile's first endpoint
-/// leased all the same.
+/// G2 through the binary: on a profile holding a second identity, one
+/// the daemon's add put in the overlay, `listen --endpoint` leases that
+/// one and no other. A later human endpoint `config.yaml` authors is no
+/// identity of this client (plan §30, the note of 2026-11-25): named by
+/// `send --endpoint` or by `identities enable`, it is refused with exit 1
+/// by the sentence that says so. Mutations: `--endpoint` parsed and the
+/// profile's first endpoint leased all the same; `startup::identity` with
+/// no held check -- neither is refused by that sentence.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn listen_with_endpoint_leases_the_one_named() {
     let ip = interweave_test_support::net::require_private_interface_v4();
@@ -1857,8 +1900,28 @@ async fn listen_with_endpoint_leases_the_one_named() {
     let mut a_daemon = a.start(&[]);
     a_daemon.serving(&a).await;
     runtime_up(&mut a_daemon).await;
+    let added = add_identity(&a, "zelinda").await;
 
-    let listener = Listener::with(&a, &["listen", "--json", "--endpoint", "control"]).0;
+    let to = format!("{}/{}", other.as_str(), human_id());
+    // `send` and `identities enable`, which end whatever they are given:
+    // `listen` with the refusal broken would hold its lease until stopped.
+    for args in [
+        vec![
+            "--wait",
+            "200",
+            "send",
+            to.as_str(),
+            "hi",
+            "--endpoint",
+            "control",
+        ],
+        vec!["identities", "enable", "control"],
+    ] {
+        let out = human(&a, &args, "");
+        assert_eq!(code(&out), Some(1), "{args:?}: {}", said(&out));
+        assert!(said(&out).contains(NO_IDENTITY), "{args:?}: {}", said(&out));
+    }
+    let listener = Listener::with(&a, &["listen", "--json", "--endpoint", "zelinda"]).0;
     listener.until("the session ready", |l| {
         l["event"] == "session" && l["session"] == "ready"
     });
@@ -1871,9 +1934,38 @@ async fn listen_with_endpoint_leases_the_one_named() {
         .filter(|row| !row["lease"].is_null())
         .map(|row| &row["id"])
         .collect();
-    assert_eq!(leased, [&Value::from(id_of("control"))], "{listed}");
+    assert_eq!(leased, [&Value::from(added.as_str())], "{listed}");
     listener.stop();
     a_daemon.terminate().await;
+}
+
+/// An identity added to `home`'s serving daemon over the admin socket, as
+/// the desktop's add form adds one: its key made in `endpoint-keys/`, the
+/// daemon writing the entry, aliased `alias`, to the overlay.
+async fn add_identity(home: &Home, alias: &str) -> EndpointId {
+    use interweave_human_store::identity_key::FilesystemCustody;
+    use interweave_local_client_api::{
+        AdminBinding as _, AdminCapability, AdminPort as _, EndpointAddChange,
+    };
+    let key = interweave_human_store::identity_key::create(&home.paths, &FilesystemCustody)
+        .expect("a key, as the form makes it");
+    let added = key.endpoint().clone();
+    let admin = home
+        .binding()
+        .admin([AdminCapability::Endpoints].into())
+        .await
+        .expect("an admin port");
+    assert_eq!(
+        admin
+            .add_endpoint(
+                interweave_profile_config::endpoint_key::key_file_name(&added),
+                alias.to_owned(),
+                vec!["human-client".to_owned()],
+            )
+            .await,
+        Ok(EndpointAddChange::Added(added.clone()))
+    );
+    added
 }
 
 /// A profile whose daemon serves, with an identity added over the admin
@@ -1885,9 +1977,6 @@ async fn listen_with_endpoint_leases_the_one_named() {
 /// settlement bullet); the store is opened here as the desktop opens it.
 async fn added_with_its_record() -> (Home, Daemon, EndpointId) {
     use interweave_human_store::key_custody::FilesystemCustody;
-    use interweave_local_client_api::{
-        AdminBinding as _, AdminCapability, AdminPort as _, EndpointAddChange,
-    };
 
     let home = Home::new("human-desktop");
     let peer = Home::new("human-desktop").write_key();
@@ -1903,25 +1992,7 @@ async fn added_with_its_record() -> (Home, Daemon, EndpointId) {
     daemon.serving(&home).await;
     runtime_up(&mut daemon).await;
 
-    let key = interweave_human_store::identity_key::create(&home.paths, &FilesystemCustody)
-        .expect("a key, as the form makes it");
-    let added = key.endpoint().clone();
-    let admin = home
-        .binding()
-        .admin([AdminCapability::Endpoints].into())
-        .await
-        .expect("an admin port");
-    assert_eq!(
-        admin
-            .add_endpoint(
-                interweave_profile_config::endpoint_key::key_file_name(&added),
-                "zelinda".to_owned(),
-                vec!["human-client".to_owned()],
-            )
-            .await,
-        Ok(EndpointAddChange::Added(added.clone()))
-    );
-    drop(admin);
+    let added = add_identity(&home, "zelinda").await;
     let mut store = interweave_human_store::HumanStore::open_profile(
         &home.paths,
         &FilesystemCustody,
