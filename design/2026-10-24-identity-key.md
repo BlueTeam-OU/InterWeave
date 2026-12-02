@@ -996,10 +996,20 @@ QUESTION 01a238a2-cf2f, option (b)). That transition is for a switch
 the person did not make from inside the identity, a notification of
 another one opened; here the person has just pressed Replace on the
 identity being replaced, and the result names where they are. No
-`ConfirmIdentitySwitched` snackbar shows either: its Switch back would
-lead to an identity that, for an added one, is gone, and for the first
-is off. (A hypothesis: falsified if, in a test, people right after a
-replacement say they are still in the old identity, or send from it.)
+`ConfirmIdentitySwitched` snackbar shows either, whichever identity was
+in front when Replace was pressed. Where it was the old identity, its
+Switch back would lead to an identity that, for an added one, is gone,
+and for the first is off. Where another identity was in front (the old
+identity's page opened from Your identities, under
+`IdentityNotInFront`), Switch back would lead to that one, which is
+still there, but the snackbar is still not shown: the person confirmed
+an act on the old identity's page, `KeyReplaced` says where they now
+are, and the identity they were in before is one choice away in the
+switch on Chats (cards §5.7.1). One result for every start keeps what
+Replace ends in the same each time. (A hypothesis: falsified if, in a
+test, people right after a replacement say they are still in the
+identity they were in before, the old one or the one in front when
+Replace was pressed, or send from it.)
 
 Then, when any conversation of the old identity holds or may hold its
 card — `card_shared_at` set, an own-card row not yet Accepted by remote
@@ -1713,7 +1723,10 @@ blocked.
     (a) Replace confirmed: no `SwitchingTo` transition and no
     `ConfirmIdentitySwitched` snackbar shows; the new identity is in
     front with its card page open and `KeyReplaced` focused, the
-    screen reader reading `KeyReplaced` once. (b) With a test seam that
+    screen reader reading `KeyReplaced` once; run twice, once with the
+    old identity in front and once with another identity in front and
+    the old identity's page opened from Your identities, with the same
+    result in both. (b) With a test seam that
     fails the read of the old identity's own-card rows when the dialog
     opens, and one row Not sent: the dialog shows no
     `KeyReplacePending`, and Replace is offered as without the seam.
