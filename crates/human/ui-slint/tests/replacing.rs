@@ -557,3 +557,54 @@ fn the_new_identitys_page_shows_key_replaced_and_the_share_again_list() {
     turn(&mut view, &mut model);
     assert_eq!(focus_id(&view), "own-key-fingerprint", "shared");
 }
+
+/// Cards §5.2 over §5.4: a share-again row closes the page on its way to
+/// the conversation, so with an unsaved change on the page it asks
+/// first. Continue editing keeps the page, the change and focus on the
+/// row; Close without saving goes on to that row's conversation with the
+/// share sheet open. Mutation: the row's press not asking -- the share
+/// sheet opens and the change is gone.
+#[test]
+fn a_share_again_row_over_a_change_asks_first() {
+    let (mut view, mut model) = paged(
+        "b",
+        OwnKey::Ready {
+            fingerprint: "0123456789abcdef".to_owned(),
+        },
+        None,
+    );
+    let peer = ProfileIdentity::generate()
+        .transport_identity()
+        .expect("a peer");
+    model.identities_mut().share_again_told(
+        &key("b"),
+        vec![ShareAgainEntry {
+            peer,
+            endpoint: endpoint_id("route"),
+            title: Some("Bea".to_owned()),
+        }],
+    );
+    turn(&mut view, &mut model);
+    assert!(shows(&view, &isolated("Bea")), "control: the row drawn");
+    view.window().set_own_given("Changed".into());
+
+    one(&view, &isolated("Bea")).invoke_accessible_default_action();
+    turn(&mut view, &mut model);
+    assert!(view.window().get_own_discard_open(), "asked");
+    assert!(!view.window().get_share_open(), "no share sheet yet");
+    assert_eq!(view.window().get_cards_page(), CardsPage::OwnCard);
+
+    one(&view, en(UiText::KeepEditing)).invoke_accessible_default_action();
+    turn(&mut view, &mut model);
+    assert!(!view.window().get_own_discard_open());
+    assert_eq!(view.window().get_own_given(), "Changed", "nothing lost");
+    assert_eq!(focus_id(&view), "own-share-row:0", "focus on the row");
+
+    one(&view, &isolated("Bea")).invoke_accessible_default_action();
+    turn(&mut view, &mut model);
+    one(&view, en(UiText::DiscardChanges)).invoke_accessible_default_action();
+    turn(&mut view, &mut model);
+    turn(&mut view, &mut model);
+    assert_eq!(view.window().get_cards_page(), CardsPage::None, "page left");
+    assert!(view.window().get_share_open(), "the share sheet");
+}

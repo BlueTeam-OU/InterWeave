@@ -6113,7 +6113,8 @@ export component AppWindow inherits Window {
     // "Leaving asks first"), with an unsaved change asks first, and on
     // Close without saving the way taken goes on -- 0 Back, 1 the
     // conversation picked (its handle below), 2 Trust, 3 Peers, 4
-    // Contacts, 5 an identity switch the model holds (`ask-for-switch`)
+    // Contacts, 5 an identity switch the model holds (`ask-for-switch`),
+    // 6 a share-again row (`a_share_again_row_over_a_change_asks_first`)
     // (`a_conversation_picked_beside_the_editor_with_a_change_asks_first`,
     // `a_page_from_the_app_options_with_a_change_asks_first`,
     // `another_page_from_a_filled_add_form_asks_and_goes_on_after_close_without_saving`).
@@ -6254,6 +6255,13 @@ export component AppWindow inherits Window {
         }
         if (root.own-discard-then == 0) {
             root.leave-cards-page();
+            return;
+        }
+        // A share-again row goes on by its own press, which closes the
+        // page itself and needs the list it drew still held.
+        if (root.own-discard-then == 6) {
+            root.own-discard-then = 0;
+            root.own-share-row(root.own-discard-then-handle);
             return;
         }
         root.go-on();
@@ -9179,7 +9187,14 @@ export component AppWindow inherits Window {
                                         focus-key: "own-share-row:" + i;
                                         focus-seq: root.focus-seq;
                                         focus-wanted: root.focus-target == "own-share-row:" + i;
-                                        pressed => { root.own-share-row(i); }
+                                        // A row closes the page on its way to the
+                                        // conversation: an unsaved change asks first, as
+                                        // every way off the editor does (cards section 5.2).
+                                        pressed => {
+                                            if (!root.ask-before-leaving(6, i, "own-share-row:" + i)) {
+                                                root.own-share-row(i);
+                                            }
+                                        }
                                         focused(k) => { root.focus-id = k; }
                                     }
                                 }
