@@ -228,6 +228,15 @@ pub fn start_line(start: Start) -> String {
     format!("{PREFIX} start={kind}")
 }
 
+/// The line for the identity in front, by its place in the held list
+/// (an index, not the identity's id, name or key): said by the root
+/// that knows the front, at an attach and at every switch, so a driver
+/// that switches identities reads which one a screen then acts as.
+#[must_use]
+pub fn front_line(index: usize) -> String {
+    format!("{PREFIX} front={index}")
+}
+
 /// Where the lines go, and what was last said shown.
 pub(crate) struct Tracer {
     sink: Rc<dyn Fn(&str)>,
@@ -664,6 +673,12 @@ mod tests {
         assert_eq!(prompt_line(Prompt::Unlock), "ui-trace prompt=unlock");
         assert_eq!(prompt_line(Prompt::Granted), "ui-trace prompt=granted");
         assert_eq!(prompt_line(Prompt::Cancelled), "ui-trace prompt=cancelled");
+    }
+
+    #[test]
+    fn the_front_line_names_the_index() {
+        assert_eq!(front_line(0), "ui-trace front=0");
+        assert_eq!(front_line(2), "ui-trace front=2");
     }
 
     #[test]

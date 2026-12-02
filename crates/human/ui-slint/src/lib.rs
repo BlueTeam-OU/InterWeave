@@ -59,7 +59,9 @@ mod swipe;
 mod trace;
 mod unlock;
 #[cfg(feature = "ui-trace")]
-pub use trace::{Prompt as TracedPrompt, Start as TracedStart, prompt_line, start_line};
+pub use trace::{
+    Prompt as TracedPrompt, Start as TracedStart, front_line, prompt_line, start_line,
+};
 mod window_marks;
 
 pub use cards::{PhotoPick, PhotoRequest};
