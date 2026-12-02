@@ -495,9 +495,11 @@ impl Target {
 /// the lock (`an_unknown_id_no_record_names_is_refused_before_the_lock` in
 /// `tests/process.rs`). Records that cannot be read are no word that no
 /// record names it, so that is the store's failure, as [`recheck`] says
-/// it under the lock: a profile with no store, or one from before the
-/// record's table, reads as no record and stays an unknown id
-/// (`an_unknown_id_is_admitted_to_remove_only_by_a_record_naming_it`).
+/// it under the lock (`an_unknown_id_is_admitted_to_remove_only_by_a_record_naming_it`):
+/// a profile with no store reads as no record and stays an unknown id
+/// (`on_a_profile_with_no_store_an_unknown_id_is_refused_as_unknown` in
+/// `tests/process.rs`), as a store from before the record's table does
+/// (the store's `a_store_with_no_pending_adds_table_reads_no_record`).
 /// Under the lock [`recheck`] reads the records again.
 ///
 /// # Errors

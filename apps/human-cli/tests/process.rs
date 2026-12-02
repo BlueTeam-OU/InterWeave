@@ -398,6 +398,46 @@ fn an_unknown_id_no_record_names_is_refused_before_the_lock() {
     }
 }
 
+/// On a profile with no message store at all, an unknown id is refused as
+/// unknown (exit 1), before the lock and any socket, and the read of the
+/// records before the lock creates nothing: no store reads as no record,
+/// never as a store that cannot be read (exit 5). Mutations: the store's
+/// read failing on an absent store (`at_rest::pending_adds_read_only`'s
+/// `present` guard returning an error) -- exit 5; `removable` admitting
+/// every unknown id -- the run goes on past the refusal.
+#[test]
+fn on_a_profile_with_no_store_an_unknown_id_is_refused_as_unknown() {
+    use std::sync::atomic::Ordering::SeqCst;
+    let xdg = private_dir();
+    let (paths, connections) = profile_with_a_listening_socket(xdg.path());
+    assert!(!paths.human_dir().exists(), "the premise: no store");
+    let nobody = endpoint_id("nobody");
+    let out = human(
+        &[
+            "--profile",
+            "p",
+            "identities",
+            "remove",
+            nobody.as_str(),
+            "--confirm",
+            "remove",
+        ],
+        xdg.path(),
+    );
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    assert_eq!(out.status.code(), Some(1), "{stderr}");
+    assert!(stderr.contains(nobody.as_str()), "{stderr}");
+    assert!(!stderr.contains("could not be read"), "{stderr}");
+    assert!(
+        out.stdout.is_empty(),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    assert_eq!(connections.load(SeqCst), 0, "no socket opened");
+    assert!(!paths.human_dir().exists(), "the read created nothing");
+}
+
 /// `identities remove <id> --confirm remove` of an id only a pending-add
 /// record names, with no daemon answering the settle's list: the settle
 /// keeps the record, and the run ends `recorded` (exit 1) with the key
