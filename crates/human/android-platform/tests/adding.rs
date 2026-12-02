@@ -572,17 +572,33 @@ fn a_form_whose_window_is_gone_is_settled_at_the_next_start(view_is: ViewIs) {
     service.hub().release_turns_for_test();
     start(&app, &service).expect("the service starts again");
     // The first turn's settle takes the key: waited for, not slept past,
-    // since a loaded host runs it late.
+    // since a loaded host runs it late. The add the stopped Create had
+    // sent may have reached the daemon before the session closed, which a
+    // loaded host decides (the act sends the add, its answer waits for a
+    // turn): the settle then finds the id listed and holds it as an
+    // identity, keeping its key -- the settle has run on the form's record
+    // all the same. A probe window attached after the start hears the held
+    // list, so the case waits for either end. Met as 4 of 12 runs failing
+    // at a host load of 20, the settle's report reading `Identity` for
+    // the form's id and the key never removed.
+    let mut probe = replacement.take().unwrap_or_else(|| View::attach(&service));
     let deadline = Instant::now() + WAIT;
-    while key_files(&app, &first).difference(&before).count() != 0 {
+    loop {
+        probe.take();
+        let took = key_files(&app, &first).difference(&before).count() == 0;
+        let held = probe.held.as_ref().is_some_and(|h| h.held.len() > 1)
+            || probe.said.iter().any(|s| matches!(s, Said::HeldMore(_)));
+        if took || held {
+            break;
+        }
         assert!(
             Instant::now() < deadline,
-            "the settle at the start took the key of a form no window shows"
+            "the settle at the start neither took the key nor made an identity of a form no window shows"
         );
         std::thread::sleep(Duration::from_millis(20));
     }
     let _ = service.stop(GRACE);
-    drop((view, replacement));
+    drop((view, probe));
 }
 
 /// Mutations (run, each failing the one it names): `park_form` keeping
