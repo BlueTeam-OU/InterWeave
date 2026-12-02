@@ -480,6 +480,15 @@ impl<S: Surface, O: Opener> ViewSide<S, O> {
         if self.running { self.start } else { None }
     }
 
+    /// The place in the held list of the identity the window shows in
+    /// front, for the debug trace's `front=` line; `None` until the hub
+    /// said what is held (`the_front_index_follows_a_switch`).
+    #[must_use]
+    pub fn front_index(&self) -> Option<usize> {
+        let front = self.side.front()?;
+        self.held.as_ref()?.held.iter().position(|e| e == front)
+    }
+
     /// Bring `to` in front, as the desktop's window does: the model side
     /// drains the old front's acts and hands them to `send` as that
     /// identity's, then the switch (`ModelSide::switch`), for the root to
@@ -890,6 +899,24 @@ mod tests {
         );
         three.apply(ToView::Running(false)).expect("applied");
         assert_eq!(three.side().front(), Some(&me()), "handed back: as it was");
+    }
+
+    /// The front's place in the held list is the one the window shows:
+    /// none before the hub said, then the start's, then a switch's.
+    /// Mutation: `front_index` answering `Some(0)` fails the
+    /// `Some(1)` assert.
+    #[test]
+    fn the_front_index_follows_a_switch() {
+        let mut side = ViewSide::new(|| ModelSide::new(Blank, Blank));
+        assert_eq!(side.front_index(), None, "nothing said yet");
+        side.apply(ToView::Held(Held {
+            held: vec![me(), other()],
+            front: other(),
+        }))
+        .expect("applied");
+        assert_eq!(side.front_index(), Some(1), "the start's front");
+        assert!(side.switch(&me(), |_| Ok(())));
+        assert_eq!(side.front_index(), Some(0), "after the switch");
     }
 
     #[test]
