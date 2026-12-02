@@ -15,6 +15,7 @@
 //! libp2p, a daemon or IPC, and nothing claims more than the transport
 //! proved: `Accepted` is remote queue admission, never read or seen.
 
+mod admin_budget;
 mod admin_call;
 mod backoff;
 mod client;
@@ -26,6 +27,7 @@ mod queue;
 mod settings_acts;
 mod trust;
 
+pub use admin_budget::{AdminBudget, BUDGET_WHEN_UNKNOWN, BudgetedPort, budget_for};
 pub use admin_call::ADD_WAIT_MS;
 pub use client::{
     AssertingBinding, CancelledSend, ClientConfig, OPEN_WAIT_MS, STATUS_WAIT_MS, SessionBinding,
