@@ -209,6 +209,9 @@ impl StoreGeneration {
 struct Viewer {
     send: SyncSender<ToView>,
     woken: Arc<AtomicBool>,
+    /// False once the view's [`ViewLink`] is dropped: the window is gone,
+    /// which the hub otherwise learns only from a send that fails.
+    alive: Arc<AtomicBool>,
     notify: Arc<dyn Fn() + Send + Sync>,
     /// The listing went out to this viewer: updates may follow.
     listed: bool,
@@ -341,8 +344,14 @@ pub struct Hub {
     /// The add form the facade that last ended left open, for the one that
     /// starts next to take over: the network service stopping and
     /// starting under the form does not end it (identities §6.2, "When
-    /// the network service stops or starts under the form").
-    form_parked: Mutex<Option<ParkedForm>>,
+    /// the network service stops or starts under the form"). The view
+    /// that showed the form holds it as well: a window that is gone
+    /// ([`ViewLink`] dropped) or replaced by another ([`Self::attach`])
+    /// takes the form's place with it, so the record the form protects
+    /// from a settle goes to the next start's settle
+    /// (`a_form_parked_for_a_view_that_is_gone_is_left_to_the_settle`).
+    /// Shared with each [`ViewLink`], which clears it as it is dropped.
+    form_parked: Arc<Mutex<Option<ParkedForm>>>,
     focused: AtomicBool,
     notices: Notices,
     /// Held by a test: every command waits on it before it is carried out.
@@ -388,7 +397,7 @@ impl Hub {
             slot: Mutex::new(Slot::default()),
             commands: Mutex::new(Commands::default()),
             generations: std::sync::atomic::AtomicU64::new(0),
-            form_parked: Mutex::new(None),
+            form_parked: Arc::new(Mutex::new(None)),
             focused: AtomicBool::new(false),
             notices: Notices::default(),
             #[cfg(feature = "test-hooks")]
@@ -469,13 +478,23 @@ impl Hub {
     }
 
     /// What the facade that ended left of its open add form, replacing
-    /// what an earlier one left: a form is taken over once, or not at all
-    /// (`a_form_left_open_by_a_facade_is_taken_over_once`).
+    /// what an earlier one left. Kept for a view still attached: with
+    /// none, or one whose window is gone, no form is open to be taken
+    /// over and the record is left to the next start's settle
+    /// (`a_form_parked_for_a_view_that_is_gone_is_left_to_the_settle`).
+    /// The slot is read first and the parked form second here and in
+    /// [`Self::attach`], so the two never wait on each other.
     pub(crate) fn park_form(&self, form: Option<ParkedForm>) {
-        *self
+        let slot = self.slot();
+        let mut parked = self
             .form_parked
             .lock()
-            .unwrap_or_else(PoisonError::into_inner) = form;
+            .unwrap_or_else(PoisonError::into_inner);
+        let shown = slot
+            .viewer
+            .as_ref()
+            .is_some_and(|v| v.alive.load(Ordering::SeqCst));
+        *parked = if shown { form } else { None };
     }
 
     /// The form the facade before this one left open, once.
@@ -499,9 +518,11 @@ impl Hub {
     pub fn attach(&self, notify: Arc<dyn Fn() + Send + Sync>) -> ViewLink {
         let (send, from) = mpsc::sync_channel(TO_VIEW);
         let woken = Arc::new(AtomicBool::new(false));
+        let alive = Arc::new(AtomicBool::new(true));
         let viewer = Viewer {
             send,
             woken: Arc::clone(&woken),
+            alive: Arc::clone(&alive),
             notify,
             listed: false,
             listed_at: 0,
@@ -542,9 +563,17 @@ impl Hub {
             viewer.send(ToView::StartRefused(slot.refused));
         }
         slot.viewer = Some(viewer);
+        // A form parked is the view before this one's: this window shows
+        // none, so its record is no open form's.
+        *self
+            .form_parked
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = None;
         ViewLink {
             from,
             woken,
+            alive,
+            parked: Arc::clone(&self.form_parked),
             lost: false,
         }
     }
@@ -1193,7 +1222,20 @@ impl Hub {
 pub struct ViewLink {
     from: Receiver<ToView>,
     woken: Arc<AtomicBool>,
+    /// Shared with the hub's [`Viewer`]: cleared as this link is dropped.
+    alive: Arc<AtomicBool>,
+    /// The hub's parked add form ([`Hub::park_form`]).
+    parked: Arc<Mutex<Option<ParkedForm>>>,
     lost: bool,
+}
+
+impl Drop for ViewLink {
+    /// The window is gone, and the add form it showed with it: the hub
+    /// keeps no form for a view that cannot show it.
+    fn drop(&mut self) {
+        self.alive.store(false, Ordering::SeqCst);
+        *self.parked.lock().unwrap_or_else(PoisonError::into_inner) = None;
+    }
 }
 
 impl ViewLink {

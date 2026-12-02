@@ -433,6 +433,82 @@ fn a_stop_and_a_start_leave_the_open_forms_key_and_record_and_its_create_lands_t
     let _ = service.stop(GRACE);
 }
 
+/// Where the view that showed the open form stands when the network
+/// service stops and starts under it.
+#[derive(Clone, Copy)]
+enum ViewIs {
+    /// Dropped before the service stops: the window is gone while the
+    /// facade still runs.
+    GoneBeforeStop,
+    /// Dropped after the stop, before the start.
+    GoneAfterStop,
+    /// Still held, and another attached after the stop: a window made
+    /// again shows no form.
+    ReplacedAfterStop,
+}
+
+/// The service stopping and starting under an open add form whose key
+/// was made (as the test above), with the view that showed it gone or
+/// replaced: the form is not open in any window, so the hub keeps none
+/// for the next facade and the settle at the new start takes the form's
+/// record and key, as the leaving of a form does. Over the real embedded
+/// host and the real facade thread twice.
+fn a_form_whose_window_is_gone_is_settled_at_the_next_start(view_is: ViewIs) {
+    let app = app();
+    let (service, view, first) = offered(&app);
+    let before = key_files(&app, &first);
+    service.hub().hold_turns_for_test();
+    std::thread::sleep(Duration::from_millis(250));
+    create(&service, "Work");
+    let deadline = Instant::now() + WAIT;
+    while key_files(&app, &first) == before {
+        assert!(Instant::now() < deadline, "the key was made");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let mut view = Some(view);
+    if matches!(view_is, ViewIs::GoneBeforeStop) {
+        drop(view.take());
+    }
+    let stopped = service.stop(GRACE).expect("it ran");
+    assert!(stopped.session_closed, "the facade closed in time");
+    let mut replacement = None;
+    match view_is {
+        ViewIs::GoneBeforeStop => {}
+        ViewIs::GoneAfterStop => drop(view.take()),
+        ViewIs::ReplacedAfterStop => replacement = Some(View::attach(&service)),
+    }
+    service.hub().release_turns_for_test();
+    start(&app, &service).expect("the service starts again");
+    // Past the first turn's settle, which is owed at the first turn.
+    std::thread::sleep(Duration::from_millis(1_500));
+    assert_eq!(
+        key_files(&app, &first).difference(&before).count(),
+        0,
+        "the settle at the start took the key of a form no window shows"
+    );
+    let _ = service.stop(GRACE);
+    drop((view, replacement));
+}
+
+/// Mutations (run, each failing the one it names): `park_form` keeping
+/// the form with no live viewer -- this one fails; `ViewLink`'s drop not
+/// clearing the slot -- the next fails; `attach` not clearing it -- the
+/// last fails.
+#[test]
+fn a_form_parked_for_a_view_that_is_gone_is_left_to_the_settle() {
+    a_form_whose_window_is_gone_is_settled_at_the_next_start(ViewIs::GoneBeforeStop);
+}
+
+#[test]
+fn a_form_parked_and_its_view_dropped_before_the_start_is_left_to_the_settle() {
+    a_form_whose_window_is_gone_is_settled_at_the_next_start(ViewIs::GoneAfterStop);
+}
+
+#[test]
+fn a_form_parked_and_another_view_attached_before_the_start_is_left_to_the_settle() {
+    a_form_whose_window_is_gone_is_settled_at_the_next_start(ViewIs::ReplacedAfterStop);
+}
+
 /// What the store of the profile names as pending adds, read once the
 /// service has stopped and nothing holds the store.
 fn pending_adds(app: &App, first: &EndpointId) -> Vec<EndpointId> {
