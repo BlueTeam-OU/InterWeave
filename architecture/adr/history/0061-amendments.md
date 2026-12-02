@@ -884,3 +884,42 @@ rows of an identity the node no longer holds would then stay in the
 store until a person finished a replacement, and the rule that an
 identity which cannot come back leaves no rows would hold only for
 identities that were never replaced.
+
+### Amendment 2026-12-02 — The clean-up of an old identity waits for the settlement of a replaces record whose new identity the list lacks (ii)
+
+The amendment above said that where the clean-up rule deletes the
+rows of the old identity a replaces record names, the record goes in
+that transaction. As written it held whatever the state of the new
+identity. ux-designer-01 named the case it did not cover while
+bringing the design to the ruling (REPLY 01a237b2-4f0d, on
+BlueTeam-OU/InterWeave#815): the new identity's add ended unknown, so
+the list lacks the new id, and the same list lacks the old id with
+its key path empty. The clean-up then deleted the record, and where
+the add never landed the sealed key was a key no row names, which
+this decision excludes ("a key the replacement sealed is never a key
+no record names").
+
+The body now orders the two: a record whose new identity the list
+lacks "is settled before anything else is done with it", and the
+clean-up of the old identity is one of the things done with it. While
+the list lacks both ids the rule leaves the old identity's rows and
+the record. The settlement sends the same add again. If it keeps the
+record, the rows wait for a later list. If it registers the new
+identity, the next list that answers holds the new id and the rule
+takes the old rows and the record, as the amendment above says. If it
+discards the record, the new key path is emptied first as in every
+discard, and the old identity is then one no record names, cleaned as
+any is.
+
+The condition is read from the list the rule already holds: it adds
+no read and no stored mark. A new identity that is listed while its
+key is missing does not hold the rule back, that identity's key being
+gone already and its Remove the person's.
+
+Not chosen: a rule of the discard's shape inside the clean-up
+(emptying the new key path, then deleting both). It would decide from
+one list that the add is gone, which is what the settlement exists
+not to do. Not chosen either: leaving the amendment above as it was
+and accepting the key. A file in `endpoint-keys/` that no record
+names is never removed by the client, the directory being shared
+with a deployment's keys (ADR-0067 decision 4).
