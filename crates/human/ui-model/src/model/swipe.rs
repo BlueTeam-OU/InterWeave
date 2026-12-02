@@ -529,6 +529,21 @@ impl UiModel {
     /// only announced, and offers no Undo of its own (§6).
     pub fn cancelled(&mut self, row: RowId, restorable: bool) {
         let issued = self.swipe.cancelling.remove(&row);
+        // An own card row's Cancelled no person asked for (the root marks
+        // each Cancel it issues, `cancel_requested`), with no record kept:
+        // a replacement's step 3 withdrew it
+        // (design/2026-10-24-identity-key.md §5.3). It shows no snackbar of
+        // its own, and the open Cancel snackbar of an own card row closes,
+        // since the step let go of what its Undo would restore
+        // (`a_withdrawn_card_row_closes_a_card_rows_cancel_snackbar`).
+        let card_row = self
+            .items
+            .values()
+            .any(|i| i.last_pending == Some(row) && i.card.is_some());
+        if issued.is_none() && !restorable && card_row {
+            self.withdrawn(row);
+            return;
+        }
         // The terminal update released the row, so it is found by the
         // pending row it last held: its first, or the one a restore gave it.
         let key = self
@@ -588,6 +603,27 @@ impl UiModel {
             focus,
             Some(FocusTarget::Item(key)),
         );
+    }
+
+    /// Pending `row` was withdrawn with no Undo: its item leaves the list,
+    /// and an open Cancel snackbar of an own card row closes with its Undo.
+    fn withdrawn(&mut self, row: RowId) {
+        if let Some(key) = self
+            .items
+            .iter()
+            .find(|(_, i)| i.last_pending == Some(row))
+            .map(|(k, _)| *k)
+        {
+            self.drop_items(&[key]);
+        }
+        let closes = self.swipe.open.as_ref().is_some_and(|o| match &o.undo {
+            Undo::Restore { item, .. } => self.items.get(item).is_some_and(|i| i.card.is_some()),
+            _ => false,
+        });
+        if closes && let Some(open) = self.swipe.open.take() {
+            self.closed_under(&open);
+            self.finish(open);
+        }
     }
 
     /// A Keep of `key` was answered: it is no longer on its way, whether or

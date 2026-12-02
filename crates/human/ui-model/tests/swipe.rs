@@ -1439,3 +1439,44 @@ fn a_copy_is_confirmed_with_no_undo_and_its_closing_moves_no_focus() {
         "its closing names no focus target: the view keeps the button's"
     );
 }
+
+/// A replacement's step 3 (design/2026-10-24-identity-key.md §5.3,
+/// acceptance 26): an own card row withdrawn -- a Cancelled no person
+/// asked for, with no record kept -- leaves the list with no snackbar of
+/// its own, and the open Cancel snackbar of another own card row closes
+/// with its Undo, which would restore nothing now. Mutation: the
+/// withdrawal opening its own snackbar, as a person's Cancel does.
+#[test]
+fn a_withdrawn_card_row_closes_a_card_rows_cancel_snackbar() {
+    use interweave_human_ui_model::SentCard;
+    let p = peer();
+    let k = key(&p);
+    let mut model = UiModel::new();
+    let card = SentCard {
+        name: "Ada".to_owned(),
+        photo: None,
+    };
+    for n in [1, 2] {
+        model.card_queued(
+            row(n),
+            k.clone(),
+            format!("{:032x}", 1000 + n),
+            card.clone(),
+            10 + u64::try_from(n).expect("small"),
+        );
+    }
+    model.cancel_requested(row(1));
+    cancel(&mut model, 1, true);
+    let up = model.snackbar().expect("the person's Cancel confirmed");
+    assert!(up.undo, "with its Undo");
+    status(
+        &mut model,
+        2,
+        OutboundStatus::Cancelled {
+            may_have_reached: false,
+        },
+    );
+    model.cancelled(row(2), false);
+    assert_eq!(model.snackbar(), None, "closed, no snackbar of its own");
+    assert!(shown(&model, &k).is_empty(), "both rows gone");
+}
