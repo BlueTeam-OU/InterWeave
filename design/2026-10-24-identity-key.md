@@ -324,6 +324,19 @@ your card leads here), not in the list of identities (§4.2's row opens
 this page). It replaces part 1's no-action state and changes nothing
 else in §3 or §4.
 
+It is not offered on an added identity that has no card: step 1 makes
+the new card from the old card's name and photo, and a settle makes
+the alias from that name (§5.3), so there is nothing to take them
+from. An added identity has no card when a Remove, or step 5 of a
+replacement, deleted its rows before the device removed it
+(identities §7), also after a restart, when nothing stored says that
+it was being removed or had been replaced; Remove is its way on, and
+a second replacement of an identity already replaced would make a
+third identity, which §5.3 does not accept. It also has none when its
+card was never written (identities §6.2); once the person saves one,
+Replace is offered as above. Such a page shows the block with
+`KeyNoNewKey` and no action, as part 1 does.
+
 **Where a client cannot yet finish a replacement, it does not offer
 one** (architect-cto's ruling 6, REPLY 01a237a6-be74). Replacing the
 first identity ends by turning it off (§5.3 step 5), and a client that
@@ -902,7 +915,8 @@ already knows**:
   deleted). So the session shows the result (§5.4, "Replaced"): the
   switch to {new}, `KeyReplaced` focused, and the share-again list.
   After it, the snackbar `IdentityRemoveUnfinishedRows` names the old
-  identity by the name §5.2's dialog showed, as it does after a Remove
+  identity by the name the step read from its card just before step 5
+  deleted it, under Replace and under Finish replacing alike, as it does after a Remove
   (identities §7), announced after `KeyReplaced` and never over it,
   with no Undo; focus stays on `KeyReplaced`. The old identity stays
   listed as identities §7 says for that state, `IdentityPartlyRemoved`
@@ -1270,15 +1284,20 @@ On both clients unless said; Android's screen-reader checks blocked as
 
 Items 1, 6 and 19's "no action" describe part 1's interim. With
 part 2 built, every kind that shows `KeyNoNewKey` also shows Replace
-with a new identity after it, and item 21 replaces "no action" in
-items 1, 6 and 19.
+with a new identity after it wherever §5.1 offers Replace, and item 21
+replaces "no action" in items 1, 6 and 19 there.
 Items 21–40 are part 2's. On a client that does not yet offer Replace
 on the first identity (§5.1, ruling 6 of REPLY 01a237a6-be74), the
 first identity's page shows part 1's interim as items 1, 6 and 19
-say, and the runs of items 21–40 on the first identity (in 22, 23,
-29, 33 and 34) are blocked there until it does; on Android the same
-holds for an added identity until Add and Remove are built in the
-Android app. Q-link, Q-list, Q-trust and Q-carry are
+say, and every run that expects Replace on the first identity is
+blocked there until it does: item 15's "and Replace, with part 2
+built" and its Tab to Replace (where the identity is the first),
+item 21's on the first identity, item 22's, 23's and 29's first-identity
+runs, item 30's on the first identity's key (a desktop configuration
+always names it), and item 34. Item 33's run that turns the first
+identity off waits for Turn off itself. On Android the same holds for
+an added identity until Add and Remove are built in the Android app.
+Q-link, Q-list, Q-trust and Q-carry are
 ruled (REPLY 01a20525); items 33 and 35 check Q-bound's two answers
 (§12, 2026-12-01). A cut "at a point" in
 items 24 and 31 is a test seam that ends the process there, and so is
@@ -1349,7 +1368,8 @@ blocked.
     next start shows no record, no `KeyReplaceUnfinished` and no
     `KeyReplaced`, the new identity's page with the list, and the old
     identity as identities §7 says after a restart (§5.3, ruling 1 of
-    REPLY 01a237a6-be74); after, as item 23. In the run that cuts
+    REPLY 01a237a6-be74), its page showing `KeyNoNewKey` with no
+    Replace, since it has no card (§5.1), and Remove; after, as item 23. In the run that cuts
     the step between the record and the seal, no key file is at the
     new id's key path before the settle. One more run: the add is left
     ahead of the running device (its publish and restore are made to
@@ -1549,6 +1569,12 @@ blocked.
     (item 24's seam), the app restarted: Finish replacing opens the
     dialog with 4,096 and 4 before anything of step 2 is written. With
     N = 4,096 it runs without a dialog.
+    (h) The order (§5.4, ruling 4 of REPLY 01a237a6-be74): N = 4,097,
+    where conversation X has the oldest `card_shared_at` of all and an
+    own-card row Not sent made after every other conversation's
+    `card_shared_at`: the dialog says 4,096 and 1, and after Replace X
+    is the list's first row and the conversation with the next oldest
+    `card_shared_at` is not on it.
 
 36. Settling (§5.3), each with a test seam on the add after the record
     is written: (a) the add answers `Internal`: the old identity shows
@@ -1563,7 +1589,10 @@ blocked.
     device), the app restarted: the list lacks the new id, the open
     re-sends the add, and its `unchanged` or `added` leads to (b), never
     to `KeyReplaceFailed`; (d) the list fails at the open: the record
-    and the new key are kept and `KeyReplaceUnknown` shows.
+    and the new key are kept and `KeyReplaceUnknown` shows; (e) in
+    step 1 itself, the endpoint list read before the add made to fail
+    (ruling 7 of REPLY 01a237a6-be74): the add is still sent once,
+    read in the client's log, and its `added` goes on as item 23.
 37. A refused settle whose remove answers `Internal`: the record is
     kept, `KeyReplaceUnknown` shows, and the next settle (the add now
     refused as `key_missing`, since the key path is empty) sends the
