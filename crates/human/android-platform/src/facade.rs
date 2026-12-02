@@ -24,7 +24,7 @@ use interweave_local_client_api::AdminBinding;
 use interweave_transport_api::EndpointId;
 use tokio::sync::{mpsc, oneshot};
 
-use crate::hub::{Hub, ToFacade, ToView};
+use crate::hub::{FormWait, Hub, ToFacade, ToView};
 
 /// How long the loop waits for a command before it turns anyway.
 const POLL: Duration = Duration::from_millis(100);
@@ -310,9 +310,20 @@ impl FacadeLoop {
                 };
                 // The form the facade before this one left open, taken
                 // over before the first turn, so the settle that turn
-                // owes skips its record as it skips any open form's.
-                if let Some(parked) = hub.take_parked_form() {
-                    facade.adopt_form(parked);
+                // owes skips its record as it skips any open form's. An
+                // older facade still alive -- the service stopped it past
+                // its grace -- may park its form later: this one holds its
+                // settle and its form's opening until that facade ends,
+                // and takes what it left then (`hold_form`, the loop's
+                // `waiting_form`).
+                let mut waiting_form = false;
+                match hub.take_form(None) {
+                    FormWait::Waiting => {
+                        facade.hold_form();
+                        waiting_form = true;
+                    }
+                    FormWait::Done(Some(parked)) => facade.adopt_form(parked),
+                    FormWait::Done(None) => {}
                 }
                 // Said once, by class, before the start returns: the row
                 // names an identity (`an_unread_front_is_said_at_spawn`).
@@ -351,6 +362,15 @@ impl FacadeLoop {
                 };
                 executor.block_on(async {
                     loop {
+                        if waiting_form
+                            && let FormWait::Done(parked) = hub.take_form(Some(generation))
+                        {
+                            waiting_form = false;
+                            facade.release_form(parked, now());
+                            // The kept Opened's answer is told now, not at
+                            // the next turn.
+                            tell_held_more(facade, &hub, generation);
+                        }
                         if let Some(relists) = hub.wants_listing(generation) {
                             // The windowed start, as on the desktop
                             // (design/2026-10-27-start-window.md): the
@@ -447,7 +467,7 @@ impl FacadeLoop {
                     }
                     facade.close().await;
                 });
-                hub.park_form(facade.park_form());
+                hub.park_form(generation, facade.park_form());
                 // Its own generation only: a facade that outlived its close
                 // never stops one started after it, and owes it a listing.
                 drop(held);

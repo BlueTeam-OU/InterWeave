@@ -325,6 +325,20 @@ pub enum StoreRefusal {
     KeyLost,
 }
 
+/// The add form a facade left open, with that facade's generation: a
+/// park from an older generation never replaces a newer one's
+/// (`an_older_facades_park_does_not_replace_a_newer_ones`).
+type ParkedSlot = Arc<Mutex<Option<(u64, ParkedForm)>>>;
+
+/// What a facade finds of the form the facades before it left open
+/// ([`Hub::take_form`]).
+pub(crate) enum FormWait {
+    /// An older facade is alive and may still park: nothing is taken yet.
+    Waiting,
+    /// No older facade is alive: the form the last of them left, if any.
+    Done(Option<ParkedForm>),
+}
+
 /// The running facade's generation and where its commands go, and how
 /// many facade threads of the process are alive, a retired one included.
 #[derive(Default)]
@@ -365,8 +379,10 @@ pub struct Hub {
     /// takes the form's place with it, so the record the form protects
     /// from a settle goes to the next start's settle
     /// (`a_form_parked_for_a_view_that_is_gone_is_left_to_the_settle`).
+    /// A facade past its stop parks late, so the facade that starts next
+    /// reads it once every older facade has ended ([`Self::take_form`]).
     /// Shared with each [`ViewLink`], which clears it as it is dropped.
-    form_parked: Arc<Mutex<Option<ParkedForm>>>,
+    form_parked: ParkedSlot,
     focused: AtomicBool,
     notices: Notices,
     /// Held by a test: every command waits on it before it is carried out.
@@ -492,32 +508,60 @@ impl Hub {
         self.commands.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// What the facade that ended left of its open add form, replacing
-    /// what an earlier one left. Kept for a view still attached: with
+    /// What facade `generation` left of its open add form, replacing what
+    /// an older generation left. Kept for a view still attached: with
     /// none, or one whose window is gone, no form is open to be taken
     /// over and the record is left to the next start's settle
     /// (`a_form_parked_for_a_view_that_is_gone_is_left_to_the_settle`).
-    /// The slot is read first and the parked form second here and in
-    /// [`Self::attach`].
-    pub(crate) fn park_form(&self, form: Option<ParkedForm>) {
+    /// A facade past its stop parks late, a newer one perhaps running: the
+    /// newer one reads the slot once every older facade has ended
+    /// ([`Self::take_form`]), and a park of an older generation does not
+    /// replace a newer one's
+    /// (`an_older_facades_park_does_not_replace_a_newer_ones`). The
+    /// commands lock is taken first, then the slot, then the parked form,
+    /// here and in [`Self::attach`] and [`Self::take_form`].
+    pub(crate) fn park_form(&self, generation: u64, form: Option<ParkedForm>) {
+        let _commands = self.commands();
         let slot = self.slot();
         let mut parked = self
             .form_parked
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
+        if parked
+            .as_ref()
+            .is_some_and(|(newer, _)| *newer > generation)
+        {
+            return;
+        }
         let shown = slot
             .viewer
             .as_ref()
             .is_some_and(|v| v.alive.load(Ordering::SeqCst));
-        *parked = if shown { form } else { None };
+        *parked = if shown {
+            form.map(|form| (generation, form))
+        } else {
+            None
+        };
     }
 
-    /// The form the facade before this one left open, once.
-    pub(crate) fn take_parked_form(&self) -> Option<ParkedForm> {
-        self.form_parked
+    /// The form the facades before this one left open, once none of them
+    /// is alive: while one is, [`FormWait::Waiting`], since one that has
+    /// not ended may still park (`a_start_over_an_older_facade_waits_for_its_park`).
+    /// `generation` is the asking facade's own, once it has started and
+    /// counts as alive itself; `None` before.
+    pub(crate) fn take_form(&self, generation: Option<u64>) -> FormWait {
+        let commands = self.commands();
+        let own = usize::from(generation.is_some());
+        if commands.alive > own {
+            return FormWait::Waiting;
+        }
+        let form = self
+            .form_parked
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .take()
+            .take();
+        drop(commands);
+        FormWait::Done(form.map(|(_, form)| form))
     }
 
     fn slot(&self) -> MutexGuard<'_, Slot> {
@@ -1267,7 +1311,7 @@ pub struct ViewLink {
     /// Shared with the hub's [`Viewer`]: cleared as this link is dropped.
     alive: Arc<AtomicBool>,
     /// The hub's parked add form ([`Hub::park_form`]).
-    parked: Arc<Mutex<Option<ParkedForm>>>,
+    parked: ParkedSlot,
     lost: bool,
 }
 
@@ -2052,6 +2096,74 @@ mod tests {
         ));
         hub.retire(g);
         assert_eq!(hub.command(None, Command::Reopen), Err(Command::Reopen));
+    }
+
+    /// A start over an older facade that is still alive finds no form yet
+    /// -- the older one may still park -- and reads the one it parked
+    /// when it ended (`human-client-android.md`, a facade past its stop).
+    /// Mutation (as run): `take_form` not counting the older facade as
+    /// alive -- the first assert fails (`Done`, not `Waiting`).
+    #[test]
+    fn a_start_over_an_older_facade_waits_for_its_park() {
+        use interweave_human_app_core::ParkedForm;
+        let hub = Hub::new();
+        let _link = hub.attach(counting().1);
+        let (first, _rx1) = tokio::sync::mpsc::unbounded_channel();
+        let old = hub.started(first, held());
+        hub.retire(old);
+        assert!(matches!(hub.take_form(None), FormWait::Waiting));
+        let (second, _rx2) = tokio::sync::mpsc::unbounded_channel();
+        let new = hub.started(second, held());
+        assert!(
+            matches!(hub.take_form(Some(new)), FormWait::Waiting),
+            "the older facade is alive"
+        );
+        let (form, _answer) = ParkedForm::photo_only_for_test(4);
+        hub.park_form(old, Some(form));
+        assert!(
+            matches!(hub.take_form(Some(new)), FormWait::Waiting),
+            "its park is not its end"
+        );
+        hub.ended(old);
+        match hub.take_form(Some(new)) {
+            FormWait::Done(Some(form)) => assert_eq!(form.photo_choice(), Some(4)),
+            _ => panic!("the older facade's form reaches the newer one"),
+        }
+        assert!(matches!(hub.take_form(Some(new)), FormWait::Done(None)));
+    }
+
+    /// An older facade that ends with no park -- it held no form, or it
+    /// panicked -- releases the newer one's hold with nothing. Mutation
+    /// (as run): `ended` not counting the thread out -- `Waiting` after
+    /// its end.
+    #[test]
+    fn an_older_facade_ending_with_no_park_releases_the_hold_with_none() {
+        let hub = Hub::new();
+        let (first, _rx1) = tokio::sync::mpsc::unbounded_channel();
+        let old = hub.started(first, held());
+        let (second, _rx2) = tokio::sync::mpsc::unbounded_channel();
+        let new = hub.started(second, held());
+        assert!(matches!(hub.take_form(Some(new)), FormWait::Waiting));
+        hub.ended(old);
+        assert!(matches!(hub.take_form(Some(new)), FormWait::Done(None)));
+    }
+
+    /// A park of an older generation does not replace a newer one's.
+    /// Mutation (as run): `park_form` dropping the generation check -- the
+    /// photo choice read is 1, not 2.
+    #[test]
+    fn an_older_facades_park_does_not_replace_a_newer_ones() {
+        use interweave_human_app_core::ParkedForm;
+        let hub = Hub::new();
+        let _link = hub.attach(counting().1);
+        let (older, _a) = ParkedForm::photo_only_for_test(1);
+        let (newer, _b) = ParkedForm::photo_only_for_test(2);
+        hub.park_form(2, Some(newer));
+        hub.park_form(1, Some(older));
+        match hub.take_form(None) {
+            FormWait::Done(Some(form)) => assert_eq!(form.photo_choice(), Some(2)),
+            _ => panic!("a form was parked"),
+        }
     }
 
     /// Owner's finding P2-2: a closing facade takes no command -- it is

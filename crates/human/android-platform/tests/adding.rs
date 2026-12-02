@@ -433,6 +433,90 @@ fn a_stop_and_a_start_leave_the_open_forms_key_and_record_and_its_create_lands_t
     let _ = service.stop(GRACE);
 }
 
+/// The stop and start of the test above with the old facade past its
+/// stop's grace -- a held command outlasts it -- so the new facade starts
+/// while the old thread is alive and parks its form later
+/// (`human-client-android.md`, a facade past its stop): the start settles
+/// nothing and makes no form of its own meanwhile, the key stays, and the
+/// form the old facade parks at its end is the new one's, so the Create
+/// that follows makes the one identity of the same key, no second.
+/// Mutations: `FacadeLoop::spawn` not holding for a facade alive (`take_form`
+/// answering `Done`) -- the key is removed by the start's settle, the
+/// first assert fails; `Hub::take_form` not waiting for the older
+/// facade's end -- the same.
+#[test]
+fn a_start_over_a_facade_past_its_stop_waits_for_its_form_and_creates_the_same_key() {
+    let app = app();
+    let (service, mut view, first) = offered(&app);
+    let before = key_files(&app, &first);
+    service.hub().hold_turns_for_test();
+    std::thread::sleep(Duration::from_millis(1_000));
+    create(&service, "Work");
+    let deadline = Instant::now() + WAIT;
+    while key_files(&app, &first) == before {
+        assert!(Instant::now() < deadline, "the key was made");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let made: Vec<PathBuf> = key_files(&app, &first)
+        .difference(&before)
+        .cloned()
+        .collect();
+    assert_eq!(made.len(), 1, "one key: {made:?}");
+
+    let release = service.hub().hold_commands_for_test();
+    let parked = service.hub().commands_parked_for_test();
+    assert!(
+        service
+            .hub()
+            .command(
+                None,
+                interweave_human_app_core::Command::MarkRead(
+                    interweave_human_ui_model::RowId::from_stored(4_242)
+                )
+            )
+            .is_ok()
+    );
+    parked.recv_timeout(WAIT).expect("the command parks");
+    let stopped = service.stop(GRACE).expect("it ran");
+    assert!(!stopped.session_closed, "the command outlasted the grace");
+    service.hub().release_turns_for_test();
+    start(&app, &service).expect("the service starts again");
+    // The view's carried form says it is open at the start.
+    assert_eq!(service.hub().add(AddAct::Opened), Ok(()));
+    // Past the first turn's settle, which is held.
+    std::thread::sleep(Duration::from_millis(1_500));
+    assert_eq!(
+        key_files(&app, &first).difference(&before).count(),
+        1,
+        "the start settled the record of a form the older facade may still park"
+    );
+    let offered_before = view
+        .said
+        .iter()
+        .filter(|s| **s == Said::Add(AddTold::Offered))
+        .count();
+    // Held again: the Create's add is not sent before the form is taken.
+    service.hub().hold_turns_for_test();
+    drop(release);
+    view.until("the form taken over and opened", |v| {
+        v.said
+            .iter()
+            .filter(|s| **s == Said::Add(AddTold::Offered))
+            .count()
+            > offered_before
+    });
+    service.hub().release_turns_for_test();
+    create(&service, "Work");
+    view.until("the Create ends", |v| v.created().is_some());
+    let made_id = view.created().expect("created");
+    assert!(
+        identity_key::key_path(&paths(&app), &made_id) == made[0],
+        "the same key, not a second"
+    );
+    assert_eq!(key_files(&app, &first).difference(&before).count(), 1);
+    let _ = service.stop(GRACE);
+}
+
 /// Where the view that showed the open form stands when the network
 /// service stops and starts under it.
 #[derive(Clone, Copy)]
