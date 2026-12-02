@@ -62,7 +62,7 @@ use tokio::net::UnixStream;
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinSet;
 
-use crate::admission::Slot;
+use crate::admission::{Releasing, Slot};
 use crate::counters::Counters;
 use crate::frames::{FrameReader, Lanes, ReadError, spawn_writer};
 use crate::hello::{Established, ServerConfig, hello};
@@ -131,8 +131,10 @@ enum End {
     Stop,
 }
 
-/// Serve one admitted connection to its end. `slot` is released when
-/// this returns.
+/// Serve one admitted connection to its end. `slot` travels with the
+/// write half ([`Releasing`]) and is released before the server's half of
+/// the stream ends, however it ends (`LOCAL-IPC.md` §Multiple clients,
+/// A 2026-12-02).
 pub(crate) async fn run<B>(
     stream: UnixStream,
     domain: AuthorityDomain,
@@ -145,7 +147,8 @@ pub(crate) async fn run<B>(
     B::Session: Send + Sync + 'static,
     B::Admin: Send + Sync + 'static,
 {
-    let (read, mut write) = stream.into_split();
+    let (read, write) = stream.into_split();
+    let mut write = Releasing::new(write, slot);
     let mut reader = FrameReader::new(read);
     let (established, reply) = hello(&mut reader, domain, &binding, &shared.config).await;
     if let Some(bytes) = reply.and_then(|frame| frame.encode().ok()) {
@@ -153,7 +156,6 @@ pub(crate) async fn run<B>(
     }
     let Some(established) = established else {
         let _ = write.shutdown().await;
-        drop(slot);
         return;
     };
     let (port, version, keepalive, lane) = match established {
@@ -218,7 +220,8 @@ pub(crate) async fn run<B>(
     let held = connection.end(end, left_until).await;
     // The writer may be blocked on a client that no longer reads: it gets
     // CLOSE_GRACE to flush the close, and is aborted after, so the slot is
-    // always released (#151 review, F1). What it never wrote is a stop's
+    // always released (#151 review, F1) -- by the write half it travels
+    // with, before the abort's drop ends the stream. What it never wrote is a stop's
     // dropped events: its own count when it ended, the lane's when it was
     // aborted -- less the frame it was part-way through, which nothing
     // counts (`LOCAL-IPC.md`'s shutdown order).
@@ -247,7 +250,6 @@ pub(crate) async fn run<B>(
     if leaving {
         counters.dropped_at_close(u64::try_from(unwritten + held).unwrap_or(u64::MAX));
     }
-    drop(slot);
 }
 
 /// The frame `event` is written as on a connection at `version`,

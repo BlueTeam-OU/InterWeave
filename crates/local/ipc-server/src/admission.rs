@@ -13,9 +13,13 @@
 //!   which at most `max_admin_clients` on the admin socket. The limit
 //!   counts connections, not applications.
 
+use std::io;
+use std::pin::Pin;
 use std::sync::{Arc, Mutex, PoisonError};
+use std::task::{Context, Poll};
 
 use interweave_ipc_protocol::AuthorityDomain;
+use tokio::io::AsyncWrite;
 
 use crate::counters::Counters;
 
@@ -55,7 +59,9 @@ pub(crate) struct Slots {
 }
 
 /// One held slot: released, and the open-connection count lowered, when
-/// the connection's task drops it -- however it ends.
+/// it is dropped -- however the connection ends. It travels with the
+/// connection's write half ([`Releasing`]), so it is dropped before the
+/// server's half of the stream ends.
 #[derive(Debug)]
 pub(crate) struct Slot {
     slots: Arc<Slots>,
@@ -100,6 +106,72 @@ impl Slots {
             slots: Arc::clone(self),
             domain,
         })
+    }
+}
+
+/// A connection's write half holding the connection's [`Slot`]: the slot
+/// is released BEFORE the server's half of the stream ends, at the
+/// writer's `shutdown` and at its drop alike (`LOCAL-IPC.md` §Multiple
+/// clients, A 2026-12-02). A client that read the server's end of stream
+/// after its orderly close may therefore open again and is not refused
+/// `Overloaded` for the connection it closed, which the admin port's
+/// awaited close rests on (`LOCAL-CLIENT.md` §5).
+///
+/// Both ends go through here, so no path frees the place after the
+/// stream's end: the writer's own `shutdown` when it ends, its drop when
+/// it is aborted at `CLOSE_GRACE` (the write half then ends only as it is
+/// dropped, after the slot), and `hello`'s refusal, which shuts the same
+/// wrapper. Pinned by `the_slot_is_released_before_the_stream_is_shut` and
+/// `the_slot_is_released_before_the_stream_is_dropped`, and over a socket
+/// by `item_16_an_admin_close_frees_its_place_before_the_stream_ends`
+/// (`tests/local-client-conformance`). As the gap was found, the slot was
+/// dropped at the end of the connection's task, after the writer had
+/// ended the stream, so a client that read to the end could still be
+/// refused its next open.
+///
+/// Freeing the place before a writer that is still flushing ends costs
+/// nothing at the limits: a write half is shut only once the writer is
+/// done, and dropped only at the end of its bound.
+pub(crate) struct Releasing<W> {
+    slot: Option<Slot>,
+    inner: W,
+}
+
+impl<W> Releasing<W> {
+    pub(crate) const fn new(inner: W, slot: Slot) -> Self {
+        Self {
+            slot: Some(slot),
+            inner,
+        }
+    }
+}
+
+impl<W: AsyncWrite + Unpin> AsyncWrite for Releasing<W> {
+    fn poll_write(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &[u8],
+    ) -> Poll<io::Result<usize>> {
+        Pin::new(&mut self.inner).poll_write(cx, buf)
+    }
+
+    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.inner).poll_flush(cx)
+    }
+
+    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        // The place first: the client may read the end of stream the
+        // moment the shutdown is made.
+        drop(self.slot.take());
+        Pin::new(&mut self.inner).poll_shutdown(cx)
+    }
+}
+
+impl<W> Drop for Releasing<W> {
+    /// Runs before `inner` is dropped, which ends the stream when nothing
+    /// shut it first.
+    fn drop(&mut self) {
+        drop(self.slot.take());
     }
 }
 
@@ -199,5 +271,119 @@ mod tests {
         drop(data);
         assert_eq!(counters.snapshot().data_connections, 0);
         assert_eq!(counters.snapshot().admin_connections, 1);
+    }
+
+    /// A write half that records how many connections the slots held at
+    /// the moment it was shut, and at the moment it was dropped -- the two
+    /// ways the server's half of a stream ends.
+    struct Watched {
+        slots: Arc<Slots>,
+        shut: Arc<Mutex<Option<usize>>>,
+        dropped: Arc<Mutex<Option<usize>>>,
+    }
+
+    fn held(slots: &Slots) -> usize {
+        slots.held.lock().unwrap_or_else(PoisonError::into_inner).0
+    }
+
+    fn record(at: &Mutex<Option<usize>>, slots: &Slots) {
+        *at.lock().unwrap_or_else(PoisonError::into_inner) = Some(held(slots));
+    }
+
+    impl AsyncWrite for Watched {
+        fn poll_write(
+            self: Pin<&mut Self>,
+            _: &mut Context<'_>,
+            buf: &[u8],
+        ) -> Poll<io::Result<usize>> {
+            Poll::Ready(Ok(buf.len()))
+        }
+
+        fn poll_flush(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
+            Poll::Ready(Ok(()))
+        }
+
+        fn poll_shutdown(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
+            record(&self.shut, &self.slots);
+            Poll::Ready(Ok(()))
+        }
+    }
+
+    impl Drop for Watched {
+        fn drop(&mut self) {
+            record(&self.dropped, &self.slots);
+        }
+    }
+
+    type Records = (Arc<Mutex<Option<usize>>>, Arc<Mutex<Option<usize>>>);
+
+    /// An admin connection's write half holding its slot, at a limit of
+    /// one, with what it records.
+    fn watched() -> (Arc<Slots>, Releasing<Watched>, Records) {
+        let (slots, _) = slots(16, 1);
+        let slot = slots
+            .admit(Some(OWNER), OWNER, AuthorityDomain::Admin)
+            .expect("the one admin slot");
+        let records: Records = Default::default();
+        let write = Releasing::new(
+            Watched {
+                slots: Arc::clone(&slots),
+                shut: Arc::clone(&records.0),
+                dropped: Arc::clone(&records.1),
+            },
+            slot,
+        );
+        (slots, write, records)
+    }
+
+    /// The server's half of the stream is shut only after the place is
+    /// freed (`LOCAL-IPC.md` §Multiple clients, A 2026-12-02): the slots
+    /// held none when the write half was shut, and the next admin open is
+    /// admitted at a limit of one. The control: before the shutdown the
+    /// slot is held and an open is refused.
+    #[tokio::test]
+    async fn the_slot_is_released_before_the_stream_is_shut() {
+        use tokio::io::AsyncWriteExt as _;
+        let (slots, mut write, (shut, _)) = watched();
+        assert_eq!(
+            held(&slots),
+            1,
+            "the control: held while the stream is open"
+        );
+        assert_eq!(
+            slots
+                .admit(Some(OWNER), OWNER, AuthorityDomain::Admin)
+                .err(),
+            Some(Refusal::Full)
+        );
+        write.shutdown().await.expect("shut");
+        assert_eq!(
+            *shut.lock().unwrap_or_else(PoisonError::into_inner),
+            Some(0),
+            "freed before the shutdown reached the stream"
+        );
+        assert!(
+            slots
+                .admit(Some(OWNER), OWNER, AuthorityDomain::Admin)
+                .is_ok()
+        );
+    }
+
+    /// A write half dropped unshut -- the writer aborted at its bound --
+    /// frees the place before the drop ends the stream.
+    #[test]
+    fn the_slot_is_released_before_the_stream_is_dropped() {
+        let (slots, write, (_, dropped)) = watched();
+        assert_eq!(
+            held(&slots),
+            1,
+            "the control: held while the stream is open"
+        );
+        drop(write);
+        assert_eq!(
+            *dropped.lock().unwrap_or_else(PoisonError::into_inner),
+            Some(0),
+            "freed before the drop reached the stream"
+        );
     }
 }
