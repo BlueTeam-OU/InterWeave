@@ -1543,3 +1543,38 @@ fn a_withdrawn_card_row_moves_focus_that_was_in_it() {
         "no row left: the header"
     );
 }
+
+/// A replacement's step 3 lets go of every own card row's Undo whether or
+/// not a row is left to withdraw (identity-key §5.3): told so, the open
+/// Cancel snackbar of a card row closes with its Undo, and one of a text
+/// row stays. Mutation: the telling a no-op -- the card row's snackbar
+/// stays up with an Undo that restores nothing.
+#[test]
+fn a_card_rows_undo_let_go_closes_its_snackbar() {
+    use interweave_human_ui_model::SentCard;
+    let p = peer();
+    let k = key(&p);
+    let mut model = UiModel::new();
+    pending(&mut model, &p, 1, 1);
+    cancel(&mut model, 1, true);
+    assert!(model.snackbar().expect("a text row's Cancel").undo);
+    model.card_undos_withdrawn();
+    assert!(model.snackbar().is_some(), "a text row's: it stays");
+
+    let mut model = UiModel::new();
+    model.card_queued(
+        row(2),
+        k,
+        format!("{:032x}", 1002),
+        SentCard {
+            name: "Ada".to_owned(),
+            photo: None,
+        },
+        10,
+    );
+    model.cancel_requested(row(2));
+    cancel(&mut model, 2, true);
+    assert!(model.snackbar().expect("the card row's Cancel").undo);
+    model.card_undos_withdrawn();
+    assert_eq!(model.snackbar(), None, "closed with its Undo");
+}

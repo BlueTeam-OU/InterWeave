@@ -621,6 +621,15 @@ impl UiModel {
             self.drop_items(&[key]);
             self.set_outcome(None, focus, Some(FocusTarget::Item(key)));
         }
+        self.card_undos_withdrawn();
+    }
+
+    /// The facade side let go of every own card row's Undo -- a
+    /// replacement's step 3 (identity-key §5.3), whether or not it then
+    /// withdrew a row: an open Cancel snackbar of an own card row closes
+    /// with its Undo, which would restore nothing now
+    /// (`a_card_rows_undo_let_go_closes_its_snackbar`).
+    pub fn card_undos_withdrawn(&mut self) {
         let closes = self.swipe.open.as_ref().is_some_and(|o| match &o.undo {
             Undo::Restore { item, .. } => self.items.get(item).is_some_and(|i| i.card.is_some()),
             _ => false,
