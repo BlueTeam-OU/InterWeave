@@ -66,6 +66,7 @@ pub use store::contacts::{
     RemovedPhoto, RouteDeleted, ValueSource, direct_conversation_id, name_key,
 };
 pub use store::pending_adds::PENDING_ADD_CAP;
+pub use store::replaces::Replacement;
 pub use store::window::{
     ConversationUnread, InboundCounts, Order, PageRange, StoreConversation, WindowCursor,
     WindowLimits, WindowPage,
@@ -276,6 +277,12 @@ pub enum StoreError {
     /// the client settles the rows it holds and writes once more
     /// (A 2026-11-26 (iii)).
     PendingAddBound,
+    /// The replaces record already names the old identity with another
+    /// new one, or the new identity as another's replacement, or the two
+    /// ids are one (STATE.md's replacement paragraph: at most one row
+    /// names an old identity). No row was changed. Not degradation and
+    /// not recovery.
+    ReplacesConflict,
 }
 
 impl StoreError {
@@ -418,6 +425,10 @@ impl core::fmt::Display for StoreError {
             Self::PendingAddBound => write!(
                 f,
                 "the store already holds {PENDING_ADD_CAP} identities being added; nothing was written"
+            ),
+            Self::ReplacesConflict => f.write_str(
+                "the store already records another replacement of one of these identities; \
+                 nothing was written",
             ),
             Self::UnsupportedPlatform => write!(
                 f,
