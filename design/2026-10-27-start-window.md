@@ -1063,8 +1063,9 @@ line. Two of five failing is enough to reopen §6.
   survives exit (c).
 - **What a proposal shows that depends on other rows** — the
   same-name note, the contact it will update — comes from the store,
-  never from what the window holds. (A key change was a third, until
-  ADR-0067 decision 5 withdrew that proposal.)
+  never from what the window holds. (Until ADR-0067 decision 5
+  withdrew the key-change proposal, a proposal could also show a key
+  change.)
 - **No list on a proposal to cap** (U3 of QUESTION 01a17dc9). A
   proposal names one contact: `CardSameName` and its Open your contact
   link name one, and case P's `CardSharesDeviceMany` names one and the
