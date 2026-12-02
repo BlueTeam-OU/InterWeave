@@ -2087,3 +2087,135 @@ async fn a_store_that_does_not_open_prints_a_note_and_the_daemons_list_with_the_
     let out = human(&home, &["identities", "list", "--json"], "");
     assert_eq!(code(&out), Some(3), "no daemon, as before: {}", said(&out));
 }
+
+/// The one JSON line a verb printed.
+fn line(out: &Output) -> Value {
+    let lines = lines(out);
+    assert_eq!(lines.len(), 1, "{}", said(out));
+    lines[0].clone()
+}
+
+/// `identities create` and `identities remove` against the shipped
+/// daemon (plan §30 step 1's command half), each ending a real daemon
+/// produces: with no daemon a create makes nothing (exit 3); `--endpoint`
+/// on create and a name past a card's bound are usage errors (exit 2);
+/// a create is `created` (exit 0) and `identities list` prints it; the
+/// first identity is never removed (exit 1); a remove without `--confirm
+/// remove` lists and removes nothing (exit 0); the default is refused
+/// (exit 1, nothing changed); the confirmed remove is `removed` (exit 0),
+/// its key gone and `identities list` no longer printing it. The endings
+/// a real daemon cannot be made to produce (`unknown`, `not_finished`,
+/// `unfinished`, `unfinished_rows`) are `src/identities_tests.rs`'s, over a
+/// scripted admin port. Mutation: `identities::remove` without its
+/// default check -- the rows go and the daemon refuses the remove,
+/// `unfinished_rows` (exit 7).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_identity_is_created_listed_refused_while_default_and_removed() {
+    let home = Home::new("human-desktop");
+    let peer = Home::new("human-desktop").write_key();
+    home.write_key();
+    let ip = interweave_test_support::net::require_private_interface_v4();
+    home.write_config(&example(
+        "human-desktop.yaml",
+        &peer,
+        &format!("/ip4/{ip}/tcp/{}", free_port(ip)),
+        None,
+    ));
+    let keys = interweave_human_store::identity_key::key_path(&home.paths, &human_endpoint())
+        .parent()
+        .expect("endpoint-keys")
+        .to_owned();
+    let key_files = || std::fs::read_dir(&keys).map_or(0, |d| d.flatten().count());
+    let before = key_files();
+
+    let out = human(&home, &["identities", "create", "Ada", "--json"], "");
+    assert_eq!(code(&out), Some(3), "no daemon: {}", said(&out));
+    assert_eq!(key_files(), before, "nothing made: {}", said(&out));
+    let out = human(
+        &home,
+        &["identities", "create", "Ada", "--endpoint", "human"],
+        "",
+    );
+    assert_eq!(code(&out), Some(2), "{}", said(&out));
+    let out = human(&home, &["identities", "create", &"a".repeat(1_000)], "");
+    assert_eq!(code(&out), Some(2), "{}", said(&out));
+
+    let mut daemon = home.start(&[]);
+    daemon.serving(&home).await;
+    runtime_up(&mut daemon).await;
+
+    let out = human(
+        &home,
+        &["identities", "create", "Ada", "Lovelace", "--json"],
+        "",
+    );
+    assert_eq!(code(&out), Some(0), "{}", said(&out));
+    let made = line(&out);
+    assert_eq!(made["ending"], "created", "{}", said(&out));
+    assert_eq!(made["card"], "saved", "{}", said(&out));
+    let id = made["endpoint"].as_str().expect("its id").to_owned();
+    let listed = human(&home, &["identities", "list", "--json"], "");
+    assert_eq!(
+        listed_ids(&listed),
+        [human_id(), id.clone()],
+        "{}",
+        said(&listed)
+    );
+
+    let out = human(
+        &home,
+        &["identities", "remove", "human", "--confirm", "remove"],
+        "",
+    );
+    assert_eq!(code(&out), Some(1), "the first: {}", said(&out));
+    assert!(said(&out).contains("never removed"), "{}", said(&out));
+
+    let out = human(&home, &["identities", "remove", &id, "--json"], "");
+    assert_eq!(code(&out), Some(0), "{}", said(&out));
+    let shown = line(&out);
+    assert_eq!(shown["ending"], "listed");
+    assert_eq!(shown["pending"], 0);
+    assert_eq!(shown["removed"], false);
+
+    let out = human(&home, &["identities", "default", &id], "");
+    assert_eq!(code(&out), Some(0), "{}", said(&out));
+    let out = human(
+        &home,
+        &["identities", "remove", &id, "--confirm", "remove", "--json"],
+        "",
+    );
+    assert_eq!(code(&out), Some(1), "the default: {}", said(&out));
+    assert_eq!(line(&out)["ending"], "refused");
+    let still = human(&home, &["identities", "list", "--json"], "");
+    assert_eq!(
+        listed_ids(&still),
+        [human_id(), id.clone()],
+        "{}",
+        said(&still)
+    );
+    let added = EndpointId::parse_derived(&id).expect("an id");
+    assert!(
+        interweave_human_store::identity_key::key_path(&home.paths, &added).exists(),
+        "nothing changed"
+    );
+    let out = human(&home, &["identities", "default", "human"], "");
+    assert_eq!(code(&out), Some(0), "{}", said(&out));
+
+    let out = human(
+        &home,
+        &["identities", "remove", &id, "--confirm", "remove"],
+        "",
+    );
+    assert_eq!(code(&out), Some(0), "{}", said(&out));
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout),
+        format!("removed {id}\n")
+    );
+    let after = human(&home, &["identities", "list", "--json"], "");
+    assert_eq!(listed_ids(&after), [human_id()], "{}", said(&after));
+    assert!(
+        !interweave_human_store::identity_key::key_path(&home.paths, &added).exists(),
+        "its key is gone"
+    );
+    assert!(daemon.terminate().await.success(), "{}", daemon.log());
+}
