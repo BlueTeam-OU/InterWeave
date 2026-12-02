@@ -74,8 +74,11 @@ impl HumanStore {
     /// route `new` already holds is not copied, and `new`'s own row of it
     /// is kept; a contact left with no route to copy is not created
     /// (`a_route_the_new_identity_holds_is_not_copied_and_its_row_is_kept`).
-    /// No conversation-index, message or card row is copied, and `old`'s
-    /// rows are not changed
+    /// Every copied route's pair is indexed under `new` as a bare
+    /// conversation-index row, as a route `accept_card` creates is
+    /// (`every_copied_route_is_indexed_under_the_new_identity`); no
+    /// other conversation-index row, and no message or card row, is
+    /// copied, and `old`'s rows are not changed
     /// (`a_carry_leaves_the_old_identitys_rows_as_they_were`).
     ///
     /// # Errors
@@ -170,7 +173,11 @@ const UNHELD_ROUTES: &str = "
 /// Copy every contact of `old` under `new` inside `tx`, as
 /// [`HumanStore::carry`] says: fresh ids, every other column carried, a
 /// route `new` holds skipped, a contact with no route left not created.
-fn copy_contacts(tx: &Transaction<'_>, old: &EndpointId, new: &EndpointId) -> rusqlite::Result<()> {
+fn copy_contacts(
+    tx: &Transaction<'_>,
+    old: &EndpointId,
+    new: &EndpointId,
+) -> Result<(), StoreError> {
     let ids: Vec<String> = {
         let mut stmt = tx.prepare(
             "SELECT contact_id FROM contacts WHERE local_endpoint_id = ?1 ORDER BY contact_id",
@@ -210,6 +217,36 @@ fn copy_contacts(tx: &Transaction<'_>, old: &EndpointId, new: &EndpointId) -> ru
             ),
             params![id, old.as_str(), new.as_str(), copy],
         )?;
+        index_copied_routes(tx, new, &copy)?;
+    }
+    Ok(())
+}
+
+/// Index every route of the copy `copy` under `new`, as `accept_card`
+/// indexes a route it creates: a route's pair is in the index with it, so
+/// a later delete of the route forgets nothing and the per-peer bound
+/// counts it (STATE.md v14, #492's review F6;
+/// `every_copied_route_is_indexed_under_the_new_identity`). The row is
+/// bare: no share, no title, no activity.
+fn index_copied_routes(
+    tx: &Transaction<'_>,
+    new: &EndpointId,
+    copy: &str,
+) -> Result<(), StoreError> {
+    let pairs: Vec<(String, String)> = {
+        let mut stmt = tx.prepare(
+            "SELECT peer_id, endpoint_id FROM contact_routes
+              WHERE contact_id = ?1 AND local_endpoint_id = ?2",
+        )?;
+        let rows = stmt.query_map(params![copy, new.as_str()], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        rows.collect::<rusqlite::Result<_>>()?
+    };
+    for (peer, endpoint) in pairs {
+        let peer = TransportIdentity::parse(&peer)
+            .map_err(|_| StoreError::Corrupt("a copied route's peer".to_owned()))?;
+        let endpoint = EndpointId::parse_derived(&endpoint)
+            .map_err(|_| StoreError::Corrupt("a copied route's endpoint".to_owned()))?;
+        super::window::index_direct(tx, new.as_str(), &peer, &endpoint)?;
     }
     Ok(())
 }

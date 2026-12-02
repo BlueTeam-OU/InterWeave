@@ -1126,8 +1126,9 @@ fn a_carry_writes_the_list_the_contacts_and_the_mark_in_one_go() {
     assert!(carried(&store));
     assert_eq!(
         rows_under(&path, "conversation_index", "new"),
-        0,
-        "no conversation copied"
+        4,
+        "no conversation copied: one bare index row per copied route alone \
+         (every_copied_route_is_indexed_under_the_new_identity)"
     );
     let new = store.handle_speaking_as(endpoint_id("new"));
     let mut names: Vec<String> = new
@@ -1548,5 +1549,52 @@ fn a_carry_refused_inside_its_transaction_writes_nothing() {
         );
         assert_eq!(rows_under(&path, "contacts", "new"), 3, "{table}");
         assert!(carried(&store));
+    }
+}
+
+/// Every route the copy writes under the new identity has its pair in the
+/// new identity's conversation index, bare, as a route `accept_card`
+/// creates has: without it a later delete of the copied route would
+/// forget the endpoint the per-peer bound counts (STATE.md v14, #492's
+/// review F6).
+#[test]
+fn every_copied_route_is_indexed_under_the_new_identity() {
+    let dir = common::private_tempdir();
+    let path = path_in(&dir);
+    let (mut store, pending, _) = carry_fixture(&path);
+    let new_id = endpoint_id("new");
+
+    store
+        .carry(&endpoint_id("old"), &new_id, &pending, 0)
+        .expect("carried");
+
+    let conn = rusqlite::Connection::open(&path).expect("a second connection");
+    let routes: Vec<(String, String)> = {
+        let mut stmt = conn
+            .prepare(
+                "SELECT peer_id, endpoint_id FROM contact_routes
+                  WHERE local_endpoint_id = ?1 ORDER BY peer_id, endpoint_id",
+            )
+            .expect("prepare");
+        stmt.query_map([new_id.as_str()], |r| Ok((r.get(0)?, r.get(1)?)))
+            .expect("routes")
+            .collect::<Result<_, _>>()
+            .expect("read")
+    };
+    assert!(
+        routes.len() >= 3,
+        "the fixture's routes were copied: {routes:?}"
+    );
+    for (peer_text, endpoint) in &routes {
+        let row: (Option<i64>, Option<String>, Option<i64>, Option<String>) = conn
+            .query_row(
+                "SELECT card_shared_at, title, last_activity, channel_id
+                   FROM conversation_index
+                  WHERE local_endpoint_id = ?1 AND peer_id = ?2 AND endpoint_id = ?3",
+                [new_id.as_str(), peer_text.as_str(), endpoint.as_str()],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
+            .unwrap_or_else(|e| panic!("{peer_text}/{endpoint} is not indexed: {e}"));
+        assert_eq!(row, (None, None, None, None), "a bare row");
     }
 }
