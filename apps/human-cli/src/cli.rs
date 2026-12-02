@@ -69,7 +69,8 @@ stdin. `--` ends the flags. `store discard` without --confirm lists what
 it would remove and removes nothing; --confirm names what it listed.
 `identities create` makes a new identity with that card: its id derives
 from the key it makes, so it takes no <endpoint>. `identities remove`
-without --confirm remove lists what Remove deletes and removes nothing;
+without --confirm remove lists what Remove deletes, removes nothing and
+exits 1;
 the profile's first identity and its default are never removed.
 
 Exit codes:

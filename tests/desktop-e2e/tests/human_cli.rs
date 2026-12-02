@@ -2101,7 +2101,7 @@ fn line(out: &Output) -> Value {
 /// on create and a name past a card's bound are usage errors (exit 2);
 /// a create is `created` (exit 0) and `identities list` prints it; the
 /// first identity is never removed (exit 1); a remove without `--confirm
-/// remove` lists and removes nothing (exit 0); the default is refused
+/// remove` lists and removes nothing (exit 1, as `store discard`); the default is refused
 /// (exit 1, nothing changed); the confirmed remove is `removed` (exit 0),
 /// its key gone and `identities list` no longer printing it. The endings
 /// a real daemon cannot be made to produce (`unknown`, `not_finished`,
@@ -2171,7 +2171,8 @@ async fn an_identity_is_created_listed_refused_while_default_and_removed() {
     assert!(said(&out).contains("never removed"), "{}", said(&out));
 
     let out = human(&home, &["identities", "remove", &id, "--json"], "");
-    assert_eq!(code(&out), Some(0), "{}", said(&out));
+    assert_eq!(code(&out), Some(1), "{}", said(&out));
+    assert!(said(&out).contains("nothing was removed"), "{}", said(&out));
     let shown = line(&out);
     assert_eq!(shown["ending"], "listed");
     assert_eq!(shown["pending"], 0);

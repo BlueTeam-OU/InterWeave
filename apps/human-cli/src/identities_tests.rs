@@ -986,7 +986,9 @@ fn the_list_counts_that_identitys_pending_messages_alone() {
         (1, 0)
     );
     let listed = crate::identities::listed_outcome(&added, counts, true);
-    assert!(listed.result.is_ok());
+    // Refused, exit 1: a script that left out --confirm never reads it
+    // as done. Mutation: `result: Ok(())` fails here.
+    assert!(matches!(listed.result, Err(crate::Failure::Refused(_))));
     let line: serde_json::Value = serde_json::from_str(&listed.out).expect("json");
     assert_eq!(line["ending"], "listed");
     assert_eq!(line["pending"], 2);
