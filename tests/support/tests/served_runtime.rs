@@ -258,8 +258,9 @@ fn home_trusting(trusted: &TrustedQuerier, human_advertised: bool) -> Home {
 }
 
 /// The example's `claude` endpoint, authored advertised. The directory
-/// lists an advertised endpoint only while it is leased (measured here:
-/// unleased it is not listed), so each case leases it ([`lease_claude`])
+/// lists an advertised endpoint only while it is leased (the registry's
+/// `an_unleased_advertised_endpoint_is_not_listed`), so each case leases
+/// it ([`lease_claude`])
 /// and a trusted peer's answer that lists `claude` and no identity is a
 /// directory read, not an empty one.
 fn claude() -> EndpointId {
@@ -269,10 +270,14 @@ fn claude() -> EndpointId {
 /// A key minted into the home's `endpoint-keys/` and added over the
 /// admin socket under `alias`, for the human client, then `trusted`
 /// written into its own set (`admin.trust.set {endpoint, peer}`). An
-/// added endpoint's own sets start EMPTY, and the directory lists an
-/// endpoint only to a peer its inbound set admits: without the write no
-/// peer is listed it whatever its `advertise`, and a negative on it would
-/// hold for that reason alone.
+/// added endpoint's own sets start EMPTY and admit nobody (the
+/// composition's `an_added_endpoint_admits_nobody_until_its_set_names_a_peer`),
+/// and the directory lists an endpoint only to a peer its inbound set
+/// admits (the registry's
+/// `an_endpoint_whose_policy_excludes_the_querier_is_not_listed`):
+/// without the write, the added endpoint is listed to no peer whatever
+/// its `advertise`, and a negative on it would hold for that reason
+/// alone. Each case that asserts it unlisted lists it once advertised.
 async fn add_over_ipc(home: &Home, alias: &str, trusted: &TrustedQuerier) -> EndpointId {
     let id = endpoint_key::mint_filesystem(&home.paths).expect("a key minted");
     let port = home
@@ -411,9 +416,10 @@ async fn a_trusted_peer_is_listed_human_once_advertised() {
 
 /// After a stop and a start on the same home -- the restart the client
 /// re-leases across -- the same querier still answers: neither `human`
-/// nor the added endpoint, both leased again, is listed; the CONTROL
-/// after the same restart is `human` advertised over the admin socket,
-/// then listed.
+/// nor the added endpoint, both leased again, is listed; the CONTROLS
+/// after the same restart are each advertised over the admin socket in
+/// turn, then listed -- the added one's showing its own set still
+/// admits the querier, so `advertise` is what kept it unlisted.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_trusted_peer_is_listed_no_identity_after_a_restart() {
     let mut querier = TrustedQuerier::new();
@@ -440,6 +446,13 @@ async fn a_trusted_peer_is_listed_no_identity_after_a_restart() {
     assert!(listed.contains(&human()), "the control: {listed:?}");
     assert!(!listed.contains(&added), "{listed:?}");
 
+    advertise_over_ipc(&home, &added, true).await;
+    let listed = querier.list(&served).await.expect("answered");
+    assert!(
+        listed.contains(&added),
+        "the added one's control: its own set still admits the querier: {listed:?}"
+    );
+
     for session in [channel, first, second] {
         session.close().await.expect("closes");
     }
@@ -447,7 +460,10 @@ async fn a_trusted_peer_is_listed_no_identity_after_a_restart() {
 }
 
 /// A refusal is an error, never an empty list: a querier the home does
-/// NOT allow (the home trusts another) is answered `Err`. The CONTROL is
+/// NOT allow (the home trusts another) gets `Err` from `list`, whichever
+/// side ends the exchange -- the home closes a connection from a peer it
+/// does not allow, so the error is not asserted to be the directory's
+/// own refusal. The CONTROL is
 /// the trusted querier on the same home, answered `Ok` with `claude`.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_untrusted_querier_is_answered_an_error_not_an_empty_list() {
