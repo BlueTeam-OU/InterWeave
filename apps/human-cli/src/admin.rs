@@ -77,12 +77,32 @@ fn narrowed(ours: &[EndpointId], verb: &Identities) -> Result<(), Failure> {
     }
 }
 
+/// The identities a change of `verb` is judged against, read once
+/// (`startup::held`): the profile's first identity and the ones this
+/// client added. Both the endpoint a change names ([`narrowed`], before
+/// any socket) and the default `--none` clears ([`may_clear`]) are judged
+/// against this one list, so an added identity's default is this
+/// client's to clear, and a later authored human entry's is not
+/// (`default_none_clears_an_added_identitys_default_and_no_authored_routes`).
+/// `identities list` carries its own held list and reads nothing here.
+///
+/// # Errors
+/// As `startup::held`, and [`narrowed`]'s refusal.
+fn ours(profile: &Profile, verb: &Identities) -> Result<Vec<EndpointId>, Failure> {
+    if matches!(verb, Identities::List(_)) {
+        return Ok(Vec::new());
+    }
+    let ours = crate::startup::held(profile)?;
+    narrowed(&ours, verb)?;
+    Ok(ours)
+}
+
 /// Whether `identities default --none` may clear `current`, the
 /// profile's default now: only when it is one of `ours`, or there is none.
 fn may_clear(current: Option<&EndpointId>, ours: &[EndpointId]) -> Result<(), Failure> {
     match current {
         Some(id) if !ours.contains(id) => Err(Failure::Refused(
-            "the profile's default endpoint is not one a human client uses: \
+            "the profile's default endpoint is not one of this client's identities: \
              clear it with transportctl"
                 .to_owned(),
         )),
@@ -410,9 +430,7 @@ pub(crate) async fn identities(
     json: bool,
     out: &mut String,
 ) -> Result<(), Failure> {
-    if !matches!(verb, Identities::List(_) | Identities::SetDefault(None)) {
-        narrowed(&crate::startup::held(profile)?, verb)?;
-    }
+    let ours = ours(profile, verb)?;
     let binding = IpcBinding::new(
         SocketPaths {
             data: profile.data_socket.clone(),
@@ -491,11 +509,12 @@ pub(crate) async fn identities(
         Identities::SetDefault(endpoint) => {
             if endpoint.is_none() {
                 // Clearing names no endpoint, so whose default it clears is
-                // read first: one that is not a human endpoint is another
-                // client's routing, and `transportctl`'s to change.
+                // read first: one that is none of this client's identities
+                // (a later authored human entry included, a route) is
+                // another client's routing, and `transportctl`'s to change.
                 let list = port.endpoints_result().await.map_err(refused)?;
                 let current = list.endpoints.iter().find(|row| row.default);
-                may_clear(current.map(|row| &row.id), &profile.endpoints)?;
+                may_clear(current.map(|row| &row.id), &ours)?;
             }
             port.set_default_endpoint(endpoint.clone())
                 .await
@@ -781,6 +800,28 @@ mod tests {
             Identities::List(vec![id("added")]),
         ] {
             assert!(narrowed(&ours, &verb).is_ok(), "{verb:?}");
+        }
+    }
+
+    /// `identities default --none` judges the default against the same
+    /// held list as every other identities verb: an identity this client
+    /// added is cleared, and a later human entry `config.yaml` authors (a
+    /// route, §13) is refused as `transportctl`'s, as is another client's.
+    /// Mutation: `ours` answering `profile.endpoints` -- the added id is
+    /// refused and the authored one cleared.
+    #[test]
+    fn default_none_clears_an_added_identitys_default_and_no_authored_routes() {
+        let id = interweave_test_support::endpoint_keys::endpoint_id;
+        let (_dir, profile) = crate::startup::tests::resolved(&["second"]);
+        crate::startup::tests::add_identity(&profile, "added");
+        let ours = ours(&profile, &Identities::SetDefault(None)).expect("held");
+        assert!(may_clear(Some(&id("added")), &ours).is_ok(), "{ours:?}");
+        assert!(may_clear(Some(&id("human")), &ours).is_ok(), "{ours:?}");
+        for theirs in [id("second"), id("claude")] {
+            assert!(
+                matches!(may_clear(Some(&theirs), &ours), Err(Failure::Refused(_))),
+                "{theirs:?} in {ours:?}"
+            );
         }
     }
 

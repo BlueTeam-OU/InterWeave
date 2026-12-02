@@ -358,7 +358,7 @@ pub(crate) fn open_store_at(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     #![allow(clippy::expect_used)]
 
     use std::os::unix::fs::{DirBuilderExt as _, PermissionsExt as _};
@@ -646,7 +646,7 @@ channels: {{ desired: [] }}
 
     /// A private temporary directory holding a profile with the further
     /// authored human entries `more`, resolved.
-    fn resolved(more: &[&str]) -> (tempfile::TempDir, Profile) {
+    pub(crate) fn resolved(more: &[&str]) -> (tempfile::TempDir, Profile) {
         let dir = tempfile::tempdir().expect("tempdir");
         std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700))
             .expect("private");
@@ -671,7 +671,7 @@ channels: {{ desired: [] }}
 
     /// The overlay adds `alias`'s entry for this client kind, by its
     /// test-only key, as the daemon's add writes it.
-    fn add_identity(profile: &Profile, alias: &str) {
+    pub(crate) fn add_identity(profile: &Profile, alias: &str) {
         let id = endpoint_id(alias);
         write_overlay(
             profile,
