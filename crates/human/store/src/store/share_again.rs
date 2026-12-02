@@ -5,14 +5,16 @@
 //! old identity's conversations in which its card was or may have been
 //! shared, with their order, stored under the NEW identity's
 //! `local_endpoint_id` before the old identity's rows are deleted. No
-//! title and no message. A row is deleted when the new card is shared on
+//! title and no message. Written by a replacement's carry
+//! ([`HumanStore::carry`]), with the copy of the old identity's contacts,
+//! and by nothing else. A row is deleted when the new card is shared on
 //! it ([`HumanStore::mark_card_shared`]), all of them when the person
 //! closes the list ([`HumanStore::clear_share_again`]) and with the new
 //! identity's Remove ([`HumanStore::remove_identity_rows`]).
 
 use std::fmt::Write as _;
 
-use rusqlite::{OptionalExtension as _, params};
+use rusqlite::{Connection, Transaction, params};
 
 use interweave_transport_api::{EndpointId, TransportIdentity};
 
@@ -21,37 +23,13 @@ use crate::StoreError;
 
 /// At most this many rows for one new identity: STATE.md's bound on the
 /// share-again list (A 2026-12-01, ruled by architect-cto, REQUEST
-/// 01a230c5-ce7f). A longer list is refused whole, never truncated
-/// (`a_list_over_the_bound_is_refused_and_nothing_is_written`).
+/// 01a230c5-ce7f). The carry takes the first this many candidates
+/// (`a_carry_past_the_bound_within_the_count_told_writes_the_first_4096`),
+/// and the list's insert refuses a longer list whole, never truncating it
+/// (`tests::a_list_over_the_bound_is_refused_and_nothing_is_written`).
 pub const SHARE_AGAIN_CAP: usize = 4_096;
 
 impl HumanStore {
-    /// Write the share-again list of the new identity `new`, `rows` in
-    /// their order (the first the most recently shared), and mark the
-    /// replaces record naming `new` carried, all in ONE transaction: the
-    /// list is there exactly when the record says carried
-    /// (`a_written_list_is_read_in_order_and_the_record_is_carried`).
-    ///
-    /// # Errors
-    /// Each with nothing written and the record left uncarried:
-    /// [`StoreError::ShareAgainBound`] for more than [`SHARE_AGAIN_CAP`]
-    /// rows, the store neither degraded nor in recovery
-    /// (`a_list_over_the_bound_is_refused_and_nothing_is_written`);
-    /// [`StoreError::NoReplacement`] when no replaces record names `new`
-    /// as its new identity (`a_list_with_no_record_naming_its_identity_is_refused`);
-    /// [`StoreError::ShareAgainWritten`] when the record is already
-    /// carried or `new` already holds a list -- the list is written once,
-    /// also after the person closed it
-    /// (`a_list_is_written_once`); a storage error, a route given twice
-    /// among them (`a_route_given_twice_is_refused_and_nothing_is_written`).
-    pub fn write_share_again(
-        &mut self,
-        new: &EndpointId,
-        rows: &[(TransportIdentity, EndpointId)],
-    ) -> Result<(), StoreError> {
-        self.lock().write_share_again(new, rows)
-    }
-
     /// The share-again list of `new`, in its order.
     ///
     /// # Errors
@@ -80,7 +58,8 @@ impl HumanStore {
     /// `old`'s direct conversations whose card share was recorded
     /// (`card_shared_at`), or one of `pending`, the routes the client
     /// holds a card queued on as `(peer, endpoint, at_ms)`; each route
-    /// once. The same predicate as [`Self::share_again_candidates`]
+    /// once. The same predicate as [`Self::share_again_candidates`] and
+    /// as the carry's recount
     /// (`the_count_is_the_length_of_the_unbounded_candidates`).
     ///
     /// # Errors
@@ -91,15 +70,16 @@ impl HumanStore {
         old: &EndpointId,
         pending: &[(TransportIdentity, EndpointId, u64)],
     ) -> Result<u64, StoreError> {
-        self.lock().share_again_matches(old, pending)
+        let pending = pending_json(pending)?;
+        Ok(count_matches(&self.lock().conn, old, &pending)?)
     }
 
     /// The routes [`Self::share_again_matches`] counts, most recently
     /// shared first (the latest of a route's `card_shared_at` and its
     /// pending times), then by peer and endpoint, at most `limit` of
-    /// them: the list a replacement writes with `limit`
-    /// [`SHARE_AGAIN_CAP`]
-    /// (`candidates_are_ordered_by_the_latest_share_then_by_route`).
+    /// them: the carry writes them with `limit` [`SHARE_AGAIN_CAP`]
+    /// (`candidates_are_ordered_by_the_latest_share_then_by_route`,
+    /// `the_candidates_at_the_bound_are_what_the_carry_writes`).
     ///
     /// # Errors
     /// As [`Self::share_again_matches`]'s, or [`StoreError::Corrupt`] for
@@ -110,16 +90,18 @@ impl HumanStore {
         pending: &[(TransportIdentity, EndpointId, u64)],
         limit: usize,
     ) -> Result<Vec<(TransportIdentity, EndpointId)>, StoreError> {
-        self.lock().share_again_candidates(old, pending, limit)
+        let pending = pending_json(pending)?;
+        candidates(&self.lock().conn, old, &pending, limit)
     }
 }
 
-/// THE ONE PREDICATE of a share-again candidate, read by both the count
-/// and the list so the two never disagree: `candidates(peer_id,
-/// endpoint_id, at)`, one row per route, `at` its latest time. `?1` is the
-/// old identity, `?2` the pending routes as a JSON array of `[peer,
-/// endpoint, at]`. A channel conversation (`channel_id` set, or no
-/// `endpoint_id`) is no route; another identity's rows are not read.
+/// THE ONE PREDICATE of a share-again candidate, read by the count, the
+/// list and the carry's recount so they never disagree:
+/// `candidates(peer_id, endpoint_id, at)`, one row per route, `at` its
+/// latest time. `?1` is the old identity, `?2` the pending routes as a
+/// JSON array of `[peer, endpoint, at]`. A channel conversation
+/// (`channel_id` set, or no `endpoint_id`) is no route; another
+/// identity's rows are not read.
 const CANDIDATES: &str = "
     WITH routes(peer_id, endpoint_id, at) AS (
         SELECT peer_id, endpoint_id, card_shared_at FROM conversation_index
@@ -137,7 +119,9 @@ const CANDIDATES: &str = "
     )";
 
 /// The pending routes as the JSON array [`CANDIDATES`] reads.
-fn pending_json(pending: &[(TransportIdentity, EndpointId, u64)]) -> Result<String, StoreError> {
+pub(super) fn pending_json(
+    pending: &[(TransportIdentity, EndpointId, u64)],
+) -> Result<String, StoreError> {
     let mut out = String::from("[");
     for (i, (peer, endpoint, at)) in pending.iter().enumerate() {
         if i > 0 {
@@ -174,66 +158,75 @@ fn json_string(out: &mut String, text: &str) {
     out.push('"');
 }
 
-/// Why a list write did not happen, inside its transaction.
-enum Refused {
-    NoReplacement,
-    Written,
+/// How many candidates `old` has, `pending` as [`pending_json`] gives it:
+/// on the store's connection for the confirmation's count, inside the
+/// carry's transaction for its recount.
+pub(super) fn count_matches(
+    conn: &Connection,
+    old: &EndpointId,
+    pending: &str,
+) -> rusqlite::Result<u64> {
+    let n: i64 = conn.query_row(
+        &format!("{CANDIDATES} SELECT COUNT(*) FROM candidates"),
+        params![old.as_str(), pending],
+        |r| r.get(0),
+    )?;
+    Ok(u64::try_from(n).unwrap_or(0))
+}
+
+/// The first `limit` candidates of `old` in the list's order.
+pub(super) fn candidates(
+    conn: &Connection,
+    old: &EndpointId,
+    pending: &str,
+    limit: usize,
+) -> Result<Vec<(TransportIdentity, EndpointId)>, StoreError> {
+    let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+    let mut stmt = conn.prepare(&format!(
+        "{CANDIDATES} SELECT peer_id, endpoint_id FROM candidates
+          ORDER BY at DESC, peer_id, endpoint_id LIMIT ?3"
+    ))?;
+    let rows = stmt.query_map(params![old.as_str(), pending, limit], |r| {
+        Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+    })?;
+    rows.map(|row| {
+        let (peer, endpoint) = row?;
+        route(&peer, &endpoint)
+    })
+    .collect()
+}
+
+/// Insert `rows` as `new`'s list inside `tx`, the first at position 0:
+/// the one statement that writes a list. A list of more than
+/// [`SHARE_AGAIN_CAP`] rows is refused before any row is inserted
+/// (`tests::a_list_over_the_bound_is_refused_and_nothing_is_written`); a
+/// route given twice is refused by the table's key, and the caller's
+/// transaction then keeps none of the rows before it
+/// (`tests::a_route_given_twice_is_refused_and_nothing_is_written`).
+pub(super) fn insert_list(
+    tx: &Transaction<'_>,
+    new: &EndpointId,
+    rows: &[(TransportIdentity, EndpointId)],
+) -> Result<(), StoreError> {
+    if rows.len() > SHARE_AGAIN_CAP {
+        return Err(StoreError::ShareAgainBound);
+    }
+    let mut insert = tx.prepare(
+        "INSERT INTO share_again (local_endpoint_id, position, peer_id, endpoint_id)
+         VALUES (?1, ?2, ?3, ?4)",
+    )?;
+    for (position, (peer, endpoint)) in (0_i64..).zip(rows) {
+        insert.execute(params![
+            new.as_str(),
+            position,
+            peer.as_str(),
+            endpoint.as_str()
+        ])?;
+    }
+    Ok(())
 }
 
 impl Core {
-    pub(crate) fn write_share_again(
-        &mut self,
-        new: &EndpointId,
-        rows: &[(TransportIdentity, EndpointId)],
-    ) -> Result<(), StoreError> {
-        if rows.len() > SHARE_AGAIN_CAP {
-            return Err(StoreError::ShareAgainBound);
-        }
-        let id = new.as_str();
-        let written = (|| -> Result<Result<(), Refused>, rusqlite::Error> {
-            let tx = self.conn.transaction()?;
-            let carried: Option<i64> = tx
-                .query_row(
-                    "SELECT carried FROM replaces WHERE new_endpoint_id = ?1",
-                    params![id],
-                    |r| r.get(0),
-                )
-                .optional()?;
-            let Some(carried) = carried else {
-                return Ok(Err(Refused::NoReplacement));
-            };
-            let held: bool = tx.query_row(
-                "SELECT EXISTS(SELECT 1 FROM share_again WHERE local_endpoint_id = ?1)",
-                params![id],
-                |r| r.get(0),
-            )?;
-            if carried != 0 || held {
-                return Ok(Err(Refused::Written));
-            }
-            {
-                let mut insert = tx.prepare(
-                    "INSERT INTO share_again (local_endpoint_id, position, peer_id, endpoint_id)
-                     VALUES (?1, ?2, ?3, ?4)",
-                )?;
-                for (position, (peer, endpoint)) in (0_i64..).zip(rows) {
-                    insert.execute(params![id, position, peer.as_str(), endpoint.as_str()])?;
-                }
-            }
-            tx.execute(
-                "UPDATE replaces SET carried = 1 WHERE new_endpoint_id = ?1",
-                params![id],
-            )?;
-            tx.commit()?;
-            Ok(Ok(()))
-        })();
-        match written {
-            Ok(Ok(())) => Ok(()),
-            Ok(Err(Refused::NoReplacement)) => Err(StoreError::NoReplacement),
-            Ok(Err(Refused::Written)) => Err(StoreError::ShareAgainWritten),
-            Err(e) => Err(self.note_failure(e)),
-        }
-    }
-
     pub(crate) fn share_again(
         &self,
         new: &EndpointId,
@@ -262,42 +255,6 @@ impl Core {
             .map_err(|e| self.note_failure(e))?;
         Ok(u64::try_from(deleted).unwrap_or(u64::MAX))
     }
-
-    pub(crate) fn share_again_matches(
-        &self,
-        old: &EndpointId,
-        pending: &[(TransportIdentity, EndpointId, u64)],
-    ) -> Result<u64, StoreError> {
-        let pending = pending_json(pending)?;
-        let n: i64 = self.conn.query_row(
-            &format!("{CANDIDATES} SELECT COUNT(*) FROM candidates"),
-            params![old.as_str(), pending],
-            |r| r.get(0),
-        )?;
-        Ok(u64::try_from(n).unwrap_or(0))
-    }
-
-    pub(crate) fn share_again_candidates(
-        &self,
-        old: &EndpointId,
-        pending: &[(TransportIdentity, EndpointId, u64)],
-        limit: usize,
-    ) -> Result<Vec<(TransportIdentity, EndpointId)>, StoreError> {
-        let pending = pending_json(pending)?;
-        let limit = i64::try_from(limit).unwrap_or(i64::MAX);
-        let mut stmt = self.conn.prepare(&format!(
-            "{CANDIDATES} SELECT peer_id, endpoint_id FROM candidates
-              ORDER BY at DESC, peer_id, endpoint_id LIMIT ?3"
-        ))?;
-        let rows = stmt.query_map(params![old.as_str(), pending, limit], |r| {
-            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
-        })?;
-        rows.map(|row| {
-            let (peer, endpoint) = row?;
-            route(&peer, &endpoint)
-        })
-        .collect()
-    }
 }
 
 /// A stored route, read back.
@@ -308,4 +265,87 @@ fn route(peer: &str, endpoint: &str) -> Result<(TransportIdentity, EndpointId), 
         EndpointId::parse_derived(endpoint)
             .map_err(|_| StoreError::Corrupt("a share-again row's endpoint".to_owned()))?,
     ))
+}
+
+/// The list's insert, below the carry: the carry takes at most
+/// [`SHARE_AGAIN_CAP`] candidates and each route once, so neither case
+/// here is reachable through it, and these are what still holds the
+/// insert to the bound and to one row per route.
+#[cfg(test)]
+mod tests {
+    use super::{HumanStore, SHARE_AGAIN_CAP, insert_list};
+    use crate::{StorageHealth, StoreError, StoreOptions};
+    use interweave_test_support::endpoint_keys::endpoint_id;
+    use interweave_transport_api::{EndpointId, TransportIdentity};
+
+    const PEER: &str = "12D3KooWDpJ7As7BWAwRMfu1VU2WCqNjvq387JEYKDBj4kx6nXTN";
+
+    fn routes(n: usize) -> Vec<(TransportIdentity, EndpointId)> {
+        let peer = TransportIdentity::parse(PEER).expect("canonical peer");
+        (0..n)
+            .map(|i| (peer.clone(), endpoint_id(&format!("r{i}"))))
+            .collect()
+    }
+
+    /// Insert `rows` for `new` in a transaction committed when the insert
+    /// answers Ok, as the carry's is.
+    fn insert(
+        store: &HumanStore,
+        rows: &[(TransportIdentity, EndpointId)],
+    ) -> Result<(), StoreError> {
+        let mut core = store.lock();
+        let tx = core.conn.transaction()?;
+        insert_list(&tx, &endpoint_id("new"), rows)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    fn memory() -> HumanStore {
+        HumanStore::open_in_memory(&endpoint_id("human"), StoreOptions::default()).expect("opens")
+    }
+
+    /// More rows than the bound are refused by their own error, nothing
+    /// written, the store neither degraded nor in recovery; the bound
+    /// itself is written. Mutations: the cap check removed -- the 4,097
+    /// rows are written; the check made after the rows -- they are
+    /// inserted and kept.
+    #[test]
+    fn a_list_over_the_bound_is_refused_and_nothing_is_written() {
+        assert_eq!(SHARE_AGAIN_CAP, 4_096);
+        let store = memory();
+        let list = routes(SHARE_AGAIN_CAP + 1);
+        let refused = insert(&store, &list);
+        assert!(
+            matches!(refused, Err(StoreError::ShareAgainBound)),
+            "{refused:?}"
+        );
+        assert!(!refused.expect_err("refused").needs_recovery());
+        assert_eq!(store.health(), StorageHealth::Healthy);
+        assert_eq!(
+            store.share_again(&endpoint_id("new")).expect("read"),
+            Vec::new()
+        );
+
+        insert(&store, &list[..SHARE_AGAIN_CAP]).expect("the bound itself");
+        assert_eq!(
+            store.share_again(&endpoint_id("new")).expect("read"),
+            list[..SHARE_AGAIN_CAP]
+        );
+    }
+
+    /// A route given twice is refused by the table's key, and the
+    /// transaction keeps none of the rows before it.
+    #[test]
+    fn a_route_given_twice_is_refused_and_nothing_is_written() {
+        let store = memory();
+        let mut list = routes(2);
+        list.push(list[0].clone());
+        let refused = insert(&store, &list);
+        assert!(refused.is_err(), "{refused:?}");
+        assert_eq!(store.health(), StorageHealth::Healthy);
+        assert_eq!(
+            store.share_again(&endpoint_id("new")).expect("read"),
+            Vec::new()
+        );
+    }
 }

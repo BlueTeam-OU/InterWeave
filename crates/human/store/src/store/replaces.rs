@@ -26,9 +26,9 @@ pub struct Replacement {
     pub old: EndpointId,
     /// The identity that replaces it.
     pub new: EndpointId,
-    /// Whether the share-again list was written for `new`: set in the
-    /// transaction that writes the list ([`HumanStore::write_share_again`]),
-    /// and by nothing else.
+    /// Whether the share-again list and the copy of contacts were written
+    /// for `new`: set in the transaction that writes both
+    /// ([`HumanStore::carry`]), and by nothing else.
     pub carried: bool,
 }
 

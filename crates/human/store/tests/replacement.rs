@@ -16,7 +16,7 @@ mod common;
 use interweave_human_store::at_rest;
 use interweave_human_store::key_custody::FilesystemCustody;
 use interweave_human_store::{
-    HumanStore, Replacement, SCHEMA_VERSION, SHARE_AGAIN_CAP, StorageHealth, StoreError,
+    Carried, HumanStore, Replacement, SCHEMA_VERSION, SHARE_AGAIN_CAP, StorageHealth, StoreError,
     StoreOptions,
 };
 use interweave_profile_config::paths::ProfilePaths;
@@ -425,6 +425,32 @@ fn routes(n: usize) -> Vec<(TransportIdentity, EndpointId)> {
     (0..n).map(|i| route(PEER_A, &format!("r{i}"))).collect()
 }
 
+/// `list` as routes the client holds a card queued on, at times that put
+/// them in that order, the first the latest: what makes a carry of an
+/// old identity with no share of its own write exactly `list`.
+fn pending_in_order(list: &[Route]) -> Vec<Pending> {
+    let n = u64::try_from(list.len()).expect("small");
+    (0_u64..)
+        .zip(list)
+        .map(|(i, (peer, endpoint))| (peer.clone(), endpoint.clone(), 1_000 + 10 * (n - i)))
+        .collect()
+}
+
+/// Carry `old` to `new` with `list` as its only candidates, `told` 0.
+fn carry_list(
+    store: &mut HumanStore,
+    old: &str,
+    new: &str,
+    list: &[Route],
+) -> Result<Carried, StoreError> {
+    store.carry(
+        &endpoint_id(old),
+        &endpoint_id(new),
+        &pending_in_order(list),
+        0,
+    )
+}
+
 /// A store whose record says `new` replaces `old`.
 fn replaced() -> HumanStore {
     let mut store = memory();
@@ -452,9 +478,10 @@ fn a_written_list_is_read_in_order_and_the_record_is_carried() {
     let mut store = replaced();
     let list = vec![route(PEER_B, "z"), route(PEER_A, "a"), route(PEER_A, "m")];
     assert!(!carried(&store), "uncarried before the list");
-    store
-        .write_share_again(&endpoint_id("new"), &list)
-        .expect("written");
+    assert_eq!(
+        carry_list(&mut store, "old", "new", &list).expect("written"),
+        Carried::Written { listed: 3, left: 0 }
+    );
     assert_eq!(store.share_again(&endpoint_id("new")).expect("read"), list);
     assert!(carried(&store), "carried by the write");
     assert_eq!(
@@ -464,80 +491,57 @@ fn a_written_list_is_read_in_order_and_the_record_is_carried() {
     );
 }
 
-/// More rows than the bound are refused by their own error, nothing
-/// written and the record uncarried, the store neither degraded nor in
-/// recovery; the bound itself is written by the next, ordinary write.
-/// Mutations: the cap check removed -- the 4,097 rows are written; the
-/// check made after the rows are inserted and committed -- the refusal
-/// leaves rows and the record carried.
+/// No row naming the two ids together: refused, nothing written -- no
+/// list and no contact under either id -- for an unknown new id, for a
+/// record naming the new id with another old one, and for the record's
+/// two ids the wrong way round. Mutation: the record looked for by the
+/// new id alone -- the second case is written.
 #[test]
-fn a_list_over_the_bound_is_refused_and_nothing_is_written() {
-    assert_eq!(SHARE_AGAIN_CAP, 4_096);
-    let mut store = replaced();
-    let list = routes(SHARE_AGAIN_CAP + 1);
-    let refused = store.write_share_again(&endpoint_id("new"), &list);
-    assert!(
-        matches!(refused, Err(StoreError::ShareAgainBound)),
-        "{refused:?}"
-    );
-    assert!(
-        !refused.expect_err("refused").needs_recovery(),
-        "the bound is not recovery"
-    );
-    assert_eq!(store.health(), StorageHealth::Healthy, "nor degradation");
-    assert_eq!(
-        store.share_again(&endpoint_id("new")).expect("read"),
-        Vec::new(),
-        "nothing written"
-    );
-    assert!(!carried(&store), "the record left uncarried");
-
+fn a_carry_needs_the_record_naming_both_ids() {
+    let dir = common::private_tempdir();
+    let path = path_in(&dir);
+    let (mut store, pending, _) = fixture(&path);
+    contacts_fixture(&path, "old");
     store
-        .write_share_again(&endpoint_id("new"), &list[..SHARE_AGAIN_CAP])
-        .expect("the bound itself is written");
-    assert_eq!(store.health(), StorageHealth::Healthy);
-    assert_eq!(
-        store.share_again(&endpoint_id("new")).expect("read"),
-        list[..SHARE_AGAIN_CAP]
-    );
-    assert!(carried(&store));
-}
-
-/// No record naming the identity as a new one: refused, nothing written;
-/// a record naming it as the OLD one does not count. Mutation: the
-/// record not looked for -- the rows are written.
-#[test]
-fn a_list_with_no_record_naming_its_identity_is_refused() {
-    let mut store = replaced();
-    for id in [endpoint_id("unknown"), endpoint_id("old")] {
-        let refused = store.write_share_again(&id, &routes(2));
+        .write_replaces(&endpoint_id("old"), &endpoint_id("new"))
+        .expect("the record");
+    for (old, new) in [("old", "unknown"), ("unknown", "new"), ("new", "old")] {
+        let refused = store.carry(&endpoint_id(old), &endpoint_id(new), &pending, 0);
         assert!(
             matches!(refused, Err(StoreError::NoReplacement)),
-            "{refused:?}"
+            "{old} -> {new}: {refused:?}"
         );
-        assert_eq!(store.share_again(&id).expect("read"), Vec::new());
+        for id in [old, new] {
+            assert_eq!(
+                store.share_again(&endpoint_id(id)).expect("read"),
+                Vec::new()
+            );
+        }
+        assert_eq!(rows_under(&path, "contacts", "new"), 0, "no contact copied");
+        assert_eq!(rows_under(&path, "contacts", "unknown"), 0);
     }
     assert!(!carried(&store));
 }
 
 /// The list is written once: again after it was written, again after the
 /// person closed it (the record carried, no row held), and where rows are
-/// held under an uncarried record. Each refusal writes nothing.
-/// Mutations: the carried test dropped -- the list is written again after
-/// Done; the held-rows test dropped -- the planted case is refused by the
-/// key instead, as a constraint error.
+/// held under an uncarried record. Each refusal writes nothing, contacts
+/// included. Mutations: the carried test dropped -- the list is written
+/// again after Done; the held-rows test dropped -- the planted case is
+/// refused by the key instead, as a constraint error.
 #[test]
 fn a_list_is_written_once() {
     let dir = common::private_tempdir();
     let path = path_in(&dir);
     let mut store = open(&path);
+    contacts_fixture(&path, "old");
     store
         .write_replaces(&endpoint_id("old"), &endpoint_id("new"))
         .expect("the record");
-    store
-        .write_share_again(&endpoint_id("new"), &routes(2))
-        .expect("written");
-    let again = store.write_share_again(&endpoint_id("new"), &[route(PEER_B, "x")]);
+    carry_list(&mut store, "old", "new", &routes(2)).expect("written");
+    let copied = rows_under(&path, "contacts", "new");
+    assert_eq!(copied, 3, "the three contacts copied once");
+    let again = carry_list(&mut store, "old", "new", &[route(PEER_B, "x")]);
     assert!(
         matches!(again, Err(StoreError::ShareAgainWritten)),
         "{again:?}"
@@ -546,12 +550,17 @@ fn a_list_is_written_once() {
         store.share_again(&endpoint_id("new")).expect("read"),
         routes(2)
     );
+    assert_eq!(
+        rows_under(&path, "contacts", "new"),
+        copied,
+        "not copied twice"
+    );
 
     assert_eq!(
         store.clear_share_again(&endpoint_id("new")).expect("Done"),
         2
     );
-    let after_done = store.write_share_again(&endpoint_id("new"), &routes(1));
+    let after_done = carry_list(&mut store, "old", "new", &routes(1));
     assert!(
         matches!(after_done, Err(StoreError::ShareAgainWritten)),
         "{after_done:?}"
@@ -559,6 +568,11 @@ fn a_list_is_written_once() {
     assert_eq!(
         store.share_again(&endpoint_id("new")).expect("read"),
         Vec::new()
+    );
+    assert_eq!(
+        rows_under(&path, "contacts", "new"),
+        copied,
+        "not copied twice"
     );
 
     store
@@ -576,7 +590,7 @@ fn a_list_is_written_once() {
             ],
         )
         .expect("a row no build writes under an uncarried record");
-    let held = store.write_share_again(&endpoint_id("new-2"), &[route(PEER_A, "other")]);
+    let held = carry_list(&mut store, "old-2", "new-2", &[route(PEER_A, "other")]);
     assert!(
         matches!(held, Err(StoreError::ShareAgainWritten)),
         "{held:?}"
@@ -587,23 +601,6 @@ fn a_list_is_written_once() {
     );
 }
 
-/// A route given twice is refused by the table's key: the rows before it
-/// are not kept, the record stays uncarried and the store healthy.
-/// Mutation: the transaction committed row by row -- the first rows stay.
-#[test]
-fn a_route_given_twice_is_refused_and_nothing_is_written() {
-    let mut store = replaced();
-    let list = vec![route(PEER_A, "a"), route(PEER_A, "b"), route(PEER_A, "a")];
-    let refused = store.write_share_again(&endpoint_id("new"), &list);
-    assert!(refused.is_err(), "{refused:?}");
-    assert_eq!(store.health(), StorageHealth::Healthy);
-    assert_eq!(
-        store.share_again(&endpoint_id("new")).expect("read"),
-        Vec::new()
-    );
-    assert!(!carried(&store));
-}
-
 /// Done takes every row of the identity's list and no other identity's.
 /// Mutation: the delete without its identity -- the other list goes too.
 #[test]
@@ -612,12 +609,8 @@ fn clearing_the_list_takes_every_row_of_that_identity_alone() {
     store
         .write_replaces(&endpoint_id("old-2"), &endpoint_id("new-2"))
         .expect("a second record");
-    store
-        .write_share_again(&endpoint_id("new"), &routes(3))
-        .expect("written");
-    store
-        .write_share_again(&endpoint_id("new-2"), &routes(2))
-        .expect("written");
+    carry_list(&mut store, "old", "new", &routes(3)).expect("written");
+    carry_list(&mut store, "old-2", "new-2", &routes(2)).expect("written");
     assert_eq!(
         store.clear_share_again(&endpoint_id("new")).expect("Done"),
         3
@@ -661,9 +654,7 @@ fn sharing_the_card_on_a_listed_route_takes_that_row_alone() {
     store
         .write_replaces(&endpoint_id("old"), &endpoint_id("new"))
         .expect("the record");
-    store
-        .write_share_again(&endpoint_id("new"), &routes(3))
-        .expect("written");
+    carry_list(&mut store, "old", "new", &routes(3)).expect("written");
     let (peer_a, r1) = route(PEER_A, "r1");
 
     store
@@ -700,9 +691,7 @@ fn a_mark_refused_at_the_share_again_delete_keeps_the_index_as_it_was() {
     store
         .write_replaces(&endpoint_id("old"), &endpoint_id("new"))
         .expect("the record");
-    store
-        .write_share_again(&endpoint_id("new"), &routes(2))
-        .expect("written");
+    carry_list(&mut store, "old", "new", &routes(2)).expect("written");
     rusqlite::Connection::open(&path)
         .expect("a second connection")
         .execute_batch(
@@ -882,24 +871,682 @@ fn candidates_are_ordered_by_the_latest_share_then_by_route() {
     );
 }
 
-/// The candidates at the bound are what the list takes: written for the
-/// new identity, they are the list read back.
+/// The candidates at the bound are what the carry writes: the old
+/// identity's shares and the pending routes, each once, in the
+/// candidates' order. Mutation: the carry's list read by another order
+/// -- the list read back differs.
 #[test]
-fn the_candidates_at_the_bound_are_written_as_the_list() {
+fn the_candidates_at_the_bound_are_what_the_carry_writes() {
     let dir = common::private_tempdir();
     let path = path_in(&dir);
     let (mut store, pending, expected) = fixture(&path);
     store
         .write_replaces(&endpoint_id("old"), &endpoint_id("new"))
         .expect("the record");
-    let list = store
-        .share_again_candidates(&endpoint_id("old"), &pending, SHARE_AGAIN_CAP)
-        .expect("the candidates");
-    store
-        .write_share_again(&endpoint_id("new"), &list)
-        .expect("written");
+    assert_eq!(
+        store
+            .share_again_candidates(&endpoint_id("old"), &pending, SHARE_AGAIN_CAP)
+            .expect("the candidates"),
+        expected
+    );
+    assert_eq!(
+        store
+            .carry(&endpoint_id("old"), &endpoint_id("new"), &pending, 0)
+            .expect("carried"),
+        Carried::Written {
+            listed: u64::try_from(expected.len()).expect("small"),
+            left: 0
+        }
+    );
     assert_eq!(
         store.share_again(&endpoint_id("new")).expect("read"),
         expected
     );
+}
+
+// ----- the carry: the list, the copy of contacts and the mark -----
+
+/// TEST-ONLY bytes standing in for a photo and a route's identity key.
+const ADA_PHOTO: &[u8] = b"\x89PNG TEST-ONLY photo of Ada";
+const GRACE_PHOTO: &[u8] = b"\x89PNG TEST-ONLY photo of Grace";
+
+/// How many rows of `table` are under `identity`.
+fn rows_under(path: &std::path::Path, table: &str, identity: &str) -> i64 {
+    rusqlite::Connection::open(path)
+        .expect("a connection")
+        .query_row(
+            &format!("SELECT COUNT(*) FROM {table} WHERE local_endpoint_id = ?1"),
+            [endpoint_id(identity).as_str()],
+            |r| r.get(0),
+        )
+        .expect("a count")
+}
+
+/// Three contacts of `identity`, every column set where the column can
+/// be: Ada with a photo, notes and two routes of different peers, Grace
+/// with a photo and one route, Linus with no photo and one route. Ids
+/// are `<identity>-ada` and so on. Its routes are `ada-phone` (A),
+/// `ada-laptop` (B), `grace` (A) and `linus` (B).
+fn contacts_fixture(path: &std::path::Path, identity: &str) {
+    let conn = rusqlite::Connection::open(path).expect("a second connection");
+    let local = endpoint_id(identity);
+    for (id, name, notes, photo, source, at) in [
+        (
+            "ada",
+            "Ada Lovelace",
+            Some("met at the engine"),
+            Some(ADA_PHOTO),
+            "card",
+            1_100_i64,
+        ),
+        (
+            "grace",
+            "Grace Hopper",
+            Some("COBOL"),
+            Some(GRACE_PHOTO),
+            "person",
+            1_200,
+        ),
+        ("linus", "Linus Old", None, None, "card", 1_300),
+    ] {
+        conn.execute(
+            "INSERT INTO contacts
+                 (contact_id, local_endpoint_id, display_name, notes, created_at, updated_at,
+                  name_source, name_at, photo_source, photo_at, photo, name_key, shape_key,
+                  compat_shape_key)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+            rusqlite::params![
+                format!("{identity}-{id}"),
+                local.as_str(),
+                name,
+                notes,
+                at,
+                at + 50,
+                source,
+                at + 1,
+                photo.map(|_| source),
+                photo.map(|_| at + 2),
+                photo,
+                format!("case:{name}"),
+                format!("shape:{name}"),
+                format!("compat:{name}"),
+            ],
+        )
+        .expect("a contact");
+    }
+    for (contact, peer_text, endpoint, key, label, note, seen) in [
+        (
+            "ada",
+            PEER_A,
+            "ada-phone",
+            Some([1_u8; 32]),
+            Some("phone"),
+            Some("met in person"),
+            Some(5_000_i64),
+        ),
+        (
+            "ada",
+            PEER_B,
+            "ada-laptop",
+            Some([2_u8; 32]),
+            Some("laptop"),
+            None,
+            Some(6_000),
+        ),
+        (
+            "grace",
+            PEER_A,
+            "grace",
+            Some([3_u8; 32]),
+            None,
+            Some("checked by call"),
+            None,
+        ),
+        ("linus", PEER_B, "linus", None, None, None, Some(7_000)),
+    ] {
+        conn.execute(
+            "INSERT INTO contact_routes
+                 (contact_id, local_endpoint_id, peer_id, endpoint_id, identity_key,
+                  device_label, verification_note, last_seen)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            rusqlite::params![
+                format!("{identity}-{contact}"),
+                local.as_str(),
+                peer_text,
+                endpoint_id(endpoint).as_str(),
+                key.map(|k| k.to_vec()),
+                label,
+                note,
+                seen
+            ],
+        )
+        .expect("a route");
+    }
+}
+
+/// One row as read: every column named, the ids left out where `skip`
+/// names them.
+type Row = Vec<(String, rusqlite::types::Value)>;
+
+/// The rows `sql` reads with `params`, every column, `skip` left out.
+fn read_rows(path: &std::path::Path, sql: &str, params: &[&str], skip: &[&str]) -> Vec<Row> {
+    let conn = rusqlite::Connection::open(path).expect("a second connection");
+    let mut stmt = conn.prepare(sql).expect("prepare");
+    let columns: Vec<String> = stmt.column_names().map(str::to_owned).collect();
+    stmt.query_map(rusqlite::params_from_iter(params), |r| {
+        columns
+            .iter()
+            .enumerate()
+            .filter(|(_, c)| !skip.contains(&c.as_str()))
+            .map(|(i, c)| Ok((c.clone(), r.get::<_, rusqlite::types::Value>(i)?)))
+            .collect::<rusqlite::Result<Row>>()
+    })
+    .expect("query")
+    .collect::<Result<_, _>>()
+    .expect("rows")
+}
+
+/// Every row of `identity` in the tables a carry reads or writes, all
+/// columns, in a fixed order.
+fn snapshot(path: &std::path::Path, identity: &str) -> Vec<Vec<Row>> {
+    let id = endpoint_id(identity);
+    [
+        "SELECT * FROM contacts WHERE local_endpoint_id = ?1 ORDER BY contact_id",
+        "SELECT * FROM contact_routes WHERE local_endpoint_id = ?1
+          ORDER BY contact_id, peer_id, endpoint_id",
+        "SELECT * FROM conversation_index WHERE local_endpoint_id = ?1 ORDER BY conversation_id",
+        "SELECT * FROM share_again WHERE local_endpoint_id = ?1 ORDER BY position",
+    ]
+    .iter()
+    .map(|sql| read_rows(path, sql, &[id.as_str()], &[]))
+    .collect()
+}
+
+/// The contact under `identity` that holds the route `(peer, endpoint)`.
+fn holder(
+    path: &std::path::Path,
+    identity: &str,
+    peer_text: &str,
+    endpoint: &str,
+) -> Option<String> {
+    use rusqlite::OptionalExtension as _;
+    rusqlite::Connection::open(path)
+        .expect("a connection")
+        .query_row(
+            "SELECT contact_id FROM contact_routes
+              WHERE local_endpoint_id = ?1 AND peer_id = ?2 AND endpoint_id = ?3",
+            [
+                endpoint_id(identity).as_str(),
+                peer_text,
+                endpoint_id(endpoint).as_str(),
+            ],
+            |r| r.get(0),
+        )
+        .optional()
+        .expect("a lookup")
+}
+
+/// A store at the moment of a replacement: the old identity's shares and
+/// pending routes (`fixture`), its three contacts, a bystander identity's
+/// contacts, and the record `old` -> `new`.
+fn carry_fixture(path: &std::path::Path) -> (HumanStore, Vec<Pending>, Vec<Route>) {
+    let (mut store, pending, expected) = fixture(path);
+    contacts_fixture(path, "old");
+    contacts_fixture(path, "bystander");
+    store
+        .write_replaces(&endpoint_id("old"), &endpoint_id("new"))
+        .expect("the record");
+    (store, pending, expected)
+}
+
+/// One carry writes the list, the copy of contacts and the mark. No
+/// conversation-index row is written under the new identity. Mutation:
+/// the copy left out -- no contact under the new identity.
+#[test]
+fn a_carry_writes_the_list_the_contacts_and_the_mark_in_one_go() {
+    let dir = common::private_tempdir();
+    let path = path_in(&dir);
+    let (mut store, pending, expected) = carry_fixture(&path);
+    assert!(!carried(&store));
+    assert_eq!(
+        store
+            .carry(&endpoint_id("old"), &endpoint_id("new"), &pending, 0)
+            .expect("carried"),
+        Carried::Written {
+            listed: u64::try_from(expected.len()).expect("small"),
+            left: 0
+        }
+    );
+    assert_eq!(
+        store.share_again(&endpoint_id("new")).expect("read"),
+        expected
+    );
+    assert_eq!(rows_under(&path, "contacts", "new"), 3);
+    assert_eq!(rows_under(&path, "contact_routes", "new"), 4);
+    assert!(carried(&store));
+    assert_eq!(
+        rows_under(&path, "conversation_index", "new"),
+        0,
+        "no conversation copied"
+    );
+    let new = store.handle_speaking_as(endpoint_id("new"));
+    let mut names: Vec<String> = new
+        .contacts()
+        .expect("the new identity's contacts")
+        .iter()
+        .map(|c| c.display_name.clone())
+        .collect();
+    names.sort();
+    assert_eq!(names, ["Ada Lovelace", "Grace Hopper", "Linus Old"]);
+}
+
+/// Each copy takes a fresh id and carries every other column of its
+/// contact and of each route as stored, photos and notes included. The
+/// columns are named, so a column added later fails here until the copy
+/// decides about it. Mutations: a column left out of the copy's INSERT
+/// -- its value differs; the old id reused -- the primary key refuses
+/// the carry.
+#[test]
+fn copied_contacts_take_new_ids_and_every_column_but_the_ids() {
+    let dir = common::private_tempdir();
+    let path = path_in(&dir);
+    let (mut store, pending, _) = carry_fixture(&path);
+    store
+        .carry(&endpoint_id("old"), &endpoint_id("new"), &pending, 0)
+        .expect("carried");
+
+    let columns = |table: &str| -> Vec<String> {
+        let conn = rusqlite::Connection::open(&path).expect("a connection");
+        let mut stmt = conn
+            .prepare(&format!(
+                "SELECT name FROM pragma_table_info('{table}') ORDER BY name"
+            ))
+            .expect("prepare");
+        stmt.query_map([], |r| r.get(0))
+            .expect("query")
+            .collect::<Result<_, _>>()
+            .expect("names")
+    };
+    assert_eq!(
+        columns("contacts"),
+        [
+            "compat_shape_key",
+            "contact_id",
+            "created_at",
+            "display_name",
+            "local_endpoint_id",
+            "name_at",
+            "name_key",
+            "name_source",
+            "notes",
+            "photo",
+            "photo_at",
+            "photo_source",
+            "shape_key",
+            "updated_at",
+        ],
+        "a new column of contacts: decide whether the carry copies it"
+    );
+    assert_eq!(
+        columns("contact_routes"),
+        [
+            "contact_id",
+            "device_label",
+            "endpoint_id",
+            "identity_key",
+            "last_seen",
+            "local_endpoint_id",
+            "peer_id",
+            "verification_note",
+        ],
+        "a new column of contact_routes: decide whether the carry copies it"
+    );
+
+    let ids = ["contact_id", "local_endpoint_id"];
+    let old_id = endpoint_id("old");
+    let new_id = endpoint_id("new");
+    for (contact, peer_text, endpoint) in [
+        ("ada", PEER_A, "ada-phone"),
+        ("grace", PEER_A, "grace"),
+        ("linus", PEER_B, "linus"),
+    ] {
+        let original = format!("old-{contact}");
+        let copy = holder(&path, "new", peer_text, endpoint).expect("copied");
+        assert_ne!(copy, original, "a fresh id");
+        let contact_sql = "SELECT * FROM contacts WHERE contact_id = ?1 AND local_endpoint_id = ?2";
+        let routes_sql = "SELECT * FROM contact_routes
+                           WHERE contact_id = ?1 AND local_endpoint_id = ?2
+                           ORDER BY peer_id, endpoint_id";
+        let before = read_rows(
+            &path,
+            contact_sql,
+            &[original.as_str(), old_id.as_str()],
+            &ids,
+        );
+        assert_eq!(before.len(), 1);
+        assert_eq!(
+            read_rows(&path, contact_sql, &[copy.as_str(), new_id.as_str()], &ids),
+            before,
+            "{contact}: every column but the ids"
+        );
+        assert_eq!(
+            read_rows(&path, routes_sql, &[copy.as_str(), new_id.as_str()], &ids),
+            read_rows(
+                &path,
+                routes_sql,
+                &[original.as_str(), old_id.as_str()],
+                &ids
+            ),
+            "{contact}: every route, every column but the ids"
+        );
+    }
+    assert_eq!(
+        holder(&path, "new", PEER_B, "ada-laptop"),
+        holder(&path, "new", PEER_A, "ada-phone"),
+        "Ada's two routes under one copy"
+    );
+    let new = store.handle_speaking_as(new_id);
+    let ada = holder(&path, "new", PEER_A, "ada-phone").expect("copied");
+    assert_eq!(
+        new.contact_photo(&ada).expect("read"),
+        Some(ADA_PHOTO.to_vec())
+    );
+}
+
+/// The old identity's rows and a bystander's are as they were: the
+/// carry writes under the new identity alone. Mutation: the copy made
+/// as an UPDATE of the old rows -- the old rows move.
+#[test]
+fn a_carry_leaves_the_old_identitys_rows_as_they_were() {
+    let dir = common::private_tempdir();
+    let path = path_in(&dir);
+    let (mut store, pending, _) = carry_fixture(&path);
+    let old = snapshot(&path, "old");
+    let bystander = snapshot(&path, "bystander");
+    assert!(!old[0].is_empty() && !old[2].is_empty(), "rows to keep");
+    store
+        .carry(&endpoint_id("old"), &endpoint_id("new"), &pending, 0)
+        .expect("carried");
+    assert_eq!(snapshot(&path, "old"), old);
+    assert_eq!(snapshot(&path, "bystander"), bystander);
+}
+
+/// A route the new identity already holds is not copied and its own row
+/// is kept as it was; a contact with no route left to copy is not
+/// created; one with a route left is created with that route alone.
+/// Mutation: the skip dropped -- the table's key refuses the carry.
+#[test]
+fn a_route_the_new_identity_holds_is_not_copied_and_its_row_is_kept() {
+    let dir = common::private_tempdir();
+    let path = path_in(&dir);
+    let (mut store, pending, _) = carry_fixture(&path);
+    let new_id = endpoint_id("new");
+    {
+        let conn = rusqlite::Connection::open(&path).expect("a second connection");
+        for (contact, name, peer_text, endpoint) in [
+            (
+                "own-linus",
+                "Linus (the new identity's own)",
+                PEER_B,
+                "linus",
+            ),
+            (
+                "own-ada",
+                "Ada (the new identity's own)",
+                PEER_A,
+                "ada-phone",
+            ),
+        ] {
+            conn.execute(
+                "INSERT INTO contacts
+                     (contact_id, local_endpoint_id, display_name, notes, created_at, updated_at)
+                 VALUES (?1, ?2, ?3, 'its own', 9, 9)",
+                rusqlite::params![contact, new_id.as_str(), name],
+            )
+            .expect("the new identity's own contact");
+            conn.execute(
+                "INSERT INTO contact_routes
+                     (contact_id, local_endpoint_id, peer_id, endpoint_id, device_label)
+                 VALUES (?1, ?2, ?3, ?4, 'its own')",
+                rusqlite::params![
+                    contact,
+                    new_id.as_str(),
+                    peer_text,
+                    endpoint_id(endpoint).as_str()
+                ],
+            )
+            .expect("its route");
+        }
+    }
+    let own = snapshot(&path, "new");
+
+    store
+        .carry(&endpoint_id("old"), &new_id, &pending, 0)
+        .expect("carried");
+
+    assert_eq!(
+        holder(&path, "new", PEER_B, "linus").as_deref(),
+        Some("own-linus"),
+        "the held route stays the new identity's own"
+    );
+    assert_eq!(
+        holder(&path, "new", PEER_A, "ada-phone").as_deref(),
+        Some("own-ada")
+    );
+    let ada = holder(&path, "new", PEER_B, "ada-laptop").expect("Ada copied by her other route");
+    assert!(!ada.starts_with("own-") && ada != "old-ada");
+    assert_eq!(
+        read_rows(
+            &path,
+            "SELECT endpoint_id FROM contact_routes WHERE contact_id = ?1",
+            &[ada.as_str()],
+            &[]
+        )
+        .len(),
+        1,
+        "the copy holds the route not held, alone"
+    );
+    let after = snapshot(&path, "new");
+    for row in &own[0] {
+        assert!(
+            after[0].contains(row),
+            "own contact kept as it was: {row:?}"
+        );
+    }
+    for row in &own[1] {
+        assert!(after[1].contains(row), "own route kept as it was: {row:?}");
+    }
+    let linus_copies = read_rows(
+        &path,
+        "SELECT contact_id FROM contacts WHERE local_endpoint_id = ?1 AND display_name = 'Linus Old'",
+        &[new_id.as_str()],
+        &[],
+    );
+    assert!(linus_copies.is_empty(), "no route left, no copy");
+    assert_eq!(
+        rows_under(&path, "contacts", "new"),
+        4,
+        "two own, Ada and Grace copied"
+    );
+}
+
+/// `n` pending routes on one peer, the first the latest, none of them a
+/// route `fixture` shares.
+fn many_pending(n: usize) -> Vec<Pending> {
+    let list: Vec<Route> = (0..n).map(|i| route(PEER_A, &format!("p{i}"))).collect();
+    pending_in_order(&list)
+}
+
+/// More match than the list holds and than the confirmation told:
+/// nothing is written -- no list, no contact, the record uncarried --
+/// and the answer is the new count; the store healthy. Exactly the
+/// bound is no growth. Mutations: the Grew check removed -- the first
+/// 4,096 and the contacts are written; `matching > told` alone -- the
+/// bound itself with `told` 0 is refused.
+#[test]
+fn a_carry_that_grew_past_the_bound_and_the_count_told_writes_nothing() {
+    let dir = common::private_tempdir();
+    let path = path_in(&dir);
+    let (mut store, _, _) = carry_fixture(&path);
+    let mut pending = many_pending(SHARE_AGAIN_CAP + 1);
+    let matching = store
+        .share_again_matches(&endpoint_id("old"), &pending)
+        .expect("the count");
+    assert!(matching > u64::try_from(SHARE_AGAIN_CAP).expect("fits"));
+    for told in [
+        0,
+        u64::try_from(SHARE_AGAIN_CAP).expect("fits"),
+        matching - 1,
+    ] {
+        assert_eq!(
+            store
+                .carry(&endpoint_id("old"), &endpoint_id("new"), &pending, told)
+                .expect("an answer"),
+            Carried::Grew { matching },
+            "told {told}"
+        );
+        assert_eq!(
+            store.share_again(&endpoint_id("new")).expect("read"),
+            Vec::new()
+        );
+        assert_eq!(rows_under(&path, "contacts", "new"), 0);
+        assert_eq!(rows_under(&path, "contact_routes", "new"), 0);
+        assert!(!carried(&store));
+        assert_eq!(store.health(), StorageHealth::Healthy);
+    }
+
+    // Exactly the bound, told nothing: written whole.
+    let shared = usize::try_from(
+        store
+            .share_again_matches(&endpoint_id("old"), &[])
+            .expect("the old identity's own shares"),
+    )
+    .expect("small");
+    pending.truncate(SHARE_AGAIN_CAP - shared);
+    assert_eq!(
+        store
+            .carry(&endpoint_id("old"), &endpoint_id("new"), &pending, 0)
+            .expect("written"),
+        Carried::Written {
+            listed: u64::try_from(SHARE_AGAIN_CAP).expect("fits"),
+            left: 0
+        }
+    );
+}
+
+/// More match than the bound but no more than the confirmation told: the
+/// first 4,096 candidates are written, with the contacts and the mark,
+/// and the answer says how many were left out. Mutation: the list read
+/// without its limit -- the insert refuses 4,097 rows.
+#[test]
+fn a_carry_past_the_bound_within_the_count_told_writes_the_first_4096() {
+    let dir = common::private_tempdir();
+    let path = path_in(&dir);
+    let (store, _, _) = carry_fixture(&path);
+    let pending = many_pending(SHARE_AGAIN_CAP + 1);
+    let old = endpoint_id("old");
+    let matching = store
+        .share_again_matches(&old, &pending)
+        .expect("the count");
+    let first = store
+        .share_again_candidates(&old, &pending, SHARE_AGAIN_CAP)
+        .expect("the first 4,096");
+    for told in [matching, matching + 10] {
+        let dir = common::private_tempdir();
+        let path = path_in(&dir);
+        let (mut store, _, _) = carry_fixture(&path);
+        assert_eq!(
+            store
+                .carry(&old, &endpoint_id("new"), &pending, told)
+                .expect("written"),
+            Carried::Written {
+                listed: u64::try_from(SHARE_AGAIN_CAP).expect("fits"),
+                left: matching - u64::try_from(SHARE_AGAIN_CAP).expect("fits")
+            },
+            "told {told}"
+        );
+        assert_eq!(store.share_again(&endpoint_id("new")).expect("read"), first);
+        assert_eq!(rows_under(&path, "contacts", "new"), 3);
+        assert!(carried(&store));
+    }
+}
+
+/// Fewer match than the confirmation told (a share closed since): the
+/// carry writes them all.
+#[test]
+fn a_carry_with_fewer_matches_than_told_writes_them_all() {
+    let dir = common::private_tempdir();
+    let path = path_in(&dir);
+    let (mut store, pending, expected) = carry_fixture(&path);
+    let listed = u64::try_from(expected.len()).expect("small");
+    assert_eq!(
+        store
+            .carry(
+                &endpoint_id("old"),
+                &endpoint_id("new"),
+                &pending,
+                listed + 5
+            )
+            .expect("written"),
+        Carried::Written { listed, left: 0 }
+    );
+    assert_eq!(
+        store.share_again(&endpoint_id("new")).expect("read"),
+        expected
+    );
+    assert_eq!(rows_under(&path, "contacts", "new"), 3);
+    assert!(carried(&store));
+}
+
+/// A refusal inside the transaction -- at a contact's insert, between the
+/// list and the mark, or at the mark itself, the last statement -- leaves
+/// no list, no contact and the record uncarried, the store healthy; the
+/// carry made again once the refusal is gone writes whole. Mutations:
+/// the mark set in a transaction of its own before the carry's -- the
+/// record is carried after the first refusal; set after the commit -- the
+/// list and the contacts stay after the second.
+#[test]
+fn a_carry_refused_inside_its_transaction_writes_nothing() {
+    for (table, event) in [
+        ("contacts", "INSERT"),
+        ("contact_routes", "INSERT"),
+        ("replaces", "UPDATE"),
+    ] {
+        let dir = common::private_tempdir();
+        let path = path_in(&dir);
+        let (mut store, pending, expected) = carry_fixture(&path);
+        let conn = rusqlite::Connection::open(&path).expect("a second connection");
+        conn.execute_batch(&format!(
+            "CREATE TRIGGER planted_refusal BEFORE {event} ON {table}
+             BEGIN SELECT RAISE(ABORT, 'planted'); END;"
+        ))
+        .expect("planted");
+        let refused = store.carry(&endpoint_id("old"), &endpoint_id("new"), &pending, 0);
+        assert!(refused.is_err(), "{table}: {refused:?}");
+        assert_eq!(
+            store.share_again(&endpoint_id("new")).expect("read"),
+            Vec::new(),
+            "{table}: no list"
+        );
+        assert_eq!(
+            rows_under(&path, "contacts", "new"),
+            0,
+            "{table}: no contact"
+        );
+        assert_eq!(rows_under(&path, "contact_routes", "new"), 0, "{table}");
+        assert!(!carried(&store), "{table}: uncarried");
+        assert_eq!(store.health(), StorageHealth::Healthy, "{table}");
+
+        conn.execute_batch("DROP TRIGGER planted_refusal")
+            .expect("the refusal gone");
+        store
+            .carry(&endpoint_id("old"), &endpoint_id("new"), &pending, 0)
+            .expect("written whole");
+        assert_eq!(
+            store.share_again(&endpoint_id("new")).expect("read"),
+            expected
+        );
+        assert_eq!(rows_under(&path, "contacts", "new"), 3, "{table}");
+        assert!(carried(&store));
+    }
 }

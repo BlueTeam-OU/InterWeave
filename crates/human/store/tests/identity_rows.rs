@@ -19,7 +19,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use interweave_human_store::{
-    AppMessageId, HumanStore, InboundKind, InboundOrigin, NewInbound, NewOutbound,
+    AppMessageId, Carried, HumanStore, InboundKind, InboundOrigin, NewInbound, NewOutbound,
     OutboundDestination, OwnCard, Replacement, StoreError, StoreOptions,
 };
 use interweave_test_support::endpoint_keys::endpoint_id;
@@ -148,9 +148,12 @@ fn seed(path: &Path, store: &mut HumanStore, identity: &EndpointId, base: u32, p
     store
         .write_replaces(&predecessor(base), identity)
         .expect("its replaces record");
-    store
-        .write_share_again(identity, &[(peer(), remote())])
-        .expect("its share-again list");
+    assert_eq!(
+        store
+            .carry(&predecessor(base), identity, &[(peer(), remote(), 1)], 0)
+            .expect("its share-again list"),
+        Carried::Written { listed: 1, left: 0 }
+    );
 }
 
 /// The identity the seeded identity `base` replaced.

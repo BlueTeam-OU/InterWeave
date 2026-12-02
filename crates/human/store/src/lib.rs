@@ -60,6 +60,7 @@ pub use records::{
     ReadEphemeral, RowId, StoredInbound,
 };
 pub use schema::{REQUIRED_TABLES, SCHEMA_VERSION};
+pub use store::carry::Carried;
 pub use store::contacts::{
     AcceptUndo, Accepted, AcceptedCard, CardStanding, Contact, ContactListing, ContactName,
     ContactRestored, ContactRoute, DeletedContact, KeyStanding, OwnCard, PhotoAccepted,
@@ -287,10 +288,11 @@ pub enum StoreError {
     /// A share-again list of more than [`SHARE_AGAIN_CAP`] rows: refused
     /// whole, nothing written and no row truncated (STATE.md's
     /// replacement paragraph, A 2026-12-01). Not degradation and not
-    /// recovery.
+    /// recovery. The carry takes at most that many candidates, so it is
+    /// the list's insert below the carry that answers it.
     ShareAgainBound,
-    /// A share-again list for an identity no replaces record names as its
-    /// new one: nothing written.
+    /// A carry for an old and a new identity that no replaces row names
+    /// together: nothing written.
     NoReplacement,
     /// The share-again list of this identity was already written (its
     /// record is carried, or rows are held): the list is written once, and

@@ -556,7 +556,7 @@ pub(crate) fn refresh_name_keys(conn: &mut rusqlite::Connection) -> Result<(), S
     Ok(())
 }
 
-fn new_contact_id() -> String {
+pub(super) fn new_contact_id() -> String {
     format!("{:032x}", rand::random::<u128>())
 }
 
