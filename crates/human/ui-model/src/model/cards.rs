@@ -9,9 +9,11 @@
 //! and offering Accept and Decline and nothing else -- no Keep. What it
 //! would do is told before it runs: whether Accept creates a contact or
 //! updates one (whose own edits stay), a contact of the same name on
-//! another node, a contact sharing its node, and a key change in plain
-//! words with both fingerprints. The facade computes that context, since
-//! only it holds the store and the key; the model only shows it.
+//! another node, and a contact sharing its node. No key change is shown:
+//! an `EndpointId` derives from its key, so a card with another key is
+//! another route (ADR-0067 decision 5). The facade computes that
+//! context, since only it holds the store and the key; the model only
+//! shows it.
 //!
 //! A conversation's title becomes its contact's name once the person
 //! accepted a card on its route, told apart by the short `PeerId` when
@@ -182,11 +184,6 @@ pub enum KeyView {
     New,
     /// The card carries the recorded key.
     Same,
-    /// The card carries another key: a key change, shown before Accept.
-    Changed {
-        /// The recorded key's fingerprint.
-        recorded: String,
-    },
 }
 
 /// What a received card would do, as the facade read it from the store.
@@ -1680,9 +1677,7 @@ mod tests {
                 contact_id: "c3".to_owned(),
                 name: "Ada at work".to_owned(),
             }],
-            key: KeyView::Changed {
-                recorded: "fedcba9876543210".to_owned(),
-            },
+            key: KeyView::Same,
             ..context()
         };
         model.card_received(proposal(2, Q, "Ada", updating));
@@ -1700,10 +1695,8 @@ mod tests {
         );
         assert_eq!(
             shown.key,
-            KeyView::Changed {
-                recorded: "fedcba9876543210".to_owned()
-            },
-            "a key change shown before Accept, with the old fingerprint beside the new"
+            KeyView::Same,
+            "the key as it stands, shown before Accept"
         );
     }
 
