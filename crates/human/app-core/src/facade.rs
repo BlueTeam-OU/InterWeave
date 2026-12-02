@@ -2128,7 +2128,7 @@ const fn migrated_counts(
 }
 
 /// A store error's class: what a person or a log may be told.
-fn store_failure(error: &StoreError) -> Failure {
+pub(crate) fn store_failure(error: &StoreError) -> Failure {
     match error {
         StoreError::NoSuchRow => Failure::NoSuchRow,
         StoreError::IdentityConflict { .. } | StoreError::KeepRefused(_) => Failure::Refused,

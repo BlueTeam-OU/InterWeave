@@ -12,6 +12,8 @@
 #![cfg(unix)]
 #![allow(clippy::expect_used, clippy::panic)]
 
+mod changes;
+mod common;
 #[path = "../../store/tests/common/mod.rs"]
 mod store_common;
 
@@ -74,7 +76,14 @@ fn v13_store(discards: bool) -> (tempfile::TempDir, std::path::PathBuf) {
     let dir = store_common::private_tempdir();
     let path = dir.path().join("state").join("human.sqlite3");
     drop(open(&path));
-    let conn = rusqlite::Connection::open(&path).expect("a second connection");
+    back_to_v13(&path, discards);
+    (dir, path)
+}
+
+/// The store this build made at `path`, put back to v13, with
+/// [`v13_store`]'s rows when `discards`.
+fn back_to_v13(path: &std::path::Path, discards: bool) {
+    let conn = rusqlite::Connection::open(path).expect("a second connection");
     conn.execute_batch(store_common::UNDO_V14)
         .expect("back to v13");
     if discards {
@@ -112,7 +121,6 @@ fn v13_store(discards: bool) -> (tempfile::TempDir, std::path::PathBuf) {
         )
         .expect("an unread row");
     }
-    (dir, path)
 }
 
 /// What the rows of [`v13_store`] come to, as the dialog's lines read them.
@@ -407,6 +415,126 @@ async fn an_identity_held_after_ok_starts_with_no_counts() {
         None,
         "held after the OK"
     );
+    Box::pin(roster.close()).await;
+}
+
+/// A partly removed identity can be in front, and OK is the person's
+/// whatever is in front (design section 5): with two added identities
+/// held over a migrated store, the one in front Removed so its rows are
+/// deleted and its Remove ends not finished, OK executed as the identity
+/// in front is answered `Done` and deletes the row -- the client's, so
+/// the delete writes nothing for that identity -- and every other held
+/// side is told acknowledged: the row written back past the store, as a
+/// refused delete would have left it, no other start carries the counts.
+/// Mutations: the closed check before the acknowledgement and refusing
+/// (the order before this test) fails the `Done` assertion; the closed
+/// branch answering `Done` without the delete fails the row's assertion;
+/// the acknowledgement moved after the closed branch fails the starts'.
+#[tokio::test]
+async fn ok_through_a_partly_removed_identity_in_front_deletes_the_row_and_acknowledges_every_side()
+{
+    use interweave_human_app_core::{IdentityAct, IdentityTold, SwitchOutcome};
+    use interweave_human_ui_model::RemoveEnding;
+    use interweave_local_client_api::{EndpointRemoveChange, EndpointRemoveRefusal};
+
+    let device = changes::Device::new(2);
+    let (a, b) = (device.added(0), device.added(1));
+    back_to_v13(&device.store_path, true);
+    // The remove refused, so the Remove ends not finished with the rows
+    // deleted and `a` stays held.
+    device.script(|s| {
+        s.removes
+            .push_back(changes::Reply::Now(Ok(EndpointRemoveChange::Refused {
+                reason: EndpointRemoveRefusal::Default,
+                detail: "the default".to_owned(),
+            })));
+    });
+    let mut roster = device.roster(Some(b.clone()));
+    changes::started(&mut roster).await;
+    let row: String = device
+        .sql()
+        .query_row(
+            "SELECT value FROM settings WHERE key = 'v14_discarded'",
+            [],
+            |r| r.get(0),
+        )
+        .expect("the row the migration wrote");
+    let starts = roster.start();
+    assert_eq!(starts.len(), 3);
+    for (identity, start) in starts {
+        assert_eq!(
+            start.expect("started").migrated,
+            Some(DISCARDED),
+            "control: {identity:?} reads the row"
+        );
+    }
+
+    roster.change(IdentityAct::Remove(a.clone()), 10, 10).await;
+    assert_eq!(
+        roster.take_change_told(),
+        [IdentityTold::RemoveEnded {
+            identity: a.clone(),
+            ending: RemoveEnding::UnfinishedRows,
+        }]
+    );
+    assert!(!device.rows_of(&a), "the premise: its rows are gone");
+    assert!(matches!(
+        roster.set_front(&a),
+        SwitchOutcome::Switched { remembered: Ok(()) }
+    ));
+
+    // What the caller holds: the identity in front, as the model side
+    // names it.
+    let front = roster.front().clone();
+    assert_eq!(front, a, "the premise: the partly removed one is in front");
+    let routed = roster
+        .execute(&front, Command::ForgetMigrated, 20)
+        .await
+        .expect("held");
+    assert_eq!(
+        routed,
+        vec![(a.clone(), vec![Update::Done(Command::ForgetMigrated)])],
+        "OK through the identity in front is carried out"
+    );
+    assert_eq!(
+        device
+            .open(interweave_human_store::StoreOptions::default())
+            .discarded_at_v14()
+            .expect("read"),
+        None,
+        "the row is deleted"
+    );
+    assert!(!device.rows_of(&a), "nothing written under its id");
+
+    device
+        .sql()
+        .execute(
+            "INSERT INTO settings (key, value) VALUES ('v14_discarded', ?1)",
+            [&row],
+        )
+        .expect("the row, back");
+    assert!(
+        device
+            .open(interweave_human_store::StoreOptions::default())
+            .discarded_at_v14()
+            .expect("read")
+            .is_some(),
+        "control: the row is there to read"
+    );
+    let _ = roster.turn(21).await;
+    let others: Vec<_> = roster
+        .start()
+        .into_iter()
+        .filter(|(identity, _)| identity != &a)
+        .collect();
+    assert_eq!(others.len(), 2, "the first and b: {others:?}");
+    for (identity, start) in others {
+        assert_eq!(
+            start.expect("started").migrated,
+            None,
+            "{identity:?}: acknowledged through the identity in front"
+        );
+    }
     Box::pin(roster.close()).await;
 }
 
