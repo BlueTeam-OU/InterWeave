@@ -45,8 +45,8 @@ const RETENTION_TABLES: &[&str] = &["pending_outbound", "unread_inbound", "kept_
 /// presentation and no one else's content, and since v15 the pending-add
 /// record (STATE.md's pending-add paragraph), one `EndpointId` per row and
 /// nothing else, and since v16 a replacement's two records (STATE.md's
-/// replacement paragraph): the replaces record, two `EndpointId`s per row,
-/// and the share-again list, a remote route and its place per row.
+/// replacement paragraph): the replaces record, two `EndpointId`s and a
+/// carried marker per row, and the share-again list, a remote route and its place per row.
 pub const REQUIRED_TABLES: &[&str] = &[
     "pending_outbound",
     "unread_inbound",
