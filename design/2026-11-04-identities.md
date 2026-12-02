@@ -1685,7 +1685,8 @@ where focus lands — with its dialog changed for ADR-0067:
     card, the share-again list and the contacts where written, the
     trusted peers copied so far): its page shows its share-again list
     where it was written (identity-key §5.4), and none of the states of
-    an unfinished replacement (identity-key §5.3). The identity leaves Your
+    an unfinished replacement (identity-key §5.3). An identity whose
+    rows the rule deletes leaves Your
     identities, the switcher and the switch, as one that Remove ended as
     done leaves them (cards §5.2), with no snackbar of its own: after a
     Remove, the person already chose to remove it, and
@@ -1704,7 +1705,7 @@ where focus lands — with its dialog changed for ADR-0067:
     after a Remove done (cards §5.2, "Where it lands"); focus is F22's
     (§11).
     **While the list lacks both ids** (ADR-0061 decision 7, A 2026-12-02
-    (ii)), the record is one to settle, and it is the one thing that
+    (ii)), the record still has to be settled, and it is the one thing that
     names the new identity's key, so the rule takes neither the old
     identity's rows nor the record. The record is settled first, as
     identity-key §5.3 says, by the same add sent again, and the old
@@ -1724,13 +1725,14 @@ where focus lands — with its dialog changed for ADR-0067:
     holds no endpoint for it, so it takes no lease, and its row, its
     switcher row and its composer line read `IdentityUnavailable`, as
     no lease reads (§5.2), with no words of its own. This design adds
-    no state for the wait: the wait ends with no act of the person's,
+    no state for the wait: the wait ends without any act of the person,
     at the next list after a settle, and Replace, the one act that
     settles sooner, is already on the page; when it ends, the old
     identity leaves as above (Nielsen's heuristics 1, visibility of
     system status, met by the states already shown, and 8, aesthetic
     and minimalist design). Hypothesis: a person who meets the old
-    identity in this wait leaves it or chooses Replace; falsified if,
+    identity in this wait takes no action on it or chooses Replace;
+    falsified if,
     in a test, a person reports it as stuck or as a fault.
 
 **Turn off this identity** (the first identity) stands as cards §5.2
