@@ -94,7 +94,8 @@ must not think their messages stopped or became unsafe.
 A new key matters to other people. Until the Stage 22 release, a
 contact who accepted this identity's card held its old key; the next
 card they received carried the new one, and their client showed it as
-a key change — "this might be someone else" (`CardKeyChange`).
+a key change — "this might be someone else". That proposal is
+withdrawn (ADR-0067 decision 5).
 
 From the Stage 22 release (ADR-0067 decision 5) the key is the
 identity: the identity's EndpointId derives from its public key, so a
