@@ -449,16 +449,20 @@ fn a_proposals_fingerprint_is_read_before_accept_and_accept_has_no_focus() {
         },
     ));
     let _ = shown(&mut view, &mut model, P);
-    assert!(shows(&view, "0123456789abcdef"), "the card's fingerprint");
-    let fingerprint = reading_index(&view, text(UiText::Fingerprint));
-    assert!(
-        fingerprint < reading_index(&view, text(UiText::CardAccept)),
-        "read before Accept"
-    );
-    assert!(
-        fingerprint < reading_index(&view, text(UiText::CardDecline)),
-        "and before Decline"
-    );
+    // The label and the value are two elements; both are measured, the
+    // value being what the person compares.
+    let accept = reading_index(&view, text(UiText::CardAccept));
+    let decline = reading_index(&view, text(UiText::CardDecline));
+    for (what, at) in [
+        ("label", reading_index(&view, text(UiText::Fingerprint))),
+        ("value", reading_index(&view, "0123456789abcdef")),
+    ] {
+        assert!(
+            at < accept,
+            "the fingerprint's {what} is read before Accept"
+        );
+        assert!(at < decline, "and before Decline");
+    }
     assert!(
         !view.window().get_focus_id().starts_with("proposal-accept"),
         "Accept is not the initial focus"

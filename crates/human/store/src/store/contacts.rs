@@ -176,9 +176,13 @@ pub enum KeyStanding {
 /// How `card_key` stands against the key its route records.
 ///
 /// No third standing exists: the card's endpoint derives from its key,
-/// checked before a card reaches the store, so a route recording
-/// another key is a damaged row, never a key change to offer (ADR-0067
-/// decision 5).
+/// checked before a card reaches the store (chat-protocol's
+/// `a_card_whose_key_does_not_derive_its_endpoint_is_malformed`,
+/// transport-client's
+/// `a_card_under_another_endpoints_key_is_counted_and_never_stored`), so
+/// a route recording another key is a damaged row, never a key change to
+/// offer (ADR-0067 decision 5), and is refused
+/// (`a_recorded_key_that_differs_from_its_routes_card_is_refused_and_nothing_is_written`).
 fn key_standing(
     recorded: Option<[u8; 32]>,
     card_key: &[u8; 32],
@@ -629,7 +633,8 @@ impl HumanStore {
     ///
     /// # Errors
     /// A storage error, or [`StoreError::Corrupt`] when the card's route
-    /// records another key, which only a damaged row can.
+    /// records another key, which only a damaged row can (see
+    /// `key_standing` for the tests that hold both halves).
     pub fn card_standing(&self, card: &AcceptedCard<'_>) -> Result<CardStanding, StoreError> {
         self.lock().card_standing(card)
     }
@@ -638,12 +643,15 @@ impl HumanStore {
     ///
     /// The person accepted what [`HumanStore::card_standing`] showed them.
     /// A route that records no key records the card's; a recorded key is
-    /// never replaced. A name or photo the person wrote stays.
+    /// never replaced
+    /// (`a_recorded_key_that_differs_from_its_routes_card_is_refused_and_nothing_is_written`).
+    /// A name or photo the person wrote stays.
     ///
     /// # Errors
     /// A storage error, or [`StoreError::Corrupt`] when the card's route
-    /// records another key, which only a damaged row can; nothing is
-    /// written then.
+    /// records another key, which only a damaged row can (see
+    /// `key_standing`); nothing is written then, the transaction being
+    /// dropped uncommitted.
     pub fn accept_card(
         &mut self,
         card: &AcceptedCard<'_>,
@@ -1145,7 +1153,8 @@ impl Core {
                 )
                 .optional()?;
             let accepted = if let Some((contact_id, recorded)) = held {
-                // Before any write: a refused key leaves every row as it was.
+                // A refused key returns before the commit, so the dropped
+                // transaction leaves every row as it was.
                 let key = key_standing(key_of(recorded.clone())?, &card.identity_key)?;
                 let before: ContactValues = tx.query_row(
                     "SELECT display_name, name_source, name_at, photo, photo_source, photo_at, updated_at
@@ -1212,7 +1221,9 @@ impl Core {
                     )?;
                 }
                 // The first card records the key; a recorded one is the
-                // card's already, and is never written over.
+                // card's already, and is never written over
+                // (`a_recorded_key_that_differs_from_its_routes_card_is_refused_and_nothing_is_written`,
+                // `the_first_card_on_an_unrecorded_route_records_its_key_and_its_undo_writes_back_none`).
                 if key == KeyStanding::Unrecorded {
                     tx.execute(
                         "UPDATE contact_routes SET identity_key = ?3

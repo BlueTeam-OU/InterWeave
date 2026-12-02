@@ -371,7 +371,8 @@ fn a_recorded_key_that_differs_from_its_routes_card_is_refused_and_nothing_is_wr
 }
 
 /// The control of the refusal above: the first card records the key on
-/// a route that records none -- a route from before ADR-0063, here -- and
+/// a route that records none -- emptied by hand here, since no v14 writer
+/// leaves a route without a key -- and
 /// the same key again is the same identity. Undo writes back no key.
 #[test]
 fn the_first_card_on_an_unrecorded_route_records_its_key_and_its_undo_writes_back_none() {
