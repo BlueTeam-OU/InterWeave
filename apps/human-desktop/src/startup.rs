@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 use interweave_human_app_core::{HeldEntry, held_list, leasable_endpoints};
 use interweave_human_store::key_custody::FilesystemCustody;
 use interweave_human_store::{HumanStore, StoreError, StoreOptions};
+use interweave_human_transport_client::budget_for;
 use interweave_profile_config::endpoint_overlay::{EndpointOverlay, EndpointOverlayError};
 use interweave_profile_config::{LoadError, PersistError, ProfileConfig, ProfilePaths, XdgRoots};
 use interweave_transport_api::{ChannelId, EndpointId};
@@ -119,6 +120,10 @@ pub struct Profile {
     pub data_socket: PathBuf,
     /// The admin socket.
     pub admin_socket: PathBuf,
+    /// How many admin connections this client opens at once, all its
+    /// identities together: `budget_for` the profile's
+    /// `ipc.max_admin_clients` (architect-cto's ruling A for j172).
+    pub admin_budget: usize,
 }
 
 impl Profile {
@@ -236,6 +241,7 @@ pub fn resolve(launch: &Launch, roots: &XdgRoots) -> Result<Profile, StartError>
         channels: config.channels.desired.clone(),
         data_socket: paths.data_socket().map_err(StartError::Sockets)?,
         admin_socket: paths.admin_socket().map_err(StartError::Sockets)?,
+        admin_budget: budget_for(Some(config.ipc.max_admin_clients)),
         paths,
     })
 }

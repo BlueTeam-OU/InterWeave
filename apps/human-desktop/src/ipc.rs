@@ -16,6 +16,8 @@
 //! custody each held identity's key opens under (`Roster::adding`); and it
 //! removes one, changes the default and lets an identity that cannot come
 //! back leave, over the same binding (`Roster::change`, `Roster::cleaning`).
+//!
+//! Every admin connection of all of it shares one budget ([`IpcSides`]).
 
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -23,6 +25,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use interweave_human_app_core::{AddFactory, KeySource, Roster, RosterConfig};
 use interweave_human_store::HumanStore;
 use interweave_human_store::identity_key::FilesystemCustody;
+use interweave_human_transport_client::AdminBudget;
 use interweave_ipc_client::{IpcBinding, SocketPaths};
 use interweave_transport_api::MAX_PAYLOAD_BYTES;
 
@@ -36,6 +39,47 @@ fn wall_ms() -> u64 {
         .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
 }
 
+/// The bindings every identity, the roster and the add factory are
+/// given: the one IPC binding for data, and for admin the one
+/// [`AdminBudget`] over it, so every admin connection of this client --
+/// each identity's assertion, trust, peers and settings acts, the
+/// roster's own, the add's and the standing status connection -- draws
+/// on one budget of the profile's [`Profile::admin_budget`]
+/// (architect-cto's ruling A for j172;
+/// `every_identity_and_the_add_draw_on_one_budget`).
+pub struct IpcSides {
+    data: IpcBinding,
+    admin: AdminBudget<IpcBinding>,
+}
+
+impl IpcSides {
+    /// The sides over `profile`'s sockets, the budget made once.
+    #[must_use]
+    pub fn new(profile: &Profile) -> Self {
+        let data = IpcBinding::new(
+            SocketPaths {
+                data: profile.data_socket.clone(),
+                admin: profile.admin_socket.clone(),
+            },
+            CLIENT_KIND,
+        );
+        let admin = AdminBudget::new(data.clone(), profile.admin_budget);
+        Self { data, admin }
+    }
+
+    /// One identity's bindings.
+    #[must_use]
+    pub fn identity(&self) -> (IpcBinding, AdminBudget<IpcBinding>) {
+        (self.data.clone(), self.admin.clone())
+    }
+
+    /// The add factory's administrative binding.
+    #[must_use]
+    pub fn add_admin(&self) -> Arc<AdminBudget<IpcBinding>> {
+        Arc::new(self.admin.clone())
+    }
+}
+
 /// What builds the roster for `profile` over the IPC binding, on the
 /// facade's own thread. Building opens nothing: the first turn opens the
 /// sessions, so a daemon that is not running yet is a reconnecting
@@ -45,14 +89,9 @@ fn wall_ms() -> u64 {
 pub fn facade_over_ipc(
     profile: &Profile,
     store: HumanStore,
-) -> impl FnOnce() -> Result<Roster<IpcBinding, IpcBinding>, FacadeFault> + Send + 'static {
-    let binding = IpcBinding::new(
-        SocketPaths {
-            data: profile.data_socket.clone(),
-            admin: profile.admin_socket.clone(),
-        },
-        CLIENT_KIND,
-    );
+) -> impl FnOnce() -> Result<Roster<IpcBinding, AdminBudget<IpcBinding>>, FacadeFault> + Send + 'static
+{
+    let sides = Arc::new(IpcSides::new(profile));
     // Each identity's own key, by app-core's rule: an identity whose key
     // is missing or refused is leased as any other and shares no card
     // (ADR-0067 decisions 3 and 5), and no key is made for it -- until a
@@ -86,28 +125,22 @@ pub fn facade_over_ipc(
     };
     let factory = AddFactory {
         bindings: {
-            let binding = binding.clone();
-            Box::new(move |_| (binding.clone(), binding.clone()))
+            let sides = Arc::clone(&sides);
+            Box::new(move |_| sides.identity())
         },
-        admin: Arc::new(binding.clone()),
+        admin: sides.add_admin(),
         paths: profile.paths.clone(),
         cipher: Arc::new(FilesystemCustody),
     };
     move || {
-        let mut roster = Roster::new(
-            config,
-            store,
-            |_| (binding.clone(), binding.clone()),
-            wall_ms,
-            0,
-        )
-        .map_err(FacadeFault::from)?
-        .adding(factory)
-        // The desktop handles an identity leaving, so its roster reads the
-        // endpoint list at its moments and applies the rule "An identity
-        // that cannot come back leaves with nothing of it left" (ADR-0061
-        // decision 7); Android's does not yet (Q-N5).
-        .cleaning();
+        let mut roster = Roster::new(config, store, |_| sides.identity(), wall_ms, 0)
+            .map_err(FacadeFault::from)?
+            .adding(factory)
+            // The desktop handles an identity leaving, so its roster reads the
+            // endpoint list at its moments and applies the rule "An identity
+            // that cannot come back leaves with nothing of it left" (ADR-0061
+            // decision 7); Android's does not yet (Q-N5).
+            .cleaning();
         // A file this build refuses is named on stderr by its kind, never
         // its content, and the identity's page says so and offers what it
         // can.

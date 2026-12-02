@@ -224,6 +224,7 @@ fn over_the_real_binding_with_no_daemon_the_window_says_so() {
         channels: vec![],
         data_socket: paths.data_socket().expect("data socket"),
         admin_socket: paths.admin_socket().expect("admin socket"),
+        admin_budget: interweave_human_transport_client::BUDGET_WHEN_UNKNOWN,
         paths: paths.clone(),
     };
     let store = HumanStore::open(

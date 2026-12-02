@@ -416,3 +416,50 @@ fn a_key_file_only_the_daemon_reads_does_not_stop_the_window() {
         interweave_human_desktop::startup::resolve(&launch, &home.roots()).expect("resolves");
     assert_eq!(profile.endpoints, [endpoint_id("human")]);
 }
+
+/// The profile with its `ipc` block's line replaced by `ipc`, resolved.
+fn resolved_with_ipc(ipc: &str) -> interweave_human_desktop::startup::Profile {
+    let home = Home::new();
+    home.write_config("human-client");
+    let file = home.paths().config_file();
+    let text = std::fs::read_to_string(&file).expect("config");
+    let line = "ipc: { enabled: true, socket_layout: split-data-admin }";
+    assert!(text.contains(line), "the premise: the line is there");
+    std::fs::write(&file, text.replace(line, ipc)).expect("config");
+    let launch = interweave_human_desktop::startup::Launch {
+        profile: PROFILE.to_owned(),
+        store_max_pages: None,
+    };
+    interweave_human_desktop::startup::resolve(&launch, &home.roots()).expect("resolves")
+}
+
+/// The client's admin budget is the profile's `ipc.max_admin_clients`
+/// less one, and the default limit's (4) when the profile names none.
+/// Mutation: the budget read from no value (`budget_for(None)`, 3 for
+/// both).
+#[test]
+fn the_admin_budget_follows_the_profiles_admin_client_limit() {
+    let named = resolved_with_ipc(
+        "ipc: { enabled: true, socket_layout: split-data-admin, max_admin_clients: 6 }",
+    );
+    assert_eq!(named.admin_budget, 5);
+    let default = resolved_with_ipc("ipc: { enabled: true, socket_layout: split-data-admin }");
+    assert_eq!(default.admin_budget, 3);
+}
+
+/// Every identity's admin side and the add factory's are clones of one
+/// budget, of the profile's size. Mutation: `IpcSides::identity` handing
+/// out a budget of its own (the two identities' are not one).
+#[test]
+fn every_identity_and_the_add_draw_on_one_budget() {
+    let profile = resolved_with_ipc(
+        "ipc: { enabled: true, socket_layout: split-data-admin, max_admin_clients: 6 }",
+    );
+    let sides = interweave_human_desktop::ipc::IpcSides::new(&profile);
+    let (_, first) = sides.identity();
+    let (_, second) = sides.identity();
+    let add = sides.add_admin();
+    assert!(first.shares_budget_with(&second));
+    assert!(first.shares_budget_with(&add));
+    assert_eq!(first.budget(), 5);
+}
