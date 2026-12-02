@@ -8956,6 +8956,112 @@ hooked runtime behind the real IPC server.** For p2p-network-dev-02
   runtime. For these cases the gate's desktop half is met; what else
   holds gate (b) open is unchanged by this note.
 
+**2026-12-02, the close census: the exit gate read against `main` at
+74ecb54c8.** By architect-cto on the owner's word of that day, that
+the next release is cut at this stage's close. Read, not run: each
+clause was searched for its code and its tests by name, and "no test
+found" below is a search's answer, which the lane named confirms or
+corrects by naming the test. The stage does not close on this census:
+it closes on the owner's approval, and each item below is built,
+proved, or carried by the owner by name.
+
+*Met as the gate asks, on the surfaces named.* The administrative
+add, remove and set_advertise methods with their catalogue rows, their
+four schemas `active` and their server tests
+(`crates/transport/composition/tests/endpoint_set.rs` and its two
+siblings). On the desktop: a session and a lease per identity, Create,
+Make default, Remove and the switch
+(`apps/human-desktop/tests/{adding,removing,switching,roster}.rs`,
+`tests/desktop-e2e/tests/human_app/{adding,removing,identities}.rs`);
+the assertion's fail and block cases (the note of 2026-11-29); a
+contact never holding two routes of one PeerId
+(`a_contact_holds_at_most_one_route_per_peer_id`); the add refused at
+the bound on the daemon's side and shown as the limit in the model and
+the view; an unconfigured endpoint's session refused
+(`local_refusals_map_exactly`, as before the stage); an agent's or a
+later authored entry held as no identity; Remove absent on the first
+identity and on the default; the migration notice (2026-12-01). Four
+notes above are overtaken and read from this date as history: the
+desktop's switch is built (step 2's "not built as of 2026-11-24"; the
+start with the first identity off is not, below); the command-line
+client's create verb is built (569473587); Android reads the
+overlay's added entries into its held list
+(`crates/human/android-platform/tests/held.rs`); and the first
+identity's seed is pinned on the embedded host
+(`android-platform/tests/service.rs`, three cases).
+
+*Not built.* Each holds gate (a) open through step 1, 2 or 3 or
+through its `human-client-ui.md` §13 bullet.
+
+- The replacement of an identity (step 2; rust-ui-dev-02's j176, no
+  pull request; its design is #815), and after it the first
+  identity's arm, which waits on the next item.
+- Turn off from a graphical client, the state that lists an identity
+  as off, and a desktop start with the first identity off and an
+  added one on. The command-line client's `identities disable` turns
+  off the one identity a profile holds and exits 0: "offered only
+  while another identity is enabled" is held by nothing.
+- Move of a route between two contacts, on every surface, and the
+  route-delete control in the view (the store, the model and the
+  command line have the delete).
+- Rename of an identity, on every surface.
+- On Android: the Add screen, Remove, and the endpoint count from
+  the list (#811 is step 3's pull request, open; what of these it
+  holds is rust-ui-dev-01's to say).
+- A notification that names its identity, the lock screen's one
+  entry, and the opening that switches or opens the switcher: the
+  model has them (`ui-model/src/identities.rs`) and no program calls
+  it. The desktop posts no notification; Android posts one count
+  that names nothing and opens the app as it was.
+- The command-line client: card set, card share, Accept, route
+  delete and trust run as the first identity alone, `--endpoint`
+  being taken by `send` and `listen`; no verb renames or moves; and
+  an acting command that names no identity with two held is not
+  refused (§13). "Every action of steps 1–3 from a shell with no
+  display" is not met.
+- The card that may have left this device (step 2, carried from
+  §29): no column, not assigned.
+- `labels.rs` still says the 64 endpoints are counted "for all its
+  identities and contacts together"; the store counts per identity.
+
+*Built, and no test found that proves the gate's clause.*
+
+- `source_endpoint` measured at the counterparty with one client
+  holding two identities: every test found has one sending identity,
+  or reads the sender's side. The same for a share, an Accept and a
+  new conversation run under the identity in front.
+- The proposal consulting no other identity's contacts; and the
+  whole case of a message reaching B from a route only A holds, its
+  title and B's Accept leaving A's contact unchanged.
+- A trusted peer's directory query listing no identity, against a
+  real runtime: the one test is over the fake.
+- Trust per identity at the route: `no_route` at the sender for B's
+  endpoint while A's delivers (§13).
+- The composed-profile check passing with the authored entry
+  disabled.
+- After a discard of the store with two or more identities held,
+  each still held and named by its label.
+- On Android: the assertion's failed overlay write and its three
+  re-lease cases, and a lease read on the runtime's side during the
+  hold (`tests/android-e2e/tests/advertise_assertion.rs` has the two
+  first-lease cases); the delta on an existing profile.
+- On the desktop: the authored `human` unadvertised after
+  provisioning; the bound's refusal through a client against a
+  daemon (the note of 2026-11-28 says the same).
+- Remove: the e2e case seeds one pending row; no test reads from a
+  counterparty that a pending message is attempted no further; the
+  command line's confirmation does not say what counterparties keep.
+- Two identities each joined to one channel, in a client.
+- No end-to-end case drives a switch, on either platform.
+
+*Carried from before, unchanged:* C-06, the rendered relayed-path
+indicator (rust-ui-dev-01); the migration notice on a phone, its
+screen-reader order and its two hooked desktop cases. *No longer
+owed:* the host Validate rows against `v0.4.0`'s archive, run by
+rust-ui-dev-02 on 2026-11-24, 7 passed and 2 ignored
+(`packaging/linux/evidence/2026-11-24-v0.4.0-release-rows.md`, whose
+limits stand as that record names them).
+
 ### Record
 
 The closing record lands here when the owner closes the stage.
