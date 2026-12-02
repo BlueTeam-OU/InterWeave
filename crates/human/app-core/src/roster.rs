@@ -360,6 +360,15 @@ struct Adding<A> {
     owed: bool,
     /// The first turn ran: its settle moment is past.
     started: bool,
+    /// An older facade of the process may still park its form
+    /// ([`Roster::hold_form`]): no settle starts and no form is made
+    /// until [`Roster::release_form`], so a record that form protects is
+    /// not settled under it
+    /// (`a_start_held_for_an_older_facade_settles_nothing_and_adopts_its_late_form`).
+    awaiting_form: bool,
+    /// An [`AddAct::Opened`] came while [`Self::awaiting_form`] and is
+    /// carried out at its release.
+    opened_held: bool,
     /// The identities a Create made or a settle found whose hold was
     /// refused after their record was deleted, with their alias: held
     /// at a later poll. At most [`IDENTITY_CAP`]: no more can be held.
@@ -378,6 +387,8 @@ impl<A> Adding<A> {
             settle: None,
             owed: false,
             started: false,
+            awaiting_form: false,
+            opened_held: false,
             unheld: Vec::new(),
             photo: None,
             told: Vec::new(),
@@ -1056,6 +1067,9 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
     ///   answered on another connection while the form waits is told
     ///   `Offered` once at the next poll
     ///   (`a_seed_answered_on_another_connection_offers_create_on_the_open_form`).
+    ///   While [`Self::hold_form`] holds the start it is kept and carried
+    ///   out at [`Self::release_form`]
+    ///   (`a_start_held_for_an_older_facade_settles_nothing_and_adopts_its_late_form`).
     /// - [`AddAct::Create`] runs the form's add with the card held to a
     ///   card's bounds, never while Create is not offered. An identity it
     ///   makes is given its card -- one that cannot be written still ends
@@ -1096,6 +1110,9 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
             return;
         };
         match act {
+            AddAct::Opened if self.adding.awaiting_form => {
+                self.adding.opened_held = true;
+            }
             AddAct::Opened => {
                 let form = self.adding.form.get_or_insert_with(|| OpenForm {
                     add: FormAdd::new(
@@ -1218,13 +1235,16 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
         Some(ParkedForm { form, photo })
     }
 
-    /// Take over the form a roster before this one parked, before the
-    /// first turn: its record is the open form's, so the settle at this
-    /// roster's start skips it, and the form's Create sends the same key
-    /// once more. A form that made its key holds a seed answered before
-    /// it, so it asks none. A key that cannot be read back leaves no
-    /// form, and its record to the settle
-    /// (`a_parked_form_whose_key_is_gone_is_not_adopted`).
+    /// Take over the form a roster before this one parked: its record is
+    /// the open form's, so the settle at this roster's start skips it, and
+    /// the form's Create sends the same key once more. A form that made
+    /// its key holds a seed answered before it, so it asks none. A key
+    /// that cannot be read back leaves no keyed form, and its record to
+    /// the settle (`a_parked_form_whose_key_is_gone_is_not_adopted`); the
+    /// photo preparation under way goes on all the same, for it belongs to
+    /// the form the view shows and not to the key
+    /// (`a_parked_photo_goes_on_whatever_became_of_the_key`).
+    ///
     pub fn adopt_form(&mut self, parked: ParkedForm)
     where
         A: AssertingBinding,
@@ -1248,6 +1268,11 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
                 crate::alias::alias_for,
             )),
         };
+        // Before the key's fate is looked at: the photo is the form's, not
+        // the key's. A choice made on this roster since is the newer one.
+        if self.adding.photo.is_none() {
+            self.adding.photo = parked.photo;
+        }
         let Some(add) = add else {
             return;
         };
@@ -1260,7 +1285,35 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
             seed: None,
             offered: keyed,
         });
-        self.adding.photo = parked.photo;
+    }
+
+    /// An older facade of the process is alive and may still park its open
+    /// form (the service stopped it past its grace and started this
+    /// one): until [`Self::release_form`] no settle starts, since it would
+    /// settle the record that form protects, and an [`AddAct::Opened`] is
+    /// kept, since it would make a form with a key of its own beside the
+    /// one the older facade parks. Called before the first turn.
+    pub fn hold_form(&mut self) {
+        self.adding.awaiting_form = true;
+    }
+
+    /// Every older facade ended: `parked` is what the last of them left
+    /// ([`Self::adopt_form`]), or nothing. The settle held starts at the
+    /// next turn and an [`AddAct::Opened`] kept is carried out now.
+    pub fn release_form(&mut self, parked: Option<ParkedForm>, now: u64)
+    where
+        A: AssertingBinding,
+    {
+        if !self.adding.awaiting_form {
+            return;
+        }
+        self.adding.awaiting_form = false;
+        if let Some(parked) = parked {
+            self.adopt_form(parked);
+        }
+        if std::mem::take(&mut self.adding.opened_held) {
+            self.add(AddAct::Opened, now);
+        }
     }
 
     /// What came of the add form's acts and of the settles since this
@@ -1319,7 +1372,7 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
                 ended = Some((end.outcome, form.card.take()));
             }
         }
-        if self.adding.settle.is_none() && self.adding.owed {
+        if self.adding.settle.is_none() && self.adding.owed && !self.adding.awaiting_form {
             self.adding.owed = false;
             let open: Vec<EndpointId> = self
                 .adding

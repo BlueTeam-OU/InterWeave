@@ -79,6 +79,14 @@ pub trait Facade {
     fn adopt_form(&mut self, parked: ParkedForm) {
         let _ = parked;
     }
+    /// An older facade may still park its form: hold the settle and the
+    /// form's opening until [`Facade::release_form`] ([`Roster::hold_form`]).
+    fn hold_form(&mut self) {}
+    /// The older facades ended, the last leaving `parked`
+    /// ([`Roster::release_form`]).
+    fn release_form(&mut self, parked: Option<ParkedForm>, now: u64) {
+        let _ = (parked, now);
+    }
     /// Carry out what the person did that changes an identity, asked at
     /// `asked_at` and taken up at `now`, on the caller's clock
     /// ([`Roster::change`]). A facade that changes no identity does
@@ -141,6 +149,12 @@ impl<B: SessionBinding, A: AssertingBinding> Facade for Roster<B, A> {
     }
     fn adopt_form(&mut self, parked: ParkedForm) {
         Roster::adopt_form(self, parked);
+    }
+    fn hold_form(&mut self) {
+        Roster::hold_form(self);
+    }
+    fn release_form(&mut self, parked: Option<ParkedForm>, now: u64) {
+        Roster::release_form(self, parked, now);
     }
     async fn change(&mut self, act: IdentityAct, asked_at: u64, now: u64) {
         Roster::change(self, act, asked_at, now).await;

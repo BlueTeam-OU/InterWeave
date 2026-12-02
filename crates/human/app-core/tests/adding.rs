@@ -1243,6 +1243,145 @@ async fn a_parked_form_whose_key_is_gone_is_not_adopted() {
     assert_eq!(second.take_add_told(), [AddTold::NotStarted]);
 }
 
+/// The photo preparation under way belongs to the form the view shows,
+/// not to its key: a parked form whose key file is gone is not adopted
+/// as a keyed form, and its photo is still adopted, told by its number
+/// (the view's form stays "preparing" until it is). Mutation: `adopt_form`
+/// returning before it takes the photo, as it did when the key could not
+/// be read -- as run, the wait for `PhotoPrepared` ends at its
+/// `the photo was never told` panic.
+#[tokio::test]
+async fn a_parked_photo_goes_on_whatever_became_of_the_key() {
+    let mut device = Device::new();
+    device.script(|s| s.adds.push_back(Reply::Now(Err(TransportError::Internal))));
+    let mut first = device.roster(memory(), Vec::new());
+    started(&mut first).await;
+    offered(&mut first, 5);
+    first.add(create("Anna"), 5);
+    let own = device.records().first().cloned().expect("a record");
+    first.add(
+        AddAct::PreparePhoto {
+            chosen: png(40, 30),
+            seq: 9,
+        },
+        6,
+    );
+    let parked = first.park_form().expect("a keyed form parks");
+    drop(first);
+    std::fs::remove_file(identity_key::key_path(&device.paths, &own)).expect("the file goes");
+
+    let store = device
+        .rows
+        .as_ref()
+        .expect("a roster built")
+        .handle_speaking_as(human());
+    let mut second = device.roster(store, Vec::new());
+    second.adopt_form(parked);
+    let (told, _) = photo_told(&mut second, 10).await;
+    assert!(
+        matches!(
+            told.as_slice(),
+            [AddTold::PhotoPrepared {
+                seq: 9,
+                photo: Some(_)
+            }]
+        ),
+        "{told:?}"
+    );
+}
+
+/// A start made while an older facade may still park its form
+/// (`Roster::hold_form`) settles nothing and makes no form of its own:
+/// the record the form protects stays, an `Opened` is kept, and the form
+/// the older facade parks late is adopted at the release, so the Create
+/// that follows sends the parked key -- one identity, not two. Mutations:
+/// `poll_adding` starting the settle while held -- the first assert fails
+/// (`Step::Removed` logged); `add`'s `Opened` not kept while held -- the
+/// `the Opened is kept` assert fails; `release_form` not adopting -- the
+/// `Offered` assert after the release fails (`WaitsSeed` is told, the
+/// form being a fresh one).
+#[tokio::test]
+async fn a_start_held_for_an_older_facade_settles_nothing_and_adopts_its_late_form() {
+    let mut device = Device::new();
+    device.script(|s| s.adds.push_back(Reply::Now(Err(TransportError::Internal))));
+    let mut first = device.roster(memory(), Vec::new());
+    started(&mut first).await;
+    offered(&mut first, 5);
+    first.add(create("Anna"), 5);
+    let own = device.records().first().cloned().expect("a record");
+    let parked = first.park_form().expect("a keyed form parks");
+    drop(first);
+
+    let store = device
+        .rows
+        .as_ref()
+        .expect("a roster built")
+        .handle_speaking_as(human());
+    let mut second = device.roster(store, Vec::new());
+    second.hold_form();
+    started(&mut second).await;
+    second.add(AddAct::Opened, 10);
+    second.turn(11).await;
+    assert!(
+        !device.log.steps().contains(&Step::Removed(own.clone())),
+        "no settle while an older facade may park: {:?}",
+        device.log.steps()
+    );
+    assert_eq!(device.records(), std::slice::from_ref(&own));
+    assert_eq!(second.take_add_told(), [], "the Opened is kept");
+
+    second.release_form(Some(parked), 12);
+    assert_eq!(second.take_add_told(), [AddTold::Offered]);
+    started(&mut second).await;
+    assert_eq!(
+        device.records(),
+        std::slice::from_ref(&own),
+        "its record skipped"
+    );
+    second.add(create("Anna"), 3_000);
+    let (endpoint, _, _) = created(&second.take_add_told());
+    assert_eq!(endpoint, own, "the same key: one identity");
+    assert_eq!(second.held().len(), 2);
+}
+
+/// The older facade ended with no form to park (it held none, or
+/// panicked): the release gives the start back what it held -- the settle
+/// runs and the kept `Opened` makes the form. Mutation: `release_form`
+/// not carrying out the kept `Opened` -- the told assert fails.
+#[tokio::test]
+async fn a_hold_released_with_no_form_settles_and_opens_the_kept_form() {
+    let mut device = Device::new();
+    device.script(|s| s.adds.push_back(Reply::Now(Err(TransportError::Internal))));
+    let mut first = device.roster(memory(), Vec::new());
+    started(&mut first).await;
+    offered(&mut first, 5);
+    first.add(create("Anna"), 5);
+    let own = device.records().first().cloned().expect("a record");
+    drop(first);
+
+    let store = device
+        .rows
+        .as_ref()
+        .expect("a roster built")
+        .handle_speaking_as(human());
+    let mut second = device.roster(store, Vec::new());
+    second.hold_form();
+    started(&mut second).await;
+    second.add(AddAct::Opened, 10);
+    assert!(device.records().contains(&own));
+    second.release_form(None, 12);
+    assert_eq!(
+        second.take_add_told(),
+        [AddTold::WaitsSeed, AddTold::Offered]
+    );
+    started(&mut second).await;
+    assert!(
+        device.records().is_empty(),
+        "the settle ran: {:?}",
+        device.log.steps()
+    );
+}
+
 /// The start tells every carried form it is open (`ModelSide::carry_add`),
 /// and a form the roster did not adopt -- its key file gone, as a
 /// key that failed to install leaves it -- is made by that `Opened`, so
