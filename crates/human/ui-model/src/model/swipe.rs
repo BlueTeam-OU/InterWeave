@@ -606,15 +606,20 @@ impl UiModel {
     }
 
     /// Pending `row` was withdrawn with no Undo: its item leaves the list,
-    /// and an open Cancel snackbar of an own card row closes with its Undo.
+    /// focus inside it moving as a Cancel's does -- to the next message,
+    /// else the one before, else the header, never lost
+    /// (`a_withdrawn_card_row_moves_focus_that_was_in_it`) -- and an open
+    /// Cancel snackbar of an own card row closes with its Undo.
     fn withdrawn(&mut self, row: RowId) {
-        if let Some(key) = self
+        if let Some((key, conversation)) = self
             .items
             .iter()
             .find(|(_, i)| i.last_pending == Some(row))
-            .map(|(k, _)| *k)
+            .map(|(k, i)| (*k, i.conversation.clone()))
         {
+            let focus = self.focus_after_leaving(&conversation, key);
             self.drop_items(&[key]);
+            self.set_outcome(None, focus, Some(FocusTarget::Item(key)));
         }
         let closes = self.swipe.open.as_ref().is_some_and(|o| match &o.undo {
             Undo::Restore { item, .. } => self.items.get(item).is_some_and(|i| i.card.is_some()),
