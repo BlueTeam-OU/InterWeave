@@ -431,13 +431,12 @@ fn reading_index(view: &View, label: &str) -> usize {
         .unwrap_or_else(|| panic!("{label:?} is not in the tree: {order:?}"))
 }
 
-/// Section 13 bullets 24 and 26: a key change is said in plain words
-/// before Accept, the old fingerprint then the new, read before Accept in
+/// Section 13 bullet 26: the card's fingerprint is read before Accept in
 /// the tree's order (the order keyboard focus and a screen reader follow),
-/// and Accept is not where focus starts. Mutation: the key change drawn
-/// after the buttons, or the fingerprints in the other order.
+/// and Accept is not where focus starts. No key change is said: a card
+/// with another key is another route (ADR-0067 decision 5).
 #[test]
-fn a_key_change_is_read_before_accept_with_both_fingerprints_and_accept_has_no_focus() {
+fn a_proposals_fingerprint_is_read_before_accept_and_accept_has_no_focus() {
     let mut view = view();
     let mut model = UiModel::new();
     model.card_received(proposal(
@@ -445,26 +444,25 @@ fn a_key_change_is_read_before_accept_with_both_fingerprints_and_accept_has_no_f
         P,
         card("Ada", false),
         ProposalContext {
-            key: KeyView::Changed {
-                recorded: "fedcba9876543210".to_owned(),
-            },
+            key: KeyView::Same,
             ..context()
         },
     ));
     let _ = shown(&mut view, &mut model, P);
-    let change = fill(
-        text(UiText::CardKeyChange),
-        &[("old", "fedcba9876543210"), ("new", "0123456789abcdef")],
-    );
-    assert!(shows(&view, &change), "the key change, old then new");
-    assert!(
-        reading_index(&view, &change) < reading_index(&view, text(UiText::CardAccept)),
-        "read before Accept"
-    );
-    assert!(
-        reading_index(&view, &change) < reading_index(&view, text(UiText::CardDecline)),
-        "and before Decline"
-    );
+    // The label and the value are two elements; both are measured, the
+    // value being what the person compares.
+    let accept = reading_index(&view, text(UiText::CardAccept));
+    let decline = reading_index(&view, text(UiText::CardDecline));
+    for (what, at) in [
+        ("label", reading_index(&view, text(UiText::Fingerprint))),
+        ("value", reading_index(&view, "0123456789abcdef")),
+    ] {
+        assert!(
+            at < accept,
+            "the fingerprint's {what} is read before Accept"
+        );
+        assert!(at < decline, "and before Decline");
+    }
     assert!(
         !view.window().get_focus_id().starts_with("proposal-accept"),
         "Accept is not the initial focus"

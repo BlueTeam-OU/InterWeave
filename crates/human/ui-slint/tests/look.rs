@@ -196,9 +196,9 @@ fn pairs(p: &Palette<'_>) -> Vec<(&'static str, Color, Color, f64)> {
         ),
         ("error on surface", p.get_error(), p.get_surface(), 4.5),
         // The card proposal (design 2026-10-21 section 8): its text on
-        // surface-container, the same-name warning and a key change in
-        // error, the PeerId in the code font, and the neutral avatar's
-        // figure on surface-variant.
+        // surface-container, the same-name warning in error, the PeerId
+        // in the code font, and the neutral avatar's figure on
+        // surface-variant.
         (
             "on-surface on surface-container",
             p.get_on_surface(),

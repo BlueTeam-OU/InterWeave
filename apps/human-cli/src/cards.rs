@@ -71,7 +71,6 @@ fn key_value(key: &KeyView) -> Value {
     match key {
         KeyView::New => json!({ "state": "new" }),
         KeyView::Same => json!({ "state": "same" }),
-        KeyView::Changed { recorded } => json!({ "state": "changed", "recorded": recorded }),
     }
 }
 
@@ -124,9 +123,6 @@ fn proposal(p: &ProposalItem, key: &ConversationKey, status: &str, json: bool) -
     match &p.key {
         KeyView::New => out.push_str(" (new on this route)"),
         KeyView::Same => out.push_str(" (as recorded)"),
-        KeyView::Changed { recorded } => {
-            let _ = write!(out, " (CHANGED: recorded {recorded})");
-        }
     }
     out.push('\n');
     match &p.accept {

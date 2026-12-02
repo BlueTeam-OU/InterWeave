@@ -17,8 +17,12 @@
 //!   photo whose source is the person's, or unknown (every contact from
 //!   before v9 was typed), stays;
 //! - a route's identity key is recorded by the first accepted card and
-//!   replaced only by an accepted card with another key, which the
-//!   person accepted as a key change, on that route alone.
+//!   never replaced: an `EndpointId` derives from its key (ADR-0067
+//!   decision 5, which withdrew ADR-0063 decision 4's key change), so a
+//!   card with another key is another route, and a recorded key that
+//!   differs from its own route's card is a damaged row, refused as
+//!   [`StoreError::Corrupt`] with nothing written
+//!   (`a_recorded_key_that_differs_from_its_routes_card_is_refused_and_nothing_is_written`).
 
 use rusqlite::{OptionalExtension as _, params};
 
@@ -167,11 +171,29 @@ pub enum KeyStanding {
     Unrecorded,
     /// The card carries the recorded key: the same identity.
     Same,
-    /// The card carries another key: a key change, the person's to decide.
-    Changed {
-        /// The key the route records.
-        recorded: [u8; 32],
-    },
+}
+
+/// How `card_key` stands against the key its route records.
+///
+/// No third standing exists: the card's endpoint derives from its key,
+/// checked before a card reaches the store (chat-protocol's
+/// `a_card_whose_key_does_not_derive_its_endpoint_is_malformed`,
+/// transport-client's
+/// `a_card_under_another_endpoints_key_is_counted_and_never_stored`), so
+/// a route recording another key is a damaged row, never a key change to
+/// offer (ADR-0067 decision 5), and is refused
+/// (`a_recorded_key_that_differs_from_its_routes_card_is_refused_and_nothing_is_written`).
+fn key_standing(
+    recorded: Option<[u8; 32]>,
+    card_key: &[u8; 32],
+) -> Result<KeyStanding, StoreError> {
+    match recorded {
+        None => Ok(KeyStanding::Unrecorded),
+        Some(k) if &k == card_key => Ok(KeyStanding::Same),
+        Some(_) => Err(StoreError::Corrupt(
+            "a route records an identity key its endpoint does not derive from".to_owned(),
+        )),
+    }
 }
 
 /// What a received card would do, for its proposal (`human-client-ui.md`
@@ -610,19 +632,26 @@ impl HumanStore {
     /// What `card` would do if accepted, for its proposal.
     ///
     /// # Errors
-    /// A storage error.
+    /// A storage error, or [`StoreError::Corrupt`] when the card's route
+    /// records another key, which only a damaged row can (see
+    /// `key_standing` for the tests that hold both halves).
     pub fn card_standing(&self, card: &AcceptedCard<'_>) -> Result<CardStanding, StoreError> {
         self.lock().card_standing(card)
     }
 
     /// Accept `card`: update the contact holding its route, or create one.
     ///
-    /// The person accepted what [`HumanStore::card_standing`] showed them,
-    /// a key change included, so the route's key becomes the card's. A
-    /// name or photo the person wrote stays.
+    /// The person accepted what [`HumanStore::card_standing`] showed them.
+    /// A route that records no key records the card's; a recorded key is
+    /// never replaced
+    /// (`a_recorded_key_that_differs_from_its_routes_card_is_refused_and_nothing_is_written`).
+    /// A name or photo the person wrote stays.
     ///
     /// # Errors
-    /// A storage error; nothing is written then.
+    /// A storage error, or [`StoreError::Corrupt`] when the card's route
+    /// records another key, which only a damaged row can (see
+    /// `key_standing`); nothing is written then, the transaction being
+    /// dropped uncommitted.
     pub fn accept_card(
         &mut self,
         card: &AcceptedCard<'_>,
@@ -1036,19 +1065,17 @@ impl Core {
         card: &AcceptedCard<'_>,
     ) -> Result<CardStanding, StoreError> {
         let updates = self.contact_for_route(card.peer, card.endpoint)?;
-        let key = match updates
-            .as_ref()
-            .and_then(|c| {
-                c.routes
-                    .iter()
-                    .find(|r| &r.peer == card.peer && &r.endpoint == card.endpoint)
-            })
-            .and_then(|r| r.identity_key)
-        {
-            None => KeyStanding::Unrecorded,
-            Some(k) if k == card.identity_key => KeyStanding::Same,
-            Some(recorded) => KeyStanding::Changed { recorded },
-        };
+        let key = key_standing(
+            updates
+                .as_ref()
+                .and_then(|c| {
+                    c.routes
+                        .iter()
+                        .find(|r| &r.peer == card.peer && &r.endpoint == card.endpoint)
+                })
+                .and_then(|r| r.identity_key),
+            &card.identity_key,
+        )?;
         // Three indexed reads of names, never every contact decoded per
         // card (schema v10): by the route index, the three name-key
         // indexes (v12) and the identity-key index, each excluding the contact Accept
@@ -1126,6 +1153,9 @@ impl Core {
                 )
                 .optional()?;
             let accepted = if let Some((contact_id, recorded)) = held {
+                // A refused key returns before the commit, so the dropped
+                // transaction leaves every row as it was.
+                let key = key_standing(key_of(recorded.clone())?, &card.identity_key)?;
                 let before: ContactValues = tx.query_row(
                     "SELECT display_name, name_source, name_at, photo, photo_source, photo_at, updated_at
                        FROM contacts WHERE contact_id = ?1",
@@ -1148,13 +1178,8 @@ impl Core {
                     peer: card.peer.as_str().to_owned(),
                     endpoint: card.endpoint.as_str().to_owned(),
                     before: Box::new(before),
-                    key: recorded.clone(),
+                    key: recorded,
                 });
-                let key = match key_of(recorded)? {
-                    None => KeyStanding::Unrecorded,
-                    Some(k) if k == card.identity_key => KeyStanding::Same,
-                    Some(recorded) => KeyStanding::Changed { recorded },
-                };
                 let (name_source, photo_source): (Option<String>, Option<String>) = tx.query_row(
                     "SELECT name_source, photo_source FROM contacts WHERE contact_id = ?1",
                     params![contact_id],
@@ -1195,16 +1220,22 @@ impl Core {
                         ],
                     )?;
                 }
-                tx.execute(
-                    "UPDATE contact_routes SET identity_key = ?3
-                      WHERE local_endpoint_id = ?4 AND peer_id = ?1 AND endpoint_id = ?2",
-                    params![
-                        card.peer.as_str(),
-                        card.endpoint.as_str(),
-                        card.identity_key.as_slice(),
-                        local
-                    ],
-                )?;
+                // The first card records the key; a recorded one is the
+                // card's already, and is never written over
+                // (`a_recorded_key_that_differs_from_its_routes_card_is_refused_and_nothing_is_written`,
+                // `the_first_card_on_an_unrecorded_route_records_its_key_and_its_undo_writes_back_none`).
+                if key == KeyStanding::Unrecorded {
+                    tx.execute(
+                        "UPDATE contact_routes SET identity_key = ?3
+                          WHERE local_endpoint_id = ?4 AND peer_id = ?1 AND endpoint_id = ?2",
+                        params![
+                            card.peer.as_str(),
+                            card.endpoint.as_str(),
+                            card.identity_key.as_slice(),
+                            local
+                        ],
+                    )?;
+                }
                 Accepted {
                     contact_id,
                     created: false,
