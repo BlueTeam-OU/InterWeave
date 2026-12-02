@@ -109,40 +109,92 @@ impl Slots {
     }
 }
 
-/// A connection's write half holding the connection's [`Slot`]: the slot
-/// is released BEFORE the server's half of the stream ends, at the
-/// writer's `shutdown` and at its drop alike (`LOCAL-IPC.md` §Multiple
-/// clients, A 2026-12-02). A client that read the server's end of stream
-/// after its orderly close may therefore open again and is not refused
-/// `Overloaded` for the connection it closed, which the admin port's
-/// awaited close rests on (`LOCAL-CLIENT.md` §5).
+/// A connection's place, shared by its task and its write half: the slot
+/// is released when BOTH the connection has ended (`run` has finished
+/// with its session, its port and its calls) AND its write half is done
+/// (shut or dropped), at whichever comes second, and before that second
+/// one reaches the stream (`LOCAL-IPC.md` §Multiple clients, A 2026-12-02).
 ///
-/// Both ends go through here, so no path frees the place after the
-/// stream's end: the writer's own `shutdown` when it ends, its drop when
-/// it is aborted at `CLOSE_GRACE` (the write half then ends only as it is
-/// dropped, after the slot), and `hello`'s refusal, which shuts the same
-/// wrapper. Pinned by `the_slot_is_released_before_the_stream_is_shut` and
+/// At a client's orderly close the connection ends first -- the writer
+/// reads its control lane's end only once `end` has dropped the lane --
+/// so the place is freed as the writer shuts, before the server's half of
+/// the stream ends, and a client that read that end may open again
+/// without being refused `Overloaded` for the connection it closed, which
+/// the admin port's awaited close rests on (`LOCAL-CLIENT.md` §5). The
+/// writer aborted at `CLOSE_GRACE` is the same moment by its drop. Pinned
+/// by `the_slot_is_released_before_the_stream_is_shut` and
 /// `the_slot_is_released_before_the_stream_is_dropped`, and over a socket
 /// by `item_16_an_admin_close_frees_its_place_before_the_stream_ends`
-/// (`tests/local-client-conformance`). As the gap was found, the slot was
-/// dropped at the end of the connection's task, after the writer had
-/// ended the stream, so a client that read to the end could still be
-/// refused its next open.
+/// (`tests/local-client-conformance`).
 ///
-/// Freeing the place before a writer that is still flushing ends costs
-/// nothing at the limits: a write half is shut only once the writer is
-/// done, and dropped only at the end of its bound.
-pub(crate) struct Releasing<W> {
+/// A writer that gives up first -- a client that stopped reading, its
+/// write stalled past `write_stall` -- ends the stream while the
+/// connection may still hold a session and run calls: the place is then
+/// kept until the connection has ended, so the server never admits past
+/// its limits while the old connection is still served
+/// (`a_writer_that_gives_up_first_keeps_the_place_until_the_end`, and over
+/// a socket `a_stalled_connection_keeps_its_place_until_its_session_closed`).
+/// As the gap was found, the slot was dropped at the end of the
+/// connection's task, after the writer had ended the stream, so a client
+/// that read to the end could still be refused its next open; and the
+/// first fix freed it at any writer's end, a stalled one's included.
+pub(crate) struct Place {
+    state: Mutex<PlaceState>,
+}
+
+struct PlaceState {
     slot: Option<Slot>,
+    ended: bool,
+    written: bool,
+}
+
+impl Place {
+    pub(crate) fn new(slot: Slot) -> Arc<Self> {
+        Arc::new(Self {
+            state: Mutex::new(PlaceState {
+                slot: Some(slot),
+                ended: false,
+                written: false,
+            }),
+        })
+    }
+
+    /// The connection is no longer served: nothing of it holds a session,
+    /// a port or a call any more.
+    pub(crate) fn ended(&self) {
+        self.mark(|state| state.ended = true);
+    }
+
+    fn written(&self) {
+        self.mark(|state| state.written = true);
+    }
+
+    fn mark(&self, set: impl FnOnce(&mut PlaceState)) {
+        let freed = {
+            let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+            set(&mut state);
+            if state.ended && state.written {
+                state.slot.take()
+            } else {
+                None
+            }
+        };
+        // Outside the place's lock: the slot's own drop takes the slots'.
+        drop(freed);
+    }
+}
+
+/// A connection's write half carrying its [`Place`]: it marks the place
+/// written at its `shutdown` and at its drop, before either reaches the
+/// stream.
+pub(crate) struct Releasing<W> {
+    place: Arc<Place>,
     inner: W,
 }
 
 impl<W> Releasing<W> {
-    pub(crate) const fn new(inner: W, slot: Slot) -> Self {
-        Self {
-            slot: Some(slot),
-            inner,
-        }
+    pub(crate) const fn new(inner: W, place: Arc<Place>) -> Self {
+        Self { place, inner }
     }
 }
 
@@ -162,7 +214,7 @@ impl<W: AsyncWrite + Unpin> AsyncWrite for Releasing<W> {
     fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
         // The place first: the client may read the end of stream the
         // moment the shutdown is made.
-        drop(self.slot.take());
+        self.place.written();
         Pin::new(&mut self.inner).poll_shutdown(cx)
     }
 }
@@ -171,7 +223,7 @@ impl<W> Drop for Releasing<W> {
     /// Runs before `inner` is dropped, which ends the stream when nothing
     /// shut it first.
     fn drop(&mut self) {
-        drop(self.slot.take());
+        self.place.written();
     }
 }
 
@@ -317,23 +369,24 @@ mod tests {
 
     type Records = (Arc<Mutex<Option<usize>>>, Arc<Mutex<Option<usize>>>);
 
-    /// An admin connection's write half holding its slot, at a limit of
+    /// An admin connection's write half carrying its place, at a limit of
     /// one, with what it records.
-    fn watched() -> (Arc<Slots>, Releasing<Watched>, Records) {
+    fn watched() -> (Arc<Slots>, Arc<Place>, Releasing<Watched>, Records) {
         let (slots, _) = slots(16, 1);
         let slot = slots
             .admit(Some(OWNER), OWNER, AuthorityDomain::Admin)
             .expect("the one admin slot");
         let records: Records = Default::default();
+        let place = Place::new(slot);
         let write = Releasing::new(
             Watched {
                 slots: Arc::clone(&slots),
                 shut: Arc::clone(&records.0),
                 dropped: Arc::clone(&records.1),
             },
-            slot,
+            Arc::clone(&place),
         );
-        (slots, write, records)
+        (slots, place, write, records)
     }
 
     /// The server's half of the stream is shut only after the place is
@@ -344,7 +397,8 @@ mod tests {
     #[tokio::test]
     async fn the_slot_is_released_before_the_stream_is_shut() {
         use tokio::io::AsyncWriteExt as _;
-        let (slots, mut write, (shut, _)) = watched();
+        let (slots, place, mut write, (shut, _)) = watched();
+        place.ended();
         assert_eq!(
             held(&slots),
             1,
@@ -373,7 +427,8 @@ mod tests {
     /// frees the place before the drop ends the stream.
     #[test]
     fn the_slot_is_released_before_the_stream_is_dropped() {
-        let (slots, write, (_, dropped)) = watched();
+        let (slots, place, write, (_, dropped)) = watched();
+        place.ended();
         assert_eq!(
             held(&slots),
             1,
@@ -385,5 +440,58 @@ mod tests {
             Some(0),
             "freed before the drop reached the stream"
         );
+    }
+
+    /// A writer that gives up before the connection has ended -- a client
+    /// that stopped reading -- does not free the place: the stream is
+    /// shut with the slot still held and an open refused `Full`, and only
+    /// the connection's end frees it. The control: the same open is
+    /// admitted once the end is marked.
+    #[tokio::test]
+    async fn a_writer_that_gives_up_first_keeps_the_place_until_the_end() {
+        use tokio::io::AsyncWriteExt as _;
+        let (slots, place, mut write, (shut, dropped)) = watched();
+        write.shutdown().await.expect("shut");
+        drop(write);
+        assert_eq!(
+            *shut.lock().unwrap_or_else(PoisonError::into_inner),
+            Some(1),
+            "held when the stalled writer shut the stream"
+        );
+        assert_eq!(
+            *dropped.lock().unwrap_or_else(PoisonError::into_inner),
+            Some(1),
+            "held when the stalled writer was dropped"
+        );
+        assert_eq!(
+            slots
+                .admit(Some(OWNER), OWNER, AuthorityDomain::Admin)
+                .err(),
+            Some(Refusal::Full),
+            "refused while the connection is still served"
+        );
+        place.ended();
+        assert_eq!(held(&slots), 0, "freed at the connection's end");
+        assert!(
+            slots
+                .admit(Some(OWNER), OWNER, AuthorityDomain::Admin)
+                .is_ok()
+        );
+    }
+
+    /// A place whose connection ended and whose writer never finished --
+    /// the task cancelled with both handles -- is freed when the last
+    /// handle goes, never leaked.
+    #[test]
+    fn a_place_dropped_unfinished_frees_its_slot() {
+        let (slots, place, write, _) = watched();
+        drop(place);
+        assert_eq!(
+            held(&slots),
+            1,
+            "the control: the write half still holds it"
+        );
+        drop(write);
+        assert_eq!(held(&slots), 0);
     }
 }

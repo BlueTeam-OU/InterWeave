@@ -62,7 +62,7 @@ use tokio::net::UnixStream;
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinSet;
 
-use crate::admission::{Releasing, Slot};
+use crate::admission::{Place, Releasing, Slot};
 use crate::counters::Counters;
 use crate::frames::{FrameReader, Lanes, ReadError, spawn_writer};
 use crate::hello::{Established, ServerConfig, hello};
@@ -131,9 +131,10 @@ enum End {
     Stop,
 }
 
-/// Serve one admitted connection to its end. `slot` travels with the
-/// write half ([`Releasing`]) and is released before the server's half of
-/// the stream ends, however it ends (`LOCAL-IPC.md` §Multiple clients,
+/// Serve one admitted connection to its end. `slot` is the connection's
+/// [`Place`], shared with its write half ([`Releasing`]): released once
+/// the connection has ended and its writer is done, before the second of
+/// the two reaches the stream (`LOCAL-IPC.md` §Multiple clients,
 /// A 2026-12-02).
 pub(crate) async fn run<B>(
     stream: UnixStream,
@@ -148,13 +149,16 @@ pub(crate) async fn run<B>(
     B::Admin: Send + Sync + 'static,
 {
     let (read, write) = stream.into_split();
-    let mut write = Releasing::new(write, slot);
+    let place = Place::new(slot);
+    let mut write = Releasing::new(write, Arc::clone(&place));
     let mut reader = FrameReader::new(read);
     let (established, reply) = hello(&mut reader, domain, &binding, &shared.config).await;
     if let Some(bytes) = reply.and_then(|frame| frame.encode().ok()) {
         let _ = write.write_all(&bytes).await;
     }
     let Some(established) = established else {
+        // Refused at `hello`: nothing was served.
+        place.ended();
         let _ = write.shutdown().await;
         return;
     };
@@ -218,6 +222,10 @@ pub(crate) async fn run<B>(
     }
     let counters = Arc::clone(&connection.shared.counters);
     let held = connection.end(end, left_until).await;
+    // Nothing of the connection is served any more: its place may go as
+    // the writer finishes, or now if it gave up first
+    // (`a_stalled_connection_keeps_its_place_until_its_session_closed`).
+    place.ended();
     // The writer may be blocked on a client that no longer reads: it gets
     // CLOSE_GRACE to flush the close, and is aborted after, so the slot is
     // always released (#151 review, F1) -- by the write half it travels
