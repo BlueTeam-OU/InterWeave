@@ -692,7 +692,7 @@ fn over_the_offline_posture_a_settle_and_a_create_stop_at_their_first_call() {
         .collect();
     assert_eq!(
         tails,
-        [AddTold::WaitsSeed, AddTold::NoSeed, AddTold::NoSeed],
+        [AddTold::WaitsSeed, AddTold::NoSeed, AddTold::CreateNoSeed],
         "nothing made, ended or held"
     );
     assert!(

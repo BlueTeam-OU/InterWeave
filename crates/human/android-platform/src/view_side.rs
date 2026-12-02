@@ -2701,16 +2701,17 @@ mod tests {
 
     /// The start's one `Opened` for a keyed form the new roster may not
     /// have adopted: Create is offered at once, and the roster's answer
-    /// to a Create that comes before its seed -- `WaitsSeed`, or `NoSeed`
-    /// once the ask ended -- ends nothing and sends nothing: the form is
-    /// not running (Create no longer reads creating), Create waits, a
-    /// stop that follows ends nothing unknown and leaving is not inert.
-    /// Mutation: `ModelSide::add_told` ignoring `WaitsSeed` / `NoSeed`
+    /// to a Create that comes before its seed -- `CreateWaitsSeed`, or
+    /// `CreateNoSeed` once the ask ended -- ends nothing and sends
+    /// nothing: the form is not running (Create no longer reads
+    /// creating), Create waits, a stop that follows ends nothing unknown,
+    /// shows Try again and leaving is not inert. Mutation:
+    /// `ModelSide::add_told` ignoring `CreateWaitsSeed` / `CreateNoSeed`
     /// for a running Create -- the creating assert fails.
     #[test]
     fn a_create_before_the_new_rosters_seed_answers_is_not_left_running() {
         use interweave_human_ui_model::UiText;
-        for told in [AddTold::WaitsSeed, AddTold::NoSeed] {
+        for told in [AddTold::CreateWaitsSeed, AddTold::CreateNoSeed] {
             let hub = crate::Hub::new();
             let mut rx = hub_holding_two(&hub);
             let (mut side, pressed) = forming(true);
@@ -2747,10 +2748,50 @@ mod tests {
             );
             side.apply(ToView::Running(false)).expect("applied");
             assert_eq!(shown(&side).line_above, None, "nothing ended unknown");
+            assert!(
+                shown(&side).in_place.is_some_and(|p| p.try_again.is_some()),
+                "the stop shows Try again after {told:?}"
+            );
         }
     }
 
-    /// A Create told `WaitsSeed` leaves the form not running, so leaving
+    /// A `WaitsSeed` the start's `Opened` was answered, told after a
+    /// Create was sent, ends nothing: the seed is answered, the roster
+    /// starts the add and its end shows Done. Mutation: `ModelSide::add_told`
+    /// ending a running Create on `WaitsSeed` -- the form stays open and
+    /// the final assert fails.
+    #[test]
+    fn a_stale_opened_answer_does_not_end_the_create_sent_after_it() {
+        let hub = crate::Hub::new();
+        let mut rx = hub_holding_two(&hub);
+        let (mut side, pressed) = forming(true);
+        side.apply(ToView::Running(true)).expect("applied");
+        open_form(&mut side, &pressed);
+        sent_adds(&mut side, &hub, &mut rx);
+        side.apply(ToView::Add(AddTold::Offered)).expect("applied");
+        pressed.borrow_mut().1.extend([anna(), AddIntent::Create]);
+        assert!(matches!(
+            sent_adds(&mut side, &hub, &mut rx).as_slice(),
+            [AddAct::Create { .. }]
+        ));
+        side.apply(ToView::Add(AddTold::WaitsSeed))
+            .expect("applied");
+        side.apply(ToView::Add(AddTold::Offered)).expect("applied");
+        side.apply(ToView::Add(AddTold::Ended {
+            outcome: interweave_human_transport_client::AddOutcome::Created {
+                endpoint: other(),
+                alias: None,
+            },
+            card: None,
+        }))
+        .expect("applied");
+        assert!(
+            side.side().model().identities().add_form().is_none(),
+            "the add's end closed the form"
+        );
+    }
+
+    /// A Create told `CreateWaitsSeed` leaves the form not running, so leaving
     /// it goes: `Left` reaches the facade. Mutation: as above -- Leave is
     /// inert and nothing is sent.
     #[test]
@@ -2764,7 +2805,7 @@ mod tests {
         side.apply(ToView::Add(AddTold::Offered)).expect("applied");
         pressed.borrow_mut().1.extend([anna(), AddIntent::Create]);
         sent_adds(&mut side, &hub, &mut rx);
-        side.apply(ToView::Add(AddTold::WaitsSeed))
+        side.apply(ToView::Add(AddTold::CreateWaitsSeed))
             .expect("applied");
         pressed
             .borrow_mut()
