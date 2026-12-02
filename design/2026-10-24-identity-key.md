@@ -994,9 +994,10 @@ The person learns of the switch from `KeyReplaced` itself, on the new
 identity's page: it names both identities, and it is focused and so
 announced (§8). Cards §5.7.5's transition is not drawn for this switch
 on any platform (rust-ui-dev-02's QUESTION 01a238a2-cf2f, option (b)).
-That transition is only for the switch made by opening a notification
-of another identity, a switch the person did not make from inside the
-identity; here the person has just pressed Replace on the
+That transition is drawn only for the switch made by opening a
+notification of another identity. The person does not make that
+switch from inside the identity in front; here the person has just
+pressed Replace on the
 identity being replaced, and the result names where they are. No
 `ConfirmIdentitySwitched` snackbar shows either, whichever identity was
 in front when Replace was pressed. Where the old identity was in
