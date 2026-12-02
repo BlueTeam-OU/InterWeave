@@ -362,6 +362,10 @@ mod tests {
     // Written out beside `Held`'s, so a method added to the trait with a
     // default is noticed by the list `every_method_reaches_the_port_behind_the_gate`
     // keeps, not by this fake answering the default.
+    #[allow(
+        clippy::unused_async_trait_impl,
+        reason = "the trait's methods are futures; the fake answers at once"
+    )]
     impl AdminPort for Recording {
         fn port(&self) -> &LocalAdminPort {
             &self.port
