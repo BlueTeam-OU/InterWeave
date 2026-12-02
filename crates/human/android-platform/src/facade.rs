@@ -285,10 +285,12 @@ impl FacadeLoop {
         // identities. The Activity's pump sends them through
         // `ViewSide::take_add_acts`, which takes what the form's
         // `ModelSide` queued (one Create at a time, one Opened per
-        // opening or Try again, one preparation per photo choice, as
-        // the form's own rules allow) and hands each to `Hub::add`; no
-        // act is deduplicated by an in-flight set, as a command is, so
-        // the bound is the person's pressing, one act per press. The loop below
+        // opening, Try again or start, one preparation per photo
+        // choice, as the form's own rules allow; a preparation sent
+        // again for a start is the same choice, not a press) and hands
+        // each to `Hub::add`; no act is deduplicated by an in-flight
+        // set, as a command is, so what can wait is one act per press and
+        // per start. The loop below
         // takes every waiting command each turn, which is latency, not the
         // bound. The other direction is bounded (hub.rs `TO_VIEW`).
         let (commands, mut waiting) = mpsc::unbounded_channel();

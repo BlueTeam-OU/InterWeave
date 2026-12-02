@@ -498,7 +498,7 @@ impl Hub {
     /// over and the record is left to the next start's settle
     /// (`a_form_parked_for_a_view_that_is_gone_is_left_to_the_settle`).
     /// The slot is read first and the parked form second here and in
-    /// [`Self::attach`], so the two never wait on each other.
+    /// [`Self::attach`].
     pub(crate) fn park_form(&self, form: Option<ParkedForm>) {
         let slot = self.slot();
         let mut parked = self

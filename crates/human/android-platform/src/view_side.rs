@@ -2699,6 +2699,80 @@ mod tests {
         assert_eq!(sent_adds(&mut side, &hub, &mut rx), [AddAct::Opened]);
     }
 
+    /// The start's one `Opened` for a keyed form the new roster may not
+    /// have adopted: Create is offered at once, and the roster's answer
+    /// to a Create that comes before its seed -- `WaitsSeed`, or `NoSeed`
+    /// once the ask ended -- ends nothing and sends nothing: the form is
+    /// not running (Create no longer reads creating), Create waits, a
+    /// stop that follows ends nothing unknown and leaving is not inert.
+    /// Mutation: `ModelSide::add_told` ignoring `WaitsSeed` / `NoSeed`
+    /// for a running Create -- the creating assert fails.
+    #[test]
+    fn a_create_before_the_new_rosters_seed_answers_is_not_left_running() {
+        use interweave_human_ui_model::UiText;
+        for told in [AddTold::WaitsSeed, AddTold::NoSeed] {
+            let hub = crate::Hub::new();
+            let mut rx = hub_holding_two(&hub);
+            let (mut side, pressed) = forming(true);
+            side.apply(ToView::Running(true)).expect("applied");
+            open_form(&mut side, &pressed);
+            sent_adds(&mut side, &hub, &mut rx);
+            side.apply(ToView::Add(AddTold::Offered)).expect("applied");
+            pressed.borrow_mut().1.extend([anna(), AddIntent::Create]);
+            assert!(matches!(
+                sent_adds(&mut side, &hub, &mut rx).as_slice(),
+                [AddAct::Create { .. }]
+            ));
+            side.apply(ToView::Add(AddTold::NotStarted))
+                .expect("applied");
+            side.apply(ToView::Running(false)).expect("applied");
+            side.apply(ToView::Running(true)).expect("applied");
+            assert_eq!(sent_adds(&mut side, &hub, &mut rx), [AddAct::Opened]);
+            // The new roster's seed is not answered: a Create that waits.
+            pressed.borrow_mut().1.push(AddIntent::Create);
+            assert!(matches!(
+                sent_adds(&mut side, &hub, &mut rx).as_slice(),
+                [AddAct::Create { .. }]
+            ));
+            side.apply(ToView::Add(told.clone())).expect("applied");
+            let creating = shown(&side)
+                .create
+                .and_then(|c| c.name)
+                .map(|n| n.text == UiText::IdentityCreating);
+            assert_ne!(creating, Some(true), "not creating after {told:?}");
+            pressed.borrow_mut().1.push(AddIntent::Create);
+            assert!(
+                sent_adds(&mut side, &hub, &mut rx).is_empty(),
+                "Create waits for the seed after {told:?}"
+            );
+            side.apply(ToView::Running(false)).expect("applied");
+            assert_eq!(shown(&side).line_above, None, "nothing ended unknown");
+        }
+    }
+
+    /// A Create told `WaitsSeed` leaves the form not running, so leaving
+    /// it goes: `Left` reaches the facade. Mutation: as above -- Leave is
+    /// inert and nothing is sent.
+    #[test]
+    fn a_form_whose_create_waited_for_the_seed_can_be_left() {
+        let hub = crate::Hub::new();
+        let mut rx = hub_holding_two(&hub);
+        let (mut side, pressed) = forming(true);
+        side.apply(ToView::Running(true)).expect("applied");
+        open_form(&mut side, &pressed);
+        sent_adds(&mut side, &hub, &mut rx);
+        side.apply(ToView::Add(AddTold::Offered)).expect("applied");
+        pressed.borrow_mut().1.extend([anna(), AddIntent::Create]);
+        sent_adds(&mut side, &hub, &mut rx);
+        side.apply(ToView::Add(AddTold::WaitsSeed))
+            .expect("applied");
+        pressed
+            .borrow_mut()
+            .1
+            .extend([AddIntent::Leave, AddIntent::Discard(true)]);
+        assert_eq!(sent_adds(&mut side, &hub, &mut rx), [AddAct::Left]);
+    }
+
     /// A stop the lock follows shows the stopped model again, and the
     /// form open under it with it: carried back from the model shown in
     /// the meantime. Mutation: `show_kept` not carrying it back -- the

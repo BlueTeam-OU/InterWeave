@@ -496,7 +496,7 @@ mod tests {
     }
 
     /// Every method of the trait, in the order of [`METHODS`], `add_endpoint`
-    /// only when `with_add`.
+    /// too when `with_add`.
     async fn call_every_method(held: &Held<Recording>, with_add: bool) {
         let _ = held.status().await;
         let _ = held.leases().await;
