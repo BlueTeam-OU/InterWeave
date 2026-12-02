@@ -12,11 +12,12 @@
 //! not just write.
 //!
 //! What this does not prove: that a read lands inside any one statement
-//! of the desktop's -- the runs are as many as fit, measured by count,
-//! not placed -- and Android, whose store no command line reads.
+//! of the desktop's -- a run is placed only against the case's own
+//! phases (each start, each batch of writes), not against the desktop's
+//! statements -- and Android, whose store no command line reads.
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use crate::common::{Home, human, package_binary};
@@ -47,24 +48,26 @@ impl ListRun {
     /// and its advertise assertion) beside this one -- is run again after
     /// a pause, at most [`OVERLOADED_RETRIES`] times, and counted: that is
     /// the daemon's bound, not the store's, which this case is about.
-    fn run(&self, overloaded: &mut usize) -> std::process::Output {
+    /// The run's time is its last try's, the one whose output is judged.
+    fn run(&self, overloaded: &mut usize) -> Ran {
         for _ in 0..OVERLOADED_RETRIES {
-            let out = self.run_once();
-            if out.status.code() == Some(1)
-                && String::from_utf8_lossy(&out.stderr).contains("refused: Overloaded")
+            let ran = self.run_once();
+            if ran.out.status.code() == Some(1)
+                && String::from_utf8_lossy(&ran.out.stderr).contains("refused: Overloaded")
             {
                 *overloaded += 1;
                 std::thread::sleep(Duration::from_millis(250));
                 continue;
             }
-            return out;
+            return ran;
         }
         self.run_once()
     }
 
-    fn run_once(&self) -> std::process::Output {
+    fn run_once(&self) -> Ran {
         let roots = &self.roots;
-        std::process::Command::new(&self.binary)
+        let started = Instant::now();
+        let out = std::process::Command::new(&self.binary)
             .env_clear()
             .env("XDG_CONFIG_HOME", &roots.config_home)
             .env("XDG_DATA_HOME", &roots.data_home)
@@ -77,17 +80,88 @@ impl ListRun {
             .args(["--profile", &self.profile, "identities", "list", "--json"])
             .stdin(std::process::Stdio::null())
             .output()
-            .expect("interweave-human runs")
+            .expect("interweave-human runs");
+        Ran {
+            started,
+            ended: Instant::now(),
+            out,
+        }
     }
 }
 
 /// How many times one run is tried again for the daemon's admin bound.
 const OVERLOADED_RETRIES: usize = 5;
 
-/// A run, when it started, and what it printed.
+/// A run, when its process started and ended, and what it printed.
 struct Ran {
     started: Instant,
+    ended: Instant,
     out: std::process::Output,
+}
+
+/// When each finished run's process was alive, shared with the case so
+/// it can wait for a run before it starts the desktop and after the last
+/// write.
+type Finished = Arc<Mutex<Vec<(Instant, Instant)>>>;
+
+/// Waits until a finished run satisfies `met`, for at most a minute.
+async fn until_run(finished: &Finished, what: &str, met: impl Fn(Instant, Instant) -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        if finished
+            .lock()
+            .expect("the runs")
+            .iter()
+            .any(|&(started, ended)| met(started, ended))
+        {
+            return;
+        }
+        assert!(Instant::now() < deadline, "no run {what} in a minute");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+/// Holds a batch after its first message until a whole run fits between
+/// that message and the rest, so the batch's phase is met by placement
+/// and not by the pace of the loop: a run the daemon refuses `Overloaded`
+/// pauses the loop longer than a batch of writes takes on a fast host.
+async fn mid_batch(finished: &Finished) {
+    let delivered = Instant::now();
+    until_run(finished, "inside a batch", |started, _| {
+        started >= delivered
+    })
+    .await;
+}
+
+/// A span of the case's own that the runs must meet: some run's process
+/// alive at an instant inside it.
+struct Phase {
+    name: &'static str,
+    from: Instant,
+    to: Instant,
+}
+
+impl Phase {
+    fn met_by(&self, ran: &Ran) -> bool {
+        ran.started <= self.to && ran.ended >= self.from
+    }
+}
+
+/// Every phase and every run, in milliseconds from `t0`.
+fn timeline(t0: Instant, phases: &[Phase], runs: &[Ran]) -> String {
+    let ms = |at: Instant| at.saturating_duration_since(t0).as_millis();
+    let phases = phases.iter().map(|phase| {
+        format!(
+            "phase {}: {}..{} ms",
+            phase.name,
+            ms(phase.from),
+            ms(phase.to)
+        )
+    });
+    let runs = runs
+        .iter()
+        .map(|ran| format!("run: {}..{} ms", ms(ran.started), ms(ran.ended)));
+    phases.chain(runs).collect::<Vec<_>>().join("\n")
 }
 
 fn said(out: &std::process::Output) -> String {
@@ -115,7 +189,14 @@ const STORE_TROUBLE: [&str; 3] = ["storage degraded", "could not", " failed: "];
 /// 0 and is never refused for the desktop's lock; every run from the
 /// first lease on reads the record (no note) and prints the first
 /// identity; both desktops lease, commit every message and log nothing of
-/// a store that failed or degraded. Mutation: the list taking the human
+/// a store that failed or degraded. The control is placement, not a count
+/// of runs, which measures the host's speed: a run ended before the first
+/// start, a run was alive during each start (start to lease) and each
+/// batch of writes (lease to the batch's last row), and a run started
+/// after the last row. The case waits for the first, the last and a run
+/// inside each batch; a run during a start is the loop's pace alone (a
+/// start took 700-850 ms here, the loop's longest gap about 620 ms).
+/// Mutation: the list taking the human
 /// client's lock as the data verbs do -- seen failing as the desktop's
 /// start refused, "this profile's window is already open", its lease
 /// never held (a run while a desktop holds the lock would exit 4).
@@ -125,13 +206,19 @@ async fn identities_list_runs_while_the_desktop_holds_the_store_and_writes() {
     let lister = ListRun::of(&world.a);
     let stop = Arc::new(AtomicBool::new(false));
     let loop_stop = Arc::clone(&stop);
+    let finished = Finished::default();
+    let loop_finished = Arc::clone(&finished);
+    let t0 = Instant::now();
     let looped = std::thread::spawn(move || {
         let mut runs = Vec::new();
         let mut overloaded = 0;
         while !loop_stop.load(Ordering::Relaxed) {
-            let started = Instant::now();
-            let out = lister.run(&mut overloaded);
-            runs.push(Ran { started, out });
+            let ran = lister.run(&mut overloaded);
+            loop_finished
+                .lock()
+                .expect("the runs")
+                .push((ran.started, ran.ended));
+            runs.push(ran);
             // Paced: back to back, the runs' admin connections outran the
             // daemon's release of them and one was refused `Overloaded`
             // (seen once in seven runs of this case), a bound of the
@@ -141,6 +228,8 @@ async fn identities_list_runs_while_the_desktop_holds_the_store_and_writes() {
         (runs, overloaded)
     });
 
+    until_run(&finished, "before the first start", |_, _| true).await;
+    let first_start = Instant::now();
     let mut first = app::start(&world.a);
     until_lease(&world.a.binding(), true, &first).await;
     let leased = Instant::now();
@@ -150,20 +239,35 @@ async fn identities_list_runs_while_the_desktop_holds_the_store_and_writes() {
         let message = envelope(serial, "while the list runs");
         peer.deliver(&world.a_peer, Some(human()), &message, || world.logs())
             .await;
+        if serial == 1 {
+            mid_batch(&finished).await;
+        }
     }
     until_rows(&world.a, "unread_inbound", 5, || first.log()).await;
+    let first_written = Instant::now();
     assert!(first.terminate().success(), "{}", first.log());
 
+    let second_start = Instant::now();
     let mut second = app::start(&world.a);
     until_lease(&world.a.binding(), true, &second).await;
+    let second_leased = Instant::now();
     for serial in 6..=10 {
         let message = envelope(serial, "while the list runs again");
         peer.deliver(&world.a_peer, Some(human()), &message, || world.logs())
             .await;
+        if serial == 6 {
+            mid_batch(&finished).await;
+        }
     }
     until_rows(&world.a, "unread_inbound", 10, || second.log()).await;
-    // A few turns of the window's loop over what it committed.
+    let second_written = Instant::now();
+    // A few turns of the window's loop over what it committed, and a run
+    // started after the last row.
     tokio::time::sleep(Duration::from_secs(1)).await;
+    until_run(&finished, "after the last row", |started, _| {
+        started >= second_written
+    })
+    .await;
 
     stop.store(true, Ordering::Relaxed);
     let (runs, overloaded) = looped.join().expect("the loop");
@@ -175,8 +279,46 @@ async fn identities_list_runs_while_the_desktop_holds_the_store_and_writes() {
     assert!(second.running(), "{}", second.report());
     assert!(second.terminate().success(), "{}", second.log());
 
-    // The control: enough runs to have met both starts and the writes.
-    assert!(runs.len() >= 20, "only {} runs", runs.len());
+    // The control: the runs met both starts and both batches of writes.
+    let phases = [
+        Phase {
+            name: "the first start",
+            from: first_start,
+            to: leased,
+        },
+        Phase {
+            name: "the first writes",
+            from: leased,
+            to: first_written,
+        },
+        Phase {
+            name: "the second start",
+            from: second_start,
+            to: second_leased,
+        },
+        Phase {
+            name: "the second writes",
+            from: second_leased,
+            to: second_written,
+        },
+    ];
+    eprintln!("{}", timeline(t0, &phases, &runs));
+    assert!(
+        runs.iter().any(|ran| ran.ended <= first_start),
+        "no run before the first start"
+    );
+    for phase in &phases {
+        assert!(
+            runs.iter().any(|ran| phase.met_by(ran)),
+            "no run met {}:\n{}",
+            phase.name,
+            timeline(t0, &phases, &runs)
+        );
+    }
+    assert!(
+        runs.iter().any(|ran| ran.started >= second_written),
+        "no run after the last row"
+    );
     for ran in &runs {
         assert_eq!(ran.out.status.code(), Some(0), "{}", said(&ran.out));
     }

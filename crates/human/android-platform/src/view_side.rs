@@ -2305,6 +2305,84 @@ mod tests {
         );
     }
 
+    /// After OK, the delete refused, the service stops -- its facade's
+    /// thread ends -- and starts again in the same process (the RESTART
+    /// hook, a Stay-reachable restart, Try again): a view made then, whose
+    /// own side never heard OK, attaches to the new facade, whose start
+    /// carries the row's counts again, and shows no banner (design
+    /// section 5, requirement 4: none again in the session, across later
+    /// starts, the delete refused included). The hub's acknowledgement is
+    /// what tells it. Mutation: unsetting it when a facade ends or starts
+    /// fails the assertion.
+    #[test]
+    fn a_view_made_after_the_service_starts_again_shows_no_notice() {
+        let (hub, generation, _rx, mut side, _link, ok) = shown();
+        press_ok(&hub, &mut side, &ok);
+        hub.update(
+            generation,
+            &me(),
+            Update::Failed {
+                command: Command::ForgetMigrated,
+                why: Failure::StorageUnavailable,
+            },
+        );
+
+        hub.retire(generation);
+        hub.ended(generation);
+        let (commands, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let later = hub.started(
+            commands,
+            Held {
+                held: vec![me(), other()],
+                front: me(),
+            },
+        );
+        assert_ne!(later, generation, "control: a later facade");
+
+        let again = made_again(&hub, later, &[me(), other()]);
+        assert!(
+            !again.side().model().migrated_banner(),
+            "a view made at a later start of the service"
+        );
+        assert!(
+            !again
+                .side()
+                .model_of(&other())
+                .expect("held")
+                .migrated_banner(),
+            "nor the identity behind"
+        );
+    }
+
+    /// The model a stop set aside, showing the banner, is shown again
+    /// when authentication is needed while nothing runs (`show_kept`); an
+    /// acknowledgement the view heard while stopped -- the hub's word,
+    /// replayed at a reattach or said as OK was handed over -- reached
+    /// only the model shown then, and the kept one is told it as it comes
+    /// back: no banner. The control shows the kept model carrying the
+    /// banner without the word. Mutation: deleting `show_kept`'s telling
+    /// fails the last assertion.
+    #[test]
+    fn a_kept_model_shown_again_after_ok_shows_no_notice() {
+        let kept_after = |acknowledged: bool| {
+            let (hub, generation, _rx, mut side, mut link, _ok) = shown();
+            hub.retire(generation);
+            drain(&mut side, &mut link);
+            assert!(
+                !side.side().model().migrated_banner(),
+                "control: the model made at the stop has no counts"
+            );
+            if acknowledged {
+                side.apply(ToView::MigratedAcknowledged).expect("applied");
+            }
+            side.apply(ToView::AuthenticationNeeded(true))
+                .expect("applied");
+            side.side().model().migrated_banner()
+        };
+        assert!(kept_after(false), "control: the kept model shows it");
+        assert!(!kept_after(true), "the kept model is told OK");
+    }
+
     /// OK's command still queued for the facade when a view attaches
     /// again, and the facade's relist -- read before it drains its
     /// commands -- carrying the counts: the new model shows no banner.

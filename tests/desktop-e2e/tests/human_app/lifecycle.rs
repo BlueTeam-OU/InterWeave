@@ -76,6 +76,45 @@ async fn an_interrupt_ends_the_client_as_a_terminate_does() {
     );
 }
 
+/// The client this suite starts -- the workspace's test build, or the
+/// package's when `INTERWEAVE_PACKAGE_BIN` names one -- carries no
+/// write-refusal hook: SIGUSR1 takes its default action and ends the
+/// process by that signal. A build whose graph turns the app's
+/// `test-hooks` on (a self dev-dependency with the feature, say) installs
+/// a handler instead (`apps/human-desktop/src/refuse_writes.rs`), the
+/// client keeps running, and this fails on its exit.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_client_this_suite_starts_has_no_write_refusal_hook() {
+    use std::os::unix::process::ExitStatusExt as _;
+
+    let home = home();
+    let mut daemon = home.start(&[]);
+    daemon.serving(&home).await;
+    let binding = home.binding();
+
+    let mut app = human_app::start(&home);
+    // The facade asks for the lease from window::run, which run.rs calls
+    // after it would have installed the hook.
+    human_app::until_lease(&binding, true, &app).await;
+
+    let status = app.signal("USR1");
+    assert_eq!(
+        status.signal(),
+        Some(SIGUSR1),
+        "SIGUSR1's default action ended the client: {status:?}: {}",
+        app.log()
+    );
+    assert!(
+        !app.log().contains("test-hooks"),
+        "no hook spoke: {}",
+        app.log()
+    );
+}
+
+/// SIGUSR1's number on the hosts this suite runs on (Linux, x86-64 and
+/// aarch64).
+const SIGUSR1: i32 = 10;
+
 #[tokio::test(flavor = "multi_thread")]
 async fn started_before_its_daemon_the_client_waits_and_then_connects() {
     let home = home();
