@@ -380,16 +380,17 @@ pub(crate) fn create_outcome(ending: &CreateEnding, json: bool) -> Outcome {
             "the identity was not created: its new key was gone before the add".to_owned(),
         )),
         CreateEnding::NotFinished(id) => Err(Failure::Unfinished(format!(
-            "identity {} was made and is not finished: its record could not be deleted; \
-             the next identities create or remove here, or the desktop client's start, \
-             finishes it",
-            id.as_str()
+            "identity {id} was made and is not finished: its record could not be deleted; \
+             another identities create, or the desktop client's start, finishes it, as \
+             does identities remove {id} --confirm remove, which then removes it",
+            id = id.as_str()
         ))),
         CreateEnding::Unknown(id) => Err(Failure::Unknown(format!(
-            "whether identity {} was made is not known: its key and its record are kept, \
-             and the next identities create or remove here, or the desktop client's start, \
-             settles it; identities list does not print it meanwhile",
-            id.as_str()
+            "whether identity {id} was made is not known: its key and its record are kept, \
+             and another identities create, or the desktop client's start, settles it, as \
+             does identities remove {id} --confirm remove, which then removes it if it was \
+             made; identities list does not print it meanwhile",
+            id = id.as_str()
         ))),
         CreateEnding::NoSeed { unreachable: true } => {
             return Failure::Unreachable(
@@ -504,7 +505,8 @@ pub(crate) enum RemoveRefusal {
 }
 
 /// How `identities remove --confirm remove` ended (the roster's
-/// `RemoveEnding`, plus a daemon that did not answer).
+/// `RemoveEnding`, plus a daemon that did not answer and what the settle
+/// before Remove decided of an id a pending-add record named).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum RemoveEnding {
     /// The identity, its key, its card and its rows are gone, and the
@@ -519,6 +521,14 @@ pub(crate) enum RemoveEnding {
     UnfinishedRows,
     /// No daemon answered: nothing changed.
     Unreachable,
+    /// A pending-add record named the identity, and the settle before
+    /// Remove discarded the add: nothing of it is left, and Remove's own
+    /// steps did not run.
+    Undone,
+    /// A pending-add record still names the identity after the settle,
+    /// or the records could not be read: Remove's steps did not run, and
+    /// the settle may have done part of a discard (the key path taken).
+    Recorded,
 }
 
 /// Remove `endpoint`, an identity the client added: the settle of the
@@ -530,6 +540,12 @@ pub(crate) enum RemoveEnding {
 /// (`the_default_or_a_degraded_store_refuses_remove_with_nothing_changed`).
 /// A Remove stopped part way is finished by the next
 /// (`a_remove_left_unfinished_is_finished_by_the_next_run`).
+///
+/// An id a pending-add record names is the settle's to decide, and
+/// Remove acts on no id a record names: one the settle finds an identity
+/// is removed; one it discards ends `undone`, with no second key step
+/// or daemon remove; one whose record it keeps ends `recorded`
+/// (`a_remove_of_a_recorded_id_goes_by_what_the_settle_decides`).
 pub(crate) async fn remove<A, S>(
     binding: &Arc<A>,
     endpoint: &EndpointId,
@@ -540,7 +556,26 @@ where
     A: AssertingBinding,
     S: PendingAddStore + RemoveStore + ?Sized,
 {
-    settle(binding, local, clock).await;
+    let settled = settle(binding, local, clock).await;
+    // A discard has taken the key path and the platform key and had the
+    // daemon remove the endpoint: Remove's steps again would repeat them.
+    // A record gone under the settle's feet (`Settled::Gone`) is taken as
+    // the same, Remove's steps not run: only another settle deletes a
+    // record, and the lock this run holds keeps every other settle out,
+    // so it is not met here.
+    if settled
+        .iter()
+        .any(|s| matches!(s, Settled::Discarded(id) | Settled::Gone(id) if id == endpoint))
+    {
+        return RemoveEnding::Undone;
+    }
+    // Read again rather than taken from the report: a settle whose records
+    // could not be read reports nothing, and that is no word that no
+    // record names the id.
+    match local.store.pending_adds() {
+        Ok(records) if !records.contains(endpoint) => {}
+        _ => return RemoveEnding::Recorded,
+    }
     let listed = within(clock, async {
         let port = binding.admin([AdminCapability::Endpoints].into()).await?;
         port.leases().await
@@ -586,16 +621,33 @@ pub(crate) const fn remove_token(ending: RemoveEnding) -> &'static str {
         RemoveEnding::Unfinished => "unfinished",
         RemoveEnding::UnfinishedRows => "unfinished_rows",
         RemoveEnding::Unreachable => "unreachable",
+        RemoveEnding::Undone => "undone",
+        RemoveEnding::Recorded => "recorded",
     }
 }
 
 /// What `identities remove --confirm remove` prints for `ending`, and its
-/// exit: removed 0; refused 1; no daemon 3; unfinished and
-/// `unfinished_rows` 7 (`each_remove_ending_prints_its_token_and_exits_by_its_class`).
+/// exit: removed and undone 0; refused and recorded 1; no daemon 3;
+/// unfinished and `unfinished_rows` 7
+/// (`each_remove_ending_prints_its_token_and_exits_by_its_class`).
 pub(crate) fn remove_outcome(ending: RemoveEnding, endpoint: &EndpointId, json: bool) -> Outcome {
     let id = endpoint.as_str();
     let result = match ending {
         RemoveEnding::Removed => Ok(()),
+        RemoveEnding::Undone => {
+            eprintln!(
+                "interweave-human: the add of {id} was not finished and is undone; nothing \
+                 of it is left"
+            );
+            Ok(())
+        }
+        // Not "nothing changed": a record the settle kept can follow a
+        // discard it did part of, the key path taken.
+        RemoveEnding::Recorded => Err(Failure::Refused(format!(
+            "identity {id} was not removed: a pending-add record still names it, or the \
+             records could not be read, so its add is still being decided; run identities \
+             remove again later, or start the desktop client, which settles it"
+        ))),
         RemoveEnding::Refused(why) => Err(Failure::Refused(format!(
             "identity {id} was not removed, and nothing changed: {}",
             match why {
@@ -633,6 +685,8 @@ pub(crate) fn remove_outcome(ending: RemoveEnding, endpoint: &EndpointId, json: 
         }))
     } else if ending == RemoveEnding::Removed {
         format!("removed {id}\n")
+    } else if ending == RemoveEnding::Undone {
+        format!("undone {id}\n")
     } else {
         String::new()
     };

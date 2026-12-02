@@ -352,10 +352,14 @@ fn run(
             Ok(store) => (lock, store.speaking_as(endpoint.clone())),
             Err((_, failure)) => return failure.into(),
         };
-        if let Err(failure) = startup::refuse_recorded(&store, &endpoint) {
-            return failure.into();
-        }
+        // Without the person's word nothing is settled and no socket
+        // opens, so an id a pending-add record names is refused here; with
+        // it, `identities::remove` settles the records first and decides
+        // by what the settle left of that id.
         if !confirm {
+            if let Err(failure) = startup::refuse_recorded(&store, &endpoint) {
+                return failure.into();
+            }
             return match identities::pending_counts(&store) {
                 Ok(counts) => identities::listed_outcome(&endpoint, counts, json),
                 Err(e) => Failure::Store(format!(

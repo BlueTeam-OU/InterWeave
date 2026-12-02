@@ -434,6 +434,16 @@ impl Device {
         id
     }
 
+    /// An id a create left open: its key made at its path and a
+    /// pending-add record naming it, no card, and the daemon not listing
+    /// it unless the test says so.
+    fn recorded(&mut self) -> EndpointId {
+        let key = identity_key::create(&self.paths, &FilesystemCustody).expect("a key");
+        let id = key.endpoint().clone();
+        self.store.inner.add_pending_add(&id).expect("the record");
+        id
+    }
+
     fn card(&self, id: &EndpointId) -> bool {
         self.store.inner.own_card(id).expect("read").is_some()
     }
@@ -968,9 +978,62 @@ async fn a_remove_left_unfinished_is_finished_by_the_next_run() {
     assert!(device.admins.with(|s| s.listed.is_empty()));
 }
 
+/// An id a pending-add record names (a create that ended `unknown`, say)
+/// is settled before Remove, and Remove goes by what the settle decided:
+/// listed with its key there, it is an identity and is removed; not
+/// listed, the settle discards it -- its key taken, the daemon's remove
+/// sent once -- and the run ends `undone` with no second remove; a list
+/// that fails keeps the record, and the run ends `recorded` with no
+/// remove sent and the key where it was. Mutations: the settle before
+/// Remove deleted -- the first case ends `recorded`; the settle's
+/// discard not read -- the second runs Remove again and ends `removed`;
+/// the re-read of the
+/// records dropped -- the third takes the key and ends `removed`.
+#[tokio::test]
+async fn a_remove_of_a_recorded_id_goes_by_what_the_settle_decides() {
+    // Listed, its key there: an identity, removed.
+    let mut device = Device::new();
+    let id = device.recorded();
+    device.admins.with(|s| s.listed.push(row(&id, false)));
+    assert_eq!(device.remove(&id).await, RemoveEnding::Removed);
+    assert!(device.records().is_empty(), "the settle deleted the record");
+    assert!(!device.key_file(&id), "Remove took the key");
+    assert_eq!(device.removes(), 1, "Remove's own");
+
+    // Not listed: discarded by the settle, and Remove's steps not run.
+    let mut device = Device::new();
+    let id = device.recorded();
+    assert_eq!(device.remove(&id).await, RemoveEnding::Undone);
+    assert!(device.records().is_empty(), "the settle deleted the record");
+    assert!(!device.key_file(&id), "the settle took the key");
+    assert_eq!(
+        device.admins.calls(),
+        [Call::Listed, Call::Removed(id.clone())],
+        "the settle's list and remove, and nothing of Remove's"
+    );
+
+    // The list fails: the record kept, nothing of Remove's done.
+    let mut device = Device::new();
+    let id = device.recorded();
+    device.admins.with(|s| {
+        s.lists.push_back(Reply::Now(Err(TransportError::Internal)));
+        s.listed.push(row(&id, false));
+    });
+    assert_eq!(device.remove(&id).await, RemoveEnding::Recorded);
+    assert_eq!(device.records(), std::slice::from_ref(&id), "kept");
+    assert!(device.key_file(&id), "the key where it was");
+    assert_eq!(device.removes(), 0, "no remove sent");
+    let printed = remove_outcome(RemoveEnding::Recorded, &id, false);
+    let Err(crate::Failure::Refused(why)) = printed.result else {
+        panic!("refused: {:?}", printed.result);
+    };
+    assert!(!why.contains("nothing changed"), "{why}");
+}
+
 /// Each Remove ending prints its token and exits by its class: removed
-/// 0, refused 1, no daemon 3 with no line, unfinished and
-/// `unfinished_rows` 7. Mutation: `unfinished_rows` exiting 1.
+/// and undone 0, refused and recorded 1, no daemon 3 with no line,
+/// unfinished and `unfinished_rows` 7. Mutation: `unfinished_rows`
+/// exiting 1.
 #[test]
 fn each_remove_ending_prints_its_token_and_exits_by_its_class() {
     let id = endpoint_id("added");
@@ -980,6 +1043,8 @@ fn each_remove_ending_prints_its_token_and_exits_by_its_class() {
         (RemoveEnding::Refused(RemoveRefusal::Degraded), "refused", 1),
         (RemoveEnding::Unfinished, "unfinished", 7),
         (RemoveEnding::UnfinishedRows, "unfinished_rows", 7),
+        (RemoveEnding::Undone, "undone", 0),
+        (RemoveEnding::Recorded, "recorded", 1),
     ] {
         let printed = remove_outcome(ending, &id, true);
         assert_eq!(

@@ -285,8 +285,10 @@ pub(crate) fn refuse_pending_add(profile: &Profile, store: &HumanStore) -> Resul
 }
 
 /// Refuse `speaking`, an id a pending-add record names: what
-/// [`refuse_pending_add`] asks of a data verb, and `identities remove` of
-/// the identity it removes, whose record a settle decides, not Remove.
+/// [`refuse_pending_add`] asks of a data verb, and `identities remove`
+/// without `--confirm remove` of the identity it lists, a run that
+/// settles nothing. With `--confirm remove` the settle runs first and
+/// decides (`crate::identities::remove`).
 ///
 /// # Errors
 /// As [`refuse_pending_add`].
@@ -299,10 +301,11 @@ pub(crate) fn refuse_recorded(store: &HumanStore, speaking: &EndpointId) -> Resu
     })?;
     if records.contains(speaking) {
         return Err(Failure::Refused(format!(
-            "identity {} is still being added, so this client cannot act as that \
-             identity; the next identities create or remove of this client, or the desktop \
-             client's start, completes or undoes that add",
-            speaking.as_str()
+            "identity {id} is still being added, so this client cannot act as that \
+             identity; another identities create, or the desktop client's start, \
+             completes or undoes that add, as does identities remove {id} --confirm \
+             remove, which then removes it if it was made",
+            id = speaking.as_str()
         )));
     }
     Ok(())

@@ -85,11 +85,12 @@ Exit codes:
   6  a message is still on its way when --wait ends: it stays pending
      in the message store, and its id is printed
   7  an identity's create or remove did not finish: run it again (a
-     create's next identities create or remove, or the desktop client's
-     start, finishes it)
+     create's is finished by another identities create, the desktop
+     client's start, or identities remove <endpoint> --confirm remove,
+     which then removes it)
   8  whether an identity was created is not known: its key and record
-     are kept, and the next identities create or remove, or the desktop
-     client's start, settles it";
+     are kept, and another identities create, the desktop client's
+     start, or identities remove <endpoint> --confirm remove settles it";
 
 /// What the command line asks for.
 #[derive(Debug, Clone, PartialEq, Eq)]

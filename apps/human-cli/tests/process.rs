@@ -325,7 +325,7 @@ fn a_run_naming_an_id_a_pending_add_record_names_is_refused_before_any_socket() 
         std::thread::sleep(std::time::Duration::from_millis(200));
         assert_eq!(connections.load(SeqCst) == 0, refused, "{record}: {stderr}");
         assert_eq!(
-            stderr.contains("is still being added, so this client cannot act as that identity; the next identities create or remove of this client, or the desktop client's start, completes or undoes that add"),
+            stderr.contains(&format!("is still being added, so this client cannot act as that identity; another identities create, or the desktop client's start, completes or undoes that add, as does identities remove {} --confirm remove, which then removes it if it was made", endpoint_id("spare").as_str())),
             refused,
             "{record}: {stderr}"
         );
