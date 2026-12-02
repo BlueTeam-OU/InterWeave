@@ -414,9 +414,9 @@ async fn a_trusted_peer_is_listed_human_once_advertised() {
     served.stop().await;
 }
 
-/// After a stop and a start on the same home -- the restart the client
-/// re-leases across -- the same querier still answers: neither `human`
-/// nor the added endpoint, both leased again, is listed; the CONTROLS
+/// Both `human` and the added endpoint leased, then a stop and a start
+/// on the same home -- the restart the client re-leases across -- and
+/// both leased again: neither is listed before or after; the CONTROLS
 /// after the same restart are each advertised over the admin socket in
 /// turn, then listed -- the added one's showing its own set still
 /// admits the querier, so `advertise` is what kept it unlisted.
@@ -427,8 +427,16 @@ async fn a_trusted_peer_is_listed_no_identity_after_a_restart() {
     let served = ServedRuntime::start(&home).await;
     let channel = lease_claude(&home, &served).await;
     let added = add_over_ipc(&home, "second", &querier).await;
-    assert_eq!(querier.list(&served).await, Ok(vec![claude()]), "before");
-    channel.close().await.expect("closes");
+    let first = lease_over_ipc(&home, &served, &human()).await;
+    let second = lease_over_ipc(&home, &served, &added).await;
+    assert_eq!(
+        querier.list(&served).await,
+        Ok(vec![claude()]),
+        "before the restart, neither identity is listed"
+    );
+    for session in [channel, first, second] {
+        session.close().await.expect("closes");
+    }
     served.stop().await;
 
     let served = ServedRuntime::start(&home).await;

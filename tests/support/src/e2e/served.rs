@@ -360,7 +360,8 @@ impl TrustedQuerier {
     /// # Errors
     /// The query's own error, as the session answered it. An error is
     /// never read as an empty list: `Ok(vec![])` is the home's answer
-    /// that it advertises nothing to this peer.
+    /// that it advertises nothing to this peer (`served_runtime`'s
+    /// `an_untrusted_querier_is_answered_an_error_not_an_empty_list`).
     ///
     /// # Panics
     /// At a step of the querier's own that fails or is not done within
