@@ -27,6 +27,10 @@
 //! refusal, so a copy stopped part way holds the first peers of that
 //! list and no others (`a_copy_stopped_part_way_holds_the_first_peers_and_no_others`).
 //!
+//! [`Replace::observing`] and [`TrustCopy::observing`] tell a caller each
+//! point passed -- step 1's [`MintPoint`]s, each peer written -- so that
+//! its test build can end the process there, as a kill would.
+//!
 //! Every call is polled with the caller's clock and not awaited, as
 //! the add's are: one unanswered within [`ADD_WAIT_MS`](crate::ADD_WAIT_MS)
 //! is dropped, which closes its connection.
@@ -132,6 +136,22 @@ enum Next {
     End(ReplaceOutcome),
 }
 
+/// A point step 1 has passed on this device, as [`Replace::observing`]
+/// tells it: what a caller's test build ends the process at, to stand for
+/// a kill there (`design/2026-10-24-identity-key.md` §9 item 24).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MintPoint {
+    /// The key pair is generated; nothing is written yet.
+    KeyGenerated,
+    /// The record is written; the key is not sealed yet.
+    Recorded,
+    /// The key is sealed at the new identity's key path; no add is sent.
+    Sealed,
+}
+
+/// What a caller is told at each [`MintPoint`].
+pub type MintObserver = Box<dyn FnMut(MintPoint) + Send>;
+
 /// One step 1 of a Replace, or one settle of its record.
 pub struct Replace<A> {
     binding: Arc<A>,
@@ -146,6 +166,8 @@ pub struct Replace<A> {
     /// settled record names.
     new: Option<EndpointId>,
     stage: Option<Stage>,
+    /// Told each point step 1 passes; none by default.
+    observer: Option<MintObserver>,
 }
 
 impl<A: AssertingBinding> Replace<A> {
@@ -168,6 +190,23 @@ impl<A: AssertingBinding> Replace<A> {
             old: Some(old),
             new: None,
             stage: Some(Stage::Mint),
+            observer: None,
+        }
+    }
+
+    /// This step 1, telling `observer` each [`MintPoint`] it passes, in
+    /// order, as it passes it
+    /// (`each_mint_point_is_told_as_it_is_passed_and_none_on_a_settle`).
+    /// A settle passes none.
+    #[must_use]
+    pub fn observing(mut self, observer: MintObserver) -> Self {
+        self.observer = Some(observer);
+        self
+    }
+
+    fn passed(&mut self, point: MintPoint) {
+        if let Some(observer) = self.observer.as_mut() {
+            observer(point);
         }
     }
 
@@ -191,6 +230,7 @@ impl<A: AssertingBinding> Replace<A> {
             old: None,
             new: Some(new),
             stage: Some(Stage::Settle),
+            observer: None,
         }
     }
 
@@ -274,10 +314,12 @@ impl<A: AssertingBinding> Replace<A> {
             return Next::End(ReplaceOutcome::Failed);
         };
         let new = key.endpoint().clone();
+        self.passed(MintPoint::KeyGenerated);
         if local.store.write_replaces(&old, &new).is_err() {
             return Next::End(ReplaceOutcome::Failed);
         }
         self.new = Some(new.clone());
+        self.passed(MintPoint::Recorded);
         if identity_key::install(local.paths, &key, local.cipher).is_err() {
             // What the seal left goes before anything is sent, so no add
             // can later find a key at the path (§5.3 step 1).
@@ -289,6 +331,7 @@ impl<A: AssertingBinding> Replace<A> {
                 settling: true,
             });
         }
+        self.passed(MintPoint::Sealed);
         Next::Go(Stage::Listing {
             call: list(&self.binding, now),
             settling: false,
@@ -459,6 +502,9 @@ pub struct TrustCopy<A: AssertingBinding> {
     stage: Option<CopyStage<A::Admin>>,
     copied: usize,
     binding: PhantomData<A>,
+    /// Told the count this run has written after each peer's write is
+    /// answered `Set`; none by default.
+    observer: Option<Box<dyn FnMut(usize) + Send>>,
 }
 
 impl<A: AssertingBinding> TrustCopy<A> {
@@ -493,7 +539,17 @@ impl<A: AssertingBinding> TrustCopy<A> {
             stage: Some(CopyStage::Reading(Call::start(plan, now))),
             copied: 0,
             binding: PhantomData,
+            observer: None,
         }
+    }
+
+    /// This copy, telling `observer` how many peers it has written each
+    /// time a write is answered `Set`, before the next write is sent
+    /// (`each_written_peer_is_told_before_the_next_write`).
+    #[must_use]
+    pub fn observing(mut self, observer: Box<dyn FnMut(usize) + Send>) -> Self {
+        self.observer = Some(observer);
+        self
     }
 
     /// Copy as far as it goes without waiting, at `now` by the caller's
@@ -526,6 +582,9 @@ impl<A: AssertingBinding> TrustCopy<A> {
                     Some(Answered::Answer((port, answer))) => match answer {
                         Ok(TrustChange::Set) => {
                             self.copied += 1;
+                            if let Some(observer) = self.observer.as_mut() {
+                                observer(self.copied);
+                            }
                             if let Some(end) = self.next(port, left, now) {
                                 return Some(end);
                             }

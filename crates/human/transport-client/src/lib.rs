@@ -43,8 +43,8 @@ pub use identity_remove::{
     IdentityRows, KeysTaken, Removal, RemoveEnd, RowsDeleted, RowsKept, Stopped, begin_remove,
 };
 pub use identity_replace::{
-    CopyEnd, CopyStop, OtherIdentity, ReadingOthers, Replace, ReplaceOutcome, ReplaceStore,
-    TrustCopy, TrustFullLine, which_line,
+    CopyEnd, CopyStop, MintObserver, MintPoint, OtherIdentity, ReadingOthers, Replace,
+    ReplaceOutcome, ReplaceStore, TrustCopy, TrustFullLine, which_line,
 };
 pub use settings_acts::{
     ChangingAddresses, ReadingAddresses, ReadingOwnAddresses, ReadingTrust, SettingTrust,

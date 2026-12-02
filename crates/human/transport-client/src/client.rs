@@ -737,6 +737,18 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
             .count()
     }
 
+    /// Whether `row_id`'s attempt is on the wire now: handed to the
+    /// transport and not yet answered. A pending row not on the wire --
+    /// never attempted, or attempted and not sent -- answers false, as
+    /// does a row this client does not hold. What a replacement's step 3
+    /// reads to leave a row the transport took
+    /// (`design/2026-10-24-identity-key.md` §5.3;
+    /// `a_row_is_in_flight_only_while_its_attempt_is_on_the_wire`).
+    #[must_use]
+    pub fn in_flight(&self, row_id: RowId) -> bool {
+        self.flying.contains_key(&row_id)
+    }
+
     /// Connectivity as last read.
     #[must_use]
     pub const fn connectivity(&self) -> Connectivity {

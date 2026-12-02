@@ -759,3 +759,52 @@ async fn the_rows_that_may_have_reached_are_the_attempted_and_the_flying() {
     assert_eq!(gate.started.load(Ordering::SeqCst), 3, "three attempted");
     assert_eq!(sender.may_have_reached_count(), 2);
 }
+
+/// What a replacement's step 3 leaves (identity-key §5.3): of four
+/// pending rows -- one answered `Timeout`, one answered `Overloaded`, one
+/// waiting behind it, never attempted, and one on the wire -- only the
+/// one on the wire is in flight; a row id the client does not hold is
+/// not. Mutations: answer `may_have_reached` -- the timed-out row reads
+/// in flight; answer true for every held row -- the waiting one does.
+#[tokio::test]
+async fn a_row_is_in_flight_only_while_its_attempt_is_on_the_wire() {
+    let (_a, b) = FakeNetwork::pair(node_config(), node_config());
+    let gate = Arc::new(Gate::default());
+    let mut sender = client(&b, &gate);
+    ready(&mut sender).await;
+
+    b.inject_send(TransportError::Timeout);
+    let timed_out = sender
+        .send(to(&peer()), &envelope("timed out"), 1)
+        .await
+        .expect("row");
+    sender.tick(1).await;
+    let refused = peer();
+    b.inject_send(TransportError::Overloaded);
+    let overloaded = sender
+        .send(to(&refused), &envelope("refused"), 2)
+        .await
+        .expect("row");
+    sender.tick(2).await;
+    let waiting = sender
+        .send(to(&refused), &envelope("behind it"), 3)
+        .await
+        .expect("row");
+    let silent = peer();
+    gate.hold(&silent);
+    let on_the_wire = sender
+        .send(to(&silent), &envelope("on the wire"), 4)
+        .await
+        .expect("row");
+    sender.tick(4).await;
+    assert_eq!(gate.open.load(Ordering::SeqCst), 1, "one on the wire");
+
+    assert!(!sender.in_flight(timed_out), "answered, not on the wire");
+    assert!(!sender.in_flight(overloaded), "refused, not on the wire");
+    assert!(!sender.in_flight(waiting), "never attempted");
+    assert!(sender.in_flight(on_the_wire), "on the wire");
+    assert!(
+        !sender.in_flight(interweave_human_store::RowId::from_stored(9_999)),
+        "a row not held"
+    );
+}

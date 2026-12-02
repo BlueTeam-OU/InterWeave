@@ -23,8 +23,8 @@ use std::time::Duration;
 use interweave_human_store::identity_key::{self, CipherFailure, Custody, KeyCipher};
 use interweave_human_store::{HumanStore, StoreError, StoreOptions};
 use interweave_human_transport_client::{
-    ADD_WAIT_MS, CopyEnd, CopyStop, FirstSeed, Local, OtherIdentity, ReadingOthers, Replace,
-    ReplaceOutcome, ReplaceStore, TrustCopy, TrustFullLine, which_line,
+    ADD_WAIT_MS, CopyEnd, CopyStop, FirstSeed, Local, MintPoint, OtherIdentity, ReadingOthers,
+    Replace, ReplaceOutcome, ReplaceStore, TrustCopy, TrustFullLine, which_line,
 };
 use interweave_local_client_api::{
     AdminBinding, AdminCapability, AdminPort, AdminStatus, EndpointAddChange, EndpointAddRefusal,
@@ -1066,7 +1066,58 @@ fn a_settle_of_a_record_cut_before_its_seal_ends_failed() {
     assert!(device.records().is_empty());
 }
 
-// ---- the trust copy -------------------------------------------------------
+/// The points a caller's test build cuts step 1 at are told in order, each
+/// once the device has done what it names and before the next act: at
+/// `KeyGenerated` nothing is recorded, at `Recorded` the record is written
+/// and nothing sealed, at `Sealed` the key is sealed and nothing listed or
+/// added. A settle tells none. Mutations: `Recorded` told before the
+/// write -- its step list lacks the record; `Sealed` told after the list
+/// starts -- its step list holds `Listed`; a settle told `KeyGenerated` --
+/// its list is not empty.
+#[test]
+fn each_mint_point_is_told_as_it_is_passed_and_none_on_a_settle() {
+    type Seen = Vec<(MintPoint, Vec<Step>)>;
+    let mut device = Device::new();
+    let seen: Arc<Mutex<Seen>> = Arc::default();
+    let (log, into) = (device.log.clone(), Arc::clone(&seen));
+    let mint = device.mint("Anna").observing(Box::new(move |point| {
+        into.lock().unwrap().push((point, log.steps()));
+    }));
+    let (outcome, new) = device.run(mint);
+    assert!(matches!(outcome, ReplaceOutcome::Registered { .. }));
+    let new = new.expect("a record");
+    let seen = seen.lock().unwrap().clone();
+    let points: Vec<MintPoint> = seen.iter().map(|(p, _)| *p).collect();
+    assert_eq!(
+        points,
+        [
+            MintPoint::KeyGenerated,
+            MintPoint::Recorded,
+            MintPoint::Sealed
+        ]
+    );
+    let recorded = |steps: &[Step]| steps.iter().any(|s| matches!(s, Step::Recorded(..)));
+    let sealed = |steps: &[Step]| steps.iter().any(|s| matches!(s, Step::Sealed(_)));
+    let sent = |steps: &[Step]| {
+        steps
+            .iter()
+            .any(|s| *s == Step::Listed || matches!(s, Step::Added { .. }))
+    };
+    let (_, at_key) = &seen[0];
+    assert!(!recorded(at_key) && !sealed(at_key) && !sent(at_key));
+    let (_, at_record) = &seen[1];
+    assert!(recorded(at_record) && !sealed(at_record) && !sent(at_record));
+    let (_, at_seal) = &seen[2];
+    assert!(recorded(at_seal) && sealed(at_seal) && !sent(at_seal));
+
+    let told: Arc<Mutex<Vec<MintPoint>>> = Arc::default();
+    let into = Arc::clone(&told);
+    let settle = device
+        .settle(&new, "Anna")
+        .observing(Box::new(move |point| into.lock().unwrap().push(point)));
+    device.run(settle);
+    assert!(told.lock().unwrap().is_empty(), "a settle passes no point");
+}
 
 fn peers(n: usize) -> Vec<TransportIdentity> {
     let mut peers: Vec<TransportIdentity> = (0..n)
@@ -1193,6 +1244,36 @@ fn a_copy_stopped_part_way_holds_the_first_peers_and_no_others() {
         vec![p[2].clone(), p[1].clone()],
         "no write after the refusal"
     );
+}
+
+/// A caller's cut after the n-th peer stands for a kill there: each count
+/// is told once its write is answered and before the next write is sent,
+/// and a refused write is told nothing. Mutations: the count told before
+/// the write's answer -- the first sees no write; told after the next
+/// write -- it sees two; told on a refusal -- a third count appears.
+#[test]
+fn each_written_peer_is_told_before_the_next_write() {
+    let p = peers(5);
+    let copying = Copying::new(old_lists(&p), own(&[], &[]));
+    copying.log.with(|s| {
+        s.trust_sets.extend([
+            Reply::Now(Ok(TrustChange::Set)),
+            Reply::Now(Ok(TrustChange::Set)),
+            Reply::Now(Err(TransportError::InvalidArgument)),
+        ]);
+    });
+    let seen: Arc<Mutex<Vec<(usize, usize)>>> = Arc::default();
+    let (log, into) = (copying.log.clone(), Arc::clone(&seen));
+    let mut copy = copying.copy(None).observing(Box::new(move |n| {
+        let writes = log
+            .steps()
+            .iter()
+            .filter(|s| matches!(s, Step::TrustSet(..)))
+            .count();
+        into.lock().unwrap().push((n, writes));
+    }));
+    assert_eq!(copy.poll(0), Some(CopyEnd::Full { copied: 2 }));
+    assert_eq!(*seen.lock().unwrap(), [(1, 1), (2, 2)]);
 }
 
 #[test]
