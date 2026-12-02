@@ -1123,9 +1123,9 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
                 };
                 if !self.seed.answered() {
                     self.adding.told.push(if form.seed.is_some() {
-                        AddTold::WaitsSeed
+                        AddTold::CreateWaitsSeed
                     } else {
-                        AddTold::NoSeed
+                        AddTold::CreateNoSeed
                     });
                     return;
                 }

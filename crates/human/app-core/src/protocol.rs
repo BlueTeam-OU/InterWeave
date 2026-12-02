@@ -260,6 +260,15 @@ pub enum AddTold {
     /// a seed answered meanwhile on another connection, by a trust act of
     /// any identity, is told [`Self::Offered`] at the next poll.
     NoSeed,
+    /// A Create was refused because the seed is not answered and the
+    /// form's own ask runs: [`Self::WaitsSeed`]'s meaning, told only in
+    /// answer to a Create, so that a running Create ends on this and
+    /// never on a `WaitsSeed` that answers an [`AddAct::Opened`].
+    CreateWaitsSeed,
+    /// A Create was refused because the seed is not answered and the
+    /// form asks none: [`Self::NoSeed`]'s meaning, told only in answer to
+    /// a Create (see [`Self::CreateWaitsSeed`]).
+    CreateNoSeed,
     /// The card a Create carried is outside a card's bounds: nothing was
     /// made, written or sent.
     OutOfBounds,
@@ -312,6 +321,8 @@ impl AddTold {
             Self::Offered => "create offered",
             Self::WaitsSeed => "create waits for the first identity's seed",
             Self::NoSeed => "the first identity's seed was not answered",
+            Self::CreateWaitsSeed => "create refused, waits for the first identity's seed",
+            Self::CreateNoSeed => "create refused, the first identity's seed was not answered",
             Self::OutOfBounds => "the card is outside a card's bounds",
             Self::NotStarted => "create did not start",
             Self::Ended { outcome, card } => match (outcome, card) {
@@ -805,6 +816,8 @@ mod tests {
             AddTold::Offered,
             AddTold::WaitsSeed,
             AddTold::NoSeed,
+            AddTold::CreateWaitsSeed,
+            AddTold::CreateNoSeed,
             AddTold::OutOfBounds,
             AddTold::NotStarted,
             created(Some(CardSaved::Saved)),

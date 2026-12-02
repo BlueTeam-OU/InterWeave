@@ -477,7 +477,7 @@ async fn add_is_offered_only_once_the_first_seed_answered() {
         device.log.steps()
     );
     roster.add(create("Anna"), 11);
-    assert_eq!(roster.take_add_told(), [AddTold::WaitsSeed]);
+    assert_eq!(roster.take_add_told(), [AddTold::CreateWaitsSeed]);
     roster.turn(10 + ADD_WAIT_MS - 1).await;
     assert!(roster.take_add_told().is_empty(), "still waited for");
     assert_eq!(device.log.count(|s| matches!(s, Step::Added { .. })), 0);
@@ -486,7 +486,7 @@ async fn add_is_offered_only_once_the_first_seed_answered() {
     roster.turn(10 + ADD_WAIT_MS).await;
     assert_eq!(roster.take_add_told(), [AddTold::NoSeed]);
     roster.add(create("Anna"), 10 + ADD_WAIT_MS);
-    assert_eq!(roster.take_add_told(), [AddTold::NoSeed]);
+    assert_eq!(roster.take_add_told(), [AddTold::CreateNoSeed]);
     assert_eq!(device.log.count(|s| matches!(s, Step::Added { .. })), 0);
 
     // Opened again: asked once more, answered this time.
@@ -1166,7 +1166,7 @@ async fn a_forms_photo_is_prepared_and_touches_no_identitys_card() {
 /// key, so the record's id becomes the one identity. Mutations run, each
 /// failing it: `Roster::adopt_form` not taking the form -- the settle at
 /// the first turn removes the record; `adopt_form` not answering the
-/// seed -- the Create is told `WaitsSeed`/`NoSeed`, not created;
+/// seed -- the Create is told `CreateWaitsSeed`/`CreateNoSeed`, not created;
 /// `Roster::park_form` returning `None` -- the first expect fails.
 #[tokio::test]
 async fn a_parked_form_is_adopted_and_its_record_skipped_by_the_start_settle() {
@@ -1284,9 +1284,10 @@ async fn a_form_the_roster_did_not_adopt_is_made_by_the_opened_of_the_start() {
 
 /// The same form with the new roster's seed reply late: the view offers
 /// Create at once, so the Create that comes before `Offered` is told
-/// `WaitsSeed` -- no add began, nothing is made -- and the one after the
-/// seed answered runs. Mutation: `Roster::add`'s Create passing on while
-/// the seed is not answered -- the first told is not `WaitsSeed`.
+/// `CreateWaitsSeed` -- no add began, nothing is made -- and the one after
+/// the seed answered runs. Mutation: `Roster::add`'s Create passing on
+/// while the seed is not answered -- the first told is not
+/// `CreateWaitsSeed`.
 #[tokio::test]
 async fn a_create_before_the_new_rosters_seed_answers_waits_and_the_next_runs() {
     let mut device = Device::new();
@@ -1312,7 +1313,7 @@ async fn a_create_before_the_new_rosters_seed_answers_waits_and_the_next_runs() 
     second.add(AddAct::Opened, 10);
     assert_eq!(second.take_add_told(), [AddTold::WaitsSeed]);
     second.add(create("Anna"), 11);
-    assert_eq!(second.take_add_told(), [AddTold::WaitsSeed]);
+    assert_eq!(second.take_add_told(), [AddTold::CreateWaitsSeed]);
     assert!(
         device.records().iter().all(|r| r == &own),
         "nothing made: {:?}",

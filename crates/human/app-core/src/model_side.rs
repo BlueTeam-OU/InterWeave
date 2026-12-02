@@ -1110,11 +1110,13 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
         let mut done = None;
         match told {
             AddTold::Offered => form.seed_told(true),
-            // A Create answered `WaitsSeed` or `NoSeed` began no add: the
-            // form stops running and its seed follows the roster's
-            // (`a_create_told_the_seed_is_not_answered_is_not_running_and_waits_for_it`).
-            AddTold::NoSeed if form.running() => form.create_refused_for_seed(false),
-            AddTold::WaitsSeed if form.running() => form.create_refused_for_seed(true),
+            // A Create refused for the seed began no add: the form stops
+            // running and its seed follows the roster's. Only these two
+            // end a running Create: `WaitsSeed`/`NoSeed` also answer an
+            // `Opened` or a poll, and one of those landing after the
+            // Create was sent must not end the add the roster then starts.
+            AddTold::CreateNoSeed => form.create_refused_for_seed(false),
+            AddTold::CreateWaitsSeed => form.create_refused_for_seed(true),
             AddTold::NoSeed => form.seed_told(false),
             // Nothing was made, written or sent.
             AddTold::OutOfBounds | AddTold::NotStarted => {
@@ -3847,16 +3849,17 @@ mod tests {
         assert_eq!(form_view(&stopped).line_above, None, "no add ended unknown");
     }
 
-    /// A Create the roster answered `WaitsSeed` or `NoSeed` began no add
-    /// whatever the form held: it is not running, so Create waits for
-    /// `Offered` (or Try again takes its place), leaving is not inert and
-    /// a stop that follows ends nothing unknown. Mutations: `add_told`
-    /// ignoring `WaitsSeed` while running -- the first create assert
-    /// fails; `NoSeed` going to `seed_told` alone -- the last one fails.
+    /// A Create the roster refused for the seed began no add whatever the
+    /// form held: it is not running, so Create waits for `Offered` (or
+    /// Try again takes its place), leaving is not inert and a stop that
+    /// follows ends nothing unknown. Mutations, run: `add_told` ignoring
+    /// `CreateWaitsSeed` while running -- the `IdentityAddChecking`
+    /// assert fails first; `CreateNoSeed` going to `seed_told` alone --
+    /// the `create.is_none` assert fails first.
     #[test]
     fn a_create_told_the_seed_is_not_answered_is_not_running() {
         let log: Log = std::rc::Rc::default();
-        for told in [AddTold::WaitsSeed, AddTold::NoSeed] {
+        for told in [AddTold::CreateWaitsSeed, AddTold::CreateNoSeed] {
             let mut side = offered_side(&log);
             assert!(
                 matches!(
@@ -3867,10 +3870,19 @@ mod tests {
             );
             side.add_told(told.clone());
             let view = form_view(&side);
-            assert!(
-                view.create.is_none_or(|c| c.inert),
-                "no Create offered for {told:?}"
-            );
+            if told == AddTold::CreateWaitsSeed {
+                assert_eq!(
+                    view.create.and_then(|c| c.name).map(|n| n.text),
+                    Some(interweave_human_ui_model::UiText::IdentityAddChecking),
+                    "Create waits for the seed, none runs, for {told:?}"
+                );
+            } else {
+                assert!(view.create.is_none(), "no Create offered for {told:?}");
+                assert!(
+                    view.in_place.is_some_and(|p| p.try_again.is_some()),
+                    "Try again takes its place for {told:?}"
+                );
+            }
             assert!(
                 form_acts(&mut side, vec![AddIntent::Create]).is_empty(),
                 "inert for {told:?}"
@@ -3893,6 +3905,29 @@ mod tests {
                 form_view(&stopped).line_above,
                 None,
                 "nothing ended unknown"
+            );
+        }
+    }
+
+    /// A `WaitsSeed` or `NoSeed` is the seed's state and ends no Create:
+    /// the start's `Opened` is answered one while a Create the view sent
+    /// after it already runs, the roster then starts that add, and its
+    /// end must still show Done. Mutation: `add_told` ending a running
+    /// Create on `WaitsSeed` / `NoSeed` -- the form is left open and the
+    /// Ended dropped, so the `add_form().is_none()` assert fails.
+    #[test]
+    fn a_stale_seed_told_does_not_end_a_running_create() {
+        for stale in [AddTold::WaitsSeed, AddTold::NoSeed] {
+            let log: Log = std::rc::Rc::default();
+            let (mut side, _) = adding_side(&log);
+            side.add_told(AddTold::Offered);
+            form_acts(&mut side, vec![anna(), AddIntent::Create]);
+            side.add_told(stale.clone());
+            side.add_told(AddTold::Offered);
+            side.add_told(created(&third(), CardSaved::Saved));
+            assert!(
+                side.model().identities().add_form().is_none(),
+                "the form ends Done after {stale:?}"
             );
         }
     }
