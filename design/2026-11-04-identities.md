@@ -1675,7 +1675,9 @@ where focus lands — with its dialog changed for ADR-0067:
     rows when it discards the record, and the rule applies to that
     identity again only when no record names it any more. **The old
     identity is not exempt** (architect-cto's ruling 8, REPLY
-    01a237a6-be74): where the rule deletes the rows of an identity that
+    01a237a6-be74) once the endpoint list that lacks its id holds the
+    new identity's id (ADR-0061 decision 7, A 2026-12-02 (ii); while
+    the list lacks both, below): where the rule deletes the rows of an identity that
     a replaces record names as the one replaced, the record goes in the
     same transaction, as it goes with Remove's deletion of those rows
     (above), and the new identity stands from then as an ordinary
@@ -1701,6 +1703,35 @@ where focus lands — with its dialog changed for ADR-0067:
     Where its page or one of its screens was shown, the app lands as
     after a Remove done (cards §5.2, "Where it lands"); focus is F22's
     (§11).
+    **While the list lacks both ids** (ADR-0061 decision 7, A 2026-12-02
+    (ii)), the record is one to settle, and it is the one thing that
+    names the new identity's key, so the rule takes neither the old
+    identity's rows nor the record. The record is settled first, as
+    identity-key §5.3 says, by the same add sent again, and the old
+    identity's rows and the record stay. If the settle keeps the
+    record, they wait for a later list. If it registers the new
+    identity, the rule takes them at the next list that answers, as
+    above. If it discards the record, the old identity is one that no
+    record names, and the rule takes its rows as any identity's.
+    While its rows wait, the old identity is shown from its rows as it
+    was shown before the list lacked its id: it stays in Your
+    identities and the switcher, and its page shows what identity-key
+    §5.3 shows for what the settle has left (`KeyReplacing` while the
+    settle runs, `KeyReplaceUnknown` under Replace while the record is
+    kept, `KeyReplaceUnfinished` with Finish replacing after an add
+    that registered the new identity, `KeyReplaceFailed` after a
+    discard), with `KeyMissing` where its key is gone. The device
+    holds no endpoint for it, so it takes no lease, and its row, its
+    switcher row and its composer line read `IdentityUnavailable`, as
+    no lease reads (§5.2), with no words of its own. This design adds
+    no state for the wait: the wait ends with no act of the person's,
+    at the next list after a settle, and Replace, the one act that
+    settles sooner, is already on the page; when it ends, the old
+    identity leaves as above (Nielsen's heuristics 1, visibility of
+    system status, met by the states already shown, and 8, aesthetic
+    and minimalist design). Hypothesis: a person who meets the old
+    identity in this wait leaves it or chooses Replace; falsified if,
+    in a test, a person reports it as stuck or as a fault.
 
 **Turn off this identity** (the first identity) stands as cards §5.2
 says. One addition: its trust stays. Turned off, it admits nothing

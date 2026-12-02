@@ -561,7 +561,8 @@ The step, in this order:
    §7's Turn off turns it off; the record is kept while both exist, and
    goes if the new identity is ever removed, or with the first
    identity's rows where identities §7's clean-up rule deletes them
-   (ruling 8, REPLY 01a237a6-be74). Whatever stands at the
+   (ruling 8, REPLY 01a237a6-be74), which it does only once the list
+   holds the new id (ADR-0061 decision 7, A 2026-12-02 (ii)). Whatever stands at the
    removed identity's key path is treated as Remove treats it (ADR-0063
    decision 2, ruled on #748, A 2026-11-30): one unlink, or one removal
    of an empty directory, takes it; a directory that holds anything is
@@ -1612,7 +1613,18 @@ blocked.
     list that answers without its id deletes its rows and the record
     with them; the old identity leaves the list, and the new one stays
     with what step 2 wrote and shows no `KeyReplaceUnfinished`, Finish
-    replacing or `KeyReplaced`, as an ordinary identity.
+    replacing or `KeyReplaced`, as an ordinary identity. While the list
+    lacks both ids (ADR-0061 decision 7, A 2026-12-02 (ii); identities
+    §7): with the add left ahead (item 36 (c)) and the old identity's
+    key path empty and its endpoint removed outside the app, the list
+    answering without either id leaves the old identity's rows, the
+    record and the new key file, and the old identity is still listed,
+    reading `IdentityUnavailable`, its page showing `KeyReplacing` and
+    then `KeyReplaceUnknown` or `KeyReplaceUnfinished` by the settle's
+    add; with the add then answered `added`, the next list that answers
+    deletes the old identity's rows and the record; with it answered
+    `refused`, the record is discarded and the next list deletes the
+    old identity's rows.
 39. The process ended between the add and the card (a seam): the new
     identity is listed by its alias; Finish replacing writes its card
     with the old card's name and photo as they are then (the old
