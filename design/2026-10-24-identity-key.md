@@ -433,7 +433,11 @@ dialog; on Android `AlertDialog`'s placement). In order:
 - `KeyReplacePending`, only when the old identity has own-card rows not
   yet Accepted by remote transport: those still held are cancelled,
   and one already on its way may still arrive, as the old identity's
-  card (§5.3, step 3);
+  card (§5.3, step 3). Where those rows cannot be read, the line is not
+  shown, as a count that cannot be read shows no `KeyReplaceListOver`
+  (above): the line says a card has not reached a contact, which the
+  client then does not know, and it changes no action
+  (rust-ui-dev-02's QUESTION 01a238a2-cf2f, option (a));
 - actions **Cancel** (`Cancel`) and **Replace** (`KeyReplaceConfirm`).
   Replace is filled in `error` for an added identity (its
   conversations and contacts are deleted, with no Undo) and for
@@ -976,14 +980,26 @@ start will open it.
 
 ### 5.4 The result
 
-**Replaced.** The client switches to the new identity visibly, as
-cards §5.7.5's transition does ("Switching to {identity}"), and shows
-the new identity's card page: its fingerprint row, and under it
+**Replaced.** The client switches to the new identity and shows the
+new identity's card page in front, with no transition and no switch
+snackbar: its fingerprint row, and under it
 `KeyReplaced` ("{new} has replaced {old}. Your contacts get the card
 of {new} only when you share that card with them."). The line is that session's: it is
 not stored, and after an added identity's step 5 nothing stored names
 the old one (REPLY 01a20525, Q-link), so once the page is left, or
 the app restarts, it does not show again; the list below does.
+
+The switch is told by `KeyReplaced` itself, focused and so announced
+(§8), which names both identities, on the new identity's page; cards
+§5.7.5's transition is not drawn for it on any platform (rust-ui-dev-02's
+QUESTION 01a238a2-cf2f, option (b)). That transition is for a switch
+the person did not make from inside the identity, a notification of
+another one opened; here the person has just pressed Replace on the
+identity being replaced, and the result names where they are. No
+`ConfirmIdentitySwitched` snackbar shows either: its Switch back would
+lead to an identity that, for an added one, is gone, and for the first
+is off. (A hypothesis: falsified if, in a test, people right after a
+replacement say they are still in the old identity, or send from it.)
 
 Then, when any conversation of the old identity holds or may hold its
 card — `card_shared_at` set, an own-card row not yet Accepted by remote
@@ -1014,7 +1030,13 @@ endpoint}` with their order, owned by the new identity (Q-list, the
 store's). A row leaves when it has been shared from; all leave when
 the person closes the list with **Done** (`KeyShareAgainDone`); all go
 with the new identity's Remove. Until then it is shown on the new
-identity's card page, across leaving the page and a restart. It cannot
+identity's card page, across leaving the page and a restart, while
+the new identity is in front. Its page opened from Your identities
+while another identity is in front shows no list and no Done: a row
+opens a conversation of the new identity, and opening it there would
+switch identities with no switch the person sees (rust-ui-dev-02's
+QUESTION 01a238a2-cf2f, option (a)). The list is shown again once the
+person switches to the new identity and opens its page. It cannot
 be a list shown only until the page is left: for an added identity the
 conversations it is read from are deleted in step 5, so leaving the
 page would lose it for good. The list holds at most 4,096 rows
@@ -1136,7 +1158,7 @@ be used" (not on a partly removed identity's row, §4.2). §4.3's sheet: title, 
 | Replace with a new identity pressed | the dialog's Cancel | keyboard; screen reader reads the title, then the body in §5.2's order |
 | the dialog cancelled (Cancel, Back, Escape, scrim) | Replace with a new identity | keyboard |
 | Replace confirmed, while `KeyReplacing` shows | the block's progress line (the button that held focus is gone) | keyboard; screen reader announces `KeyReplacing` once |
-| replaced | after the switch to the new identity (cards §5.7.5), the `KeyReplaced` line on its card page, which is announced by being focused, not again | keyboard; screen reader |
+| replaced | after the switch to the new identity (§5.4, no transition), the `KeyReplaced` line on its card page, which is announced by being focused, not again | keyboard; screen reader |
 | step 5 stopped after the old identity's rows were deleted (§5.3; under Replace or Finish replacing) | as "replaced": `KeyReplaced` on {new}'s card page, announced by being focused; the snackbar `IdentityRemoveUnfinishedRows` takes no focus and is announced once, after `KeyReplaced` | keyboard; screen reader reads `KeyReplaced`, then the snackbar, once each |
 | the replacement failed | `KeyReplaceFailed`, announced by being focused, not again | keyboard; screen reader |
 | Replace pressed while a record names the old identity (§5.3, settling) | the block's progress line, as while `KeyReplacing` shows; then as `added`/`unchanged` (the `KeyReplaceUnfinished` row below), `refused` (as "the replacement failed") or kept (the next row) | keyboard; screen reader announces `KeyReplacing` once |
@@ -1186,9 +1208,9 @@ dark.
 Open {new}, each row under `KeyShareAgainTitle` and Done are at least
 48 dp tall on Android and 24 px on the desktop.
 
-**Motion**: the progress indicator (§5.3) and the switch's transition
-(cards §5.7.5) are the platform's; with reduced motion each is the
-platform's reduced form.
+**Motion**: the progress indicator (§5.3) is the platform's; with
+reduced motion it is the platform's reduced form. The switch after
+Replace has no transition (§5.4).
 
 ## 9. Acceptance
 
@@ -1687,6 +1709,19 @@ blocked.
     and no Replace. Removing it deletes the record, and the old
     identity's page shows Replace again; Replace then makes exactly
     one new identity.
+41. rust-ui-dev-02's QUESTION 01a238a2-cf2f, on each platform:
+    (a) Replace confirmed: no `SwitchingTo` transition and no
+    `ConfirmIdentitySwitched` snackbar shows; the new identity is in
+    front with its card page open and `KeyReplaced` focused, the
+    screen reader reading `KeyReplaced` once. (b) With a test seam that
+    fails the read of the old identity's own-card rows when the dialog
+    opens, and one row Not sent: the dialog shows no
+    `KeyReplacePending`, and Replace is offered as without the seam.
+    (c) After a replacement whose list holds rows, another identity
+    switched to and the new identity's page opened from Your
+    identities: no `KeyShareAgainTitle`, no rows and no Done; switched
+    to the new identity and its page opened: the list and Done show,
+    unchanged.
 
 ## 10. Strings
 
@@ -1752,7 +1787,7 @@ count.
 | `KeyReplaceTurnsOff` | *proposed:* {identity} is then turned off. You can still read its conversations and contacts, but it cannot send or receive messages. | §5.2, the first identity; must say what stays (to read) and what stops (send and receive) |
 | `KeyReplaceListOver` | one: InterWeave then shows a list of the conversations in which to share the new card. The list can show at most {limit} conversations. It shows the {limit} conversations where you most recently shared or tried to share the card of {identity}, and not the other {left} conversation. other: InterWeave then shows a list of the conversations in which to share the new card. The list can show at most {limit} conversations. It shows the {limit} conversations where you most recently shared or tried to share the card of {identity}, and not the other {left} conversations. | §5.2, after the old identity's lines, and §5.3's Finish replacing dialog, only when more conversations match the list than it holds (Q-bound (a)); must say the bound, which are kept (the most recently shared), and how many will not be on the list; `{limit}` and `{left}` are counts formatted per locale; `{left}` is always 1 or more here, the first form for 1 and the second for any other count; must not say the replacement is refused or limited in any other way; must be true for the first identity (its conversations stay) and for an added one (deleted) |
 | `KeyReplaceOldNewer` | *proposed:* A newer version of InterWeave may be able to use this identity's key. To try to keep this identity, update InterWeave first. | §5.2, "possibly a newer version's"; must say the choice is the update or the replacement, and claim no more than *may* |
-| `KeyReplacePending` | *proposed:* In some conversations, this identity's card has not reached the contact yet. If InterWeave has not sent the card yet, replacing the identity cancels it. If InterWeave has already sent the card, it cannot be canceled, and the contact may still receive it. | §5.2, only when the old identity has own-card rows not yet Accepted by remote transport; must not promise a cancellation the client cannot make |
+| `KeyReplacePending` | *proposed:* In some conversations, this identity's card has not reached the contact yet. If InterWeave has not sent the card yet, replacing the identity cancels it. If InterWeave has already sent the card, it cannot be canceled, and the contact may still receive it. | §5.2, only when the old identity has own-card rows not yet Accepted by remote transport, and not when they cannot be read; must not promise a cancellation the client cannot make |
 | `KeyReplaceConfirm` | *proposed:* Replace | §5.2 confirm |
 | `KeyReplacing` | *proposed:* Replacing {identity}… | §5.3 |
 | `KeyReplaced` | {new} has replaced {old}. Your contacts get the card of {new} only when you share that card with them. | §5.4, the new identity's page, that session only; must name both identities and that contacts get the new card only after a share; as `KeyReplaceBody`, never that they cannot see the identity before it |
