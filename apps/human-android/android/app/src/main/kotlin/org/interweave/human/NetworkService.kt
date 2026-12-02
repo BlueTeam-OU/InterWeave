@@ -59,9 +59,9 @@ class NetworkService : Service() {
     @Volatile private var held = false
     // The debug build's adb STOP holds the runtime stopped until its
     // START (platformStop). Its own flag, apart from `held`: Show my
-    // phrase's offline() and online() act on `held` alone, and the hook
-    // acts on this alone, so neither undoes the other's hold. A start
-    // happens only while neither is set.
+    // phrase's offline() and online() act on `held`, and the hook acts
+    // on this flag, so neither undoes the other's hold. A start runs
+    // while neither is set.
     @Volatile private var hookStopped = false
     private val networkOffPosted = AtomicBoolean(false)
     // Raised by the debug build's restart hook before its stop: the stop
@@ -152,8 +152,8 @@ class NetworkService : Service() {
 
         /**
          * The words are gone: start again, as a launch does -- unless the
-         * debug build's STOP still holds the service stopped, which only
-         * its START ends.
+         * debug build's STOP still holds the service stopped, which its
+         * START ends.
          */
         @Synchronized
         fun online() {
@@ -206,8 +206,8 @@ class NetworkService : Service() {
      * cannot hold. The count is raised, as the restart hook raises it,
      * so the end-waiter the stop wakes leaves the hook's start alone.
      * Its hold is its own ([hookStopped]): while the words hold the
-     * service offline it is already stopped, so the hook only records
-     * its own hold, and the words' end then starts nothing.
+     * service offline it is already stopped, so the hook records its
+     * own hold, and the words' end then starts nothing.
      */
     private fun platformStop() {
         synchronized(binder) {

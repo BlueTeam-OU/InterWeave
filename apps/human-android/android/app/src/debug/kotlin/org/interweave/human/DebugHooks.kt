@@ -51,7 +51,7 @@ import android.util.Log
  * service stops, a Try again while it is stopped and a Create in flight
  * at a stop (identities section 6.2 and acceptance 11f). Its hold is its
  * own, apart from Show my phrase's: [STOP] while the words hold the
- * service offline only records it, [START] while they do starts nothing,
+ * service offline records it, [START] while they do starts nothing,
  * and the end of the words starts nothing while [STOP] still holds it.
  *
  *     adb shell am broadcast -a org.interweave.human.debug.STOP -p org.interweave.human
