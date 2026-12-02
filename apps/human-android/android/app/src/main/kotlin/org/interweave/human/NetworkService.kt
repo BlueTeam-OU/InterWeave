@@ -159,7 +159,7 @@ class NetworkService : Service() {
         channels()
         watchNetworks()
         startClient()
-        unhook = DebugHooks.register(this) { platformRestart() }
+        unhook = DebugHooks.register(this, { platformRestart() }, { platformStop() }, { platformStart() })
     }
 
     /**
@@ -181,6 +181,48 @@ class NetworkService : Service() {
             starts += 1
             mode = UNANSWERED
             lifecycle.execute { Native.stop() }
+            startClient()
+        }
+    }
+
+    /**
+     * The debug build's adb STOP: stop the runtime and keep it stopped
+     * until [platformStart], the Activity staying in front and bound,
+     * as Show my phrase's offline() holds it -- the service's stopped
+     * period, which [platformRestart]'s stop and start back to back
+     * cannot hold. The count is raised, as the restart hook raises it,
+     * so the end-waiter the stop wakes leaves the hook's start alone.
+     * Not while the words already hold the service offline.
+     */
+    private fun platformStop() {
+        synchronized(binder) {
+            if (held) {
+                Log.i(TAG, "stop hook: held offline already")
+                return
+            }
+            Log.i(TAG, "stop hook: stopping, and staying stopped")
+            held = true
+            starts += 1
+            lifecycle.execute {
+                // Said once the runtime is down: what a device case waits
+                // for before it judges the form over a stopped service.
+                Log.i(TAG, "stop hook: stopped, answered ${Native.stop()}")
+                main.post { leaveForeground() }
+            }
+        }
+    }
+
+    /** The debug build's adb START: the start [platformStop] held back. */
+    private fun platformStart() {
+        synchronized(binder) {
+            if (!held) {
+                Log.i(TAG, "start hook: not stopped by the hook, nothing to start")
+                return
+            }
+            Log.i(TAG, "start hook: starting again")
+            held = false
+            starts += 1
+            mode = UNANSWERED
             startClient()
         }
     }

@@ -64,3 +64,23 @@ record.
   as before. The Activity's own check at a launch reads the record, not
   the hook, so K1 in place of Chats before anything starts is identity
   note item 9's. `logcat -s interweave` shows its `identity hook:` line.
+- **Stop the service and keep it stopped, then start it again**
+  (`adb shell am broadcast -a org.interweave.human.debug.STOP -p org.interweave.human`,
+  then `.START`): the Service stops the runtime and holds it stopped,
+  the Activity staying in front and bound, until START starts it as a
+  launch does -- the stopped period RESTART's stop and start back to
+  back cannot hold, for identities acceptance 11f (a form open while
+  the service stops, Try again while it is stopped, a Create in flight
+  at a stop). Neither acts while Show my phrase holds the service
+  offline. `logcat -s interweave` shows `stop hook:` and `start hook:`.
+- **Hold, or refuse, the identity add**
+  (`adb shell am broadcast -a org.interweave.human.debug.HOLD_ADDS -p org.interweave.human`,
+  `.REFUSE_ADDS`, `.RELEASE_ADDS`): each `admin.endpoints.add` of an
+  identity Create then waits before it is sent, or is answered as a
+  refusal that created nothing, until RELEASE_ADDS; the app says
+  `identity add: held by the debug hook` (or `refused by the debug
+  hook`) as it does, so a case kills the process or fires STOP while a
+  Create is in flight by construction (acceptance 10 and 11f). The
+  gate is in the process, so a kill ends it. The native entry and both
+  lines are the debug library's alone; `verifyReleaseNative` fails a
+  release library that carries either.

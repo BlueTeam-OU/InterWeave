@@ -44,6 +44,29 @@ import android.util.Log
  *
  *     adb shell am broadcast -a org.interweave.human.debug.REFUSE_IDENTITY -p org.interweave.human
  *
+ * [STOP] stops the network service and keeps it stopped, the Activity
+ * staying in front and bound, until [START] starts it again as a launch
+ * does (RESTART's stop and start run back to back, which no period of
+ * the service stopped can be held across): the form open while the
+ * service stops, a Try again while it is stopped and a Create in flight
+ * at a stop (identities section 6.2 and acceptance 11f). Neither runs
+ * while Show my phrase holds the service offline.
+ *
+ *     adb shell am broadcast -a org.interweave.human.debug.STOP -p org.interweave.human
+ *     adb shell am broadcast -a org.interweave.human.debug.START -p org.interweave.human
+ *
+ * [HOLD_ADDS] makes each identity add (`admin.endpoints.add`) wait before
+ * it is sent, until [RELEASE_ADDS], and says "identity add: held by the
+ * debug hook" in the app's log when one waits: a Create in flight by
+ * construction, for a kill or a [STOP] to land in (acceptance 10 and 11f).
+ * [REFUSE_ADDS] answers each add as a refusal that created nothing (the
+ * form's failed line, with no daemon that refuses), also until
+ * [RELEASE_ADDS].
+ *
+ *     adb shell am broadcast -a org.interweave.human.debug.HOLD_ADDS -p org.interweave.human
+ *     adb shell am broadcast -a org.interweave.human.debug.REFUSE_ADDS -p org.interweave.human
+ *     adb shell am broadcast -a org.interweave.human.debug.RELEASE_ADDS -p org.interweave.human
+ *
  * The Service registers the receiver while it runs, asking the sender for
  * DUMP, which adb's shell holds.
  *
@@ -88,6 +111,11 @@ internal object DebugHooks {
     const val REFUSE_STORE = "org.interweave.human.debug.REFUSE_STORE"
     const val REFUSE_STORE_KEY = "org.interweave.human.debug.REFUSE_STORE_KEY"
     const val REFUSE_IDENTITY = "org.interweave.human.debug.REFUSE_IDENTITY"
+    const val STOP = "org.interweave.human.debug.STOP"
+    const val START = "org.interweave.human.debug.START"
+    const val HOLD_ADDS = "org.interweave.human.debug.HOLD_ADDS"
+    const val REFUSE_ADDS = "org.interweave.human.debug.REFUSE_ADDS"
+    const val RELEASE_ADDS = "org.interweave.human.debug.RELEASE_ADDS"
     const val HOLD_READS_MS = "holdReadsMs"
     const val HOLD_START_MS = "holdStartMs"
     const val SEAL_ALREADY_PROVISIONED = "sealAlreadyProvisioned"
@@ -102,6 +130,9 @@ internal object DebugHooks {
 
     /** The native side of [REFUSE_IDENTITY]: the debug library's alone. */
     @JvmStatic private external fun refuseNextIdentity()
+
+    /** The native side of [HOLD_ADDS], [REFUSE_ADDS] and [RELEASE_ADDS]: the debug library's alone. */
+    @JvmStatic private external fun holdIdentityAdds(mode: Int)
 
     /** The native side of [HOLD_READS_MS]: the debug library's alone. */
     @JvmStatic private external fun holdNextStartReads(ms: Int)
@@ -130,11 +161,16 @@ internal object DebugHooks {
     // Below API 33 registerReceiver takes no exported flag: a receiver
     // registered at run time is exported there, and DUMP guards it.
     @SuppressLint("UnspecifiedRegisterReceiverFlag")
-    fun register(service: Service, restart: () -> Unit): () -> Unit {
+    fun register(service: Service, restart: () -> Unit, stop: () -> Unit, start: () -> Unit): () -> Unit {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
                 when (intent.action) {
                     RESTART -> restart()
+                    STOP -> stop()
+                    START -> start()
+                    HOLD_ADDS -> holdIdentityAdds(1)
+                    REFUSE_ADDS -> holdIdentityAdds(2)
+                    RELEASE_ADDS -> holdIdentityAdds(0)
                     REFUSE_STORE -> refuseNextStoreOpen()
                     REFUSE_STORE_KEY -> invalidateNextStoreKey()
                     REFUSE_IDENTITY -> refuseNextIdentity()
@@ -145,6 +181,11 @@ internal object DebugHooks {
             addAction(REFUSE_STORE)
             addAction(REFUSE_STORE_KEY)
             addAction(REFUSE_IDENTITY)
+            addAction(STOP)
+            addAction(START)
+            addAction(HOLD_ADDS)
+            addAction(REFUSE_ADDS)
+            addAction(RELEASE_ADDS)
         }
         val main = Handler(Looper.getMainLooper())
         // Exported, since adb's shell is another uid; DUMP is a
@@ -154,7 +195,7 @@ internal object DebugHooks {
         } else {
             service.registerReceiver(receiver, filter, Manifest.permission.DUMP, main)
         }
-        Log.i(TAG, "debug hooks: listening for $RESTART, $REFUSE_STORE, $REFUSE_STORE_KEY and $REFUSE_IDENTITY")
+        Log.i(TAG, "debug hooks: listening for $RESTART, $STOP, $START, $HOLD_ADDS, $REFUSE_ADDS, $RELEASE_ADDS, $REFUSE_STORE, $REFUSE_STORE_KEY and $REFUSE_IDENTITY")
         return { service.unregisterReceiver(receiver) }
     }
 }
