@@ -10,11 +10,13 @@
 //! closes the list ([`HumanStore::clear_share_again`]) and with the new
 //! identity's Remove ([`HumanStore::remove_identity_rows`]).
 
+use std::fmt::Write as _;
+
 use rusqlite::{OptionalExtension as _, params};
 
 use interweave_transport_api::{EndpointId, TransportIdentity};
 
-use super::{Core, HumanStore};
+use super::{Core, HumanStore, sql_timestamp};
 use crate::StoreError;
 
 /// At most this many rows for one new identity: STATE.md's bound on the
@@ -71,6 +73,105 @@ impl HumanStore {
     pub fn clear_share_again(&mut self, new: &EndpointId) -> Result<u64, StoreError> {
         self.lock().clear_share_again(new)
     }
+
+    /// How many routes the old identity `old`'s share-again list would
+    /// hold with no bound: the client's count before a replacement's
+    /// confirmation (STATE.md's replacement paragraph). A route is one of
+    /// `old`'s direct conversations whose card share was recorded
+    /// (`card_shared_at`), or one of `pending`, the routes the client
+    /// holds a card queued on as `(peer, endpoint, at_ms)`; each route
+    /// once. The same predicate as [`Self::share_again_candidates`]
+    /// (`the_count_is_the_length_of_the_unbounded_candidates`).
+    ///
+    /// # Errors
+    /// A storage error, or [`StoreError::TimestampOutOfRange`] for a
+    /// pending time past `i64::MAX`.
+    pub fn share_again_matches(
+        &self,
+        old: &EndpointId,
+        pending: &[(TransportIdentity, EndpointId, u64)],
+    ) -> Result<u64, StoreError> {
+        self.lock().share_again_matches(old, pending)
+    }
+
+    /// The routes [`Self::share_again_matches`] counts, most recently
+    /// shared first (the latest of a route's `card_shared_at` and its
+    /// pending times), then by peer and endpoint, at most `limit` of
+    /// them: the list a replacement writes with `limit`
+    /// [`SHARE_AGAIN_CAP`]
+    /// (`candidates_are_ordered_by_the_latest_share_then_by_route`).
+    ///
+    /// # Errors
+    /// As [`Self::share_again_matches`]'s, or [`StoreError::Corrupt`] for
+    /// a stored route this build does not write.
+    pub fn share_again_candidates(
+        &self,
+        old: &EndpointId,
+        pending: &[(TransportIdentity, EndpointId, u64)],
+        limit: usize,
+    ) -> Result<Vec<(TransportIdentity, EndpointId)>, StoreError> {
+        self.lock().share_again_candidates(old, pending, limit)
+    }
+}
+
+/// THE ONE PREDICATE of a share-again candidate, read by both the count
+/// and the list so the two never disagree: `candidates(peer_id,
+/// endpoint_id, at)`, one row per route, `at` its latest time. `?1` is the
+/// old identity, `?2` the pending routes as a JSON array of `[peer,
+/// endpoint, at]`. A channel conversation (`channel_id` set, or no
+/// `endpoint_id`) is no route; another identity's rows are not read.
+const CANDIDATES: &str = "
+    WITH routes(peer_id, endpoint_id, at) AS (
+        SELECT peer_id, endpoint_id, card_shared_at FROM conversation_index
+         WHERE local_endpoint_id = ?1
+           AND channel_id IS NULL
+           AND endpoint_id IS NOT NULL
+           AND card_shared_at IS NOT NULL
+        UNION ALL
+        SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]'),
+               json_extract(value, '$[2]')
+          FROM json_each(?2)
+    ),
+    candidates(peer_id, endpoint_id, at) AS (
+        SELECT peer_id, endpoint_id, MAX(at) FROM routes GROUP BY peer_id, endpoint_id
+    )";
+
+/// The pending routes as the JSON array [`CANDIDATES`] reads.
+fn pending_json(pending: &[(TransportIdentity, EndpointId, u64)]) -> Result<String, StoreError> {
+    let mut out = String::from("[");
+    for (i, (peer, endpoint, at)) in pending.iter().enumerate() {
+        if i > 0 {
+            out.push(',');
+        }
+        let at = sql_timestamp("pending at", *at)?;
+        out.push('[');
+        json_string(&mut out, peer.as_str());
+        out.push(',');
+        json_string(&mut out, endpoint.as_str());
+        out.push(',');
+        out.push_str(&at.to_string());
+        out.push(']');
+    }
+    out.push(']');
+    Ok(out)
+}
+
+/// `text` as a JSON string. The ids are canonical forms, but the escape
+/// does not lean on that.
+fn json_string(out: &mut String, text: &str) {
+    out.push('"');
+    for c in text.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            c if u32::from(c) < 0x20 => {
+                // Writing to a String cannot fail.
+                let _ = write!(out, "\\u{:04x}", u32::from(c));
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('"');
 }
 
 /// Why a list write did not happen, inside its transaction.
@@ -160,6 +261,42 @@ impl Core {
             )
             .map_err(|e| self.note_failure(e))?;
         Ok(u64::try_from(deleted).unwrap_or(u64::MAX))
+    }
+
+    pub(crate) fn share_again_matches(
+        &self,
+        old: &EndpointId,
+        pending: &[(TransportIdentity, EndpointId, u64)],
+    ) -> Result<u64, StoreError> {
+        let pending = pending_json(pending)?;
+        let n: i64 = self.conn.query_row(
+            &format!("{CANDIDATES} SELECT COUNT(*) FROM candidates"),
+            params![old.as_str(), pending],
+            |r| r.get(0),
+        )?;
+        Ok(u64::try_from(n).unwrap_or(0))
+    }
+
+    pub(crate) fn share_again_candidates(
+        &self,
+        old: &EndpointId,
+        pending: &[(TransportIdentity, EndpointId, u64)],
+        limit: usize,
+    ) -> Result<Vec<(TransportIdentity, EndpointId)>, StoreError> {
+        let pending = pending_json(pending)?;
+        let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+        let mut stmt = self.conn.prepare(&format!(
+            "{CANDIDATES} SELECT peer_id, endpoint_id FROM candidates
+              ORDER BY at DESC, peer_id, endpoint_id LIMIT ?3"
+        ))?;
+        let rows = stmt.query_map(params![old.as_str(), pending, limit], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+        })?;
+        rows.map(|row| {
+            let (peer, endpoint) = row?;
+            route(&peer, &endpoint)
+        })
+        .collect()
     }
 }
 

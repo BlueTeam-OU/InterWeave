@@ -720,3 +720,186 @@ fn a_mark_refused_at_the_share_again_delete_keeps_the_index_as_it_was() {
         routes(2)
     );
 }
+
+// ----- the count and the candidates -----
+
+/// A conversation-index row written by SQL, as no share writes it: a
+/// channel row, or a direct row with no share recorded.
+fn index_row(
+    path: &std::path::Path,
+    identity: &str,
+    conversation: &str,
+    endpoint: Option<&str>,
+    channel: Option<&str>,
+    shared_at: Option<i64>,
+) {
+    rusqlite::Connection::open(path)
+        .expect("a second connection")
+        .execute(
+            "INSERT INTO conversation_index
+                 (conversation_id, local_endpoint_id, peer_id, endpoint_id, channel_id,
+                  card_shared_at, last_activity)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, 9999)",
+            rusqlite::params![
+                conversation,
+                endpoint_id(identity).as_str(),
+                PEER_A,
+                endpoint.map(|e| endpoint_id(e).as_str().to_owned()),
+                channel,
+                shared_at
+            ],
+        )
+        .expect("an index row");
+}
+
+/// A remote route.
+type Route = (TransportIdentity, EndpointId);
+/// A route the client holds a card queued on, and its time.
+type Pending = (TransportIdentity, EndpointId, u64);
+
+/// The old identity's shares and the client's pending routes, mixed with
+/// every row the predicate must leave out: a channel row with a share
+/// time (with and without an endpoint), a direct row with no share
+/// recorded, another identity's share, a route both shared and pending
+/// (its later time wins whichever it is), and a route pending twice.
+/// Answers the store, the pending routes and the candidates in the order
+/// the predicate must give.
+fn fixture(path: &std::path::Path) -> (HumanStore, Vec<Pending>, Vec<Route>) {
+    let store = open(path);
+    let mut old = store.handle_speaking_as(endpoint_id("old"));
+    for (p, e, at) in [
+        (PEER_A, "r1", 100),
+        (PEER_A, "r3", 100),
+        (PEER_B, "r4", 100),
+        (PEER_A, "r2", 300),
+        (PEER_B, "r1", 200),
+    ] {
+        let (peer, endpoint) = route(p, e);
+        old.mark_card_shared(&peer, &endpoint, at)
+            .expect("a share recorded");
+    }
+    let mut other = store.handle_speaking_as(endpoint_id("other"));
+    let (peer_a, r7) = route(PEER_A, "r7");
+    other
+        .mark_card_shared(&peer_a, &r7, 700)
+        .expect("another identity's share");
+    index_row(path, "old", "channel:team", None, Some("team"), Some(500));
+    index_row(
+        path,
+        "old",
+        "channel:team:r8",
+        Some("r8"),
+        Some("team"),
+        Some(600),
+    );
+    index_row(path, "old", "direct:r9", Some("r9"), None, None);
+
+    let pending = vec![
+        (peer(PEER_A), endpoint_id("r2"), 50),
+        (peer(PEER_B), endpoint_id("r1"), 900),
+        (peer(PEER_B), endpoint_id("r5"), 250),
+        (peer(PEER_B), endpoint_id("r5"), 260),
+    ];
+
+    // The three at 100, by peer and then endpoint as their texts sort.
+    let mut tied = vec![
+        route(PEER_A, "r1"),
+        route(PEER_A, "r3"),
+        route(PEER_B, "r4"),
+    ];
+    tied.sort_by(|a, b| (a.0.as_str(), a.1.as_str()).cmp(&(b.0.as_str(), b.1.as_str())));
+    let mut expected = vec![
+        route(PEER_B, "r1"),
+        route(PEER_A, "r2"),
+        route(PEER_B, "r5"),
+    ];
+    expected.extend(tied);
+    (store, pending, expected)
+}
+
+/// The count is the length of the candidates with no bound, on the mixed
+/// fixture, and each route is counted once. Mutations: `UNION ALL` kept
+/// without the GROUP BY -- the duplicates counted twice; the
+/// `channel_id IS NULL` or `card_shared_at IS NOT NULL` or identity
+/// condition dropped -- a row left out is counted.
+#[test]
+fn the_count_is_the_length_of_the_unbounded_candidates() {
+    let dir = common::private_tempdir();
+    let path = path_in(&dir);
+    let (store, pending, expected) = fixture(&path);
+    let old = endpoint_id("old");
+    let all = store
+        .share_again_candidates(&old, &pending, usize::MAX)
+        .expect("the candidates");
+    assert_eq!(all.len(), expected.len(), "{all:?}");
+    assert_eq!(
+        store
+            .share_again_matches(&old, &pending)
+            .expect("the count"),
+        u64::try_from(all.len()).expect("small"),
+        "the count and the list agree"
+    );
+    assert_eq!(
+        store.share_again_matches(&old, &[]).expect("no pending"),
+        5,
+        "the five shared routes alone"
+    );
+    assert_eq!(
+        store
+            .share_again_matches(&endpoint_id("nobody"), &[])
+            .expect("an identity with nothing"),
+        0
+    );
+}
+
+/// The latest time of a route first, then by peer and endpoint; a limit
+/// takes the first rows. Mutations: `MAX(at)` as `MIN(at)` -- the shared
+/// and pending route `(B, r1)` falls back; the tie order dropped -- the
+/// three at one time in the order SQLite meets them.
+#[test]
+fn candidates_are_ordered_by_the_latest_share_then_by_route() {
+    let dir = common::private_tempdir();
+    let path = path_in(&dir);
+    let (store, pending, expected) = fixture(&path);
+    let old = endpoint_id("old");
+    assert_eq!(
+        store
+            .share_again_candidates(&old, &pending, usize::MAX)
+            .expect("the candidates"),
+        expected
+    );
+    assert_eq!(
+        store
+            .share_again_candidates(&old, &pending, 2)
+            .expect("two"),
+        expected[..2]
+    );
+    assert_eq!(
+        store
+            .share_again_candidates(&old, &pending, 0)
+            .expect("none"),
+        Vec::new()
+    );
+}
+
+/// The candidates at the bound are what the list takes: written for the
+/// new identity, they are the list read back.
+#[test]
+fn the_candidates_at_the_bound_are_written_as_the_list() {
+    let dir = common::private_tempdir();
+    let path = path_in(&dir);
+    let (mut store, pending, expected) = fixture(&path);
+    store
+        .write_replaces(&endpoint_id("old"), &endpoint_id("new"))
+        .expect("the record");
+    let list = store
+        .share_again_candidates(&endpoint_id("old"), &pending, SHARE_AGAIN_CAP)
+        .expect("the candidates");
+    store
+        .write_share_again(&endpoint_id("new"), &list)
+        .expect("written");
+    assert_eq!(
+        store.share_again(&endpoint_id("new")).expect("read"),
+        expected
+    );
+}
