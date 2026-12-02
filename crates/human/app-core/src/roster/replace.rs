@@ -496,7 +496,14 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
             let Some(old) = self.replacing.owed.pop_front() else {
                 break;
             };
-            if self.index(&old).is_some_and(|i| i > 0) && !self.closed.contains(&old) {
+            // Held or not: an old identity the endpoint list lacks is not
+            // held at start, yet its rows and the record wait on this
+            // settle (`Self::listed`), which needs only the record, the
+            // factory and the old card's name from the store. Its outcome
+            // is told of an identity no model holds, and the next list's
+            // rule ends the state
+            // (`an_owed_settle_runs_for_an_old_identity_not_held`).
+            if self.index(&old) != Some(0) && !self.closed.contains(&old) {
                 self.start_settle(&old, false, None);
             }
         }

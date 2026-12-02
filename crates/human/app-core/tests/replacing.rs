@@ -750,6 +750,112 @@ async fn a_new_identity_listed_with_its_key_missing_holds_no_rule_back() {
     assert!(records(&device).is_empty());
 }
 
+/// An old identity the endpoint overlay lacks is not held at start, yet
+/// it has rows and a record naming a new identity the list lacks too: the
+/// rule owes it a settle (j190), and the settle runs though no side holds
+/// it -- the add sent once, its alias chosen from the old card's name in
+/// the store -- and its outcome is applied with no model row for it.
+/// Refused for a key never sealed, the record goes and the next list's
+/// rule takes the old identity's rows; added, the new identity is held
+/// and, once the list holds it, the rule takes the old identity's rows
+/// and the record with them. Mutation: the owed settle started only for
+/// a held identity (the build before) -- no add is ever sent, and the
+/// old identity's rows and its record stay.
+#[tokio::test]
+async fn an_owed_settle_runs_for_an_old_identity_not_held() {
+    use interweave_human_app_core::AddAct;
+    let unheld = |sealed: bool| {
+        let device = Device::new(0);
+        let old = endpoint_id("unheld-old");
+        let new = if sealed {
+            identity_key::create(&device.paths, &FilesystemCustody)
+                .expect("a key")
+                .endpoint()
+                .clone()
+        } else {
+            endpoint_id("never-sealed")
+        };
+        let mut store = device.open(StoreOptions::default());
+        store
+            .set_own_card(
+                &OwnCard {
+                    endpoint: old.clone(),
+                    name: "Old one".to_owned(),
+                    surname: None,
+                    photo: None,
+                },
+                WALL,
+            )
+            .expect("a card");
+        store.write_replaces(&old, &new).expect("a record");
+        device.script(|s| s.listed = vec![view(&human())]);
+        (device, old, new)
+    };
+    let adds = |device: &Device, new: &EndpointId| {
+        device.log.with(|s| {
+            s.steps
+                .iter()
+                .filter_map(|step| match step {
+                    Step::Added { endpoint, alias } if endpoint == new => Some(alias.clone()),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        })
+    };
+
+    // Never sealed: the add is refused for the missing key.
+    let (device, old, new) = unheld(false);
+    let mut roster = device.roster(None).cleaning();
+    started(&mut roster).await;
+    for now in 3..8 {
+        roster.turn(now).await;
+    }
+    assert!(!roster.held().any(|e| e == &old), "never held");
+    assert_eq!(adds(&device, &new), ["old-one"], "sent once, as named");
+    assert!(
+        roster.take_change_told().contains(&IdentityTold::Replace {
+            identity: old.clone(),
+            state: ReplaceState::Failed
+        }),
+        "the outcome told"
+    );
+    assert!(records(&device).is_empty(), "the record discarded");
+    roster.add(AddAct::ListOpened, 8);
+    for now in 9..12 {
+        roster.turn(now).await;
+    }
+    assert!(!device.rows_of(&old), "the rule took the old rows");
+    assert_eq!(adds(&device, &new).len(), 1, "never sent again");
+
+    // Sealed: the add answers added.
+    let (device, old, new) = unheld(true);
+    let mut roster = device.roster(None).cleaning();
+    started(&mut roster).await;
+    for now in 3..8 {
+        roster.turn(now).await;
+    }
+    assert_eq!(adds(&device, &new), ["old-one"]);
+    assert!(roster.held().any(|e| e == &new), "the new identity held");
+    assert!(
+        roster
+            .take_change_told()
+            .iter()
+            .any(|t| matches!(t, IdentityTold::Replace {
+                identity,
+                state: ReplaceState::Unfinished { new: n, .. },
+            } if identity == &old && n == &new)),
+        "the outcome told"
+    );
+    device.script(|s| s.listed = vec![view(&human()), view(&new)]);
+    roster.add(AddAct::ListOpened, 8);
+    for now in 9..12 {
+        roster.turn(now).await;
+    }
+    assert!(!device.rows_of(&old), "the rule took the old rows");
+    assert!(records(&device).is_empty(), "and the record with them");
+    assert_eq!(adds(&device, &new).len(), 1, "never sent again");
+}
+
 /// The new identity of a record, unlisted with its key path empty and
 /// rows of its own, keeps its rows while the record names it (identity
 /// key §9 item 38). Mutation: the exception dropped -- its rows go.
