@@ -289,59 +289,128 @@ fn a_card_on_another_route_of_a_known_peer_id_makes_its_own_contact_and_names_th
     }
 }
 
+/// ADR-0067 decision 5: an `EndpointId` derives from its key, so no card
+/// of a route carries a key other than the one it recorded, and there is
+/// no key change to offer. A route recording another key is a damaged
+/// row: its proposal and its Accept are refused, and the Accept writes
+/// nothing -- the recorded key, the name and the photo stay, and no row
+/// anywhere is added or changed.
 #[test]
-fn a_changed_key_is_a_key_change_and_accepting_it_replaces_the_key_on_that_route_alone() {
+fn a_recorded_key_that_differs_from_its_routes_card_is_refused_and_nothing_is_written() {
     let (dir, mut store) = store();
-    let (p, q, human) = (peer(P), peer(Q), endpoint("human"));
+    let (p, human) = (peer(P), endpoint("human"));
     let first = store
-        .accept_card(&card(&p, &human, "Ada", 1), 10)
+        .accept_card(
+            &AcceptedCard {
+                photo: Some(b"photo one"),
+                ..card(&p, &human, "Ada", 1)
+            },
+            10,
+        )
         .expect("first");
-    // The contact's second route, grouped by hand (ADR-0043), with its own key.
-    let second = store
-        .accept_card(&card(&q, &human, "Ada phone", 2), 10)
-        .expect("Q");
-    {
-        let conn = rusqlite::Connection::open(dir.path().join("state").join("human.sqlite3"))
-            .expect("raw");
-        conn.execute(
-            "UPDATE contact_routes SET contact_id = ?1 WHERE contact_id = ?2",
-            [&first.contact_id, &second.contact_id],
+    let path = dir.path().join("state").join("human.sqlite3");
+    // The damage no writer makes: the route's key, planted by hand.
+    rusqlite::Connection::open(&path)
+        .expect("raw")
+        .execute(
+            "UPDATE contact_routes SET identity_key = ?1 WHERE contact_id = ?2",
+            rusqlite::params![[7_u8; 32].as_slice(), first.contact_id],
         )
-        .expect("moved");
-        conn.execute(
-            "DELETE FROM contacts WHERE contact_id = ?1",
-            [&second.contact_id],
-        )
-        .expect("emptied");
-    }
-    let changed = card(&p, &human, "Ada", 9);
-    let standing = store.card_standing(&changed).expect("standing");
-    assert_eq!(standing.key, KeyStanding::Changed { recorded: [1; 32] });
-    let accepted = store
-        .accept_card(&changed, 20)
-        .expect("accepted by the person");
-    assert_eq!(accepted.key, KeyStanding::Changed { recorded: [1; 32] });
-    let contact = store
+        .expect("planted");
+    let dump = |path: &std::path::Path| -> Vec<String> {
+        let conn = rusqlite::Connection::open(path).expect("raw");
+        let mut rows = Vec::new();
+        for table in ["contacts", "contact_routes"] {
+            let mut stmt = conn
+                .prepare(&format!("SELECT * FROM {table}"))
+                .expect("select");
+            let width = stmt.column_count();
+            let mut found = stmt.query([]).expect("query");
+            while let Some(row) = found.next().expect("row") {
+                let values: Vec<String> = (0..width)
+                    .map(|i| format!("{:?}", row.get_ref(i).expect("value")))
+                    .collect();
+                rows.push(format!("{table}: {}", values.join(" | ")));
+            }
+        }
+        rows
+    };
+    let before = dump(&path);
+    let contact_before = store
         .contact(&first.contact_id)
         .expect("read")
         .expect("there");
-    let key_of = |pid: &TransportIdentity| {
-        contact
-            .routes
-            .iter()
-            .find(|r| &r.peer == pid)
-            .and_then(|r| r.identity_key)
+
+    let card_of_the_route = AcceptedCard {
+        photo: Some(b"photo two"),
+        ..card(&p, &human, "Ada L.", 1)
     };
-    assert_eq!(
-        key_of(&p),
-        Some([9; 32]),
-        "the route's key is the accepted one"
+    assert!(
+        matches!(
+            store.card_standing(&card_of_the_route),
+            Err(interweave_human_store::StoreError::Corrupt(_))
+        ),
+        "no proposal is made from a damaged route"
     );
-    assert_eq!(
-        key_of(&q),
-        Some([2; 32]),
-        "the contact's other route keeps its own"
+    let refused = store.accept_card(&card_of_the_route, 20);
+    assert!(
+        matches!(refused, Err(interweave_human_store::StoreError::Corrupt(_))),
+        "the Accept is refused, never a replace: {refused:?}"
     );
+    let contact_after = store
+        .contact(&first.contact_id)
+        .expect("read")
+        .expect("there");
+    assert_eq!(
+        contact_after.routes[0].identity_key,
+        Some([7; 32]),
+        "the recorded key stays"
+    );
+    assert_eq!(contact_after, contact_before, "the name and the photo stay");
+    assert_eq!(dump(&path), before, "and no row anywhere changed");
+}
+
+/// The control of the refusal above: the first card records the key on
+/// a route that records none -- a route from before ADR-0063, here -- and
+/// the same key again is the same identity. Undo writes back no key.
+#[test]
+fn the_first_card_on_an_unrecorded_route_records_its_key_and_its_undo_writes_back_none() {
+    let (dir, mut store) = store();
+    let (p, human) = (peer(P), endpoint("human"));
+    let first = store
+        .accept_card(&card(&p, &human, "Ada", 1), 10)
+        .expect("first");
+    rusqlite::Connection::open(dir.path().join("state").join("human.sqlite3"))
+        .expect("raw")
+        .execute(
+            "UPDATE contact_routes SET identity_key = NULL WHERE contact_id = ?1",
+            [&first.contact_id],
+        )
+        .expect("unrecorded");
+    let recorded = store
+        .accept_card(&card(&p, &human, "Ada", 9), 20)
+        .expect("recorded");
+    assert!(!recorded.created);
+    assert_eq!(recorded.key, KeyStanding::Unrecorded);
+    let key = |store: &HumanStore| {
+        store
+            .contact(&first.contact_id)
+            .expect("read")
+            .expect("there")
+            .routes[0]
+            .identity_key
+    };
+    assert_eq!(key(&store), Some([9; 32]), "the first card records its key");
+    assert_eq!(
+        store
+            .card_standing(&card(&p, &human, "Ada", 9))
+            .expect("standing")
+            .key,
+        KeyStanding::Same,
+        "and its card again is the same identity"
+    );
+    assert!(store.undo_accept(&recorded.undo).expect("undone"));
+    assert_eq!(key(&store), None, "undo writes back the route's none");
 }
 
 #[test]
@@ -491,33 +560,6 @@ fn an_accept_with_no_photo_says_it_removed_a_cards_photo_and_only_that() {
     );
     let kept = store.accept_card(&with(None), 60).expect("kept");
     assert_eq!(kept.photo, PhotoAccepted::Kept, "the person's photo stays");
-}
-
-#[test]
-fn a_card_replayed_under_the_key_its_route_changed_away_from_is_a_key_change_back() {
-    // TM-55: the route's key went from 1 to 9 on the person's Accept; a
-    // card signed under 1 again is a key change, never an update.
-    let (_dir, mut store) = store();
-    let (p, human) = (peer(P), endpoint("human"));
-    store
-        .accept_card(&card(&p, &human, "Ada", 1), 10)
-        .expect("first");
-    store
-        .accept_card(&card(&p, &human, "Ada", 9), 20)
-        .expect("changed by the person");
-    let replayed = card(&p, &human, "Ada", 1);
-    assert_eq!(
-        store.card_standing(&replayed).expect("standing").key,
-        KeyStanding::Changed { recorded: [9; 32] }
-    );
-    assert_eq!(
-        store
-            .card_standing(&card(&p, &human, "Ada", 9))
-            .expect("standing")
-            .key,
-        KeyStanding::Same,
-        "the control: the recorded key is the same"
-    );
 }
 
 #[test]
@@ -681,8 +723,8 @@ fn undo_of_an_accept_that_created_deletes_the_contact_and_its_route() {
 }
 
 /// Undo after an Accept that updated a contact: the name, the photo, the
-/// times and the route's key are what they were before the Accept, a key
-/// change included; a contact deleted since is not made again.
+/// times and the route's key are what they were before the Accept; a
+/// contact deleted since is not made again.
 #[test]
 fn undo_of_an_accept_that_updated_writes_back_the_values_and_the_key_it_had() {
     let (_dir, mut store) = store();
@@ -705,12 +747,12 @@ fn undo_of_an_accept_that_updated_writes_back_the_values_and_the_key_it_had() {
         .accept_card(
             &AcceptedCard {
                 photo: Some(b"photo two"),
-                ..card(&p, &human, "Ada L.", 9)
+                ..card(&p, &human, "Ada L.", 1)
             },
             20,
         )
-        .expect("a key change, accepted");
-    assert_eq!(changed.key, KeyStanding::Changed { recorded: [1; 32] });
+        .expect("a second card, accepted");
+    assert_eq!(changed.key, KeyStanding::Same);
     assert!(store.undo_accept(&changed.undo).expect("undone"));
     let after = store
         .contact(&first.contact_id)
