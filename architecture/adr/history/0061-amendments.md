@@ -853,3 +853,34 @@ path that holds nothing as deleted on the same condition, and keeps
 its record on a delete that fails, a directory that exists and cannot
 be synced included, to be settled like any other. The order and every
 other outcome are unchanged.
+
+### Amendment 2026-12-02 — The clean-up of an old identity a replaces record names takes the record
+
+Decision 7 said, from the amendment of 2026-11-25, that "the clean-up
+rule above never takes a replaces record or the rows of the new
+identity a record names". The sentence was written for one case: an
+endpoint list that lacks the NEW id, which is also what an add left
+ahead or applied late looks like, so the record must stay to send the
+add again. Read alone it also covered the old identity, and there it
+disagreed with the same decision's "deleted in that Remove's
+transaction" and with STATE.md's "a removed identity is named by no
+row": the store deletes the record with the rows of either identity
+it names.
+
+rust-ui-dev-02 found the pair while mapping the replacement onto the
+tree (QUESTION 01a237a3-cc32, its Q8; ruled by architect-cto's REPLY
+01a237a6-be74). An old identity that the list lacks, with its key
+path empty, was removed by other means, and that is a removal. The
+body now says that the rule spares the new identity's rows and the
+record with them, and does not spare the old identity: where the rule
+deletes the old identity's rows the record goes in that transaction,
+and the new identity stands as an identity nothing ties to another.
+What such a clean-up costs is said in STATE.md: a replacement that
+had not yet written its share-again list and its copy of contacts
+writes neither, the rows they would be read from being gone.
+
+Not chosen: exempting the old identity while a record names it. The
+rows of an identity the node no longer holds would then stay in the
+store until a person finished a replacement, and the rule that an
+identity which cannot come back leaves no rows would hold only for
+identities that were never replaced.

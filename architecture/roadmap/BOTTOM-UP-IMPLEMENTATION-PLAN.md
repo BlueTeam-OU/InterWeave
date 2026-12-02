@@ -8956,6 +8956,54 @@ hooked runtime behind the real IPC server.** For p2p-network-dev-02
   runtime. For these cases the gate's desktop half is met; what else
   holds gate (b) open is unchanged by this note.
 
+**2026-12-02, the replacement of an identity: eight rulings before it
+is built, and two pieces of the first identity's case owed.**
+rust-ui-dev-02 mapped `design/2026-10-24-identity-key.md` §5 onto
+`main` at 74ecb54c8 and found eight sentences the tree could not meet
+as written (QUESTION 01a237a3-cc32, their j176); architect-cto ruled
+each (REPLY 01a237a6-be74) and asked ux-designer for the design's
+words (REQUEST 01a237a6-bfaa). The records are STATE.md's replacement
+paragraph and ADR-0061 decision 7, both A 2026-12-02; this note says
+what the batch builds and what it leaves.
+
+- **A removal stopped after its rows is Remove's.** The record goes
+  in the rows' transaction, before the administrative remove, so a
+  replacement stopped there shows the old identity's unfinished
+  Remove and no unfinished replacement. Not verified in a build as
+  this note is written: that the page of a partly removed identity
+  offers no Replace. If it does, that is the defect.
+- **One mark, one write.** The record carries a mark that the list
+  and the copy of contacts were written, set in their one
+  transaction; the trust copy alone resumes peer by peer. It copies
+  the peers both of the old identity's lists hold, in the inbound
+  answer's order, both directions for each.
+- **The "may have left" arm is still not built.** Step 2 carries it
+  from §29; this batch reads the two arms that have a record, a
+  share recorded and an own-card row still pending. A card cancelled
+  after an attempt that may have reached the remote is in no
+  share-again list until the column exists. rust-ui-dev's, not
+  assigned as this note is written.
+- **Step 1 reads a failed endpoint list as Add does**, as empty, and
+  sends the add; the add's answer decides.
+- **The first identity on the desktop: Replace is held.** Replacing
+  the first identity turns it off, and two things that needs are not
+  in the tree: no act of the shared client core or of the desktop
+  calls `set_endpoint_enabled` (the command-line client's admin verb
+  does, and the admin budget forwards it), and a desktop whose first
+  identity is
+  off is refused its session at start (step 2 above, the explicit
+  switch). So j176 builds the added identity's replacement, and on
+  the desktop the first identity whose key is lost keeps the
+  design's part 1, `KeyNoNewKey` and no action. Most people hold one
+  identity, so the held case is the common one.
+- **Owed before this stage closes:** Turn off from the client, and a
+  desktop start with the first identity off (the explicit switch),
+  then the first identity's arm of the replacement on them.
+  rust-ui-dev-02's after j176, on their word (REPLY 01a237a8-5434).
+  The `human-client-ui.md` §13 bullet for the replacement is not met
+  for the first identity on the desktop until they land, and holds
+  exit gate (a) open as step 2 says.
+
 ### Record
 
 The closing record lands here when the owner closes the stage.
