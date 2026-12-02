@@ -62,6 +62,8 @@ pub(crate) struct Script {
     pub(crate) calls: Vec<Call>,
     /// Every connection refuses to open with this.
     pub(crate) open_fails: Option<TransportError>,
+    /// Every connection's open is never answered, from the next one on.
+    pub(crate) open_holds: bool,
     /// The next seeds' answers; once empty, `seeded`.
     pub(crate) seeds: VecDeque<Reply<Result<TrustSeed, TransportError>>>,
     /// The next lists' answers; once empty, `listed`.
@@ -103,15 +105,20 @@ impl AdminBinding for Admins {
         &self,
         capabilities: BTreeSet<AdminCapability>,
     ) -> impl Future<Output = Result<Port, TransportError>> + Send {
-        let opened = self.with(|s| s.open_fails.map_or(Ok(()), Err));
+        let (opened, holds) = self.with(|s| (s.open_fails.map_or(Ok(()), Err), s.open_holds));
         let admins = self.clone();
-        std::future::ready(opened.map(|()| Port {
+        let opened = opened.map(|()| Port {
             admins,
             port: LocalAdminPort::new(
                 Generation::parse("identities-admin-port").unwrap(),
                 capabilities,
             ),
-        }))
+        });
+        reply(if holds {
+            Reply::Holds
+        } else {
+            Reply::Now(opened)
+        })
     }
 }
 
@@ -440,13 +447,18 @@ impl Device {
     }
 
     async fn remove(&mut self, id: &EndpointId) -> RemoveEnding {
+        self.remove_at(id, &Ticks::new()).await
+    }
+
+    /// Remove `id` at the clock `ticks`.
+    async fn remove_at(&mut self, id: &EndpointId, ticks: &Ticks) -> RemoveEnding {
         let binding = Arc::new(self.admins.clone());
         let mut local = Local {
             store: &mut self.store,
             paths: &self.paths,
             cipher: &FilesystemCustody,
         };
-        remove(&binding, id, &mut local, &Ticks::new()).await
+        remove(&binding, id, &mut local, ticks).await
     }
 
     fn adds(&self) -> usize {
@@ -717,6 +729,57 @@ fn a_daemon_that_never_answers_ends_each_step_within_its_wait() {
     // The list before the add, the add, the list after it, the settle's
     // list: four waits.
     assert!(pauses <= 4 * (ADD_WAIT_MS / 1_000 + 1), "{pauses}");
+}
+
+/// The calls this module awaits itself, outside the engines, end within
+/// their own wait: remove's list, which reads the default, never
+/// answered, refuses Remove with nothing taken; and create's
+/// reachability probe, its connection never opening, ends the run with
+/// no seed and no daemon. Mutation: `within` without its deadline -- the
+/// runs never end (the test is run on its own thread with a deadline).
+#[test]
+fn a_call_outside_the_engines_ends_within_its_wait() {
+    let (done, ended) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("a runtime");
+        runtime.block_on(async {
+            let mut device = Device::new();
+            let id = device.added(false);
+            device.admins.with(|s| s.lists.push_back(Reply::Holds));
+            let ticks = Ticks::new();
+            let removed = device.remove_at(&id, &ticks).await;
+            let kept = device.key_file(&id) && device.removes() == 0;
+
+            let mut probed = Device::new();
+            probed.admins.with(|s| s.open_holds = true);
+            let held = Ticks::new();
+            let seedless = probed.create(&held).await;
+            let _ = done.send((
+                removed,
+                kept,
+                ticks.pauses.get(),
+                seedless,
+                held.pauses.get(),
+            ));
+        });
+    });
+    let (removed, kept, remove_pauses, seedless, create_pauses) = ended
+        .recv_timeout(Duration::from_secs(60))
+        .expect("the runs end");
+    assert_eq!(removed, RemoveEnding::Refused(RemoveRefusal::ListFailed));
+    assert!(kept, "nothing taken, no remove sent");
+    // The list's one wait.
+    assert!(remove_pauses <= ADD_WAIT_MS / 1_000 + 1, "{remove_pauses}");
+    // A connection that never opens is no daemon there.
+    assert_eq!(seedless, CreateEnding::NoSeed { unreachable: true });
+    // The seed's wait, then the probe's.
+    assert!(
+        create_pauses <= 2 * (ADD_WAIT_MS / 1_000 + 1),
+        "{create_pauses}"
+    );
 }
 
 /// Each ending prints its token and exits by its class: created 0,

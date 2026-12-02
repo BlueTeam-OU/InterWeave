@@ -7,10 +7,15 @@
 //! them (`crates/human/app-core/src/roster.rs`'s `add`, `poll_adding`,
 //! `ended`, `remove` and `poll_removal`), to their end in one run.
 //!
-//! Every call goes through the engine, polled with this run's clock and
-//! never awaited, so each ends within the engine's own wait
-//! ([`ADD_WAIT_MS`] a call) and a run never waits without bound
-//! (`a_daemon_that_never_answers_ends_each_step_within_its_wait`).
+//! A call an engine makes is polled with this run's clock and never
+//! awaited, so it ends within the engine's own wait ([`ADD_WAIT_MS`] a
+//! call) (`a_daemon_that_never_answers_ends_each_step_within_its_wait`).
+//! Two calls this module makes itself, outside the engines, are awaited:
+//! create's reachability probe, once a seed went unanswered, and
+//! remove's admin open and list, which read the default. Each is awaited
+//! through [`within`], its own [`ADD_WAIT_MS`] deadline by the same clock
+//! (`a_call_outside_the_engines_ends_within_its_wait`). So a run waits
+//! a bounded number of those waits.
 
 use std::future::Future;
 use std::sync::Arc;
