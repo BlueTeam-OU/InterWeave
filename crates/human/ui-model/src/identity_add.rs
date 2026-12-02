@@ -617,8 +617,9 @@ impl AddForm {
     /// first identity's seed is not answered on the roster's side: the
     /// form is not running and not keyed by it, as
     /// [`Self::create_unsent`], and its seed state follows the roster's
-    /// -- asked again when `asked` (`WaitsSeed`: `Offered` or `NoSeed`
-    /// follows), not answered otherwise (`NoSeed`: Try again asks it).
+    /// -- asked again when `asked` (the roster's `CreateWaitsSeed`:
+    /// `Offered` or `NoSeed` follows), not answered otherwise (its
+    /// `CreateNoSeed`: Try again asks it).
     /// A form not running is left as it was
     /// (`a_create_told_the_seed_is_not_answered_is_not_running_and_waits_for_it`).
     pub fn create_refused_for_seed(&mut self, asked: bool) {
@@ -655,8 +656,8 @@ impl AddForm {
     /// Create chosen: a seed answered is kept, the line stays, and a Create
     /// that was running ends unknown, as when the daemon's connection
     /// drops; a seed asked at the stop, on a form keyed by an earlier
-    /// Create the roster refused for the seed, is not answered by it, so
-    /// the line and Try again show. Nothing else of the form changes.
+    /// Create whose later Create the roster refused for the seed, is not
+    /// answered by it, so the line and Try again show. Nothing else of the form changes.
     pub fn service_stopped(&mut self) {
         if self.closed {
             return;
@@ -679,9 +680,12 @@ impl AddForm {
     /// The network service runs again under the open form: whether the
     /// root asks the seed, once, as Try again does -- no Create chosen
     /// and the line showing. Not a timer: once per start, since a seed
-    /// not answered leaves the line and nothing asks again. A form that
-    /// holds a key asks none: its seed stays answered through a stop
-    /// ([`Self::service_stopped`]), so there is no line to ask for.
+    /// not answered leaves the line and nothing asks again
+    /// (`a_start_asks_the_seed_once_only_while_the_line_shows`). A form
+    /// keyed by a Create whose seed is answered at the stop keeps it and
+    /// asks none; one whose later Create the roster refused for the seed
+    /// shows the line and is asked
+    /// (`a_stop_ends_the_ask_a_refused_create_left_on_a_keyed_form`).
     pub fn service_started(&mut self) -> bool {
         self.try_again()
     }
@@ -1555,15 +1559,17 @@ mod tests {
         );
     }
 
-    /// The start asks the seed once, only while the line shows and no
-    /// Create was chosen, with Try again inert and showing progress; a
-    /// seed answered puts Create back with focus (F25), one not answered
-    /// leaves the line and a second start-ask is not made without
-    /// another start. Mutations run, each failing it: `service_stopped`
-    /// not returning for a keyed form -- the keyed assert fails; asking
-    /// while the seed is answered -- the first assert fails.
+    /// The start asks the seed once, only while the line shows, with Try
+    /// again inert and showing progress; a form keyed by a Create, whose
+    /// seed stays answered through the stop, shows no line and is not
+    /// asked. A seed answered puts Create back with focus (F25), one not
+    /// answered leaves the line and a second start-ask is not made
+    /// without another start. Mutations run, each failing it:
+    /// `service_stopped` dropping the answered seed of a keyed form (the
+    /// `Seed::Answered if !self.keyed` arm) -- the keyed assert fails;
+    /// asking while the seed is answered -- the first assert fails.
     #[test]
-    fn a_start_asks_the_seed_once_while_the_line_shows_and_no_key_was_made() {
+    fn a_start_asks_the_seed_once_only_while_the_line_shows() {
         let mut offered = ready();
         assert!(!offered.service_started(), "nothing shows the line");
 
