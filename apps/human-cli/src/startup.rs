@@ -289,9 +289,9 @@ pub(crate) fn refuse_pending_add(profile: &Profile, store: &HumanStore) -> Resul
     })?;
     if records.contains(speaking) {
         return Err(Failure::Refused(format!(
-            "identity {} is still being added by the desktop client, so this client \
-             cannot act as that identity; the desktop client completes or undoes that \
-             add by itself",
+            "identity {} is still being added, so this client cannot act as that \
+             identity; the next identities create of this client, or the desktop \
+             client's start, completes or undoes that add",
             speaking.as_str()
         )));
     }

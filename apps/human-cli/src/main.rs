@@ -8,8 +8,9 @@
 //! Exit codes: 0 done; 1 refused, by this tool, the store or the daemon;
 //! 2 a usage error; 3 no daemon answered; 4 another client holds the
 //! profile's message store; 5 the message store cannot be used; 6 a
-//! message is still on its way when `--wait` ends. `--help` prints the
-//! same.
+//! message is still on its way when `--wait` ends; 7 an identity's
+//! create or remove did not finish; 8 whether an identity was created is
+//! not known. `--help` prints the same.
 
 #![cfg(unix)]
 #![forbid(unsafe_code)]
@@ -19,6 +20,9 @@ mod cards;
 #[cfg(test)]
 mod cards_tests;
 mod cli;
+mod identities;
+#[cfg(test)]
+mod identities_tests;
 mod identity;
 #[cfg(test)]
 mod listen_stops;
@@ -64,26 +68,40 @@ pub(crate) enum Failure {
     /// A message is still on its way when the wait ended: it stays
     /// pending in the store. Exit 6.
     Pending(String),
+    /// What the command line gave is outside a bound the verb checks
+    /// once the profile is read: a usage error. Exit 2.
+    Usage(String),
+    /// An identity's create or remove did not finish: run it again.
+    /// Exit 7.
+    Unfinished(String),
+    /// Whether an identity was created is not known. Exit 8.
+    Unknown(String),
 }
 
 impl Failure {
     const fn code(&self) -> u8 {
         match self {
             Self::Refused(_) => 1,
+            Self::Usage(_) => 2,
             Self::Unreachable(_) => 3,
             Self::Locked(_) => 4,
             Self::Store(_) => 5,
             Self::Pending(_) => 6,
+            Self::Unfinished(_) => 7,
+            Self::Unknown(_) => 8,
         }
     }
 
     pub(crate) fn message(&self) -> &str {
         match self {
             Self::Refused(m)
+            | Self::Usage(m)
             | Self::Unreachable(m)
             | Self::Locked(m)
             | Self::Store(m)
-            | Self::Pending(m) => m,
+            | Self::Pending(m)
+            | Self::Unfinished(m)
+            | Self::Unknown(m) => m,
         }
     }
 }
@@ -221,6 +239,19 @@ fn run(
     if let Some(Err(failure)) = endpoint.map(|selector| startup::narrow(&mut profile, selector)) {
         return failure.into();
     }
+    // The new identity's card is read and held to its bounds before the
+    // lock, the store or any socket.
+    let new_card = match verb {
+        cli::Verb::IdentityCreate {
+            name,
+            surname,
+            photo,
+        } => match identities::new_card(name, surname.as_deref(), photo) {
+            Ok(card) => Some(card),
+            Err(failure) => return failure.into(),
+        },
+        _ => None,
+    };
     // One worker, as the desktop's facade runtime: the IPC client's reader
     // task runs there, so a store call blocking this thread cannot starve
     // the session's keepalive.
@@ -288,6 +319,16 @@ fn run(
         Ok(lock) => lock,
         Err(failure) => return failure.into(),
     };
+    // `identities create` writes the pending-add record and the new
+    // identity's card, so it holds the lock and the store; it opens no
+    // data session and takes no lease.
+    if let Some(card) = new_card {
+        let (_lock, mut store) = match startup::open_store(&profile) {
+            Ok(store) => (lock, store),
+            Err(failure) => return failure.into(),
+        };
+        return identities::run_create(&runtime, &profile, &mut store, card, json);
+    }
     if matches!(verb, cli::Verb::StoreHealth | cli::Verb::StoreDiscard(_)) {
         let identity = &profile.store_identity;
         match verb {

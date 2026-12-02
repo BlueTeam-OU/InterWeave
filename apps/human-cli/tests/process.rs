@@ -44,6 +44,7 @@ fn help_names_every_verb_and_every_exit_code() {
         "identities list",
         "identities enable|disable",
         "identities default",
+        "identities create",
         "store health",
         "store discard",
         "card show",
@@ -62,7 +63,7 @@ fn help_names_every_verb_and_every_exit_code() {
     ] {
         assert!(help.contains(verb), "{verb} in --help");
     }
-    for code in 0..=6 {
+    for code in 0..=8 {
         assert!(
             help.contains(&format!("\n  {code}  ")),
             "exit {code} in --help"
@@ -323,7 +324,7 @@ fn a_run_naming_an_id_a_pending_add_record_names_is_refused_before_any_socket() 
         std::thread::sleep(std::time::Duration::from_millis(200));
         assert_eq!(connections.load(SeqCst) == 0, refused, "{record}: {stderr}");
         assert_eq!(
-            stderr.contains("is still being added by the desktop client, so this client cannot act as that identity; the desktop client completes or undoes that add by itself"),
+            stderr.contains("is still being added, so this client cannot act as that identity; the next identities create of this client, or the desktop client's start, completes or undoes that add"),
             refused,
             "{record}: {stderr}"
         );
