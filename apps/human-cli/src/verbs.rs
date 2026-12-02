@@ -117,6 +117,7 @@ pub(crate) async fn run<B: interweave_human_transport_client::SessionBinding, A:
         | Verb::SetEnabled(..)
         | Verb::SetDefault(_)
         | Verb::IdentityCreate { .. }
+        | Verb::IdentityRemove { .. }
         | Verb::StoreHealth
         | Verb::StoreDiscard(_)
         | Verb::PeersShow

@@ -32,7 +32,13 @@ use interweave_profile_config::{ProfilePaths, XdgRoots};
 use interweave_test_support::endpoint_keys::endpoint_id;
 use interweave_transport_api::{EndpointId, TransportError, TransportIdentity};
 
-use crate::identities::{Clock, CreateEnding, NewCard, OwnCards, create, create_outcome};
+use interweave_human_store::StorageHealth;
+use interweave_human_transport_client::IdentityRows;
+
+use crate::identities::{
+    Clock, CreateEnding, NewCard, OwnCards, RemoveEnding, RemoveRefusal, RemoveStore, create,
+    create_outcome, remove, remove_outcome,
+};
 
 /// One call the port was asked, in order.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -268,10 +274,35 @@ impl Clock for Ticks {
 
 /// A real store, whose record deletes and rows delete fail while the
 /// test says so.
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "one switch per fault a test injects"
+)]
 pub(crate) struct Store {
     pub(crate) inner: HumanStore,
     pub(crate) refuse_forgets: bool,
     pub(crate) refuse_cards: bool,
+    pub(crate) refuse_rows: bool,
+    pub(crate) degraded: bool,
+}
+
+impl IdentityRows for Store {
+    fn remove_identity_rows(&mut self, endpoint: &EndpointId) -> Result<(), StoreError> {
+        if self.refuse_rows {
+            return Err(StoreError::Degraded);
+        }
+        self.inner.remove_identity_rows(endpoint)
+    }
+}
+
+impl RemoveStore for Store {
+    fn health(&self) -> StorageHealth {
+        if self.degraded {
+            StorageHealth::Degraded
+        } else {
+            self.inner.health()
+        }
+    }
 }
 
 impl PendingAddStore for Store {
@@ -337,6 +368,8 @@ impl Device {
                     .expect("a store"),
                 refuse_forgets: false,
                 refuse_cards: false,
+                refuse_rows: false,
+                degraded: false,
             },
             admins: Admins::default(),
         }
@@ -371,6 +404,49 @@ impl Device {
             ticks,
         )
         .await
+    }
+
+    /// An identity the client added: its key made at its path, its card
+    /// written, and the daemon listing it, `default` or not.
+    fn added(&mut self, default: bool) -> EndpointId {
+        let key = identity_key::create(&self.paths, &FilesystemCustody).expect("a key");
+        let id = key.endpoint().clone();
+        self.store
+            .inner
+            .set_own_card(
+                &OwnCard {
+                    endpoint: id.clone(),
+                    name: "Ada".to_owned(),
+                    surname: None,
+                    photo: None,
+                },
+                1,
+            )
+            .expect("its card");
+        self.admins.with(|s| s.listed.push(row(&id, default)));
+        id
+    }
+
+    fn card(&self, id: &EndpointId) -> bool {
+        self.store.inner.own_card(id).expect("read").is_some()
+    }
+
+    fn removes(&self) -> usize {
+        self.admins
+            .calls()
+            .iter()
+            .filter(|c| matches!(c, Call::Removed(_)))
+            .count()
+    }
+
+    async fn remove(&mut self, id: &EndpointId) -> RemoveEnding {
+        let binding = Arc::new(self.admins.clone());
+        let mut local = Local {
+            store: &mut self.store,
+            paths: &self.paths,
+            cipher: &FilesystemCustody,
+        };
+        remove(&binding, id, &mut local, &Ticks::new()).await
     }
 
     fn adds(&self) -> usize {
@@ -735,4 +811,185 @@ fn a_card_outside_its_bounds_is_a_usage_error() {
     let refused =
         crate::identities::new_card("Ada", None, &PhotoArg::File(file)).expect_err("no image");
     assert_eq!(refused.code(), 1, "{refused:?}");
+}
+
+/// A confirmed Remove of an added identity takes its key, its card and
+/// its rows, then the daemon's endpoint: `removed`, exit 0. Mutation:
+/// `RemoveEnd::Done` read as `unfinished_rows` -- the ending differs.
+#[tokio::test]
+async fn a_confirmed_remove_takes_the_key_the_rows_and_the_endpoint() {
+    let mut device = Device::new();
+    let id = device.added(false);
+    assert_eq!(device.remove(&id).await, RemoveEnding::Removed);
+    assert!(!device.key_file(&id), "the key is gone");
+    assert!(!device.card(&id), "the card is gone");
+    assert_eq!(device.removes(), 1);
+    assert!(device.admins.with(|s| s.listed.is_empty()), "the endpoint");
+}
+
+/// The profile's default, or a store that cannot hold writes, refuses
+/// Remove with nothing changed: the key, the card and the endpoint stay,
+/// and no remove is sent. Mutations: the default's check removed -- the
+/// default is removed; the health check removed -- the degraded store's
+/// identity is removed.
+#[tokio::test]
+async fn the_default_or_a_degraded_store_refuses_remove_with_nothing_changed() {
+    let mut device = Device::new();
+    let id = device.added(true);
+    assert_eq!(
+        device.remove(&id).await,
+        RemoveEnding::Refused(RemoveRefusal::Default)
+    );
+    assert!(device.key_file(&id) && device.card(&id));
+    assert_eq!(device.removes(), 0);
+
+    let mut device = Device::new();
+    let id = device.added(false);
+    device.store.degraded = true;
+    assert_eq!(
+        device.remove(&id).await,
+        RemoveEnding::Refused(RemoveRefusal::Degraded)
+    );
+    assert!(device.key_file(&id) && device.card(&id));
+    assert_eq!(device.removes(), 0);
+}
+
+/// A daemon that does not answer refuses Remove before anything is
+/// taken: exit 3, the key and the card where they were. Mutation: the
+/// list's failure read as not the default -- the key is taken.
+#[tokio::test]
+async fn with_no_daemon_remove_takes_nothing() {
+    let mut device = Device::new();
+    let id = device.added(false);
+    device
+        .admins
+        .with(|s| s.open_fails = Some(TransportError::BackendUnavailable));
+    assert_eq!(device.remove(&id).await, RemoveEnding::Unreachable);
+    assert!(device.key_file(&id) && device.card(&id));
+}
+
+/// A Remove stopped part way is finished by the next run of the same
+/// verb: one whose rows' delete failed ends `unfinished` with its rows
+/// kept, and one whose daemon refused the remove ends `unfinished_rows`
+/// with its rows gone; each, run again, ends `removed`. Mutation: a
+/// rows' delete that failed read as removed -- the first run ends
+/// `removed`.
+#[tokio::test]
+async fn a_remove_left_unfinished_is_finished_by_the_next_run() {
+    let mut device = Device::new();
+    let id = device.added(false);
+    device.store.refuse_rows = true;
+    assert_eq!(device.remove(&id).await, RemoveEnding::Unfinished);
+    assert!(!device.key_file(&id), "the key's step ran");
+    assert!(device.card(&id), "the rows are kept");
+    assert_eq!(device.removes(), 0, "no remove sent");
+    device.store.refuse_rows = false;
+    assert_eq!(device.remove(&id).await, RemoveEnding::Removed);
+    assert!(!device.card(&id));
+
+    let mut device = Device::new();
+    let id = device.added(false);
+    device.admins.with(|s| {
+        s.removes
+            .push_back(Reply::Now(Err(TransportError::Internal)));
+    });
+    assert_eq!(device.remove(&id).await, RemoveEnding::UnfinishedRows);
+    assert!(!device.card(&id), "the rows are gone");
+    assert!(
+        device
+            .admins
+            .with(|s| s.listed.iter().any(|r| r.endpoint == id)),
+        "the daemon still holds it"
+    );
+    assert_eq!(device.remove(&id).await, RemoveEnding::Removed);
+    assert!(device.admins.with(|s| s.listed.is_empty()));
+}
+
+/// Each Remove ending prints its token and exits by its class: removed
+/// 0, refused 1, no daemon 3 with no line, unfinished and
+/// `unfinished_rows` 7. Mutation: `unfinished_rows` exiting 1.
+#[test]
+fn each_remove_ending_prints_its_token_and_exits_by_its_class() {
+    let id = endpoint_id("added");
+    for (ending, token, code) in [
+        (RemoveEnding::Removed, "removed", 0),
+        (RemoveEnding::Refused(RemoveRefusal::Default), "refused", 1),
+        (RemoveEnding::Refused(RemoveRefusal::Degraded), "refused", 1),
+        (RemoveEnding::Unfinished, "unfinished", 7),
+        (RemoveEnding::UnfinishedRows, "unfinished_rows", 7),
+    ] {
+        let printed = remove_outcome(ending, &id, true);
+        assert_eq!(
+            printed
+                .result
+                .as_ref()
+                .map_or_else(crate::Failure::code, |()| 0),
+            code,
+            "{token}"
+        );
+        let line: serde_json::Value = serde_json::from_str(&printed.out).expect("one line");
+        assert_eq!(line["ending"], token);
+        assert_eq!(line["endpoint"], id.as_str());
+    }
+    assert_eq!(
+        remove_outcome(RemoveEnding::Removed, &id, false).out,
+        format!("removed {}\n", id.as_str())
+    );
+    let unreachable = remove_outcome(RemoveEnding::Unreachable, &id, true);
+    assert!(unreachable.out.is_empty());
+    assert_eq!(unreachable.result.unwrap_err().code(), 3);
+}
+
+/// What Remove's list counts is that identity's pending messages alone,
+/// read through a store speaking as it, and of those the ones a send was
+/// attempted for; a store speaking as another identity counts that one's.
+/// Without `--confirm remove` the verb lists them, removes nothing, and
+/// exits 0. Mutation: the attempt filter dropped -- every pending
+/// message counts as one that may have arrived.
+#[test]
+fn the_list_counts_that_identitys_pending_messages_alone() {
+    use interweave_human_store::{AppMessageId, NewOutbound, OutboundDestination};
+    use interweave_transport_api::{DirectDestination, MessageId};
+    let dir = tempfile::tempdir().expect("tempdir");
+    std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700)).expect("private");
+    let path = dir.path().join("store.sqlite");
+    let added = endpoint_id("added");
+    let peer = TransportIdentity::parse("12D3KooWDpJ7As7BWAwRMfu1VU2WCqNjvq387JEYKDBj4kx6nXTN")
+        .expect("a PeerId");
+    let commit = |store: &mut HumanStore, n: u8| {
+        store
+            .commit_pending_outbound(&NewOutbound {
+                app_message_id: AppMessageId::parse(format!("{n:032x}")).expect("an id"),
+                transport_message_id: MessageId::from_bytes([n; 16]),
+                destination: OutboundDestination::Direct(DirectDestination::to_default(
+                    peer.clone(),
+                )),
+                media_type: None,
+                payload: b"{}".to_vec(),
+                created_at: 1,
+            })
+            .expect("committed")
+    };
+    let open = || HumanStore::open(&path, &first(), StoreOptions::default()).expect("a store");
+    {
+        let mut store = open().speaking_as(added.clone());
+        let tried = commit(&mut store, 1);
+        commit(&mut store, 2);
+        store.record_attempt(tried, 5).expect("an attempt");
+    }
+    commit(&mut open(), 3);
+    let counts =
+        crate::identities::pending_counts(&open().speaking_as(added.clone())).expect("read");
+    assert_eq!(counts, (2, 1));
+    assert_eq!(
+        crate::identities::pending_counts(&open()).expect("read"),
+        (1, 0)
+    );
+    let listed = crate::identities::listed_outcome(&added, counts, true);
+    assert!(listed.result.is_ok());
+    let line: serde_json::Value = serde_json::from_str(&listed.out).expect("json");
+    assert_eq!(line["ending"], "listed");
+    assert_eq!(line["pending"], 2);
+    assert_eq!(line["may_have_reached"], 1);
+    assert_eq!(line["removed"], false);
 }

@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Andrea Benetton
-//! `identities create` (plan §30 step 1's command half; ADR-0061 decision
-//! 7; `design/2026-11-04-identities.md` §6.2): the add form's engine
-//! (`interweave_human_transport_client::FormAdd`), driven as the
-//! desktop's roster drives it (`crates/human/app-core/src/roster.rs`'s
-//! `add`, `poll_adding` and `ended`), to its end in one run.
+//! `identities create` and `identities remove` (plan §30 step 1's command
+//! half; ADR-0061 decision 7; `design/2026-11-04-identities.md` §6.2 and
+//! §7): the add form's engine (`interweave_human_transport_client::FormAdd`)
+//! and Remove's (`begin_remove`), driven as the desktop's roster drives
+//! them (`crates/human/app-core/src/roster.rs`'s `add`, `poll_adding`,
+//! `ended`, `remove` and `poll_removal`), to their end in one run.
 //!
 //! Every call goes through the engine, polled with this run's clock and
 //! never awaited, so each ends within the engine's own wait
@@ -16,12 +17,13 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use interweave_human_store::identity_key::KeyCipher;
-use interweave_human_store::{HumanStore, OwnCard, StoreError};
+use interweave_human_store::{HumanStore, OwnCard, StorageHealth, StoreError};
 use interweave_human_transport_client::{
-    ADD_WAIT_MS, AddOutcome, AssertingBinding, FirstSeed, FormAdd, Local, PendingAddStore, SeedAsk,
-    Settle, Settled,
+    ADD_WAIT_MS, AddOutcome, AssertingBinding, FirstSeed, FormAdd, IdentityRows, Local,
+    PendingAddStore, RemoveEnd, SeedAsk, Settle, Settled, Stopped, begin_remove,
 };
 use interweave_local_client_api::AdminCapability;
+use interweave_local_client_api::AdminPort as _;
 use interweave_transport_api::{EndpointId, TransportError};
 use serde_json::json;
 
@@ -444,4 +446,261 @@ pub(crate) fn run_create(
         &Monotonic::new(),
     ));
     create_outcome(&ending, json)
+}
+
+/// The identity `selector` names for `identities remove`: one the profile
+/// holds (`startup::identity`), and never its first, which is turned off
+/// and never removed (ADR-0061 decision 7), refused before any lock or
+/// socket (`the_first_identity_is_refused_by_name_as_never_removed`).
+///
+/// # Errors
+/// [`Failure::Refused`].
+pub(crate) fn removable(
+    profile: &crate::startup::Profile,
+    selector: &interweave_profile_config::EndpointSelector,
+) -> Result<EndpointId, Failure> {
+    let id = crate::startup::identity(profile, selector)?;
+    if id == profile.store_identity {
+        return Err(Failure::Refused(format!(
+            "identity {} is the profile's first identity, which is never removed; \
+             identities disable turns it off",
+            id.as_str()
+        )));
+    }
+    Ok(id)
+}
+
+/// The store as Remove reads and deletes it: the identity's rows
+/// (`IdentityRows`) and the store's health, which refuses Remove when
+/// degraded, as the roster's does.
+pub(crate) trait RemoveStore: IdentityRows {
+    /// The store's health ([`HumanStore::health`]).
+    fn health(&self) -> StorageHealth;
+}
+
+impl RemoveStore for HumanStore {
+    fn health(&self) -> StorageHealth {
+        Self::health(self)
+    }
+}
+
+/// Why a Remove was refused with nothing changed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum RemoveRefusal {
+    /// The identity is the profile's default: the default moves first.
+    Default,
+    /// The store cannot hold writes now.
+    Degraded,
+    /// The key path's step failed: the key is where it was.
+    KeyPath,
+    /// The daemon's list, which the default is read from, failed or did
+    /// not answer within the wait.
+    ListFailed,
+}
+
+/// How `identities remove --confirm remove` ended (the roster's
+/// `RemoveEnding`, plus a daemon that did not answer).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum RemoveEnding {
+    /// The identity, its key, its card and its rows are gone, and the
+    /// daemon removed its endpoint.
+    Removed,
+    /// Nothing changed.
+    Refused(RemoveRefusal),
+    /// Remove stopped on this device after the key's step: run it again.
+    Unfinished,
+    /// The rows are gone and the daemon's remove did not finish: run it
+    /// again.
+    UnfinishedRows,
+    /// No daemon answered: nothing changed.
+    Unreachable,
+}
+
+/// Remove `endpoint`, an identity the client added: the settle of the
+/// pending-add records, the default read from the daemon's list, then
+/// ADR-0061 decision 7's order, which the engine's types hold -- the key
+/// path, the platform key, the store's rows, the daemon's remove last.
+/// Refused with nothing changed when it is the profile's default or the
+/// store is degraded
+/// (`the_default_or_a_degraded_store_refuses_remove_with_nothing_changed`).
+/// A Remove stopped part way is finished by the next
+/// (`a_remove_left_unfinished_is_finished_by_the_next_run`).
+pub(crate) async fn remove<A, S>(
+    binding: &Arc<A>,
+    endpoint: &EndpointId,
+    local: &mut Local<'_, S>,
+    clock: &impl Clock,
+) -> RemoveEnding
+where
+    A: AssertingBinding,
+    S: PendingAddStore + RemoveStore + ?Sized,
+{
+    settle(binding, local, clock).await;
+    let listed = within(clock, async {
+        let port = binding.admin([AdminCapability::Endpoints].into()).await?;
+        port.leases().await
+    })
+    .await;
+    match listed {
+        Some(Ok(views)) => {
+            if views.iter().any(|v| &v.endpoint == endpoint && v.default) {
+                return RemoveEnding::Refused(RemoveRefusal::Default);
+            }
+        }
+        Some(Err(TransportError::BackendUnavailable)) => return RemoveEnding::Unreachable,
+        Some(Err(_)) | None => return RemoveEnding::Refused(RemoveRefusal::ListFailed),
+    }
+    if local.store.health() == StorageHealth::Degraded {
+        return RemoveEnding::Refused(RemoveRefusal::Degraded);
+    }
+    let keys = match begin_remove(
+        Arc::clone(binding),
+        endpoint.clone(),
+        local.paths,
+        local.cipher,
+    ) {
+        Ok(keys) => keys,
+        Err(Stopped::KeyPath) => return RemoveEnding::Refused(RemoveRefusal::KeyPath),
+        Err(Stopped::KeyPathUnsynced | Stopped::PlatformKey) => return RemoveEnding::Unfinished,
+    };
+    let Ok(deleted) = keys.delete_rows(&mut *local.store) else {
+        return RemoveEnding::Unfinished;
+    };
+    let mut removal = deleted.send(clock.now());
+    match until(clock, |now| removal.poll(now)).await {
+        RemoveEnd::Done => RemoveEnding::Removed,
+        RemoveEnd::NotFinished => RemoveEnding::UnfinishedRows,
+    }
+}
+
+/// The token a remove's ending is printed by.
+pub(crate) const fn remove_token(ending: RemoveEnding) -> &'static str {
+    match ending {
+        RemoveEnding::Removed => "removed",
+        RemoveEnding::Refused(_) => "refused",
+        RemoveEnding::Unfinished => "unfinished",
+        RemoveEnding::UnfinishedRows => "unfinished_rows",
+        RemoveEnding::Unreachable => "unreachable",
+    }
+}
+
+/// What `identities remove --confirm remove` prints for `ending`, and its
+/// exit: removed 0; refused 1; no daemon 3; unfinished and
+/// `unfinished_rows` 7 (`each_remove_ending_prints_its_token_and_exits_by_its_class`).
+pub(crate) fn remove_outcome(ending: RemoveEnding, endpoint: &EndpointId, json: bool) -> Outcome {
+    let id = endpoint.as_str();
+    let result = match ending {
+        RemoveEnding::Removed => Ok(()),
+        RemoveEnding::Refused(why) => Err(Failure::Refused(format!(
+            "identity {id} was not removed, and nothing changed: {}",
+            match why {
+                RemoveRefusal::Default => {
+                    "it is the profile's default; make another identity the default first \
+                     (identities default)"
+                }
+                RemoveRefusal::Degraded => "the message store cannot hold writes now",
+                RemoveRefusal::KeyPath => "its key file could not be removed",
+                RemoveRefusal::ListFailed => {
+                    "the daemon's list of endpoints, which says whether it is the default, \
+                     did not answer"
+                }
+            }
+        ))),
+        RemoveEnding::Unfinished => Err(Failure::Unfinished(format!(
+            "identity {id}'s remove stopped after its key was taken: its rows are kept, and \
+             identities remove run again finishes it"
+        ))),
+        RemoveEnding::UnfinishedRows => Err(Failure::Unfinished(format!(
+            "identity {id}'s rows are deleted and the daemon's remove did not finish: \
+             identities remove run again finishes it"
+        ))),
+        RemoveEnding::Unreachable => {
+            return Failure::Unreachable(format!(
+                "no daemon answered, so identity {id} was not removed and nothing changed"
+            ))
+            .into();
+        }
+    };
+    let out = if json {
+        output::json_line(&json!({
+            "ending": remove_token(ending),
+            "endpoint": id,
+        }))
+    } else if ending == RemoveEnding::Removed {
+        format!("removed {id}\n")
+    } else {
+        String::new()
+    };
+    Outcome { out, result }
+}
+
+/// What Remove would delete of `endpoint`, as its dialog says it: how
+/// many of its messages wait to be sent, and how many of those may
+/// already have arrived (an attempt was made: RETENTION.md's
+/// `attempts > 0`). `store` must speak as `endpoint`: a store speaking as
+/// another identity reads that one's rows
+/// (`the_list_counts_that_identitys_pending_messages_alone`).
+///
+/// # Errors
+/// The store's.
+pub(crate) fn pending_counts(store: &HumanStore) -> Result<(usize, usize), StoreError> {
+    let pending = store.pending_outbound()?;
+    let reached = pending.iter().filter(|row| row.attempts > 0).count();
+    Ok((pending.len(), reached))
+}
+
+/// What `identities remove` without `--confirm remove` prints: what
+/// Remove deletes, the counts, and that nothing was removed; exit 0, as
+/// the list is what was asked.
+pub(crate) fn listed_outcome(endpoint: &EndpointId, counts: (usize, usize), json: bool) -> Outcome {
+    let (pending, reached) = counts;
+    let id = endpoint.as_str();
+    let out = if json {
+        output::json_line(&json!({
+            "ending": "listed",
+            "endpoint": id,
+            "removes": ["identity", "key", "card", "rows"],
+            "pending": pending,
+            "may_have_reached": reached,
+            "removed": false,
+        }))
+    } else {
+        format!(
+            "remove {id} deletes the identity, its key, its card and its rows (its \
+             messages, contacts and conversations)\n\
+             pending {pending}: messages waiting to be sent, deleted unsent; {reached} of \
+             them may already have arrived\n\
+             nothing was removed: identities remove {id} --confirm remove removes it\n"
+        )
+    };
+    Outcome {
+        out,
+        result: Ok(()),
+    }
+}
+
+/// `identities remove --confirm remove`'s run under the lock the caller
+/// holds, over the store it opened.
+pub(crate) fn run_remove(
+    runtime: &tokio::runtime::Runtime,
+    profile: &crate::startup::Profile,
+    store: &mut HumanStore,
+    endpoint: &EndpointId,
+    json: bool,
+) -> Outcome {
+    let binding = Arc::new(interweave_ipc_client::IpcBinding::new(
+        interweave_ipc_client::SocketPaths {
+            data: profile.data_socket.clone(),
+            admin: profile.admin_socket.clone(),
+        },
+        CLIENT_KIND,
+    ));
+    let cipher: &dyn KeyCipher = &interweave_human_store::identity_key::FilesystemCustody;
+    let mut local = Local {
+        store,
+        paths: &profile.paths,
+        cipher,
+    };
+    let ending = runtime.block_on(remove(&binding, endpoint, &mut local, &Monotonic::new()));
+    remove_outcome(ending, endpoint, json)
 }

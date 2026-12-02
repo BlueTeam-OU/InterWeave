@@ -33,6 +33,8 @@ usage:
   interweave-human --profile <name> identities default <endpoint>|--none
   interweave-human --profile <name> identities create <name> [<surname>]
                    [--photo <file>|--no-photo] [--json]
+  interweave-human --profile <name> identities remove <endpoint> [--confirm remove]
+                   [--json]
   interweave-human --profile <name> identity show [<endpoint>] [--json]
   interweave-human --profile <name> store health [--json]
   interweave-human --profile <name> store discard
@@ -66,7 +68,9 @@ as proposals prints it. A <contact> is its id, as contacts prints it. `send ... 
 stdin. `--` ends the flags. `store discard` without --confirm lists what
 it would remove and removes nothing; --confirm names what it listed.
 `identities create` makes a new identity with that card: its id derives
-from the key it makes, so it takes no <endpoint>.
+from the key it makes, so it takes no <endpoint>. `identities remove`
+without --confirm remove lists what Remove deletes and removes nothing;
+the profile's first identity and its default are never removed.
 
 Exit codes:
   0  done
@@ -79,12 +83,12 @@ Exit codes:
      cannot hold new messages now
   6  a message is still on its way when --wait ends: it stays pending
      in the message store, and its id is printed
-  7  an identity's create did not finish: it exists and is not yet an
-     identity; the next identities create, or the desktop client's
-     start, finishes it
+  7  an identity's create or remove did not finish: run it again (a
+     create's next identities create or remove, or the desktop client's
+     start, finishes it)
   8  whether an identity was created is not known: its key and record
-     are kept, and the next identities create, or the desktop client's
-     start, settles it";
+     are kept, and the next identities create or remove, or the desktop
+     client's start, settles it";
 
 /// What the command line asks for.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -247,6 +251,15 @@ pub(crate) enum Verb {
     SetEnabled(EndpointSelector, bool),
     /// Set the default one, by its alias or its id, or clear it.
     SetDefault(Option<EndpointSelector>),
+    /// Remove an identity the client added (plan §30 step 1), by its
+    /// alias or its id: without `confirm`, list what Remove deletes and
+    /// remove nothing.
+    IdentityRemove {
+        /// The identity.
+        endpoint: EndpointSelector,
+        /// `--confirm remove` was given.
+        confirm: bool,
+    },
     /// Create an identity with its card (plan §30 step 1): its id derives
     /// from the key the client makes, so none is given.
     IdentityCreate {
@@ -613,6 +626,17 @@ pub(crate) fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Command, 
             },
             true,
         ),
+        ["identities", "remove", id] => (
+            Verb::IdentityRemove {
+                endpoint: endpoint(id)?,
+                confirm: match flags.confirm.take().as_deref() {
+                    None => false,
+                    Some("remove") => true,
+                    Some(_) => return Err("--confirm takes remove on identities remove".to_owned()),
+                },
+            },
+            true,
+        ),
         ["card", "share", c] => (Verb::CardShare(conversation(c)?), true),
         ["proposals"] => (Verb::Proposals, true),
         ["proposals", "read", c] => (
@@ -675,7 +699,7 @@ pub(crate) fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Command, 
     };
     if json && !json_allowed {
         return Err(
-            "--json applies to the verbs that read, and to send, cancel, retry, unkeep, card share, store discard and identities create"
+            "--json applies to the verbs that read, and to send, cancel, retry, unkeep, card share, store discard and identities create|remove"
                 .to_owned(),
         );
     }
@@ -743,7 +767,7 @@ fn unused(flags: &Flags) -> Result<(), String> {
         return Err("--accept and --decline apply to proposals read only".to_owned());
     }
     if flags.confirm.is_some() {
-        return Err("--confirm applies to store discard only".to_owned());
+        return Err("--confirm applies to store discard and identities remove only".to_owned());
     }
     if flags.photo.is_some() || flags.no_photo {
         return Err(
@@ -828,6 +852,16 @@ mod tests {
                 "create",
                 "Ada",
                 "--no-photo",
+            ],
+            &["--profile", "p", "identities", "remove", "ada", "--json"],
+            &[
+                "--profile",
+                "p",
+                "identities",
+                "remove",
+                "ada",
+                "--confirm",
+                "remove",
             ],
             &["--profile", "p", "store", "health", "--json"],
             &["--profile", "p", "identity", "show"],
@@ -916,6 +950,8 @@ mod tests {
             "identities enable|disable",
             "identities default",
             "identities create",
+            "identities remove",
+            "--confirm remove",
             "store health",
             "identity show",
             "card show",
@@ -1007,6 +1043,42 @@ mod tests {
         ] {
             assert!(run(&wrong).is_err(), "{wrong:?}");
         }
+    }
+
+    /// `identities remove` names one identity and takes `--confirm
+    /// remove` alone: without it the verb lists and removes nothing, and
+    /// any other word is a usage error, as `--endpoint` is. Mutation:
+    /// any `--confirm` value taken as remove.
+    #[test]
+    fn identities_remove_takes_one_endpoint_and_confirm_remove_alone() {
+        let remove = |extra: &[&str]| {
+            let mut args = vec!["--profile", "p", "identities", "remove", "ada"];
+            args.extend_from_slice(extra);
+            run(&args)
+        };
+        let confirm = |extra: &[&str]| match remove(extra) {
+            Ok(Command::Run {
+                verb: Verb::IdentityRemove { confirm, .. },
+                ..
+            }) => Some(confirm),
+            _ => None,
+        };
+        assert_eq!(confirm(&[]), Some(false));
+        assert_eq!(confirm(&["--confirm", "remove"]), Some(true));
+        for wrong in [
+            &["--confirm", "yes"][..],
+            &["--confirm", "everything"],
+            &["--confirm"],
+            &["--endpoint", "human"],
+            &["extra"],
+        ] {
+            assert!(remove(wrong).is_err(), "{wrong:?}");
+        }
+        assert!(run(&["--profile", "p", "identities", "remove"]).is_err());
+        assert!(
+            run(&["--profile", "p", "identities", "remove", "Not An Alias"]).is_err(),
+            "neither an alias nor an id"
+        );
     }
 
     #[test]
@@ -1132,7 +1204,7 @@ mod tests {
         assert_eq!(
             run(&["--profile", "p", "trust", "allow", PEER, "--json"]),
             Err(
-                "--json applies to the verbs that read, and to send, cancel, retry, unkeep, card share, store discard and identities create"
+                "--json applies to the verbs that read, and to send, cancel, retry, unkeep, card share, store discard and identities create|remove"
                     .to_owned()
             )
         );

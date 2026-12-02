@@ -252,6 +252,17 @@ fn run(
         },
         _ => None,
     };
+    // The identity to remove resolves within the held list, and the
+    // first is refused, before the lock, the store or any socket.
+    let removed = match verb {
+        cli::Verb::IdentityRemove { endpoint, confirm } => {
+            match identities::removable(&profile, endpoint) {
+                Ok(id) => Some((id, *confirm)),
+                Err(failure) => return failure.into(),
+            }
+        }
+        _ => None,
+    };
     // One worker, as the desktop's facade runtime: the IPC client's reader
     // task runs there, so a store call blocking this thread cannot starve
     // the session's keepalive.
@@ -328,6 +339,33 @@ fn run(
             Err(failure) => return failure.into(),
         };
         return identities::run_create(&runtime, &profile, &mut store, card, json);
+    }
+    // `identities remove` deletes the identity's rows: the lock and the
+    // store, opened speaking as that identity so its own pending rows are
+    // the ones counted.
+    if let Some((endpoint, confirm)) = removed {
+        let (_lock, mut store) = match startup::open_store_at(
+            &profile.paths,
+            &profile.store_identity,
+            &FilesystemCustody,
+        ) {
+            Ok(store) => (lock, store.speaking_as(endpoint.clone())),
+            Err((_, failure)) => return failure.into(),
+        };
+        if let Err(failure) = startup::refuse_recorded(&store, &endpoint) {
+            return failure.into();
+        }
+        if !confirm {
+            return match identities::pending_counts(&store) {
+                Ok(counts) => identities::listed_outcome(&endpoint, counts, json),
+                Err(e) => Failure::Store(format!(
+                    "the message store's pending messages could not be read: {}",
+                    output::one_line(&e.to_string())
+                ))
+                .into(),
+            };
+        }
+        return identities::run_remove(&runtime, &profile, &mut store, &endpoint, json);
     }
     if matches!(verb, cli::Verb::StoreHealth | cli::Verb::StoreDiscard(_)) {
         let identity = &profile.store_identity;

@@ -281,6 +281,16 @@ pub(crate) fn refuse_pending_add(profile: &Profile, store: &HumanStore) -> Resul
     let Some(speaking) = profile.endpoints.first() else {
         return Ok(());
     };
+    refuse_recorded(store, speaking)
+}
+
+/// Refuse `speaking`, an id a pending-add record names: what
+/// [`refuse_pending_add`] asks of a data verb, and `identities remove` of
+/// the identity it removes, whose record a settle decides, not Remove.
+///
+/// # Errors
+/// As [`refuse_pending_add`].
+pub(crate) fn refuse_recorded(store: &HumanStore, speaking: &EndpointId) -> Result<(), Failure> {
     let records = store.pending_adds().map_err(|e| {
         Failure::Store(format!(
             "the message store's pending adds could not be read: {}",
@@ -290,7 +300,7 @@ pub(crate) fn refuse_pending_add(profile: &Profile, store: &HumanStore) -> Resul
     if records.contains(speaking) {
         return Err(Failure::Refused(format!(
             "identity {} is still being added, so this client cannot act as that \
-             identity; the next identities create of this client, or the desktop \
+             identity; the next identities create or remove of this client, or the desktop \
              client's start, completes or undoes that add",
             speaking.as_str()
         )));
@@ -713,6 +723,31 @@ channels: {{ desired: [] }}
                 "{text}"
             );
         }
+    }
+
+    /// `identities remove` refuses the profile's first identity by alias
+    /// and by id, saying it is never removed, and takes an added one; a
+    /// later authored entry is refused as no identity. Mutation:
+    /// `removable` without its first-identity check -- `human` is taken.
+    #[test]
+    fn the_first_identity_is_refused_by_name_as_never_removed() {
+        use crate::identities::removable;
+        let (_dir, profile) = resolved(&["second"]);
+        add_identity(&profile, "added");
+        for text in ["human", endpoint_id("human").as_str()] {
+            match removable(&profile, &selector(text)) {
+                Err(Failure::Refused(why)) => assert!(why.contains("never removed"), "{why}"),
+                other => panic!("{text}: {other:?}"),
+            }
+        }
+        assert_eq!(
+            removable(&profile, &selector("added")).expect("an added identity"),
+            endpoint_id("added")
+        );
+        assert!(matches!(
+            removable(&profile, &selector("second")),
+            Err(Failure::Refused(why)) if why.contains("no identity of this client")
+        ));
     }
 
     /// An entry the overlay added resolves by its id as by its alias,
