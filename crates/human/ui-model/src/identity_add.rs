@@ -314,6 +314,10 @@ pub struct AddForm {
     /// seed was answered before it was made and is not asked again
     /// ([`Self::service_started`]).
     keyed: bool,
+    /// What `keyed` was before the Create now running was chosen, so a
+    /// Create no facade took leaves the form as it was
+    /// ([`Self::create_unsent`]).
+    keyed_before: bool,
     /// An add of the form's key ended unknown: a Create that cannot reach
     /// the daemon ends unknown again, not refused
     /// ([`Self::create_unreached`]).
@@ -347,6 +351,7 @@ impl AddForm {
             problems: (None, None),
             asking: false,
             keyed: false,
+            keyed_before: false,
             unknown: false,
         };
         form.ask_focus(AddFocus::Name);
@@ -586,9 +591,32 @@ impl AddForm {
             return false;
         }
         self.running = true;
+        self.keyed_before = self.keyed;
         self.keyed = true;
         self.shown = None;
         true
+    }
+
+    /// The Create that runs was never sent: the hub handed it back
+    /// because no facade took it. No add began, so none ended unknown and
+    /// the root holds no key for it: the form is not running and not
+    /// keyed by it, Create offered again as it was before the press, and
+    /// a stop that follows finds nothing to end
+    /// (`a_create_no_facade_took_is_not_running_and_ends_nothing`).
+    pub fn create_unsent(&mut self) {
+        if !self.running || self.closed {
+            return;
+        }
+        self.running = false;
+        self.keyed = self.keyed_before;
+    }
+
+    /// Whether the photo being prepared is the choice numbered `seq`:
+    /// what a root that handed the preparation back asks before sending
+    /// it again once a facade runs.
+    #[must_use]
+    pub const fn photo_waits(&self, seq: u64) -> bool {
+        matches!(self.photo, FormPhoto::Preparing { seq: waits, .. } if waits == seq)
     }
 
     /// Whether a Create was chosen on this form: the root holds its key.
@@ -1580,5 +1608,48 @@ mod tests {
         );
         assert!(fresh.keyed());
         assert!(!fresh.running());
+    }
+
+    /// A Create no facade took ran no add: the form is not running, as
+    /// before the press -- keyed or not as it was -- so a stop ends
+    /// nothing unknown and Create is offered again; one that ran is
+    /// ended by the stop as before. Mutations: `create_unsent` leaving
+    /// the form running -- the first assert fails and the stop ends it
+    /// unknown; leaving it keyed -- the keyed assert fails.
+    #[test]
+    fn a_create_no_facade_took_is_not_running_and_ends_nothing() {
+        let mut form = ready();
+        assert!(form.create());
+        form.create_unsent();
+        assert!(!form.running());
+        assert!(!form.keyed(), "no key was made for it");
+        form.service_stopped();
+        assert_eq!(form.view().line_above, None, "no add ended unknown");
+        assert!(form.view().in_place.is_some(), "the seed is asked again");
+
+        // A form keyed by an earlier Create stays keyed.
+        let mut earlier = ready();
+        assert!(earlier.create());
+        assert_eq!(earlier.ended(AddEnding::Failed), None);
+        assert!(earlier.create());
+        earlier.create_unsent();
+        assert!(earlier.keyed());
+        assert!(!earlier.running());
+    }
+
+    /// The photo being prepared is the one a choice numbered: a root
+    /// that handed its preparation back asks before it sends it again.
+    /// Mutation: `photo_waits` ignoring the number -- the replaced
+    /// choice's number answers true.
+    #[test]
+    fn photo_waits_names_the_choice_being_prepared() {
+        let mut form = ready();
+        assert!(!form.photo_waits(1), "no photo");
+        let first = form.photo_chosen().expect("chosen");
+        let second = form.photo_chosen().expect("chosen again");
+        assert!(!form.photo_waits(first), "replaced");
+        assert!(form.photo_waits(second));
+        form.photo_prepared(second, None);
+        assert!(!form.photo_waits(second), "no longer prepared");
     }
 }
