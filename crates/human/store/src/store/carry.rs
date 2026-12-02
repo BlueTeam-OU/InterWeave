@@ -9,6 +9,8 @@
 //! way would have no key to match on: the mark says the copy is done, and
 //! a carry is never resumed.
 
+use std::collections::HashMap;
+
 use rusqlite::{OptionalExtension as _, Transaction, TransactionBehavior, params};
 
 use interweave_transport_api::{EndpointId, TransportIdentity};
@@ -72,8 +74,12 @@ impl HumanStore {
     /// and `last_seen` carried
     /// (`copied_contacts_take_new_ids_and_every_column_but_the_ids`). A
     /// route `new` already holds is not copied, and `new`'s own row of it
-    /// is kept; a contact left with no route to copy is not created
-    /// (`a_route_the_new_identity_holds_is_not_copied_and_its_row_is_kept`).
+    /// is kept; a route that would take `new` past the per-peer endpoint
+    /// bound is not copied, routes taken in the copy's stated order (by
+    /// peer, then endpoint); a contact left with no route to copy is not
+    /// created
+    /// (`a_route_the_new_identity_holds_is_not_copied_and_its_row_is_kept`,
+    /// `the_copy_skips_past_the_per_peer_bound_in_its_order`).
     /// Every copied route's pair is indexed under `new` as a bare
     /// conversation-index row, as a route `accept_card` creates is
     /// (`every_copied_route_is_indexed_under_the_new_identity`); no
@@ -158,95 +164,131 @@ impl Core {
     }
 }
 
-/// `old`'s routes not held by `new`: the routes of contact `?1` under
-/// `?2` (old) whose `(peer_id, endpoint_id)` no `contact_routes` row
-/// under `?3` (new) holds.
+/// `old`'s routes (`?1`) that no `contact_routes` row of `new` (`?2`)
+/// holds, in THE COPY'S ORDER: by peer, then endpoint, as stored. The
+/// order decides which routes the per-peer bound skips, so it is the same
+/// on every run and on a carry finished after the process ended
+/// (architect-cto's ruling of 2026-12-02 on the copy at the bound,
+/// condition 2; `the_copy_skips_past_the_per_peer_bound_in_its_order`).
 const UNHELD_ROUTES: &str = "
-    FROM contact_routes r
-     WHERE r.contact_id = ?1 AND r.local_endpoint_id = ?2
+    SELECT r.contact_id, r.peer_id, r.endpoint_id FROM contact_routes r
+     WHERE r.local_endpoint_id = ?1
        AND NOT EXISTS (
            SELECT 1 FROM contact_routes held
-            WHERE held.local_endpoint_id = ?3
+            WHERE held.local_endpoint_id = ?2
               AND held.peer_id = r.peer_id
-              AND held.endpoint_id = r.endpoint_id)";
+              AND held.endpoint_id = r.endpoint_id)
+     ORDER BY r.peer_id, r.endpoint_id";
 
-/// Copy every contact of `old` under `new` inside `tx`, as
-/// [`HumanStore::carry`] says: fresh ids, every other column carried, a
-/// route `new` holds skipped, a contact with no route left not created.
+/// Whether `new` (`?1`) already holds `endpoint` (`?3`) of `peer` (`?2`)
+/// in its conversation index: an endpoint the per-peer bound counts
+/// already, which a route to it does not add to.
+const INDEXED: &str = "
+    SELECT EXISTS (SELECT 1 FROM conversation_index INDEXED BY conversation_index_by_peer
+                    WHERE local_endpoint_id = ?1 AND peer_id = ?2 AND endpoint_id = ?3)";
+
+/// Copy `old`'s contacts under `new` inside `tx`, as [`HumanStore::carry`]
+/// says: fresh ids, every other column carried, a route `new` holds
+/// skipped, a route past the per-peer bound skipped, and a contact with no
+/// route left not created.
+///
+/// The bound (STATE.md v14: at most `MAX_ENDPOINTS` distinct remote
+/// endpoints per remote `PeerId` under one local identity, over its index
+/// and routes) is counted HERE, inside the carry's transaction: no
+/// transport client stands before this writer, as it stands before a
+/// card's or a send's. A route whose endpoint `new` does not hold is
+/// copied only while `new` holds fewer than `MAX_ENDPOINTS` endpoints of
+/// its peer; the route copied is indexed in the same step, so the next
+/// route of that peer is counted with it
+/// (`the_copy_skips_past_the_per_peer_bound_in_its_order`). A skipped
+/// route takes no index row, the index being what the bound counts.
 fn copy_contacts(
     tx: &Transaction<'_>,
     old: &EndpointId,
     new: &EndpointId,
 ) -> Result<(), StoreError> {
-    let ids: Vec<String> = {
-        let mut stmt = tx.prepare(
-            "SELECT contact_id FROM contacts WHERE local_endpoint_id = ?1 ORDER BY contact_id",
-        )?;
-        let rows = stmt.query_map(params![old.as_str()], |r| r.get(0))?;
+    let routes: Vec<(String, String, String)> = {
+        let mut stmt = tx.prepare(UNHELD_ROUTES)?;
+        let rows = stmt.query_map(params![old.as_str(), new.as_str()], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+        })?;
         rows.collect::<rusqlite::Result<_>>()?
     };
-    for id in ids {
-        let routes: i64 = tx.query_row(
-            &format!("SELECT COUNT(*) {UNHELD_ROUTES}"),
-            params![id, old.as_str(), new.as_str()],
+    let bound = i64::try_from(interweave_profile_config::MAX_ENDPOINTS).unwrap_or(i64::MAX);
+    let mut copies: HashMap<String, String> = HashMap::new();
+    for (contact, peer_text, endpoint_text) in routes {
+        let indexed: bool = tx.query_row(
+            INDEXED,
+            params![new.as_str(), peer_text, endpoint_text],
             |r| r.get(0),
         )?;
-        if routes == 0 {
-            continue;
+        if !indexed {
+            let held: i64 = tx.query_row(
+                super::window::ENDPOINT_COUNT,
+                params![new.as_str(), peer_text],
+                |r| r.get(0),
+            )?;
+            if held >= bound {
+                continue;
+            }
         }
-        let copy = new_contact_id();
+        let copy = if let Some(copy) = copies.get(&contact) {
+            copy.clone()
+        } else {
+            let copy = new_contact_id();
+            tx.execute(
+                "INSERT INTO contacts
+                         (contact_id, local_endpoint_id, display_name, name_key, shape_key,
+                          compat_shape_key, name_source, name_at, photo, photo_source,
+                          photo_at, notes, created_at, updated_at)
+                     SELECT ?3, ?4, display_name, name_key, shape_key,
+                            compat_shape_key, name_source, name_at, photo, photo_source,
+                            photo_at, notes, created_at, updated_at
+                       FROM contacts WHERE contact_id = ?1 AND local_endpoint_id = ?2",
+                params![contact, old.as_str(), copy, new.as_str()],
+            )?;
+            copies.insert(contact.clone(), copy.clone());
+            copy
+        };
         tx.execute(
-            "INSERT INTO contacts
-                 (contact_id, local_endpoint_id, display_name, name_key, shape_key,
-                  compat_shape_key, name_source, name_at, photo, photo_source, photo_at,
-                  notes, created_at, updated_at)
-             SELECT ?3, ?4, display_name, name_key, shape_key,
-                    compat_shape_key, name_source, name_at, photo, photo_source, photo_at,
-                    notes, created_at, updated_at
-               FROM contacts WHERE contact_id = ?1 AND local_endpoint_id = ?2",
-            params![id, old.as_str(), copy, new.as_str()],
+            "INSERT INTO contact_routes
+                 (contact_id, local_endpoint_id, peer_id, endpoint_id, identity_key,
+                  device_label, verification_note, last_seen)
+             SELECT ?5, ?4, peer_id, endpoint_id, identity_key,
+                    device_label, verification_note, last_seen
+               FROM contact_routes
+              WHERE contact_id = ?1 AND local_endpoint_id = ?2
+                AND peer_id = ?3 AND endpoint_id = ?6",
+            params![
+                contact,
+                old.as_str(),
+                peer_text,
+                new.as_str(),
+                copy,
+                endpoint_text
+            ],
         )?;
-        tx.execute(
-            &format!(
-                "INSERT INTO contact_routes
-                     (contact_id, local_endpoint_id, peer_id, endpoint_id, identity_key,
-                      device_label, verification_note, last_seen)
-                 SELECT ?4, ?3, r.peer_id, r.endpoint_id, r.identity_key,
-                        r.device_label, r.verification_note, r.last_seen
-                 {UNHELD_ROUTES}"
-            ),
-            params![id, old.as_str(), new.as_str(), copy],
-        )?;
-        index_copied_routes(tx, new, &copy)?;
+        index_copied_route(tx, new, &peer_text, &endpoint_text)?;
     }
     Ok(())
 }
 
-/// Index every route of the copy `copy` under `new`, as `accept_card`
-/// indexes a route it creates: a route's pair is in the index with it, so
-/// a later delete of the route forgets nothing and the per-peer bound
-/// counts it (STATE.md v14, #492's review F6;
+/// Index a route the copy wrote under `new`, as `accept_card` indexes a
+/// route it creates: a route's pair is in the index with it, so a later
+/// delete of the route forgets nothing and the per-peer bound counts it
+/// (STATE.md v14, #492's review F6;
 /// `every_copied_route_is_indexed_under_the_new_identity`). The row is
 /// bare: no share, no title, no activity.
-fn index_copied_routes(
+fn index_copied_route(
     tx: &Transaction<'_>,
     new: &EndpointId,
-    copy: &str,
+    peer: &str,
+    endpoint: &str,
 ) -> Result<(), StoreError> {
-    let pairs: Vec<(String, String)> = {
-        let mut stmt = tx.prepare(
-            "SELECT peer_id, endpoint_id FROM contact_routes
-              WHERE contact_id = ?1 AND local_endpoint_id = ?2",
-        )?;
-        let rows = stmt.query_map(params![copy, new.as_str()], |r| Ok((r.get(0)?, r.get(1)?)))?;
-        rows.collect::<rusqlite::Result<_>>()?
-    };
-    for (peer, endpoint) in pairs {
-        let peer = TransportIdentity::parse(&peer)
-            .map_err(|_| StoreError::Corrupt("a copied route's peer".to_owned()))?;
-        let endpoint = EndpointId::parse_derived(&endpoint)
-            .map_err(|_| StoreError::Corrupt("a copied route's endpoint".to_owned()))?;
-        super::window::index_direct(tx, new.as_str(), &peer, &endpoint)?;
-    }
+    let peer = TransportIdentity::parse(peer)
+        .map_err(|_| StoreError::Corrupt("a copied route's peer".to_owned()))?;
+    let endpoint = EndpointId::parse_derived(endpoint)
+        .map_err(|_| StoreError::Corrupt("a copied route's endpoint".to_owned()))?;
+    super::window::index_direct(tx, new.as_str(), &peer, &endpoint)?;
     Ok(())
 }

@@ -257,7 +257,7 @@ const REPLY_TARGET_CHANNEL: &str = "SELECT EXISTS (
 /// peer)`, never the text of a conversation id, and its contacts' routes by
 /// the routes' key on the same, never a scan of either
 /// (`the_endpoint_count_reads_its_indexes`).
-const ENDPOINT_COUNT: &str = "SELECT COUNT(*) FROM (
+pub(super) const ENDPOINT_COUNT: &str = "SELECT COUNT(*) FROM (
      SELECT endpoint_id FROM conversation_index INDEXED BY conversation_index_by_peer
       WHERE local_endpoint_id = ?1 AND peer_id = ?2
      UNION

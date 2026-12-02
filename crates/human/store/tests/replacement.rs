@@ -1598,3 +1598,143 @@ fn every_copied_route_is_indexed_under_the_new_identity() {
         assert_eq!(row, (None, None, None, None), "a bare row");
     }
 }
+
+/// The copy at the per-peer endpoint bound (architect-cto's ruling of
+/// 2026-12-02, (a) with three conditions). The new identity already holds
+/// 59 endpoints of peer A by routes the old one lacks, and one more, X,
+/// by an index row alone; the old identity holds seven endpoints of A
+/// that the new one holds no route of, X among them. Taken by endpoint
+/// (the copy's stated order), the first four fit (59 + X + 4 = 64); the
+/// fifth would be a 65th and is skipped; X is copied all the same, being
+/// counted already; the last is skipped. A skipped route takes no index
+/// row, and a contact left with no route is not created.
+#[test]
+fn the_copy_skips_past_the_per_peer_bound_in_its_order() {
+    let dir = common::private_tempdir();
+    let path = path_in(&dir);
+    let mut store = open(&path);
+    let old = endpoint_id("old");
+    let new = endpoint_id("new");
+    store.write_replaces(&old, &new).expect("the record");
+
+    let mut olds: Vec<EndpointId> = (0..7).map(|i| endpoint_id(&format!("old-{i}"))).collect();
+    olds.sort_by(|a, b| a.as_str().cmp(b.as_str()));
+    let x = olds[5].clone();
+    {
+        let conn = rusqlite::Connection::open(&path).expect("a second connection");
+        let contact = |id: &str, local: &EndpointId| {
+            conn.execute(
+                "INSERT INTO contacts
+                     (contact_id, local_endpoint_id, display_name, created_at, updated_at)
+                 VALUES (?1, ?2, ?1, 1, 1)",
+                rusqlite::params![id, local.as_str()],
+            )
+            .expect("a contact");
+        };
+        let route = |id: &str, local: &EndpointId, endpoint: &EndpointId| {
+            conn.execute(
+                "INSERT INTO contact_routes (contact_id, local_endpoint_id, peer_id, endpoint_id)
+                 VALUES (?1, ?2, ?3, ?4)",
+                rusqlite::params![id, local.as_str(), PEER_A, endpoint.as_str()],
+            )
+            .expect("a route");
+        };
+        // A contact holds at most one route of a peer (UNIQUE(contact_id,
+        // peer_id)), so each endpoint is its own contact: the old
+        // identity's `old-0` .. `old-6` in the copy's order, written in
+        // the reverse of it so the store's own row order is not the
+        // copy's.
+        for (i, endpoint) in olds.iter().enumerate().rev() {
+            let id = format!("old-{i}");
+            contact(&id, &old);
+            route(&id, &old, endpoint);
+        }
+        // The new identity: 59 endpoints of A by its own routes, and X by
+        // an index row alone.
+        for i in 0..59 {
+            let id = format!("own-{i}");
+            contact(&id, &new);
+            route(&id, &new, &endpoint_id(&id));
+        }
+        conn.execute(
+            "INSERT INTO conversation_index (conversation_id, local_endpoint_id, peer_id, endpoint_id)
+             VALUES (?1, ?2, ?3, ?4)",
+            rusqlite::params![
+                interweave_human_store::direct_conversation_id(&peer(PEER_A), &x),
+                new.as_str(),
+                PEER_A,
+                x.as_str()
+            ],
+        )
+        .expect("X indexed under the new identity");
+    }
+
+    assert_eq!(
+        store.carry(&old, &new, &[], 0).expect("carried"),
+        Carried::Written { listed: 0, left: 0 }
+    );
+
+    let conn = rusqlite::Connection::open(&path).expect("a second connection");
+    let copied = |endpoint: &EndpointId| -> bool {
+        conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM contact_routes
+                            WHERE local_endpoint_id = ?1 AND peer_id = ?2 AND endpoint_id = ?3)",
+            rusqlite::params![new.as_str(), PEER_A, endpoint.as_str()],
+            |r| r.get(0),
+        )
+        .expect("a probe")
+    };
+    let indexed = |endpoint: &EndpointId| -> bool {
+        conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM conversation_index
+                            WHERE local_endpoint_id = ?1 AND peer_id = ?2 AND endpoint_id = ?3)",
+            rusqlite::params![new.as_str(), PEER_A, endpoint.as_str()],
+            |r| r.get(0),
+        )
+        .expect("a probe")
+    };
+    let kept: Vec<bool> = olds.iter().map(copied).collect();
+    assert_eq!(
+        kept,
+        [true, true, true, true, false, true, false],
+        "the first four by endpoint, then X, which is counted already"
+    );
+    assert!(
+        !indexed(&olds[4]) && !indexed(&olds[6]),
+        "a skipped route takes no index row"
+    );
+    let endpoints: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM (
+                 SELECT endpoint_id FROM conversation_index
+                  WHERE local_endpoint_id = ?1 AND peer_id = ?2
+                 UNION
+                 SELECT endpoint_id FROM contact_routes
+                  WHERE local_endpoint_id = ?1 AND peer_id = ?2)",
+            rusqlite::params![new.as_str(), PEER_A],
+            |r| r.get(0),
+        )
+        .expect("a count");
+    assert_eq!(
+        endpoints, 64,
+        "the new identity ends at the bound, not past it"
+    );
+    let names: Vec<String> = {
+        let mut stmt = conn
+            .prepare(
+                "SELECT display_name FROM contacts
+                  WHERE local_endpoint_id = ?1 AND display_name LIKE 'old-%'
+                  ORDER BY display_name",
+            )
+            .expect("prepare");
+        stmt.query_map([new.as_str()], |r| r.get(0))
+            .expect("names")
+            .collect::<Result<_, _>>()
+            .expect("read")
+    };
+    assert_eq!(
+        names,
+        ["old-0", "old-1", "old-2", "old-3", "old-5"],
+        "a contact whose one route was skipped is not created"
+    );
+}
