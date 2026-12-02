@@ -1,0 +1,946 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Andrea Benetton
+//! "Replace with a new identity" for an added identity, the roster's half
+//! (`design/2026-10-24-identity-key.md` §5.3 and §5.4; ADR-0067 decision
+//! 5; ADR-0061 decision 7; `STATE.md`'s replacement paragraph;
+//! architect-cto's rulings Q1 to Q8 of 2026-12-02): the five steps, the
+//! settle of a replaces record, Finish replacing, and what each stop
+//! tells. What runs below it is the store's (the record, the carry, the
+//! list) and the transport client's (step 1, the settle, the trust copy,
+//! which line shows, the default's change, Remove).
+//!
+//! One act runs at a time, polled at each turn as Add's and Remove's calls
+//! are. What each step does and where each stop leads:
+//! 1. the new identity ([`Replace::mint`]): its record, its key, its add;
+//!    registered, its card is written from the old card where it has none
+//!    and it is held as Add's success holds one;
+//! 2. what it takes: the share-again list and the copy of contacts in one
+//!    carry, skipped once carried (Q2/Q3), then the trust copy, resumed
+//!    peer by peer;
+//! 3. the old identity's own card rows its client holds and the transport
+//!    has not taken are withdrawn ([`FacadeSide::withdraw_own_cards`]);
+//! 4. the new identity is made the default where the old one was;
+//! 5. the old identity is removed by Remove's own order ([`Roster::remove`];
+//!    Q1). This build replaces an added identity alone: the first one is
+//!    refused (Q6), and step 5 is [`StepFive`], a seam a Turn-off arm can
+//!    be added to.
+//!
+//! The states told ([`ReplaceState`]): `Failed` only where no record is
+//! left (`a_refused_add_ends_failed_with_no_record_left`,
+//! `an_add_not_known_is_unknown_and_replace_settles_it_with_no_second_key`);
+//! `Unknown` where the record is kept unsettled; `Unfinished` once
+//! step 1 registered the new identity and before step 5 is done; and
+//! after step 5's rows' delete the result, whatever the administrative
+//! remove answers: an unfinished one is Remove's own state on the old
+//! identity, told after the result (Q1).
+//!
+//! [`FacadeSide::withdraw_own_cards`]: crate::FacadeSide
+
+use std::collections::{BTreeMap, VecDeque};
+use std::sync::Arc;
+
+use interweave_human_store::{Carried, OwnCard, SHARE_AGAIN_CAP, StorageHealth, identity_key};
+use interweave_human_transport_client::{
+    AssertingBinding, CopyEnd, DefaultChange, DefaultEnd, Local, ReadingOthers, RemoveEnd, Replace,
+    ReplaceOutcome, SessionBinding, TrustCopy, TrustFullLine, which_line,
+};
+use interweave_human_ui_model::RemoveEnding;
+use interweave_local_client_api::AdminBinding;
+use interweave_transport_api::{EndpointId, TransportIdentity};
+
+use super::Roster;
+use crate::protocol::{IdentityAct, IdentityTold, ReplaceState, ShareAgainRow, TrustLine, Update};
+
+/// A point a replacement passes, after which a test build's cut ends the
+/// process ([`crate::test_hooks::REPLACE_CUT_VARIABLE`]), in the act's
+/// order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReplacePoint {
+    /// Step 1: the key pair generated, nothing written.
+    KeyGenerated,
+    /// Step 1: the record written, the key not sealed.
+    Recorded,
+    /// Step 1: the key sealed, no add sent.
+    Sealed,
+    /// Step 1: the add answered, the card not written.
+    Added,
+    /// Step 2: the list and the copy of contacts written.
+    Carried,
+    /// Step 2: this many peers of the trust copy written.
+    TrustPeer(usize),
+    /// Step 3 done.
+    CardsWithdrawn,
+    /// Step 4: the new identity made the default.
+    DefaultSet,
+    /// Step 5: the old identity's key path emptied, its rows there.
+    OldKeyTaken,
+    /// Step 5: the old identity's rows deleted, no remove sent.
+    OldRowsDeleted,
+}
+
+/// Where a cut may end the process; nothing without the `test-hooks`
+/// feature, which no shipped build turns on
+/// (`tools/checks/check_shipped_test_hooks.sh`).
+pub(super) fn reached(point: ReplacePoint) {
+    #[cfg(feature = "test-hooks")]
+    crate::test_hooks::replace_reached(point);
+    #[cfg(not(feature = "test-hooks"))]
+    let _ = point;
+}
+
+/// A trust copy, polled: [`TrustCopy`] wants an asserting binding the
+/// roster's type does not name.
+type CopyPoll = Box<dyn FnMut(u64) -> Option<CopyEnd> + Send>;
+
+/// How the old identity leaves in step 5. A Turn off of the first
+/// identity is a second arm, not built (Q6).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum StepFive {
+    /// Remove's own order, as identities §7's Remove runs it.
+    Remove,
+}
+
+/// Where a running act is.
+enum Phase<A> {
+    /// Step 1 (`fresh`), or a settle of the record. `finish` goes on to
+    /// steps 2 to 5 once it registers the new identity; a settle alone
+    /// stops there.
+    Minting {
+        replace: Replace<A>,
+        finish: bool,
+        fresh: bool,
+    },
+    /// Step 2's trust copy.
+    Copying { new: EndpointId, copy: CopyPoll },
+    /// "Which line shows", after the copy stopped at the row bound.
+    Reading {
+        new: EndpointId,
+        read: ReadingOthers,
+    },
+    /// Step 4's change of the default.
+    Defaulting {
+        new: EndpointId,
+        change: DefaultChange<A>,
+    },
+    /// Step 5, its remove not yet sent.
+    Leaving { new: EndpointId },
+    /// Step 5: the administrative remove sent, its answer waited for
+    /// ([`Roster::poll_removal`]).
+    Removing { new: EndpointId },
+}
+
+/// The one act running: whose, the count the person was told, where.
+struct Run<A> {
+    old: EndpointId,
+    /// The matching count a dialog showed; `None` for a Finish replacing
+    /// with no dialog, whose list over its bound is asked first.
+    told: Option<u64>,
+    phase: Phase<A>,
+}
+
+/// What one advance of a run came to.
+enum Went<A> {
+    /// Waiting for a call: kept for the next poll.
+    Wait(Run<A>),
+    /// Moved on: advanced again now.
+    Next(Run<A>),
+    /// Ended, its state told.
+    Ended,
+}
+
+/// The replacements of a roster: the one running, the settles owed, and
+/// each old identity's state as last told.
+pub(super) struct Replacing<A> {
+    run: Option<Run<A>>,
+    /// Old identities whose record a settle is owed, in order.
+    owed: VecDeque<EndpointId>,
+    /// The first turn's settle moment is past.
+    started: bool,
+    /// Each old identity's state as last told; `Offered` is not kept.
+    states: BTreeMap<EndpointId, ReplaceState>,
+    /// What step 3's withdrawals told the old identity's model, routed at
+    /// the next turn.
+    pub(super) updates: Vec<(EndpointId, Vec<Update>)>,
+}
+
+impl<A> Replacing<A> {
+    pub(super) const fn new() -> Self {
+        Self {
+            run: None,
+            owed: VecDeque::new(),
+            started: false,
+            states: BTreeMap::new(),
+            updates: Vec::new(),
+        }
+    }
+
+    /// Whether an act runs, its own step 5's remove included.
+    pub(super) const fn running(&self) -> bool {
+        self.run.is_some()
+    }
+
+    /// Owe a settle of the record naming `old`, once.
+    pub(super) fn owe(&mut self, old: EndpointId) {
+        if !self.owed.contains(&old) {
+            self.owed.push_back(old);
+        }
+    }
+
+    /// Forget what was told of `old`, which left.
+    pub(super) fn forget(&mut self, old: &EndpointId) {
+        self.states.remove(old);
+        self.owed.retain(|e| e != old);
+    }
+}
+
+impl<A: AssertingBinding> Replacing<A> {
+    /// Whether `endpoint` is the old or the new identity of the act
+    /// running: the clean-up rule leaves both to it.
+    pub(super) fn names(&self, endpoint: &EndpointId) -> bool {
+        self.run.as_ref().is_some_and(|run| {
+            &run.old == endpoint
+                || match &run.phase {
+                    Phase::Minting { replace, .. } => replace.new_identity() == Some(endpoint),
+                    Phase::Copying { new, .. }
+                    | Phase::Reading { new, .. }
+                    | Phase::Defaulting { new, .. }
+                    | Phase::Leaving { new }
+                    | Phase::Removing { new, .. } => new == endpoint,
+                }
+        })
+    }
+}
+
+/// The line "Which line shows" decided, as the page names it: none where
+/// the read was not answered.
+const fn trust_line(line: TrustFullLine) -> Option<TrustLine> {
+    match line {
+        TrustFullLine::Full { remove_line } => Some(TrustLine::Full { remove_line }),
+        TrustFullLine::Outside => Some(TrustLine::Outside),
+        TrustFullLine::Inherited => Some(TrustLine::Inherited),
+        TrustFullLine::Unread => None,
+    }
+}
+
+impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
+    /// Carry out a replacement's act ([`Roster::change`] hands these
+    /// here), then go as far as it goes without waiting.
+    pub(super) async fn replace_act(&mut self, act: IdentityAct, now: u64)
+    where
+        A: AssertingBinding,
+    {
+        match act {
+            IdentityAct::ReplaceAsked(identity) => self.replace_asked(identity),
+            IdentityAct::Replace { identity, told } => {
+                if self.replace_refused(&identity) {
+                    self.change_told
+                        .push(IdentityTold::ReplaceRefused(identity));
+                    return;
+                }
+                match self.record_of(&identity) {
+                    // While a record names it, Replace settles the record
+                    // and mints no second key (§5.3).
+                    Ok(Some(_)) => self.start_settle(&identity, false, None),
+                    Ok(None) => self.start_mint(identity, told),
+                    // A record that cannot be read may name a new key:
+                    // nothing is minted over it.
+                    Err(()) => self
+                        .change_told
+                        .push(IdentityTold::ReplaceRefused(identity)),
+                }
+            }
+            IdentityAct::FinishReplacing { identity, told } => {
+                if self.replace_refused(&identity) {
+                    self.change_told
+                        .push(IdentityTold::ReplaceRefused(identity));
+                    return;
+                }
+                match self.record_of(&identity) {
+                    Ok(Some(new)) => {
+                        // The key first: a missing one ends it with no
+                        // write (§5.3, "The new identity's key is missing").
+                        if self.key_file(&new) {
+                            self.start_settle(&identity, true, told);
+                        } else {
+                            self.tell_replace(&identity, ReplaceState::NewKeyMissing { new });
+                        }
+                    }
+                    // No record is left to finish: Replace is offered.
+                    Ok(None) => self.tell_replace(&identity, ReplaceState::Offered),
+                    Err(()) => self
+                        .change_told
+                        .push(IdentityTold::ReplaceRefused(identity)),
+                }
+            }
+            IdentityAct::ShareAgainAsked(new) => self.tell_share_again(&new),
+            IdentityAct::ShareAgainDone(new) => {
+                // A clear that fails leaves the list as it was, told so.
+                let _ = self.store.clear_share_again(&new);
+                self.tell_share_again(&new);
+            }
+            IdentityAct::RemoveAsked(_) | IdentityAct::Remove(_) | IdentityAct::MakeDefault(_) => {}
+        }
+        self.poll_replace(now).await;
+    }
+
+    /// The Replace dialog opened: the Remove list's count, as Remove's
+    /// dialog asks it, and the conversations its list would hold, over
+    /// the store's one predicate with the pending own card rows the
+    /// identity's client holds (Q4). A count that cannot be read is not
+    /// told, and the dialog shows no `KeyReplaceListOver`.
+    fn replace_asked(&mut self, identity: EndpointId) {
+        if self.closed.contains(&identity) {
+            return;
+        }
+        let Some(side) = self.side_mut(&identity) else {
+            return;
+        };
+        let count = u64::try_from(side.client().may_have_reached_count()).unwrap_or(u64::MAX);
+        let pending = side.pending_card_routes();
+        self.change_told.push(IdentityTold::RemoveCount {
+            identity: identity.clone(),
+            count,
+        });
+        if let Ok(matching) = pending.and_then(|p| self.store.share_again_matches(&identity, &p)) {
+            self.change_told
+                .push(IdentityTold::ReplaceCount { identity, matching });
+        }
+    }
+
+    /// Whether a Replace or Finish replacing of `identity` is refused with
+    /// nothing touched: no factory, not held, the first identity (Q6),
+    /// partly removed, the new identity of a record, a Remove or another
+    /// replacement running, or a store that cannot write
+    /// (`replace_is_refused_on_the_first_identity_and_while_a_remove_runs`).
+    fn replace_refused(&self, identity: &EndpointId) -> bool {
+        self.factory.is_none()
+            || self.index(identity).is_none_or(|i| i == 0)
+            || self.closed.contains(identity)
+            || self.removal.is_some()
+            || self.replacing.running()
+            || self.store.health() == StorageHealth::Degraded
+            || self
+                .store
+                .replaces()
+                .map_or(true, |records| records.iter().any(|r| &r.new == identity))
+    }
+
+    /// The new identity the record naming `old` names, if one does.
+    fn record_of(&self, old: &EndpointId) -> Result<Option<EndpointId>, ()> {
+        self.store
+            .replaces()
+            .map(|records| records.into_iter().find(|r| &r.old == old).map(|r| r.new))
+            .map_err(|_| ())
+    }
+
+    /// Whether a key file is at `endpoint`'s key path, as the clean-up
+    /// rule reads it.
+    fn key_file(&self, endpoint: &EndpointId) -> bool {
+        self.factory.as_ref().is_some_and(|factory| {
+            std::fs::symlink_metadata(identity_key::key_path(&factory.paths, endpoint))
+                .is_ok_and(|m| m.file_type().is_file())
+        })
+    }
+
+    /// The old card's name the new identity's alias is chosen from: its
+    /// card's chosen name, else its alias.
+    fn old_name(&self, old: &EndpointId) -> String {
+        self.store
+            .own_card(old)
+            .ok()
+            .flatten()
+            .as_ref()
+            .and_then(crate::cards::chosen_card_name)
+            .or_else(|| self.aliases.get(old).cloned())
+            .unwrap_or_default()
+    }
+
+    /// Start step 1 of the Replace of `old`.
+    fn start_mint(&mut self, old: EndpointId, told: u64)
+    where
+        A: AssertingBinding,
+    {
+        let Some(factory) = self.factory.as_ref() else {
+            return;
+        };
+        let replace = Replace::mint(
+            Arc::clone(&factory.admin),
+            vec![self.client_kind.clone()],
+            crate::alias::alias_for,
+            old.clone(),
+            &self.old_name(&old),
+        );
+        #[cfg(feature = "test-hooks")]
+        let replace = replace.observing(Box::new(|point| {
+            use interweave_human_transport_client::MintPoint;
+            reached(match point {
+                MintPoint::KeyGenerated => ReplacePoint::KeyGenerated,
+                MintPoint::Recorded => ReplacePoint::Recorded,
+                MintPoint::Sealed => ReplacePoint::Sealed,
+            });
+        }));
+        self.tell_replace(&old, ReplaceState::Running);
+        self.replacing.run = Some(Run {
+            old,
+            told: Some(told),
+            phase: Phase::Minting {
+                replace,
+                finish: true,
+                fresh: true,
+            },
+        });
+    }
+
+    /// Start the settle of the record naming `old` (§5.3): `finish` goes
+    /// on to steps 2 to 5 once it registers. Nothing starts where no
+    /// record names `old`.
+    fn start_settle(&mut self, old: &EndpointId, finish: bool, told: Option<u64>)
+    where
+        A: AssertingBinding,
+    {
+        let Ok(Some(new)) = self.record_of(old) else {
+            return;
+        };
+        let Some(factory) = self.factory.as_ref() else {
+            return;
+        };
+        let replace = Replace::settle(
+            Arc::clone(&factory.admin),
+            vec![self.client_kind.clone()],
+            crate::alias::alias_for,
+            new,
+            &self.old_name(old),
+        );
+        self.tell_replace(old, ReplaceState::Running);
+        self.replacing.run = Some(Run {
+            old: old.clone(),
+            told,
+            phase: Phase::Minting {
+                replace,
+                finish,
+                fresh: false,
+            },
+        });
+    }
+
+    /// Tell `old`'s state, kept as last told.
+    fn tell_replace(&mut self, old: &EndpointId, state: ReplaceState) {
+        if state == ReplaceState::Offered {
+            self.replacing.states.remove(old);
+        } else {
+            self.replacing.states.insert(old.clone(), state.clone());
+        }
+        self.stale = true;
+        self.change_told.push(IdentityTold::Replace {
+            identity: old.clone(),
+            state,
+        });
+    }
+
+    /// The act ends in `state`.
+    fn stop(&mut self, old: &EndpointId, state: ReplaceState) -> Went<A> {
+        self.tell_replace(old, state);
+        Went::Ended
+    }
+
+    /// The act ends unfinished, with no line under it.
+    fn unfinished(&mut self, old: &EndpointId, new: EndpointId) -> Went<A> {
+        self.stop(
+            old,
+            ReplaceState::Unfinished {
+                new,
+                trust_line: None,
+            },
+        )
+    }
+
+    /// The replacement and the settles owed, as far as they go without
+    /// waiting; the first turn owes a settle of every record whose old
+    /// identity is held (§5.3, "at the app's next open").
+    pub(super) async fn poll_replace(&mut self, now: u64)
+    where
+        A: AssertingBinding,
+    {
+        if self.factory.is_none() {
+            return;
+        }
+        if !self.replacing.started {
+            self.replacing.started = true;
+            if let Ok(records) = self.store.replaces() {
+                for record in records {
+                    if self.index(&record.old).is_some_and(|i| i > 0) {
+                        self.replacing.owe(record.old);
+                    }
+                }
+            }
+        }
+        while self.replacing.run.is_none() && self.removal.is_none() {
+            let Some(old) = self.replacing.owed.pop_front() else {
+                break;
+            };
+            if self.index(&old).is_some_and(|i| i > 0) && !self.closed.contains(&old) {
+                self.start_settle(&old, false, None);
+            }
+        }
+        while let Some(run) = self.replacing.run.take() {
+            match self.advance(run, now).await {
+                Went::Wait(run) => {
+                    self.replacing.run = Some(run);
+                    return;
+                }
+                Went::Next(run) => self.replacing.run = Some(run),
+                Went::Ended => return,
+            }
+        }
+    }
+
+    /// One phase of `run`, as far as it goes now.
+    async fn advance(&mut self, run: Run<A>, now: u64) -> Went<A>
+    where
+        A: AssertingBinding,
+    {
+        let Run { old, told, phase } = run;
+        match phase {
+            Phase::Minting {
+                mut replace,
+                finish,
+                fresh,
+            } => {
+                let Some(factory) = self.factory.as_ref() else {
+                    return Went::Ended;
+                };
+                let mut local = Local {
+                    store: &mut self.store,
+                    paths: &factory.paths,
+                    cipher: &*factory.cipher,
+                };
+                let Some(outcome) = replace.poll(now, &mut local) else {
+                    return Went::Wait(Run {
+                        old,
+                        told,
+                        phase: Phase::Minting {
+                            replace,
+                            finish,
+                            fresh,
+                        },
+                    });
+                };
+                if fresh && matches!(outcome, ReplaceOutcome::Registered { .. }) {
+                    reached(ReplacePoint::Added);
+                }
+                self.minted(old, told, outcome, finish, now)
+            }
+            Phase::Copying { new, mut copy } => match copy(now) {
+                None => Went::Wait(Run {
+                    old,
+                    told,
+                    phase: Phase::Copying { new, copy },
+                }),
+                Some(CopyEnd::Copied { .. }) => self.withdraw_then_default(old, told, new, now),
+                Some(CopyEnd::Full { .. }) => {
+                    let Some(factory) = self.factory.as_ref() else {
+                        return Went::Ended;
+                    };
+                    // Every identity of this client but the two, the first
+                    // included (§5.3, "Which line shows").
+                    let others: Vec<(EndpointId, bool)> = self
+                        .held
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, h)| h.endpoint != old && h.endpoint != new)
+                        .filter(|(_, h)| !self.closed.contains(&h.endpoint))
+                        .map(|(i, h)| (h.endpoint.clone(), i == 0))
+                        .collect();
+                    let read =
+                        ReadingOthers::new(&factory.admin, others, Some(self.seed.clone()), now);
+                    Went::Next(Run {
+                        old,
+                        told,
+                        phase: Phase::Reading { new, read },
+                    })
+                }
+                Some(CopyEnd::Stopped { .. }) => self.unfinished(&old, new),
+            },
+            Phase::Reading { new, mut read } => match read.poll(now) {
+                None => Went::Wait(Run {
+                    old,
+                    told,
+                    phase: Phase::Reading { new, read },
+                }),
+                Some(others) => {
+                    let trust_line = trust_line(which_line(others.as_deref()));
+                    self.stop(&old, ReplaceState::Unfinished { new, trust_line })
+                }
+            },
+            Phase::Defaulting { new, mut change } => match change.poll(now) {
+                None => Went::Wait(Run {
+                    old,
+                    told,
+                    phase: Phase::Defaulting { new, change },
+                }),
+                Some(end) => {
+                    self.default_ends += 1;
+                    self.stale = true;
+                    self.list_moment();
+                    if end != DefaultEnd::Set {
+                        return self.unfinished(&old, new);
+                    }
+                    self.default = Some(new.clone());
+                    reached(ReplacePoint::DefaultSet);
+                    Went::Next(Run {
+                        old,
+                        told,
+                        phase: Phase::Leaving { new },
+                    })
+                }
+            },
+            Phase::Leaving { new } => self.step_five(old, told, new, now).await,
+            // Its end comes from the remove's poll.
+            phase @ Phase::Removing { .. } => Went::Wait(Run { old, told, phase }),
+        }
+    }
+
+    /// Step 1 or a settle ended.
+    fn minted(
+        &mut self,
+        old: EndpointId,
+        told: Option<u64>,
+        outcome: ReplaceOutcome,
+        finish: bool,
+        now: u64,
+    ) -> Went<A>
+    where
+        A: AssertingBinding,
+    {
+        match outcome {
+            ReplaceOutcome::Registered { new, alias } => {
+                // As Add's success holds one: at once, the front unchanged.
+                self.hold_told(new.clone(), alias);
+                if finish {
+                    self.finish_from(old, told, new, now)
+                } else {
+                    self.unfinished(&old, new)
+                }
+            }
+            ReplaceOutcome::NewKeyMissing { new } => {
+                self.stop(&old, ReplaceState::NewKeyMissing { new })
+            }
+            ReplaceOutcome::Failed => self.stop(&old, ReplaceState::Failed),
+            ReplaceOutcome::Unknown { .. } => self.stop(&old, ReplaceState::Unknown),
+        }
+    }
+
+    /// The new identity's card, from the old card's name and photo as they
+    /// are now, where it has none: a card it has is never rewritten (§5.3;
+    /// `the_first_turn_settles_a_record_and_finish_writes_a_card_only_where_none_is`).
+    /// An old identity
+    /// with no card gives none, and the new one is named by its alias.
+    fn card_for(&mut self, old: &EndpointId, new: &EndpointId) -> Result<(), ()> {
+        if self.store.own_card(new).map_err(|_| ())?.is_some() {
+            return Ok(());
+        }
+        let Some(card) = self.store.own_card(old).map_err(|_| ())? else {
+            return Ok(());
+        };
+        self.store
+            .set_own_card(
+                &OwnCard {
+                    endpoint: new.clone(),
+                    name: card.name,
+                    surname: card.surname,
+                    photo: card.photo,
+                },
+                (self.wall)(),
+            )
+            .map_err(|_| ())
+    }
+
+    /// Steps 2 to 5, from the key's check: the card, the carry unless
+    /// carried, then the trust copy.
+    fn finish_from(
+        &mut self,
+        old: EndpointId,
+        told: Option<u64>,
+        new: EndpointId,
+        now: u64,
+    ) -> Went<A>
+    where
+        A: AssertingBinding,
+    {
+        if !self.key_file(&new) {
+            return self.stop(&old, ReplaceState::NewKeyMissing { new });
+        }
+        if self.card_for(&old, &new).is_err() {
+            return self.unfinished(&old, new);
+        }
+        let carried = match self.store.replaces() {
+            Ok(records) => records
+                .into_iter()
+                .find(|r| r.old == old && r.new == new)
+                .map(|r| r.carried),
+            Err(_) => return self.unfinished(&old, new),
+        };
+        // The record went meanwhile: nothing is left to finish.
+        let Some(carried) = carried else {
+            return self.stop(&old, ReplaceState::Offered);
+        };
+        if !carried {
+            match self.carry(&old, &new, told) {
+                Ok(()) => reached(ReplacePoint::Carried),
+                Err(Some(matching)) => {
+                    // Nothing of step 2 written: the person is asked with
+                    // the new count (§5.3).
+                    self.change_told.push(IdentityTold::FinishCount {
+                        identity: old.clone(),
+                        matching,
+                    });
+                    return self.unfinished(&old, new);
+                }
+                Err(None) => return self.unfinished(&old, new),
+            }
+        }
+        let Some(factory) = self.factory.as_ref() else {
+            return Went::Ended;
+        };
+        let copy = TrustCopy::new(
+            &factory.admin,
+            old.clone(),
+            new.clone(),
+            Some(self.seed.clone()),
+            now,
+        );
+        #[cfg(feature = "test-hooks")]
+        let copy = copy.observing(Box::new(|n| reached(ReplacePoint::TrustPeer(n))));
+        let mut copy = copy;
+        Went::Next(Run {
+            old,
+            told,
+            phase: Phase::Copying {
+                new,
+                copy: Box::new(move |now| copy.poll(now)),
+            },
+        })
+    }
+
+    /// Step 2's carry: `Err(Some(matching))` where the list would leave a
+    /// conversation out that the person was not told of, `Err(None)` on
+    /// any other refusal. With no count told (a Finish replacing with no
+    /// dialog), more matches than the list holds is asked first.
+    fn carry(
+        &mut self,
+        old: &EndpointId,
+        new: &EndpointId,
+        told: Option<u64>,
+    ) -> Result<(), Option<u64>> {
+        let pending = self
+            .side_mut(old)
+            .ok_or(None)?
+            .pending_card_routes()
+            .map_err(|_| None)?;
+        let cap = u64::try_from(SHARE_AGAIN_CAP).unwrap_or(u64::MAX);
+        if told.is_none() {
+            let matching = self
+                .store
+                .share_again_matches(old, &pending)
+                .map_err(|_| None)?;
+            if matching > cap {
+                return Err(Some(matching));
+            }
+        }
+        // No count told and none over the bound: the carry's recount
+        // refuses one that grew past it, as against a count of 0.
+        match self.store.carry(old, new, &pending, told.unwrap_or(0)) {
+            Ok(Carried::Written { .. }) => Ok(()),
+            Ok(Carried::Grew { matching }) => Err(Some(matching)),
+            Err(_) => Err(None),
+        }
+    }
+
+    /// Step 3, then step 4 where the old identity is the default, else
+    /// step 5.
+    fn withdraw_then_default(
+        &mut self,
+        old: EndpointId,
+        told: Option<u64>,
+        new: EndpointId,
+        now: u64,
+    ) -> Went<A>
+    where
+        A: AssertingBinding,
+    {
+        let Some(side) = self.side_mut(&old) else {
+            return self.unfinished(&old, new);
+        };
+        let (updates, withdrawn) = side.withdraw_own_cards();
+        if !updates.is_empty() {
+            self.replacing.updates.push((old.clone(), updates));
+        }
+        if withdrawn.is_err() {
+            return self.unfinished(&old, new);
+        }
+        reached(ReplacePoint::CardsWithdrawn);
+        if self.default.as_ref() != Some(&old) {
+            return Went::Next(Run {
+                old,
+                told,
+                phase: Phase::Leaving { new },
+            });
+        }
+        // A change of the default the person asked is waited for: one at
+        // a time (Q-B3).
+        if self.default_change.is_some() {
+            return self.unfinished(&old, new);
+        }
+        let Some(factory) = self.factory.as_ref() else {
+            return Went::Ended;
+        };
+        let change = DefaultChange::new(Arc::clone(&factory.admin), new.clone(), now);
+        Went::Next(Run {
+            old,
+            told,
+            phase: Phase::Defaulting { new, change },
+        })
+    }
+
+    /// Step 5 by its arm. The remove sent, the run waits for its answer;
+    /// stopped before it, the old identity's rows there, the act is
+    /// unfinished; stopped with its rows gone, the result is told and then
+    /// Remove's own state (Q1).
+    async fn step_five(
+        &mut self,
+        old: EndpointId,
+        told: Option<u64>,
+        new: EndpointId,
+        now: u64,
+    ) -> Went<A>
+    where
+        A: AssertingBinding,
+    {
+        let how = StepFive::Remove;
+        match how {
+            StepFive::Remove => match self.remove(&old, now, now, true).await {
+                None => Went::Wait(Run {
+                    old,
+                    told,
+                    phase: Phase::Removing { new },
+                }),
+                Some(_) if self.closed.contains(&old) => {
+                    self.replaced(&old, &new);
+                    self.change_told.push(IdentityTold::RemoveEnded {
+                        identity: old,
+                        ending: RemoveEnding::UnfinishedRows,
+                    });
+                    Went::Ended
+                }
+                Some(_) => self.unfinished(&old, new),
+            },
+        }
+    }
+
+    /// The administrative remove of a replacement's step 5 answered: the
+    /// result, then, not finished, Remove's own state (Q1). `false` when
+    /// no replacement waits for `identity`'s remove.
+    pub(super) fn replace_removal_ended(&mut self, identity: &EndpointId, end: RemoveEnd) -> bool {
+        let waits =
+            self.replacing.run.as_ref().is_some_and(|run| {
+                &run.old == identity && matches!(run.phase, Phase::Removing { .. })
+            });
+        if !waits {
+            return false;
+        }
+        let Some(Run {
+            old,
+            phase: Phase::Removing { new, .. },
+            ..
+        }) = self.replacing.run.take()
+        else {
+            return false;
+        };
+        match end {
+            RemoveEnd::Done => {
+                self.unhold(&old);
+                self.replaced(&old, &new);
+            }
+            RemoveEnd::NotFinished => {
+                self.replaced(&old, &new);
+                self.change_told.push(IdentityTold::RemoveEnded {
+                    identity: old,
+                    ending: RemoveEnding::UnfinishedRows,
+                });
+            }
+        }
+        true
+    }
+
+    /// The result (§5.4): the new identity in front, its last-front row
+    /// written, `KeyReplaced` told and its share-again list.
+    fn replaced(&mut self, old: &EndpointId, new: &EndpointId) {
+        self.replacing.forget(old);
+        // The new identity may be in front already -- the default comes
+        // in front when Remove takes the old one from there -- and the row
+        // is written either way. A row that cannot be written leaves the
+        // switch done; the next start resolves the front as any start
+        // does.
+        if self.holds(new) {
+            self.front = new.clone();
+            let _ = self.store.set_last_front(new);
+        }
+        self.stale = true;
+        self.change_told.push(IdentityTold::Replaced {
+            new: new.clone(),
+            old: old.clone(),
+        });
+        self.tell_share_again(new);
+    }
+
+    /// The share-again list of `new`, each row titled from `new`'s contact
+    /// for its route. A list that cannot be read is not told.
+    fn tell_share_again(&mut self, new: &EndpointId) {
+        let Ok(routes) = self.store.share_again(new) else {
+            return;
+        };
+        let contacts = self.store.handle_speaking_as(new.clone());
+        let rows = routes
+            .into_iter()
+            .map(|(peer, endpoint): (TransportIdentity, EndpointId)| {
+                let title = contacts
+                    .contact_for_route(&peer, &endpoint)
+                    .ok()
+                    .flatten()
+                    .map(|c| c.display_name);
+                ShareAgainRow {
+                    peer,
+                    endpoint,
+                    title,
+                }
+            })
+            .collect();
+        self.change_told.push(IdentityTold::ShareAgain {
+            new: new.clone(),
+            rows,
+        });
+    }
+
+    /// After an identity's rows went -- a Remove, the clean-up rule -- an
+    /// old identity whose record went with them stands as before: Replace
+    /// offered (§5.3, "The new identity's key is missing": "the old
+    /// identity's page then shows this state's block with Replace again").
+    pub(super) fn records_gone(&mut self) {
+        let Ok(records) = self.store.replaces() else {
+            return;
+        };
+        let gone: Vec<EndpointId> = self
+            .replacing
+            .states
+            .iter()
+            .filter(|(old, state)| {
+                !matches!(state, ReplaceState::Failed | ReplaceState::Running)
+                    && !records.iter().any(|r| &r.old == *old)
+            })
+            .map(|(old, _)| old.clone())
+            .collect();
+        for old in gone {
+            self.tell_replace(&old, ReplaceState::Offered);
+        }
+    }
+}

@@ -856,6 +856,17 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
                     let _ = model.identities_mut().profile_told(facts.clone());
                 }
             }
+            // Replace with a new identity (identity-key §5): the roster
+            // runs it and tells these, and no model shows them yet -- no
+            // page offers Replace, so nothing here is reached from a
+            // person's act. The page, the dialogs, the result line and the
+            // share-again list are the UI batch's.
+            IdentityTold::ReplaceCount { .. }
+            | IdentityTold::FinishCount { .. }
+            | IdentityTold::Replace { .. }
+            | IdentityTold::ReplaceRefused(_)
+            | IdentityTold::Replaced { .. }
+            | IdentityTold::ShareAgain { .. } => {}
         }
     }
 

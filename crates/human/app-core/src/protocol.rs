@@ -357,6 +357,105 @@ pub enum IdentityAct {
     /// identity (cards §5.2, "A default that is no identity"). It ends
     /// with [`IdentityTold::DefaultEnded`], once.
     MakeDefault(EndpointId),
+    /// The Replace dialog opened on this identity
+    /// (`design/2026-10-24-identity-key.md` §5.2): the conversations its
+    /// share-again list would hold are counted
+    /// ([`IdentityTold::ReplaceCount`]), and the Remove list's count
+    /// ([`IdentityTold::RemoveCount`]) with them.
+    ReplaceAsked(EndpointId),
+    /// Replace pressed on this identity (§5.3): its dialog's Replace, or,
+    /// while a replaces record names it, Replace with no dialog, which
+    /// settles the record. `told` is the count the dialog showed (0 where
+    /// none was shown). Each change of its state is told with
+    /// [`IdentityTold::Replace`].
+    Replace {
+        /// The identity replaced.
+        identity: EndpointId,
+        /// The matching count the person was told.
+        told: u64,
+    },
+    /// Finish replacing pressed on this identity (§5.3): steps 2 to 5,
+    /// after a settle of its record. `told` is the count the dialog
+    /// "Finish replacing over the list's bound" showed, `None` where no
+    /// dialog was shown: a list still to be written over its bound is
+    /// then not written, and the count is told
+    /// ([`IdentityTold::FinishCount`]) for the person to be asked.
+    FinishReplacing {
+        /// The identity replaced.
+        identity: EndpointId,
+        /// The count the dialog showed, if one did.
+        told: Option<u64>,
+    },
+    /// The share-again list of this new identity is asked for: told with
+    /// [`IdentityTold::ShareAgain`] (§5.4).
+    ShareAgainAsked(EndpointId),
+    /// Done on the share-again list of this new identity: every row of it
+    /// goes (§5.4), told with [`IdentityTold::ShareAgain`].
+    ShareAgainDone(EndpointId),
+}
+
+/// Where a Replace of an old identity stands, as its page shows it
+/// (`design/2026-10-24-identity-key.md` §5.3, §5.4). Neutral: no toolkit
+/// and no transport type.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ReplaceState {
+    /// No replaces record names it: Replace is offered, its dialog opens.
+    Offered,
+    /// Step 1, steps 2 to 5 or a settle of its record runs:
+    /// `KeyReplacing`, Remove and Replace not offered.
+    Running,
+    /// Step 1 failed and no record is left: `KeyReplaceFailed`, Replace
+    /// offered again (for this session).
+    Failed,
+    /// A record is kept whose add is not known: `KeyReplaceUnknown`,
+    /// Replace offered, which settles it and opens no dialog.
+    Unknown,
+    /// Step 1 registered `new` and steps 2 to 5 have not all run:
+    /// `KeyReplaceUnfinished` and Finish replacing, with the line
+    /// `trust_line` names under it where step 2 stopped at the trust
+    /// overlay's row bound.
+    Unfinished {
+        /// The new identity.
+        new: EndpointId,
+        /// The line under `KeyReplaceUnfinished`, if any.
+        trust_line: Option<TrustLine>,
+    },
+    /// The new identity's key is missing: `KeyReplaceNewKeyMissing` and
+    /// Open {new}, no Finish replacing and no Replace.
+    NewKeyMissing {
+        /// The new identity.
+        new: EndpointId,
+    },
+}
+
+/// The line under `KeyReplaceUnfinished` where step 2 stopped at the
+/// trust overlay's row bound (§5.3, "Which line shows"). None is told
+/// where that read was not answered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TrustLine {
+    /// `KeyReplaceTrustFull`, with `KeyReplaceTrustFullRemove` after it
+    /// where `remove_line`.
+    Full {
+        /// Whether the node has an added identity other than the two.
+        remove_line: bool,
+    },
+    /// `KeyReplaceTrustFullOutside`.
+    Outside,
+    /// `KeyReplaceTrustFullInherited`.
+    Inherited,
+}
+
+/// One row of a new identity's share-again list (§5.4): the route, and
+/// its title from the new identity's contact for it, `None` where it has
+/// none (the route is then shown as the client shows a route).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ShareAgainRow {
+    /// The remote peer.
+    pub peer: TransportIdentity,
+    /// The remote endpoint.
+    pub endpoint: EndpointId,
+    /// The new identity's contact's name for the route.
+    pub title: Option<String>,
 }
 
 /// What became of an [`IdentityAct`], for the identities' views to show.
@@ -397,6 +496,53 @@ pub enum IdentityTold {
         /// How it ended.
         ending: interweave_human_ui_model::DefaultEnding,
     },
+    /// How many of `identity`'s conversations match the share-again
+    /// list's predicate, for the Replace dialog (§5.2,
+    /// `KeyReplaceListOver` past `SHARE_AGAIN_CAP`).
+    ReplaceCount {
+        /// The identity the dialog is on.
+        identity: EndpointId,
+        /// The matching conversations.
+        matching: u64,
+    },
+    /// A Finish replacing found more conversations matching than the list
+    /// holds, with no dialog shown or past the count it showed: nothing
+    /// of step 2 was written, and the person is asked with `matching`
+    /// (§5.3, "Finish replacing over the list's bound").
+    FinishCount {
+        /// The identity replaced.
+        identity: EndpointId,
+        /// The matching conversations now.
+        matching: u64,
+    },
+    /// Where a Replace of `identity` stands now: told at each change.
+    Replace {
+        /// The identity replaced.
+        identity: EndpointId,
+        /// Its state.
+        state: ReplaceState,
+    },
+    /// A Replace pressed was not taken up, nothing changed: the first
+    /// identity (which this build does not replace), an identity not
+    /// held or partly removed, a Remove or another Replace running, or a
+    /// roster that changes no identity.
+    ReplaceRefused(EndpointId),
+    /// The replacement is done (§5.4, `KeyReplaced`): the session's line,
+    /// stored nowhere. Told after the held list without `old`, and the
+    /// roster has brought `new` in front.
+    Replaced {
+        /// The new identity.
+        new: EndpointId,
+        /// The identity it replaced.
+        old: EndpointId,
+    },
+    /// The share-again list of `new`, in its order (§5.4).
+    ShareAgain {
+        /// The new identity.
+        new: EndpointId,
+        /// Its rows.
+        rows: Vec<ShareAgainRow>,
+    },
 }
 
 impl IdentityTold {
@@ -423,6 +569,19 @@ impl IdentityTold {
                 DefaultEnding::Refused => "the default's change refused, nothing changed",
                 DefaultEnding::Unknown => "the default's change not known",
             },
+            Self::ReplaceCount { .. } => "the replace dialog's count was read",
+            Self::FinishCount { .. } => "finish replacing asks with a new count",
+            Self::Replace { state, .. } => match state {
+                ReplaceState::Offered => "replace offered",
+                ReplaceState::Running => "replace running",
+                ReplaceState::Failed => "replace failed, no record left",
+                ReplaceState::Unknown => "replace not known, the record kept",
+                ReplaceState::Unfinished { .. } => "replace not finished",
+                ReplaceState::NewKeyMissing { .. } => "replace cannot finish, the new key missing",
+            },
+            Self::ReplaceRefused(_) => "replace refused, nothing changed",
+            Self::Replaced { .. } => "replaced",
+            Self::ShareAgain { .. } => "the share-again list was read",
         }
     }
 }
@@ -875,6 +1034,10 @@ mod tests {
             to: id.clone(),
             ending,
         };
+        let replace = |state| IdentityTold::Replace {
+            identity: id.clone(),
+            state,
+        };
         let every = [
             IdentityTold::RemoveCount {
                 identity: id.clone(),
@@ -889,6 +1052,32 @@ mod tests {
             defaulted(interweave_human_ui_model::DefaultEnding::Done),
             defaulted(interweave_human_ui_model::DefaultEnding::Refused),
             defaulted(interweave_human_ui_model::DefaultEnding::Unknown),
+            IdentityTold::ReplaceCount {
+                identity: id.clone(),
+                matching: 2,
+            },
+            IdentityTold::FinishCount {
+                identity: id.clone(),
+                matching: 5_000,
+            },
+            replace(super::ReplaceState::Offered),
+            replace(super::ReplaceState::Running),
+            replace(super::ReplaceState::Failed),
+            replace(super::ReplaceState::Unknown),
+            replace(super::ReplaceState::Unfinished {
+                new: id.clone(),
+                trust_line: None,
+            }),
+            replace(super::ReplaceState::NewKeyMissing { new: id.clone() }),
+            IdentityTold::ReplaceRefused(id.clone()),
+            IdentityTold::Replaced {
+                new: id.clone(),
+                old: id.clone(),
+            },
+            IdentityTold::ShareAgain {
+                new: id.clone(),
+                rows: Vec::new(),
+            },
         ];
         let planted = [
             id.as_str().to_lowercase(),
