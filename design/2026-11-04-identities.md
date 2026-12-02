@@ -1660,19 +1660,30 @@ where focus lands — with its dialog changed for ADR-0067:
     that list does not hold and whose key path holds no key file.
     Nothing is deleted on a list that failed, and an identity whose key
     file is still there keeps its rows, since it can be configured
-    again. The rule deletes only an identity's rows: it never takes a
+    again. The rule deletes only an identity's rows, with the replaces
+    record that names it as the old identity (below): it never takes a
     pending-add record (§6.2), which is deleted only as §6.2 says
     (ADR-0061 decision 7, A 2026-11-26).
-    **The one exception is a replacement**
-    (ADR-0061 decision 7, A 2026-11-25): the rule never takes a replaces
-    record, nor the rows of the new identity that a replaces record
-    names, even when the list lacks that identity's id and its key path
-    is empty, because such a list does not say that its add never
-    happened (an add left ahead of the running device, or applied late).
-    A replaces record is settled as identity-key §5.3 says, by sending the
-    same add again; the settle deletes the new identity's rows when it
-    discards the record, and the rule applies to that identity again
-    only when no record names it any more. The identity leaves Your
+    **The one exception is a replacement's new identity**
+    (ADR-0061 decision 7, A 2026-11-25): the rule never takes the rows
+    of the new identity that a replaces record names, nor the record
+    for its sake, even when the list lacks that identity's id and its
+    key path is empty, because such a list does not say that its add
+    never happened (an add left ahead of the running device, or applied
+    late). A replaces record is settled as identity-key §5.3 says, by
+    sending the same add again; the settle deletes the new identity's
+    rows when it discards the record, and the rule applies to that
+    identity again only when no record names it any more. **The old
+    identity is not exempt** (architect-cto's ruling 8, REPLY
+    01a237a6-be74): where the rule deletes the rows of an identity that
+    a replaces record names as the one replaced, the record goes in the
+    same transaction, as it goes with Remove's deletion of those rows
+    (above), and the new identity stands from then as an ordinary
+    identity, with whatever the replacement had written for it (its
+    card, the share-again list and the contacts where written, the
+    trusted peers copied so far): its page shows its share-again list
+    where it was written (identity-key §5.4), and none of the states of
+    an unfinished replacement (identity-key §5.3). The identity leaves Your
     identities, the switcher and the switch, as one that Remove ended as
     done leaves them (cards §5.2), with no snackbar of its own: after a
     Remove, the person already chose to remove it, and

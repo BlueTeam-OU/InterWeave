@@ -278,7 +278,10 @@ list, and the ADR amendments, are architect-cto's supply on the j185
 batch, not this note's. The list's bound and what the step does at
 the trust overlay's row bound are Q-bound's two answers (§12,
 2026-12-01): §5.2 and §5.3 say what the person sees at each, and
-acceptance 33 and 35 check them. Part 2 is built with plan §30 steps 1–3,
+acceptance 33 and 35 check them. On 2026-12-02 §5 was brought to
+architect-cto's eight rulings (REPLY 01a237a6-be74) on the sentences
+rust-ui-dev-02 found the build could not meet as written (QUESTION
+01a237a3-cc32); each changed place cites its ruling by number. Part 2 is built with plan §30 steps 1–3,
 once an identity can be created and removed through the administrative boundary (ADR-0061
 decisions 2 and 7). Until then, part 1's interim stands: `KeyNoNewKey`
 and no action (§3, §4.1). From the Stage 22 release this replaces the
@@ -321,6 +324,25 @@ your card leads here), not in the list of identities (§4.2's row opens
 this page). It replaces part 1's no-action state and changes nothing
 else in §3 or §4.
 
+**Where a client cannot yet finish a replacement, it does not offer
+one** (architect-cto's ruling 6, REPLY 01a237a6-be74). Replacing the
+first identity ends by turning it off (§5.3 step 5), and a client that
+then starts with the first identity off must still open as the new
+one. On the desktop, Replace is therefore not offered on the first
+identity until identities §7's Turn off and a start with the first
+identity off are both built there (plan §30 records the desktop's
+start refused while the first identity is off); until then that page
+shows part 1's interim, `KeyNoNewKey` and no action (§3, §4.1), and an
+added identity is offered Replace as above. On Android, step 1 makes
+the new identity as Add does there and step 5 removes an added one as
+Remove does there (plan §30 step 3, Android's half), so Replace is
+offered on Android only once both Add and Remove are built in the
+Android app, and on the first identity only once Turn off and a start
+with the first identity off are built there too, as on the desktop.
+Until then part 1's interim stands on Android for every identity that
+the condition leaves out. A page that shows the interim says nothing
+of a replacement to come: `KeyNoNewKey` is true there as it stands.
+
 ### 5.2 The confirmation
 
 **Replace with a new identity** opens a dialog (Material's basic
@@ -353,7 +375,9 @@ dialog; on Android `AlertDialog`'s placement). In order:
     what goes;
   - the first identity: `KeyReplaceTurnsOff`: it is turned off; its
     conversations and contacts stay, to read; it cannot send or
-    receive (identities §7's Turn off);
+    receive (identities §7's Turn off). This dialog opens on the first
+    identity only on a client that offers it Replace (§5.1, ruling 6
+    of REPLY 01a237a6-be74);
 - `KeyReplaceListOver`, only when more of the old identity's
   conversations match §5.4's list than the list holds (Q-bound (a),
   §12): the list keeps the `{limit}` conversations where the card was
@@ -434,8 +458,14 @@ The step, in this order:
    whenever a record is kept, and never with `KeyReplaceFailed`. The add
    names the key and carries an alias and the client kinds of an
    identity. The client chooses that alias from the old card's name, in
-   the way it chooses an alias for any new identity. The record holds no
-   key, alias or client kinds, only the two ids (`STATE.md`). The add's
+   the way it chooses an alias for any new identity. An endpoint list
+   that the client reads before the add and that fails is read as Add
+   reads one (identities §6.2: a failed read never ends a Create by
+   itself), and the add is sent; its answer decides as below
+   (architect-cto's ruling 7, REPLY 01a237a6-be74). The record holds no
+   key, alias or client kinds: it holds the two ids and one marker that
+   step 2 has written the share-again list and the contacts, unset
+   until then (ruling 2, REPLY 01a237a6-be74; `STATE.md`). The add's
    answer decides what follows, as a settled record's does (below). On
    `added` or `unchanged`, the step goes on. On `refused`, the record
    is settled as below: it is discarded and the step ends as failed
@@ -447,16 +477,23 @@ The step, in this order:
    the new one, so a failure here leaves the old identity exactly as
    it was.
 2. **What the new identity takes.** After the add and before step 5,
-   in this order: the share-again list (§5.4) is stored; the old
-   identity's contacts are copied as rows of the new identity, routes,
-   name and photo as accepted (Q-carry); and the old identity's
-   trusted set is written as the new identity's, as trust acts of the
-   person under the new identity, through the endpoint dimension
-   (Q-trust; the add itself still writes the set empty, ADR-0067
-   decision 6), one peer after another in the order in which
-   `admin.trust.list` returned the old identity's set to the client,
-   so that a copy stopped part way holds the first peers of that
-   list and no others. None of these writes sends anything. The old identity's own rows then go or stay
+   in this order: the share-again list (§5.4) and the copy of the old
+   identity's contacts, as rows of the new identity with routes, name
+   and photo as accepted (Q-carry), are stored in one write, with the
+   record's marker set in it, so that all three are stored or none is
+   (architect-cto's rulings 2 and 3, REPLY 01a237a6-be74); then the
+   old identity's trusted set is written as the new identity's, as
+   trust acts of the person under the new identity, through the
+   endpoint dimension (Q-trust; the add itself still writes the set
+   empty, ADR-0067 decision 6). The set copied is the peers that both
+   of the old identity's lists hold, the set its Trust page shows as
+   trusted (identities §5.1), taken in the order of its inbound list
+   as `admin.trust.list` returned it to the client, each peer written
+   in both directions before the next (ruling 5, REPLY 01a237a6-be74),
+   so that a copy stopped part way holds the first peers of that order,
+   in both lists, and no others. A peer in one of the old identity's
+   lists alone is not copied: the person does not see it as trusted
+   there. None of these writes sends anything. The old identity's own rows then go or stay
    with it in step 5. The list is written whole or not at all, and
    never past its bound (Q-bound (a), `STATE.md`): the client counts
    the matching conversations again at the write and writes the first
@@ -496,12 +533,22 @@ The step, in this order:
    one was the default, and always when the old one is the first
    identity (ADR-0067 decision 5).
 5. **The old identity.** An added identity is removed, as identities
-   §7's Remove removes one, and the record of step 1 is deleted with
-   it, so no record of a removal survives (ADR-0061 decision 7, A
-   2026-11-04); only the share-again list, owned by the new identity,
-   outlives it (§5.4). The first identity is turned off, as identities
+   §7's Remove removes one and in Remove's order (its key path, its
+   platform key, its rows, then the device's remove), and the record
+   of step 1 is deleted in the transaction that deletes its rows, so no
+   record of a removal survives (ADR-0061 decision 7, A 2026-11-04);
+   only the share-again list, owned by the new identity, outlives it
+   (§5.4). A stop after that transaction (the device's remove refused,
+   answered `Internal`, or its answer lost with the id still listed or
+   the list failing) is therefore Remove's own unfinished state on the
+   old identity, not this design's: no record names it any more, so
+   there is no `KeyReplaceUnfinished` and no Finish replacing
+   (architect-cto's ruling 1, REPLY 01a237a6-be74). The stops list
+   below says what the person sees then. The first identity is turned off, as identities
    §7's Turn off turns it off; the record is kept while both exist, and
-   goes if the new identity is ever removed. Whatever stands at the
+   goes if the new identity is ever removed, or with the first
+   identity's rows where identities §7's clean-up rule deletes them
+   (ruling 8, REPLY 01a237a6-be74). Whatever stands at the
    removed identity's key path is treated as Remove treats it (ADR-0063
    decision 2, ruled on #748, A 2026-11-30): one unlink, or one removal
    of an empty directory, takes it; a directory that holds anything is
@@ -604,7 +651,8 @@ already knows**:
   A record alone thus shows as unfinished only after its add has
   answered `added` or `unchanged`, and as the old identity's former
   state only after the record is discarded.
-- stopped after step 1, before step 5 is done: both identities exist.
+- stopped after step 1, before step 5 is done and, for an added old
+  identity, before step 5 has deleted its rows: both identities exist.
   The old identity's page shows `KeyReplaceUnfinished` ("{new} was
   made to replace this identity, but the replacement did not
   finish.") and,
@@ -615,9 +663,10 @@ already knows**:
   another identity. This needs the
   record of step 1 (Q-link). Without that record, a second Replace
   would make a third identity, which this design does not accept.
-  A refusal anywhere in steps 2 to 5 leaves this state too, never
-  `KeyReplaceFailed`, whose words are true only before step 1 has
-  stored the new identity. If the new identity has no card,
+  A refusal anywhere in steps 2 to 5 before step 5 deletes the old
+  identity's rows leaves this state too, never `KeyReplaceFailed`,
+  whose words are true only before step 1 has stored the new identity;
+  a refusal after that deletion is the next case. If the new identity has no card,
   Finish replacing first writes it. Step 1 writes the card after the
   add, and the new identity has none when the process ended between
   the add and the card. Finish replacing writes the card with the old
@@ -625,8 +674,13 @@ already knows**:
   the new identity already has is never rewritten. Without that card
   the new identity would be finished under its alias, and the
   contacts it is shared with would get a card with no name. Step 2
-  resumes where it stopped: a trusted peer or a contact already
-  copied is not written twice. When step 2
+  resumes where it stopped. The list and the contacts are one write,
+  stored whole or not at all with the record's marker: where the marker
+  is set they are not written again, and where it is not, nothing of
+  them was stored and the write is made whole, so a contact is never
+  written twice. Only the trust copy resumes peer by peer: a peer that
+  is already in both of {new}'s lists is not written again
+  (architect-cto's ruling 3, REPLY 01a237a6-be74). When step 2
   stopped at the trust overlay's row bound, the page shows under
   `KeyReplaceUnfinished`, as "Which line shows" below decides,
   `KeyReplaceTrustFull`, `KeyReplaceTrustFullOutside`,
@@ -792,8 +846,8 @@ already knows**:
   the person, and a number of people would not match it.
   **Finish replacing over the list's bound** (Q-bound (a), `STATE.md`):
   the count §5.2's dialog showed is the session's and is stored
-  nowhere, so a list still to be written is counted again when Finish
-  replacing is pressed, and where more conversations match than the
+  nowhere, so a list still to be written (the record's marker unset)
+  is counted again when Finish replacing is pressed, and where more conversations match than the
   list holds the person is asked first, whatever an earlier
   confirmation said: after the step stopped because the count rose,
   and equally after a restart, after a settle, or after a stop
@@ -837,11 +891,50 @@ already knows**:
   replacing runs; a key that goes missing while the page is open
   shows this case at the next showing, and Finish replacing pressed
   then ends in it without a write.
+- **stopped in step 5 after the old identity's rows are deleted** (an
+  added identity only; the record went in that transaction, ruling 1
+  of REPLY 01a237a6-be74): this is identities §7's Remove that did not
+  finish after deleting its rows, on the old identity, and the
+  replacement is shown as done. Everything the person confirmed for
+  the new identity is then stored (its card, the list, the contacts,
+  the trusted set, the default), and the old identity can neither send
+  nor receive (identities §7: its session is closed once its rows are
+  deleted). So the session shows the result (§5.4, "Replaced"): the
+  switch to {new}, `KeyReplaced` focused, and the share-again list.
+  After it, the snackbar `IdentityRemoveUnfinishedRows` names the old
+  identity by the name §5.2's dialog showed, as it does after a Remove
+  (identities §7), announced after `KeyReplaced` and never over it,
+  with no Undo; focus stays on `KeyReplaced`. The old identity stays
+  listed as identities §7 says for that state, `IdentityPartlyRemoved`
+  on its row and in the switcher, until its Remove again ends done or
+  it leaves by the clean-up rule; its page is the one identities §7
+  gives a partly removed identity (`KeyMissing`, the alias line,
+  Remove alone in the overflow), with no line of §5 and no Replace. After a restart it is as identities §7 says (it receives
+  again, like any identity whose key is missing, until it leaves), and
+  {new}'s page shows the list without `KeyReplaced`, as after any
+  replacement.
+  **Alternative named:** stay on the old identity's page with
+  `IdentityRemoveUnfinishedRows`, and show `KeyReplaced` and the switch
+  only once Remove again ends done. Rejected: the person's goal, to
+  share a card again (§2), is reachable now, and the device's remove
+  may finish only at its own next start (identities §7, a configuration
+  left ahead), so the list would wait on an act that changes nothing
+  the new identity holds; and `KeyReplaced` is the session's, so a
+  Remove finished in a later session could not show it at all.
+  Showing both, the replacement done and the old identity's removal
+  not finished, keeps each state visible where it applies (Nielsen's
+  heuristic 1, visibility of system status). **Hypothesis:** a person
+  who meets this stop shares the new card from the list, and later
+  chooses Remove on the old identity's row; falsified if, in a test,
+  such a person reads `KeyReplaced` as saying that the old identity is
+  gone and does not act on its `IdentityPartlyRemoved` row, or reads
+  the snackbar as the replacement having failed.
 - after step 5: the result (§5.4).
 
-The client never shows "replaced" before step 5 is done, and never
-shows the new identity before it is stored where the next start will
-open it.
+The client never shows "replaced" before step 5 is done or, for an
+added identity, has deleted the old identity's rows (the case above),
+and never shows the new identity before it is stored where the next
+start will open it.
 
 ### 5.4 The result
 
@@ -860,7 +953,16 @@ transport when the step ran (withdrawn or on its way), or a card that
 may have left this device (ADR-0063 decision 1, A 2026-10-27), read
 over the old EndpointId's conversations (plan §30 step 2) —
 `KeyShareAgainTitle` ("Share your new card in these conversations")
-and one row per such conversation, most recently shared first. A row's
+and one row per such conversation, most recently shared first. The
+third arm, a card that may have left this device, is not built in the
+batch that builds the replacement: the record it reads is carried by
+plan §30, and until it lands the list is read from the first two arms
+alone (architect-cto's ruling 4, REPLY 01a237a6-be74). A conversation
+whose only trace is such a card is then not on the list. "Most
+recently shared" orders the conversations by the later of their
+`card_shared_at` and the time of their latest own-card row of the
+second arm, the most recent first (ruling 4); the dialog's count and
+`KeyReplaceListOver`'s 4,096 (§5.2) use the same order. A row's
 title is the new identity's contact for that route (copied in step 2),
 else the route as the client shows a route; the list stores no title
 and no message. A row opens the new identity's conversation
@@ -915,7 +1017,8 @@ record kept.
 The old identity, after a replacement:
 
 - an added identity: gone, from every list and every screen, as after
-  Remove;
+  Remove; or, where step 5 stopped after deleting its rows, listed as
+  identities §7's partly removed identity until it leaves (§5.3);
 - the first identity: listed as off (identities §7), its conversations
   and contacts readable under it, its page still showing this state's
   block (§4.1) without Replace, since it has been replaced: its
@@ -996,6 +1099,7 @@ be used" (not on a partly removed identity's row, §4.2). §4.3's sheet: title, 
 | the dialog cancelled (Cancel, Back, Escape, scrim) | Replace with a new identity | keyboard |
 | Replace confirmed, while `KeyReplacing` shows | the block's progress line (the button that held focus is gone) | keyboard; screen reader announces `KeyReplacing` once |
 | replaced | after the switch to the new identity (cards §5.7.5), the `KeyReplaced` line on its card page, which is announced by being focused, not again | keyboard; screen reader |
+| step 5 stopped after the old identity's rows were deleted (§5.3; under Replace or Finish replacing) | as "replaced": `KeyReplaced` on {new}'s card page, announced by being focused; the snackbar `IdentityRemoveUnfinishedRows` takes no focus and is announced once, after `KeyReplaced` | keyboard; screen reader reads `KeyReplaced`, then the snackbar, once each |
 | the replacement failed | `KeyReplaceFailed`, announced by being focused, not again | keyboard; screen reader |
 | Replace pressed while a record names the old identity (§5.3, settling) | the block's progress line, as while `KeyReplacing` shows; then as `added`/`unchanged` (the `KeyReplaceUnfinished` row below), `refused` (as "the replacement failed") or kept (the next row) | keyboard; screen reader announces `KeyReplacing` once |
 | a settle ended with the record kept | `KeyReplaceUnknown`, announced by being focused, not again; it is placed under the actions, so Shift+Tab reaches Replace and Tab the page's next control | keyboard; screen reader |
@@ -1168,7 +1272,13 @@ Items 1, 6 and 19's "no action" describe part 1's interim. With
 part 2 built, every kind that shows `KeyNoNewKey` also shows Replace
 with a new identity after it, and item 21 replaces "no action" in
 items 1, 6 and 19.
-Items 21–40 are part 2's. Q-link, Q-list, Q-trust and Q-carry are
+Items 21–40 are part 2's. On a client that does not yet offer Replace
+on the first identity (§5.1, ruling 6 of REPLY 01a237a6-be74), the
+first identity's page shows part 1's interim as items 1, 6 and 19
+say, and the runs of items 21–40 on the first identity (in 22, 23,
+29, 33 and 34) are blocked there until it does; on Android the same
+holds for an added identity until Add and Remove are built in the
+Android app. Q-link, Q-list, Q-trust and Q-carry are
 ruled (REPLY 01a20525); items 33 and 35 check Q-bound's two answers
 (§12, 2026-12-01). A cut "at a point" in
 items 24 and 31 is a test seam that ends the process there, and so is
@@ -1231,10 +1341,15 @@ blocked.
     the cut step minted, and the old identity's page shows
     `KeyReplaceUnfinished` and Finish replacing, which completes the
     replacement under that key and makes no third identity; after the add and
-    before the old one is removed or turned off (inside step 2
-    included), the old identity's page shows `KeyReplaceUnfinished`
-    and Finish replacing, which completes the replacement and makes no
-    third identity (Q-link); after, as item 23. In the run that cuts
+    before the old one is turned off or, for an added one, before its
+    rows are deleted (inside step 2 included), the old identity's page
+    shows `KeyReplaceUnfinished` and Finish replacing, which completes
+    the replacement and makes no third identity (Q-link); for an added
+    one, after its rows are deleted and before the device's remove, the
+    next start shows no record, no `KeyReplaceUnfinished` and no
+    `KeyReplaced`, the new identity's page with the list, and the old
+    identity as identities §7 says after a restart (§5.3, ruling 1 of
+    REPLY 01a237a6-be74); after, as item 23. In the run that cuts
     the step between the record and the seal, no key file is at the
     new id's key path before the settle. One more run: the add is left
     ahead of the running device (its publish and restore are made to
@@ -1281,10 +1396,12 @@ blocked.
     shows, never `KeyReplaceFailed`; the next settle's add, with still
     no key file at the path, is refused `key_missing`.
 29. Q-trust and Q-carry: the old identity, added, trusts peers P and
-    Q and holds contacts A (name, photo) and B. After Replace, the
-    endpoint dimension of `admin.trust.list` for the new EndpointId
-    lists P and Q as `administered`, and for the old one nothing (it
-    is removed); the new identity's contacts are A and B with the same
+    Q, each in both its lists, and holds R in its inbound list alone
+    (an overlay written by hand), and holds contacts A (name, photo)
+    and B. After Replace, the endpoint dimension of `admin.trust.list`
+    for the new EndpointId lists P and Q as `administered`, in both
+    lists, and not R (ruling 5 of REPLY 01a237a6-be74), and for the old
+    one nothing (it is removed); the new identity's contacts are A and B with the same
     names, photos and routes; no counterparty receives a message or a
     card from the replacement (their clients show nothing new); and
     A's reply to the card shared from A's row is admitted and shown.
@@ -1294,11 +1411,25 @@ blocked.
     files that are gone: each shows "missing" with `KeyNoNewKey` and
     Replace, and is replaced from its own page; the first replacement
     changes nothing on the other's page.
-31. Cut inside step 2 (item 24's seam) after some of P, Q and the
-    contacts are written: Finish replacing writes the rest, and the
-    new identity then lists P and Q once each and A and B once each.
-    A seam refusing step 5 (the removal) shows `KeyReplaceUnfinished`
-    focused, not `KeyReplaceFailed`, and Finish replacing offered.
+31. Cut inside step 2 (item 24's seam), in two runs (rulings 2 and 3
+    of REPLY 01a237a6-be74): cut before the write of the list and the
+    contacts, the store holds neither the list nor any copied contact
+    and the record's marker is unset; cut after that write and after P
+    is copied, before Q, the store holds the list, A and B, and the
+    marker is set. In each, Finish replacing writes the rest, and the
+    new identity then lists P and Q once each, in both lists, and holds
+    A and B once each. A seam refusing step 5 before the old
+    identity's rows are deleted (its key path, its platform key, or
+    the deletion of its rows) shows `KeyReplaceUnfinished` focused, not
+    `KeyReplaceFailed`, and Finish replacing offered. A seam refusing
+    the device's remove after the rows are deleted (ruling 1) shows
+    the result instead: the switch to the new identity, `KeyReplaced`
+    focused and the list, then the snackbar
+    `IdentityRemoveUnfinishedRows` naming the old identity; no
+    `KeyReplaceUnfinished`, no Finish replacing and no record; the old
+    identity listed with `IdentityPartlyRemoved`, its page offering
+    Remove and no Replace; and Remove there, with the seam lifted,
+    ends done.
 32. The stored list holds remote routes and their order only: the
     store's row for it carries no title and no message text (read by
     the store's shape guard). A row's title is A's contact name; after
@@ -1315,9 +1446,9 @@ blocked.
     the file's `PEER_A` would take the full starts past it, and with
     `PEER_A` in the operator's list an unseeded first identity trusts
     it and a seeded one holds its two rows. The old identity, added,
-    trusts P and Q, P before Q
-    in the list `admin.trust.list` returns for it (§5.3 step 2's
-    order), and another
+    trusts P and Q, each in both its lists, P before Q in the inbound
+    list `admin.trust.list` returns for it (§5.3 step 2's order, ruling
+    5 of REPLY 01a237a6-be74), and another
     added identity W and the first identity trust enough people that,
     with the old identity's rows, the copy of P fits under
     `MAX_ENDPOINT_SET_ROWS` and the copy of Q does not. After Replace
@@ -1445,7 +1576,14 @@ blocked.
     takes a record, the new identity's key or its rows while a record
     names it: with the add left ahead (item 36 (c)) and the list
     answering without the new id, the new key file and the record are
-    still there after the list is read, before the settle's add.
+    still there after the list is read, before the settle's add. The
+    old identity is not exempt (ruling 8 of REPLY 01a237a6-be74): with
+    the replacement stopped in step 2 and the old identity, added and
+    "missing", then removed from the device outside the app, the next
+    list that answers without its id deletes its rows and the record
+    with them; the old identity leaves the list, and the new one stays
+    with what step 2 wrote and shows no `KeyReplaceUnfinished`, Finish
+    replacing or `KeyReplaced`, as an ordinary identity.
 39. The process ended between the add and the card (a seam): the new
     identity is listed by its alias; Finish replacing writes its card
     with the old card's name and photo as they are then (the old
