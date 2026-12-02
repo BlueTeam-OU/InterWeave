@@ -1243,6 +1243,46 @@ async fn a_parked_form_whose_key_is_gone_is_not_adopted() {
     assert_eq!(second.take_add_told(), [AddTold::NotStarted]);
 }
 
+/// The start tells every carried form it is open (`ModelSide::carry_add`),
+/// and a form the roster did not adopt -- its key file gone, as a
+/// key that failed to install leaves it -- is made by that `Opened`, so
+/// the Create that follows is not told `NotStarted`: it makes a form of
+/// its own, with a key of its own. Mutation: `Roster::add`'s `Opened`
+/// leaving the form unmade when `adopt_form` took none -- the Create is
+/// told `NotStarted`.
+#[tokio::test]
+async fn a_form_the_roster_did_not_adopt_is_made_by_the_opened_of_the_start() {
+    let mut device = Device::new();
+    device.script(|s| s.adds.push_back(Reply::Now(Err(TransportError::Internal))));
+    let mut first = device.roster(memory(), Vec::new());
+    started(&mut first).await;
+    offered(&mut first, 5);
+    first.add(create("Anna"), 5);
+    let own = device.records().first().cloned().expect("a record");
+    let parked = first.park_form().expect("a keyed form parks");
+    drop(first);
+    std::fs::remove_file(identity_key::key_path(&device.paths, &own)).expect("the file goes");
+
+    let store = device
+        .rows
+        .as_ref()
+        .expect("a roster built")
+        .handle_speaking_as(human());
+    let mut second = device.roster(store, Vec::new());
+    second.adopt_form(parked);
+    started(&mut second).await;
+    second.add(AddAct::Opened, 10);
+    second.take_add_told();
+    second.add(AddAct::Opened, 10);
+    let told = second.take_add_told();
+    assert!(told.contains(&AddTold::Offered), "{told:?}");
+    second.add(create("Anna"), 3_000);
+    let told = second.take_add_told();
+    assert!(!told.contains(&AddTold::NotStarted), "{told:?}");
+    let (endpoint, _, _) = created(&told);
+    assert_ne!(endpoint, own, "a key of its own");
+}
+
 /// The photo being prepared when the roster stops goes on: its thread
 /// answers the roster that adopts it, by the number of its choice.
 /// Mutation: `park_form` not keeping the photo -- `park_form` answers
