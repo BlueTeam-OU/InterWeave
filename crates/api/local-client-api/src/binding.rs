@@ -1516,6 +1516,34 @@ pub trait AdminPort {
     /// # Errors
     /// `CapabilityDenied` without `admin.shutdown`, or `BackendUnavailable`.
     fn shutdown(&self, grace: Duration) -> impl Future<Output = Result<(), TransportError>> + Send;
+
+    /// Close the port, answering once the binding has released everything
+    /// the port counted against (`LOCAL-CLIENT.md` §5, A 2026-12-02). Over
+    /// IPC that is the connection's place under `ipc.max_admin_clients`
+    /// and the total: the client shuts its write half and reads to the
+    /// server's end of stream, and the server frees the place before it
+    /// ends the stream, so an open that follows a close that answered `Ok`
+    /// is not refused for this connection. The port is taken by value, so
+    /// no call of it is outstanding when the close begins; it hands
+    /// nothing back, an admin port holding no events.
+    ///
+    /// The default answers `Ok` at once, for a port whose binding counts
+    /// it against nothing -- the in-process port, and every test double.
+    /// A port dropped without `close` ends as before, nothing awaited.
+    ///
+    /// # Errors
+    /// Over IPC: `Timeout` when the server did not end the stream within
+    /// the client's wait, or the connection's end code when it had
+    /// already ended or the server ended it another way (`ShuttingDown`
+    /// for a stop racing the close). After an error the place is not
+    /// known to be free.
+    fn close(self) -> impl Future<Output = Result<(), TransportError>> + Send
+    where
+        Self: Sized,
+    {
+        drop(self);
+        std::future::ready(Ok(()))
+    }
 }
 
 #[cfg(test)]
