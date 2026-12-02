@@ -348,6 +348,22 @@ impl ParkedForm {
     pub fn photo_choice(&self) -> Option<u64> {
         self.photo.as_ref().map(|(seq, _)| *seq)
     }
+
+    /// A form with no key whose photo preparation `seq` is under way,
+    /// and the sender that answers it, for a test of whoever carries a
+    /// parked form from one facade to the next. TEST BUILDS ONLY.
+    #[cfg(feature = "test-hooks")]
+    #[must_use]
+    pub fn photo_only_for_test(seq: u64) -> (Self, std::sync::mpsc::Sender<Option<Vec<u8>>>) {
+        let (answer, done) = std::sync::mpsc::channel();
+        (
+            Self {
+                form: None,
+                photo: Some((seq, done)),
+            },
+            answer,
+        )
+    }
 }
 
 /// The add form open now, the settle running, and what is told of them
