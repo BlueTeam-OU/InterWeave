@@ -405,7 +405,17 @@ dialog; on Android `AlertDialog`'s placement). In order:
   and coloured as above. For an added identity the conversations left
   off are deleted in step 5 with the rest, so the person cannot see
   later which they were; for the first identity they stay, to read.
-  At or under the bound the line is not shown;
+  At or under the bound the line is not shown. A count that cannot be
+  read (a store read that fails, the pending own-card rows included)
+  shows no line and holds nothing back: the dialog opens as at or
+  under the bound, and the replacement is sent with no count told to
+  the person (rust-ui-dev-02's QUESTION 01a23829-7c38, option (a)).
+  The write counts again (§5.3, step 2), so where more match then
+  than the bound, the step stops before writing and Finish replacing
+  asks with that count, and no conversation is left off that the
+  person was not told of. An error line of its own that opened no
+  dialog until the count read was rejected: it would hold back a lost
+  key's one way out on a read that the write makes again anyway;
 - `KeyReplaceOldNewer`, only for "possibly a newer version's": a newer
   version may be able to use this identity's key; to keep this
   identity, update InterWeave first;
@@ -1576,6 +1586,13 @@ blocked.
     `card_shared_at`: the dialog says 4,096 and 1, and after Replace X
     is the list's first row and the conversation with the next oldest
     `card_shared_at` is not on it.
+    (i) The count unreadable (a test seam failing the dialog's count
+    read): with N = 4,100, the dialog opens with no
+    `KeyReplaceListOver` and Replace as without it; after Replace the
+    step stops before writing the list, the page shows
+    `KeyReplaceUnfinished`, and Finish replacing opens §5.3's dialog
+    with 4,096 and 4. With N = 4,096 the replacement completes with no
+    second dialog.
 
 36. Settling (§5.3), each with a test seam on the add after the record
     is written: (a) the add answers `Internal`: the old identity shows
