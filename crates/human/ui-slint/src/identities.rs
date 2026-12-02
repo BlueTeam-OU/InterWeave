@@ -28,7 +28,7 @@ use slint::{Model as _, ModelRc, SharedString, VecModel};
 
 use crate::generated::{
     AppWindow, IdComposer, IdListRow, IdListView, IdRow, IdSwitch, IdSwitcherView,
-    RemoveDialogShown,
+    RemoveDialogShown, ReplaceDialogShown,
 };
 use crate::{Input, Shared, View, enqueue};
 
@@ -51,6 +51,23 @@ pub(crate) const OVERFLOW_FOCUS: &str = "own-options";
 
 /// The Remove dialog's Cancel, its first focus (F10).
 const REMOVE_CANCEL_FOCUS: &str = "id-remove-cancel";
+
+/// The Replace and Finish dialogs' Cancel, their first focus
+/// (identity-key §8).
+const REPLACE_CANCEL_FOCUS: &str = "id-replace-cancel";
+
+/// The key block's focus key a replacement's focus request names
+/// (app.slint's `own-key-*` keys).
+fn replace_focus_key(to: IdentityFocus) -> Option<String> {
+    Some(match to {
+        IdentityFocus::ReplaceAction => "own-key-replace".to_owned(),
+        IdentityFocus::ReplaceProgress => "own-key-progress".to_owned(),
+        IdentityFocus::ReplaceBefore(at) => format!("own-key-before:{at}"),
+        IdentityFocus::ReplaceAfter => "own-key-after".to_owned(),
+        IdentityFocus::KeyReplaced => "own-key-replaced".to_owned(),
+        _ => return None,
+    })
+}
 
 /// Chats' title (app.slint's `focus-target` for it).
 const CHATS_TITLE_FOCUS: &str = "heading";
@@ -317,6 +334,8 @@ impl IdentityViews {
         });
         window.on_id_remove_cancel(on(IdentityIntent::RemoveCancel));
         window.on_id_remove_confirm(on(IdentityIntent::RemoveConfirm));
+        window.on_id_replace_cancel(on(IdentityIntent::ReplaceCancel));
+        window.on_id_replace_confirm(on(IdentityIntent::ReplaceConfirm));
         Self {
             presses,
             rows,
@@ -505,6 +524,21 @@ impl IdentityViews {
                 Some((LIST_TITLE_FOCUS.to_owned(), false))
             }
             IdentityFocus::ChatsTitle => Some((CHATS_TITLE_FOCUS.to_owned(), true)),
+            // Replace with a new identity (identity-key §8): the dialog's
+            // Cancel, and on the card page the key block's controls and
+            // lines, each made by the render that asks for it.
+            IdentityFocus::ReplaceCancel if ids.replace_dialog().is_some() => {
+                Some((REPLACE_CANCEL_FOCUS.to_owned(), true))
+            }
+            IdentityFocus::ReplaceAction
+            | IdentityFocus::ReplaceProgress
+            | IdentityFocus::ReplaceBefore(_)
+            | IdentityFocus::ReplaceAfter
+            | IdentityFocus::KeyReplaced
+                if window.get_cards_page() == crate::generated::CardsPage::OwnCard =>
+            {
+                Some((replace_focus_key(to)?, true))
+            }
             IdentityFocus::RowIfOnLeft => {
                 let (left, row) = (ids.focus_from()?, ids.focus_row()?);
                 let was = |place: Option<&str>, keys: &[IdentityKey]| {
@@ -580,6 +614,42 @@ impl IdentityViews {
         }
     }
 
+    /// Draw the Replace or Finish dialog (identity-key §5.2, §5.3) while
+    /// the model holds one with its count told.
+    fn render_replace_dialog(window: &AppWindow, model: &UiModel) {
+        let shown =
+            model
+                .identities()
+                .replace_dialog()
+                .map_or_else(ReplaceDialogShown::default, |d| {
+                    let lines: Vec<SharedString> =
+                        d.lines.iter().map(|s| s.english().into()).collect();
+                    ReplaceDialogShown {
+                        open: true,
+                        title: d.title.english().into(),
+                        lines: ModelRc::from(Rc::new(VecModel::from(lines))),
+                        cancel: placeholder_en::text(d.cancel).into(),
+                        confirm: placeholder_en::text(d.confirm).into(),
+                        danger: d.danger,
+                    }
+                });
+        // Set again only when what it says changed: a dialog made again
+        // loses the focus it holds.
+        let drawn = window.get_id_replace();
+        let lines_same = drawn.lines.row_count() == shown.lines.row_count()
+            && (0..drawn.lines.row_count())
+                .all(|i| drawn.lines.row_data(i) == shown.lines.row_data(i));
+        let same = drawn.open == shown.open
+            && lines_same
+            && drawn.title == shown.title
+            && drawn.cancel == shown.cancel
+            && drawn.confirm == shown.confirm
+            && drawn.danger == shown.danger;
+        if !same {
+            window.set_id_replace(shown);
+        }
+    }
+
     /// Draw the model's identities: the switch, the switcher, the switch's
     /// snackbar, the composer's line and Your identities. Returns what to
     /// announce -- the switch's snackbar as it opens -- and where to move
@@ -600,6 +670,7 @@ impl IdentityViews {
         };
         self.render_list(window, model, host);
         Self::render_remove_dialog(window, model);
+        Self::render_replace_dialog(window, model);
         // CardDiscardChanges is open while the model holds a switch, and
         // only then: whatever closed it in the window -- its page closed
         // under it, its answer refused at the press bound -- it opens

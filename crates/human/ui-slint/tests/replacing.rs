@@ -1,0 +1,559 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Andrea Benetton
+//! Replace with a new identity, drawn (design/2026-10-24-identity-key.md
+//! §5.1 to §5.4, §8, acceptance 21, 22, 23 and 40's page halves), through
+//! Slint's testing backend.
+//!
+//! These hand the model its identities and the root's tellings directly
+//! and apply the view's identity intents as a root would, app-core's
+//! model side apart (apps/human-desktop's `tests/replacing.rs` drives the
+//! whole root). What is proved is the view's half: what the key block,
+//! the dialogs and the share-again list draw, name, focus and return for
+//! a press. NOT proved here: a screen reader's reading, the rendered
+//! look, and a run against a daemon (the desktop e2e's).
+
+#![allow(clippy::expect_used, clippy::panic, clippy::unwrap_used)]
+
+use std::time::Duration;
+
+use i_slint_backend_testing::ElementHandle;
+use interweave_human_ui_model::{
+    HeldIdentity, IdentityIntent, IdentityKey, IdentityState, IdentityView, KeyProblem, OwnKey,
+    ReplaceStanding, RuntimeHost, ShareAgainEntry, TrustLineKind, UiModel, UiText, isolated,
+    placeholder_en,
+};
+use interweave_human_ui_slint::{CardsPage, View, ViewEvent};
+use interweave_profile_identity::ProfileIdentity;
+use interweave_test_support::endpoint_keys::endpoint_id;
+use slint::ComponentHandle as _;
+use slint::Model as _;
+use slint::platform::{Key, WindowEvent};
+
+mod common;
+
+fn key(tag: &str) -> IdentityKey {
+    IdentityKey::new(endpoint_id(tag).as_str())
+}
+
+fn en(text: UiText) -> &'static str {
+    placeholder_en::text(text)
+}
+
+fn name(tag: &str) -> String {
+    isolated(&format!("Name {tag}"))
+}
+
+/// `a` first and default, then `b` and `c` added; `b`'s key of `problem`.
+fn held(problem: Option<&KeyProblem>) -> Vec<HeldIdentity> {
+    ["a", "b", "c"]
+        .iter()
+        .enumerate()
+        .map(|(i, tag)| HeldIdentity {
+            key: key(tag),
+            card_name: Some(format!("Name {tag}")),
+            alias: format!("alias-{tag}"),
+            state: IdentityState::Ready,
+            is_first: i == 0,
+            is_default: i == 0,
+            unread: 0,
+            not_sent: false,
+            key_problem: (*tag == "b").then(|| problem.cloned()).flatten(),
+        })
+        .collect()
+}
+
+thread_local! {
+    static PLATFORM: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+fn view() -> View {
+    if !PLATFORM.replace(true) {
+        i_slint_backend_testing::init_no_event_loop();
+    }
+    let view = View::new(RuntimeHost::Embedded).expect("a window");
+    // Tall enough that the page's scroll clips nothing: the testing tree
+    // leaves out what a Flickable clips.
+    view.window()
+        .window()
+        .set_size(slint::LogicalSize::new(1000.0, 2000.0));
+    view.window().show().expect("shown");
+    view
+}
+
+fn elapse(ms: u64) {
+    i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(ms));
+    slint::platform::update_timers_and_animations();
+}
+
+/// Time for a page focus request's retries to land.
+fn settle() {
+    for _ in 0..12 {
+        elapse(35);
+    }
+}
+
+/// Every press since the last turn applied as a root would, then a
+/// render; the identity intents taken, and the outcomes of each.
+fn turn(view: &mut View, model: &mut UiModel) -> Vec<IdentityIntent> {
+    let mut taken = Vec::new();
+    for _ in 0..8 {
+        let events = view.take_events(model);
+        let intents = view.take_identity_intents();
+        if events.is_empty() && intents.is_empty() {
+            break;
+        }
+        for event in events {
+            if let ViewEvent::SnackbarClosed(id) = event {
+                model.snackbar_closed(id);
+            }
+        }
+        for intent in intents {
+            model.identities_mut().act(intent.clone(), false);
+            taken.push(intent);
+        }
+    }
+    view.render(model);
+    settle();
+    taken
+}
+
+fn press(view: &View, key: Key) {
+    let text: slint::SharedString = key.into();
+    let window = view.window().window();
+    window.dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+    window.dispatch_event(WindowEvent::KeyReleased { text });
+}
+
+fn focus_id(view: &View) -> String {
+    view.window().get_focus_id().to_string()
+}
+
+fn labelled(view: &View, label: &str) -> Vec<ElementHandle> {
+    ElementHandle::find_by_accessible_label(view.window(), label).collect()
+}
+
+fn shows(view: &View, label: &str) -> bool {
+    !labelled(view, label).is_empty()
+}
+
+fn one(view: &View, label: &str) -> ElementHandle {
+    let found = labelled(view, label);
+    assert_eq!(found.len(), 1, "one element labelled {label:?}");
+    found.into_iter().next().unwrap()
+}
+
+/// The identity `front` in front with its key `own`, `b`'s key of
+/// `problem`, on a root that changes identities, `front`'s page open over
+/// Your identities (the page drawn from its own model, as the front's).
+fn paged(front: &str, own: OwnKey, problem: Option<&KeyProblem>) -> (View, UiModel) {
+    let mut model = UiModel::new();
+    let ids = model.identities_mut();
+    ids.set_changes(true);
+    // The front's own key as its held row says it too.
+    let mut list = held(problem);
+    if let OwnKey::Unusable(own) = &own {
+        for h in &mut list {
+            if h.key == key(front) {
+                h.key_problem = Some(own.clone());
+            }
+        }
+    }
+    ids.held_changed(list).expect("held");
+    ids.start(Some(key(front)));
+    model.identity_shown(IdentityView {
+        endpoint: endpoint_id(front),
+        name: format!("Name {front}"),
+        given: format!("Name {front}"),
+        surname: None,
+        has_photo: false,
+        photo: None,
+        key: own,
+        peer: None,
+    });
+    let mut view = view();
+    turn(&mut view, &mut model);
+    let ids = model.identities_mut();
+    ids.act(IdentityIntent::OpenIdentities, false);
+    ids.act(IdentityIntent::OpenRow(key(front)), false);
+    turn(&mut view, &mut model);
+    turn(&mut view, &mut model);
+    assert_eq!(view.window().get_cards_page(), CardsPage::OwnCard);
+    (view, model)
+}
+
+/// `b` in front, its key lost.
+fn lost_b(problem: KeyProblem) -> (View, UiModel) {
+    let held = problem.clone();
+    paged("b", OwnKey::Unusable(problem), Some(&held))
+}
+
+/// Tab from the page's title until `id`, each stop's ring whole inside
+/// the page's scroll (`common::ring_cut`); the stops passed.
+fn tab_to(view: &View, id: &str) -> Vec<String> {
+    let window = view.window();
+    window.set_focus_target("cards-title".into());
+    window.set_focus_seq(window.get_focus_seq() + 1);
+    settle();
+    let mut passed = Vec::new();
+    for _ in 0..40 {
+        press(view, Key::Tab);
+        slint::platform::update_timers_and_animations();
+        let on = focus_id(view);
+        let cut = common::ring_cut(view.window()).expect("a ring at each stop");
+        assert!(cut.is_empty(), "at {on:?}: {cut:#?}");
+        passed.push(on.clone());
+        if on == id {
+            return passed;
+        }
+    }
+    panic!("Tab never reached {id}; passed {passed:?}");
+}
+
+/// Replace pressed on `b`, its counts told: the dialog drawn.
+fn open_dialog(view: &mut View, model: &mut UiModel, matching: Option<u64>) {
+    one(view, en(UiText::KeyReplace)).invoke_accessible_default_action();
+    assert_eq!(turn(view, model), [IdentityIntent::ReplaceAction(key("b"))]);
+    assert!(!view.window().get_id_replace().open, "not before its count");
+    model.identities_mut().remove_count(&key("b"), 0);
+    model
+        .identities_mut()
+        .replace_count(&key("b"), matching, false);
+    turn(view, model);
+    assert!(view.window().get_id_replace().open, "the dialog drawn");
+}
+
+/// §5.1, §8 and acceptance 21: an added identity whose key is missing
+/// shows `KeyNoNewKey` and Replace with a new identity after it, which Tab
+/// reaches from the block; the first identity's page in the same state
+/// shows `KeyNoNewKey` and nothing to press (ruling 6); "key folder not
+/// safe" offers no Replace; "temporarily unusable" offers Try again, then
+/// Replace as a text button, and no `KeyNoNewKey`. Mutations: Replace on
+/// the first identity; Replace drawn for "key folder not safe".
+#[test]
+fn replace_is_offered_on_an_added_identity_and_never_the_firsts() {
+    let (view, _model) = lost_b(KeyProblem::Missing);
+    assert!(shows(&view, en(UiText::KeyNoNewKey)));
+    let replace = one(&view, en(UiText::KeyReplace));
+    let passed = tab_to(&view, "own-key-replace");
+    assert!(
+        !passed.iter().any(|s| s.contains("new-key")),
+        "KeyNoNewKey is no stop: {passed:?}"
+    );
+    let below = replace.absolute_position().y;
+    let line = one(&view, en(UiText::KeyNoNewKey)).absolute_position().y;
+    assert!(below > line, "after KeyNoNewKey");
+
+    let (first, first_model) = paged(
+        "a",
+        OwnKey::Unusable(KeyProblem::Missing),
+        Some(&KeyProblem::Missing),
+    );
+    assert!(
+        first_model.identities().replace_block(&key("a")).is_some(),
+        "control: the model draws the first identity's block"
+    );
+    assert!(shows(&first, en(UiText::KeyNoNewKey)));
+    assert!(!shows(&first, en(UiText::KeyReplace)), "the first: none");
+
+    let (unsafe_dir, _) = lost_b(KeyProblem::DirUnsafe {
+        folder: "/home/ada/.local/state/interweave/default/endpoint-keys".to_owned(),
+    });
+    assert!(shows(&unsafe_dir, en(UiText::TryAgain)));
+    assert!(!shows(&unsafe_dir, en(UiText::KeyReplace)));
+
+    let (not_now, _) = lost_b(KeyProblem::NotNow);
+    assert!(!shows(&not_now, en(UiText::KeyNoNewKey)));
+    let try_again = one(&not_now, en(UiText::TryAgain)).absolute_position();
+    let replace = one(&not_now, en(UiText::KeyReplace)).absolute_position();
+    assert!(replace.x > try_again.x, "after Try again, on its row");
+    let passed = tab_to(&not_now, "own-key-replace");
+    assert_eq!(
+        passed[passed.len() - 2..],
+        ["own-key-try".to_owned(), "own-key-replace".to_owned()]
+    );
+}
+
+/// §5.2, §8 and acceptance 22: the dialog opens on Cancel and Enter
+/// cancels, focus back on Replace; Tab walks the title, every line in
+/// order, Cancel and Replace and goes round inside it, each ring whole;
+/// Escape and Back cancel too. Mutation: focus opened on Replace.
+#[test]
+fn the_dialog_opens_on_cancel_and_enter_cancels() {
+    let (mut view, mut model) = lost_b(KeyProblem::Missing);
+    open_dialog(&mut view, &mut model, Some(3));
+    assert_eq!(focus_id(&view), "id-replace-cancel");
+    let shown = view.window().get_id_replace();
+    assert_eq!(
+        shown.title.as_str(),
+        format!("Replace {} with a new identity?", name("b"))
+    );
+    assert!(shown.danger, "Replace in error");
+    let n = shown.lines.row_count();
+    let mut want = vec![
+        "id-replace-confirm".to_owned(),
+        "id-replace-title".to_owned(),
+    ];
+    want.extend((0..n).map(|i| format!("id-replace-line:{i}")));
+    want.push("id-replace-cancel".to_owned());
+    let mut stops = Vec::new();
+    for _ in 0..want.len() {
+        press(&view, Key::Tab);
+        slint::platform::update_timers_and_animations();
+        let on = focus_id(&view);
+        let cut = common::ring_cut(view.window()).expect("a ring");
+        assert!(cut.is_empty(), "at {on:?}: {cut:#?}");
+        stops.push(on);
+    }
+    assert_eq!(stops, want);
+    press(&view, Key::Return);
+    assert_eq!(turn(&mut view, &mut model), [IdentityIntent::ReplaceCancel]);
+    assert!(!view.window().get_id_replace().open);
+    assert_eq!(focus_id(&view), "own-key-replace", "back on Replace");
+
+    open_dialog(&mut view, &mut model, None);
+    press(&view, Key::Escape);
+    assert_eq!(turn(&mut view, &mut model), [IdentityIntent::ReplaceCancel]);
+    open_dialog(&mut view, &mut model, None);
+    assert!(view.window().invoke_handle_back(), "Back taken");
+    assert_eq!(turn(&mut view, &mut model), [IdentityIntent::ReplaceCancel]);
+    assert!(!view.window().get_id_replace().open);
+}
+
+/// §5.3 and §8: while a replacement runs the block shows `KeyReplacing`
+/// with its progress in place of every action, focused, and the page's
+/// overflow offers no Remove. Mutation: Replace left drawn while it runs.
+#[test]
+fn while_it_runs_the_actions_and_remove_are_gone() {
+    let (mut view, mut model) = lost_b(KeyProblem::NotNow);
+    model
+        .identities_mut()
+        .replace_told(&key("b"), ReplaceStanding::Running);
+    turn(&mut view, &mut model);
+    let replacing = format!("Replacing {}…", name("b"));
+    assert!(shows(&view, &replacing));
+    assert!(!shows(&view, en(UiText::KeyReplace)));
+    assert!(!shows(&view, en(UiText::TryAgain)), "every action");
+    assert_eq!(focus_id(&view), "own-key-progress");
+    let items: Vec<String> = view
+        .window()
+        .get_own_overflow()
+        .iter()
+        .map(|e| e.text.to_string())
+        .collect();
+    assert!(
+        !items.iter().any(|t| t == en(UiText::RemoveIdentity)),
+        "{items:?}"
+    );
+}
+
+/// §5.3, §5.4, §8: each way a run ends draws its line where the design
+/// puts it and focuses it -- `KeyReplaceFailed` and `KeyReplaceUnknown`
+/// under the actions, `KeyReplaceUnfinished` and its trust lines before
+/// Finish replacing, `KeyReplaceNewKeyMissing` before Open {new} -- and
+/// Tab from a focused line reaches the action, a line that is no stop of
+/// its own (`KeyReplaceTrustFullRemove`) passed. Mutation: the trust
+/// remove line made a stop.
+#[test]
+fn each_ending_draws_its_line_and_focuses_it() {
+    let end = |standing: ReplaceStanding| {
+        let (mut view, mut model) = lost_b(KeyProblem::Missing);
+        let ids = model.identities_mut();
+        ids.replace_told(&key("b"), ReplaceStanding::Running);
+        ids.replace_told(&key("b"), standing);
+        turn(&mut view, &mut model);
+        (view, model)
+    };
+    let (view, _) = end(ReplaceStanding::Failed);
+    let failed = en(UiText::KeyReplaceFailed).replace("{identity}", &name("b"));
+    assert!(shows(&view, &failed));
+    assert_eq!(focus_id(&view), "own-key-after");
+    assert!(shows(&view, en(UiText::KeyReplace)), "Replace again");
+    assert!(view.window().get_own_key_after_error());
+    press(&view, Key::Backtab);
+    assert_eq!(focus_id(&view), "own-key-replace", "Shift+Tab: Replace");
+
+    let (view, _) = end(ReplaceStanding::Unknown);
+    assert_eq!(focus_id(&view), "own-key-after");
+    assert!(!view.window().get_own_key_after_error(), "not in error");
+
+    let (view, _) = end(ReplaceStanding::Unfinished {
+        new: key("c"),
+        trust: Some(TrustLineKind::Full { remove_line: true }),
+    });
+    let unfinished = en(UiText::KeyReplaceUnfinished).replace("{new}", &name("c"));
+    let full = en(UiText::KeyReplaceTrustFull).replace("{new}", &name("c"));
+    let remove = en(UiText::KeyReplaceTrustFullRemove).replace("{new}", &name("c"));
+    for line in [&unfinished, &full, &remove] {
+        assert!(shows(&view, line), "{line}");
+    }
+    assert!(shows(&view, en(UiText::KeyReplaceFinish)));
+    assert!(!shows(&view, en(UiText::KeyReplace)), "Finish in its place");
+    assert_eq!(focus_id(&view), "own-key-before:1", "the trust line");
+    press(&view, Key::Tab);
+    assert_eq!(focus_id(&view), "own-key-replace", "the remove line passed");
+    let passed = tab_to(&view, "own-key-replace");
+    let n = passed.len();
+    assert_eq!(
+        passed[n - 3..],
+        [
+            "own-key-before:0".to_owned(),
+            "own-key-before:1".to_owned(),
+            "own-key-replace".to_owned()
+        ]
+    );
+
+    let (view, _) = end(ReplaceStanding::NewKeyMissing { new: key("c") });
+    assert_eq!(focus_id(&view), "own-key-before:0");
+    let open = format!("Open {}", name("c"));
+    assert!(shows(&view, &open));
+    assert!(!shows(&view, en(UiText::KeyReplaceFinish)));
+}
+
+/// §5.3, "Finish replacing over the list's bound", and §8: Finish asks
+/// with no count; the count told opens its dialog, focus on Cancel, its
+/// line saying the counts; Cancel returns focus to Finish replacing.
+#[test]
+fn finish_over_the_bound_opens_its_dialog() {
+    let (mut view, mut model) = lost_b(KeyProblem::Missing);
+    model.identities_mut().replace_told(
+        &key("b"),
+        ReplaceStanding::Unfinished {
+            new: key("c"),
+            trust: None,
+        },
+    );
+    turn(&mut view, &mut model);
+    one(&view, en(UiText::KeyReplaceFinish)).invoke_accessible_default_action();
+    assert_eq!(
+        turn(&mut view, &mut model),
+        [IdentityIntent::ReplaceAction(key("b"))]
+    );
+    model.identities_mut().finish_count(&key("b"), 4_100);
+    turn(&mut view, &mut model);
+    let shown = view.window().get_id_replace();
+    assert!(shown.open);
+    assert_eq!(
+        shown.title.as_str(),
+        format!("Finish replacing {}?", name("b"))
+    );
+    assert!(!shown.danger);
+    let line = shown.lines.row_data(0).expect("the line").to_string();
+    assert!(line.contains("at most 4,096") && line.contains("other 4 conversations"));
+    assert_eq!(focus_id(&view), "id-replace-cancel");
+    press(&view, Key::Return);
+    assert_eq!(turn(&mut view, &mut model), [IdentityIntent::ReplaceCancel]);
+    assert_eq!(focus_id(&view), "own-key-replace", "on Finish replacing");
+}
+
+/// §5.4 and §8: the new identity's page, its key usable, shows
+/// `KeyReplaced` under the fingerprint row, focused; then the share-again
+/// list -- its heading, a row each, Done -- which the page asked for as
+/// it showed; Tab walks the rows and Done; Done asks the list's clear and
+/// sends focus to the fingerprint row. A row opens that route's
+/// conversation with the share sheet open. Mutation: the list not asked
+/// as the page shows.
+#[test]
+fn the_new_identitys_page_shows_key_replaced_and_the_share_again_list() {
+    let (mut view, mut model) = paged(
+        "b",
+        OwnKey::Ready {
+            fingerprint: "0123456789abcdef".to_owned(),
+        },
+        None,
+    );
+    // The page left and shown again asks its list again.
+    model.identities_mut().act(IdentityIntent::ClosePage, false);
+    turn(&mut view, &mut model);
+    model
+        .identities_mut()
+        .act(IdentityIntent::OpenRow(key("b")), false);
+    let mut asked = turn(&mut view, &mut model);
+    asked.extend(turn(&mut view, &mut model));
+    let peer = ProfileIdentity::generate()
+        .transport_identity()
+        .expect("a peer");
+    let route = endpoint_id("route");
+    model.identities_mut().share_again_told(
+        &key("b"),
+        vec![
+            ShareAgainEntry {
+                peer: peer.clone(),
+                endpoint: route.clone(),
+                title: Some("Bea".to_owned()),
+            },
+            ShareAgainEntry {
+                peer: peer.clone(),
+                endpoint: endpoint_id("other"),
+                title: None,
+            },
+        ],
+    );
+    model.identities_mut().replaced(&key("b"), name("x"));
+    let mut asked_all = asked;
+    asked_all.extend(turn(&mut view, &mut model));
+    assert!(
+        asked_all.contains(&IdentityIntent::ShareAgainAsk(key("b"))),
+        "{asked_all:?}"
+    );
+    let replaced = en(UiText::KeyReplaced)
+        .replace("{new}", &name("b"))
+        .replace("{old}", &name("x"));
+    assert!(shows(&view, &replaced));
+    assert_eq!(focus_id(&view), "own-key-replaced");
+    assert!(shows(&view, en(UiText::KeyShareAgainTitle)));
+    assert!(shows(&view, &isolated("Bea")));
+    let passed = tab_to(&view, "own-share-done");
+    let n = passed.len();
+    assert_eq!(
+        passed[n - 3..],
+        [
+            "own-share-row:0".to_owned(),
+            "own-share-row:1".to_owned(),
+            "own-share-done".to_owned()
+        ]
+    );
+    press(&view, Key::Return);
+    assert_eq!(
+        turn(&mut view, &mut model),
+        [IdentityIntent::ShareAgainDone(key("b"))]
+    );
+    model
+        .identities_mut()
+        .share_again_told(&key("b"), Vec::new());
+    turn(&mut view, &mut model);
+    assert!(!shows(&view, en(UiText::KeyShareAgainTitle)));
+    assert_eq!(focus_id(&view), "own-key-fingerprint");
+
+    // A row opens its route's conversation with the share sheet.
+    model.identities_mut().share_again_told(
+        &key("b"),
+        vec![ShareAgainEntry {
+            peer: peer.clone(),
+            endpoint: route.clone(),
+            title: Some("Bea".to_owned()),
+        }],
+    );
+    turn(&mut view, &mut model);
+    one(&view, &isolated("Bea")).invoke_accessible_default_action();
+    turn(&mut view, &mut model);
+    turn(&mut view, &mut model);
+    assert!(view.window().get_share_open(), "the share sheet");
+    assert_eq!(view.window().get_cards_page(), CardsPage::None);
+
+    // Back on the page, not shared: the row that opened it; once shared
+    // it leaves, and with no row left the fingerprint row.
+    press(&view, Key::Escape);
+    assert!(!view.window().get_share_open(), "Escape closed the sheet");
+    let ids = model.identities_mut();
+    ids.act(IdentityIntent::OpenIdentities, false);
+    ids.act(IdentityIntent::OpenRow(key("b")), false);
+    turn(&mut view, &mut model);
+    turn(&mut view, &mut model);
+    assert_eq!(view.window().get_cards_page(), CardsPage::OwnCard);
+    assert_eq!(focus_id(&view), "own-share-row:0", "not shared");
+    model
+        .identities_mut()
+        .share_again_told(&key("b"), Vec::new());
+    turn(&mut view, &mut model);
+    assert_eq!(focus_id(&view), "own-key-fingerprint", "shared");
+}
