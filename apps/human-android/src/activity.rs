@@ -600,6 +600,10 @@ struct Root {
     view: Rc<RefCell<View>>,
     side: ViewSide<AndroidSurface, AndroidOpener>,
     link: ViewLink,
+    /// The front's index as the trace last said it, so a line comes at
+    /// the attach and at each change and not at every turn.
+    #[cfg(feature = "ui-trace")]
+    traced_front: Option<usize>,
 }
 
 impl Root {
@@ -642,6 +646,21 @@ impl Root {
             .adding(),
             view,
             link,
+            #[cfg(feature = "ui-trace")]
+            traced_front: None,
+        }
+    }
+
+    /// The identity in front, in the debug trace: once it is known, and
+    /// again at each switch (`ViewSide::front_index`).
+    #[cfg(feature = "ui-trace")]
+    fn trace_front(&mut self) {
+        let index = self.side.front_index();
+        if index.is_some() && index != self.traced_front {
+            self.traced_front = index;
+            if let Some(index) = index {
+                log(&interweave_human_ui_slint::front_line(index));
+            }
         }
     }
 
@@ -751,6 +770,8 @@ impl Root {
         if self.side.take_identity_acts(|crossing| hub.cross(crossing)) {
             log("a command found no running network service");
         }
+        #[cfg(feature = "ui-trace")]
+        self.trace_front();
         // The front's commands, by name once the hub said what the facade
         // holds: before that the one model is the front's, whichever it
         // is (android-platform's `ToFacade::Command`).
