@@ -16,11 +16,13 @@ mod common;
 use interweave_human_store::at_rest;
 use interweave_human_store::key_custody::FilesystemCustody;
 use interweave_human_store::{
-    HumanStore, Replacement, SCHEMA_VERSION, StorageHealth, StoreError, StoreOptions,
+    HumanStore, Replacement, SCHEMA_VERSION, SHARE_AGAIN_CAP, StorageHealth, StoreError,
+    StoreOptions,
 };
 use interweave_profile_config::paths::ProfilePaths;
 use interweave_profile_config::{HumanClientLock, TrustBoundary};
 use interweave_test_support::endpoint_keys::endpoint_id;
+use interweave_transport_api::{EndpointId, TransportIdentity};
 
 fn open(path: &std::path::Path) -> HumanStore {
     HumanStore::open(path, &endpoint_id("human"), StoreOptions::default()).expect("opens")
@@ -402,4 +404,319 @@ fn a_store_that_does_not_open_is_an_error_and_never_an_empty_replaces_record() {
         Err(StoreError::AtRest(at_rest::AtRestRecovery::KeyMissing)) => {}
         other => panic!("no key is an error: {other:?}"),
     }
+}
+
+// ----- the share-again list -----
+
+const PEER_A: &str = "12D3KooWDpJ7As7BWAwRMfu1VU2WCqNjvq387JEYKDBj4kx6nXTN";
+const PEER_B: &str = "12D3KooWK99VoVxNE7XzyBwXEzW7xhK7Gpv85r9F3V3fyKSUKPH5";
+
+fn peer(text: &str) -> TransportIdentity {
+    TransportIdentity::parse(text).expect("canonical peer")
+}
+
+/// A route: the peer and a remote endpoint named `name`.
+fn route(peer_text: &str, name: &str) -> (TransportIdentity, EndpointId) {
+    (peer(peer_text), endpoint_id(name))
+}
+
+/// `n` routes on one peer, `r0` first.
+fn routes(n: usize) -> Vec<(TransportIdentity, EndpointId)> {
+    (0..n).map(|i| route(PEER_A, &format!("r{i}"))).collect()
+}
+
+/// A store whose record says `new` replaces `old`.
+fn replaced() -> HumanStore {
+    let mut store = memory();
+    store
+        .write_replaces(&endpoint_id("old"), &endpoint_id("new"))
+        .expect("the record");
+    store
+}
+
+fn carried(store: &HumanStore) -> bool {
+    store
+        .replaces()
+        .expect("read")
+        .iter()
+        .find(|r| r.new == endpoint_id("new"))
+        .expect("the record")
+        .carried
+}
+
+/// Written in the order given and read back in it, and the record is
+/// carried by the same write. Mutations: `ORDER BY position DESC` -- the
+/// order reversed; the `UPDATE ... carried = 1` left out -- uncarried.
+#[test]
+fn a_written_list_is_read_in_order_and_the_record_is_carried() {
+    let mut store = replaced();
+    let list = vec![route(PEER_B, "z"), route(PEER_A, "a"), route(PEER_A, "m")];
+    assert!(!carried(&store), "uncarried before the list");
+    store
+        .write_share_again(&endpoint_id("new"), &list)
+        .expect("written");
+    assert_eq!(store.share_again(&endpoint_id("new")).expect("read"), list);
+    assert!(carried(&store), "carried by the write");
+    assert_eq!(
+        store.share_again(&endpoint_id("old")).expect("read"),
+        Vec::new(),
+        "under the new identity, not the old"
+    );
+}
+
+/// More rows than the bound are refused by their own error, nothing
+/// written and the record uncarried, the store neither degraded nor in
+/// recovery; the bound itself is written by the next, ordinary write.
+/// Mutations: the cap check removed -- the 4,097 rows are written; the
+/// check made after the rows are inserted and committed -- the refusal
+/// leaves rows and the record carried.
+#[test]
+fn a_list_over_the_bound_is_refused_and_nothing_is_written() {
+    assert_eq!(SHARE_AGAIN_CAP, 4_096);
+    let mut store = replaced();
+    let list = routes(SHARE_AGAIN_CAP + 1);
+    let refused = store.write_share_again(&endpoint_id("new"), &list);
+    assert!(
+        matches!(refused, Err(StoreError::ShareAgainBound)),
+        "{refused:?}"
+    );
+    assert!(
+        !refused.expect_err("refused").needs_recovery(),
+        "the bound is not recovery"
+    );
+    assert_eq!(store.health(), StorageHealth::Healthy, "nor degradation");
+    assert_eq!(
+        store.share_again(&endpoint_id("new")).expect("read"),
+        Vec::new(),
+        "nothing written"
+    );
+    assert!(!carried(&store), "the record left uncarried");
+
+    store
+        .write_share_again(&endpoint_id("new"), &list[..SHARE_AGAIN_CAP])
+        .expect("the bound itself is written");
+    assert_eq!(store.health(), StorageHealth::Healthy);
+    assert_eq!(
+        store.share_again(&endpoint_id("new")).expect("read"),
+        list[..SHARE_AGAIN_CAP]
+    );
+    assert!(carried(&store));
+}
+
+/// No record naming the identity as a new one: refused, nothing written;
+/// a record naming it as the OLD one does not count. Mutation: the
+/// record not looked for -- the rows are written.
+#[test]
+fn a_list_with_no_record_naming_its_identity_is_refused() {
+    let mut store = replaced();
+    for id in [endpoint_id("unknown"), endpoint_id("old")] {
+        let refused = store.write_share_again(&id, &routes(2));
+        assert!(
+            matches!(refused, Err(StoreError::NoReplacement)),
+            "{refused:?}"
+        );
+        assert_eq!(store.share_again(&id).expect("read"), Vec::new());
+    }
+    assert!(!carried(&store));
+}
+
+/// The list is written once: again after it was written, again after the
+/// person closed it (the record carried, no row held), and where rows are
+/// held under an uncarried record. Each refusal writes nothing.
+/// Mutations: the carried test dropped -- the list is written again after
+/// Done; the held-rows test dropped -- the planted case is refused by the
+/// key instead, as a constraint error.
+#[test]
+fn a_list_is_written_once() {
+    let dir = common::private_tempdir();
+    let path = path_in(&dir);
+    let mut store = open(&path);
+    store
+        .write_replaces(&endpoint_id("old"), &endpoint_id("new"))
+        .expect("the record");
+    store
+        .write_share_again(&endpoint_id("new"), &routes(2))
+        .expect("written");
+    let again = store.write_share_again(&endpoint_id("new"), &[route(PEER_B, "x")]);
+    assert!(
+        matches!(again, Err(StoreError::ShareAgainWritten)),
+        "{again:?}"
+    );
+    assert_eq!(
+        store.share_again(&endpoint_id("new")).expect("read"),
+        routes(2)
+    );
+
+    assert_eq!(
+        store.clear_share_again(&endpoint_id("new")).expect("Done"),
+        2
+    );
+    let after_done = store.write_share_again(&endpoint_id("new"), &routes(1));
+    assert!(
+        matches!(after_done, Err(StoreError::ShareAgainWritten)),
+        "{after_done:?}"
+    );
+    assert_eq!(
+        store.share_again(&endpoint_id("new")).expect("read"),
+        Vec::new()
+    );
+
+    store
+        .write_replaces(&endpoint_id("old-2"), &endpoint_id("new-2"))
+        .expect("a second record");
+    rusqlite::Connection::open(&path)
+        .expect("a second connection")
+        .execute(
+            "INSERT INTO share_again (local_endpoint_id, position, peer_id, endpoint_id)
+             VALUES (?1, 0, ?2, ?3)",
+            [
+                endpoint_id("new-2").as_str(),
+                PEER_B,
+                endpoint_id("held").as_str(),
+            ],
+        )
+        .expect("a row no build writes under an uncarried record");
+    let held = store.write_share_again(&endpoint_id("new-2"), &[route(PEER_A, "other")]);
+    assert!(
+        matches!(held, Err(StoreError::ShareAgainWritten)),
+        "{held:?}"
+    );
+    assert_eq!(
+        store.share_again(&endpoint_id("new-2")).expect("read"),
+        [route(PEER_B, "held")]
+    );
+}
+
+/// A route given twice is refused by the table's key: the rows before it
+/// are not kept, the record stays uncarried and the store healthy.
+/// Mutation: the transaction committed row by row -- the first rows stay.
+#[test]
+fn a_route_given_twice_is_refused_and_nothing_is_written() {
+    let mut store = replaced();
+    let list = vec![route(PEER_A, "a"), route(PEER_A, "b"), route(PEER_A, "a")];
+    let refused = store.write_share_again(&endpoint_id("new"), &list);
+    assert!(refused.is_err(), "{refused:?}");
+    assert_eq!(store.health(), StorageHealth::Healthy);
+    assert_eq!(
+        store.share_again(&endpoint_id("new")).expect("read"),
+        Vec::new()
+    );
+    assert!(!carried(&store));
+}
+
+/// Done takes every row of the identity's list and no other identity's.
+/// Mutation: the delete without its identity -- the other list goes too.
+#[test]
+fn clearing_the_list_takes_every_row_of_that_identity_alone() {
+    let mut store = replaced();
+    store
+        .write_replaces(&endpoint_id("old-2"), &endpoint_id("new-2"))
+        .expect("a second record");
+    store
+        .write_share_again(&endpoint_id("new"), &routes(3))
+        .expect("written");
+    store
+        .write_share_again(&endpoint_id("new-2"), &routes(2))
+        .expect("written");
+    assert_eq!(
+        store.clear_share_again(&endpoint_id("new")).expect("Done"),
+        3
+    );
+    assert_eq!(
+        store.share_again(&endpoint_id("new")).expect("read"),
+        Vec::new()
+    );
+    assert_eq!(
+        store.share_again(&endpoint_id("new-2")).expect("read"),
+        routes(2)
+    );
+}
+
+/// The positions of a list, by SQL.
+fn positions(path: &std::path::Path, identity: &EndpointId) -> Vec<(i64, String)> {
+    let conn = rusqlite::Connection::open(path).expect("a second connection");
+    let mut stmt = conn
+        .prepare(
+            "SELECT position, endpoint_id FROM share_again
+              WHERE local_endpoint_id = ?1 ORDER BY position",
+        )
+        .expect("prepare");
+    stmt.query_map([identity.as_str()], |r| Ok((r.get(0)?, r.get(1)?)))
+        .expect("query")
+        .collect::<Result<_, _>>()
+        .expect("rows")
+}
+
+/// The new identity's card shared on a listed route takes that row and
+/// only it: the other rows keep their places. Another identity sharing
+/// its own card on the same route takes nothing of the list. Mutations:
+/// no delete in `mark_card_shared` -- the row stays; the delete without
+/// the identity -- the other identity's share takes it; without the
+/// endpoint -- every row of the peer goes.
+#[test]
+fn sharing_the_card_on_a_listed_route_takes_that_row_alone() {
+    let dir = common::private_tempdir();
+    let path = path_in(&dir);
+    let mut store = open(&path);
+    store
+        .write_replaces(&endpoint_id("old"), &endpoint_id("new"))
+        .expect("the record");
+    store
+        .write_share_again(&endpoint_id("new"), &routes(3))
+        .expect("written");
+    let (peer_a, r1) = route(PEER_A, "r1");
+
+    store
+        .mark_card_shared(&peer_a, &r1, 5_000)
+        .expect("the first identity's own card");
+    assert_eq!(
+        store.share_again(&endpoint_id("new")).expect("read"),
+        routes(3),
+        "another identity's share takes nothing"
+    );
+
+    let mut new = store.handle_speaking_as(endpoint_id("new"));
+    new.mark_card_shared(&peer_a, &r1, 5_001)
+        .expect("the new card shared");
+    assert_eq!(
+        positions(&path, &endpoint_id("new")),
+        [
+            (0, endpoint_id("r0").as_str().to_owned()),
+            (2, endpoint_id("r2").as_str().to_owned()),
+        ],
+        "the shared route's row alone gone, the others in their places"
+    );
+    assert_eq!(new.card_shared_at(&peer_a, &r1).expect("read"), Some(5_001));
+}
+
+/// The mark and the row's delete are one transaction: a delete refused (a
+/// planted trigger) leaves the index as it was. Mutation: the delete made
+/// after the mark's commit -- the mark is kept.
+#[test]
+fn a_mark_refused_at_the_share_again_delete_keeps_the_index_as_it_was() {
+    let dir = common::private_tempdir();
+    let path = path_in(&dir);
+    let mut store = open(&path);
+    store
+        .write_replaces(&endpoint_id("old"), &endpoint_id("new"))
+        .expect("the record");
+    store
+        .write_share_again(&endpoint_id("new"), &routes(2))
+        .expect("written");
+    rusqlite::Connection::open(&path)
+        .expect("a second connection")
+        .execute_batch(
+            "CREATE TRIGGER planted_refusal BEFORE DELETE ON share_again
+             BEGIN SELECT RAISE(ABORT, 'planted'); END;",
+        )
+        .expect("planted");
+    let mut new = store.handle_speaking_as(endpoint_id("new"));
+    let (peer_a, r0) = route(PEER_A, "r0");
+    let refused = new.mark_card_shared(&peer_a, &r0, 5_000);
+    assert!(refused.is_err(), "{refused:?}");
+    assert_eq!(new.card_shared_at(&peer_a, &r0).expect("read"), None);
+    assert_eq!(
+        new.share_again(&endpoint_id("new")).expect("read"),
+        routes(2)
+    );
 }

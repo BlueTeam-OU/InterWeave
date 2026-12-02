@@ -798,10 +798,14 @@ impl HumanStore {
     /// Record that the conversation on this route shared its identity's
     /// card at `at_ms` (`conversation_index.card_shared_at`): the caller's
     /// to call when the card's row reached Accepted by remote transport
-    /// (cards section 5.3), never when it is queued.
+    /// (cards section 5.3), never when it is queued. The identity's
+    /// share-again row of the route, if it holds one, is deleted in the
+    /// same transaction
+    /// (`sharing_the_card_on_a_listed_route_takes_that_row_alone`,
+    /// `a_mark_refused_at_the_share_again_delete_keeps_the_index_as_it_was`).
     ///
     /// # Errors
-    /// A storage error.
+    /// A storage error, with nothing written.
     pub fn mark_card_shared(
         &mut self,
         peer: &TransportIdentity,
@@ -1619,8 +1623,10 @@ impl Core {
         at_ms: u64,
     ) -> Result<(), StoreError> {
         let at = sql_timestamp("at", at_ms)?;
-        self.conn
-            .execute(
+        let identity = self.identity.as_str().to_owned();
+        let marked = (|| -> Result<(), rusqlite::Error> {
+            let tx = self.conn.transaction()?;
+            tx.execute(
                 "INSERT INTO conversation_index
                      (conversation_id, local_endpoint_id, peer_id, endpoint_id, card_shared_at)
                  VALUES (?1, ?5, ?2, ?3, ?4)
@@ -1631,9 +1637,20 @@ impl Core {
                     peer.as_str(),
                     endpoint.as_str(),
                     at,
-                    self.identity.as_str()
+                    identity
                 ],
-            )
+            )?;
+            // The card shared on a route of the share-again list ends that
+            // row, in the same transaction (STATE.md's replacement
+            // paragraph; `sharing_the_card_on_a_listed_route_takes_that_row_alone`).
+            tx.execute(
+                "DELETE FROM share_again
+                  WHERE local_endpoint_id = ?1 AND peer_id = ?2 AND endpoint_id = ?3",
+                params![identity, peer.as_str(), endpoint.as_str()],
+            )?;
+            tx.commit()
+        })();
+        marked
             .map_err(StoreError::from)
             .map_err(|e| self.note_store_failure(e))?;
         Ok(())
