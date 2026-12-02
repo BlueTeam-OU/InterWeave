@@ -1527,8 +1527,12 @@ pub trait AdminPort {
     /// no call of it is outstanding when the close begins; it hands
     /// nothing back, an admin port holding no events.
     ///
-    /// The default answers `Ok` at once, for a port whose binding counts
-    /// it against nothing -- the in-process port, and every test double.
+    /// The default answers `Ok` at once, which is true only of a port that
+    /// holds nothing a binding counts: the in-process port, and a double
+    /// that wraps no other port. A port that wraps another -- a budget or
+    /// a test holder over an IPC port -- answers what the wrapped port's
+    /// close answers, so it writes this method and awaits that close; on
+    /// the default its `Ok` would come before the daemon freed the place.
     /// A port dropped without `close` ends as before, nothing awaited.
     ///
     /// # Errors
