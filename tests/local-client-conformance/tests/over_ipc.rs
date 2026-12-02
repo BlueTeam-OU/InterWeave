@@ -37,6 +37,10 @@ struct Served {
 
 impl Served {
     fn start(binding: InProcessBinding, peer: &TransportIdentity) -> Self {
+        Self::start_with(binding, peer, Limits::default())
+    }
+
+    fn start_with(binding: InProcessBinding, peer: &TransportIdentity, limits: Limits) -> Self {
         let root = tempfile::tempdir().expect("tempdir");
         let run_dir = root.path().join("interweave");
         let paths = SocketPaths {
@@ -47,7 +51,7 @@ impl Served {
         let listeners = bind(&paths).expect("binds");
         let config = ServerConfig {
             peer: peer.clone(),
-            limits: Limits::default(),
+            limits,
             keepalive: KeepalivePolicy::default(),
             shutdown_grace: Duration::from_secs(1),
             command_deadline: Duration::from_secs(10),
@@ -453,4 +457,25 @@ fn the_clients_close_wait_outlasts_the_servers_bound() {
         "CLOSE_WAIT {:?} must outlast the server's bound {bound:?}",
         interweave_ipc_client::CLOSE_WAIT
     );
+}
+
+/// Item 16 over IPC, at `ipc.max_admin_clients` 1: an admin port's close
+/// that answered `Ok` has freed its connection's place, because the
+/// server frees it before it ends the stream (`LOCAL-IPC.md` §Multiple
+/// clients, A 2026-12-02), so the open after it is never refused.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn item_16_an_admin_close_frees_its_place_before_the_stream_ends() {
+    let pair = Pair::start().await;
+    let (a, _) = pair.bindings();
+    let served = Served::start_with(
+        a,
+        &pair.a_peer,
+        Limits {
+            max_admin_clients: 1,
+            ..Limits::default()
+        },
+    );
+    suite::an_admin_close_frees_its_place(&served.binding, suite::AdminLimit::One).await;
+    served.stop().await;
+    pair.stop().await;
 }
