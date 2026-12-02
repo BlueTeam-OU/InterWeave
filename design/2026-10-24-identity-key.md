@@ -330,12 +330,20 @@ the alias from that name (§5.3), so there is nothing to take them
 from. An added identity has no card when a Remove, or step 5 of a
 replacement, deleted its rows before the device removed it
 (identities §7), also after a restart, when nothing stored says that
-it was being removed or had been replaced; Remove is its way on, and
-a second replacement of an identity already replaced would make a
-third identity, which §5.3 does not accept. It also has none when its
-card was never written (identities §6.2); once the person saves one,
-Replace is offered as above. Such a page shows the block with
-`KeyNoNewKey` and no action, as part 1 does.
+it was being removed or had been replaced; Remove is its way on. It
+also has none when its card was never written (identities §6.2). Such
+a page shows the block with `KeyNoNewKey` and no action, as part 1
+does. Once the person saves a card on it, which the page allows
+outside the span of a Remove (§4.1; identities §7), Replace is offered
+as above, in both cases: after a restart the client cannot tell a card
+that Remove or step 5 deleted from one never written, and a mark that
+told them apart would be a stored mark of a removal, which ADR-0061
+decision 7 rules out. A Replace pressed then is a new replacement of
+that identity, confirmed in §5.2's dialog, with its own record: it is
+not the third identity that §5.3 refuses, which is a cut replacement
+made again without its record (Q-link). Where the identity had been
+replaced already, the person then holds three identities, the new
+one of each replacement and this one, until it is removed.
 
 **Where a client cannot yet finish a replacement, it does not offer
 one** (architect-cto's ruling 6, REPLY 01a237a6-be74). Replacing the
@@ -1328,7 +1336,11 @@ Until each seam exists, the runs that need it are
 blocked.
 
 21. With part 2 built: every kind that shows `KeyNoNewKey` shows
-    Replace with a new identity after it; "temporarily unusable"
+    Replace with a new identity after it, except on an added identity
+    that has no card (§5.1): an added identity whose card write was
+    refused (`IdentityCardNotSaved`, identities §6.2, by a seam) and
+    whose key file is then removed shows `KeyNoNewKey` and no Replace;
+    after a Save of a name on its page, Replace shows; "temporarily unusable"
     shows Try again, then Replace as a text button, and no
     `KeyNoNewKey`; "key folder not safe" shows Try again alone. Replace
     is not in the share sheet or the list of identities. "Temporarily
@@ -1380,7 +1392,9 @@ blocked.
     `KeyReplaced`, the new identity's page with the list, and the old
     identity as identities §7 says after a restart (§5.3, ruling 1 of
     REPLY 01a237a6-be74), its page showing `KeyNoNewKey` with no
-    Replace, since it has no card (§5.1), and Remove; after, as item 23. In the run that cuts
+    Replace, since it has no card (§5.1), and Remove; after a Save of
+    a name on that page, Replace shows, and pressed opens §5.2's
+    dialog for a new replacement; after, as item 23. In the run that cuts
     the step between the record and the seal, no key file is at the
     new id's key path before the settle. One more run: the add is left
     ahead of the running device (its publish and restore are made to
@@ -1638,10 +1652,18 @@ blocked.
     record and the new key file, and the old identity is still listed,
     reading `IdentityUnavailable`, its page showing `KeyReplacing` and
     then `KeyReplaceUnknown` or `KeyReplaceUnfinished` by the settle's
-    add; with the add then answered `added`, the next list that answers
-    deletes the old identity's rows and the record; with it answered
-    `refused`, the record is discarded and the next list deletes the
-    old identity's rows.
+    add. The settle's add makes its alias again, the lowest suffix the
+    list leaves free (§5.3), and the old endpoint's removal frees the
+    old alias. So the run reaches `unchanged` only where the old alias
+    is not lower than the new one: with identities `anna`, `anna-2`
+    and the old one `anna-3`, `anna-2` removed before the replacement,
+    so that the new identity takes `anna-2`. There the add is answered
+    `unchanged` (the endpoint registered), and the next list that
+    answers deletes the old identity's rows and the record. In the
+    plain set-up, the old identity `anna` and the new `anna-2`, the
+    freed `anna` is chosen again, the add is refused `exists`, the
+    record is discarded, and the next list deletes the old identity's
+    rows.
 39. The process ended between the add and the card (a seam): the new
     identity is listed by its alias; Finish replacing writes its card
     with the old card's name and photo as they are then (the old
