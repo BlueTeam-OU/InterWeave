@@ -2692,7 +2692,7 @@ mod tests {
     /// Two identities held and their starts listed with the row's counts
     /// to a view attached now, which shows the banner: the hub, the
     /// facade's generation and command queue, the view and its OK.
-    fn shown() -> (
+    fn banner_shown() -> (
         crate::Hub,
         u64,
         tokio::sync::mpsc::UnboundedReceiver<crate::hub::ToFacade>,
@@ -2759,7 +2759,7 @@ mod tests {
     /// the restart.
     #[test]
     fn a_model_made_again_after_ok_shows_no_notice() {
-        let (hub, generation, mut rx, mut side, _link, ok) = shown();
+        let (hub, generation, mut rx, mut side, _link, ok) = banner_shown();
         press_ok(&hub, &mut side, &ok);
         assert!(
             matches!(
@@ -2816,7 +2816,7 @@ mod tests {
     /// here, not recording it in `Hub::command` -- fails it.
     #[test]
     fn a_view_attached_before_ok_is_carried_out_shows_no_notice() {
-        let (hub, generation, mut rx, mut side, _link, ok) = shown();
+        let (hub, generation, mut rx, mut side, _link, ok) = banner_shown();
         press_ok(&hub, &mut side, &ok);
         let again = made_again(&hub, generation, &[me(), other()]);
         assert!(
