@@ -128,6 +128,30 @@ pub(crate) fn identity(
     profile: &Profile,
     selector: &EndpointSelector,
 ) -> Result<EndpointId, Failure> {
+    match named(profile, selector)? {
+        Named::Identity(id) => Ok(id),
+        Named::UnknownId(_, refusal) => Err(refusal),
+    }
+}
+
+/// What [`named`] made of a selector.
+#[derive(Debug)]
+pub(crate) enum Named {
+    /// One of the identities the profile holds, as [`identity`] gives it.
+    Identity(EndpointId),
+    /// An id that neither `config.yaml` nor the endpoint overlay names,
+    /// beside the refusal [`identity`] gives it: what `identities remove`
+    /// asks the pending-add records about (`crate::identities::removable`).
+    UnknownId(EndpointId, Failure),
+}
+
+/// [`identity`], with an id it refuses as unknown told apart from every
+/// other refusal: an alias it does not know, a later authored entry and
+/// an overlay that does not read stay errors.
+///
+/// # Errors
+/// As [`identity`], but for an unknown id.
+pub(crate) fn named(profile: &Profile, selector: &EndpointSelector) -> Result<Named, Failure> {
     let refused = |e: IdentityRefused| {
         Failure::Refused(match e {
             // The overlay's own text may carry a path: its class is enough
@@ -142,14 +166,17 @@ pub(crate) fn identity(
     let id = match resolve_identity(&profile.paths, &profile.config, selector) {
         Ok(id) => id,
         Err(e @ IdentityRefused::Unknown(_)) => match selector {
-            EndpointSelector::Id(id) if held(profile)?.contains(id) => return Ok(id.clone()),
-            _ => return Err(refused(e)),
+            EndpointSelector::Id(id) if held(profile)?.contains(id) => {
+                return Ok(Named::Identity(id.clone()));
+            }
+            EndpointSelector::Id(id) => return Ok(Named::UnknownId(id.clone(), refused(e))),
+            EndpointSelector::Alias(_) => return Err(refused(e)),
         },
         Err(e) => return Err(refused(e)),
     };
     // The first identity needs no overlay read.
     if id == profile.store_identity || held(profile)?.contains(&id) {
-        return Ok(id);
+        return Ok(Named::Identity(id));
     }
     Err(Failure::Refused(format!(
         "{:?} is an endpoint configured in config.yaml for a human client, and no identity \
@@ -286,8 +313,11 @@ pub(crate) fn refuse_pending_add(profile: &Profile, store: &HumanStore) -> Resul
 
 /// Refuse `speaking`, an id a pending-add record names: what
 /// [`refuse_pending_add`] asks of a data verb, and `identities remove`
-/// without `--confirm remove` of the identity it lists, a run that
-/// settles nothing. With `--confirm remove` the settle runs first and
+/// without `--confirm remove` of the id it names, a run that settles
+/// nothing and opens no socket: so an id admitted only by its record
+/// (`crate::identities::Target::Recorded`) is always refused here
+/// (`an_unconfirmed_remove_of_an_id_only_a_record_names_settles_nothing`
+/// in `tests/process.rs`). With `--confirm remove` the settle runs first and
 /// decides (`crate::identities::remove`).
 ///
 /// # Errors
@@ -734,22 +764,76 @@ channels: {{ desired: [] }}
     /// `removable` without its first-identity check -- `human` is taken.
     #[test]
     fn the_first_identity_is_refused_by_name_as_never_removed() {
-        use crate::identities::removable;
+        use crate::identities::{Target, removable};
         let (_dir, profile) = resolved(&["second"]);
         add_identity(&profile, "added");
+        let none = || Ok(Vec::new());
         for text in ["human", endpoint_id("human").as_str()] {
-            match removable(&profile, &selector(text)) {
+            match removable(&profile, &selector(text), none) {
                 Err(Failure::Refused(why)) => assert!(why.contains("never removed"), "{why}"),
                 other => panic!("{text}: {other:?}"),
             }
         }
-        assert_eq!(
-            removable(&profile, &selector("added")).expect("an added identity"),
-            endpoint_id("added")
-        );
         assert!(matches!(
-            removable(&profile, &selector("second")),
+            removable(&profile, &selector("added"), none),
+            Ok(Target::Held(id)) if id == endpoint_id("added")
+        ));
+        assert!(matches!(
+            removable(&profile, &selector("second"), none),
             Err(Failure::Refused(why)) if why.contains("no identity of this client")
+        ));
+    }
+
+    /// An id the profile does not hold is admitted to `identities remove`
+    /// only while a pending-add record names it, and then as
+    /// `Target::Recorded`, never as a held identity; with no record, or
+    /// records that cannot be read, it is refused as `identity` refuses
+    /// it. A record never admits an alias, a later authored entry or the
+    /// first identity, and a held identity's records are not read.
+    /// Mutations: `removable` admitting an unknown id with no record read
+    /// -- the second and third cases are admitted; refusing every unknown
+    /// id -- the first is refused.
+    #[test]
+    fn an_unknown_id_is_admitted_to_remove_only_by_a_record_naming_it() {
+        use crate::identities::{Target, removable};
+        let (_dir, profile) = resolved(&["second"]);
+        add_identity(&profile, "added");
+        let ghost = endpoint_id("ghost");
+        let text = ghost.as_str().to_owned();
+        let named = || Ok(vec![endpoint_id("ghost")]);
+        assert!(matches!(
+            removable(&profile, &selector(&text), named),
+            Ok(Target::Recorded { id, .. }) if id == ghost
+        ));
+        let unknown = identity(&profile, &selector(&text)).expect_err("the control");
+        for (case, records) in [
+            ("no record", Ok(vec![endpoint_id("other")])),
+            ("unread", Err(StoreError::Degraded)),
+        ] {
+            match removable(&profile, &selector(&text), || records) {
+                Err(Failure::Refused(why)) => assert_eq!(
+                    format!("{:?}", Failure::Refused(why)),
+                    format!("{unknown:?}"),
+                    "{case}"
+                ),
+                other => panic!("{case}: {other:?}"),
+            }
+        }
+        let every = || {
+            Ok(vec![
+                endpoint_id("ghost"),
+                endpoint_id("second"),
+                endpoint_id("human"),
+                endpoint_id("added"),
+            ])
+        };
+        assert!(removable(&profile, &selector("ghost"), every).is_err());
+        assert!(removable(&profile, &selector("second"), every).is_err());
+        assert!(removable(&profile, &selector("human"), every).is_err());
+        let unread = || -> Result<Vec<EndpointId>, StoreError> { panic!("read for a held id") };
+        assert!(matches!(
+            removable(&profile, &selector("added"), unread),
+            Ok(Target::Held(_))
         ));
     }
 

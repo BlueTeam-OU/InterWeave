@@ -253,11 +253,19 @@ fn run(
         _ => None,
     };
     // The identity to remove resolves within the held list, and the
-    // first is refused, before the lock, the store or any socket.
+    // first is refused, before the lock, the store or any socket. An id
+    // the profile does not hold goes on to the lock only when a pending-add
+    // record names it, read here without the lock as `identities list`
+    // reads it, so an id no record names is still refused before the lock.
     let removed = match verb {
         cli::Verb::IdentityRemove { endpoint, confirm } => {
-            match identities::removable(&profile, endpoint) {
-                Ok(id) => Some((id, *confirm)),
+            match identities::removable(&profile, endpoint, || {
+                interweave_human_store::at_rest::pending_adds_read_only(
+                    &profile.paths,
+                    &FilesystemCustody,
+                )
+            }) {
+                Ok(target) => Some((target, *confirm)),
                 Err(failure) => return failure.into(),
             }
         }
@@ -343,19 +351,27 @@ fn run(
     // `identities remove` deletes the identity's rows: the lock and the
     // store, opened speaking as that identity so its own pending rows are
     // the ones counted.
-    if let Some((endpoint, confirm)) = removed {
+    if let Some((target, confirm)) = removed {
         let (_lock, mut store) = match startup::open_store_at(
             &profile.paths,
             &profile.store_identity,
             &FilesystemCustody,
         ) {
-            Ok(store) => (lock, store.speaking_as(endpoint.clone())),
+            Ok(store) => (lock, store.speaking_as(target.id().clone())),
             Err((_, failure)) => return failure.into(),
         };
+        // An id admitted by its record is admitted again, or refused as
+        // unknown, by the records read under the lock.
+        let target = match identities::recheck(target, || store.pending_adds()) {
+            Ok(target) => target,
+            Err(failure) => return failure.into(),
+        };
+        let endpoint = target.id().clone();
         // Without the person's word nothing is settled and no socket
-        // opens, so an id a pending-add record names is refused here; with
-        // it, `identities::remove` settles the records first and decides
-        // by what the settle left of that id.
+        // opens, so an id a pending-add record names -- every id admitted
+        // by its record -- is refused here; with it, `identities::remove`
+        // settles the records first and decides by what the settle left
+        // of that id.
         if !confirm {
             if let Err(failure) = startup::refuse_recorded(&store, &endpoint) {
                 return failure.into();
@@ -369,7 +385,7 @@ fn run(
                 .into(),
             };
         }
-        return identities::run_remove(&runtime, &profile, &mut store, &endpoint, json);
+        return identities::run_remove(&runtime, &profile, &mut store, &target, json);
     }
     if matches!(verb, cli::Verb::StoreHealth | cli::Verb::StoreDiscard(_)) {
         let identity = &profile.store_identity;

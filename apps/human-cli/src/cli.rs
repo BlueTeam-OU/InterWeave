@@ -254,8 +254,9 @@ pub(crate) enum Verb {
     /// Set the default one, by its alias or its id, or clear it.
     SetDefault(Option<EndpointSelector>),
     /// Remove an identity the client added (plan §30 step 1), by its
-    /// alias or its id: without `confirm`, list what Remove deletes and
-    /// remove nothing.
+    /// alias or its id, or settle an add a pending-add record names by
+    /// its id: without `confirm`, list what Remove deletes and remove
+    /// nothing.
     IdentityRemove {
         /// The identity.
         endpoint: EndpointSelector,

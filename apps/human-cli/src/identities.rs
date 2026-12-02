@@ -389,7 +389,7 @@ pub(crate) fn create_outcome(ending: &CreateEnding, json: bool) -> Outcome {
             "whether identity {id} was made is not known: its key and its record are kept, \
              and another identities create, or the desktop client's start, settles it, as \
              does identities remove {id} --confirm remove, which then removes it if it was \
-             made; identities list does not print it meanwhile",
+             made and else undoes its add; identities list does not print it meanwhile",
             id = id.as_str()
         ))),
         CreateEnding::NoSeed { unreachable: true } => {
@@ -454,18 +454,64 @@ pub(crate) fn run_create(
     create_outcome(&ending, json)
 }
 
+/// The id `identities remove` acts on, by how it was admitted.
+#[derive(Debug)]
+pub(crate) enum Target {
+    /// One of the identities the profile holds.
+    Held(EndpointId),
+    /// An id the profile does not hold that a pending-add record named
+    /// when it was read: an add not known to have landed, which only the
+    /// settle decides. Remove's own steps act on it only once the settle
+    /// reports it an identity ([`after_settle`]); `unknown` is the
+    /// refusal the id gets as no identity, given when no record names it
+    /// under the lock ([`recheck`]).
+    Recorded {
+        /// The id.
+        id: EndpointId,
+        /// The refusal `startup::identity` gives it.
+        unknown: Failure,
+    },
+}
+
+impl Target {
+    /// The id, however it was admitted.
+    pub(crate) const fn id(&self) -> &EndpointId {
+        match self {
+            Self::Held(id) | Self::Recorded { id, .. } => id,
+        }
+    }
+}
+
 /// The identity `selector` names for `identities remove`: one the profile
 /// holds (`startup::identity`), and never its first, which is turned off
 /// and never removed (ADR-0061 decision 7), refused before any lock or
 /// socket (`the_first_identity_is_refused_by_name_as_never_removed`).
+///
+/// An id `startup::identity` refuses as unknown -- the overlay holds no
+/// entry for an add the daemon never applied -- is admitted when a
+/// pending-add record names it in `records`, which `main` reads without
+/// the lock (`pending_adds_read_only`), so the confirmed remove can settle
+/// it; with no record naming it, or records that cannot be read, it is
+/// refused as unknown, still before the lock
+/// (`an_unknown_id_no_record_names_is_refused_before_the_lock` in
+/// `tests/process.rs`). Under the lock [`recheck`] reads the records again.
 ///
 /// # Errors
 /// [`Failure::Refused`].
 pub(crate) fn removable(
     profile: &crate::startup::Profile,
     selector: &interweave_profile_config::EndpointSelector,
-) -> Result<EndpointId, Failure> {
-    let id = crate::startup::identity(profile, selector)?;
+    records: impl FnOnce() -> Result<Vec<EndpointId>, StoreError>,
+) -> Result<Target, Failure> {
+    let id = match crate::startup::named(profile, selector)? {
+        crate::startup::Named::Identity(id) => id,
+        crate::startup::Named::UnknownId(id, unknown) => {
+            return match records() {
+                Ok(named) if named.contains(&id) => Ok(Target::Recorded { id, unknown }),
+                _ => Err(unknown),
+            };
+        }
+    };
     if id == profile.store_identity {
         return Err(Failure::Refused(format!(
             "identity {} is the profile's first identity, which is never removed; \
@@ -473,7 +519,50 @@ pub(crate) fn removable(
             id.as_str()
         )));
     }
-    Ok(id)
+    Ok(Target::Held(id))
+}
+
+/// `target` read again under the lock, from the store `main` opened: the
+/// authoritative read. A held identity passes unread; an id admitted by
+/// its record ([`Target::Recorded`]) passes only while a record still
+/// names it, and is otherwise refused as unknown
+/// (`a_record_gone_by_the_lock_refuses_the_id_as_unknown`).
+///
+/// # Errors
+/// The refusal of an unknown id; [`Failure::Store`] when the records
+/// cannot be read.
+pub(crate) fn recheck(
+    target: Target,
+    records: impl FnOnce() -> Result<Vec<EndpointId>, StoreError>,
+) -> Result<Target, Failure> {
+    let Target::Recorded { id, unknown } = target else {
+        return Ok(target);
+    };
+    match records() {
+        Ok(named) if named.contains(&id) => Ok(Target::Recorded { id, unknown }),
+        Ok(_) => Err(unknown),
+        Err(e) => Err(Failure::Store(format!(
+            "the message store's pending adds could not be read: {}",
+            output::one_line(&e.to_string())
+        ))),
+    }
+}
+
+/// The id Remove's own steps -- the default's read, the key step, the
+/// rows, the daemon's remove -- may act on after `settled`: a held
+/// identity, or an id admitted by its record that the settle reported an
+/// identity; else none. It is the only way `remove` comes to an id for
+/// [`begin_remove`], so a key no record names is never emptied for an
+/// id the profile did not hold
+/// (`a_recorded_id_the_settle_did_not_make_an_identity_takes_no_key_step`).
+fn after_settle<'a>(target: &'a Target, settled: &[Settled]) -> Option<&'a EndpointId> {
+    match target {
+        Target::Held(id) => Some(id),
+        Target::Recorded { id, .. } => settled
+            .iter()
+            .any(|s| matches!(s, Settled::Identity { endpoint, .. } if endpoint == id))
+            .then_some(id),
+    }
 }
 
 /// The store as Remove reads and deletes it: the identity's rows
@@ -531,7 +620,7 @@ pub(crate) enum RemoveEnding {
     Recorded,
 }
 
-/// Remove `endpoint`, an identity the client added: the settle of the
+/// Remove `target`, an identity the client added: the settle of the
 /// pending-add records, the default read from the daemon's list, then
 /// ADR-0061 decision 7's order, which the engine's types hold -- the key
 /// path, the platform key, the store's rows, the daemon's remove last.
@@ -545,10 +634,13 @@ pub(crate) enum RemoveEnding {
 /// Remove acts on no id a record names: one the settle finds an identity
 /// is removed; one it discards ends `undone`, with no second key step
 /// or daemon remove; one whose record it keeps ends `recorded`
-/// (`a_remove_of_a_recorded_id_goes_by_what_the_settle_decides`).
+/// (`a_remove_of_a_recorded_id_goes_by_what_the_settle_decides`). An id
+/// the profile does not hold, admitted by its record
+/// ([`Target::Recorded`]), goes the same way, and Remove's own steps run
+/// for it only when the settle reported it an identity ([`after_settle`]).
 pub(crate) async fn remove<A, S>(
     binding: &Arc<A>,
-    endpoint: &EndpointId,
+    target: &Target,
     local: &mut Local<'_, S>,
     clock: &impl Clock,
 ) -> RemoveEnding
@@ -556,6 +648,7 @@ where
     A: AssertingBinding,
     S: PendingAddStore + RemoveStore + ?Sized,
 {
+    let endpoint = target.id();
     let settled = settle(binding, local, clock).await;
     // A discard has taken the key path and the platform key and had the
     // daemon remove the endpoint: Remove's steps again would repeat them.
@@ -569,6 +662,9 @@ where
     {
         return RemoveEnding::Undone;
     }
+    let Some(endpoint) = after_settle(target, &settled) else {
+        return RemoveEnding::Recorded;
+    };
     // Read again rather than taken from the report: a settle whose records
     // could not be read reports nothing, and that is no word that no
     // record names the id.
@@ -749,7 +845,7 @@ pub(crate) fn run_remove(
     runtime: &tokio::runtime::Runtime,
     profile: &crate::startup::Profile,
     store: &mut HumanStore,
-    endpoint: &EndpointId,
+    target: &Target,
     json: bool,
 ) -> Outcome {
     let binding = Arc::new(interweave_ipc_client::IpcBinding::new(
@@ -765,6 +861,6 @@ pub(crate) fn run_remove(
         paths: &profile.paths,
         cipher,
     };
-    let ending = runtime.block_on(remove(&binding, endpoint, &mut local, &Monotonic::new()));
-    remove_outcome(ending, endpoint, json)
+    let ending = runtime.block_on(remove(&binding, target, &mut local, &Monotonic::new()));
+    remove_outcome(ending, target.id(), json)
 }

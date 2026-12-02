@@ -36,8 +36,8 @@ use interweave_human_store::StorageHealth;
 use interweave_human_transport_client::IdentityRows;
 
 use crate::identities::{
-    Clock, CreateEnding, NewCard, OwnCards, RemoveEnding, RemoveRefusal, RemoveStore, create,
-    create_outcome, remove, remove_outcome,
+    Clock, CreateEnding, NewCard, OwnCards, RemoveEnding, RemoveRefusal, RemoveStore, Target,
+    create, create_outcome, recheck, removable, remove, remove_outcome,
 };
 
 /// One call the port was asked, in order.
@@ -291,6 +291,9 @@ pub(crate) struct Store {
     pub(crate) refuse_cards: bool,
     pub(crate) refuse_rows: bool,
     pub(crate) degraded: bool,
+    /// The next reads of the records answer these, in order, in place of
+    /// the store's (`None` a read that fails); once empty, the store's.
+    pub(crate) reads: Mutex<VecDeque<Option<Vec<EndpointId>>>>,
 }
 
 impl IdentityRows for Store {
@@ -317,7 +320,10 @@ impl PendingAddStore for Store {
         self.inner.add_pending_add(endpoint)
     }
     fn pending_adds(&self) -> Result<Vec<EndpointId>, StoreError> {
-        self.inner.pending_adds()
+        match self.reads.lock().unwrap().pop_front() {
+            Some(read) => read.ok_or(StoreError::Degraded),
+            None => self.inner.pending_adds(),
+        }
     }
     fn forget_pending_add(&mut self, endpoint: &EndpointId) -> Result<bool, StoreError> {
         if self.refuse_forgets {
@@ -377,6 +383,7 @@ impl Device {
                 refuse_cards: false,
                 refuse_rows: false,
                 degraded: false,
+                reads: Mutex::default(),
             },
             admins: Admins::default(),
         }
@@ -456,19 +463,25 @@ impl Device {
             .count()
     }
 
+    /// Remove `id`, an identity the profile holds.
     async fn remove(&mut self, id: &EndpointId) -> RemoveEnding {
         self.remove_at(id, &Ticks::new()).await
     }
 
-    /// Remove `id` at the clock `ticks`.
+    /// Remove `id`, held, at the clock `ticks`.
     async fn remove_at(&mut self, id: &EndpointId, ticks: &Ticks) -> RemoveEnding {
+        self.remove_target(&Target::Held(id.clone()), ticks).await
+    }
+
+    /// Remove `target` at the clock `ticks`.
+    async fn remove_target(&mut self, target: &Target, ticks: &Ticks) -> RemoveEnding {
         let binding = Arc::new(self.admins.clone());
         let mut local = Local {
             store: &mut self.store,
             paths: &self.paths,
             cipher: &FilesystemCustody,
         };
-        remove(&binding, id, &mut local, ticks).await
+        remove(&binding, target, &mut local, ticks).await
     }
 
     fn adds(&self) -> usize {
@@ -1040,6 +1053,144 @@ async fn a_remove_of_a_recorded_id_goes_by_what_the_settle_decides() {
         panic!("refused: {:?}", printed.result);
     };
     assert!(!why.contains("nothing changed"), "{why}");
+}
+
+/// `id` as `main` admits it to `identities remove`: resolved over
+/// `profile`, whose overlay holds no entry for it, then read again as
+/// under the lock, both reads of `device`'s records.
+fn admitted(profile: &crate::startup::Profile, device: &Device, id: &EndpointId) -> Target {
+    let selector = interweave_profile_config::EndpointSelector::Id(id.clone());
+    let target = removable(profile, &selector, || device.store.pending_adds())
+        .expect("admitted by its record");
+    assert!(
+        matches!(&target, Target::Recorded { id: named, .. } if named == id),
+        "{target:?}"
+    );
+    recheck(target, || device.store.pending_adds()).expect("still named under the lock")
+}
+
+/// An add the daemon never applied leaves a record naming an id the
+/// profile does not hold (its overlay has no entry for it), as a create
+/// ending `unknown` does; `identities remove <id> --confirm remove`
+/// admits it by its record and goes by what the settle decides: not
+/// listed, the settle discards it and the run ends `undone`, the settle's
+/// list and remove the only calls, so Remove's own steps never ran; a
+/// list that fails keeps the record and the run ends `recorded`, the key
+/// where it was and no remove sent; listed with its key there, the
+/// settle makes it an identity and Remove removes it. Mutations: the
+/// settle's discard not read -- the first ends `recorded`; the
+/// `Settled::Identity` lift dropped from `after_settle` -- the third
+/// ends `recorded`; `removable` refusing every unknown id -- `admitted`
+/// fails.
+#[tokio::test]
+async fn a_confirmed_remove_settles_an_id_only_its_record_names() {
+    let (_dir, profile) = crate::startup::tests::resolved(&[]);
+
+    let mut device = Device::new();
+    let id = device.recorded();
+    let target = admitted(&profile, &device, &id);
+    assert_eq!(
+        device.remove_target(&target, &Ticks::new()).await,
+        RemoveEnding::Undone
+    );
+    assert!(device.records().is_empty(), "the settle deleted the record");
+    assert_eq!(
+        device.admins.calls(),
+        [Call::Listed, Call::Removed(id.clone())],
+        "the settle's list and remove, and nothing of Remove's"
+    );
+
+    let mut device = Device::new();
+    let id = device.recorded();
+    device.admins.with(|s| {
+        s.lists.push_back(Reply::Now(Err(TransportError::Internal)));
+    });
+    let target = admitted(&profile, &device, &id);
+    assert_eq!(
+        device.remove_target(&target, &Ticks::new()).await,
+        RemoveEnding::Recorded
+    );
+    assert_eq!(device.records(), std::slice::from_ref(&id), "kept");
+    assert!(device.key_file(&id), "the key where it was");
+    assert_eq!(device.removes(), 0, "no remove sent");
+
+    let mut device = Device::new();
+    let id = device.recorded();
+    device.admins.with(|s| s.listed.push(row(&id, false)));
+    let target = admitted(&profile, &device, &id);
+    assert_eq!(
+        device.remove_target(&target, &Ticks::new()).await,
+        RemoveEnding::Removed
+    );
+    assert!(device.records().is_empty(), "the settle deleted the record");
+    assert!(!device.key_file(&id), "Remove took the key");
+    assert_eq!(device.removes(), 1, "Remove's own");
+}
+
+/// Remove's key step never runs for an id admitted only by its record
+/// unless the settle reported it an identity: here the settle reads no
+/// record (its read fails) and the read after it finds none, the daemon
+/// listing the id with its key there, and the run ends `recorded` with
+/// the key where it was and no remove sent. The control, the same store
+/// and daemon for an id the profile holds, is removed. Mutation:
+/// `after_settle` passing every recorded id -- its key is taken and the
+/// run ends `removed`.
+#[tokio::test]
+async fn a_recorded_id_the_settle_did_not_make_an_identity_takes_no_key_step() {
+    for held in [false, true] {
+        let mut device = Device::new();
+        let id = device.recorded();
+        device.admins.with(|s| s.listed.push(row(&id, false)));
+        *device.store.reads.lock().unwrap() = VecDeque::from([None, Some(Vec::new())]);
+        let target = if held {
+            Target::Held(id.clone())
+        } else {
+            Target::Recorded {
+                id: id.clone(),
+                unknown: crate::Failure::Refused("unknown".to_owned()),
+            }
+        };
+        let ending = device.remove_target(&target, &Ticks::new()).await;
+        if held {
+            assert_eq!(ending, RemoveEnding::Removed, "the control");
+        } else {
+            assert_eq!(ending, RemoveEnding::Recorded);
+        }
+        assert_eq!(device.key_file(&id), !held, "{held}: the key step");
+        assert_eq!(device.removes(), usize::from(held), "{held}");
+    }
+}
+
+/// Under the lock an id admitted by its record is read again: still
+/// named, it is admitted; no longer named, it is refused with the
+/// refusal it had as unknown; records that cannot be read refuse it as
+/// the store's failure. A held identity passes with no read. Mutation:
+/// `recheck` passing a recorded id unread -- the second case passes.
+#[test]
+fn a_record_gone_by_the_lock_refuses_the_id_as_unknown() {
+    let id = endpoint_id("ghost");
+    let recorded = || Target::Recorded {
+        id: endpoint_id("ghost"),
+        unknown: crate::Failure::Refused("unknown".to_owned()),
+    };
+    assert!(matches!(
+        recheck(recorded(), || Ok(vec![endpoint_id("ghost")])),
+        Ok(Target::Recorded { id: named, .. }) if named == id
+    ));
+    assert!(matches!(
+        recheck(recorded(), || Ok(vec![endpoint_id("other")])),
+        Err(crate::Failure::Refused(why)) if why == "unknown"
+    ));
+    assert!(matches!(
+        recheck(recorded(), || Err(StoreError::Degraded)),
+        Err(crate::Failure::Store(_))
+    ));
+    assert!(matches!(
+        recheck(Target::Held(id.clone()), || -> Result<Vec<EndpointId>, StoreError> {
+            panic!("read for a held id")
+        }),
+        Ok(Target::Held(named)) if named == id
+    ));
 }
 
 /// Each Remove ending prints its token and exits by its class: removed

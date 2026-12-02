@@ -260,18 +260,183 @@ channels: {{ desired: [] }}
         .mode(0o700)
         .create(socket.parent().expect("a parent"))
         .expect("the run dir");
-    let listener = std::os::unix::net::UnixListener::bind(socket).expect("bind");
     let connections = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let counted = connections.clone();
-    // Closes each connection at once: the client gets no hello answer and
-    // ends, which is all the control needs.
-    std::thread::spawn(move || {
-        for stream in listener.incoming().flatten() {
-            counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            drop(stream);
-        }
-    });
+    for socket in [socket, paths.admin_socket().expect("admin socket")] {
+        let listener = std::os::unix::net::UnixListener::bind(socket).expect("bind");
+        let counted = connections.clone();
+        // Closes each connection at once: the client gets no hello answer
+        // and ends, which is all the control needs.
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                drop(stream);
+            }
+        });
+    }
     (paths, connections)
+}
+
+/// A pending-add record naming an id with its key made, as a create the
+/// daemon never applied leaves it: the overlay holds no entry for it.
+fn a_record_no_overlay_holds(
+    paths: &interweave_profile_config::ProfilePaths,
+) -> interweave_transport_api::EndpointId {
+    use interweave_human_store::key_custody::FilesystemCustody;
+    use interweave_human_store::{HumanStore, StoreOptions};
+    let key =
+        interweave_human_store::identity_key::create(paths, &FilesystemCustody).expect("a key");
+    let id = key.endpoint().clone();
+    let mut store = HumanStore::open_profile(
+        paths,
+        &FilesystemCustody,
+        &endpoint_id("human"),
+        StoreOptions::default(),
+    )
+    .expect("the store opens");
+    store.add_pending_add(&id).expect("the record");
+    id
+}
+
+/// The records the store holds, read as a client reads them.
+fn records(
+    paths: &interweave_profile_config::ProfilePaths,
+) -> Vec<interweave_transport_api::EndpointId> {
+    use interweave_human_store::key_custody::FilesystemCustody;
+    use interweave_human_store::{HumanStore, StoreOptions};
+    HumanStore::open_profile(
+        paths,
+        &FilesystemCustody,
+        &endpoint_id("human"),
+        StoreOptions::default(),
+    )
+    .expect("the store opens")
+    .pending_adds()
+    .expect("the records")
+}
+
+/// A private temporary directory for one run's XDG roots.
+fn private_dir() -> tempfile::TempDir {
+    let xdg = tempfile::tempdir().expect("tempdir");
+    std::fs::set_permissions(
+        xdg.path(),
+        std::os::unix::fs::PermissionsExt::from_mode(0o700),
+    )
+    .expect("private");
+    xdg
+}
+
+/// `identities remove` of an id only a pending-add record names (the
+/// overlay holds no entry for it, an add the daemon never applied),
+/// without `--confirm remove`: refused with exit 1 as an id still being
+/// added, before any socket and with nothing settled -- no listing on
+/// stdout, the record and the key where they were. Mutation: the
+/// unconfirmed run's `refuse_recorded` dropped -- the listing is printed.
+#[test]
+fn an_unconfirmed_remove_of_an_id_only_a_record_names_settles_nothing() {
+    use std::sync::atomic::Ordering::SeqCst;
+    let xdg = private_dir();
+    let (paths, connections) = profile_with_a_listening_socket(xdg.path());
+    let id = a_record_no_overlay_holds(&paths);
+    let out = human(
+        &["--profile", "p", "identities", "remove", id.as_str()],
+        xdg.path(),
+    );
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    assert_eq!(out.status.code(), Some(1), "{stderr}");
+    assert!(
+        stderr.contains(&format!("identity {} is still being added", id.as_str())),
+        "{stderr}"
+    );
+    assert!(out.stdout.is_empty(), "no listing: {:?}", out.stdout);
+    assert_eq!(connections.load(SeqCst), 0, "no socket opened");
+    assert_eq!(
+        records(&paths),
+        std::slice::from_ref(&id),
+        "the record kept"
+    );
+    assert!(
+        interweave_human_store::identity_key::key_path(&paths, &id).exists(),
+        "the key kept"
+    );
+}
+
+/// An id no pending-add record names and the profile does not hold is
+/// refused as unknown before the lock: with another client holding the
+/// lock it is exit 1, not 4. The control, an id a record names, goes on
+/// to the lock and is refused there with exit 4. Mutations: the records
+/// not read for an unknown id (every one admitted) -- the first run is
+/// exit 4; an unknown id never admitted -- the control is exit 1.
+#[test]
+fn an_unknown_id_no_record_names_is_refused_before_the_lock() {
+    let xdg = private_dir();
+    let (paths, _connections) = profile_with_a_listening_socket(xdg.path());
+    let recorded = a_record_no_overlay_holds(&paths);
+    let _lock =
+        interweave_profile_config::HumanClientLock::acquire(&paths, std::time::Duration::ZERO)
+            .expect("the lock");
+    let nobody = endpoint_id("nobody");
+    for (id, code) in [(&nobody, 1), (&recorded, 4)] {
+        let out = human(
+            &[
+                "--profile",
+                "p",
+                "identities",
+                "remove",
+                id.as_str(),
+                "--confirm",
+                "remove",
+            ],
+            xdg.path(),
+        );
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(code), "{}: {stderr}", id.as_str());
+        if code == 1 {
+            assert!(stderr.contains(id.as_str()), "{stderr}");
+            assert!(!stderr.contains("another client"), "{stderr}");
+        }
+    }
+}
+
+/// `identities remove <id> --confirm remove` of an id only a pending-add
+/// record names, with no daemon answering the settle's list: the settle
+/// keeps the record, and the run ends `recorded` (exit 1) with the key
+/// where it was. Mutation: `removable` refusing every unknown id -- the
+/// run is refused as unknown, with no `recorded` line.
+#[test]
+fn a_confirmed_remove_of_an_id_only_a_record_names_whose_settle_keeps_it_is_recorded() {
+    let xdg = private_dir();
+    let (paths, _connections) = profile_with_a_listening_socket(xdg.path());
+    let id = a_record_no_overlay_holds(&paths);
+    let out = human(
+        &[
+            "--profile",
+            "p",
+            "--json",
+            "identities",
+            "remove",
+            id.as_str(),
+            "--confirm",
+            "remove",
+        ],
+        xdg.path(),
+    );
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(out.status.code(), Some(1), "{stderr}");
+    assert!(
+        stdout.contains(r#""ending":"recorded""#),
+        "{stdout} {stderr}"
+    );
+    assert_eq!(
+        records(&paths),
+        std::slice::from_ref(&id),
+        "the record kept"
+    );
+    assert!(
+        interweave_human_store::identity_key::key_path(&paths, &id).exists(),
+        "the key kept"
+    );
 }
 
 /// A data verb run as an id a pending-add record names is refused with
