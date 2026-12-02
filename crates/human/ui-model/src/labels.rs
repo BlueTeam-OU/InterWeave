@@ -991,10 +991,6 @@ ui_texts! {
     /// CARD PROPOSAL: the card came from another identity of a device one
     /// of this identity's contacts is on; `{contact}` is that contact.
     CardSharesNode => "This card comes from the same device as your contact {contact}.",
-    /// CARD PROPOSAL, a key change, before Accept: the words human-client-
-    /// ui.md §3 asks for. `{old}` and `{new}` are the recorded and the
-    /// presented fingerprints, 16 hex characters each, in that order.
-    CardKeyChange => "The identity key in this conversation has changed. The person might have installed InterWeave again, or this might be someone else. Previous key fingerprint: {old}. New key fingerprint: {new}.",
     /// CARD PROPOSAL: the card's key is one a contact of this identity
     /// holds on another `PeerId`; `{contact}` is that contact.
     CardKeyMatches => "This card has the same identity key as your contact {contact}, but it comes from a different PeerId.",

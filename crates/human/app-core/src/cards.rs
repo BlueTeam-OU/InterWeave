@@ -128,9 +128,6 @@ pub(crate) fn context(
         key: match key {
             KeyStanding::Unrecorded => KeyView::New,
             KeyStanding::Same => KeyView::Same,
-            KeyStanding::Changed { recorded } => KeyView::Changed {
-                recorded: fingerprint(&recorded),
-            },
         },
         fingerprint: fingerprint(&card.identity_key),
         changes_nothing,
