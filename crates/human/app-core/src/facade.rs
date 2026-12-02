@@ -279,6 +279,13 @@ pub struct FacadeSide<B: interweave_human_transport_client::SessionBinding, A: A
     /// admitted in. At most [`SETTINGS_ACT_CAP`], running and queued; all
     /// dropped -- the running one's connection with it -- by a close.
     settings_acts: VecDeque<HeldAct>,
+    /// [`Command::ForgetMigrated`] was carried out here, or by another
+    /// side the same roster holds ([`Self::acknowledge_migrated`]): the
+    /// person pressed OK, so a later start of this side carries no counts,
+    /// even when the store refused the delete and the row is still there
+    /// (the migration notice design, section 5:
+    /// `an_acknowledgement_the_store_refuses_leaves_the_row_and_degrades_the_session`).
+    migrated_acknowledged: bool,
     /// TEST BUILDS ONLY: the faults a test lays on the windowed reads.
     #[cfg(feature = "test-hooks")]
     faults: Option<std::sync::Arc<crate::test_hooks::StoreFaults>>,
@@ -476,6 +483,7 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
             own_saves: VecDeque::new(),
             rows_read: 0,
             settings_acts: VecDeque::new(),
+            migrated_acknowledged: false,
             #[cfg(feature = "test-hooks")]
             faults: None,
         }
@@ -542,6 +550,15 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
     pub fn set_key_source(&mut self, source: crate::KeySource) {
         self.key_source = Some(source);
         self.open_key();
+    }
+
+    /// The person pressed the migration notice's OK in this process,
+    /// through this side or another the client holds: a later start of
+    /// this side carries no counts. The roster tells every side it holds,
+    /// and each it holds later
+    /// (`ok_through_one_identity_leaves_no_counts_in_any_other_start`).
+    pub(crate) const fn acknowledge_migrated(&mut self) {
+        self.migrated_acknowledged = true;
     }
 
     /// How many settings acts the daemon has not answered yet, the one
@@ -747,6 +764,19 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
         } else {
             Err(Failure::StorageUnavailable)
         };
+        // A read that fails shows no notice at this start, and deletes
+        // nothing: the row waits for the next open
+        // (`a_row_that_cannot_be_read_shows_no_notice_and_stays`).
+        // A failed read's class goes with the start, for the root's log
+        // (`a_row_that_cannot_be_read_shows_no_notice_and_stays`).
+        let (migrated, migrated_unread) = if self.migrated_acknowledged {
+            (None, None)
+        } else {
+            match self.client.store_mut().discarded_at_v14() {
+                Ok(row) => (row.map(|d| migrated_counts(&d)), None),
+                Err(e) => (None, Some(store_failure(&e))),
+            }
+        };
         let rows = pending.len() + undecodable_pending;
         self.rows_read += u64::try_from(rows).unwrap_or(u64::MAX) + summarised.read;
         self.read_card_rows()?;
@@ -765,6 +795,8 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
             kept: usize::try_from(counts.kept).unwrap_or(usize::MAX),
             contacts,
             identity,
+            migrated,
+            migrated_unread,
         })
     }
 
@@ -1264,6 +1296,19 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
             Command::RecheckStorage => {
                 self.client.recheck(now);
                 Ok(())
+            }
+            Command::ForgetMigrated => {
+                // Gone for the session whatever the delete does: a refused
+                // one leaves the row for the next open (design section 5).
+                // A delete the medium refuses degrades the store's health,
+                // as every store write's medium failure does, and the
+                // client's next tick enters storage degraded on it, whose
+                // notice is the person's.
+                self.acknowledge_migrated();
+                self.client
+                    .store_mut()
+                    .forget_discarded_at_v14()
+                    .map_err(|e| store_failure(&e))
             }
             // Started as acts above, never reaching this match.
             Command::ReadTrust
@@ -2051,6 +2096,34 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
                 error,
             },
         }
+    }
+}
+
+/// The store's v14 counts under the names the notice's lines use. The
+/// destructuring names every field, so a count added to the store does not
+/// build until it is carried.
+const fn migrated_counts(
+    discarded: &interweave_human_store::DiscardedAtV14,
+) -> interweave_human_ui_model::MigratedCounts {
+    let interweave_human_store::DiscardedAtV14 {
+        conversations,
+        unread,
+        kept,
+        pending_never_attempted,
+        pending_may_have_reached,
+        contacts,
+        contacts_combined,
+        card_proposals,
+    } = *discarded;
+    interweave_human_ui_model::MigratedCounts {
+        not_sent: pending_never_attempted,
+        may_have_reached: pending_may_have_reached,
+        cards: card_proposals,
+        unread,
+        kept,
+        conversations,
+        contacts,
+        combined: contacts_combined,
     }
 }
 

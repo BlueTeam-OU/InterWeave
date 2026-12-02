@@ -1940,3 +1940,17 @@ async fn an_answer_to_a_send_to_a_peer_alone_names_the_sent_row() {
         "{out}"
     );
 }
+
+/// The migration row's failed read is no verb's failure: this client
+/// shows no migration notice, so a row that does not parse must not fail
+/// every verb that starts; any other problem still does. Mutation: its
+/// arm answering a failure, as the others do, fails the first assertion.
+#[test]
+fn a_failed_migration_row_read_fails_no_verb() {
+    use interweave_human_app_core::{Failure as Why, Problem};
+    assert!(verbs::problem_failure(Problem::MigratedNotRead(Why::Corrupt)).is_none());
+    assert!(
+        verbs::problem_failure(Problem::CardsNotRead(Why::Corrupt)).is_some(),
+        "control"
+    );
+}

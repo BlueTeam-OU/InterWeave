@@ -196,7 +196,7 @@ fn own_and_empty_survives_load_normalise_and_write_distinct_from_absent() {
     let (overlay, changes) = load(&path, &config()).expect("loads");
     assert_eq!(changes, vec![Normalised::EnabledEqualsConfig(id("a"))]);
     let (inbound, outbound) = overlay.own_sets(&id("a")).expect("own and empty");
-    assert!(inbound.is_empty() && outbound.is_empty());
+    assert!(inbound.peers().is_empty() && outbound.peers().is_empty());
     assert!(overlay.own_sets(&id("b")).is_none(), "absent is no own set");
     // The rewritten file still says present-and-empty.
     let text = json_of(&path);
@@ -817,7 +817,7 @@ fn the_first_write_seeds_per_direction_then_applies_to_both() {
         .expect("written")
         .expect("creation is a change");
     let (inbound, outbound) = fresh.own_sets(&id("b")).expect("created");
-    assert!(inbound.is_empty() && outbound.is_empty());
+    assert!(inbound.peers().is_empty() && outbound.peers().is_empty());
     // It is written and read back, own and empty.
     let (_dir, path) = state();
     fresh
@@ -931,6 +931,46 @@ fn a_write_crossing_the_row_bound_is_refused_and_changes_nothing() {
         .expect("allowed")
         .expect("a change");
     assert_eq!(lowered.set_rows(), MAX_ENDPOINT_SET_ROWS - 2);
+}
+
+/// The first write's copy and its change are one write, bounded on its
+/// result (`LOCAL-IPC.md` §`admin.trust.set`): on a full overlay, a revoke
+/// whose copy alone would cross the row bound is admitted when the revoke
+/// brings the rows back to it, while the seed alone of the same copy and a
+/// revoke of a peer the copy does not hold -- the same copy, no row
+/// removed -- are refused.
+#[test]
+fn a_first_write_is_bounded_on_its_result_not_on_its_copy() {
+    let max = PeerTrustPolicy::MAX_ALLOWED_PEERS as u64;
+    let (exact, _) = loads(
+        &json!({"enabled": {},
+            "inbound": {id("a").as_str(): peers_json(0..max), id("b").as_str(): peers_json(0..max)},
+            "outbound": {id("a").as_str(): peers_json(0..max), id("b").as_str(): peers_json(0..max)}}),
+        &config(),
+    )
+    .expect("loads");
+    assert_eq!(exact.set_rows(), MAX_ENDPOINT_SET_ROWS);
+
+    // `c` inherits one peer in each direction: its copy is two rows past.
+    let revoked = exact
+        .set_peer(&config(), &id("c"), [peer(1)], [peer(1)], &peer(1), false)
+        .expect("the result is within the bound")
+        .expect("the first write creates the set");
+    assert_eq!(revoked.set_rows(), MAX_ENDPOINT_SET_ROWS);
+    let (inbound, outbound) = revoked.own_sets(&id("c")).expect("c holds its own set");
+    assert!(inbound.peers().is_empty() && outbound.peers().is_empty());
+
+    // The controls: the same copy is refused alone, and with a change
+    // that removes nothing from it.
+    assert!(matches!(
+        exact.seed_sets(&config(), &id("c"), [peer(1)], [peer(1)]),
+        Err(EndpointOverlayError::SetRowsExceeded { got }) if got == MAX_ENDPOINT_SET_ROWS + 2
+    ));
+    assert!(matches!(
+        exact.set_peer(&config(), &id("c"), [peer(1)], [peer(1)], &peer(2), false),
+        Err(EndpointOverlayError::SetRowsExceeded { got }) if got == MAX_ENDPOINT_SET_ROWS + 2
+    ));
+    assert!(exact.own_sets(&id("c")).is_none());
 }
 
 /// A list at its per-list bound refuses one more peer.

@@ -662,6 +662,8 @@ mod closing_tests {
             kept: 0,
             contacts: Ok(Vec::new()),
             identity: None,
+            migrated: None,
+            migrated_unread: None,
         }
     }
 

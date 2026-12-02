@@ -680,6 +680,32 @@ extern "system" fn Java_org_interweave_human_DebugHooks_invalidateNextStoreKey<'
     .resolve::<ThrowRuntimeExAndDefault>();
 }
 
+/// `DebugHooks.refuseWrites()`, the debug build's adb hook for the
+/// migration notice's acceptance item 9: the running start's store refuses
+/// every write from now on, so the storage-degraded notice rises by the
+/// real path. Debug only, as
+/// [`Java_org_interweave_human_DebugHooks_refuseNextStoreOpen`].
+#[cfg(feature = "dev-stand-ins")]
+#[allow(
+    unsafe_code,
+    reason = "the JVM finds a native method by its unmangled name"
+)]
+#[unsafe(no_mangle)]
+extern "system" fn Java_org_interweave_human_DebugHooks_refuseWrites<'caller>(
+    mut env: EnvUnowned<'caller>,
+    _class: JClass<'caller>,
+) {
+    env.with_env(|_| -> Result<(), jni::errors::Error> {
+        if ServiceHost::global().refuse_writes_now() {
+            log("store hook: the open store now refuses every write");
+        } else {
+            log("store hook: no store is open to refuse writes");
+        }
+        Ok(())
+    })
+    .resolve::<ThrowRuntimeExAndDefault>();
+}
+
 /// `DebugHooks.refuseNextIdentity()`, the debug build's adb hook for K1
 /// raised over a screen (identity note section 10 item 15): the next
 /// start answers `RecoveryRequired` as for a key the platform invalidated,

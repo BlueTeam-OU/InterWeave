@@ -825,6 +825,13 @@ impl Root {
                         "a card was accepted and its share could not be recorded yet: {why:?}"
                     ));
                 }
+                // The class alone, as the desktop's line (its
+                // `a_migration_row_that_cannot_be_read_is_logged_once_by_the_class`).
+                Problem::MigratedNotRead(why) => {
+                    log(&format!(
+                        "what the update removed could not be read: {why:?}"
+                    ));
+                }
             }
         }
         self.held_rule();

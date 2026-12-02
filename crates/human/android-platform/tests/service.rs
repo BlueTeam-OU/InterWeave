@@ -1627,6 +1627,49 @@ fn the_key_hook_refuses_one_start_as_key_invalidated() {
     let _ = service.stop(GRACE);
 }
 
+fn is_degraded(message: &ToView) -> bool {
+    matches!(
+        message,
+        ToView::Update(_, u)
+            if matches!(**u, Update::Client(ClientEvent::Session(SessionState::StorageDegraded)))
+    )
+}
+
+/// The debug build's writes hook (migration notice acceptance item 9): a
+/// running session's store refuses every write, the session degrades by
+/// the facade's own tick and says `StorageDegraded`, and the hook ends
+/// with the run: nothing to refuse while stopped, and the next start's
+/// store is writable and ready. Mutation: `refuse_writes_now` without the
+/// store's call leaves no `StorageDegraded` within the wait; `stop`
+/// without `drop_store_hook` leaves the old connection's handle alive, so
+/// the hook still answers `true` after the stop.
+#[test]
+fn the_writes_hook_degrades_the_running_session_and_ends_with_the_run() {
+    let app = app();
+    let service = started(&app);
+    let mut link = attach(&service);
+    let mut held = Vec::new();
+    until(&mut link, &mut held, "ready", is_ready);
+
+    assert!(service.refuse_writes_now(), "a store is open");
+    until(&mut link, &mut held, "storage degraded", is_degraded);
+
+    let _ = service.stop(GRACE);
+    assert!(
+        !service.refuse_writes_now(),
+        "no store is open once the run has stopped"
+    );
+    service.start(launch(&app)).expect("the next start opens");
+    let mut held = Vec::new();
+    let mut link = attach(&service);
+    until(&mut link, &mut held, "ready", is_ready);
+    assert!(
+        !held.iter().any(is_degraded),
+        "the next start's store is writable"
+    );
+    let _ = service.stop(GRACE);
+}
+
 /// The store answers a view took from `link`, with the hub's count.
 fn store_answers(link: &mut ViewLink) -> Vec<(StoreAnswer, u64)> {
     link.take()

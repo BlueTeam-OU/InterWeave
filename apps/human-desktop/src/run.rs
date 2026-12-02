@@ -102,6 +102,8 @@ pub fn run(args: impl IntoIterator<Item = String>) -> ExitCode {
         }
     };
     let (store, notice) = store;
+    #[cfg(feature = "test-hooks")]
+    crate::refuse_writes::on_sigusr1(&store);
     match window::run(&profile, store, notice) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => refuse(

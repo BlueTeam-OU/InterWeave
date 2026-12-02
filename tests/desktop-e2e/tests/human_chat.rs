@@ -197,8 +197,10 @@ struct Side {
     received: Vec<Received>,
     outbound: BTreeMap<String, OutboundStatus>,
     /// What this side's views would show, fed as a composition root
-    /// feeds it: every event, every receipt, every committed send.
-    model: UiModel,
+    /// feeds it: every event, every receipt, every committed send. Boxed:
+    /// the model is large, and three sides held in one array on the stack
+    /// passed clippy's `large_stack_arrays` bound once it grew (#807).
+    model: Box<UiModel>,
     _store_dir: tempfile::TempDir,
 }
 
@@ -257,7 +259,7 @@ impl Side {
             tap,
             received: Vec::new(),
             outbound: BTreeMap::new(),
-            model: UiModel::new(),
+            model: Box::new(UiModel::new()),
             _store_dir: store_dir,
         }
     }

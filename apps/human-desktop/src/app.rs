@@ -389,6 +389,13 @@ impl<S: Surface, O: Opener> App<S, O> {
                         "a card was accepted and its share could not be recorded yet: {why:?}"
                     ));
                 }
+                // The class alone: the row's counts are content-free, and
+                // still not the log's (no notice shows them either).
+                Problem::MigratedNotRead(why) => {
+                    log(&format!(
+                        "what the update removed could not be read: {why:?}"
+                    ));
+                }
             }
         }
     }
@@ -417,6 +424,7 @@ const fn command_name(command: &interweave_human_app_core::Command) -> &'static 
         Command::ForgetContact(_) => "forget contact",
         Command::Reopen => "reopen",
         Command::RecheckStorage => "recheck storage",
+        Command::ForgetMigrated => "forget migrated",
         // Named only because the match is whole: the failure line is the
         // one place this is used, and a trust command never reaches it --
         // its outcome is the settings' to say, and the daemon audits every

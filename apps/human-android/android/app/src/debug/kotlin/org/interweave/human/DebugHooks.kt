@@ -67,6 +67,14 @@ import android.util.Log
  *     adb shell am broadcast -a org.interweave.human.debug.REFUSE_ADDS -p org.interweave.human
  *     adb shell am broadcast -a org.interweave.human.debug.RELEASE_ADDS -p org.interweave.human
  *
+ * [REFUSE_WRITES] makes the open store refuse every write from then on,
+ * as a failing medium does (acceptance item 9 of the migration notice):
+ * the session degrades on its next tick and the storage notice rises by
+ * the real path. It lasts until the Service stops; the next start's store
+ * is writable.
+ *
+ *     adb shell am broadcast -a org.interweave.human.debug.REFUSE_WRITES -p org.interweave.human
+ *
  * The Service registers the receiver while it runs, asking the sender for
  * DUMP, which adb's shell holds.
  *
@@ -116,6 +124,7 @@ internal object DebugHooks {
     const val HOLD_ADDS = "org.interweave.human.debug.HOLD_ADDS"
     const val REFUSE_ADDS = "org.interweave.human.debug.REFUSE_ADDS"
     const val RELEASE_ADDS = "org.interweave.human.debug.RELEASE_ADDS"
+    const val REFUSE_WRITES = "org.interweave.human.debug.REFUSE_WRITES"
     const val HOLD_READS_MS = "holdReadsMs"
     const val HOLD_START_MS = "holdStartMs"
     const val SEAL_ALREADY_PROVISIONED = "sealAlreadyProvisioned"
@@ -133,6 +142,9 @@ internal object DebugHooks {
 
     /** The native side of [HOLD_ADDS], [REFUSE_ADDS] and [RELEASE_ADDS]: the debug library's alone. */
     @JvmStatic private external fun holdIdentityAdds(mode: Int)
+
+    /** The native side of [REFUSE_WRITES]: the debug library's alone. */
+    @JvmStatic private external fun refuseWrites()
 
     /** The native side of [HOLD_READS_MS]: the debug library's alone. */
     @JvmStatic private external fun holdNextStartReads(ms: Int)
@@ -174,6 +186,7 @@ internal object DebugHooks {
                     REFUSE_STORE -> refuseNextStoreOpen()
                     REFUSE_STORE_KEY -> invalidateNextStoreKey()
                     REFUSE_IDENTITY -> refuseNextIdentity()
+                    REFUSE_WRITES -> refuseWrites()
                 }
             }
         }
@@ -186,6 +199,7 @@ internal object DebugHooks {
             addAction(HOLD_ADDS)
             addAction(REFUSE_ADDS)
             addAction(RELEASE_ADDS)
+            addAction(REFUSE_WRITES)
         }
         val main = Handler(Looper.getMainLooper())
         // Exported, since adb's shell is another uid; DUMP is a
@@ -195,7 +209,7 @@ internal object DebugHooks {
         } else {
             service.registerReceiver(receiver, filter, Manifest.permission.DUMP, main)
         }
-        Log.i(TAG, "debug hooks: listening for $RESTART, $STOP, $START, $HOLD_ADDS, $REFUSE_ADDS, $RELEASE_ADDS, $REFUSE_STORE, $REFUSE_STORE_KEY and $REFUSE_IDENTITY")
+        Log.i(TAG, "debug hooks: listening for $RESTART, $STOP, $START, $HOLD_ADDS, $REFUSE_ADDS, $RELEASE_ADDS, $REFUSE_STORE, $REFUSE_STORE_KEY, $REFUSE_IDENTITY and $REFUSE_WRITES")
         return { service.unregisterReceiver(receiver) }
     }
 }

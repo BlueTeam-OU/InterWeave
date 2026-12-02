@@ -3391,6 +3391,68 @@ fn the_discards_and_the_p_up_notice_are_named() {
     );
 }
 
+/// The migration banner is named in the slot it is drawn in, under a
+/// session notice, and gone after OK: what desktop-e2e's
+/// `human_app/migrated.rs` waits on. Mutation: `drawn_notice` without the
+/// migration arm fails the first line.
+#[test]
+fn the_migration_banner_is_named() {
+    use interweave_human_ui_model::{MigratedCounts, MigratedNotice};
+    i_slint_backend_testing::init_no_event_loop();
+    let mut view = View::new(RuntimeHost::Embedded).expect("a window");
+    view.window().show().expect("shown");
+    view.window()
+        .window()
+        .set_size(slint::LogicalSize::new(390.0, 800.0));
+    slint::platform::update_timers_and_animations();
+    let said = Rc::new(RefCell::new(Vec::<String>::new()));
+    let to = Rc::clone(&said);
+    view.on_trace(move |line| to.borrow_mut().push(line.to_owned()));
+    let mut model = UiModel::new();
+    let ready = || {
+        interweave_human_client_api::ClientEvent::Session(
+            interweave_human_client_api::SessionState::Ready { endpoint: None },
+        )
+    };
+    model.client_event(ready());
+    model.migrated_notice(MigratedNotice::Absent.found(Some(MigratedCounts {
+        kept: 1,
+        ..MigratedCounts::default()
+    })));
+    view.render(&model);
+    model.client_event(interweave_human_client_api::ClientEvent::Session(
+        interweave_human_client_api::SessionState::StorageDegraded,
+    ));
+    view.render(&model);
+    model.client_event(ready());
+    view.render(&model);
+    let _ = i_slint_backend_testing::ElementQuery::from_root(view.window()).find_first();
+    press(&view, text(UiText::Details));
+    let _ = i_slint_backend_testing::ElementQuery::from_root(view.window()).find_first();
+    press(&view, text(UiText::MigratedOk));
+    for intent in intents(&mut view, &mut model) {
+        if intent == Intent::AcknowledgeMigrated {
+            model.migrated_notice(model.migrated().acknowledged());
+        }
+    }
+    view.render(&model);
+    let said = said.borrow();
+    let notices: Vec<&String> = said
+        .iter()
+        .filter(|l| l.starts_with("ui-trace notice="))
+        .collect();
+    assert_eq!(
+        notices,
+        [
+            "ui-trace notice=migrated",
+            "ui-trace notice=storage-degraded",
+            "ui-trace notice=migrated",
+            "ui-trace notice=none",
+        ],
+        "in {said:#?}"
+    );
+}
+
 /// A typed add refused is an answer the trace says, as a result is: a
 /// driver waiting on the add fails on it instead of on its patience
 /// (A40, 2026-11-09: a `PeerId` typed by key events lost its capitals and

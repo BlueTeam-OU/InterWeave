@@ -56,7 +56,8 @@ pub(crate) struct Shown {
     /// for the person, as the model has it.
     pub(crate) connectivity: &'static str,
     /// The notice above the chats, if any: a session notice, else the
-    /// discard's shown once, else the unlock note's P-up notice.
+    /// discard's shown once, else the migration banner, else the unlock
+    /// note's P-up notice.
     pub(crate) notice: Option<&'static str>,
 }
 
@@ -88,6 +89,11 @@ pub(crate) const fn once_notice(text: UiText) -> &'static str {
         _ => "once",
     }
 }
+
+/// The migration notice's banner (design/2026-11-19-stage22-migration-notice.md
+/// section 3), by name: drawn below every session notice, the offline
+/// line and the discard's notice, above the P-up notice.
+pub(crate) const MIGRATED: &str = "migrated";
 
 /// What a render showed: `page` as the window has it, the rest read
 /// from the model it drew; `handle` is the view's own handle

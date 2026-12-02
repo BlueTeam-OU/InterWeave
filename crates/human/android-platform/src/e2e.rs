@@ -91,6 +91,8 @@ impl AppClient for HubClient {
                 // A refused start's notice: the service not running says it.
                 | ToView::StartBusy(_)
                 | ToView::StartRefused(_)
+                // The migration notice's OK: the case presses none.
+                | ToView::MigratedAcknowledged
                 // An answer that calls for no store screen: a start refused
                 // elsewhere leaves the service not running, which the case waits on.
                 | ToView::Store(
