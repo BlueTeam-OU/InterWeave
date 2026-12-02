@@ -497,13 +497,24 @@ pub enum IdentityTold {
         ending: interweave_human_ui_model::DefaultEnding,
     },
     /// How many of `identity`'s conversations match the share-again
-    /// list's predicate, for the Replace dialog (§5.2,
-    /// `KeyReplaceListOver` past `SHARE_AGAIN_CAP`).
+    /// list's predicate, and whether it holds own card rows not yet
+    /// accepted, for the Replace dialog (§5.2, `KeyReplaceListOver` past
+    /// `SHARE_AGAIN_CAP`, `KeyReplacePending`). Told once for every
+    /// [`IdentityAct::ReplaceAsked`] that reaches a held identity, read or
+    /// not, so the dialog never waits on a count that is not coming
+    /// (`a_count_that_cannot_be_read_is_told_as_none`).
     ReplaceCount {
         /// The identity the dialog is on.
         identity: EndpointId,
-        /// The matching conversations.
-        matching: u64,
+        /// The matching conversations; `None` where they could not be
+        /// counted: the dialog then opens as at or under the bound, no
+        /// line held back, and the store's recount at the write stops the
+        /// step where more match (§5.2, as the design owner ruled
+        /// 2026-12-02).
+        matching: Option<u64>,
+        /// Whether it holds own card rows the transport has not accepted
+        /// (`KeyReplacePending`); `None` where they could not be read.
+        pending: Option<bool>,
     },
     /// A Finish replacing found more conversations matching than the list
     /// holds, with no dialog shown or past the count it showed: nothing
@@ -569,7 +580,10 @@ impl IdentityTold {
                 DefaultEnding::Refused => "the default's change refused, nothing changed",
                 DefaultEnding::Unknown => "the default's change not known",
             },
-            Self::ReplaceCount { .. } => "the replace dialog's count was read",
+            Self::ReplaceCount {
+                matching: Some(_), ..
+            } => "the replace dialog's count was read",
+            Self::ReplaceCount { matching: None, .. } => "the replace dialog's count was not read",
             Self::FinishCount { .. } => "finish replacing asks with a new count",
             Self::Replace { state, .. } => match state {
                 ReplaceState::Offered => "replace offered",
@@ -1054,7 +1068,13 @@ mod tests {
             defaulted(interweave_human_ui_model::DefaultEnding::Unknown),
             IdentityTold::ReplaceCount {
                 identity: id.clone(),
-                matching: 2,
+                matching: Some(2),
+                pending: Some(true),
+            },
+            IdentityTold::ReplaceCount {
+                identity: id.clone(),
+                matching: None,
+                pending: None,
             },
             IdentityTold::FinishCount {
                 identity: id.clone(),

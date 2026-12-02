@@ -211,6 +211,22 @@ impl<A: AssertingBinding> Replacing<A> {
     }
 }
 
+/// The Replace dialog's count as told: `read` is the matching count, if
+/// it was read, and whether pending own card rows were found, where they
+/// were read at all. Every case is told, an unread one included
+/// (`a_count_that_cannot_be_read_is_told_as_none`).
+fn replace_count(identity: EndpointId, read: Option<(Option<u64>, bool)>) -> IdentityTold {
+    let (matching, pending) = match read {
+        Some((matching, pending)) => (matching, Some(pending)),
+        None => (None, None),
+    };
+    IdentityTold::ReplaceCount {
+        identity,
+        matching,
+        pending,
+    }
+}
+
 /// The line "Which line shows" decided, as the page names it: none where
 /// the read was not answered.
 const fn trust_line(line: TrustFullLine) -> Option<TrustLine> {
@@ -286,8 +302,9 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
     /// The Replace dialog opened: the Remove list's count, as Remove's
     /// dialog asks it, and the conversations its list would hold, over
     /// the store's one predicate with the pending own card rows the
-    /// identity's client holds (Q4). A count that cannot be read is not
-    /// told, and the dialog shows no `KeyReplaceListOver`.
+    /// identity's client holds (Q4). A count that cannot be read is told
+    /// as `None`, so the dialog opens without `KeyReplaceListOver` rather
+    /// than waiting for a count that will not come (§5.2).
     fn replace_asked(&mut self, identity: EndpointId) {
         if self.closed.contains(&identity) {
             return;
@@ -301,10 +318,11 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
             identity: identity.clone(),
             count,
         });
-        if let Ok(matching) = pending.and_then(|p| self.store.share_again_matches(&identity, &p)) {
-            self.change_told
-                .push(IdentityTold::ReplaceCount { identity, matching });
-        }
+        let read = pending.map(|p| {
+            let matching = self.store.share_again_matches(&identity, &p).ok();
+            (matching, !p.is_empty())
+        });
+        self.change_told.push(replace_count(identity, read.ok()));
     }
 
     /// Whether a Replace or Finish replacing of `identity` is refused with
@@ -942,5 +960,34 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
         for old in gone {
             self.tell_replace(&old, ReplaceState::Offered);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// §5.2 as the design owner ruled it (2026-12-02): a count that
+    /// cannot be read is told all the same, as `None`, so the dialog
+    /// opens as at or under the bound instead of waiting; the pending
+    /// rows' answer goes with it. Mutation: the unread case not told (the
+    /// build before), or told as 0.
+    #[test]
+    fn a_count_that_cannot_be_read_is_told_as_none() {
+        let id = EndpointId::from_ed25519_public(&[3; 32]);
+        let told = |read| match replace_count(id.clone(), read) {
+            IdentityTold::ReplaceCount {
+                identity,
+                matching,
+                pending,
+            } => {
+                assert_eq!(identity, id);
+                (matching, pending)
+            }
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(told(Some((Some(4_100), true))), (Some(4_100), Some(true)));
+        assert_eq!(told(Some((None, false))), (None, Some(false)));
+        assert_eq!(told(None), (None, None), "the pending rows unread");
     }
 }

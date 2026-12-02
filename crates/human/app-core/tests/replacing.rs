@@ -921,7 +921,8 @@ async fn step_3_withdraws_the_held_card_rows_and_lets_go_of_their_undo() {
     assert!(
         told.contains(&IdentityTold::ReplaceCount {
             identity: a.clone(),
-            matching: 3
+            matching: Some(3),
+            pending: Some(true),
         }),
         "{told:?}"
     );
