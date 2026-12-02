@@ -611,6 +611,25 @@ impl AddForm {
         self.keyed = self.keyed_before;
     }
 
+    /// The running Create was answered that no add began because the
+    /// first identity's seed is not answered on the roster's side: the
+    /// form is not running and not keyed by it, as
+    /// [`Self::create_unsent`], and its seed state follows the roster's
+    /// -- asked again when `asked` (`WaitsSeed`: `Offered` or `NoSeed`
+    /// follows), not answered otherwise (`NoSeed`: Try again asks it).
+    /// A form not running is left as it was
+    /// (`a_create_told_the_seed_is_not_answered_is_not_running_and_waits_for_it`).
+    pub fn create_refused_for_seed(&mut self, asked: bool) {
+        if !self.running || self.closed {
+            return;
+        }
+        self.create_unsent();
+        self.seed = Seed::Asking { again: false };
+        if !asked {
+            self.seed_told(false);
+        }
+    }
+
     /// Whether the photo being prepared is the choice numbered `seq`:
     /// what a root that handed the preparation back asks before sending
     /// it again once a facade runs.
@@ -1635,6 +1654,47 @@ mod tests {
         earlier.create_unsent();
         assert!(earlier.keyed());
         assert!(!earlier.running());
+    }
+
+    /// A Create the roster answered `WaitsSeed` or `NoSeed` began no
+    /// add: the form is not running, Create waits for the seed (inert
+    /// until `Offered`) or Try again takes its place, and leaving is not
+    /// inert. Mutations: `create_refused_for_seed` leaving the form
+    /// running -- the first assert fails; leaving the seed answered --
+    /// Create is not inert.
+    #[test]
+    fn a_create_told_the_seed_is_not_answered_is_not_running_and_waits_for_it() {
+        let mut waits = ready();
+        assert!(waits.create());
+        waits.create_refused_for_seed(true);
+        assert!(!waits.running());
+        assert!(waits.asks_seed());
+        assert!(waits.view().create.is_some_and(|c| c.inert));
+        assert!(!waits.create(), "inert until Offered");
+        assert_ne!(waits.leave(), Leave::Inert);
+        waits.seed_told(true);
+        assert!(waits.create(), "offered again");
+
+        let mut none = ready();
+        assert!(none.create());
+        none.create_refused_for_seed(false);
+        assert!(!none.running());
+        assert!(!none.keyed(), "no key was made for it");
+        assert!(none.view().create.is_none());
+        assert!(none.view().in_place.is_some_and(|p| p.try_again.is_some()));
+        assert!(none.try_again(), "Try again asks the seed");
+        none.seed_told(true);
+        assert!(none.create());
+
+        let mut keyed = ready();
+        assert!(keyed.create());
+        assert_eq!(keyed.ended(AddEnding::Failed), None);
+        assert!(keyed.create());
+        keyed.create_refused_for_seed(true);
+        assert!(keyed.keyed(), "keyed by the earlier Create as before");
+        let mut idle = ready();
+        idle.create_refused_for_seed(true);
+        assert!(!idle.asks_seed(), "nothing running: nothing changes");
     }
 
     /// The photo being prepared is the one a choice numbered: a root
