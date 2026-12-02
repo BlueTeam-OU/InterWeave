@@ -2532,3 +2532,31 @@ pub async fn an_admin_close_frees_its_place<B: AdminBinding>(binding: &B, limit:
     }
     open.close().await.expect("the last port closes");
 }
+
+/// A session's close leaves its connection's place free as it leaves its
+/// lease free (`LOCAL-IPC.md` §Multiple clients, A 2026-12-02): at a
+/// binding that admits one connection in all, an open made after each of
+/// [`CLOSES`] session closes that answered `Ok` is admitted every time,
+/// after the control that a second open while one session is held is
+/// refused `Overloaded`. The data socket's half of item 16's server
+/// order; only a binding with a connection limit has anything to show,
+/// so only the IPC runner runs it.
+pub async fn a_session_close_frees_its_place<B: DataSessionBinding>(binding: &B) {
+    let held = binding.open(full(None)).await.expect("a session");
+    assert_eq!(
+        binding.open(full(None)).await.err(),
+        Some(TransportError::Overloaded),
+        "the control: a second connection at a limit of one is refused"
+    );
+    held.close().await.expect("the control's session closes");
+    let mut open = binding.open(full(None)).await.expect("a session");
+    for round in 0..CLOSES {
+        if let Err(failed) = open.close().await {
+            panic!("close {round} answered {:?}", failed.code);
+        }
+        open = binding.open(full(None)).await.unwrap_or_else(|code| {
+            panic!("the open after session close {round}, which answered Ok, was refused {code:?}")
+        });
+    }
+    open.close().await.expect("the last session closes");
+}

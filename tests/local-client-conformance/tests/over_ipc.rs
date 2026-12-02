@@ -479,3 +479,22 @@ async fn item_16_an_admin_close_frees_its_place_before_the_stream_ends() {
     served.stop().await;
     pair.stop().await;
 }
+
+/// The data socket's half of item 16's server order, at `ipc.max_clients`
+/// 1: a session close that answered `Ok` has freed its connection's place.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_session_close_frees_its_place_before_the_stream_ends() {
+    let pair = Pair::start().await;
+    let (a, _) = pair.bindings();
+    let served = Served::start_with(
+        a,
+        &pair.a_peer,
+        Limits {
+            max_clients: 1,
+            ..Limits::default()
+        },
+    );
+    suite::a_session_close_frees_its_place(&served.binding).await;
+    served.stop().await;
+    pair.stop().await;
+}
