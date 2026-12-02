@@ -771,6 +771,11 @@ pub enum Update {
     /// The facade side let go of a deleted contact's Undo: a route it held
     /// came under another contact, and one route is never under two.
     ContactUndoWithdrawn(u64),
+    /// The facade side let go of the Undo of every own card row's Cancel:
+    /// a replacement's step 3, whether or not it then withdrew a row. A
+    /// card row's Cancel snackbar closes with its Undo (identity-key
+    /// §5.3).
+    CardUndosWithdrawn,
     /// The identity in front, after its own card changed.
     IdentityShown(IdentityView),
     /// What preparing the own card's chosen photo `seq` came to: the photo

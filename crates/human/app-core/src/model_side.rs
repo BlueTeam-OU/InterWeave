@@ -1673,6 +1673,7 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
                 self.model.contact_restored(&contact_id, change);
             }
             Update::ContactUndoWithdrawn(hold) => self.model.contact_undo_withdrawn(hold),
+            Update::CardUndosWithdrawn => self.model.card_undos_withdrawn(),
             Update::IdentityShown(identity) => self.model.identity_shown(identity),
             Update::OwnPhotoPrepared { seq, photo } => self.model.own_photo_prepared(seq, photo),
             Update::KeyRetried(identity) => self.model.key_retried(identity),

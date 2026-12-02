@@ -1780,6 +1780,10 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
     /// withdrawn with no Undo, and the Undo of every earlier Cancel of an
     /// own card row let go, so its snackbar's Undo restores nothing
     /// (`step_3_withdraws_the_held_card_rows_and_lets_go_of_their_undo`).
+    /// The model is told of that letting go first, and on its own, so a
+    /// card row's Cancel snackbar closes even where no row is left to
+    /// withdraw
+    /// (`step_3_closes_a_card_rows_cancel_snackbar_with_no_row_left`).
     /// A row on the wire is left: it may still arrive. What the withdrawals
     /// tell the identity's model comes back with whether every one held:
     /// one refused stops the step there, those before it withdrawn.
@@ -1791,6 +1795,7 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
         // An Undo restores nothing from here on, whatever follows.
         let cards = std::mem::take(&mut self.cancelled_cards);
         self.cancelled.retain(|c| !cards.contains(&c.row()));
+        updates.push(Update::CardUndosWithdrawn);
         let rows: Vec<RowId> = self
             .card_rows
             .keys()

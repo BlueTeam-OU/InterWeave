@@ -980,6 +980,135 @@ async fn step_3_withdraws_the_held_card_rows_and_lets_go_of_their_undo() {
     );
 }
 
+/// A surface that draws nothing and hands over the presses a test queues.
+#[derive(Default)]
+struct Pressed {
+    batches: std::collections::VecDeque<Vec<interweave_human_ui_model::ViewEvent>>,
+}
+
+impl interweave_human_app_core::Surface for Pressed {
+    fn render(&mut self, _model: &interweave_human_ui_model::UiModel) {}
+    fn take_events(
+        &mut self,
+        _model: &interweave_human_ui_model::UiModel,
+    ) -> Vec<interweave_human_ui_model::ViewEvent> {
+        self.batches.pop_front().unwrap_or_default()
+    }
+}
+
+struct NoOpener;
+
+impl interweave_human_app_core::Opener for NoOpener {
+    fn open(&mut self, _destination: &str) {}
+    fn ask_network_access(&mut self) {}
+    fn authenticate(&mut self) {}
+}
+
+/// Step 3 (identity-key §5.3) where the person's own Cancel took the old
+/// identity's only own card row: no row is left to withdraw, so no
+/// `Cancelled` goes out, and the model is told all the same that the
+/// card rows' Undo was let go: the Cancel snackbar closes rather than
+/// keep an Undo whose Restore would fail `NoSuchRow`. Mutations: the
+/// telling dropped from `withdraw_own_cards` -- nothing told; the model
+/// side applying it as nothing -- the snackbar stays up.
+#[tokio::test]
+async fn step_3_closes_a_card_rows_cancel_snackbar_with_no_row_left() {
+    use interweave_human_app_core::ModelSide;
+    use interweave_human_ui_model::{Intent, ViewEvent};
+    /// What the turns routed to `a`, applied to its model and kept.
+    fn apply(
+        model: &mut ModelSide<Pressed, NoOpener>,
+        told: &mut Vec<Update>,
+        a: &EndpointId,
+        routed: Vec<(EndpointId, Vec<Update>)>,
+    ) {
+        for (e, updates) in routed {
+            if &e == a {
+                for update in updates {
+                    told.push(update.clone());
+                    model.apply(update);
+                }
+            }
+        }
+    }
+    let device = Device::new(1);
+    let a = device.added(0);
+    device.script(|s| s.trust = trust_of(Vec::new()));
+    let mut roster = device.roster(None);
+    started(&mut roster).await;
+    roster
+        .side_mut(&a)
+        .expect("held")
+        .set_key_source(interweave_human_app_core::KeySource::new(
+            device.paths.clone(),
+            a.clone(),
+            Box::new(FilesystemCustody),
+        ));
+    let start = roster
+        .start()
+        .into_iter()
+        .find(|(e, _)| e == &a)
+        .expect("a's start")
+        .1
+        .expect("started");
+    let mut model = ModelSide::new(Pressed::default(), NoOpener);
+    model.apply(Update::Started(Box::new(start)));
+    let mut a_told = Vec::new();
+
+    let route = ConversationKey::Direct {
+        peer: device.peer.peer().clone(),
+        endpoint: Some(human()),
+    };
+    device.node.inject_send(TransportError::Timeout);
+    let shared = roster
+        .execute(&a, Command::ShareCard(route), 5)
+        .await
+        .expect("held");
+    let row = shared
+        .iter()
+        .flat_map(|(_, u)| u)
+        .find_map(|u| match u {
+            Update::CardQueued { row, .. } => Some(*row),
+            _ => None,
+        })
+        .expect("queued");
+    apply(&mut model, &mut a_told, &a, shared);
+    let turned = roster.turn(6).await;
+    apply(&mut model, &mut a_told, &a, turned);
+    model
+        .surface_mut()
+        .batches
+        .push_back(vec![ViewEvent::Intent(Intent::Cancel(row))]);
+    for command in model.turn() {
+        let done = roster.execute(&a, command, 7).await.expect("held");
+        apply(&mut model, &mut a_told, &a, done);
+    }
+    let up = model.model().snackbar().expect("the person's Cancel");
+    assert!(up.undo, "with its Undo");
+
+    roster.change(replace(&a, 1), 10, 10).await;
+    let mut told = roster.take_change_told();
+    let at = a_told.len();
+    for now in 11..30 {
+        if now > 11 && told.iter().any(ends) {
+            break;
+        }
+        let turned = roster.turn(now).await;
+        apply(&mut model, &mut a_told, &a, turned);
+        told.extend(roster.take_change_told());
+    }
+    let step_3 = &a_told[at..];
+    assert!(
+        step_3.contains(&Update::CardUndosWithdrawn),
+        "told: {step_3:?}"
+    );
+    assert!(
+        !step_3.iter().any(|u| matches!(u, Update::Cancelled { .. })),
+        "no row left to withdraw: {step_3:?}"
+    );
+    assert_eq!(model.model().snackbar(), None, "closed with its Undo");
+}
+
 /// What a process started again over the files a cut left reads, for
 /// each point. The test runs itself in a child process per point, which
 /// ends at the point with the cut's status; the parent then starts a
