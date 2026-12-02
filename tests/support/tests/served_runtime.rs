@@ -10,15 +10,19 @@
 
 use std::time::Duration;
 
+use interweave_ipc_client::IpcSession;
 use interweave_local_client_api::{
-    AdminBinding as _, AdminCapability, AdminPort as _, DataSessionBinding as _,
-    DataSessionPort as _,
+    AdminBinding as _, AdminCapability, AdminPort as _, DataCapability, DataSessionBinding as _,
+    DataSessionPort as _, EndpointAddChange, SessionRequest, TrustChange,
 };
+use interweave_profile_config::endpoint_key;
 use interweave_test_support::e2e::served::{
-    OverlayFault, ServedRuntime, example_human_advertised, reset_advertise,
+    OverlayFault, ServedRuntime, TrustedQuerier, example_human_advertised, reset_advertise,
 };
-use interweave_test_support::e2e::{Home, PATIENCE, free_port, human, lease_request, stranger};
-use interweave_transport_api::{TransportError, TransportRuntime as _};
+use interweave_test_support::e2e::{
+    Home, PATIENCE, example, free_port, human, lease_request, stranger,
+};
+use interweave_transport_api::{EndpointId, TransportError, TransportRuntime as _};
 
 /// A home whose desktop profile authors `human` advertised, with its key,
 /// listening on loopback.
@@ -233,4 +237,233 @@ async fn a_failed_overlay_write_answers_set_advertise_over_the_admin_socket() {
         assert!(!served.advertised(&human()).await, "{fault:?}: in force");
         served.stop().await;
     }
+}
+
+/// A home serving the shipped desktop example with `trusted` its one
+/// allowed peer, `human` authored advertised or (the example's own value)
+/// not, with its key, listening on loopback.
+fn home_trusting(trusted: &TrustedQuerier, human_advertised: bool) -> Home {
+    let home = Home::new("human-desktop");
+    let listen = format!(
+        "/ip4/127.0.0.1/tcp/{}",
+        free_port(std::net::Ipv4Addr::LOCALHOST)
+    );
+    home.write_config(&if human_advertised {
+        example_human_advertised(trusted.peer(), &listen)
+    } else {
+        example("human-desktop.yaml", trusted.peer(), &listen, None)
+    });
+    home.write_key();
+    home
+}
+
+/// The example's `claude` endpoint, authored advertised. The directory
+/// lists an advertised endpoint only while it is leased (measured here:
+/// unleased it is not listed), so each case leases it ([`lease_claude`])
+/// and a trusted peer's answer that lists `claude` and no identity is a
+/// directory read, not an empty one.
+fn claude() -> EndpointId {
+    interweave_test_support::endpoint_keys::endpoint_id("claude")
+}
+
+/// A key minted into the home's `endpoint-keys/` and added over the
+/// admin socket under `alias`, for the human client, then `trusted`
+/// written into its own set (`admin.trust.set {endpoint, peer}`). An
+/// added endpoint's own sets start EMPTY, and the directory lists an
+/// endpoint only to a peer its inbound set admits: without the write no
+/// peer is listed it whatever its `advertise`, and a negative on it would
+/// hold for that reason alone.
+async fn add_over_ipc(home: &Home, alias: &str, trusted: &TrustedQuerier) -> EndpointId {
+    let id = endpoint_key::mint_filesystem(&home.paths).expect("a key minted");
+    let port = home
+        .binding()
+        .admin([AdminCapability::Endpoints, AdminCapability::Trust].into())
+        .await
+        .expect("an admin connection");
+    assert_eq!(
+        port.add_endpoint(
+            endpoint_key::key_file_name(&id),
+            alias.to_owned(),
+            vec!["human-client".to_owned()],
+        )
+        .await,
+        Ok(EndpointAddChange::Added(id.clone()))
+    );
+    assert_eq!(
+        port.set_endpoint_trust(id.clone(), trusted.peer().clone(), true)
+            .await,
+        Ok(TrustChange::Set),
+        "the querier written into the added endpoint's own set"
+    );
+    id
+}
+
+/// `admin.endpoints.set_advertise {endpoint, advertise}` over the home's
+/// admin socket, expected answered.
+async fn advertise_over_ipc(home: &Home, endpoint: &EndpointId, advertise: bool) {
+    let port = home
+        .binding()
+        .admin([AdminCapability::Endpoints].into())
+        .await
+        .expect("an admin connection");
+    port.set_endpoint_advertise(endpoint.clone(), advertise)
+        .await
+        .expect("set_advertise answered");
+}
+
+/// A lease on `endpoint` over the home's data socket, as the human
+/// client takes it, read leased on the runtime's side.
+async fn lease_over_ipc(home: &Home, served: &ServedRuntime, endpoint: &EndpointId) -> IpcSession {
+    lease_as(home, served, endpoint, "human-client").await
+}
+
+/// The `claude` endpoint leased over the home's data socket by the client
+/// kind the example allows it, `claude-channel`.
+async fn lease_claude(home: &Home, served: &ServedRuntime) -> IpcSession {
+    lease_as(home, served, &claude(), "claude-channel").await
+}
+
+/// A lease on `endpoint` over the home's data socket as `kind`, read
+/// leased on the runtime's side.
+async fn lease_as(
+    home: &Home,
+    served: &ServedRuntime,
+    endpoint: &EndpointId,
+    kind: &str,
+) -> IpcSession {
+    let session = home
+        .binding()
+        .open(
+            SessionRequest::new(
+                kind,
+                Some(endpoint.clone()),
+                [DataCapability::Events, DataCapability::Commands],
+            )
+            .expect("a request"),
+        )
+        .await
+        .expect("a lease");
+    assert!(
+        served.lease_held(endpoint).await,
+        "{} leased",
+        endpoint.as_str()
+    );
+    session
+}
+
+/// Plan §30 gate (b) over real sockets: `human`, authored unadvertised,
+/// and an endpoint ADDED over the admin socket (its own set admitting the
+/// querier), both leased, are listed to a trusted peer by neither -- its
+/// answer is `claude` alone, the one
+/// the example authors advertised, leased, so it is a directory read and
+/// not an empty answer. The CONTROL, in the same home: the added endpoint
+/// advertised over the admin socket is then listed to the same peer.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_trusted_peer_is_listed_no_unadvertised_identity_while_leased() {
+    let mut querier = TrustedQuerier::new();
+    let home = home_trusting(&querier, false);
+    let served = ServedRuntime::start(&home).await;
+    let channel = lease_claude(&home, &served).await;
+    let first = lease_over_ipc(&home, &served, &human()).await;
+    let added = add_over_ipc(&home, "second", &querier).await;
+    let second = lease_over_ipc(&home, &served, &added).await;
+
+    assert_eq!(
+        querier.list(&served).await,
+        Ok(vec![claude()]),
+        "neither identity is listed to a trusted peer"
+    );
+
+    advertise_over_ipc(&home, &added, true).await;
+    let listed = querier.list(&served).await.expect("answered");
+    assert!(
+        listed.contains(&added),
+        "the control: advertised, listed: {listed:?}"
+    );
+    assert!(!listed.contains(&human()), "{listed:?}");
+
+    for session in [channel, first, second] {
+        session.close().await.expect("closes");
+    }
+    served.stop().await;
+}
+
+/// The CONTROL for the negatives, in a home of its own: `human` authored
+/// advertised and leased is listed to the same kind of trusted peer, so a
+/// querier that lists no identity is not one that cannot see `human`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_trusted_peer_is_listed_human_once_advertised() {
+    let mut querier = TrustedQuerier::new();
+    let home = home_trusting(&querier, true);
+    let served = ServedRuntime::start(&home).await;
+    let channel = lease_claude(&home, &served).await;
+    let session = lease_over_ipc(&home, &served, &human()).await;
+
+    let listed = querier.list(&served).await.expect("answered");
+    assert!(listed.contains(&human()), "advertised, listed: {listed:?}");
+    assert!(listed.contains(&claude()), "{listed:?}");
+
+    for session in [channel, session] {
+        session.close().await.expect("closes");
+    }
+    served.stop().await;
+}
+
+/// After a stop and a start on the same home -- the restart the client
+/// re-leases across -- the same querier still answers: neither `human`
+/// nor the added endpoint, both leased again, is listed; the CONTROL
+/// after the same restart is `human` advertised over the admin socket,
+/// then listed.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_trusted_peer_is_listed_no_identity_after_a_restart() {
+    let mut querier = TrustedQuerier::new();
+    let home = home_trusting(&querier, false);
+    let served = ServedRuntime::start(&home).await;
+    let channel = lease_claude(&home, &served).await;
+    let added = add_over_ipc(&home, "second", &querier).await;
+    assert_eq!(querier.list(&served).await, Ok(vec![claude()]), "before");
+    channel.close().await.expect("closes");
+    served.stop().await;
+
+    let served = ServedRuntime::start(&home).await;
+    let channel = lease_claude(&home, &served).await;
+    let first = lease_over_ipc(&home, &served, &human()).await;
+    let second = lease_over_ipc(&home, &served, &added).await;
+    assert_eq!(
+        querier.list(&served).await,
+        Ok(vec![claude()]),
+        "after the restart, neither identity is listed"
+    );
+
+    advertise_over_ipc(&home, &human(), true).await;
+    let listed = querier.list(&served).await.expect("answered");
+    assert!(listed.contains(&human()), "the control: {listed:?}");
+    assert!(!listed.contains(&added), "{listed:?}");
+
+    for session in [channel, first, second] {
+        session.close().await.expect("closes");
+    }
+    served.stop().await;
+}
+
+/// A refusal is an error, never an empty list: a querier the home does
+/// NOT allow (the home trusts another) is answered `Err`. The CONTROL is
+/// the trusted querier on the same home, answered `Ok` with `claude`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_untrusted_querier_is_answered_an_error_not_an_empty_list() {
+    let mut trusted = TrustedQuerier::new();
+    let mut untrusted = TrustedQuerier::new();
+    let home = home_trusting(&trusted, false);
+    let served = ServedRuntime::start(&home).await;
+    let channel = lease_claude(&home, &served).await;
+
+    let refused = untrusted.list(&served).await;
+    assert!(refused.is_err(), "not trusted, refused: {refused:?}");
+    assert_eq!(
+        trusted.list(&served).await,
+        Ok(vec![claude()]),
+        "the control"
+    );
+    channel.close().await.expect("closes");
+    served.stop().await;
 }
