@@ -594,12 +594,22 @@ async fn an_unknown_outcome_keeps_the_key_and_record_and_a_later_settle_decides(
     assert!(device.key_file(id), "the key is kept");
     assert_eq!(create_outcome(&ending, false).result.unwrap_err().code(), 8);
 
-    // The next run: its first settle finds the id listed, its key there.
+    // The next run settles before it asks the seed: its first call is the
+    // settle's list, which finds the id listed, its key there. Mutation:
+    // the settle before the seed deleted -- the first call is the seed
+    // (the settle after the form would still decide the record, so the
+    // records alone do not tell the two apart).
     device.admins.with(|s| s.listed.push(row(id, false)));
+    let before = device.admins.calls().len();
     let next = device.create(&Ticks::new()).await;
     assert!(
         matches!(next, CreateEnding::Created { .. }),
         "the next run makes its own: {next:?}"
+    );
+    assert_eq!(
+        device.admins.calls()[before..before + 2],
+        [Call::Listed, Call::Seeded(first())],
+        "the settle's list, then the seed"
     );
     assert!(device.records().is_empty(), "both records settled");
     assert!(device.key_file(id), "the first id is an identity");
@@ -655,7 +665,9 @@ async fn a_settle_after_the_form_decides_an_unknown_ending() {
 
 /// The endpoint is made and its record will not delete: `not_finished`,
 /// exit 7, the record kept and no identity listed; a later run whose
-/// record delete succeeds finishes it in its first settle. Mutation:
+/// record delete succeeds finishes it (which of its two settles does is
+/// `an_unknown_outcome_keeps_the_key_and_record_and_a_later_settle_decides`'s
+/// to tell). Mutation:
 /// `NotFinished` read as created -- the ending is `created`.
 #[tokio::test]
 async fn a_record_that_will_not_delete_is_not_finished_and_a_later_run_finishes_it() {
