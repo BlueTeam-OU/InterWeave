@@ -434,10 +434,11 @@ dialog; on Android `AlertDialog`'s placement). In order:
   yet Accepted by remote transport: those still held are cancelled,
   and one already on its way may still arrive, as the old identity's
   card (§5.3, step 3). Where those rows cannot be read, the line is not
-  shown, as a count that cannot be read shows no `KeyReplaceListOver`
-  (above): the line says a card has not reached a contact, which the
-  client then does not know, and it changes no action
-  (rust-ui-dev-02's QUESTION 01a238a2-cf2f, option (a));
+  shown, just as a count that cannot be read shows no
+  `KeyReplaceListOver` (above): the line says a card has not reached a
+  contact, a fact that the client then does not know, and the line
+  changes none of the dialog's actions (rust-ui-dev-02's QUESTION
+  01a238a2-cf2f, option (a));
 - actions **Cancel** (`Cancel`) and **Replace** (`KeyReplaceConfirm`).
   Replace is filled in `error` for an added identity (its
   conversations and contacts are deleted, with no Undo) and for
@@ -989,27 +990,29 @@ not stored, and after an added identity's step 5 nothing stored names
 the old one (REPLY 01a20525, Q-link), so once the page is left, or
 the app restarts, it does not show again; the list below does.
 
-The switch is told by `KeyReplaced` itself, focused and so announced
-(§8), which names both identities, on the new identity's page; cards
-§5.7.5's transition is not drawn for it on any platform (rust-ui-dev-02's
-QUESTION 01a238a2-cf2f, option (b)). That transition is for a switch
-the person did not make from inside the identity, a notification of
-another one opened; here the person has just pressed Replace on the
+The person learns of the switch from `KeyReplaced` itself, on the new
+identity's page: it names both identities, and it is focused and so
+announced (§8). Cards §5.7.5's transition is not drawn for this switch
+on any platform (rust-ui-dev-02's QUESTION 01a238a2-cf2f, option (b)).
+That transition is for a switch the person did not make from inside
+the identity, such as one made by opening a notification of another
+identity; here the person has just pressed Replace on the
 identity being replaced, and the result names where they are. No
 `ConfirmIdentitySwitched` snackbar shows either, whichever identity was
-in front when Replace was pressed. Where it was the old identity, its
-Switch back would lead to an identity that, for an added one, is gone,
-and for the first is off. Where another identity was in front (the old
-identity's page opened from Your identities, under
-`IdentityNotInFront`), Switch back would lead to that one, which is
-still there, but the snackbar is still not shown: the person confirmed
-an act on the old identity's page, `KeyReplaced` says where they now
-are, and the identity they were in before is one choice away in the
-switch on Chats (cards §5.7.1). One result for every start keeps what
-Replace ends in the same each time. (A hypothesis: falsified if, in a
-test, people right after a replacement say they are still in the
-identity they were in before, the old one or the one in front when
-Replace was pressed, or send from it.)
+in front when Replace was pressed. Where the old identity was in
+front, the snackbar's Switch back would lead to the old identity,
+which is gone if it was an added identity and off if it was the first
+identity. Where another identity was in front (the old identity's page
+opened from Your identities, under `IdentityNotInFront`), Switch back
+would lead to that other identity, which still exists, but the
+snackbar is not shown there either: the person confirmed an act on the
+old identity's page, `KeyReplaced` says where they now are, and the
+identity they were in before is one choice away in the switch on Chats
+(cards §5.7.1). With one result, whichever identity was in front,
+Replace always ends in the same place. (A hypothesis: falsified if, in
+a test, people right after a replacement say they are still in the
+identity they were in before — the old one, or the one in front when
+Replace was pressed — or send from that identity.)
 
 Then, when any conversation of the old identity holds or may hold its
 card — `card_shared_at` set, an own-card row not yet Accepted by remote
@@ -1040,11 +1043,12 @@ endpoint}` with their order, owned by the new identity (Q-list, the
 store's). A row leaves when it has been shared from; all leave when
 the person closes the list with **Done** (`KeyShareAgainDone`); all go
 with the new identity's Remove. Until then it is shown on the new
-identity's card page, across leaving the page and a restart, while
-the new identity is in front. Its page opened from Your identities
-while another identity is in front shows no list and no Done: a row
-opens a conversation of the new identity, and opening it there would
-switch identities with no switch the person sees (rust-ui-dev-02's
+identity's card page, also after the page is left and after a
+restart, while the new identity is in front. When its page is opened
+from Your identities while another identity is in front, the page
+shows no list and no Done: a row opens a conversation of the new
+identity, and opening that conversation there would change the
+identity in front without the person seeing the change (rust-ui-dev-02's
 QUESTION 01a238a2-cf2f, option (a)). The list is shown again once the
 person switches to the new identity and opens its page. It cannot
 be a list shown only until the page is left: for an added identity the
@@ -1723,18 +1727,18 @@ blocked.
     (a) Replace confirmed: no `SwitchingTo` transition and no
     `ConfirmIdentitySwitched` snackbar shows; the new identity is in
     front with its card page open and `KeyReplaced` focused, the
-    screen reader reading `KeyReplaced` once; run twice, once with the
-    old identity in front and once with another identity in front and
-    the old identity's page opened from Your identities, with the same
-    result in both. (b) With a test seam that
+    screen reader reading `KeyReplaced` once. This is checked in two
+    runs, with the same result in both: one with the old identity in
+    front, and one with another identity in front and the old
+    identity's page opened from Your identities. (b) With a test seam that
     fails the read of the old identity's own-card rows when the dialog
     opens, and one row Not sent: the dialog shows no
     `KeyReplacePending`, and Replace is offered as without the seam.
-    (c) After a replacement whose list holds rows, another identity
-    switched to and the new identity's page opened from Your
-    identities: no `KeyShareAgainTitle`, no rows and no Done; switched
-    to the new identity and its page opened: the list and Done show,
-    unchanged.
+    (c) After a replacement whose list holds rows, with another
+    identity switched to and the new identity's page then opened from
+    Your identities: no `KeyShareAgainTitle`, no rows and no Done; with
+    the new identity then switched to and its page opened: the list
+    and Done show, unchanged.
 
 ## 10. Strings
 
