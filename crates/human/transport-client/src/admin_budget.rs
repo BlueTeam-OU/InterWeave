@@ -274,6 +274,15 @@ impl<A> AdminBudget<A> {
     pub fn shares_budget_with(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.gate, &other.gate)
     }
+
+    /// How many handles draw on this budget now: every clone, and every
+    /// port or wait made under one. What a composition test reads to see
+    /// that what it built took its admin sides from this budget and not
+    /// from another.
+    #[must_use]
+    pub fn holders(&self) -> usize {
+        Arc::strong_count(&self.gate)
+    }
 }
 
 impl<A> AdminBinding for AdminBudget<A>
@@ -304,8 +313,8 @@ where
             let slot = Gate::acquire(&gate).await;
             let port = inner.admin(capabilities).await?;
             if status_only && standing.is_none() {
-                // Transient: the identity kept, the connection closed and
-                // its slot given back before the port is handed out.
+                // Transient: the identity kept, the port dropped and its
+                // slot given back before the port is handed out.
                 let local = port.port().clone();
                 drop(port);
                 drop(slot);
@@ -324,8 +333,10 @@ where
     }
 }
 
-/// An open port and the slot it holds. Fields drop in order: the
-/// connection is closed before its slot is given back.
+/// An open port and the slot it holds. Fields drop in order: the port is
+/// dropped before its slot is given back. Dropping it asks the close; the
+/// daemon may count the connection a moment longer, until it reads the
+/// end of the stream (#814's review, R1).
 struct Held<P> {
     port: P,
     _slot: Slot,
@@ -347,8 +358,8 @@ pub struct BudgetedPort<A: AdminBinding> {
     kind: Kind<A>,
 }
 
-/// One status read on a connection of its own, under a slot: the
-/// connection is closed before the slot is given back.
+/// One status read on a connection of its own, under a slot: the port is
+/// dropped before the slot is given back, as in [`Held`].
 async fn read_status_once<A>(inner: Arc<A>, gate: Arc<Gate>) -> Result<AdminStatus, TransportError>
 where
     A: AdminBinding + Send + Sync,
