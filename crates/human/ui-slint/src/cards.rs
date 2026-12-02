@@ -21,9 +21,8 @@ use std::rc::Rc;
 use interweave_human_ui_model::{
     AcceptLine, AddFrom, AddIntent, AddValues, Avatar, AvatarHue, CardAnswer, ContactView,
     ContactsState, ConversationKey, FocusTarget, IdentityIntent, IdentityKey, Intent, KeyProblem,
-    KeyStep, KeyView, OwnPhotoStep, Photo, PhotoChange, PhotoEdit, PhotoState, ProposalItem,
-    ProposalNote, RowId, UiModel, UiText, ViewEvent, fill, isolated, name_problem, placeholder_en,
-    short_peer,
+    KeyStep, OwnPhotoStep, Photo, PhotoChange, PhotoEdit, PhotoState, ProposalItem, ProposalNote,
+    RowId, UiModel, UiText, ViewEvent, fill, isolated, name_problem, placeholder_en, short_peer,
 };
 
 use interweave_transport_api::EndpointId;
@@ -459,13 +458,6 @@ fn proposal_row(handle: i32, p: &ProposalItem, received: &str) -> ProposalRow {
             }
         }))
         .collect();
-    let key_change = match &p.key {
-        KeyView::Changed { recorded } => fill(
-            text(UiText::CardKeyChange),
-            &[("old", recorded), ("new", &p.fingerprint)],
-        ),
-        KeyView::New | KeyView::Same => String::new(),
-    };
     ProposalRow {
         handle,
         after: -1,
@@ -481,7 +473,6 @@ fn proposal_row(handle: i32, p: &ProposalItem, received: &str) -> ProposalRow {
         } else {
             SharedString::new()
         },
-        key_change: key_change.into(),
         peer_label: text(UiText::DetailsPeerId).into(),
         peer: p.peer.as_str().into(),
         fingerprint_label: text(UiText::Fingerprint).into(),
@@ -2463,7 +2454,8 @@ impl View {
         let Some(own) = model.identity() else {
             return;
         };
-        // The key changes without the card: one opened again by Try again.
+        // The fingerprint can appear without the card changing: a key
+        // opened again by Try again.
         window.set_own_fingerprint(own.key.fingerprint().unwrap_or_default().into());
         let drawn = (own.given.clone(), own.surname.clone(), own.photo.clone());
         if self.cards.own_drawn.as_ref() == Some(&drawn) {
