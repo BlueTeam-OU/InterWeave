@@ -579,9 +579,11 @@ impl Screens {
 
     /// The identity switch on Chats opened and its `row` (0 is the first
     /// identity) chosen: `identity-switch` focused again is the switch
-    /// back in its place (identities F3). Which identity is in front is
-    /// not in the trace: the step says the switcher took a choice, not
-    /// whose.
+    /// back in its place (identities F3), and the trace's `front=<row>`
+    /// line the identity now in front (the debug build says it at the
+    /// attach and at every change of the front, by its place in the held
+    /// list), so the step is done only when that identity is the one the
+    /// window acts as.
     pub fn switch_to(&mut self, row: usize, patience: Duration) -> Step {
         let switched = self
             .press(
@@ -595,8 +597,51 @@ impl Screens {
                     &["focus=identity-switch"],
                     patience,
                 )
-            });
+            })
+            .and_then(|()| self.wait_front(row, patience));
         self.answer("switch_to", switched)
+    }
+
+    /// The identity in front, by its place in the held list, as the
+    /// trace last said it: `None` before the app has said one since the
+    /// launch.
+    #[must_use]
+    pub fn identity_in_front(&self) -> Option<usize> {
+        front_in(&self.seen)
+    }
+
+    /// The trace's `front=` line naming `row`, waited for: the identity
+    /// in front is that one.
+    pub fn front_is(&mut self, row: usize, patience: Duration) -> Step {
+        let waited = self.wait_front(row, patience);
+        self.answer("front_is", waited)
+    }
+
+    fn wait_front(&mut self, row: usize, patience: Duration) -> Result<(), String> {
+        self.wait_until(patience, |seen| {
+            (front_in(seen) != Some(row))
+                .then(|| format!("front={row} (the last said: {:?})", last_of(seen, "front=")))
+        })
+    }
+
+    /// The debug build's adb hook `hook` fired (`DebugHooks.kt`: `STOP`,
+    /// `START`, `HOLD_ADDS`, `RELEASE_ADDS`, `RESTART`), by a broadcast
+    /// to the app. Only the broadcast is checked: what the hook did is
+    /// the app's own line, which the case waits for. A Service that does
+    /// not run has registered no receiver, and the broadcast then goes
+    /// nowhere, saying nothing.
+    pub fn fire_hook(&mut self, hook: &str) -> Step {
+        let action = format!("org.interweave.human.debug.{hook}");
+        let fired = self
+            .adb_ok(&["shell", "am", "broadcast", "-a", &action, "-p", PACKAGE])
+            .and_then(|out| {
+                if out.contains("Broadcast completed") {
+                    Ok(())
+                } else {
+                    Err(format!("the broadcast of {hook} did not complete: {out}"))
+                }
+            });
+        self.answer("fire_hook", fired)
     }
 
     /// TAB pressed until focus is on `key` (a prefix ending in `:`
@@ -1263,6 +1308,12 @@ fn last_of<'a>(seen: &'a [String], key: &str) -> Option<&'a str> {
         .find_map(|l| l.strip_prefix(TRACE).and_then(|l| l.strip_prefix(key)))
 }
 
+/// The identity in front the trace last said, by its place in the held
+/// list (`front=<n>`).
+fn front_in(seen: &[String]) -> Option<usize> {
+    last_of(seen, "front=").and_then(|v| v.parse().ok())
+}
+
 /// The trace's lines in a `raw` logcat, in order.
 #[must_use]
 pub fn trace_lines(log: &str) -> Vec<String> {
@@ -1491,6 +1542,7 @@ case "$*" in
     printf '%s\n' "{focus}"
     echo IW_END=0 ;;
   *logcat\ -d*) printf '%s\n' "{trace}" ;;
+  *am\ broadcast*) echo "Broadcast completed: result=0" ;;
   *KeySender*) cat {d}/sender 2>/dev/null ;;
 esac
 "#
@@ -1689,6 +1741,46 @@ esac
                 .and_then(Value::as_str)
                 .is_some_and(|d| d.contains("reader=drawn")),
             "{step:?}"
+        );
+    }
+
+    /// The front is the last `front=` line the trace said, a number, and
+    /// a switch is done only when it is the row asked. Mutations:
+    /// `front_in` reading the first line -- the `Some(1)` assert fails;
+    /// `wait_front` left out of `switch_to` is held by the case, not here.
+    #[test]
+    fn the_front_is_the_last_line_the_trace_said() {
+        let (_dir, mut s) = stand_in(0, "ui-trace front=0\nui-trace focus=a\nui-trace front=1");
+        assert_eq!(s.identity_in_front(), None, "nothing read yet");
+        let patience = Duration::from_millis(50);
+        assert_eq!(
+            s.front_is(1, patience).get(keys::RESULT),
+            Some(&json!(keys::PASS))
+        );
+        assert_eq!(s.identity_in_front(), Some(1));
+        let step = s.front_is(0, patience);
+        assert_eq!(step.get(keys::RESULT), Some(&json!(keys::FAIL)), "{step:?}");
+        let (_dir, mut s) = stand_in(0, "ui-trace front=x");
+        assert_eq!(
+            s.front_is(0, patience).get(keys::RESULT),
+            Some(&json!(keys::FAIL)),
+            "a line that is no number names no identity"
+        );
+    }
+
+    /// A hook is one broadcast to the app's package, and a broadcast that
+    /// does not complete fails the step. Mutation: the package left out
+    /// of the call -- the call assert fails.
+    #[test]
+    fn a_hook_is_a_broadcast_to_the_app() {
+        let (dir, mut s) = stand_in(0, "");
+        let step = s.fire_hook("STOP");
+        assert_eq!(step.get(keys::RESULT), Some(&json!(keys::PASS)), "{step:?}");
+        assert_eq!(
+            calls(&dir),
+            [format!(
+                "-s stand-in shell am broadcast -a org.interweave.human.debug.STOP -p {PACKAGE}"
+            )]
         );
     }
 

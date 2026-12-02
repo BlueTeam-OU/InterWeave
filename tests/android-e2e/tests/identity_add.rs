@@ -12,11 +12,13 @@
 //! lines in logcat.
 //!
 //! What the trace cannot say, and so no case here reads: whose name a
-//! screen shows. The trace names kinds (pages, focus keys), never a
-//! name, and Slint draws no accessibility tree on Android; which
-//! identity is in front is therefore not observable from the host.
-//! `the_switch_to_the_added_identity_and_back_is_taken_on_every_acting_screen`
-//! says what it proves in its own words.
+//! screen shows, or what text the form's line carries. The trace names
+//! kinds (pages, focus keys) and, for the identity in front, its place
+//! in the held list (`front=<n>`), never a name. The debug build's hooks
+//! (`DebugHooks.kt`) hold the add (`HOLD_ADDS`), answer it refused
+//! (`REFUSE_ADDS`), and stop and start the network service with the
+//! Activity in front (`STOP`, `START`): what a Create in flight at a
+//! kill or a stop needs, by construction and not by timing.
 //!
 //! Every case is `#[ignore]`d: it needs the debug APK, the androidTest
 //! APK (`INTERWEAVE_ANDROID_INSTRUMENTATION`, for the Keystore's
@@ -70,8 +72,18 @@ const KEY_DIR: &str = "interweave/state/profiles/human-android/endpoint-keys";
 /// `E2eCase`'s reading of the app's Keystore aliases (`E2eCase.kt`).
 const KEY_INFO: &str = "key-info";
 
-/// The kill delay's name, for the case that races a Create.
-const KILL_AFTER_MS: &str = "INTERWEAVE_KILL_AFTER_MS";
+/// The line the debug build's hold of the identity add says when an add
+/// waits (android-platform's `add_hold::HELD_LINE`, the text the release
+/// library is checked not to carry), and the one its refusal says.
+const HELD_LINE: &str = "identity add: held by the debug hook";
+const REFUSED_LINE: &str = "identity add: refused by the debug hook";
+
+/// The app's line for a form that asks the first identity's seed
+/// (`AddTold::WaitsSeed`'s class).
+const SEED_WAIT: &str = "identity add: create waits for the first identity's seed";
+
+/// How long a thing that must not happen is watched for.
+const QUIET: Duration = Duration::from_secs(3);
 
 // --- the cases ---------------------------------------------------------
 
@@ -93,8 +105,11 @@ const KILL_AFTER_MS: &str = "INTERWEAVE_KILL_AFTER_MS";
 ///   identity once with no Try again, and the Keystore holds the added
 ///   identity's alias `interweave.idk1.<profile>.<id>`, its key readable.
 ///
-/// What this does NOT prove: that the identity in front is unchanged (no
-/// trace line says which identity is in front); that the added endpoint's
+/// The identity in front is the one it was (the trace's `front=` lines
+/// say the first identity at the attach and nothing after), the added
+/// identity being held and not fronted.
+///
+/// What this does NOT prove: that the added endpoint's
 /// advertise is off and its trusted set empty (observed from the daemon's
 /// `admin.endpoints.list`, which a phone has no client for); that the
 /// lease of the added identity is held (a row without Try again is the
@@ -142,6 +157,13 @@ fn a_create_on_the_phone_holds_the_identity_across_a_process_death() {
         s.focus(),
         format!("identities-row:{held_before}"),
         "the new row is the one focused, after the {held_before} held"
+    );
+
+    assert_eq!(
+        fronts(s.trace()),
+        [0],
+        "the new identity was held, not fronted: {:#?}",
+        s.trace()
     );
 
     let after = disk();
@@ -217,15 +239,22 @@ fn a_create_on_the_phone_holds_the_identity_across_a_process_death() {
 /// is taken over the Activity's own pump on a phone and that every
 /// acting screen opens in front of either identity.
 ///
+/// Which identity is in front is read from the debug build's `front=<n>`
+/// trace line (the place of the identity in front in the held list, said
+/// at the attach and at every change of it): each switch is done only
+/// when the line names the row chosen, the line is the one the screens
+/// are opened under, and the lines the whole case said are exactly the
+/// attach's, the switch to the added identity and the switch back -- no
+/// screen moved the front.
+///
 /// What this does NOT prove, and the acceptance asks: that each screen
 /// NAMES the identity in front, in words, and shows nothing of the other
 /// one's. The trace carries no name (`trace.rs`: "never a person-facing
-/// text ... or a name") and no line says which identity is in front, so
-/// the host cannot tell a switch that changed the front from one that
-/// did not. A trace line of the front's index (`front=<n>`, a handle as
-/// `block:<h>` is) would let this case assert each step's identity; it
-/// is the owner's to decide, since no sibling screen traces an identity
-/// yet.
+/// text ... or a name"), so the host knows which identity the app acts
+/// as and not what a screen draws for it; and that the row the switcher
+/// calls `identity-row:<n>` is the held list's n-th identity -- the
+/// `front=` line is the app's own reading of its list, read here against
+/// the switcher's row.
 #[test]
 #[ignore = "a phone with the debug APK, an identity and an added one (run a_create_on_the_phone_holds_the_identity_across_a_process_death first), a conversation on Chats, ANDROID_SERIAL naming it"]
 fn the_switch_to_the_added_identity_and_back_is_taken_on_every_acting_screen() {
@@ -236,9 +265,15 @@ fn the_switch_to_the_added_identity_and_back_is_taken_on_every_acting_screen() {
     );
     let mut s = screens();
     passed(&s.launch(PATIENCE), &s);
+    // The attach's line: the first identity is in front at a launch.
+    passed(&s.front_is(0, PATIENCE), &s);
     for (row, who) in [(1, "the added identity"), (0, "the first identity")] {
         passed(&s.switch_to(row, PATIENCE), &s);
-        eprintln!("in front: {who} (row {row})");
+        assert_eq!(
+            s.identity_in_front(),
+            Some(row),
+            "{who}: the front after the switch"
+        );
         passed(&s.open_peers(PATIENCE), &s);
         passed(&s.back_to_conversations(PATIENCE), &s);
         passed(&s.open_trust(PATIENCE), &s);
@@ -247,7 +282,19 @@ fn the_switch_to_the_added_identity_and_back_is_taken_on_every_acting_screen() {
         passed(&s.back_to_conversations(PATIENCE), &s);
         passed(&s.open_conversation(PATIENCE), &s);
         passed(&s.back_to_conversations(PATIENCE), &s);
+        assert_eq!(
+            s.identity_in_front(),
+            Some(row),
+            "{who}: an acting screen moved the front: {:#?}",
+            s.trace()
+        );
     }
+    assert_eq!(
+        fronts(s.trace()),
+        [0, 1, 0],
+        "the attach, the switch and the switch back, and no other change of the front: {:#?}",
+        s.trace()
+    );
     for problem in ["a command failed", "a command found no running"] {
         assert!(
             !s.app_log().iter().any(|l| l.contains(problem)),
@@ -259,29 +306,29 @@ fn the_switch_to_the_added_identity_and_back_is_taken_on_every_acting_screen() {
 
 /// Acceptance 10's Android half (the kill landing in an add, identities
 /// 6.2 steps 1 and 2, plan section 30's note of 2026-11-27 on the
-/// pending-add record): Create pressed and the process force-stopped
-/// `INTERWEAVE_KILL_AFTER_MS` later (default 400) in the same adb call,
-/// then a launch. After the next start has settled (the overlay, the key
-/// directory and the Keystore's identity aliases agree and stay so for
-/// 8 s) the phone holds exactly one identity more than before or none
-/// more, and no key file or Keystore alias is left that no overlay entry
-/// names. The case prints where the death landed (what the overlay and
-/// the key directory held at the moment of death) so a run that landed
-/// in neither state of interest says so.
+/// pending-add record): the debug build's `HOLD_ADDS` hook arms the
+/// hold of `admin.endpoints.add`, Create is pressed, the app says the
+/// add is held (`identity add: held by the debug hook`), and only then
+/// is the process force-stopped -- the kill lands in a Create in flight
+/// by construction, with the key and its record written and the add not
+/// sent. The phone then holds the key file and no overlay entry for it,
+/// which the case reads at the death before it goes on. After the next
+/// start has settled (the overlay, the key directory and the Keystore's
+/// identity aliases agree and stay so for 8 s) the phone holds no
+/// identity more than before -- the add was never sent, so none can have
+/// been made -- and none less, and no key file or Keystore alias is
+/// left that no overlay entry names.
 ///
-/// What this does NOT prove: that the kill landed in flight. No debug
-/// hook holds the add's answer, so where it lands is the timing's: run
-/// it with several delays (0, 150, 400, 900) and read the printed state.
-/// It does not read the pending-add record (in the encrypted store), so
-/// "the record is gone" is the settle's work seen only by its effect
-/// (orphans removed); nor the daemon's list (`admin.endpoints.list`);
-/// nor (n)'s, (o)'s and (s)'s variants.
+/// What this does NOT prove: a kill that lands after the add is sent
+/// (the hold is before the send; the other side of that line is a kill
+/// timed by luck, which no case here makes); that the pending-add
+/// record itself is gone (it is in the encrypted store; "the record is
+/// gone" is the settle's work seen only by its effect: the key is
+/// removed); the daemon's list (`admin.endpoints.list`); nor (n)'s,
+/// (o)'s and (s)'s variants.
 #[test]
-#[ignore = "needs a debug-only hold of admin.endpoints.add's answer, which no seam gives: the add runs over the embedded host's admin binding (android-platform's AddFactory, shared crates' AssertingBinding), so the kill lands by timing, INTERWEAVE_KILL_AFTER_MS; a phone with the debug APK, an identity, the androidTest APK; adds at most an identity"]
+#[ignore = "a phone with the debug APK, an identity, ANDROID_SERIAL and INTERWEAVE_ANDROID_INSTRUMENTATION naming it; the hold is the debug build's HOLD_ADDS hook; adds no identity"]
 fn a_process_killed_while_create_runs_is_settled_at_the_next_start() {
-    let after_ms: u64 = std::env::var(KILL_AFTER_MS).ok().map_or(400, |v| {
-        v.parse().expect("INTERWEAVE_KILL_AFTER_MS is a number")
-    });
     let mut s = screens();
     let before = disk();
     assert_consistent(&before, "before the case");
@@ -291,20 +338,22 @@ fn a_process_killed_while_create_runs_is_settled_at_the_next_start() {
     passed(&s.open_add_identity(PATIENCE), &s);
     app_line(&mut s, "identity add: create offered", 0, PATIENCE);
     passed(&s.type_into("add-name", &unique_name("killed")), &s);
-    passed(&s.reach("add-create"), &s);
-    // One adb call, so the delay is the phone's and not two round trips.
-    platform::shell(&[&format!(
-        "input keyevent KEYCODE_ENTER; sleep {}.{:03}; am force-stop {PACKAGE}",
-        after_ms / 1000,
-        after_ms % 1000
-    )]);
+    hold_adds(&mut s, "HOLD_ADDS", "Hold");
+    passed(&s.press_control("add-create", &[], PATIENCE), &s);
+    app_line(&mut s, HELD_LINE, 0, PATIENCE);
+
+    // The Create is in flight: its key is made and the add is not sent.
+    platform::shell(&["am", "force-stop", PACKAGE]);
     let dead = disk();
-    eprintln!(
-        "at the death: overlay +{:?}, key files +{:?} (before: {} and {})",
-        dead.added.difference(&before.added).collect::<Vec<_>>(),
-        dead.files.difference(&before.files).collect::<Vec<_>>(),
-        before.added.len(),
-        before.files.len()
+    let made: Vec<_> = dead.files.difference(&before.files).collect();
+    assert_eq!(
+        made.len(),
+        1,
+        "the held Create had made its key before the add: {dead:?} from {before:?}"
+    );
+    assert_eq!(
+        dead.added, before.added,
+        "the held add was sent: the overlay changed"
     );
 
     passed(&s.launch(PATIENCE), &s);
@@ -330,16 +379,13 @@ fn a_process_killed_while_create_runs_is_settled_at_the_next_start() {
         );
         std::thread::sleep(Duration::from_secs(1));
     };
-    let new: Vec<_> = settled.added.difference(&before.added).collect();
-    assert!(
-        new.len() <= 1 && settled.added.is_superset(&before.added),
-        "more than one identity added, or one lost: {:?} from {:?}",
-        settled.added,
-        before.added
+    assert_eq!(
+        settled.added, before.added,
+        "an identity was added or lost across the kill: {:?} from {:?}",
+        settled.added, before.added
     );
     eprintln!(
-        "settled: {} added; remove audited: {:?}",
-        new.len(),
+        "settled: remove audited: {:?}",
         audit(&mut s, "admin.endpoints.remove", 0)
     );
 
@@ -350,6 +396,263 @@ fn a_process_killed_while_create_runs_is_settled_at_the_next_start() {
         settled.added,
         "a Keystore key is left that no identity holds, or one is missing"
     );
+}
+
+/// Acceptance 11f, first run (identities 6.2, "When the network service
+/// stops or starts under the form"): the add form open with a name typed
+/// and no Create chosen, the debug build's `STOP` stops the service
+/// (the Activity staying in front). The form stays -- no page change --
+/// and a stop is a seed not answered: the line and Try again take
+/// Create's place. Try again pressed while stopped reaches no daemon:
+/// the app says nothing of the add, focus stays on it and the form is
+/// as it was. `START` then asks the seed once: one "create waits for the
+/// first identity's seed", one "create offered", Create back in its
+/// place and Try again gone. Create pressed lands one identity whose
+/// alias is the one the typed name makes -- the name survived the stop
+/// and the start.
+///
+/// What this does NOT prove: what the form draws (the trace names no
+/// text), only the controls TAB reaches; the typed name is read at the
+/// end, from the alias the overlay holds for the identity the Create
+/// made; the keyboard's own state. It adds an identity.
+#[test]
+#[ignore = "a phone with the debug APK and an identity, ANDROID_SERIAL naming it; the STOP and START hooks; adds an identity"]
+fn a_form_open_while_the_service_stops_keeps_its_name_and_asks_the_seed_once_at_the_start() {
+    let mut s = screens();
+    let before = disk();
+    assert_consistent(&before, "before the case");
+
+    passed(&s.launch(PATIENCE), &s);
+    passed(&s.open_identities_page(PATIENCE), &s);
+    passed(&s.open_add_identity(PATIENCE), &s);
+    app_line(&mut s, "identity add: create offered", 0, PATIENCE);
+    let name = unique_name("stopped");
+    passed(&s.type_into("add-name", &name), &s);
+
+    let at_stop = s.mark();
+    stop_service(&mut s);
+    let stopped = s.tab_cycle(30);
+    passed(&stopped, &s);
+    let cycle = cycle_of(&stopped);
+    assert!(
+        cycle.contains(&"add-name") && cycle.contains(&"add-try-again"),
+        "a stopped service leaves the form with Try again: {cycle:?}"
+    );
+    assert!(
+        !cycle.contains(&"add-create"),
+        "Create is not offered over a seed not answered: {cycle:?}"
+    );
+    assert_no_page_change(&s, at_stop, "the stop");
+
+    // Try again while stopped: no daemon is reached, and nothing changes.
+    refresh(&mut s);
+    let said = count(&s, "identity add:");
+    passed(&s.press_control("add-try-again", &[], PATIENCE), &s);
+    std::thread::sleep(QUIET);
+    refresh(&mut s);
+    assert_eq!(
+        count(&s, "identity add:"),
+        said,
+        "Try again over a stopped service said something of the add: {:#?}",
+        s.app_log()
+    );
+    let again = s.tab_cycle(30);
+    passed(&again, &s);
+    let cycle = cycle_of(&again);
+    assert_eq!(
+        cycle.first(),
+        Some(&"add-try-again"),
+        "focus stays on Try again (F27): {cycle:?}"
+    );
+    assert!(!cycle.contains(&"add-create"), "{cycle:?}");
+
+    // The start asks the seed once.
+    let asks = count(&s, SEED_WAIT);
+    let offers = count(&s, "identity add: create offered");
+    start_service(&mut s);
+    wait_count(&mut s, "identity add: create offered", offers + 1, PATIENCE);
+    std::thread::sleep(QUIET);
+    refresh(&mut s);
+    assert_eq!(
+        count(&s, SEED_WAIT),
+        asks + 1,
+        "the start asked the seed once: {:#?}",
+        s.app_log()
+    );
+    assert_eq!(
+        count(&s, "identity add: create offered"),
+        offers + 1,
+        "and it was answered once"
+    );
+    let started = s.tab_cycle(30);
+    passed(&started, &s);
+    let cycle = cycle_of(&started);
+    assert!(
+        cycle.contains(&"add-create") && !cycle.contains(&"add-try-again"),
+        "Create is back in its place: {cycle:?}"
+    );
+    assert_no_page_change(&s, at_stop, "the stop and the start");
+
+    // Create lands one identity, of the name that was typed before the stop.
+    passed(&s.press_control("add-create", &[], PATIENCE), &s);
+    wait_count(&mut s, "identity add: created, card saved", 1, CREATE);
+    let (id, outcome) = audit(&mut s, "admin.endpoints.add", 0).expect("the add's audit record");
+    assert_eq!(outcome, "added", "{:?}", s.app_log());
+    let after = disk();
+    assert_eq!(after.added, with(&before.added, &id), "one identity more");
+    assert_eq!(after.files, with(&before.files, &id), "and one key");
+    assert_eq!(
+        added_alias(&run_as_cat(OVERLAY), &id).as_deref(),
+        Some(name.as_str()),
+        "the identity's alias is the typed name's"
+    );
+}
+
+/// Acceptance 11f, second run: a Create in flight at the stop. The
+/// `HOLD_ADDS` hook holds the add, Create is pressed and the app says
+/// the add is held -- the key made, the add not sent, which the phone's
+/// files show -- and `STOP` stops the service. The Create ends as an
+/// add that ended unknown: the line above Create shows (its focus stop)
+/// and Create stays offered, no Try again and no seed asked. After
+/// `RELEASE_ADDS` and `START` the form is as it was, asks no seed, and a
+/// second Create lands the identity of the same key -- one identity
+/// more, one key more, the id the held Create's key made.
+///
+/// What this does NOT prove: that the line above Create is the unknown
+/// line and not another (the trace names no text; the failed and the
+/// unknown lines share a focus stop); the card's name (not read here).
+/// It adds an identity.
+#[test]
+#[ignore = "a phone with the debug APK and an identity, ANDROID_SERIAL naming it; the HOLD_ADDS, RELEASE_ADDS, STOP and START hooks; adds an identity"]
+fn a_create_in_flight_at_a_stop_ends_unknown_and_the_second_create_lands_the_one_identity() {
+    let mut s = screens();
+    let before = disk();
+    assert_consistent(&before, "before the case");
+
+    passed(&s.launch(PATIENCE), &s);
+    passed(&s.open_identities_page(PATIENCE), &s);
+    passed(&s.open_add_identity(PATIENCE), &s);
+    app_line(&mut s, "identity add: create offered", 0, PATIENCE);
+    passed(&s.type_into("add-name", &unique_name("inflight")), &s);
+    hold_adds(&mut s, "HOLD_ADDS", "Hold");
+    passed(&s.press_control("add-create", &[], PATIENCE), &s);
+    app_line(&mut s, HELD_LINE, 0, PATIENCE);
+
+    let held = disk();
+    let made: Vec<String> = held.files.difference(&before.files).cloned().collect();
+    assert_eq!(made.len(), 1, "the Create made its key: {held:?}");
+    assert_eq!(held.added, before.added, "and its add is not sent");
+
+    let at_stop = s.mark();
+    stop_service(&mut s);
+    let seeds = count(&s, SEED_WAIT);
+    let stopped = s.tab_cycle(30);
+    passed(&stopped, &s);
+    let cycle = cycle_of(&stopped);
+    assert!(
+        cycle.contains(&"add-line-above") && cycle.contains(&"add-create"),
+        "the Create ended unknown, with its line, Create still offered: {cycle:?}"
+    );
+    assert!(
+        !cycle.contains(&"add-try-again"),
+        "a form holding a key asks no seed: {cycle:?}"
+    );
+    assert_no_page_change(&s, at_stop, "the stop");
+
+    hold_adds(&mut s, "RELEASE_ADDS", "Off");
+    start_service(&mut s);
+    std::thread::sleep(QUIET);
+    refresh(&mut s);
+    assert_eq!(
+        count(&s, SEED_WAIT),
+        seeds,
+        "the start asked a seed of a form that holds a key: {:#?}",
+        s.app_log()
+    );
+    let started = s.tab_cycle(30);
+    passed(&started, &s);
+    let cycle = cycle_of(&started);
+    assert!(
+        cycle.contains(&"add-line-above") && cycle.contains(&"add-create"),
+        "the line stays across the start: {cycle:?}"
+    );
+    assert_eq!(disk(), held, "the stop and the start changed the files");
+
+    passed(&s.press_control("add-create", &[], PATIENCE), &s);
+    wait_count(&mut s, "identity add: created, card saved", 1, CREATE);
+    let (id, outcome) = audit(&mut s, "admin.endpoints.add", 0).expect("the add's audit record");
+    assert_eq!(outcome, "added", "{:?}", s.app_log());
+    assert_eq!(id, made[0], "the identity of the key the held Create made");
+    let after = disk();
+    assert_eq!(after.added, with(&before.added, &id), "one identity more");
+    assert_eq!(after.files, with(&before.files, &id), "and no second key");
+}
+
+/// Acceptance 11f, third run: the failed line stays across a stop and a
+/// start. The `REFUSE_ADDS` hook answers each add as a refusal that
+/// created nothing, so Create ends "refused, with nothing created" with
+/// no daemon that refuses; the form shows its line above Create. The
+/// line, and Create offered, stay across `STOP` and `START`, neither asks
+/// a seed, and after `RELEASE_ADDS` a Create lands one identity.
+///
+/// What this does NOT prove: that the line is the failed one and not the
+/// unknown one after the stop (the trace names no text; the app's own
+/// line, "refused, nothing created", is read only at the Create).
+/// It adds an identity.
+#[test]
+#[ignore = "a phone with the debug APK and an identity, ANDROID_SERIAL naming it; the REFUSE_ADDS, RELEASE_ADDS, STOP and START hooks; adds an identity"]
+fn the_failed_line_stays_across_a_stop_and_a_start() {
+    let mut s = screens();
+    let before = disk();
+    assert_consistent(&before, "before the case");
+
+    passed(&s.launch(PATIENCE), &s);
+    passed(&s.open_identities_page(PATIENCE), &s);
+    passed(&s.open_add_identity(PATIENCE), &s);
+    app_line(&mut s, "identity add: create offered", 0, PATIENCE);
+    passed(&s.type_into("add-name", &unique_name("refused")), &s);
+    hold_adds(&mut s, "REFUSE_ADDS", "Refuse");
+    passed(&s.press_control("add-create", &[], PATIENCE), &s);
+    app_line(&mut s, REFUSED_LINE, 0, PATIENCE);
+    app_line(
+        &mut s,
+        "identity add: refused, nothing created",
+        0,
+        PATIENCE,
+    );
+    assert_eq!(disk().added, before.added, "a refused add made nothing");
+
+    let at_stop = s.mark();
+    let seeds = count(&s, SEED_WAIT);
+    for (what, act) in [("the stop", true), ("the start", false)] {
+        if act {
+            stop_service(&mut s);
+        } else {
+            start_service(&mut s);
+        }
+        let cycle = s.tab_cycle(30);
+        passed(&cycle, &s);
+        let cycle = cycle_of(&cycle);
+        assert!(
+            cycle.contains(&"add-line-above") && cycle.contains(&"add-create"),
+            "the line stays across {what}: {cycle:?}"
+        );
+        assert!(!cycle.contains(&"add-try-again"), "{what}: {cycle:?}");
+    }
+    assert_no_page_change(&s, at_stop, "the stop and the start");
+    refresh(&mut s);
+    assert_eq!(
+        count(&s, SEED_WAIT),
+        seeds,
+        "a seed asked of a form that holds a key"
+    );
+
+    hold_adds(&mut s, "RELEASE_ADDS", "Off");
+    passed(&s.press_control("add-create", &[], PATIENCE), &s);
+    wait_count(&mut s, "identity add: created, card saved", 1, CREATE);
+    let (id, outcome) = audit(&mut s, "admin.endpoints.add", 0).expect("the add's audit record");
+    assert_eq!(outcome, "added", "{:?}", s.app_log());
+    assert_eq!(disk().added, with(&before.added, &id), "one identity more");
 }
 
 /// Acceptance 20's Android half, for the add form only (identities 11):
@@ -541,6 +844,72 @@ fn audit(s: &mut Screens, method: &str, from: usize) -> Option<(String, String)>
         .find_map(|l| audit_record(l, method))
 }
 
+/// The app's lines read again, since the launch.
+fn refresh(s: &mut Screens) {
+    let at = s.mark();
+    let _ = s.lines_after(at, &[], Duration::ZERO);
+}
+
+/// How many of the app's lines, as last read, contain `needle`.
+fn count(s: &Screens, needle: &str) -> usize {
+    s.app_log().iter().filter(|l| l.contains(needle)).count()
+}
+
+/// Wait until at least `at_least` of the app's lines contain `needle`.
+fn wait_count(s: &mut Screens, needle: &str, at_least: usize, patience: Duration) {
+    let deadline = Instant::now() + patience;
+    loop {
+        refresh(s);
+        if count(s, needle) >= at_least {
+            return;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "{needle:?} said {} times, not {at_least}, within {patience:?}: {:#?}\nthe trace: {:#?}",
+            count(s, needle),
+            s.app_log(),
+            s.trace()
+        );
+        std::thread::sleep(Duration::from_millis(500));
+    }
+}
+
+/// The network service stopped by the debug build's `STOP`, the Activity
+/// staying in front; returns once the app says it is down.
+fn stop_service(s: &mut Screens) {
+    let said = count(s, "stop hook: stopped");
+    passed(&s.fire_hook("STOP"), s);
+    wait_count(s, "stop hook: stopped", said + 1, PATIENCE);
+}
+
+/// The service started again by `START`; returns once a start answered.
+fn start_service(s: &mut Screens) {
+    let answered = count(s, "start answered");
+    passed(&s.fire_hook("START"), s);
+    wait_count(s, "start answered", answered + 1, PATIENCE);
+}
+
+/// The add's gate set by the hook `hook`; returns once the app says it
+/// took the mode `mode` (android-platform's `add_hold::Mode`).
+fn hold_adds(s: &mut Screens, hook: &str, mode: &str) {
+    let line = format!("add hook: identity adds meet {mode}");
+    let said = count(s, &line);
+    passed(&s.fire_hook(hook), s);
+    wait_count(s, &line, said + 1, PATIENCE);
+}
+
+/// No page line since `from`: the form was not left or covered.
+fn assert_no_page_change(s: &Screens, from: usize, when: &str) {
+    let changed: Vec<_> = s.trace()[from..]
+        .iter()
+        .filter(|l| l.starts_with("ui-trace page="))
+        .collect();
+    assert!(
+        changed.is_empty(),
+        "the page changed across {when}: {changed:?}"
+    );
+}
+
 fn until(what: &str, mut done: impl FnMut() -> bool) {
     let deadline = Instant::now() + PATIENCE;
     while !done() {
@@ -557,6 +926,35 @@ fn passed(step: &Step, s: &Screens) {
         s.trace(),
         s.app_log()
     );
+}
+
+/// The identities in front the trace said, in order, a repeat of one
+/// not counted: the attach's and then each change.
+fn fronts(trace: &[String]) -> Vec<usize> {
+    let mut out: Vec<usize> = Vec::new();
+    for n in trace
+        .iter()
+        .filter_map(|l| l.strip_prefix("ui-trace front="))
+        .filter_map(|n| n.parse().ok())
+    {
+        if out.last() != Some(&n) {
+            out.push(n);
+        }
+    }
+    out
+}
+
+/// The alias of the added entry `id` in the overlay, if it has one.
+fn added_alias(overlay: &str, id: &str) -> Option<String> {
+    let value: serde_json::Value = serde_json::from_str(overlay).ok()?;
+    value
+        .get("added")?
+        .as_array()?
+        .iter()
+        .find(|e| e.get("key").and_then(|k| k.as_str()) == Some(&format!("{id}.key")))?
+        .get("alias")?
+        .as_str()
+        .map(str::to_owned)
 }
 
 /// The visited focus keys of a `tab_cycle` step, in order.
@@ -794,4 +1192,33 @@ fn the_forms_tab_stops_are_judged_in_the_reading_order() {
     );
     // Not started at Name.
     assert!(form_order(&["add-surname", "add-name", "add-note", "add-create"]).is_err());
+}
+
+#[test]
+fn the_fronts_are_the_traces_changes_of_the_front_in_order() {
+    let trace = |lines: &[&str]| lines.iter().map(|l| (*l).to_owned()).collect::<Vec<_>>();
+    assert_eq!(
+        fronts(&trace(&[
+            "ui-trace front=0",
+            "ui-trace focus=a",
+            "ui-trace front=0",
+            "ui-trace front=1",
+            "ui-trace front=x",
+            "ui-trace front=0",
+        ])),
+        [0, 1, 0],
+        "a repeat is one, a line that is no number is none"
+    );
+    assert_eq!(fronts(&trace(&["ui-trace page=a"])), Vec::<usize>::new());
+}
+
+#[test]
+fn an_added_entrys_alias_is_read_by_its_id() {
+    let overlay = r#"{"added":[
+        {"key":"abc234.key","alias":"first","enabled":true},
+        {"key":"def567.key","enabled":true}]}"#;
+    assert_eq!(added_alias(overlay, "abc234").as_deref(), Some("first"));
+    assert_eq!(added_alias(overlay, "def567"), None, "no alias");
+    assert_eq!(added_alias(overlay, "zzz999"), None, "no such entry");
+    assert_eq!(added_alias("", "abc234"), None, "no overlay");
 }
