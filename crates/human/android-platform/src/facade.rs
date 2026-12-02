@@ -282,9 +282,13 @@ impl FacadeLoop {
         // holds: rows the store holds, bounded by its quota; a switch,
         // one per the person's choice in the switcher; and an add act,
         // one per the person's act on the add form or the list of
-        // identities, which `Hub::add` and `ViewSide::add` send without a
-        // `ModelSide`, so none is deduplicated, and no Android screen
-        // sends one yet. The loop below
+        // identities. The Activity's pump sends them through
+        // `ViewSide::take_add_acts`, which takes what the form's
+        // `ModelSide` queued (one Create at a time, one Opened per
+        // opening or Try again, one preparation per photo choice, as
+        // the form's own rules allow) and hands each to `Hub::add`; no
+        // act is deduplicated by an in-flight set, as a command is, so
+        // the bound is the person's pressing, one act per press. The loop below
         // takes every waiting command each turn, which is latency, not the
         // bound. The other direction is bounded (hub.rs `TO_VIEW`).
         let (commands, mut waiting) = mpsc::unbounded_channel();

@@ -112,6 +112,11 @@ pub struct ViewSide<S: Surface, O: Opener> {
     /// An [`AddAct::Left`] no facade took, the form having been left
     /// while the service did not run: sent first at the next start.
     left_owed: bool,
+    /// An [`AddAct::PreparePhoto`] no facade took, a photo chosen while
+    /// the service did not run: sent at the next start, if the form still
+    /// waits for that choice, so the form keeps its photo across the stop
+    /// (identities §6.2).
+    photo_owed: Option<AddAct>,
 }
 
 impl<S: Surface, O: Opener> ViewSide<S, O> {
@@ -138,6 +143,7 @@ impl<S: Surface, O: Opener> ViewSide<S, O> {
             add_classes: Vec::new(),
             adds: Adds::Not,
             left_owed: false,
+            photo_owed: None,
         }
     }
 
@@ -368,7 +374,14 @@ impl<S: Surface, O: Opener> ViewSide<S, O> {
     /// the person's order, before the model's turn. True when one was
     /// handed back, and the rest not sent: no facade takes them. A root
     /// that cannot add sends none
-    /// (`a_root_that_adds_sends_the_forms_acts_in_order_and_one_that_cannot_none`).
+    /// (`a_root_that_cannot_add_sends_no_add_act`).
+    ///
+    /// An act no facade took is not lost with the form still showing what
+    /// it was meant to change: a Left is sent first at the next start, a
+    /// photo's preparation is sent again then, and a Create, which no
+    /// add began, puts the form back to not running
+    /// (`a_photo_chosen_while_stopped_is_prepared_at_the_start`,
+    /// `a_create_handed_back_is_not_running_and_a_stop_ends_nothing`).
     pub fn take_add_acts(&mut self, mut send: impl FnMut(AddAct) -> Result<(), AddAct>) -> bool {
         let mut stopped = false;
         let mut acts = self.side.take_add_acts();
@@ -380,11 +393,28 @@ impl<S: Surface, O: Opener> ViewSide<S, O> {
             acts.insert(0, AddAct::Left);
             self.left_owed = false;
         }
+        if self.running
+            && let Some(AddAct::PreparePhoto { chosen, seq }) = self.photo_owed.take()
+            && self.side.add_photo_waits(seq)
+        {
+            let at = usize::from(acts.first() == Some(&AddAct::Left));
+            acts.insert(at, AddAct::PreparePhoto { chosen, seq });
+        }
         for act in acts {
-            let left = act == AddAct::Left;
-            if stopped || send(act).is_err() {
-                stopped = true;
-                self.left_owed |= left;
+            let handed = if stopped {
+                act
+            } else {
+                match send(act) {
+                    Ok(()) => continue,
+                    Err(act) => act,
+                }
+            };
+            stopped = true;
+            match handed {
+                AddAct::Left => self.left_owed = true,
+                AddAct::PreparePhoto { .. } => self.photo_owed = Some(handed),
+                AddAct::Create { .. } => self.side.add_unsent(),
+                AddAct::Opened | AddAct::ListOpened => {}
             }
         }
         stopped
@@ -2470,10 +2500,11 @@ mod tests {
     }
 
     /// A Create running at the stop ends unknown; chosen while stopped,
-    /// it sends nothing and ends unknown again; the start asks no seed.
-    /// Mutations run, each failing it: the model not told the service
-    /// stopped -- the Create is sent while stopped; the start asking a
-    /// keyed form's seed -- the last assert fails.
+    /// it sends nothing and ends unknown again; the start shows no seed
+    /// line, and tells the roster the form is open. Mutations run, each
+    /// failing it: the model not told the service stopped -- the Create
+    /// is sent while stopped; the start's `Opened` left out for a keyed
+    /// form -- the `Opened` assert fails.
     #[test]
     fn a_create_running_at_a_stop_ends_unknown_and_the_start_asks_no_seed() {
         use interweave_human_ui_model::UiText;
@@ -2507,11 +2538,12 @@ mod tests {
         );
 
         side.apply(ToView::Running(true)).expect("applied");
-        assert!(
-            sent_adds(&mut side, &hub, &mut rx).is_empty(),
-            "no seed asked"
+        assert_eq!(
+            sent_adds(&mut side, &hub, &mut rx),
+            [AddAct::Opened],
+            "told open, so a roster that adopted no form makes one"
         );
-        assert_eq!(shown(&side).in_place, None);
+        assert_eq!(shown(&side).in_place, None, "and no line of the seed");
     }
 
     /// A form opened while the service does not run waits: its seed is
@@ -2539,6 +2571,130 @@ mod tests {
             shown(&side).in_place.map(|p| p.said.text),
             Some(UiText::IdentityAddWaitsSeed)
         );
+        side.apply(ToView::Running(true)).expect("applied");
+        assert_eq!(sent_adds(&mut side, &hub, &mut rx), [AddAct::Opened]);
+    }
+
+    /// A photo chosen while the service does not run is prepared once it
+    /// does (identities §6.2: the form keeps the photo): the preparation
+    /// the hub could not take is sent again at the start, with its
+    /// number, and Create is held until it is told prepared. One for a
+    /// choice since removed is not sent. Mutations: the handed-back
+    /// `PreparePhoto` dropped -- the start sends no preparation; the owed
+    /// one sent with no check of the form -- the removed photo's is sent.
+    #[test]
+    fn a_photo_chosen_while_stopped_is_prepared_at_the_start() {
+        let hub = crate::Hub::new();
+        let mut rx = hub_holding_two(&hub);
+        let nobody = crate::Hub::new();
+        let (mut side, pressed) = forming(true);
+        side.apply(ToView::Running(true)).expect("applied");
+        open_form(&mut side, &pressed);
+        sent_adds(&mut side, &hub, &mut rx);
+        side.apply(ToView::Add(AddTold::Offered)).expect("applied");
+        pressed.borrow_mut().1.push(anna());
+        sent_adds(&mut side, &hub, &mut rx);
+
+        side.apply(ToView::Running(false)).expect("applied");
+        pressed
+            .borrow_mut()
+            .1
+            .push(AddIntent::ChoosePhoto(vec![7, 7]));
+        assert!(
+            side.take_add_acts(|act| nobody.add(act)),
+            "handed back: nothing runs"
+        );
+        side.apply(ToView::Running(true)).expect("applied");
+        let sent = sent_adds(&mut side, &hub, &mut rx);
+        assert!(
+            sent.contains(&AddAct::Opened)
+                && sent.contains(&AddAct::PreparePhoto {
+                    chosen: vec![7, 7],
+                    seq: 1
+                }),
+            "{sent:?}"
+        );
+        assert!(sent_adds(&mut side, &hub, &mut rx).is_empty(), "once");
+        side.apply(ToView::Add(AddTold::Offered)).expect("applied");
+        assert!(
+            shown(&side).create.is_some_and(|c| c.inert),
+            "Create waits for the photo"
+        );
+        side.apply(ToView::Add(AddTold::PhotoPrepared {
+            seq: 1,
+            photo: None,
+        }))
+        .expect("applied");
+        assert!(
+            shown(&side).create.is_some_and(|c| !c.inert),
+            "Create offered once the photo is told"
+        );
+
+        // A choice removed before the start is not prepared at it.
+        side.apply(ToView::Running(false)).expect("applied");
+        pressed.borrow_mut().1.push(AddIntent::ChoosePhoto(vec![8]));
+        assert!(side.take_add_acts(|act| nobody.add(act)));
+        pressed.borrow_mut().1.push(AddIntent::RemovePhoto);
+        side.take_add_acts(|act| nobody.add(act));
+        side.apply(ToView::Running(true)).expect("applied");
+        assert_eq!(sent_adds(&mut side, &hub, &mut rx), [AddAct::Opened]);
+    }
+
+    /// A Create the hub handed back -- the facade closing while the view
+    /// still reads running -- was never sent: the form is not running, so
+    /// the stop that follows ends no add unknown, the start tells the
+    /// roster the form is open, and Create is offered again. Mutations:
+    /// the handed-back Create dropped with the form still running -- the
+    /// first assert fails; the stop then ends it unknown.
+    #[test]
+    fn a_create_handed_back_is_not_running_and_a_stop_ends_nothing() {
+        let hub = crate::Hub::new();
+        let mut rx = hub_holding_two(&hub);
+        let nobody = crate::Hub::new();
+        let (mut side, pressed) = forming(true);
+        side.apply(ToView::Running(true)).expect("applied");
+        open_form(&mut side, &pressed);
+        sent_adds(&mut side, &hub, &mut rx);
+        side.apply(ToView::Add(AddTold::Offered)).expect("applied");
+        pressed.borrow_mut().1.extend([anna(), AddIntent::Create]);
+        assert!(side.take_add_acts(|act| nobody.add(act)), "handed back");
+        assert!(
+            shown(&side).create.is_some_and(|c| !c.inert),
+            "not running: Create offered again"
+        );
+
+        side.apply(ToView::Running(false)).expect("applied");
+        assert_eq!(
+            shown(&side).line_above.map(|s| s.text),
+            None,
+            "a Create never sent ends no add unknown"
+        );
+        side.apply(ToView::Running(true)).expect("applied");
+        assert_eq!(sent_adds(&mut side, &hub, &mut rx), [AddAct::Opened]);
+    }
+
+    /// A Create that ended Failed before its add -- the form keyed, the
+    /// roster holding nothing for it -- is told open at the next start,
+    /// so the roster makes a form and the next Create is not refused as
+    /// not started. Mutation: the start sending no `Opened` for a keyed
+    /// form.
+    #[test]
+    fn a_keyed_form_that_failed_before_its_add_is_opened_at_the_start() {
+        let hub = crate::Hub::new();
+        let mut rx = hub_holding_two(&hub);
+        let (mut side, pressed) = forming(true);
+        side.apply(ToView::Running(true)).expect("applied");
+        open_form(&mut side, &pressed);
+        sent_adds(&mut side, &hub, &mut rx);
+        side.apply(ToView::Add(AddTold::Offered)).expect("applied");
+        pressed.borrow_mut().1.extend([anna(), AddIntent::Create]);
+        assert!(matches!(
+            sent_adds(&mut side, &hub, &mut rx).as_slice(),
+            [AddAct::Create { .. }]
+        ));
+        side.apply(ToView::Add(AddTold::NotStarted))
+            .expect("applied");
+        side.apply(ToView::Running(false)).expect("applied");
         side.apply(ToView::Running(true)).expect("applied");
         assert_eq!(sent_adds(&mut side, &hub, &mut rx), [AddAct::Opened]);
     }

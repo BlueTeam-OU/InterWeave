@@ -932,7 +932,8 @@ impl ServiceHost {
         let (data, admin) = (data(&host), host.binding());
         // The debug build's gate on the identity add (`DebugHooks`'
         // HOLD_ADDS and REFUSE_ADDS): every port the roster opens goes
-        // through it, and only `add_endpoint` meets it.
+        // through it, and only `add_endpoint` meets it
+        // (`add_hold::tests::only_the_add_meets_the_gate`).
         #[cfg(feature = "dev-stand-ins")]
         let admin = crate::add_hold::HoldAdds::new(admin, crate::add_hold::Gate::global());
         // What an identity made while the client runs is held with

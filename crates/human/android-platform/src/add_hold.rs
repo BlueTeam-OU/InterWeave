@@ -495,6 +495,61 @@ mod tests {
             .expect("a runtime")
     }
 
+    /// Every method of the trait, in the order of [`METHODS`], `add_endpoint`
+    /// only when `with_add`.
+    async fn call_every_method(held: &Held<Recording>, with_add: bool) {
+        let _ = held.status().await;
+        let _ = held.leases().await;
+        let _ = held.revoke_endpoint(id()).await;
+        let _ = held.set_endpoint_enabled(id(), true).await;
+        let _ = held.set_default_endpoint(None).await;
+        if with_add {
+            let _ = held
+                .add_endpoint(String::new(), String::new(), vec![])
+                .await;
+        }
+        let _ = held.remove_endpoint(id()).await;
+        let _ = held.set_endpoint_advertise(id(), true).await;
+        let _ = held.set_endpoint_alias(id(), String::new()).await;
+        let _ = held.trust().await;
+        let _ = held.peers().await;
+        let _ = held.add_bootstrap_address(String::new()).await;
+        let _ = held.add_bootstrap_addresses(vec![]).await;
+        let _ = held.remove_bootstrap_address(String::new()).await;
+        let _ = held.bootstrap_addresses().await;
+        let _ = held.own_addresses().await;
+        let _ = held.set_trust(peer(), true).await;
+        let _ = held.endpoint_trust(id(), TrustDirection::Inbound).await;
+        let _ = held.set_endpoint_trust(id(), peer(), true).await;
+        let _ = held.seed_endpoint_trust(id()).await;
+        let _ = held.shutdown(Duration::ZERO).await;
+    }
+
+    /// The trait's methods as the port behind the gate records them.
+    const METHODS: [&str; 21] = [
+        "status",
+        "leases",
+        "revoke_endpoint",
+        "set_endpoint_enabled",
+        "set_default_endpoint",
+        "add_endpoint",
+        "remove_endpoint",
+        "set_endpoint_advertise",
+        "set_endpoint_alias",
+        "trust",
+        "peers",
+        "add_bootstrap_address",
+        "add_bootstrap_addresses",
+        "remove_bootstrap_address",
+        "bootstrap_addresses",
+        "own_addresses",
+        "set_trust",
+        "endpoint_trust",
+        "set_endpoint_trust",
+        "seed_endpoint_trust",
+        "shutdown",
+    ];
+
     /// The gate off, every one of the trait's methods reaches the port
     /// behind it, `add_endpoint` among them. Mutation: a method left to
     /// the trait's default -- it answers `ProtocolUnsupported` and its
@@ -505,57 +560,36 @@ mod tests {
             inner: Recording::new(),
             gate: gate(),
         };
-        runtime().block_on(async {
-            let _ = held.status().await;
-            let _ = held.leases().await;
-            let _ = held.revoke_endpoint(id()).await;
-            let _ = held.set_endpoint_enabled(id(), true).await;
-            let _ = held.set_default_endpoint(None).await;
-            let _ = held
-                .add_endpoint(String::new(), String::new(), vec![])
-                .await;
-            let _ = held.remove_endpoint(id()).await;
-            let _ = held.set_endpoint_advertise(id(), true).await;
-            let _ = held.set_endpoint_alias(id(), String::new()).await;
-            let _ = held.trust().await;
-            let _ = held.peers().await;
-            let _ = held.add_bootstrap_address(String::new()).await;
-            let _ = held.add_bootstrap_addresses(vec![]).await;
-            let _ = held.remove_bootstrap_address(String::new()).await;
-            let _ = held.bootstrap_addresses().await;
-            let _ = held.own_addresses().await;
-            let _ = held.set_trust(peer(), true).await;
-            let _ = held.endpoint_trust(id(), TrustDirection::Inbound).await;
-            let _ = held.set_endpoint_trust(id(), peer(), true).await;
-            let _ = held.seed_endpoint_trust(id()).await;
-            let _ = held.shutdown(Duration::ZERO).await;
-        });
-        assert_eq!(
-            held.inner.calls(),
-            [
-                "status",
-                "leases",
-                "revoke_endpoint",
-                "set_endpoint_enabled",
-                "set_default_endpoint",
-                "add_endpoint",
-                "remove_endpoint",
-                "set_endpoint_advertise",
-                "set_endpoint_alias",
-                "trust",
-                "peers",
-                "add_bootstrap_address",
-                "add_bootstrap_addresses",
-                "remove_bootstrap_address",
-                "bootstrap_addresses",
-                "own_addresses",
-                "set_trust",
-                "endpoint_trust",
-                "set_endpoint_trust",
-                "seed_endpoint_trust",
-                "shutdown",
-            ]
-        );
+        runtime().block_on(call_every_method(&held, true));
+        assert_eq!(held.inner.calls(), METHODS);
+    }
+
+    /// The gate holding or refusing, every method but `add_endpoint` still
+    /// returns and reaches the port: only the add meets the gate (service.rs
+    /// says so where it wires it). Mutation: the gate met in another
+    /// method, `status` say -- the held round does not finish inside its
+    /// time, and the refused one's calls miss the method.
+    #[test]
+    fn only_the_add_meets_the_gate() {
+        let others: Vec<&str> = METHODS
+            .iter()
+            .copied()
+            .filter(|m| *m != "add_endpoint")
+            .collect();
+        for mode in [Mode::Hold, Mode::Refuse] {
+            let gate = gate();
+            gate.set(mode, said);
+            let held = Held {
+                inner: Recording::new(),
+                gate,
+            };
+            runtime().block_on(async {
+                let all = call_every_method(&held, false);
+                let done = tokio::time::timeout(Duration::from_secs(5), all).await;
+                assert!(done.is_ok(), "{mode:?}: a method waited at the gate");
+            });
+            assert_eq!(held.inner.calls(), others, "{mode:?}");
+        }
     }
 
     static SAID: Mutex<Vec<String>> = Mutex::new(Vec::new());
