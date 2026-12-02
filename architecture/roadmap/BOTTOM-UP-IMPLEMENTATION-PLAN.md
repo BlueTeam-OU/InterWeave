@@ -9051,8 +9051,32 @@ through its `human-client-ui.md` §13 bullet.
 - Remove: the e2e case seeds one pending row; no test reads from a
   counterparty that a pending message is attempted no further; the
   command line's confirmation does not say what counterparties keep.
-- Two identities each joined to one channel, in a client.
 - No end-to-end case drives a switch, on either platform.
+
+*The lanes' answers, the same day.* Each confirmed the reading for
+its surface (rust-ui-dev-01's REPLY 01a2381d-23ef, p2p-network-dev-02's
+01a2381f-2e1f, rust-ui-dev-02's 01a23827-363c), with these changes.
+The authored `human` unadvertised on the desktop is covered against
+the shipped daemon (`an_added_identity_is_leased_unadvertised_beside_the_first`).
+Two identities each joined to one channel is no missing test: only
+the first identity's session joins the profile's channels (the ruling
+of 2026-11-25, `the_first_identity_alone_joins_the_channels`), so the
+§13 bullet's first clause has no path in a client until a
+per-identity join exists, which no step of this section names; its
+store half and its not-joined half are tested. Taken: by
+p2p-network-dev-02 the trusted querier on the served runtime and the
+composition case with the authored entry disabled and an added one
+enabled; by rust-ui-dev-02, after the replacement, Turn off with the
+command line's guard, then one desktop end-to-end harness holding two
+identities in one client for the counterparty, B-from-A's-route,
+`no_route` and switch cases, then the bound and the discard, then the
+command line's identity selection; by rust-ui-dev-01, #811 for the
+Add screen and a switch on a device, then Remove and the count from
+the list. Assigned to no one as this note is written: Turn off on
+Android, the assertion's four missing Android cases, and the delta on
+an existing Android profile. Held for the owner's word on whether
+each is carried by name: Move of a route, rename, the notification
+clauses, and the per-identity join.
 
 *Carried from before, unchanged:* C-06, the rendered relayed-path
 indicator (rust-ui-dev-01); the migration notice on a phone, its
