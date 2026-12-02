@@ -329,6 +329,98 @@ fn an_endpoint_set_leaving_no_identity_enabled_is_refused() {
     host.stop(Duration::from_secs(1)).expect("stops");
 }
 
+/// PLAN §30 EXIT GATE (b), WITH THE OTHER IDENTITY ADDED: the first
+/// identity may be turned off once another is enabled, and the other is
+/// one `admin.endpoints.add` made -- the Android case, where nothing is
+/// authored beside `human`. Each claim is the assertion naming it:
+/// "the only identity, disabled" -- refused `InvalidArgument` with no
+/// overlay written (the control); "the add" -- `Added`; "the disable
+/// beside an added identity" -- answered `Ok` and the overlay written;
+/// "the restart" -- the composed-profile check passes with the authored
+/// entry disabled and the added one enabled (`host` starts); "rows" --
+/// `human` listed disabled, the added endpoint enabled; "leases" -- the
+/// added endpoint is granted and `human` refused `EndpointDisabled`.
+/// The key is TEST-ONLY, minted at filesystem custody under a tempdir.
+#[test]
+fn the_first_identity_is_turned_off_beside_an_added_one() {
+    use interweave_local_client_api::{DataCapability, DataSessionBinding as _, SessionRequest};
+    use interweave_transport_api::TransportError;
+    let app = app();
+    let paths = provision(&app.dir, &document("embedded-android", false));
+    let bounded = Duration::from_secs(5);
+    let human = interweave_test_support::endpoint_keys::endpoint_id("human");
+    let lease = |host: &EmbeddedHost, endpoint: &interweave_transport_api::EndpointId| {
+        let request = SessionRequest::new(
+            "human-client",
+            Some(endpoint.clone()),
+            [DataCapability::Events],
+        )
+        .expect("in bounds");
+        host.runtime()
+            .block_on(async { tokio::time::timeout(bounded, host.binding().open(request)).await })
+            .expect("a lease answers within the bound")
+            .map(drop)
+    };
+    let admin_port = |host: &EmbeddedHost| {
+        host.runtime()
+            .block_on(host.binding().admin([AdminCapability::Endpoints].into()))
+            .expect("an admin port")
+    };
+
+    let host = EmbeddedHost::start(launch(&app.dir)).expect("starts");
+    let overlay = EndpointOverlay::path_for(host.paths());
+    let port = admin_port(&host);
+    assert_eq!(
+        host.runtime()
+            .block_on(port.set_endpoint_enabled(human.clone(), false)),
+        Err(TransportError::InvalidArgument),
+        "the only identity, disabled"
+    );
+    assert!(!overlay.exists(), "nothing written");
+
+    let added = interweave_profile_config::endpoint_key::mint_filesystem(&paths).expect("a key");
+    let key = interweave_profile_config::endpoint_key::key_file_name(&added);
+    assert_eq!(
+        host.runtime()
+            .block_on(port.add_endpoint(key, "agent".to_owned(), vec![])),
+        Ok(interweave_local_client_api::EndpointAddChange::Added(
+            added.clone()
+        )),
+        "the add"
+    );
+    assert!(
+        host.runtime()
+            .block_on(port.set_endpoint_enabled(human.clone(), false))
+            .is_ok(),
+        "the disable beside an added identity"
+    );
+    assert!(overlay.exists(), "the disable is written");
+    drop(port);
+    host.stop(Duration::from_secs(1)).expect("stops");
+
+    let host = EmbeddedHost::start(launch(&app.dir))
+        .expect("the restart: the composed profile holds an enabled identity");
+    let port = admin_port(&host);
+    let mut rows = host
+        .runtime()
+        .block_on(port.leases())
+        .expect("the endpoints")
+        .into_iter()
+        .map(|r| (r.endpoint, r.enabled))
+        .collect::<Vec<_>>();
+    rows.sort_by(|a, b| a.0.as_str().cmp(b.0.as_str()));
+    let mut expected = vec![(human.clone(), false), (added.clone(), true)];
+    expected.sort_by(|a, b| a.0.as_str().cmp(b.0.as_str()));
+    assert_eq!(rows, expected, "rows");
+    lease(&host, &added).expect("the added endpoint is granted");
+    assert!(
+        matches!(lease(&host, &human), Err(TransportError::EndpointDisabled)),
+        "the disabled authored endpoint is refused"
+    );
+    drop(port);
+    host.stop(Duration::from_secs(1)).expect("stops");
+}
+
 /// A FRESH INSTALL: nothing has written `config.yaml`, so the start is
 /// refused naming the read, until the Service provisions the profile
 /// (`profile-config`'s `provision_embedded`, the seam agreed with
