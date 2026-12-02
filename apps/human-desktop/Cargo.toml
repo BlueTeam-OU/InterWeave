@@ -94,6 +94,9 @@ tempfile = { workspace = true }
 # TEST-ONLY: plants a last-front row this build cannot read
 # (tests/roster.rs).
 rusqlite = { workspace = true }
+# app-core's scripted device, compiled into tests/replacing.rs by path:
+# its test cipher answers its secret in the key seam's own wrapper.
+zeroize = { version = "1", default-features = false, features = ["alloc"] }
 
 [target.'cfg(unix)'.dev-dependencies]
 # The monotonic clock of src/trace.rs, whose unit tests run without

@@ -3782,6 +3782,7 @@ dependencies = [
  "slint",
  "tempfile",
  "tokio",
+ "zeroize",
 ]
 
 [[package]]
