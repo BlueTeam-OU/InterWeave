@@ -8977,6 +8977,12 @@ what the batch builds and what it leaves.
   transaction; the trust copy alone resumes peer by peer. It copies
   the peers both of the old identity's lists hold, in the inbound
   answer's order, both directions for each.
+- **The copy keeps the per-peer bound, and says nothing.** A route
+  that would take the new identity past 64 remote endpoints of one
+  PeerId is skipped, the rest copied (ruled the same day, REPLY
+  01a2380e-3c9e; STATE.md's replacement paragraph). A limit carried
+  by name: the person is told of no skipped route, and the old
+  identity's Remove then deletes the one row that held it.
 - **The "may have left" arm is still not built.** Step 2 carries it
   from §29; this batch reads the two arms that have a record, a
   share recorded and an own-card row still pending. A card cancelled
