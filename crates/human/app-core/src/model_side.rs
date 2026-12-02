@@ -1111,10 +1111,13 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
         match told {
             AddTold::Offered => form.seed_told(true),
             // A Create refused for the seed began no add: the form stops
-            // running and its seed follows the roster's. Only these two
-            // end a running Create: `WaitsSeed`/`NoSeed` also answer an
-            // `Opened` or a poll, and one of those landing after the
-            // Create was sent must not end the add the roster then starts.
+            // running and its seed follows the roster's
+            // (`a_create_told_the_seed_is_not_answered_is_not_running`).
+            // Of the seed's answers only these two end a running Create:
+            // `WaitsSeed`/`NoSeed` also answer an `Opened` or a poll, and
+            // one of those landing after the Create was sent must not end
+            // the add the roster then starts
+            // (`a_stale_seed_told_does_not_end_a_running_create`).
             AddTold::CreateNoSeed => form.create_refused_for_seed(false),
             AddTold::CreateWaitsSeed => form.create_refused_for_seed(true),
             AddTold::NoSeed => form.seed_told(false),

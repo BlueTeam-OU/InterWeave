@@ -263,7 +263,11 @@ pub enum AddTold {
     /// A Create was refused because the seed is not answered and the
     /// form's own ask runs: [`Self::WaitsSeed`]'s meaning, told only in
     /// answer to a Create, so that a running Create ends on this and
-    /// never on a `WaitsSeed` that answers an [`AddAct::Opened`].
+    /// never on a `WaitsSeed` that answers an [`AddAct::Opened`]
+    /// (`add_is_offered_only_once_the_first_seed_answered` and
+    /// `a_create_before_the_new_rosters_seed_answers_waits_and_the_next_runs`
+    /// in app-core's `tests/adding.rs`; `ModelSide`'s
+    /// `a_stale_seed_told_does_not_end_a_running_create`).
     CreateWaitsSeed,
     /// A Create was refused because the seed is not answered and the
     /// form asks none: [`Self::NoSeed`]'s meaning, told only in answer to
