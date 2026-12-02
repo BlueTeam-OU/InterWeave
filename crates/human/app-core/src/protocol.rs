@@ -500,9 +500,11 @@ pub enum IdentityTold {
     /// list's predicate, and whether it holds own card rows not yet
     /// accepted, for the Replace dialog (§5.2, `KeyReplaceListOver` past
     /// `SHARE_AGAIN_CAP`, `KeyReplacePending`). Told once for every
-    /// [`IdentityAct::ReplaceAsked`] that reaches a held identity, read or
-    /// not, so the dialog never waits on a count that is not coming
-    /// (`a_count_that_cannot_be_read_is_told_as_none`).
+    /// [`IdentityAct::ReplaceAsked`] that reaches a held identity whose
+    /// rows no Remove deleted this run, read or not, so the dialog never
+    /// waits on a count that is not coming
+    /// (`a_count_that_cannot_be_read_is_told_as_none`). For an identity
+    /// not held, or one whose rows a Remove deleted, nothing is told.
     ReplaceCount {
         /// The identity the dialog is on.
         identity: EndpointId,
