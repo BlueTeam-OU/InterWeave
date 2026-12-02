@@ -902,9 +902,11 @@ mod tests {
     }
 
     /// The front's place in the held list is the one the window shows:
-    /// none before the hub said, then the start's, then a switch's.
-    /// Mutation: `front_index` answering `Some(0)` fails the
-    /// `Some(1)` assert.
+    /// none before the hub said, then the start's, then a switch's, a
+    /// switch no facade took included, as the window shows it.
+    /// Mutations: `front_index` answering `Some(0)` fails the `Some(1)`
+    /// assert; answering the hub's last told front rather than the model
+    /// side's fails the handed-back assert.
     #[test]
     fn the_front_index_follows_a_switch() {
         let mut side = ViewSide::new(|| ModelSide::new(Blank, Blank));
@@ -917,6 +919,16 @@ mod tests {
         assert_eq!(side.front_index(), Some(1), "the start's front");
         assert!(side.switch(&me(), |_| Ok(())));
         assert_eq!(side.front_index(), Some(0), "after the switch");
+
+        let mut handed = ViewSide::new(|| ModelSide::new(Blank, Blank));
+        handed
+            .apply(ToView::Held(Held {
+                held: vec![me(), other()],
+                front: me(),
+            }))
+            .expect("applied");
+        assert!(handed.switch(&other(), Err));
+        assert_eq!(handed.front_index(), Some(1), "handed back: as shown");
     }
 
     #[test]
