@@ -523,6 +523,11 @@ pub enum IdentityFocus {
     /// The block's line under the actions: a run ended failed or not
     /// known.
     ReplaceAfter,
+    /// The title of the page of [`Identities::replace_focus_page`]: a
+    /// Replace confirmed was refused while its block draws no action and
+    /// no line that takes focus (`KeyNoNewKey` is text, not a stop, §8),
+    /// so focus goes where §4.1's page opens it.
+    ReplaceTitle,
     /// `KeyReplaced` on the new identity's card page: the replacement is
     /// done (§5.4).
     KeyReplaced,
@@ -931,6 +936,12 @@ struct ChangeState {
     replace_dialog: Option<ReplaceDialog>,
     /// The page a replacement's focus request is about.
     replace_page: Option<IdentityKey>,
+    /// A Replace or Finish replacing asked of the root -- confirmed in its
+    /// dialog, or pressed where none opens -- until the root tells where
+    /// it stands, asks its count, or refuses it: a refusal then finds
+    /// focus a control the block still draws
+    /// (`a_refusal_after_the_confirm_lands_focus_on_the_block`).
+    replace_asked: Option<IdentityKey>,
     /// `KeyReplaced`, this session's, on the new identity's page until
     /// that page is left: the new identity and the old one's name.
     replaced: Option<(IdentityKey, String)>,
@@ -1399,6 +1410,7 @@ impl Identities {
                     return FrontOutcome::Unchanged;
                 };
                 let told = dialog.told();
+                self.change.replace_asked = Some(dialog.key.clone());
                 match dialog.kind {
                     ReplaceDialogKind::Replace => FrontOutcome::Replacing {
                         key: dialog.key,
@@ -1974,6 +1986,21 @@ impl Identities {
             .any(|(_, s)| *s == ReplaceStanding::Running)
     }
 
+    /// Whether a Replace or Finish replacing pressed now would be refused
+    /// for what else runs: a replacement or a settle of any identity, or a
+    /// Remove, as the root refuses both (identity-key §5.3: one act at a
+    /// time). While it holds, the block offers neither action on any
+    /// identity
+    /// (`while_another_replacement_or_a_remove_runs_no_replace_is_offered`).
+    fn replace_held_off(&self) -> bool {
+        self.replacement_runs()
+            || self
+                .change
+                .remove
+                .as_ref()
+                .is_some_and(RemoveDialog::is_running)
+    }
+
     /// Whether Replace with a new identity is offered on `h` by what it
     /// is (identity-key §5.1): on a root that changes identities, an
     /// added identity -- never the first, which this build does not
@@ -2019,6 +2046,7 @@ impl Identities {
             problem,
             &isolated(&h.name()),
             self.offers_replace(h),
+            self.replace_held_off(),
             self.standing(key),
             new_of.as_deref(),
             &|k| self.isolated_name(k),
@@ -2042,6 +2070,7 @@ impl Identities {
                 if self.standing(&key) == Some(&ReplaceStanding::Unknown) {
                     // A record is kept: Replace settles it, no dialog and
                     // no second key (§5.3).
+                    self.change.replace_asked = Some(key.clone());
                     return FrontOutcome::Replacing { key, told: 0 };
                 }
                 let newer = self
@@ -2051,7 +2080,10 @@ impl Identities {
                 self.change.replace_dialog = Some(ReplaceDialog::replace(key.clone(), name, newer));
                 FrontOutcome::ReplaceAsked(key)
             }
-            ReplaceActionKind::Finish => FrontOutcome::Finishing { key, told: None },
+            ReplaceActionKind::Finish => {
+                self.change.replace_asked = Some(key.clone());
+                FrontOutcome::Finishing { key, told: None }
+            }
             ReplaceActionKind::OpenNew(new) => {
                 if self.get(&new).is_none() {
                     return FrontOutcome::Unchanged;
@@ -2093,6 +2125,7 @@ impl Identities {
         if self.get(key).is_none() || self.change.replace_dialog.is_some() {
             return;
         }
+        self.change.replace_asked.take_if(|k| k == key);
         let name = self.isolated_name(key);
         self.change.replace_dialog = Some(ReplaceDialog::finish(key.clone(), name, matching));
         self.change.replace_page = Some(key.clone());
@@ -2106,6 +2139,7 @@ impl Identities {
         if self.get(key).is_none() {
             return;
         }
+        self.change.replace_asked.take_if(|k| k == key);
         let at = self.change.replace.iter().position(|(k, _)| k == key);
         let was = at.map(|i| self.change.replace[i].1.clone());
         if let Some(to) = crate::identity_replace::focus_on_change(was.as_ref(), &standing) {
@@ -2134,7 +2168,13 @@ impl Identities {
     }
 
     /// A Replace pressed on `key` was not taken up: nothing changed, and
-    /// a dialog still waiting for its count is dropped.
+    /// a dialog still waiting for its count is dropped. One refused after
+    /// it was confirmed -- its dialog gone, the control that held focus
+    /// with it -- puts focus on what the block draws now: its action,
+    /// else the line a run ending in its standing focuses, else the page's
+    /// title, the block holding no other stop (identity-key §8). It never
+    /// leaves focus where the dialog was
+    /// (`a_refusal_after_the_confirm_lands_focus_on_the_block`).
     pub fn replace_refused(&mut self, key: &IdentityKey) {
         if self
             .change
@@ -2144,6 +2184,22 @@ impl Identities {
         {
             self.change.replace_dialog = None;
         }
+        if self.change.replace_asked.take_if(|k| k == key).is_none() {
+            return;
+        }
+        let Some(block) = self.replace_block(key) else {
+            return;
+        };
+        let to = if block.action.is_some() {
+            IdentityFocus::ReplaceAction
+        } else {
+            let was = ReplaceStanding::Running;
+            let now = self.standing(key).unwrap_or(&ReplaceStanding::Offered);
+            crate::identity_replace::focus_on_change(Some(&was), now)
+                .unwrap_or(IdentityFocus::ReplaceTitle)
+        };
+        self.change.replace_page = Some(key.clone());
+        self.ask_focus(to);
     }
 
     /// The replacement of `old` by `new` is done (§5.4), told after the
