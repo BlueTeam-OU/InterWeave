@@ -786,13 +786,15 @@ channels: {{ desired: [] }}
 
     /// An id the profile does not hold is admitted to `identities remove`
     /// only while a pending-add record names it, and then as
-    /// `Target::Recorded`, never as a held identity; with no record, or
-    /// records that cannot be read, it is refused as `identity` refuses
-    /// it. A record never admits an alias, a later authored entry or the
-    /// first identity, and a held identity's records are not read.
+    /// `Target::Recorded`, never as a held identity; with no record it is
+    /// refused as `identity` refuses it, and with records that cannot be
+    /// read it is the store's failure (exit 5), never an unknown id. A
+    /// record never admits an alias, a later authored entry or the first
+    /// identity, and a held identity's records are not read.
     /// Mutations: `removable` admitting an unknown id with no record read
-    /// -- the second and third cases are admitted; refusing every unknown
-    /// id -- the first is refused.
+    /// -- the second case is admitted; refusing every unknown id -- the
+    /// first is refused; an unread record refused as unknown -- the third
+    /// fails.
     #[test]
     fn an_unknown_id_is_admitted_to_remove_only_by_a_record_naming_it() {
         use crate::identities::{Target, removable};
@@ -806,19 +808,20 @@ channels: {{ desired: [] }}
             Ok(Target::Recorded { id, .. }) if id == ghost
         ));
         let unknown = identity(&profile, &selector(&text)).expect_err("the control");
-        for (case, records) in [
-            ("no record", Ok(vec![endpoint_id("other")])),
-            ("unread", Err(StoreError::Degraded)),
-        ] {
-            match removable(&profile, &selector(&text), || records) {
-                Err(Failure::Refused(why)) => assert_eq!(
-                    format!("{:?}", Failure::Refused(why)),
-                    format!("{unknown:?}"),
-                    "{case}"
-                ),
-                other => panic!("{case}: {other:?}"),
-            }
+        match removable(&profile, &selector(&text), || {
+            Ok(vec![endpoint_id("other")])
+        }) {
+            Err(Failure::Refused(why)) => assert_eq!(
+                format!("{:?}", Failure::Refused(why)),
+                format!("{unknown:?}"),
+                "no record"
+            ),
+            other => panic!("no record: {other:?}"),
         }
+        assert!(matches!(
+            removable(&profile, &selector(&text), || Err(StoreError::Degraded)),
+            Err(Failure::Store(why)) if why.contains("pending adds could not be read")
+        ));
         let every = || {
             Ok(vec![
                 endpoint_id("ghost"),

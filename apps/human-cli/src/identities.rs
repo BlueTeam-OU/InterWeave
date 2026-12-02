@@ -491,13 +491,18 @@ impl Target {
 /// entry for an add the daemon never applied -- is admitted when a
 /// pending-add record names it in `records`, which `main` reads without
 /// the lock (`pending_adds_read_only`), so the confirmed remove can settle
-/// it; with no record naming it, or records that cannot be read, it is
-/// refused as unknown, still before the lock
-/// (`an_unknown_id_no_record_names_is_refused_before_the_lock` in
-/// `tests/process.rs`). Under the lock [`recheck`] reads the records again.
+/// it; with no record naming it, it is refused as unknown, still before
+/// the lock (`an_unknown_id_no_record_names_is_refused_before_the_lock` in
+/// `tests/process.rs`). Records that cannot be read are no word that no
+/// record names it, so that is the store's failure, as [`recheck`] says
+/// it under the lock: a profile with no store, or one from before the
+/// record's table, reads as no record and stays an unknown id
+/// (`an_unknown_id_is_admitted_to_remove_only_by_a_record_naming_it`).
+/// Under the lock [`recheck`] reads the records again.
 ///
 /// # Errors
-/// [`Failure::Refused`].
+/// [`Failure::Refused`]; [`Failure::Store`] when the records cannot be
+/// read.
 pub(crate) fn removable(
     profile: &crate::startup::Profile,
     selector: &interweave_profile_config::EndpointSelector,
@@ -506,10 +511,7 @@ pub(crate) fn removable(
     let id = match crate::startup::named(profile, selector)? {
         crate::startup::Named::Identity(id) => id,
         crate::startup::Named::UnknownId(id, unknown) => {
-            return match records() {
-                Ok(named) if named.contains(&id) => Ok(Target::Recorded { id, unknown }),
-                _ => Err(unknown),
-            };
+            return recheck(Target::Recorded { id, unknown }, records);
         }
     };
     if id == profile.store_identity {
