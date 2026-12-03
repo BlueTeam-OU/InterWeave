@@ -408,24 +408,19 @@ where
     /// lends a place the daemon may still count (`LOCAL-CLIENT.md` §5,
     /// A 2026-12-02; `a_held_ports_close_awaits_the_port_it_holds`). A
     /// transient port holds no connection: `Ok` at once.
-    fn close(self) -> impl Future<Output = Result<(), TransportError>> + Send
-    where
-        Self: Sized,
-    {
-        async move {
-            match self.kind {
-                Kind::Held(Held {
-                    port,
-                    _slot: slot,
-                    _standing: standing,
-                }) => {
-                    let answer = port.close().await;
-                    drop(slot);
-                    drop(standing);
-                    answer
-                }
-                Kind::Transient { .. } => Ok(()),
+    async fn close(self) -> Result<(), TransportError> {
+        match self.kind {
+            Kind::Held(Held {
+                port,
+                _slot: slot,
+                _standing: standing,
+            }) => {
+                let answer = port.close().await;
+                drop(slot);
+                drop(standing);
+                answer
             }
+            Kind::Transient { .. } => Ok(()),
         }
     }
 
