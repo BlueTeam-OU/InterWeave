@@ -729,6 +729,29 @@ mod tests {
     /// never before a list answered, nor on a partly removed one; and Make
     /// default is not offered on one that is off. Mutation: `can_turn_on`
     /// reading `is_on`, which counts a partly removed identity off --
+    /// Cards §5.2: an identity held but not named by the newest endpoint
+    /// list is not listed off, so it is offered no Turn on, beside one
+    /// the same list names off. Mutation: `listed_off` true for an
+    /// identity the list does not name.
+    #[test]
+    fn an_identity_the_list_does_not_name_is_not_listed_off() {
+        let abc = ["a", "b", "c"];
+        let mut held = holding(&abc, Some("b"));
+        held[2].state = IdentityState::Unavailable;
+        let mut m = Identities::new();
+        m.set_changes(true);
+        m.held_changed(held).unwrap();
+        m.start(None);
+        m.profile_told(facts(&["a", "b"], &["a"], Some("b")))
+            .unwrap();
+        assert_eq!(
+            offered(&mut m, "a"),
+            vec![PageItem::TurnOn],
+            "the control: the list's off identity"
+        );
+        assert!(!offered(&mut m, "c").contains(&PageItem::TurnOn));
+    }
+
     /// Turn on offered on `d`.
     #[test]
     fn turn_on_is_offered_on_any_identity_that_is_off() {

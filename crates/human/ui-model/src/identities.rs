@@ -1869,8 +1869,9 @@ impl Identities {
     /// snackbar replaces whatever is up, naming the identity; a Turn off
     /// done offers Undo, which turns it on again, and a Turn on, or an
     /// Undo, done offers none (cards §5.2). Focus stays on the overflow
-    /// button, which a Turn off or Turn on never leaves empty. An end of
-    /// no such change running for `key` does nothing.
+    /// button while it is drawn (`change_ended` moves it to the
+    /// title when not; `an_identity_that_is_off_is_listed_as_off_and_cannot_send`).
+    /// An end of no such change running for `key` does nothing.
     pub fn enabled_ended(&mut self, key: &IdentityKey, on: bool, ending: DefaultEnding) {
         let Some(change) = self
             .change
@@ -3047,7 +3048,9 @@ impl Identities {
     }
 
     /// Whether the newest endpoint list names `h` turned off: never before
-    /// a list answered, nor for an identity the list does not name.
+    /// a list answered (`turn_on_is_offered_on_any_identity_that_is_off`),
+    /// nor for an identity the list does not name
+    /// (`an_identity_the_list_does_not_name_is_not_listed_off`).
     fn listed_off(&self, h: &HeldIdentity) -> bool {
         self.change
             .profile
