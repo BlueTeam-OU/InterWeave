@@ -773,3 +773,33 @@ fn a_share_again_row_over_a_change_asks_first() {
     assert_eq!(view.window().get_cards_page(), CardsPage::None, "page left");
     assert!(view.window().get_share_open(), "the share sheet");
 }
+
+/// §5.4 and §8 beside a key problem: a replacement that ends while the
+/// new identity's key reads as unusable (not opened yet, as Finish
+/// replacing at a later start can find it) still draws `KeyReplaced` on
+/// the new identity's page, and the focus the replacement asks lands on
+/// it, read before the key block, Tab going on into it. Mutation:
+/// `KeyReplaced` drawn under the fingerprint row alone -- no line, and
+/// focus asked of a control that is not drawn.
+#[test]
+fn key_replaced_is_drawn_beside_a_key_problem() {
+    let (mut view, mut model) = lost_b(KeyProblem::NotNow);
+    model.identities_mut().replaced(&key("b"), name("x"));
+    turn(&mut view, &mut model);
+    let replaced = en(UiText::KeyReplaced)
+        .replace("{new}", &name("b"))
+        .replace("{old}", &name("x"));
+    assert!(shows(&view, &replaced), "the line");
+    assert!(shows(&view, en(UiText::TryAgain)), "control: the key block");
+    assert!(
+        !shows(&view, en(UiText::Fingerprint)),
+        "control: no fingerprint row"
+    );
+    assert_eq!(focus_id(&view), "own-key-replaced");
+    // Read before the key block, and Tab goes on into it.
+    press(&view, Key::Tab);
+    slint::platform::update_timers_and_animations();
+    assert_eq!(focus_id(&view), "own-key-try", "Tab goes on to Try again");
+    let cut = common::ring_cut(view.window()).expect("a ring");
+    assert!(cut.is_empty(), "{cut:#?}");
+}

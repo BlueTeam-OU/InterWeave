@@ -8983,17 +8983,21 @@ export component AppWindow inherits Window {
                                     focus-wanted: root.focus-target == "own-key-fingerprint";
                                     focused(k) => { root.focus-id = k; }
                                 }
-                                // KeyReplaced, this session's, announced by
-                                // being focused (identity-key section 8).
-                                if root.own-key-replaced != "": FocusLine {
-                                    text: root.own-key-replaced;
-                                    font-size: Type.body-medium;
-                                    rtl: root.rtl;
-                                    focus-key: "own-key-replaced";
-                                    focus-seq: root.focus-seq;
-                                    focus-wanted: root.focus-target == "own-key-replaced";
-                                    focused(k) => { root.focus-id = k; }
-                                }
+                            }
+                            // KeyReplaced, this session's, announced by being
+                            // focused (identity-key section 8): under the
+                            // fingerprint row, and drawn as well where the new
+                            // key reads as unusable, so that the focus the
+                            // replacement asks always has its line
+                            // (`key_replaced_is_drawn_beside_a_key_problem`).
+                            if root.own-key-replaced != "" && root.page-key-missing == "": FocusLine {
+                                text: root.own-key-replaced;
+                                font-size: Type.body-medium;
+                                rtl: root.rtl;
+                                focus-key: "own-key-replaced";
+                                focus-seq: root.focus-seq;
+                                focus-wanted: root.focus-target == "own-key-replaced";
+                                focused(k) => { root.focus-id = k; }
                             }
                             // The key cannot be used (design/2026-10-24-identity-key.md
                             // section 4.1): the warning, the reason, what it
