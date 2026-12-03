@@ -234,7 +234,7 @@ look like a Join that did nothing.
 Each refusal is shown on the Join page, under the field, with the
 `JoinRefusedLead`, id, reason shape of §5.1, step 3. The field keeps
 its text, and focus goes to the field with the caret at the end (§10,
-F2). Nothing is written in any case of this section.
+F2). No stored join is written in any case of this section.
 
 ### 6.1 No session
 
@@ -317,8 +317,10 @@ identity's 64 stored joins (§6.2), not the device's limit (§14, Q1).
 
 **Posts a failed Join took.** In both cases above, a post of the
 channel that reached the identity while the Join was in flight was
-committed (a Join in flight counts as its stored join, STATE.md) and
-stays as unread content does; no stored join is written. Such a
+committed (a Join in flight counts as its stored join) and stays as
+unread content does; no stored join is written. STATE.md rules this
+where the commit fails; for a lost answer it is architect-cto's INFO
+01a239b9, point 2. Such a
 channel is listed while it holds an unread or kept post, as a left
 channel is (§7.3), and drawn as one with two differences, since the
 identity never held it: its Chats row's second line ends with
@@ -355,7 +357,10 @@ offered (the item is absent, not disabled) when:
   is the process's on the desktop and the command line, and the
   service's on Android, where a stop and start of the service is a
   new reading (architect-cto's INFO 01a239b9, point 3).
-- the identity has already left the channel (§7.3).
+- the identity has already left the channel (§7.3);
+- the identity holds no stored join of the channel and never left it,
+  the channel being listed only for posts a failed Join took (§6.4).
+  STATE.md offers Leave only for a channel a stored join stands for.
 
 A direct conversation's overflow never shows Leave.
 
@@ -540,11 +545,11 @@ first is for a count of 1 and the second for any other count.
 | `JoinAs` | You are joining as {identity}. | under the title (N15) | which identity joins |
 | `ChannelIdField` | Channel ID | the field's label | the thing to type |
 | `ChannelIdHelp` | Use only the letters a to z and A to Z, the digits 0 to 9, and the symbols . _ : / - in a channel ID. Start it with a letter or a digit. Capital and small letters are different. | under the field | what a channel ID may hold; that case matters; not the byte limit |
-| `JoinAction` | Join | the page's primary | the act |
+| `JoinAction` | Join | the page's primary; the button at the end of `ChannelNotHeldLine` (§6.4) | the act |
 | `JoinClose` | Close | back arrow's accessible name | closes without joining |
 | `Joining` | Joining {channel} | Join's accessible name while it runs | that it is under way |
 | `ChannelIdNeeded` | Type a channel ID. | under the field | the field is empty |
-| `JoinRefusedLead` | Not joined: | first of the three refusal texts on the Join page (§6), first of the two on the Join again line (§7.3) | nothing was joined |
+| `JoinRefusedLead` | Not joined: | first of the three refusal texts on the Join page (§6), first of the two on the Join again line (§7.3) and on `ChannelNotHeldLine` (§6.4) | nothing was joined |
 | `ChannelIdTooLong` | A channel ID has at most 128 characters. This one has {count}. | refusal reason | the limit and the count |
 | `ChannelIdFirst` | A channel ID starts with a letter or a digit. | refusal reason | what the first character must be |
 | `ChannelIdChar` | "{char}" at position {position} is not allowed in a channel ID. | refusal reason, for any character but a space | which character, and where |
@@ -554,7 +559,7 @@ first is for a count of 1 and the second for any other count.
 | `JoinNoSession` / `JoinNoSessionAs` | You are not connected now. Try again when you are connected. / {identity} is not connected now. Try again when {identity} is connected. | refusal reason (§6.1) | not connected now; nothing was joined |
 | `JoinLimit` / `JoinLimitAs` | You have joined as many channels as you can. Leave one to join another. / {identity} has joined as many channels as one identity can join. Leave one to join another. | in place of Join (§6.2) | the limit is this identity's; leaving one frees room; no number |
 | `JoinRefusedSession` | This device could not join the channel. Nothing was saved. | refusal reason (§6.3) | refused; nothing saved |
-| `JoinFailed` | Nothing was saved. Choose Join to try again. | under the field (§6.4) | nothing saved; Join again is safe; "not joined" is said by `JoinRefusedLead` before it (§6) |
+| `JoinFailed` | Nothing was saved. Choose Join to try again. | under the field (§6.4); in `ChannelNotHeldLine` after "Not joined:" (§6.4) | no join saved; Join again is safe; "not joined" is said by `JoinRefusedLead` before it (§6) |
 | `JoinAgainFailed` | Nothing was saved, so it is safe to choose Join again. | in a left channel's line, in place of `ChannelLeftLine` (§7.3) | as `JoinFailed`, naming Join again, the only button there |
 | `ConfirmJoined` | Joined {channel} | snackbar | it worked |
 | `ChannelNoPostsYet` | No posts yet | an empty channel's row and conversation | joined, nothing yet; not an error |
@@ -590,6 +595,7 @@ Identities §11's keys hold. Tab order:
 | Join page | back arrow, title, `JoinAs` or §6.1's line, the field, the helper, the refusal when shown, Join or `JoinLimit` |
 | Leave dialog | title, body, Cancel, Leave |
 | a left channel | as a conversation, with `ChannelLeftLine` and Join again in the composer's place |
+| a channel never joined (§6.4) | as a conversation, with `ChannelNotHeldLine` and Join in the composer's place |
 | a refused channel's conversation | as a conversation, with `ChannelNotJoinedLine` and Try again in the composer's place |
 
 **Focus table.** One row per case. The numbers are this note's.
@@ -603,8 +609,8 @@ Identities §11's keys hold. Tab order:
 | F5 | §6.1's line replaces `JoinAs`, or goes, while the page is open | does not move; if Join had focus and becomes disabled, the field | keyboard, with the identity made to lose its lease |
 | F6 | the Leave dialog opens / closes on Cancel | Cancel / the overflow button | keyboard |
 | F7 | Leave done | Join again, at the end of `ChannelLeftLine` | keyboard |
-| F8 | Join again, or §8's Try again, done | the composer field | keyboard |
-| F9 | Join again, or §8's Try again, refused | stays on the button, the new reason announced once | keyboard; desktop screen reader |
+| F8 | Join again, the not-joined line's Join (§6.4), or §8's Try again, done | the composer field | keyboard |
+| F9 | Join again, the not-joined line's Join (§6.4), or §8's Try again, refused | stays on the button, the new reason announced once | keyboard; desktop screen reader |
 | F10 | `LeaveFailed`'s Try again | as Leave from the dialog: F7 when done | keyboard |
 | F11 | the Join page closes with nothing changed (Back, Escape, the back arrow) | the Chats menu's button (`AppOptions`), the opener of the menu Join was chosen from | keyboard, both layouts |
 | F12 | Leave runs (§7.2) | stays on Leave, read as `Leaving`; Tab does not reach the disabled Cancel | keyboard; desktop screen reader, with the store made slow to answer |
@@ -657,11 +663,13 @@ observable on the running build, on the desktop and on Android.
    and the session holds no join of the channel afterwards. The same
    seam under Join again on a left channel shows "Not joined:" then
    `JoinAgainFailed`, and never `JoinFailed`.
-8b. With item 8's seam and a post sent to the channel while the Join
-   is in flight: after `JoinFailed`, the post is in the identity's
+8b. With the store made to hold the stored join's commit until a post
+   of the channel has been taken, and then to refuse it: after
+   `JoinFailed`, the post is in the identity's
    Chats as an unread post of the channel, whose row ends with
    `ChannelNotHeldTag`, and whose conversation shows
-   `ChannelNotHeldLine` with Join; no stored join exists.
+   `ChannelNotHeldLine` with Join; its overflow offers no Leave; no
+   stored join exists.
 9. Leave under B: the dialog shows `LeaveKeepsUnread` and
    `LeaveKeepsKept` with B's unread and kept counts, `LeavePending`
    with the count of B's posts not yet sent to the channel (absent
