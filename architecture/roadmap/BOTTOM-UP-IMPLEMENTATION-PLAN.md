@@ -9134,8 +9134,9 @@ replacement's confirmation says, where the old identity holds a
 stored join, that the new identity joins none of the old one's
 channels, a clause built with the join and not with the replacement,
 and, where the first identity is the one replaced and the
-configuration names a channel, that no identity joins those channels
-afterwards, a clause built with the first identity's replacement.
+configuration names a channel, that the configuration joins those
+channels for no identity afterwards, an identity holding one only by a
+Join of its own, a clause built with the first identity's replacement.
 
 *Carried from before, unchanged:* C-06, the rendered relayed-path
 indicator (rust-ui-dev-01); the migration notice on a phone, its
