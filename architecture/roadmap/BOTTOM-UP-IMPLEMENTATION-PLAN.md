@@ -9277,9 +9277,11 @@ fleet's, updated together.
   are `direct-v3` and `ipc-v3`; under `architecture/contracts/schemas/`
   8 files were added and 29 changed.
 
-*What the notes say first:* a `v0.4.0` node and a `v0.5.0` node do
-not talk, so the nodes of one deployment are updated together; and
-the update discards the messages and proposals named above.
+*What the notes say first:* a `v0.4.0` node and a `v0.5.0` node
+exchange no direct message and no endpoint-directory query, so the
+nodes of one deployment are updated together; and the update discards
+the messages and proposals named above. The notes say nothing of
+broadcast between the two until it is measured (below).
 
 *Not verified by this draft:* the published `v0.4.0` binary against
 `main`, on direct or on broadcast (`tools/ci/previous-builds.txt`
