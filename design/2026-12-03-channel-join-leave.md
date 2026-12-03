@@ -353,7 +353,9 @@ Leave opens a dialog. It does not leave at once with an undo:
     both, when the conversation shows posts that are read and not kept
     (§7.3):
     - holding no unread and no kept post, `LeaveReadGo`: those posts
-      are no longer shown once the person closes the conversation;
+      are no longer shown once the person closes the conversation.
+      They can go sooner through the session's bound (identities
+      §5.4, start-window §7.1);
     - holding an unread or kept post, `LeaveReadGoLater`: those posts
       are no longer shown once nothing unread or kept is left here and
       the person closes the conversation, or once the app's process
@@ -417,14 +419,18 @@ person waiting for it, and its outcome is the last bullet's.
   identities held) says that the identity has left the channel, with
   **Join again** (`JoinAgain`) at its end. Join again runs §5.1 from
   step 4 for this ChannelId, with §5.2's feedback in the button and the
-  refusals of §6 shown in that line in place of `ChannelLeftLine`.
+  refusals of §6 shown in that line in place of `ChannelLeftLine`,
+  each with `JoinRefusedLead` ("Not joined:") in front of its reason,
+  as under the Join page's field.
 - **On Chats**, the conversation stays listed while it holds an unread
   or kept post, and no longer (STATE.md). Its second line ends with
   `ChannelLeftTag` ("Channel left") in words, never by an icon alone.
   Hide conversation works on it as on any row. **The open conversation
   is the one exception**: it stays open as it was, read posts included,
   until the person closes it, so that nothing vanishes under the
-  person's eyes. After that, a left channel with nothing unread and
+  person's eyes, except what the session's bound drops, as in any open
+  conversation (start-window §7.1; the bound and its order are
+  unchanged). After that, a left channel with nothing unread and
   nothing kept is not on the list, and its read posts are not shown
   again. The dialog said so before the act (`LeaveReadGo`). A left
   channel that stays listed, holding an unread or kept post, shows its
