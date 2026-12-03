@@ -643,9 +643,12 @@ observable on the running build, on the desktop and on Android.
 9a. Join again refused. Setup, as in 11, so that it does not depend
    on whether a channel two identities joined counts once: with two
    identities held, B leaves a channel that no other identity has
-   joined; then `max_subscriptions` is set to the number of channels
-   the device holds after that Leave, and the client restarted with
-   the left conversation still listed (an unread post in it). Join
+   joined; then `max_subscriptions` is set to the number of distinct
+   channels the device holds after that Leave (each channel once,
+   `channels.desired` included), and the transport restarted so that
+   the limit takes effect: on the desktop the daemon and the client,
+   on Android the app with its service stopped. The left conversation
+   stays listed across it (an unread post in it). Join
    again on it shows, in place of `ChannelLeftLineAs`, "Not joined:"
    followed by `JoinRefusedSession`'s text, with no id between them,
    and writes nothing.
