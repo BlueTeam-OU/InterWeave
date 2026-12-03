@@ -640,10 +640,15 @@ observable on the running build, on the desktop and on Android.
    shown until it is closed; after it is closed, the channel's Chats
    row is there only if something unread or kept remains, and the same
    holds after a restart.
-9a. Join again refused: with `max_subscriptions` reached, Join again
-   on a left channel shows, in place of `ChannelLeftLine`, "Not
-   joined:" followed by `JoinRefusedSession`'s text, with no id
-   between them, and writes nothing.
+9a. Join again refused. Setup, as in 11, so that it does not depend
+   on whether a channel two identities joined counts once: with two
+   identities held, B leaves a channel that no other identity has
+   joined; then `max_subscriptions` is set to the number of channels
+   the device holds after that Leave, and the client restarted with
+   the left conversation still listed (an unread post in it). Join
+   again on it shows, in place of `ChannelLeftLineAs`, "Not joined:"
+   followed by `JoinRefusedSession`'s text, with no id between them,
+   and writes nothing.
 9b. Leave held on the queue: with a command held ahead of Leave's
    delete on the facade's queue for more than 5 seconds, Leave ends
    with `LeaveFailed`, and nothing was changed: the stored join still
