@@ -794,7 +794,7 @@ mod tests {
         m.act(IdentityIntent::TurnOff(key("a")), false);
         m.profile_told(facts(&ab, &["a"], Some("b"))).unwrap();
         m.enabled_ended(&key("a"), false, DefaultEnding::Done);
-        assert_eq!(snackbar(&m), Some(format!("{} turned off", name("a"))));
+        assert_eq!(snackbar(&m), Some(format!("The identity {} is now turned off", name("a"))));
         assert_eq!(
             m.change_undo(),
             Some(SnackbarUndo {
@@ -889,7 +889,7 @@ mod tests {
         );
         m.profile_told(facts(&ab, &[], Some("b"))).unwrap();
         m.enabled_ended(&key("a"), true, DefaultEnding::Done);
-        assert_eq!(snackbar(&m), Some(format!("{} turned on", name("a"))));
+        assert_eq!(snackbar(&m), Some(format!("The identity {} is now turned on", name("a"))));
         assert_eq!(m.change_undo(), None);
     }
 
@@ -906,12 +906,12 @@ mod tests {
             (
                 false,
                 DefaultEnding::Refused,
-                "Could not turn off {}. Nothing was changed.",
+                "Could not turn off the identity {}. Nothing was changed.",
             ),
             (
                 false,
                 DefaultEnding::Unknown,
-                "Could not tell whether {} was turned off. This page shows the result once it is known.",
+                "Could not tell whether the identity {} is now turned off. This page shows the result once it is known.",
             ),
         ];
         for (on, ending, text) in cases {
@@ -927,11 +927,11 @@ mod tests {
         for (ending, text) in [
             (
                 DefaultEnding::Refused,
-                "Could not turn on {}. Nothing was changed.",
+                "Could not turn on the identity {}. Nothing was changed.",
             ),
             (
                 DefaultEnding::Unknown,
-                "Could not tell whether {} was turned on. This page shows the result once it is known.",
+                "Could not tell whether the identity {} is now turned on. This page shows the result once it is known.",
             ),
         ] {
             let mut m = model(&ab, Some("b"));

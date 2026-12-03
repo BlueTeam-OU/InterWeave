@@ -210,7 +210,7 @@ async fn turn_off_the_first_identity_once_another_is_on() {
     window
         .until(
             "ConfirmIdentityOff",
-            |e: &Element| e.name.ends_with("\u{2069} turned off"),
+            |e: &Element| e.name.ends_with("\u{2069} is now turned off"),
             &log,
         )
         .await;
@@ -292,7 +292,7 @@ async fn turn_off_the_first_identity_once_another_is_on() {
     window
         .until(
             "ConfirmIdentityOn",
-            |e: &Element| e.name.ends_with("\u{2069} turned on"),
+            |e: &Element| e.name.ends_with("\u{2069} is now turned on"),
             &log,
         )
         .await;

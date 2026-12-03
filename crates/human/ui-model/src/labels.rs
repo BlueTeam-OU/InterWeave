@@ -1853,19 +1853,19 @@ ui_texts! {
     /// it on (cards §5.2).
     TurnOnIdentity => "Turn on this identity",
     /// The snackbar after Turn off, with Undo, which turns it on again.
-    ConfirmIdentityOff => "{identity} turned off",
+    ConfirmIdentityOff => "The identity {identity} is now turned off",
     /// The snackbar after Turn on, no Undo.
-    ConfirmIdentityOn => "{identity} turned on",
+    ConfirmIdentityOn => "The identity {identity} is now turned on",
     /// The snackbar when the device refuses Turn off (cards §10,
     /// `IdentityChangeFailed`).
-    IdentityChangeFailedOff => "Could not turn off {identity}. Nothing was changed.",
+    IdentityChangeFailedOff => "Could not turn off the identity {identity}. Nothing was changed.",
     /// The snackbar when the device refuses Turn on, or a Turn off's Undo.
-    IdentityChangeFailedOn => "Could not turn on {identity}. Nothing was changed.",
+    IdentityChangeFailedOn => "Could not turn on the identity {identity}. Nothing was changed.",
     /// The snackbar when Turn off's answer was lost and the list read
     /// back did not answer, no Undo (cards §10, `IdentityChangeUnknown`).
-    IdentityChangeUnknownOff => "Could not tell whether {identity} was turned off. This page shows the result once it is known.",
+    IdentityChangeUnknownOff => "Could not tell whether the identity {identity} is now turned off. This page shows the result once it is known.",
     /// The same for Turn on, and for a Turn off's Undo.
-    IdentityChangeUnknownOn => "Could not tell whether {identity} was turned on. This page shows the result once it is known.",
+    IdentityChangeUnknownOn => "Could not tell whether the identity {identity} is now turned on. This page shows the result once it is known.",
     /// THE STAGE 22 MIGRATION NOTICE
     /// (design/2026-11-19-stage22-migration-notice.md §7; every value
     /// below language-culture-en's final English, j386): the banner on
