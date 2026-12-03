@@ -9120,7 +9120,8 @@ embedded host). Read here, not run by this note's writer.
 the same day, on the owner's word to settle the points #820's last
 review left open, and on two questions from the lanes (rust-ui-dev-02's
 QUESTION 01a23965-5e8a, ux-designer-01's REPLY 01a23972-127f on
-`design/2026-12-03-channel-join-leave.md`), each in STATE.md's
+`design/2026-12-03-channel-join-leave.md`, a file on their #815's
+branch and not on `main` as this note is written), each in STATE.md's
 paragraph under A 2026-12-03 (ii): the bound with a name of its own is
 the identity's 64 rows, and a session's refusal has one text that
 names no cause, the session answering a full subscription table and
@@ -9129,9 +9130,12 @@ join whose answer is lost is ended and refused; no undo for the posts
 a Leave cancels; the configuration is read at the client's start, as
 the build reads it; a first identity's Join of a configured channel
 keeps no row and its answer says whose the channel is; and the
-replacement's confirmation says that the new identity joins none of
-the old one's channels, a clause built with the join and not with the
-replacement.
+replacement's confirmation says, where the old identity holds a
+stored join, that the new identity joins none of the old one's
+channels, a clause built with the join and not with the replacement,
+and, where the first identity is the one replaced and the
+configuration names a channel, that no identity joins those channels
+afterwards, a clause built with the first identity's replacement.
 
 *Carried from before, unchanged:* C-06, the rendered relayed-path
 indicator (rust-ui-dev-01); the migration notice on a phone, its
