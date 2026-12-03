@@ -467,6 +467,40 @@ fn each_ending_draws_its_line_and_focuses_it() {
     assert!(!shows(&view, en(UiText::KeyReplaceFinish)));
 }
 
+/// §8: a replacement's focus is about its own identity's page. `b`'s
+/// page shows the line its own run left, focus on the page's title; `c`'s
+/// replacement runs and fails meanwhile, and focus stays on the title --
+/// never on `b`'s line, which the key block draws in the same place.
+/// Mutation: `replace_page_shown` without the owner check -- focus jumps
+/// to `own-key-after`.
+#[test]
+fn another_identitys_run_ending_leaves_focus_on_the_page_shown() {
+    let (mut view, mut model) = lost_b(KeyProblem::Missing);
+    let ids = model.identities_mut();
+    ids.replace_told(&key("b"), ReplaceStanding::Running);
+    ids.replace_told(&key("b"), ReplaceStanding::Failed);
+    turn(&mut view, &mut model);
+    assert_eq!(focus_id(&view), "own-key-after", "control: its own run");
+    let window = view.window();
+    window.set_focus_target("cards-title".into());
+    window.set_focus_seq(window.get_focus_seq() + 1);
+    settle();
+    assert_eq!(focus_id(&view), "cards-title");
+
+    model
+        .identities_mut()
+        .replace_told(&key("c"), ReplaceStanding::Running);
+    turn(&mut view, &mut model);
+    assert_eq!(focus_id(&view), "cards-title", "while c runs");
+    model
+        .identities_mut()
+        .replace_told(&key("c"), ReplaceStanding::Failed);
+    turn(&mut view, &mut model);
+    let failed = en(UiText::KeyReplaceFailed).replace("{identity}", &name("b"));
+    assert!(shows(&view, &failed), "b's line still drawn");
+    assert_eq!(focus_id(&view), "cards-title", "c's run ended");
+}
+
 /// §5.3, "Finish replacing over the list's bound", and §8: Finish asks
 /// with no count; the count told opens its dialog, focus on Cancel, its
 /// line saying the counts; Cancel returns focus to Finish replacing.

@@ -535,15 +535,13 @@ impl IdentityViews {
             | IdentityFocus::ReplaceBefore(_)
             | IdentityFocus::ReplaceAfter
             | IdentityFocus::KeyReplaced
-                if window.get_cards_page() == crate::generated::CardsPage::OwnCard =>
+                if Self::replace_page_shown(window, model) =>
             {
                 Some((replace_focus_key(to)?, true))
             }
             // A Replace refused after its confirm, on a block that draws no
             // stop: the page's title, where §4.1's page opens focus.
-            IdentityFocus::ReplaceTitle
-                if window.get_cards_page() == crate::generated::CardsPage::OwnCard =>
-            {
+            IdentityFocus::ReplaceTitle if Self::replace_page_shown(window, model) => {
                 Some((crate::cards::CARDS_TITLE_FOCUS.to_owned(), false))
             }
             IdentityFocus::RowIfOnLeft => {
@@ -570,6 +568,29 @@ impl IdentityViews {
             }
             _ => None,
         }
+    }
+
+    /// Whether the card page shown is the one a replacement's focus
+    /// request is about ([`interweave_human_ui_model::Identities::replace_focus_page`]):
+    /// the page of the identity opened over Your identities, else the
+    /// card of the identity in front, as the card page draws it. Another
+    /// identity's page keeps focus where it is, though its key block draws
+    /// the same controls -- a line left by an earlier run of its own
+    /// (identity-key §8;
+    /// `another_identitys_run_ending_leaves_focus_on_the_page_shown`).
+    fn replace_page_shown(window: &AppWindow, model: &UiModel) -> bool {
+        if window.get_cards_page() != crate::generated::CardsPage::OwnCard {
+            return false;
+        }
+        let ids = model.identities();
+        let Some(about) = ids.replace_focus_page() else {
+            return false;
+        };
+        let shown = ids
+            .identity_page()
+            .map(|p| p.key)
+            .or_else(|| ids.front().cloned());
+        shown.as_ref() == Some(about)
     }
 
     /// Draw the Remove dialog (identities §7) while the model holds it.
