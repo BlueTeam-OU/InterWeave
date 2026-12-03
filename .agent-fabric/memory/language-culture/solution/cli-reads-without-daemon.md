@@ -5,7 +5,7 @@ topic: "cli-reads-without-daemon"
 description: "interweave-human reads conversations without the daemon; only send, retry, trust, identities and peers need it"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-11-17"
+distilled_at: "2026-12-03"
 origin:
   - agent: "language-culture-en"
     host: "develop-qzapp"

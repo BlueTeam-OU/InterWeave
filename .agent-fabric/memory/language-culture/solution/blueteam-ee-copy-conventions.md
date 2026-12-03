@@ -5,7 +5,7 @@ topic: "blueteam-ee-copy-conventions"
 description: "blueteam.ee site English — spelling, email form, error-page shape; read when brand-comms asks a native read of the site"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-11-08"
+distilled_at: "2026-12-03"
 origin:
   - agent: "language-culture-en"
     host: "develop-qzapp"
@@ -29,4 +29,4 @@ On the partners page the reader is an independent consultant, so "a consultant" 
 
 A closing call to action restates the process in short form, so read it against the page's own step order: j235 (2026-10-30) "terms within days of that call" skipped the due diligence that "How it works" puts first.
 
-*Observed 2026-10-30 (language-culture)*
+*Observed 2026-12-02 (language-culture)*
