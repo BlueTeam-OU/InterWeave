@@ -32,8 +32,12 @@ Read against `origin/main` 3fd04b0ec:
   Share.
 - A client joins only `channels.desired`, at a session's open
   (`client.rs`, the loop over `config.channels`). The first refused
-  join closes the session, and the person sees the generic
-  `StartRefused` notice. Nothing calls `leave`.
+  join closes the session. The person then sees the session notice
+  `Refused` ("Could not open the session: {reason}"), or Reconnecting
+  when the error is one the client retries. Nothing calls `leave`.
+- **Words of this note.** A *stored join* is the store's content-free
+  record of one identity and one ChannelId (STATE.md's "row"). A *row*
+  is a line of the Chats list. The two are never the same word here.
 - No screen takes a ChannelId as input. The command-line client parses
   one (`#<channel>`) only to name a conversation.
 - A ChannelId is 1 to 128 ASCII bytes. Its first byte is a letter or a
@@ -146,18 +150,35 @@ is sent.
 3. **Grammar** (`ChannelId::parse`): the refusal under the field,
    shown as three texts, as add-a-peer §5.3 shows a refusal: the lead
    `JoinRefusedLead` ("Not joined:"), the id as typed (after the trim)
-   in the code font, then the reason. The reason is one of
-   `ChannelIdTooLong` (more than 128 characters, with the count),
-   `ChannelIdFirst` (its first character is not a letter or a digit),
-   or `ChannelIdChar`, which names the first character that is not
-   allowed, quoted, with its position. A space inside the id is such a
-   character and is named as "a space", not as an invisible quote.
-4. **Already joined by this identity**: it has a row for the id, or it
-   is the first identity and `channels.desired` holds the id. This is
-   answered as joined, and nothing is written (STATE.md). The page
-   closes, the channel's conversation opens, and the snackbar
-   `AlreadyJoined` shows.
-5. **This identity has 64 rows**: §6.2. In practice the page shows
+   in the code font, then the reason. The client checks, in this
+   order, and the first that fails is the reason:
+   - any character that is not ASCII: `ChannelIdChar`, naming it.
+     This check comes before the length, so that after it a character
+     is a byte, and the count the person reads is the count of what
+     they typed;
+   - more than 128 characters: `ChannelIdTooLong`, with the count;
+   - a first character that is not a letter or a digit:
+     `ChannelIdFirst`;
+   - any other character that is not allowed: `ChannelIdChar`, which
+     names the first such character, quoted, with its position.
+   A space inside the id is such a character and is named as "a
+   space", not as an invisible quote.
+4. **Already joined by this identity.** It is the first identity and
+   `channels.desired` holds the id: answered as joined, and nothing is
+   written (STATE.md). Or the identity has a stored join for the id
+   and its session holds that join now: answered as joined in the same
+   way. That second case is this note's, since STATE.md speaks only of
+   `channels.desired`: a second stored join of the same id would be a
+   duplicate, so nothing is written. In both cases the page closes, the
+   channel's conversation opens, and the snackbar `AlreadyJoined`
+   (one identity held) or `AlreadyJoinedAs` (two or more) shows.
+   **A stored join that the session does not hold now** (refused at
+   the session's open, §8): Join runs §8's Try again for this id, with
+   §5.2's feedback on this page. Done: §5.3. Refused: §6, on this page.
+   Nothing is written either way, since the stored join already
+   stands. Saying "already joined" there would contradict the line the
+   conversation shows ("Not joined now").
+5. **This identity has 64 stored joins**: §6.2. In practice the page shows
    this before the person types (§6.2), so this check catches only a
    race with another window or the command-line client.
 6. **The identity in front holds no session**: §6.1.
@@ -167,7 +188,7 @@ Only an id that passes 1 to 6 is sent to the session.
 ### 5.2 While the Join runs
 
 From the press until the session answers, and the store commits the
-row on that answer:
+stored join on that answer:
 
 - Join shows a progress indicator inside itself and is inert. A second
   press does nothing. Its accessible name is `Joining`
@@ -203,7 +224,7 @@ otherwise look like a Join that did nothing.
 
 Each refusal is shown on the Join page, under the field, with the
 `JoinRefusedLead`, id, reason shape of §5.1, step 3. The field keeps
-its text, and focus goes to the field with the caret at the end (§8,
+its text, and focus goes to the field with the caret at the end (§10,
 F2). Nothing is written in any case of this section.
 
 ### 6.1 No session
@@ -218,7 +239,8 @@ announced, and focus does not move. With one identity held, the line
 is the state's form without a name, as the composer's is.
 
 If the session is lost between the press and the call, the client
-refuses before asking (STATE.md), and the reason is `JoinNoSession`:
+refuses before asking (STATE.md), and the reason is `JoinNoSession`
+(one identity held) or `JoinNoSessionAs` (two or more):
 the identity is not connected now, and the person can try again when it
 is.
 
@@ -228,13 +250,13 @@ nothing, while a page that says why Join waits does.
 
 ### 6.2 The identity's 64 joins
 
-When the identity in front already has 64 rows, the page opens with
+When the identity in front already has 64 stored joins, the page opens with
 `JoinLimit` in place of Join. The line says that this identity has
 joined as many channels as one identity can, and that leaving one lets
 it join another. The field and the helper still show, so that the page
 looks the same and the person can see what the act would be. This is
 the pattern of `IdentityLimit` on the add form (identities §6.2).
-`channels.desired` joins are not rows and do not count (STATE.md), so
+`channels.desired` joins are not stored joins and do not count (STATE.md), so
 the first identity can show more than 64 channels and still meet this
 line. The line therefore says "as many as one identity can join" and
 gives no number. A 65th Join that a race lets through to §5.1, step 5
@@ -259,17 +281,21 @@ each reason is not on `main` (`TransportError` has no subscription
 variant). It is asked in §14, Q1. Until it is answered, every refusal
 shows `JoinRefusedSession`, which is true of each.
 
-### 6.4 No answer, or a row that could not be written
+### 6.4 No answer, or a stored join that could not be written
 
 - **The session's answer never came** (the call's time-out, the session
   lost during the call): the person is told `JoinFailed`: not joined,
-  nothing was saved, and Join can be pressed again. No row was written,
-  so no session that opens later joins the channel. The case in which
-  the session holds the join while the client has no row is the
-  rule's, asked in §14, Q2.
-- **The session joined, and the store could not commit the row**: the
-  client ends the session's join, so that nothing holds a join that no
-  row stands for. The person is told `JoinFailed`, as above. If the
+  nothing was saved, and Join can be pressed again. No stored join was
+  written, so no session that opens later joins the channel. **This
+  note assumes** that when the session is still open, the client then
+  ends the session's join, so that the session holds nothing the person
+  was told is not joined. STATE.md does not say this. It is asked in
+  §14, Q2, and this bullet changes with the answer.
+- **The session joined, and the store could not commit the stored
+  join**: the client ends the session's join, so that nothing holds a
+  join that no stored join stands for. This is this note's proposal;
+  STATE.md says only that a join the session refuses writes nothing.
+  The person is told `JoinFailed`, as above. If the
   store cannot commit because the device cannot store new messages,
   identities §5.2's `StorageDegraded` notice is the one that speaks,
   and the page shows §6.1's line.
@@ -284,9 +310,11 @@ offered (the item is absent, not disabled) when:
 
 - the channel is a `channels.desired` join of the first identity. Those
   joins are the configuration's (STATE.md). The channel's Details then
-  carry `ChannelFromSettings`: this device's settings join this
-  channel for {identity}, and it cannot be left here. This holds even
-  when a row of the first identity also names the channel (§14, Q4).
+  carry `ChannelFromSettings` (one identity held) or
+  `ChannelFromSettingsAs` (two or more): this device's settings join
+  this channel for this identity, and it cannot be left here. This
+  holds even when a stored join of the first identity also names the
+  channel (§14, Q4).
 - the identity has already left the channel (§7.3).
 
 A direct conversation's overflow never shows Leave.
@@ -311,6 +339,17 @@ Leave opens a dialog. It does not leave at once with an undo:
 - **Cancel** first, with first focus. **Leave** filled, in the `error`
   role.
 
+**While Leave runs**, as in identities §7, "While Remove runs": the
+dialog stays open, showing what it showed. Leave shows a progress
+indicator in itself and is inert, and a second press does nothing.
+Cancel is shown disabled, and Escape, Back and a tap outside the dialog
+do nothing, until Leave ends. Focus stays on Leave, whose accessible
+name is then `Leaving` ("Leaving {channel}"). A Leave cannot be called
+back halfway: once the stored join is deleted, the channel is left
+(§7.3). Deleting a stored join is a local write, so this state is
+normally too short to see; it is specified for a store that is slow to
+answer.
+
 **Alternative named:** leave at once, with an Undo snackbar that joins
 again. Rejected. The undo would not restore what Leave ended: posts
 that arrive between the two acts are never received, and the join
@@ -321,13 +360,15 @@ not a way back. So the consequence is stated before the act instead
 
 ### 7.3 What Leave does, and what the conversation shows after
 
-Leave deletes the row, then ends the session's join (STATE.md). With
-no session held, deleting the row is the whole act, and Leave works.
+Leave deletes the stored join, then ends the session's join
+(STATE.md). With no session held, deleting the stored join is the whole
+act, and Leave works.
 
 - **Done**: the dialog closes, and the snackbar `ConfirmLeft`
   ("Left {channel}"), with no action, shows and is announced politely.
   The conversation stays open as it was. In place of the composer, the
-  line `ChannelLeftLine` says that {identity} has left the channel, with
+  line `ChannelLeftLine` (`ChannelLeftLineAs` with two or more
+  identities held) says that the identity has left the channel, with
   **Join again** (`JoinAgain`) at its end. Join again runs §5.1 from
   step 4 for this ChannelId, with §5.2's feedback in the button and the
   refusals of §6 shown in that line in place of `ChannelLeftLine`.
@@ -339,25 +380,30 @@ no session held, deleting the row is the whole act, and Leave works.
   the next start, a left channel with nothing unread and nothing kept
   has no row (RETENTION.md: nothing of it is stored). Hide conversation
   works on it as on any row.
-- **Leave failed**, because the store could not delete the row: the
-  dialog closes, and the snackbar `LeaveFailed` says that the channel
-  was not left and nothing changed, with **Try again**. If the row was
+- **Leave failed**, because the store could not delete the stored
+  join: the dialog closes, and the snackbar `LeaveFailed` says that the
+  channel was not left and nothing changed, with **Try again**, which
+  runs Leave again with no second dialog. If the stored join was
   deleted and the session's leave then fails, the person is told that
-  the channel was left, which is true from that point on: the store
-  stores no later post for an identity that has no row (STATE.md), and
-  the session's join ends with the session. Showing that is the model's
-  part, and acceptance 9 checks it.
+  the channel was left. STATE.md says that after a Leave no later post
+  is stored for that identity. **This note proposes** that the model
+  holds to it in this case too, by storing no post of a channel for an
+  identity that has neither a stored join of it nor, for the first
+  identity, a `channels.desired` join of it. The session's join then
+  ends with the session. Acceptance 9 checks it.
 
 ## 8. A stored join refused as a session opens
 
-When an identity's session opens, it joins that identity's rows. A row
-whose join is refused stays a row, and the refusal is shown (STATE.md).
-The session stays open for everything else. One refused channel never
+When an identity's session opens, it joins that identity's stored
+joins. A stored join whose join is refused stays, and the refusal is
+shown (STATE.md). The session stays open for everything else, which
+this note takes from "stays a row": a session that closed would show
+no refusal of its own. One refused channel never
 closes the session, unlike `channels.desired` today, which is unchanged
 here (§13).
 
 The refusal is shown where it matters, on that channel, under the
-identity whose row it is:
+identity whose stored join it is:
 
 - **On Chats**, the channel's row reads `ChannelNotJoinedNow` as its
   second line, in place of the preview, in words. The row is still
@@ -372,10 +418,11 @@ identity whose row it is:
 - **Nothing is announced at the start**, and no notice names the
   refusal across the app. The person meets the refusal on the channel,
   which is where it changes what the person can do.
-- **Leave stays offered** on such a row, with the same dialog (§7.2).
+- **Leave stays offered** on such a channel, with the same dialog (§7.2).
   Leaving is how the person makes room for another join.
-- A later open of the session tries every row again. A row refused at
-  one open and joined at the next shows nothing of the earlier refusal.
+- A later open of the session tries every stored join again. A
+  channel refused at one open and joined at the next shows nothing of
+  the earlier refusal.
 - The identity not in front shows nothing until it is in front
   (identities §4).
 
@@ -402,7 +449,7 @@ form shown with two or more identities held.
 | `ChannelIdFirst` | A channel ID starts with a letter or a digit. | refusal reason | what the first character must be |
 | `ChannelIdChar` | "{char}" at position {count} is not allowed in a channel ID. | refusal reason; a space is named in words | which character, and where |
 | `AlreadyJoined` / `AlreadyJoinedAs` | You have already joined {channel}. / {identity} has already joined {channel}. | snackbar | nothing new was done; it is joined |
-| `JoinNoSession` | {identity} is not connected now. Try again when it is. | refusal reason (§6.1) | not connected now; nothing was joined |
+| `JoinNoSession` / `JoinNoSessionAs` | You are not connected now. Try again when you are. / {identity} is not connected now. Try again when it is. | refusal reason (§6.1) | not connected now; nothing was joined |
 | `JoinLimit` / `JoinLimitAs` | You have joined as many channels as you can. Leave one to join another. / {identity} has joined as many channels as one identity can. Leave one to join another. | in place of Join (§6.2) | the limit is this identity's; leaving one frees room; no number |
 | `JoinRefusedDeviceLimit` | This device has joined as many channels as it can, for all your identities. | refusal reason (§6.3, §8) | the limit is the device's, across identities; names no identity |
 | `JoinRefusedSession` | This device could not join the channel. Nothing was saved. | refusal reason (§6.3, §8) | refused; nothing saved |
@@ -415,13 +462,14 @@ form shown with two or more identities held.
 | `LeaveKeeps` | The {count} unread and {count} kept posts stay here until you read them or stop keeping them. | dialog body, only when not zero; each count only when not zero | unread and kept stay, and until when |
 | `LeaveOthers` | Your other identities are not changed. | dialog body, two or more identities | the others are not changed; names none |
 | `LeaveAction` | Leave | dialog primary | the act |
+| `Leaving` | Leaving {channel} | Leave's accessible name while it runs (§7.2) | that it is under way |
 | `ConfirmLeft` | Left {channel} | snackbar | it worked |
-| `ChannelLeftLine` | {identity} has left this channel. / You have left this channel. | in place of the composer | left; no posting |
+| `ChannelLeftLine` / `ChannelLeftLineAs` | You have left this channel. / {identity} has left this channel. | in place of the composer | left; no posting |
 | `JoinAgain` | Join again | at the end of `ChannelLeftLine` | joins this channel again |
 | `ChannelLeftTag` | Left | a left channel's Chats row | left, in words |
 | `LeaveFailed` | Could not leave {channel}. Nothing was changed. | snackbar, with Try again | not left; nothing changed |
-| `ChannelFromSettings` | This device's settings join this channel for {identity}. It cannot be left here. | a desired channel's Details | why there is no Leave |
-| `ChannelNotJoinedNow` | Not joined now | a refused row's second line (§8) | the join did not hold now |
+| `ChannelFromSettings` / `ChannelFromSettingsAs` | This device's settings join this channel. It cannot be left here. / This device's settings join this channel for {identity}. It cannot be left here. | a desired channel's Details | why there is no Leave |
+| `ChannelNotJoinedNow` | Not joined now | a refused channel's Chats row, its second line (§8) | the join did not hold now |
 | `ChannelNotJoinedLine` | Not joined now: {reason} | in place of the composer (§8) | not joined, why, and Try again |
 
 ## 10. Focus and keyboard
@@ -433,7 +481,7 @@ Identities §11's keys hold. Tab order:
 | Join page | back arrow, title, `JoinAs` or §6.1's line, the field, the helper, the refusal when shown, Join or `JoinLimit` |
 | Leave dialog | title, body, Cancel, Leave |
 | a left channel | as a conversation, with `ChannelLeftLine` and Join again in the composer's place |
-| a refused row's conversation | as a conversation, with `ChannelNotJoinedLine` and Try again in the composer's place |
+| a refused channel's conversation | as a conversation, with `ChannelNotJoinedLine` and Try again in the composer's place |
 
 **Focus table.** One row per case. The numbers are this note's.
 
@@ -449,6 +497,10 @@ Identities §11's keys hold. Tab order:
 | F8 | Join again, or §8's Try again, done | the composer field | keyboard |
 | F9 | Join again, or §8's Try again, refused | stays on the button, the new reason announced once | keyboard; desktop screen reader |
 | F10 | `LeaveFailed`'s Try again | as Leave from the dialog: F7 when done | keyboard |
+| F11 | the Join page closes with nothing changed (Back, Escape, the back arrow) | the Chats menu's button (`AppOptions`), the opener of the menu Join was chosen from | keyboard, both layouts |
+| F12 | Leave runs (§7.2) | stays on Leave, read as `Leaving`; Tab does not reach the disabled Cancel | keyboard; desktop screen reader, with the store made slow to answer |
+| F13 | Leave ends with `LeaveFailed` | the conversation's overflow button; the snackbar's Try again is reached as any snackbar's action | keyboard, with the store made to refuse the delete |
+| F14 | Join of a stored join the session does not hold (§5.1, step 4) | as F3 while it runs, then F4 when done or F2 when refused | keyboard, with acceptance 11b |
 
 TalkBack does not reach the app yet (identities §11), so the TalkBack
 checks of these rows are blocked until it does. That is a
@@ -473,10 +525,12 @@ observable on the running build, on the desktop and on Android.
 3. Each grammar refusal of §5.1 shows its reason, writes nothing and
    sends nothing: `Test One` (names the space, at position 5), `.x`,
    and 129 characters (with the count).
-4. Under A, Join of an id in `channels.desired` shows `AlreadyJoined`,
-   opens the conversation and writes no row. A Join under B of the
+4. Under A, with two identities held, Join of an id in
+   `channels.desired` shows `AlreadyJoinedAs`, opens the conversation
+   and writes no stored join. With A alone held, the same shows
+   `AlreadyJoined`. A Join under B of the
    same id joins it for B.
-5. With B at 64 rows, the page opens with `JoinLimitAs`, and no call is
+5. With B at 64 stored joins, the page opens with `JoinLimitAs`, and no call is
    made. A 65th Join from the command-line client is refused too.
 6. With B off (or its lease withheld), the page shows the state's line
    and Join is disabled. Giving B the lease back enables Join, and
@@ -484,22 +538,28 @@ observable on the running build, on the desktop and on Android.
 7. With `max_subscriptions` reached, a Join is refused with
    `JoinRefusedDeviceLimit` once Q1 is answered (`JoinRefusedSession`
    before), and nothing is written.
-8. With the store made to refuse the row's commit, `JoinFailed` shows,
+8. With the store made to refuse the stored join's commit, `JoinFailed` shows,
    and the session holds no join of the channel afterwards.
 9. Leave under B: the dialog shows `LeaveKeeps` with B's unread and
    kept counts. After Leave, those posts are still in the conversation.
    A later post is stored nowhere for B, while A, which joined it too,
-   takes it. The conversation shows `ChannelLeftLine` and Join again.
-   After a restart, the row is there only if something unread or kept
-   remains.
+   takes it. The conversation shows `ChannelLeftLineAs` and Join again.
+   After a restart, the channel's Chats row is there only if something
+   unread or kept remains.
 10. A's desired channel has no Leave in its overflow, and its Details
-    show `ChannelFromSettings`.
-11. A row refused at a session's open (made with B's row past
-    `max_subscriptions`): the session opens, B's other channels work,
-    the row reads `ChannelNotJoinedNow`, and the conversation shows
-    `ChannelNotJoinedLine` with Try again. Raising the limit and
-    pressing Try again joins it.
-12. Remove of B leaves no row of B's joins. The identity Remove dialog
+    show `ChannelFromSettingsAs` (`ChannelFromSettings` with A alone
+    held).
+11. A stored join refused at a session's open (made with the device's
+    `max_subscriptions` taken up by A's joins before B's session opens):
+    B's session opens, B's other channels work, the channel's Chats row
+    reads `ChannelNotJoinedNow`, and the conversation shows
+    `ChannelNotJoinedLine` with Try again. A then leaves one of its
+    channels, and Try again under B joins it, with no restart.
+11b. In the state of 11, Join a channel under B with the same id runs
+    the join (F14): no `AlreadyJoined` shows. Done, it shows
+    `ConfirmJoined`. Refused, the page shows the refusal, and no second
+    stored join is written either way.
+12. Remove of B leaves no stored join of B's. The identity Remove dialog
     names "the channels it joined" among what goes (§12).
 13. Every row of §10's focus table, by its check.
 
@@ -507,7 +567,7 @@ observable on the running build, on the desktop and on Android.
 
 - **Identities §7, Remove**: `IdentityRemoveLoses` gains "the channels
   it joined" after its conversations. It is a fact of the rule
-  (STATE.md: Remove deletes the rows), and the person should hear it
+  (STATE.md: Remove deletes its stored joins), and the person should hear it
   before removing. This note proposes the line. The change to
   identities §7 follows in a later commit to that note.
 - **The replacement of an identity** (identity-key note §5):
@@ -521,7 +581,7 @@ observable on the running build, on the desktop and on Android.
   asks them, and their shape is rust-ui-dev-02's. Its refusal reasons
   are §6's classes.
 - **`channels.desired`'s own refusal at the start.** It still closes
-  the session as today. This note changes only stored rows. Whether a
+  the session as today. This note changes only stored joins. Whether a
   desired join should behave as §8 does is a change of what the product
   does, so it is architect-cto's to decide.
 - **Discovering channels.** No list of channels to choose from exists,
@@ -538,15 +598,18 @@ Each is asked of its owner by message, never decided here.
   needs the two told apart. Until then every refusal shows
   `JoinRefusedSession`.
 - **Q2 (architect-cto, the rule):** a join whose answer is lost while
-  the session lives may leave the session holding a join with no row.
-  STATE.md says the row is committed on the answer and stored posts
-  follow rows. Should the client end such a join (leave on a
-  time-out), so that what the person was told ("not joined") is what
-  holds? §6.4 assumes so.
+  the session lives may leave the session holding a join with no
+  stored join. STATE.md says the stored join is committed on the
+  session's answer, and says nothing of a lost answer. Should the
+  client end such a join (leave on a time-out), so that what the
+  person was told ("not joined") is what holds? §6.4 assumes so, and
+  says so. With it, the note's proposal of §7.3, that no post of a
+  channel is stored for an identity with neither a stored join nor a
+  `channels.desired` join of it, would cover this case too.
 - **Q3 (architect-cto):** should the replacement confirmation of an
   identity say that the new identity joins none of the old one's
   channels? The person loses those joins with no word today.
-- **Q4 (architect-cto):** a first identity's row for a channel that
+- **Q4 (architect-cto):** a first identity's stored join for a channel that
   `channels.desired` gains later: is it kept, deleted, or ignored? §7.1
   offers no Leave either way. If it is kept, a later removal from
   `channels.desired` would bring Leave back for it.
