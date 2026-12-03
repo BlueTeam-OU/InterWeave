@@ -420,8 +420,9 @@ person waiting for it, and its outcome is the last bullet's.
   **Join again** (`JoinAgain`) at its end. Join again runs §5.1 from
   step 4 for this ChannelId, with §5.2's feedback in the button and the
   refusals of §6 shown in that line in place of `ChannelLeftLine`,
-  each with `JoinRefusedLead` ("Not joined:") in front of its reason,
-  as under the Join page's field.
+  each as two texts: `JoinRefusedLead` ("Not joined:"), then its
+  reason. The id is not repeated there, since the conversation names
+  the channel.
 - **On Chats**, the conversation stays listed while it holds an unread
   or kept post, and no longer (STATE.md). Its second line ends with
   `ChannelLeftTag` ("Channel left") in words, never by an icon alone.
@@ -515,7 +516,7 @@ first is for a count of 1 and the second for any other count.
 | `JoinClose` | Close | back arrow's accessible name | closes without joining |
 | `Joining` | Joining {channel} | Join's accessible name while it runs | that it is under way |
 | `ChannelIdNeeded` | Type a channel ID. | under the field | the field is empty |
-| `JoinRefusedLead` | Not joined: | first of the three refusal texts | nothing was joined |
+| `JoinRefusedLead` | Not joined: | first of the three refusal texts on the Join page (§6), first of the two on the Join again line (§7.3) | nothing was joined |
 | `ChannelIdTooLong` | A channel ID has at most 128 characters. This one has {count}. | refusal reason | the limit and the count |
 | `ChannelIdFirst` | A channel ID starts with a letter or a digit. | refusal reason | what the first character must be |
 | `ChannelIdChar` | "{char}" at position {position} is not allowed in a channel ID. | refusal reason, for any character but a space | which character, and where |
@@ -639,6 +640,10 @@ observable on the running build, on the desktop and on Android.
    shown until it is closed; after it is closed, the channel's Chats
    row is there only if something unread or kept remains, and the same
    holds after a restart.
+9a. Join again refused: with `max_subscriptions` reached, Join again
+   on a left channel shows, in place of `ChannelLeftLine`, "Not
+   joined:" followed by `JoinRefusedSession`'s text, with no id
+   between them, and writes nothing.
 9b. Leave held on the queue: with a command held ahead of Leave's
    delete on the facade's queue for more than 5 seconds, Leave ends
    with `LeaveFailed`, and nothing was changed: the stored join still
