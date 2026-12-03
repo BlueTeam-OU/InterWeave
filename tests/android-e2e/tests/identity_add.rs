@@ -745,18 +745,27 @@ fn run_as(args: &[&str]) -> String {
         .args(args)
         .output()
         .expect("adb");
-    let err = String::from_utf8_lossy(&out.stderr);
-    let text = String::from_utf8_lossy(&out.stdout);
-    if out.status.success() {
-        return text.into_owned();
+    missing_or_text(
+        out.status.success(),
+        &String::from_utf8_lossy(&out.stdout),
+        &String::from_utf8_lossy(&out.stderr),
+    )
+    .unwrap_or_else(|e| panic!("run-as {args:?}: {e}"))
+}
+
+/// What a `run-as` read answered: its output, or `""` for a missing
+/// path. `exec-out` carries no status on some adb versions (the Pixel
+/// 9a's, 2026-12-03: status 0 and `cat: …: No such file or directory`
+/// on stdout), so a missing path is read from the text on either
+/// stream, whatever the status.
+fn missing_or_text(ok: bool, text: &str, err: &str) -> Result<String, String> {
+    if err.contains("No such file") || text.contains("No such file") {
+        return Ok(String::new());
     }
-    // `exec-out` carries no status on some adb versions: a missing path
-    // says so in the output, on either stream.
-    assert!(
-        err.contains("No such file") || text.contains("No such file"),
-        "run-as {args:?}: {err}{text}"
-    );
-    String::new()
+    if ok {
+        return Ok(text.to_owned());
+    }
+    Err(format!("{err}{text}"))
 }
 
 /// The Keystore's `interweave.` aliases as the instrumentation lists
@@ -1131,6 +1140,23 @@ fn the_overlays_added_entries_and_the_key_directory_are_read_by_id() {
     assert_eq!(
         key_file_ids("abc234.key\ndef567.key\nnotes.txt\n"),
         ["abc234", "def567"].map(String::from).into()
+    );
+}
+
+/// What adb handed the case on the Pixel 9a for a profile with no added
+/// identity: status 0, the shell's complaint on stdout. Read as no file,
+/// so the overlay's reader is given `""`, not the complaint.
+#[test]
+fn a_missing_path_is_no_file_whatever_the_status() {
+    let complaint = "cat: interweave/state/profiles/human-android/endpoint-overlay.json: \
+                     No such file or directory\n";
+    assert_eq!(missing_or_text(true, complaint, ""), Ok(String::new()));
+    assert_eq!(missing_or_text(false, "", complaint), Ok(String::new()));
+    assert_eq!(missing_or_text(true, "{}", ""), Ok("{}".to_owned()));
+    assert!(missing_or_text(false, "", "run-as: package not debuggable").is_err());
+    assert_eq!(
+        added_ids(&missing_or_text(true, complaint, "").unwrap()).unwrap(),
+        BTreeSet::new()
     );
 }
 
