@@ -106,10 +106,13 @@ type Listed<'a> = (&'a EndpointId, bool, bool);
 /// no other of `ours`, the identities the profile holds, would stay
 /// enabled -- the rules the graphical clients offer Turn off by (cards
 /// §5.2; `human-client-ui.md` §13: turning the first identity off is
-/// allowed only once another identity is enabled), so no client leaves a
-/// default that is off or no identity on, which no start then recovers
-/// from (ADR-0061 d. 7). A route that is enabled is no identity and keeps
-/// none on (`disable_is_refused_on_the_default_and_where_no_other_identity_stays_on`).
+/// allowed only once another identity is enabled). The rule holds on
+/// the list this call read: two changes made at once from two clients
+/// are not serialised, and on the desktop the daemon refuses neither
+/// (it clears a default it disables itself), so two at once can still
+/// leave no identity on, which no start then recovers from (ADR-0061
+/// d. 7). A route that is enabled is no identity and keeps none on
+/// (`disable_is_refused_on_the_default_and_where_no_other_identity_stays_on`).
 fn may_disable(
     endpoint: &EndpointId,
     list: &[Listed<'_>],
