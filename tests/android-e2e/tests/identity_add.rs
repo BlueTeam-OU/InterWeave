@@ -1074,7 +1074,6 @@ fn added_ids(overlay: &str) -> Result<BTreeSet<String>, String> {
         .collect()
 }
 
-/// The ids of the `<id>.key` files a directory listing names.
 /// The ids of the key files a profile configuration's `key:` lines
 /// name (`- key: <EndpointId>.key`).
 fn configured_ids(config: &str) -> BTreeSet<String> {
@@ -1089,6 +1088,7 @@ fn configured_ids(config: &str) -> BTreeSet<String> {
         .collect()
 }
 
+/// The ids of the `<id>.key` files a directory listing names.
 fn key_file_ids(listing: &str) -> BTreeSet<String> {
     listing
         .lines()
