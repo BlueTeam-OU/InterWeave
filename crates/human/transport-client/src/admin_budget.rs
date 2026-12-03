@@ -294,7 +294,9 @@ where
 
     /// Wait for a slot, then open. A failed open gives its slot back
     /// (`a_failed_open_gives_its_slot_back`); a port holds its slot until
-    /// it is dropped, so no more ports are open at once than the budget
+    /// it is dropped or its close has answered
+    /// (`a_held_ports_close_awaits_the_port_it_holds`), so no more ports
+    /// are open at once than the budget
     /// (`never_more_ports_open_at_once_than_the_budget`).
     fn admin(
         &self,
@@ -400,6 +402,27 @@ where
         match &self.kind {
             Kind::Held(held) => held.port.port(),
             Kind::Transient { local, .. } => local,
+        }
+    }
+
+    /// A held port answers what the port it holds answers to its close,
+    /// and gives its slot back only after that close, so the budget never
+    /// lends a place the daemon may still count (`LOCAL-CLIENT.md` §5,
+    /// A 2026-12-02; `a_held_ports_close_awaits_the_port_it_holds`). A
+    /// transient port holds no connection: `Ok` at once.
+    async fn close(self) -> Result<(), TransportError> {
+        match self.kind {
+            Kind::Held(Held {
+                port,
+                _slot: slot,
+                _standing: standing,
+            }) => {
+                let answer = port.close().await;
+                drop(slot);
+                drop(standing);
+                answer
+            }
+            Kind::Transient { .. } => Ok(()),
         }
     }
 

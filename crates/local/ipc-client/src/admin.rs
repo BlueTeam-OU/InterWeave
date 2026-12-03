@@ -433,6 +433,26 @@ impl AdminPort for IpcAdmin {
         self.request_shutdown(Some(grace)).await
     }
 
+    /// The client's close, as a session's (`LOCAL-CLIENT.md` §5, A
+    /// 2026-12-02): the write half is shut and the connection read to the
+    /// server's end of stream within `CLOSE_WAIT`, and the server frees
+    /// this connection's place under `ipc.max_admin_clients` before it
+    /// ends the stream (`LOCAL-IPC.md` §Multiple clients), so `Ok` means
+    /// the place is free. An admin connection has no events, so the
+    /// remainder a session's close hands back is empty here and dropped.
+    /// Errors are the connection's: `Timeout` past the wait, the code it
+    /// had ended with, or the one the server ended it with
+    /// (`an_admin_close_answers_ok_at_the_servers_end`,
+    /// `an_admin_close_answers_the_code_the_server_ended_it_with`,
+    /// `an_admin_close_that_is_not_answered_times_out`).
+    async fn close(self) -> Result<(), TransportError> {
+        self.connection
+            .close(None)
+            .await
+            .map(drop)
+            .map_err(|failed| failed.code)
+    }
+
     /// Read page by page and joined, the rows in order.
     async fn peers(&self) -> Result<Vec<PeerGateView>, TransportError> {
         Ok(self

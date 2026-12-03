@@ -747,3 +747,14 @@ fn a_later_ports_write_supersedes_an_older_ports() {
     pair.run(suite::a_later_ports_write_supersedes_an_older_ports(&a));
     pair.stop();
 }
+
+#[test]
+fn item_16_an_admin_close_frees_its_place() {
+    let pair = EmbeddedPair::start();
+    let (a, _) = pair.bindings();
+    pair.run(suite::an_admin_close_frees_its_place(
+        &a,
+        suite::AdminLimit::Unbounded,
+    ));
+    pair.stop();
+}
