@@ -137,28 +137,36 @@ impl Tap {
             .collect()
     }
 
-    /// Wait until `pid` has asked at least `capabilities` and `methods`
-    /// through the tap, failing with `log()` when `PATIENCE` runs out.
-    /// A case that asserts what a client asked on its own schedule waits
-    /// here before it stops the client: what the case otherwise waits on
-    /// says nothing about when those reads go out, and under load they
-    /// came after the stop (merge-queue run 47009573433).
+    /// Wait until what `pid`'s connections asked, each read apart,
+    /// satisfies `done`, failing with `what`, what was seen and `log()`
+    /// when `PATIENCE` runs out. A case that asserts what a client asked
+    /// on its own schedule waits here before it stops the client: what
+    /// the case otherwise waits on says nothing about when those reads go
+    /// out, and under load they came after the stop (merge-queue run
+    /// 47009573433). A stop between a connection's `hello` and its
+    /// request leaves a connection that asked a capability and nothing
+    /// else, so `done` names every connection it waits for, not only
+    /// the union of what was asked.
     pub(crate) async fn until_asked(
         &self,
         pid: i32,
-        capabilities: &BTreeSet<String>,
-        methods: &BTreeSet<String>,
+        what: &str,
+        done: impl Fn(&[Asked]) -> bool,
         log: impl Fn() -> String,
     ) {
         let deadline = tokio::time::Instant::now() + PATIENCE;
         loop {
-            let seen = asked(&self.from(pid));
-            if seen.capabilities.is_superset(capabilities) && seen.methods.is_superset(methods) {
+            let seen: Vec<Asked> = self
+                .from(pid)
+                .iter()
+                .map(|c| asked(std::slice::from_ref(c)))
+                .collect();
+            if done(&seen) {
                 return;
             }
             assert!(
                 tokio::time::Instant::now() < deadline,
-                "the client never asked {capabilities:?} and {methods:?}: {seen:?}\n{}",
+                "the client never asked {what}: {seen:?}\n{}",
                 log()
             );
             tokio::time::sleep(Duration::from_millis(100)).await;
@@ -301,10 +309,26 @@ async fn the_client_keeps_data_and_admin_apart_on_their_own_sockets() {
         .chain(&list_read.methods)
         .cloned()
         .collect();
+    // The roster reads the endpoint list at both its moments here, the
+    // first turn and the session becoming ready, so two whole list reads
+    // are waited for: the first alone puts `list` in the union while the
+    // second can still be a bare `hello`.
     admin
-        .until_asked(pid, &expected_capabilities, &expected_methods, || {
-            client.log()
-        })
+        .until_asked(
+            pid,
+            "its status, the two lists and both endpoint list reads",
+            |seen| {
+                let all = seen.iter().fold(Asked::default(), |mut all, c| {
+                    all.capabilities.extend(c.capabilities.iter().cloned());
+                    all.methods.extend(c.methods.iter().cloned());
+                    all
+                });
+                all.capabilities.is_superset(&expected_capabilities)
+                    && all.methods.is_superset(&expected_methods)
+                    && seen.iter().filter(|c| **c == list_read).count() >= 2
+            },
+            || client.log(),
+        )
         .await;
     assert!(client.terminate().success(), "{}", client.log());
 
