@@ -354,8 +354,8 @@ Leave opens a dialog. It does not leave at once with an undo:
     (§7.3):
     - holding no unread and no kept post, `LeaveReadGo`: those posts
       are no longer shown once the person closes the conversation.
-      They can go sooner through the session's bound (identities
-      §5.4, start-window §7.1);
+      The session's bound can drop them sooner (identities §5.4,
+      start-window §7.1);
     - holding an unread or kept post, `LeaveReadGoLater`: those posts
       are no longer shown once nothing unread or kept is left here and
       the person closes the conversation, or once the app's process
@@ -421,17 +421,21 @@ person waiting for it, and its outcome is the last bullet's.
   step 4 for this ChannelId, with §5.2's feedback in the button and the
   refusals of §6 shown in that line in place of `ChannelLeftLine`,
   each as two texts: `JoinRefusedLead` ("Not joined:"), then its
-  reason. The id is not repeated there, since the conversation names
-  the channel.
+  reason. Unlike on the Join page, no id is shown between the two
+  texts, since the open conversation already names the channel. In
+  that line, `JoinFailed` is replaced by `JoinAgainFailed`, whose text
+  names the Join again button.
 - **On Chats**, the conversation stays listed while it holds an unread
   or kept post, and no longer (STATE.md). Its second line ends with
   `ChannelLeftTag` ("Channel left") in words, never by an icon alone.
   Hide conversation works on it as on any row. **The open conversation
   is the one exception**: it stays open as it was, read posts included,
-  until the person closes it, so that nothing vanishes under the
-  person's eyes, except what the session's bound drops, as in any open
-  conversation (start-window §7.1; the bound and its order are
-  unchanged). After that, a left channel with nothing unread and
+  until the person closes it, so that nothing disappears while the
+  person is looking at it. The session's bound can still drop read
+  posts from the open conversation sooner, as in any open conversation
+  (start-window §7.1); leaving the channel changes neither the bound
+  nor the order in which the bound drops posts.
+  After the person closes it, a left channel with nothing unread and
   nothing kept is not on the list, and its read posts are not shown
   again. The dialog said so before the act (`LeaveReadGo`). A left
   channel that stays listed, holding an unread or kept post, shows its
@@ -516,7 +520,7 @@ first is for a count of 1 and the second for any other count.
 | `JoinClose` | Close | back arrow's accessible name | closes without joining |
 | `Joining` | Joining {channel} | Join's accessible name while it runs | that it is under way |
 | `ChannelIdNeeded` | Type a channel ID. | under the field | the field is empty |
-| `JoinRefusedLead` | Not joined: | first of the three refusal texts on the Join page (§6), first of the two on the Join again line (§7.3) | nothing was joined |
+| `JoinRefusedLead` | Not joined: | first of the three refusal texts on the Join page (§6), first of the two in a left channel's line (§7.3) | nothing was joined |
 | `ChannelIdTooLong` | A channel ID has at most 128 characters. This one has {count}. | refusal reason | the limit and the count |
 | `ChannelIdFirst` | A channel ID starts with a letter or a digit. | refusal reason | what the first character must be |
 | `ChannelIdChar` | "{char}" at position {position} is not allowed in a channel ID. | refusal reason, for any character but a space | which character, and where |
@@ -527,6 +531,7 @@ first is for a count of 1 and the second for any other count.
 | `JoinLimit` / `JoinLimitAs` | You have joined as many channels as you can. Leave one to join another. / {identity} has joined as many channels as one identity can join. Leave one to join another. | in place of Join (§6.2) | the limit is this identity's; leaving one frees room; no number |
 | `JoinRefusedSession` | This device could not join the channel. Nothing was saved. | refusal reason (§6.3) | refused; nothing saved |
 | `JoinFailed` | Nothing was saved. Choose Join to try again. | under the field (§6.4) | nothing saved; Join again is safe; "not joined" is said by `JoinRefusedLead` before it (§6) |
+| `JoinAgainFailed` | Nothing was saved, so it is safe to choose Join again. | in a left channel's line, in place of `ChannelLeftLine` (§7.3) | as `JoinFailed`, naming Join again, the only button there |
 | `ConfirmJoined` | Joined {channel} | snackbar | it worked |
 | `ChannelNoPostsYet` | No posts yet | an empty channel's row and conversation | joined, nothing yet; not an error |
 | `LeaveChannel` | Leave channel | overflow item | the act |
