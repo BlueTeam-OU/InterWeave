@@ -1643,8 +1643,9 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
     where
         A: AssertingBinding,
     {
-        // A roster the hub stopped serving releases nothing and adopts
-        // nothing: the form it would take belongs to the next facade.
+        // Only a held roster releases: the replace below would otherwise
+        // overwrite a Retired roster's deferred acts with Free and lose
+        // them. The facade loop calls this only after `hold_form`.
         if !self.adding.form_hold.is_held() {
             return;
         }

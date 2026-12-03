@@ -1695,11 +1695,13 @@ async fn a_cleared_serving_flag_stops_the_next_poll() {
 
 /// What a held roster defers is bounded by construction: whatever the
 /// person does, at most a Left, an Opened, one photo and one Create are
-/// kept, each the latest, and a Left clears what came before it; the park
-/// carries the first three and never the Create. Mutations (as run):
-/// `DeferredActs::push` appending a photo instead of replacing -- the
-/// length assert fails; `Left` not clearing -- the first content assert
-/// fails.
+/// kept, the photo the latest, and a Left clears what came before it; the
+/// park carries the first three and never the Create. Mutation (as run):
+/// `DeferredActs::push` keeping the first photo instead of the latest --
+/// the first assert reads `photo(0)`. A `Left` not clearing is caught by
+/// `a_left_during_the_hold_leaves_the_form_the_release_adopts`, not here;
+/// the Create kept, by
+/// `a_held_roster_carries_out_the_latest_create_it_deferred`.
 #[tokio::test]
 async fn a_held_roster_keeps_at_most_four_acts_whatever_the_person_does() {
     let mut device = Device::new();
@@ -1736,6 +1738,27 @@ async fn a_held_roster_keeps_at_most_four_acts_whatever_the_person_does() {
         [AddAct::Left, AddAct::Opened, photo(2)],
         "a Left clears what came before it"
     );
+}
+
+/// Of the Creates a held roster defers, the latest is the one its own
+/// release carries out -- the Create is never parked, so the release is
+/// where it shows. Mutation: `DeferredActs::push` keeping the first Create
+/// instead of the latest -- the alias made is `anna0`, not `bruno`.
+#[tokio::test]
+async fn a_held_roster_carries_out_the_latest_create_it_deferred() {
+    let mut device = Device::new();
+    let mut roster = device.roster(memory(), Vec::new());
+    started(&mut roster).await;
+    roster.hold_form();
+    for round in 0..200 {
+        roster.add(AddAct::Opened, 10);
+        roster.add(create(&format!("Anna{round}")), 10);
+    }
+    roster.add(create("Bruno"), 10);
+    assert_eq!(roster.take_add_told(), [], "nothing is told while held");
+    roster.release_form(None, 20);
+    let (_, alias, _) = created(&roster.take_add_told());
+    assert_eq!(alias.as_deref(), Some("bruno"), "the latest Create");
 }
 
 /// The start tells every carried form it is open (`ModelSide::carry_add`),
