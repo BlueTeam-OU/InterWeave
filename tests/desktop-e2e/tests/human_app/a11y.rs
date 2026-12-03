@@ -406,8 +406,10 @@ impl Window<'_> {
 
     /// The actions the element at `at` offers now; none when it has no
     /// Action interface on the bus, whether not yet or no longer.
-    /// `GetActions`, the one call: the adapter does not serve the `NActions`
-    /// property, so asking it reads every element as having none.
+    /// `GetActions`, the one call: the proxy's count property asks for
+    /// `Nactions` (atspi-proxies 0.13's `nactions`), a name the adapter,
+    /// serving `NActions`, does not answer, so reading it reads every
+    /// element as having none.
     async fn actions_at(&self, at: &ObjectRefOwned) -> Vec<String> {
         let Some(name) = at.name() else {
             return Vec::new();
