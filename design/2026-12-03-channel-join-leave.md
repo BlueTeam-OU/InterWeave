@@ -555,6 +555,12 @@ observable on the running build, on the desktop and on Android.
    takes it. The conversation shows `ChannelLeftLineAs` and Join again.
    After a restart, the channel's Chats row is there only if something
    unread or kept remains.
+9b. Leave held on the queue: with a command held ahead of Leave's
+   delete on the facade's queue for more than 5 seconds, Leave ends
+   with `LeaveFailed`, and nothing was changed: the stored join still
+   stands, the conversation still shows its composer, and after a
+   restart the session joins the channel again. The snackbar's Try
+   again, with nothing held, then ends as Done (§7.3).
 10. A's desired channel has no Leave in its overflow, and its Details
     show `ChannelFromSettingsAs` (`ChannelFromSettings` with A alone
     held).
