@@ -366,6 +366,18 @@ impl ParkedForm {
     }
 }
 
+/// Whether a start waits for an older facade's form ([`Roster::hold_form`]).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum FormHold {
+    /// No older facade is waited for.
+    Free,
+    /// Waited for, and no [`AddAct::Opened`] came meanwhile.
+    Holds,
+    /// Waited for, and an [`AddAct::Opened`] came: it is carried out at
+    /// the release.
+    HoldsOpened,
+}
+
 /// The add form open now, the settle running, and what is told of them
 /// ([`Roster::add`]).
 struct Adding<A> {
@@ -376,15 +388,12 @@ struct Adding<A> {
     owed: bool,
     /// The first turn ran: its settle moment is past.
     started: bool,
-    /// An older facade of the process may still park its form
-    /// ([`Roster::hold_form`]): no settle starts and no form is made
-    /// until [`Roster::release_form`], so a record that form protects is
-    /// not settled under it
+    /// Whether an older facade of the process may still park its form
+    /// ([`Roster::hold_form`]): while held no settle starts and no form
+    /// is made until [`Roster::release_form`], so a record that form
+    /// protects is not settled under it
     /// (`a_start_held_for_an_older_facade_settles_nothing_and_adopts_its_late_form`).
-    awaiting_form: bool,
-    /// An [`AddAct::Opened`] came while [`Self::awaiting_form`] and is
-    /// carried out at its release.
-    opened_held: bool,
+    form_hold: FormHold,
     /// The identities a Create made or a settle found whose hold was
     /// refused after their record was deleted, with their alias: held
     /// at a later poll. At most [`IDENTITY_CAP`]: no more can be held.
@@ -403,8 +412,7 @@ impl<A> Adding<A> {
             settle: None,
             owed: false,
             started: false,
-            awaiting_form: false,
-            opened_held: false,
+            form_hold: FormHold::Free,
             unheld: Vec::new(),
             photo: None,
             told: Vec::new(),
@@ -1126,8 +1134,8 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
             return;
         };
         match act {
-            AddAct::Opened if self.adding.awaiting_form => {
-                self.adding.opened_held = true;
+            AddAct::Opened if self.adding.form_hold != FormHold::Free => {
+                self.adding.form_hold = FormHold::HoldsOpened;
             }
             AddAct::Opened => {
                 let form = self.adding.form.get_or_insert_with(|| OpenForm {
@@ -1310,7 +1318,7 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
     /// kept, since it would make a form with a key of its own beside the
     /// one the older facade parks. Called before the first turn.
     pub fn hold_form(&mut self) {
-        self.adding.awaiting_form = true;
+        self.adding.form_hold = FormHold::Holds;
     }
 
     /// Every older facade ended: `parked` is what the last of them left
@@ -1320,14 +1328,14 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
     where
         A: AssertingBinding,
     {
-        if !self.adding.awaiting_form {
+        let hold = std::mem::replace(&mut self.adding.form_hold, FormHold::Free);
+        if hold == FormHold::Free {
             return;
         }
-        self.adding.awaiting_form = false;
         if let Some(parked) = parked {
             self.adopt_form(parked);
         }
-        if std::mem::take(&mut self.adding.opened_held) {
+        if hold == FormHold::HoldsOpened {
             self.add(AddAct::Opened, now);
         }
     }
@@ -1388,7 +1396,10 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
                 ended = Some((end.outcome, form.card.take()));
             }
         }
-        if self.adding.settle.is_none() && self.adding.owed && !self.adding.awaiting_form {
+        if self.adding.settle.is_none()
+            && self.adding.owed
+            && self.adding.form_hold == FormHold::Free
+        {
             self.adding.owed = false;
             let open: Vec<EndpointId> = self
                 .adding
