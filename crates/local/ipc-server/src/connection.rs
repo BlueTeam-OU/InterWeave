@@ -131,8 +131,8 @@ enum End {
     Stop,
 }
 
-/// Serve one admitted connection to its end. `slot` is the connection's
-/// [`Place`], shared with its write half ([`Releasing`]): released once
+/// Serve one admitted connection to its end. `slot` goes into the
+/// connection's [`Place`], shared with its write half ([`Releasing`]): released once
 /// the connection has ended and its writer is done, before the second of
 /// the two reaches the stream (`LOCAL-IPC.md` §Multiple clients,
 /// A 2026-12-02).
@@ -221,15 +221,14 @@ pub(crate) async fn run<B>(
             .unwrap_or(End::Close(TransportError::ShuttingDown));
     }
     let counters = Arc::clone(&connection.shared.counters);
-    let held = connection.end(end, left_until).await;
-    // Nothing of the connection is served any more: its place may go as
-    // the writer finishes, or now if it gave up first
-    // (`a_stalled_connection_keeps_its_place_until_its_session_closed`).
-    place.ended();
+    // `end` marks the place ended once nothing of the connection is
+    // served: it goes as the writer finishes, or then if the writer gave
+    // up first (`a_stalled_connection_keeps_its_place_until_its_session_closed`).
+    let held = connection.end(end, left_until, &place).await;
     // The writer may be blocked on a client that no longer reads: it gets
     // CLOSE_GRACE to flush the close, and is aborted after, so the slot is
-    // always released (#151 review, F1) -- by the write half it travels
-    // with, before the abort's drop ends the stream. What it never wrote is a stop's
+    // always released (#151 review, F1) -- by its place, before the
+    // abort's drop ends the stream. What it never wrote is a stop's
     // dropped events: its own count when it ended, the lane's when it was
     // aborted -- less the frame it was part-way through, which nothing
     // counts (`LOCAL-IPC.md`'s shutdown order).
@@ -859,7 +858,7 @@ where
     /// panicked is answered `Internal` as the loop answers it, and an
     /// aborted one still running is answered only by the `close`
     /// (`a_request_id_reused_while_outstanding_closes_the_connection`).
-    async fn end(mut self, end: End, until: tokio::time::Instant) -> usize {
+    async fn end(mut self, end: End, until: tokio::time::Instant, place: &Place) -> usize {
         let leaving = matches!(end, End::Left);
         let close = match end {
             End::Gone | End::Stalled => None,
@@ -913,6 +912,14 @@ where
                 remainder = taken;
             }
         }
+        // Its calls aborted and its session closed, the connection is no
+        // longer served: the place is marked so HERE, before the hand-over,
+        // the owed frames, the close and the lanes' drop, any of which may
+        // let the writer finish and end the stream -- marked after `end`
+        // returned, a writer on another worker could shut first and the
+        // client be refused its next open (#817 round 2, F3;
+        // `the_place_is_ended_before_the_writer_is_let_finish`).
+        place.ended();
         let handed = if leaving {
             hand_remainder(
                 &self.lanes,
@@ -996,7 +1003,7 @@ async fn sleep_until(at: Option<tokio::time::Instant>) {
 mod tests {
     #![allow(clippy::expect_used, clippy::panic)]
     use super::*;
-    use crate::admission::Limits;
+    use crate::admission::{Limits, Slots};
     use crate::fake::{Fake, FakeAdmin, FakeSession, peer};
     use crate::hello::{KeepalivePolicy, WRITE_STALL};
     use interweave_local_client_api::AdminCapability;
@@ -1063,6 +1070,56 @@ mod tests {
         (connection, rx)
     }
 
+    /// A place whose slot nothing else is counted against.
+    fn unbounded_place() -> Arc<Place> {
+        let slots = Slots::new(Limits::default(), Arc::default());
+        Place::new(
+            slots
+                .admit(Some(0), 0, AuthorityDomain::Admin)
+                .expect("a slot"),
+        )
+    }
+
+    /// `end` marks the connection's place ended before it returns, and so
+    /// before it queues the close or drops the lanes -- what lets the
+    /// writer finish and end the stream. With the writer already done
+    /// (its half dropped), the slot is free once `end` returns, at a
+    /// limit of one; the control: before `end` it is held and an open is
+    /// refused.
+    #[tokio::test]
+    async fn the_place_is_ended_before_the_writer_is_let_finish() {
+        let slots = Slots::new(
+            Limits {
+                max_clients: 16,
+                max_admin_clients: 1,
+            },
+            Arc::default(),
+        );
+        let place = Place::new(
+            slots
+                .admit(Some(0), 0, AuthorityDomain::Admin)
+                .expect("the one admin slot"),
+        );
+        drop(Releasing::new(tokio::io::sink(), Arc::clone(&place)));
+        assert!(
+            slots.admit(Some(0), 0, AuthorityDomain::Admin).is_err(),
+            "the control: held until the connection has ended"
+        );
+        let (connection, rx) = ending(3, 0).await;
+        connection
+            .end(
+                End::Close(TransportError::ShuttingDown),
+                tokio::time::Instant::now(),
+                &place,
+            )
+            .await;
+        assert!(
+            slots.admit(Some(0), 0, AuthorityDomain::Admin).is_ok(),
+            "freed by the end itself"
+        );
+        assert_eq!(drained(rx), ["a", "close ShuttingDown"]);
+    }
+
     fn drained(mut rx: mpsc::Receiver<Frame>) -> Vec<String> {
         std::iter::from_fn(|| rx.try_recv().ok())
             .map(|frame| match frame {
@@ -1085,6 +1142,7 @@ mod tests {
             .end(
                 End::Close(TransportError::ShuttingDown),
                 tokio::time::Instant::now(),
+                &unbounded_place(),
             )
             .await;
         assert_eq!(drained(rx), ["f0", "f1", "close ShuttingDown"]);
@@ -1094,6 +1152,7 @@ mod tests {
             .end(
                 End::Close(TransportError::ShuttingDown),
                 tokio::time::Instant::now(),
+                &unbounded_place(),
             )
             .await;
         assert_eq!(drained(rx), ["f0", "f1", "a", "close ShuttingDown"]);
@@ -1104,6 +1163,7 @@ mod tests {
             connection.end(
                 End::Close(TransportError::ShuttingDown),
                 tokio::time::Instant::now(),
+                &unbounded_place(),
             ),
         )
         .await

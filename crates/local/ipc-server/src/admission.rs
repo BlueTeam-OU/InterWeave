@@ -479,9 +479,9 @@ mod tests {
         );
     }
 
-    /// A place whose connection ended and whose writer never finished --
-    /// the task cancelled with both handles -- is freed when the last
-    /// handle goes, never leaked.
+    /// A place whose connection never ended -- its task cancelled or
+    /// panicked with both handles -- is freed when the last handle goes,
+    /// never leaked.
     #[test]
     fn a_place_dropped_unfinished_frees_its_slot() {
         let (slots, place, write, _) = watched();
