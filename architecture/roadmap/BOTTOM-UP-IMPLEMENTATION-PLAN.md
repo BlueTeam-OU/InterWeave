@@ -9207,6 +9207,12 @@ off", where that note says "afterwards". Built with the first
 identity's replacement, which waits on Turn off and on a desktop start
 with the first identity off (rust-ui-dev-02, the census above); the
 design's confirmation string and its acceptance are ux-designer's.
+Added on the review of this note's change: the replaces record takes
+a second mark for the first identity, set once the turning off is
+answered, so that a finished replacement turned on again is told from
+one stopped before its last step and is not offered Finish replacing
+(STATE.md's replacement paragraph); the mark is the store's, built
+with the first identity's replacement.
 
 **2026-12-03 (iv), the fifth release is `v0.5.0`: the pre-cut record,
 a draft.** The owner's word of 2026-12-02, in session: the next
