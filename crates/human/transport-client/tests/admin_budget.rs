@@ -49,6 +49,10 @@ struct Count {
     fail_next: AtomicBool,
     /// The capabilities of each open that reached the daemon, in order.
     asked: Mutex<Vec<BTreeSet<AdminCapability>>>,
+    /// Port closes that reached the daemon's side.
+    closes: AtomicUsize,
+    /// When set, a port's close waits for it and then answers `Timeout`.
+    hold_close: Mutex<Option<Arc<tokio::sync::Notify>>>,
 }
 
 /// The fake node's admin side, counted.
@@ -153,6 +157,15 @@ impl AdminPort for Port {
     async fn shutdown(&self, grace: Duration) -> Result<(), TransportError> {
         self.inner.shutdown(grace).await
     }
+    async fn close(self) -> Result<(), TransportError> {
+        self.count.closes.fetch_add(1, Ordering::SeqCst);
+        let hold = self.count.hold_close.lock().unwrap().clone();
+        if let Some(hold) = hold {
+            hold.notified().await;
+            return Err(TransportError::Timeout);
+        }
+        Ok(())
+    }
 }
 
 fn node() -> FakeNode {
@@ -219,6 +232,54 @@ fn the_budget_follows_the_profiles_limit() {
         1,
         "never below one"
     );
+}
+
+/// A held port's close awaits the close of the port it holds and answers
+/// what that close answered, and its slot is given back only after: while
+/// the held port's close runs, an open waits for the one slot. A
+/// transient port's close answers `Ok` and closes nothing. Mutation: the
+/// trait's default close (`Ok` at once, the held port's close never
+/// asked).
+#[tokio::test]
+async fn a_held_ports_close_awaits_the_port_it_holds() {
+    let daemon = counting();
+    let release = Arc::new(tokio::sync::Notify::new());
+    *daemon.count.hold_close.lock().unwrap() = Some(Arc::clone(&release));
+    let budget = AdminBudget::new(daemon.clone(), 1);
+    let port = budget.admin(endpoints()).await.expect("opened");
+    let mut closing = Box::pin(port.close());
+    assert!(
+        closing.as_mut().now_or_never().is_none(),
+        "waits on the held port's close"
+    );
+    assert_eq!(daemon.count.closes.load(Ordering::SeqCst), 1);
+    let mut next = open(&budget, endpoints());
+    assert!(
+        next.as_mut().now_or_never().is_none(),
+        "the slot is held while the close runs"
+    );
+    release.notify_one();
+    assert_eq!(closing.await, Err(TransportError::Timeout));
+    let held = next.await.expect("the slot, given back after the close");
+    drop(held);
+
+    *daemon.count.hold_close.lock().unwrap() = None;
+    let budget = AdminBudget::new(daemon.clone(), 2);
+    let standing = budget.admin(status()).await.expect("the standing port");
+    let transient = budget.admin(status()).await.expect("a transient port");
+    let before = daemon.count.closes.load(Ordering::SeqCst);
+    assert_eq!(transient.close().await, Ok(()));
+    assert_eq!(
+        daemon.count.closes.load(Ordering::SeqCst),
+        before,
+        "a transient port closes nothing"
+    );
+    assert_eq!(
+        standing.close().await,
+        Ok(()),
+        "the control: a held one does"
+    );
+    assert_eq!(daemon.count.closes.load(Ordering::SeqCst), before + 1);
 }
 
 /// Many opens at once, each holding its port across several polls: no

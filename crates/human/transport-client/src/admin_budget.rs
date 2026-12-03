@@ -403,6 +403,32 @@ where
         }
     }
 
+    /// A held port answers what the port it holds answers to its close,
+    /// and gives its slot back only after that close, so the budget never
+    /// lends a place the daemon may still count (`LOCAL-CLIENT.md` §5,
+    /// A 2026-12-02; `a_held_ports_close_awaits_the_port_it_holds`). A
+    /// transient port holds no connection: `Ok` at once.
+    fn close(self) -> impl Future<Output = Result<(), TransportError>> + Send
+    where
+        Self: Sized,
+    {
+        async move {
+            match self.kind {
+                Kind::Held(Held {
+                    port,
+                    _slot: slot,
+                    _standing: standing,
+                }) => {
+                    let answer = port.close().await;
+                    drop(slot);
+                    drop(standing);
+                    answer
+                }
+                Kind::Transient { .. } => Ok(()),
+            }
+        }
+    }
+
     fn status(&self) -> impl Future<Output = Result<AdminStatus, TransportError>> + Send {
         match &self.kind {
             Kind::Held(held) => Either::Left(held.port.status()),
