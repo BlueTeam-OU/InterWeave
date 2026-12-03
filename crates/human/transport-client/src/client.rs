@@ -50,6 +50,7 @@ use interweave_transport_api::{
 };
 
 use crate::backoff::{RECHECK, REOPEN, SEND};
+use crate::joins::{Channels, JoinError, JoinRefusal, JoinStarted, LeaveError, Membership};
 use crate::problem::{
     AttemptFailure, OpenFailure, classify_address, classify_assertion, classify_open,
     classify_send, classify_trust, ends_session, may_have_reached,
@@ -287,7 +288,13 @@ fn status_reader<A: AssertingBinding>(binding: &Arc<A>) -> ReadStatus<A::Admin> 
 /// the daemon ends it with the session, unread and uncommitted. A
 /// session the future closes itself, on a failed join, hands back what
 /// it had with the error, for the facade to commit ([`OpenFailed`]).
-type Opening<S> = Pin<Box<dyn Future<Output = Result<(S, Option<EndpointId>), OpenFailed>> + Send>>;
+type Opening<S> = Pin<Box<dyn Future<Output = Result<Opened<S>, OpenFailed>> + Send>>;
+
+/// What an [`Opening`] that succeeded holds: the session, the endpoint it
+/// leased, the channels it joined, and the identity's rows the session
+/// refused, which leave it open (`STATE.md`, "An identity's joined
+/// channels": a row whose join is refused stays a row, the refusal shown).
+type Opened<S> = (S, Option<EndpointId>, BTreeSet<ChannelId>, BTreeSet<ChannelId>);
 
 /// An [`Opening`] that failed: its error, and what the session's close
 /// handed back if the open got as far as a session -- a join failed
@@ -321,6 +328,22 @@ fn deadline(after: Duration) -> impl Future<Output = ()> + Send {
     }
 }
 
+/// A join (`join`) or a leave of `channel` on `session`, owned so that it
+/// is held across ticks rather than awaited.
+fn membership<S>(session: &Arc<S>, channel: ChannelId, join: bool) -> Membership
+where
+    S: DataSessionPort + Send + Sync + 'static,
+{
+    let session = Arc::clone(session);
+    Box::pin(async move {
+        if join {
+            session.join(channel).await
+        } else {
+            session.leave(channel).await
+        }
+    })
+}
+
 /// The wall clock in Unix milliseconds.
 pub type WallClock = Box<dyn Fn() -> u64 + Send + Sync>;
 
@@ -346,17 +369,6 @@ pub struct ClientConfig {
     pub channels: Vec<ChannelId>,
     /// The transport's effective payload limit for an outbound message.
     pub max_payload_bytes: usize,
-}
-
-impl ClientConfig {
-    /// Whether a session opened from this configuration can make a send
-    /// to `destination` at all (agreed amendment A2).
-    fn allows(&self, destination: &OutboundDestination) -> bool {
-        match destination {
-            OutboundDestination::Direct(_) => !self.endpoints.is_empty(),
-            OutboundDestination::Broadcast(channel) => self.channels.contains(channel),
-        }
-    }
 }
 
 #[derive(Debug, Clone)]
@@ -532,6 +544,9 @@ pub struct TransportClient<B: DataSessionBinding, A: AdminBinding> {
     held: Capped<Inbound>,
     queue: EventQueue,
     diagnostics: Diagnostics,
+    /// The configuration's channels, the identity's rows, and the joins
+    /// and leaves on their way (`joins.rs`).
+    channels: Channels,
 }
 
 impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
@@ -626,6 +641,7 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
         wall: WallClock,
         now: u64,
     ) -> Result<Self, StoreError> {
+        let channels = Channels::new(&config.channels);
         let mut client = Self {
             binding: Arc::new(binding),
             admin_binding,
@@ -663,6 +679,7 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
             held: Capped::new(HELD_CAP),
             queue: EventQueue::default(),
             diagnostics: Diagnostics::default(),
+            channels,
         };
         let mut after = None;
         loop {
@@ -800,6 +817,7 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
         }
         self.tick_connectivity(now);
         self.land_ready(now).await;
+        self.tick_channels(now).await;
         if matches!(self.state, SessionState::Ready { .. }) {
             self.retry_due(now).await;
             // An attempt the binding answers at once lands in the tick
@@ -920,7 +938,7 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
             }
             Destination::Broadcast(channel) => OutboundDestination::Broadcast(channel),
         };
-        if !self.config.allows(&destination) {
+        if !self.allows(&destination) {
             return Err(SendError::NotConfigured);
         }
         // The person's own send counts toward the peer's endpoints as an
@@ -1067,7 +1085,7 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
             record,
             may_have_reached,
         } = cancelled;
-        if !self.config.allows(&record.destination) {
+        if !self.allows(&record.destination) {
             return Err(SendError::NotConfigured);
         }
         let (order, created_at) = (Order::of(&record.destination), record.created_at);
@@ -1520,6 +1538,89 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
         self
     }
 
+    /// The identity's rows at the client's start, read by the caller from
+    /// its store: every open joins them, beside the configuration's
+    /// channels, as the set stands at that open (`STATE.md`, "An
+    /// identity's joined channels").
+    #[must_use]
+    pub fn joining(mut self, rows: impl IntoIterator<Item = ChannelId>) -> Self {
+        self.channels.set_rows(rows);
+        self
+    }
+
+    /// The person's Join of `channel`, after the caller's own checks (the
+    /// 65th row is refused before this is asked). Nothing waits: a join
+    /// asked of the session is held across ticks and answered through
+    /// [`Self::take_join_answers`]; an answer `Ok` is the caller's to
+    /// commit as a row and to settle with [`Self::join_committed`] or
+    /// [`Self::join_not_committed`]. Until it is settled the channel
+    /// counts as a row: its posts are committed.
+    ///
+    /// # Errors
+    /// [`JoinError::NoSession`] with no ready session: the session is not
+    /// asked.
+    pub fn join(&mut self, channel: ChannelId, now: u64) -> Result<JoinStarted, JoinError> {
+        if let Some(held) = self.channels.held(&channel) {
+            return Ok(held);
+        }
+        let (Some(session), SessionState::Ready { .. }) = (self.session.as_ref(), &self.state) else {
+            return Err(JoinError::NoSession);
+        };
+        let join = membership(session, channel.clone(), true);
+        self.channels.ask(channel, join, now);
+        Ok(JoinStarted::Asked)
+    }
+
+    /// The answers to the person's Joins since the last call, oldest
+    /// first.
+    pub fn take_join_answers(&mut self) -> Vec<(ChannelId, Result<(), JoinRefusal>)> {
+        self.channels.take_answers()
+    }
+
+    /// The caller committed the row of a Join answered joined: the
+    /// channel is a row from now, joined by every later open.
+    pub fn join_committed(&mut self, channel: &ChannelId) {
+        self.channels.committed(channel);
+    }
+
+    /// The caller could not commit the row of a Join answered joined: the
+    /// client ends that join, so no session holds a join no row stands
+    /// for (`a_join_whose_row_did_not_commit_is_left`).
+    pub fn join_not_committed(&mut self, channel: &ChannelId, now: u64) {
+        if self.channels.not_committed(channel) {
+            self.ask_leave(channel.clone(), now);
+        }
+    }
+
+    /// The person's Leave of `channel`, after the caller deleted its row:
+    /// no post of it is committed from now, and the session is asked to
+    /// leave it. A leave that fails is not answered: the posts are
+    /// dropped all the same, and no later open joins the channel.
+    ///
+    /// # Errors
+    /// [`LeaveError::Configured`] for a channel the configuration names,
+    /// [`LeaveError::NotHeld`] for one no row holds.
+    pub fn leave(&mut self, channel: &ChannelId, now: u64) -> Result<(), LeaveError> {
+        self.channels.remove_row(channel)?;
+        self.ask_leave(channel.clone(), now);
+        Ok(())
+    }
+
+    /// The identity's rows the current session's open, or a join it made
+    /// for a row committed meanwhile, was refused: each stays a row, the
+    /// refusal shown. Made anew at each open.
+    #[must_use]
+    pub const fn refused_rows(&self) -> &BTreeSet<ChannelId> {
+        self.channels.refused()
+    }
+
+    /// Posts dropped uncommitted because no row, configuration or Join
+    /// held their channel, since the client started.
+    #[must_use]
+    pub const fn dropped_not_joined(&self) -> u64 {
+        self.channels.dropped_not_joined()
+    }
+
     /// A facade that records the node's `PeerId` in `node_peer`, and
     /// names what any client sharing it learned as the local peer of its
     /// trust list ([`NodePeer`]). A composition root gives every client
@@ -1600,10 +1701,10 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
         let left = self.close_open_wait.saturating_sub(asked.elapsed());
         let bound = Box::pin(deadline(left));
         match select(opening, bound).await {
-            Either::Left((Ok((session, endpoint)), _)) => {
-                self.node_peer.learn(session.session().local_peer().clone());
-                self.session = Some(Arc::new(session));
-                self.leased = endpoint;
+            Either::Left((Ok(opened), _)) => {
+                // Closed next, by the final close: a join or leave this
+                // starts is dropped with the session, so its clock is moot.
+                self.opened(opened, 0);
                 StoreFailed::No
             }
             Either::Left((Err((_, handed)), _)) => match remainder {
@@ -1710,11 +1811,10 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
         };
         self.opening = None;
         match answer {
-            Ok((session, endpoint)) => {
-                self.node_peer.learn(session.session().local_peer().clone());
-                self.session = Some(Arc::new(session));
+            Ok(opened) => {
+                let endpoint = opened.1.clone();
+                self.opened(opened, now);
                 self.reopen_attempt = 0;
-                self.leased.clone_from(&endpoint);
                 self.set_state(SessionState::Ready { endpoint });
                 StoreFailed::No
             }
@@ -1794,9 +1894,11 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
         Ok(Some(identity.clone()))
     }
 
-    /// The open of a session leasing `endpoint`, with its joins; a join
-    /// that fails closes it. Answers the session and the endpoint it
-    /// leased. Owned, so it is held across ticks rather than awaited.
+    /// The open of a session leasing `endpoint`, with its joins: the
+    /// configuration's channels, a failure of any closing it, then the
+    /// identity's rows, a refusal of one leaving it open and naming the
+    /// row ([`Opened`]); only a row's answer that the session ended closes
+    /// it. Owned, so it is held across ticks rather than awaited.
     ///
     /// A session closed on a failed join had leased the endpoint and made
     /// the joins before it, so its queue can hold a message accepted in
@@ -1811,15 +1913,36 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
         )
         .map_err(|_| TransportError::InvalidArgument)?;
         let binding = Arc::clone(&self.binding);
-        let channels = self.config.channels.clone();
+        let (configured, rows) = self.channels.to_open();
         Ok(Box::pin(async move {
             let session = binding.open(request).await.map_err(|e| (e, Vec::new()))?;
-            for channel in channels {
-                if let Err(e) = session.join(channel).await {
+            let mut joined = BTreeSet::new();
+            for channel in configured {
+                if let Err(e) = session.join(channel.clone()).await {
                     return Err((e, handed_back(session.close().await)));
                 }
+                joined.insert(channel);
             }
-            Ok((session, endpoint))
+            // A ROW'S REFUSAL LEAVES THE SESSION OPEN: the row stays the
+            // person's and the refusal is shown (`refused_rows`). Only an
+            // answer that the session itself ended fails the open, as a
+            // configured channel's refusal still does
+            // (`a_refused_row_leaves_the_session_open_and_is_named`).
+            let mut refused = BTreeSet::new();
+            for channel in rows {
+                match session.join(channel.clone()).await {
+                    Ok(()) => {
+                        joined.insert(channel);
+                    }
+                    Err(e) if ends_session(e) => {
+                        return Err((e, handed_back(session.close().await)));
+                    }
+                    Err(_) => {
+                        refused.insert(channel);
+                    }
+                }
+            }
+            Ok((session, endpoint, joined, refused))
         }))
     }
 
@@ -1932,7 +2055,7 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
         let row_id = pending.row_id;
         // A row that survived a restart into a configuration that cannot
         // send it: the person's to decide, and no session is touched.
-        if !self.config.allows(&pending.destination) {
+        if !self.allows(&pending.destination) {
             if let Some(row) = self.rows.get_mut(&row_id) {
                 row.attention = Some(SendProblem::NotConfigured);
                 row.next_at = None;
@@ -2033,6 +2156,9 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
                 self.failed(row_id, TransportError::CancellationRaced, now);
             }
         }
+        // The joins and leaves on their way hold the session too: dropped
+        // with it, a person's Join among them answered `Lost`.
+        self.channels.session_ended();
         let Some(session) = self.session.take() else {
             return StoreFailed::No;
         };
@@ -2244,6 +2370,11 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
                         Committed::StoreFailed => degraded = true,
                     }
                 }
+                // A POST OF A CHANNEL NO ROW, CONFIGURATION OR JOIN ON ITS
+                // WAY HOLDS IS DROPPED UNCOMMITTED: one queued before a
+                // Leave was answered, or reaching the session because the
+                // leave failed (`a_post_after_a_leave_is_dropped_uncommitted`).
+                SessionEvent::Broadcast(broadcast) if !self.channels.admits(&broadcast.channel) => {}
                 SessionEvent::Broadcast(broadcast) => {
                     let origin = Origin::Channel {
                         channel: broadcast.channel.clone(),
@@ -2423,6 +2554,52 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
     /// with backoff. What it still held is committed by the close -- a
     /// session that lost its lease is alive and may hold accepted inbound;
     /// a dead one's close hands back what it had read.
+    /// Whether a session opened from this configuration can make a send
+    /// to `destination` at all (agreed amendment A2): a broadcast to a
+    /// channel the configuration names or a row of the identity holds.
+    fn allows(&self, destination: &OutboundDestination) -> bool {
+        match destination {
+            OutboundDestination::Direct(_) => !self.config.endpoints.is_empty(),
+            OutboundDestination::Broadcast(channel) => self.channels.may_send(channel),
+        }
+    }
+
+    /// Hold a session an open made, and make on it the changes to the
+    /// identity's rows made while the open was on its way.
+    fn opened(&mut self, (session, endpoint, joined, refused): Opened<B::Session>, now: u64) {
+        self.node_peer.learn(session.session().local_peer().clone());
+        let session = Arc::new(session);
+        self.session = Some(Arc::clone(&session));
+        self.leased = endpoint;
+        let (to_leave, to_join) = self.channels.opened(&joined, refused);
+        for channel in to_leave {
+            self.ask_leave(channel, now);
+        }
+        self.channels
+            .ask_rows(to_join, |channel| membership(&session, channel, true), now);
+    }
+
+    /// Ask the session, if one is held, to leave `channel`.
+    fn ask_leave(&mut self, channel: ChannelId, now: u64) {
+        if let Some(session) = self.session.as_ref() {
+            let leave = membership(session, channel, false);
+            self.channels.leave_asked(leave, now);
+        }
+    }
+
+    /// Read the joins and leaves that have answered, end the joins the
+    /// client has no answer for, and re-open a session a join found
+    /// ended.
+    async fn tick_channels(&mut self, now: u64) {
+        let polled = self.channels.poll(now);
+        for channel in polled.to_leave {
+            self.ask_leave(channel, now);
+        }
+        if polled.session_ended && self.session.is_some() {
+            self.lose_session(now).await;
+        }
+    }
+
     async fn lose_session(&mut self, now: u64) {
         let failed = self.close_session(Some(now), Remainder::Commit).await;
         // The close committed what it was handed and settled what had
