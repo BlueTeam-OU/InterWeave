@@ -9192,6 +9192,22 @@ configuration names a channel, that the configuration joins those
 channels for no identity afterwards, an identity holding one only by a
 Join of its own, a clause built with the first identity's replacement.
 
+**2026-12-03 (iii), a replaced first identity may be turned on again.**
+The point the review of the note above left open, ruled the same day on
+the owner's word to rule it (ADR-0067 decision 5, A 2026-12-03, whose
+history note has the reasons): the first identity, turned off by its
+replacement, is offered Turn on as any identity that is off, and that
+takes back nothing of the replacement. Turned on, it holds its lease,
+sends and receives, and joins the configuration's channels again; the
+new identity keeps the default and what the replacement gave it; no
+second replacement of the first identity is offered while the new one
+exists. So the clause of the note above reads, in STATE.md and in
+`human-client-ui.md` §13, "for no identity while the first identity is
+off", where that note says "afterwards". Built with the first
+identity's replacement, which waits on Turn off and on a desktop start
+with the first identity off (rust-ui-dev-02, the census above); the
+design's confirmation string and its acceptance are ux-designer's.
+
 *Carried from before, unchanged:* C-06, the rendered relayed-path
 indicator (rust-ui-dev-01); the migration notice on a phone, its
 screen-reader order and its two hooked desktop cases. *No longer
