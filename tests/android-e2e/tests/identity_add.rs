@@ -764,33 +764,39 @@ fn run_as_ls(path: &str) -> String {
     run_as(&["ls", path])
 }
 
+/// `run-as` the app, `args` ending in the path read. Over `adb shell`
+/// with no terminal (`-T`, the shell protocol): the command's own exit
+/// status and its stderr apart, where `exec-out` gives neither (the
+/// Pixel 9a, 2026-12-03: status 0 and `cat`'s complaint on stdout).
 fn run_as(args: &[&str]) -> String {
     let out = platform::adb()
-        .args(["exec-out", "run-as", PACKAGE])
+        .args(["shell", "-T", "run-as", PACKAGE])
         .args(args)
         .output()
         .expect("adb");
+    let path = args.last().expect("run-as reads a path");
     missing_or_text(
         out.status.success(),
         &String::from_utf8_lossy(&out.stdout),
         &String::from_utf8_lossy(&out.stderr),
+        path,
     )
     .unwrap_or_else(|e| panic!("run-as {args:?}: {e}"))
 }
 
-/// What a `run-as` read answered: its output, or `""` for a missing
-/// path. `exec-out` carries no status on some adb versions (the Pixel
-/// 9a's, 2026-12-03: status 0 and `cat: …: No such file or directory`
-/// on stdout), so a missing path is read from the text on either
-/// stream, whatever the status.
-fn missing_or_text(ok: bool, text: &str, err: &str) -> Result<String, String> {
-    if err.contains("No such file") || text.contains("No such file") {
-        return Ok(String::new());
-    }
+/// What a `run-as` read of `path` answered: its output when it
+/// succeeded, `""` when it failed saying `path` itself does not exist,
+/// and what it said for any other failure -- `run-as` refusing the
+/// package, or its own data directory missing, is never taken for an
+/// empty file.
+fn missing_or_text(ok: bool, text: &str, err: &str, path: &str) -> Result<String, String> {
     if ok {
         return Ok(text.to_owned());
     }
-    Err(format!("{err}{text}"))
+    if err.contains(&format!("{path}: No such file")) {
+        return Ok(String::new());
+    }
+    Err(format!("failed: {err}{text}"))
 }
 
 /// The Keystore's `interweave.` aliases as the instrumentation lists
@@ -1213,19 +1219,37 @@ fn the_first_identitys_key_file_is_the_configurations_not_an_added_one() {
     assert_eq!(more.added, ["12D3KooWadded"].map(String::from).into());
 }
 
-/// What adb handed the case on the Pixel 9a for a profile with no added
-/// identity: status 0, the shell's complaint on stdout. Read as no file,
-/// so the overlay's reader is given `""`, not the complaint.
+/// What the shell protocol hands back for each read on the phone: a
+/// missing path is `cat`'s or `ls`'s complaint naming that path, with a
+/// failed status; a refusal by `run-as`, or a missing path other than
+/// the one asked for, fails with what it said.
 #[test]
-fn a_missing_path_is_no_file_whatever_the_status() {
-    let complaint = "cat: interweave/state/profiles/human-android/endpoint-overlay.json: \
-                     No such file or directory\n";
-    assert_eq!(missing_or_text(true, complaint, ""), Ok(String::new()));
-    assert_eq!(missing_or_text(false, "", complaint), Ok(String::new()));
-    assert_eq!(missing_or_text(true, "{}", ""), Ok("{}".to_owned()));
-    assert!(missing_or_text(false, "", "run-as: package not debuggable").is_err());
+fn a_read_is_missing_only_when_its_own_path_is_not_there() {
+    let overlay = "interweave/state/profiles/human-android/endpoint-overlay.json";
+    let keys = "interweave/state/profiles/human-android/endpoint-keys";
+    let missing = format!("cat: {overlay}: No such file or directory\n");
     assert_eq!(
-        added_ids(&missing_or_text(true, complaint, "").unwrap()).unwrap(),
+        missing_or_text(false, "", &missing, overlay),
+        Ok(String::new())
+    );
+    let no_dir = format!("ls: {keys}: No such file or directory\n");
+    assert_eq!(missing_or_text(false, "", &no_dir, keys), Ok(String::new()));
+    assert_eq!(
+        missing_or_text(true, "{}", "", overlay),
+        Ok("{}".to_owned())
+    );
+    let refused = "run-as: package not debuggable: org.interweave.human\n";
+    let e = missing_or_text(false, "", refused, overlay).unwrap_err();
+    assert!(e.contains("not debuggable"), "{e}");
+    let data_dir = "run-as: couldn't stat /data/user/0/org.interweave.human: \
+                    No such file or directory\n";
+    assert!(missing_or_text(false, "", data_dir, overlay).is_err());
+    assert!(
+        missing_or_text(false, "", &missing, keys).is_err(),
+        "another path's complaint"
+    );
+    assert_eq!(
+        added_ids(&missing_or_text(false, "", &missing, overlay).unwrap()).unwrap(),
         BTreeSet::new()
     );
 }
