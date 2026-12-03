@@ -19,7 +19,7 @@ use std::time::Duration;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::{UnixListener, UnixStream};
 
-use crate::common::human;
+use crate::common::{PATIENCE, human};
 use crate::harness::{self as app, human_lease, until_lease};
 use crate::world::{self, Peer, envelope, ids, two_daemons, until_rows};
 
@@ -136,6 +136,34 @@ impl Tap {
             .map(|s| s.sent.clone())
             .collect()
     }
+
+    /// Wait until `pid` has asked at least `capabilities` and `methods`
+    /// through the tap, failing with `log()` when `PATIENCE` runs out.
+    /// A case that asserts what a client asked on its own schedule waits
+    /// here before it stops the client: what the case otherwise waits on
+    /// says nothing about when those reads go out, and under load they
+    /// came after the stop (merge-queue run 47009573433).
+    pub(crate) async fn until_asked(
+        &self,
+        pid: i32,
+        capabilities: &BTreeSet<String>,
+        methods: &BTreeSet<String>,
+        log: impl Fn() -> String,
+    ) {
+        let deadline = tokio::time::Instant::now() + PATIENCE;
+        loop {
+            let seen = asked(&self.from(pid));
+            if seen.capabilities.is_superset(capabilities) && seen.methods.is_superset(methods) {
+                return;
+            }
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "the client never asked {capabilities:?} and {methods:?}: {seen:?}\n{}",
+                log()
+            );
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    }
 }
 
 /// What one connection asked for: the capabilities its `hello`
@@ -233,27 +261,6 @@ async fn the_client_keeps_data_and_admin_apart_on_their_own_sockets() {
         |p| p.got(&outbound.app_message_id),
     )
     .await;
-    assert!(client.terminate().success(), "{}", client.log());
-
-    let on_data = asked(&data.from(pid));
-    let on_admin = asked(&admin.from(pid));
-    let me = i32::try_from(std::process::id()).expect("a pid");
-    assert!(
-        on_data.endpoint.as_deref() == Some(human().as_str()) && !on_data.methods.is_empty(),
-        "control: the tap read the client's lease and its send: {on_data:?}"
-    );
-    assert!(
-        asked(&admin.from(me))
-            .methods
-            .iter()
-            .any(|m| m.starts_with("admin.")),
-        "control: the admin tap read this test's own lease queries"
-    );
-    let admin_named = |names: &BTreeSet<String>| names.iter().any(|n| n.starts_with("admin."));
-    assert!(
-        !admin_named(&on_data.capabilities) && !admin_named(&on_data.methods),
-        "no admin authority asked for or used on the data socket: {on_data:?}"
-    );
     // What a client no person touched asks: its status, and the two lists
     // the no-reach notice keys on, read once a session is ready.
     let reads =
@@ -283,6 +290,43 @@ async fn the_client_keeps_data_and_admin_apart_on_their_own_sockets() {
         endpoint: None,
         methods: reads(&["admin.endpoints.list"]),
     };
+    // Those reads go out on the client's own schedule, after the session
+    // is ready; nothing waited on above orders them before the stop.
+    let expected_capabilities: BTreeSet<String> = capabilities
+        .union(&assertion.capabilities)
+        .cloned()
+        .collect();
+    let expected_methods: BTreeSet<String> = methods
+        .union(&assertion.methods)
+        .chain(&list_read.methods)
+        .cloned()
+        .collect();
+    admin
+        .until_asked(pid, &expected_capabilities, &expected_methods, || {
+            client.log()
+        })
+        .await;
+    assert!(client.terminate().success(), "{}", client.log());
+
+    let on_data = asked(&data.from(pid));
+    let on_admin = asked(&admin.from(pid));
+    let me = i32::try_from(std::process::id()).expect("a pid");
+    assert!(
+        on_data.endpoint.as_deref() == Some(human().as_str()) && !on_data.methods.is_empty(),
+        "control: the tap read the client's lease and its send: {on_data:?}"
+    );
+    assert!(
+        asked(&admin.from(me))
+            .methods
+            .iter()
+            .any(|m| m.starts_with("admin.")),
+        "control: the admin tap read this test's own lease queries"
+    );
+    let admin_named = |names: &BTreeSet<String>| names.iter().any(|n| n.starts_with("admin."));
+    assert!(
+        !admin_named(&on_data.capabilities) && !admin_named(&on_data.methods),
+        "no admin authority asked for or used on the data socket: {on_data:?}"
+    );
     let connections: Vec<Asked> = admin
         .from(pid)
         .iter()
@@ -298,17 +342,7 @@ async fn the_client_keeps_data_and_admin_apart_on_their_own_sockets() {
          {connections:?}"
     );
     assert!(
-        on_admin.capabilities
-            == capabilities
-                .union(&assertion.capabilities)
-                .cloned()
-                .collect()
-            && on_admin.methods
-                == methods
-                    .union(&assertion.methods)
-                    .chain(&list_read.methods)
-                    .cloned()
-                    .collect(),
+        on_admin.capabilities == expected_capabilities && on_admin.methods == expected_methods,
         "control: the client was seen reading its status and the two lists: {on_admin:?}"
     );
     assert!(
