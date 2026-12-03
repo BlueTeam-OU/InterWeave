@@ -16,20 +16,24 @@
 //! `AddAct::Create` once Create is offered). The runtime is the home's
 //! profile served in this process (`interweave_test_support::e2e::served`)
 //! behind the daemon's IPC server on the home's two sockets; leases and
-//! the value of `advertise` in force are read on the runtime's side, never
+//! the value of `advertise` in force are read on the runtime's side
+//! (`ServedRuntime::try_lease_held`, `ServedRuntime::advertised`), not
 //! from what the window is told. The querier is
 //! `interweave_test_support::e2e::served::TrustedQuerier`: a second
 //! composed runtime, fresh at each ask, so no answer comes from a cache.
 //!
 //! What each negative rests on, so that it proves what it says:
 //!
-//! - The directory lists an endpoint only while it is enabled,
-//!   advertised, LEASED and admitted by its inbound set
-//!   (`EndpointRegistry::advertised_for`). So `claude`, authored
+//! - The directory lists an endpoint only while it is advertised, LEASED
+//!   and admitted by its inbound set (`EndpointRegistry::advertised_for`;
+//!   the registry's `a_leased_unadvertised_endpoint_is_not_listed`,
+//!   `an_unleased_advertised_endpoint_is_not_listed` and
+//!   `an_endpoint_whose_policy_excludes_the_querier_is_not_listed`). So `claude`, authored
 //!   advertised, is leased over the data socket as `claude-channel` in
 //!   every case: an answer `[claude]` is a directory read, not an empty
 //!   one. And both identities are leased by the desktop whenever a
-//!   negative is asserted, so neither is excluded by its lease.
+//!   negative is asserted, read on the runtime's side before and after
+//!   each query, so neither is excluded by its lease.
 //! - `human` is authored ADVERTISED here (`example_human_advertised`): it
 //!   is the desktop's assertion made before every lease (ADR-0061
 //!   decision 5) that unlists it. The daemon-side gate
@@ -41,10 +45,12 @@
 //!   (`EndpointOverlay::add` writes the entry `advertise: false`), before
 //!   the desktop asserts anything on it: the added identity's negative is
 //!   the daemon's default as much as the desktop's assertion, and the
-//!   mutation that removes the assertion leaves it standing. What it
-//!   proves is that the desktop's Add flow leaves the identity it made
-//!   unlisted while leased, not that the desktop's assertion is what
-//!   unlists it; `human`'s negative is the one load-bearing on that.
+//!   mutation that removes the assertion leaves it standing at the
+//!   first lease. What that negative proves is that the desktop's Add
+//!   flow leaves the identity it made unlisted while leased. Across the
+//!   restart the added identity is advertised before the stop, so the
+//!   restart composes it advertised (read on the restarted runtime) and
+//!   its negative after the restart rests on the desktop's re-assertion.
 //!
 //! The CONTROLS, in the same home after each negative: the added identity
 //! advertised over the admin socket is listed (its set admits the
@@ -124,7 +130,7 @@ async fn stop(served: ServedRuntime) {
         .expect("the runtime stops in time");
 }
 
-/// Whether `endpoint` is leased, read on the runtime's side, bounded.
+/// Whether `endpoint` is leased, read on the runtime's side.
 async fn leased(served: &ServedRuntime, endpoint: &EndpointId) -> bool {
     tokio::time::timeout(Duration::from_secs(5), served.try_lease_held(endpoint))
         .await
@@ -374,6 +380,19 @@ async fn add_through_the_desktop(desktop: &mut Desktop) -> EndpointId {
     created
 }
 
+/// Both desktop identities still leased on the runtime's side after a
+/// directory query, so the `[claude]` it answered was not read in a gap
+/// between leases.
+async fn still_leased(served: &ServedRuntime, added: &EndpointId, when: &str) {
+    for endpoint in [human(), added.clone()] {
+        assert!(
+            leased(served, &endpoint).await,
+            "{when}: {} still leased after the query",
+            endpoint.as_str()
+        );
+    }
+}
+
 /// The controls, in the home just asserted to list no identity: the
 /// added identity advertised is listed (its own set admits the querier,
 /// so trust did not hide it), then `human` advertised is listed too.
@@ -427,6 +446,7 @@ async fn a_trusted_peer_is_listed_neither_desktop_identity_at_the_first_lease() 
         Ok(vec![claude()]),
         "at the first lease, neither desktop identity is listed to a trusted peer"
     );
+    still_leased(&served, &added, "at the first lease").await;
 
     controls(&home, &served, &mut querier, &added, "at the first lease").await;
 
@@ -441,13 +461,13 @@ async fn a_trusted_peer_is_listed_neither_desktop_identity_at_the_first_lease() 
 /// (`reset_advertise`) so the restart composes the authored `true`, and
 /// the runtime served again on the same home. The added identity is no
 /// authored entry -- `reset_advertise` refuses it, an added entry carrying
-/// its own `advertise` in the overlay rather than a delta -- so it is left
-/// as the overlay kept it, `false` since its add: the restart re-composes
-/// that kept value, and its negative after the restart is the daemon's
-/// as much as the desktop's re-assertion. Once the desktop has re-leased
-/// both, the answer is `[claude]` again, then the same CONTROLS.
-/// Mutation: as there, which lists `human` at the first assertion, before
-/// the restart.
+/// its own `advertise` in the overlay rather than a delta -- so it is
+/// advertised over the admin socket before the stop (and listed, which
+/// shows its set admits the querier); the restart composes that kept
+/// `true`, read on the restarted runtime. Once the desktop has re-leased
+/// both, the answer is `[claude]` again -- each identity unlisted by the
+/// desktop's re-assertion -- then the same CONTROLS. Mutation: as there,
+/// which lists `human` at the first assertion, before the restart.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_trusted_peer_is_listed_neither_desktop_identity_after_a_restart() {
     let mut querier = TrustedQuerier::new();
@@ -464,6 +484,16 @@ async fn a_trusted_peer_is_listed_neither_desktop_identity_after_a_restart() {
         Ok(vec![claude()]),
         "before the restart, neither desktop identity is listed"
     );
+    still_leased(&served, &added, "before the restart").await;
+    // The added identity advertised before the stop, and listed (below):
+    // the overlay keeps `true`, the restarted runtime composes it (read
+    // there), and the negative after the restart is the re-assertion's.
+    advertise(&home, &added).await;
+    let listed = querier.list(&served).await.expect("answered");
+    assert!(
+        listed.contains(&added),
+        "before the restart, the added identity advertised is listed: {listed:?}"
+    );
 
     close_claude(channel).await;
     stop(served).await;
@@ -472,6 +502,10 @@ async fn a_trusted_peer_is_listed_neither_desktop_identity_after_a_restart() {
     assert!(
         served.advertised(&human()).await,
         "the restart composed human's authored value: the delta was dropped"
+    );
+    assert!(
+        served.advertised(&added).await,
+        "the restart composed the added identity advertised, as the overlay kept it"
     );
     let channel = lease_claude(&home, &served).await;
     leased_by_desktop(&mut desktop, &served, &[human(), added.clone()]).await;
@@ -482,6 +516,7 @@ async fn a_trusted_peer_is_listed_neither_desktop_identity_after_a_restart() {
         Ok(vec![claude()]),
         "after the restart, neither desktop identity is listed"
     );
+    still_leased(&served, &added, "after the restart").await;
 
     controls(&home, &served, &mut querier, &added, "after the restart").await;
 
