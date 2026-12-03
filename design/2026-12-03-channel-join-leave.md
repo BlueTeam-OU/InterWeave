@@ -759,7 +759,10 @@ observable on the running build, on the desktop and on Android.
   says so: `KeyReplaceChannels`, added to identity-key §5.2 with its
   acceptance item 42 (§14, Q3). Where the first identity is replaced
   and `channels.desired` names a channel, the confirmation also says
-  that afterwards the settings join those channels for no identity:
+  that afterwards the settings join those channels for no identity
+  while the first identity is off, its session joining them again once
+  it is turned on (ADR-0067 decision 5, A 2026-12-03; identity-key
+  §5.4):
   `KeyReplaceDesired` with item 43 (architect-cto's INFO 01a239b9,
   point 1), built with the first identity's replacement.
 

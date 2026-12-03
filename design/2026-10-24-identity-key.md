@@ -398,8 +398,16 @@ dialog; on Android `AlertDialog`'s placement). In order:
     identity that outlives its Remove (Q-list), so it is said beside
     what goes;
   - the first identity: `KeyReplaceTurnsOff`: it is turned off; its
-    conversations and contacts stay, to read; it cannot send or
-    receive (identities §7's Turn off). This dialog opens on the first
+    conversations and contacts stay, to read; while it is off it
+    cannot send or receive (identities §7's Turn off). The line names
+    nothing as lost for good: the person can turn the first identity
+    on again, and it then sends and receives (§5.4; ADR-0067 decision
+    5, A 2026-12-03), so "cannot send or receive" is said of the time
+    it is off and never as the end of the identity. The line does not
+    tell the person that Turn on exists: the dialog's question is
+    whether to make a new identity, and Turn on gives back the
+    identity whose key cannot be used, which the person came here to
+    leave. This dialog opens on the first
     identity only on a client that offers it Replace (§5.1, ruling 6
     of REPLY 01a237a6-be74);
 - `KeyReplaceListOver`, only when more of the old identity's
@@ -455,13 +463,16 @@ dialog; on Android `AlertDialog`'s placement). In order:
 - `KeyReplaceDesired`, only when the identity replaced is the first
   identity and the profile's `channels.desired` names at least one
   channel: after the replacement, this device's settings join those
-  channels for no identity, and an identity holds one only by a Join
-  of its own. The first identity is turned off and holds no session,
-  and the new identity is an added one, which joins none of the
-  channels `channels.desired` names (architect-cto's INFO 01a239b9,
-  point 1, written
-  in #821). It is built with the first identity's replacement, not
-  with the join;
+  channels for no identity while the first identity is off, and an
+  identity holds one only by a Join of its own. The first identity
+  turned off holds no session, and the new identity is an added one,
+  which joins none of the channels `channels.desired` names
+  (architect-cto's INFO 01a239b9, point 1, written
+  in #821). Turned on again, the first identity's session joins them
+  again (§5.4; ADR-0067 decision 5, A 2026-12-03; `STATE.md`'s
+  joined-channels paragraph), so the line says "while it is off" and
+  never "no longer". It is built with the first identity's
+  replacement, not with the join;
 - actions **Cancel** (`Cancel`) and **Replace** (`KeyReplaceConfirm`).
   Replace is filled in `error` for an added identity (its
   conversations and contacts are deleted, with no Undo) and for
@@ -608,7 +619,13 @@ The step, in this order:
    there is no `KeyReplaceUnfinished` and no Finish replacing
    (architect-cto's ruling 1, REPLY 01a237a6-be74). The stops list
    below says what the person sees then. The first identity is turned off, as identities
-   §7's Turn off turns it off; the record is kept while both exist, and
+   §7's Turn off turns it off, and once that turning off is answered
+   the record's second mark is set (`STATE.md`, ADR-0067 decision 5,
+   A 2026-12-03). For the first identity, that mark, and not its being
+   off, is what says step 5 is done: a first identity found off may be
+   one the turning off reached before the process ended, and one found
+   on may be a finished replacement's, turned on again (§5.4). The
+   record is kept while both exist, and
    goes if the new identity is ever removed, or with the first
    identity's rows where identities §7's clean-up rule deletes them
    (ruling 8, REPLY 01a237a6-be74); the rule deletes them only once the
@@ -759,6 +776,25 @@ already knows**:
   another identity. This needs the
   record of step 1 (Q-link). Without that record, a second Replace
   would make a third identity, which this design does not accept.
+  **For the first identity**, this state lasts while the record's
+  second mark is unset (step 5), whether the first identity is on or
+  off: on where step 5 had not turned it off, or where an operator or
+  the command-line client enabled it; off where the process ended
+  between the turning off and the mark. Its page shows
+  `KeyReplaceUnfinished` and Finish replacing either way, and its
+  overflow offers no **Turn on** while the mark is unset, though cards
+  §5.2 offers Turn on on any identity that is off (`human-client-ui.md`
+  §13, ADR-0067 decision 5, A 2026-12-03): Finish replacing's step 5
+  turns the first identity off, so a Turn on offered now would be
+  taken back by it. For the same reason the page does not show
+  `IdentityDefaultNeedsOn` there (cards §5.2), whose "turn it on first"
+  would point to a Turn on the page does not offer. Finish replacing's step 5 turns the first identity
+  off as step 5 does, which leaves one that is already off as it is,
+  and sets the mark once that turning off is answered; a turning off
+  refused leaves this state, as any refusal in steps 2 to 5 does.
+  Once the mark is set, no Finish replacing is
+  offered for that record, whether the first identity is on or off,
+  and Turn on is offered as §5.4 says.
   A refusal anywhere in steps 2 to 5 before step 5 deletes the old
   identity's rows leaves this state too, never `KeyReplaceFailed`,
   whose words are true only before step 1 has stored the new identity;
@@ -1217,7 +1253,44 @@ The old identity, after a replacement:
   has replaced this identity."), read from the record of step 1, which is
   kept while both exist. If the new identity is later removed, the
   record goes with it, and the first identity's page shows this
-  state's block with Replace again and no `KeyReplacedBy`.
+  state's block with Replace again and no `KeyReplacedBy`, on or off.
+
+**The first identity turned on again** (ADR-0067 decision 5,
+A 2026-12-03; `human-client-ui.md` §13). Once the record's second
+mark is set (§5.3, step 5), the first identity's overflow offers
+**Turn on this identity** as cards §5.2 offers it on any identity that
+is off, with its `ConfirmIdentityOn`, its refusal and its "while a
+change runs" unchanged. Before the mark is set it offers none (§5.3,
+the unfinished state). Turned on, the replacement is not undone, and
+the person has the identity they had before it, without its Replace:
+
+- it is listed as on, and it sends and receives as before the
+  replacement: its key signs its card and nothing else (ADR-0063
+  decision 5), so messages to it reach the person again, and its
+  messages waiting to be sent are tried, as cards §5.2 says for any
+  identity turned on;
+- its session joins the channels `channels.desired` names again, at
+  its open (`STATE.md`'s joined-channels paragraph; §5.2's
+  `KeyReplaceDesired` said "while the first identity is off");
+- its page shows the same block as when it was off: the reason line,
+  `KeyCannotShare`, `KeyReplacedBy`, and no Replace and no Finish
+  replacing, while the record names it. No second replacement of the
+  first identity is offered or made while the new identity exists,
+  whether the first identity is on or off;
+- the new identity keeps the default, its trusted peers, its contacts
+  and the share-again list. Turn on changes none of them, and nothing
+  on the new identity's page changes;
+- Turn off, Make default and the rest of the first identity's overflow
+  are as cards §5.2 offers them for the first identity; Turn off
+  brings back the state after the replacement.
+
+A first identity that is on with the mark set, however it came to be
+on (an operator, or the command-line client's `identities enable`), is
+this same state, and its page is the same. Where its key opens later
+(Try again, §6, or at a start), the page shows its fingerprint row
+and no block, as any identity whose key opens; `KeyReplacedBy` is a
+line of the block and goes with it. That case is left as §4.1 and §6
+make it (§11).
 
 ## 6. Try again ("temporarily unusable", "key folder not safe")
 
@@ -1302,6 +1375,8 @@ be used" (not on a partly removed identity's row, §4.2). §4.3's sheet: title, 
 | a settle ends while that page is open (a list moment's settle, identities §7's clean-up rule) | stays where it was, and the page shows what the settle left (§5.3); where the record was discarded and the identity leaves Your identities, identities F22 | keyboard |
 | the new identity removed from its page while the replacement was unfinished | as identities §7's Remove done; on returning to the old identity's page, Replace with a new identity, in the block | keyboard |
 | the old identity's page with `KeyReplaceUnfinished` opened | the page title, as §4.1; Tab reaches Finish replacing after `KeyReplaceUnfinished` | keyboard |
+| a replaced first identity's page opened, the record's second mark set, the identity off or turned on again (§5.4) | the page title, as §4.1; `KeyReplacedBy` is text, read in order after `KeyCannotShare`, not a stop of its own; Tab from the block goes to the page's next control, never to a Replace or a Finish replacing | keyboard; desktop screen reader reads it once |
+| Turn on or Turn off chosen on that page, and the Undo of Turn off | stays on the overflow button, as cards §9 item 1's focus table; the block is unchanged, so nothing in it takes focus | keyboard |
 | Finish replacing pressed, and not refused before the settle starts (§5.4, "Refused before step 1") | the progress line, then as "replaced", or as one of the four stops below | keyboard; screen reader |
 | Finish replacing pressed with the list still to be written and over its bound (§5.3) | the dialog's Cancel | keyboard; screen reader reads `KeyReplaceFinishTitle`, then `KeyReplaceListOver` |
 | that dialog cancelled (Cancel, Back, Escape, scrim) | Finish replacing | keyboard |
@@ -1466,7 +1541,7 @@ Items 1, 6 and 19's "no action" describe part 1's interim. With
 part 2 built, every kind that shows `KeyNoNewKey` also shows Replace
 with a new identity after it wherever §5.1 offers Replace, and item 21
 replaces "no action" in items 1, 6 and 19 there.
-Items 21–44 are part 2's. On a client that does not yet offer Replace
+Items 21–46 are part 2's. On a client that does not yet offer Replace
 on the first identity (§5.1, ruling 6 of REPLY 01a237a6-be74), the
 first identity's page shows part 1's interim as items 1, 6 and 19
 say, and every run that expects Replace on the first identity is
@@ -1478,7 +1553,7 @@ runs, item 30's on the first identity's key (a desktop configuration
 always names it), and item 34. Item 33's run that turns the first
 identity off waits for Turn off itself. On Android the same holds for
 an added identity until Add and Remove are built in the Android app.
-Item 43 waits for the first identity's replacement, as the runs above
+Items 43 and 46 wait for the first identity's replacement, as the runs above
 do. Item 42 waits for the join per identity
 (`design/2026-12-03-channel-join-leave.md`): until a client can Join,
 no identity holds a stored join, and the item cannot be set up.
@@ -1549,7 +1624,8 @@ blocked.
     the cut step minted, and the old identity's page shows
     `KeyReplaceUnfinished` and Finish replacing, which completes the
     replacement under that key and makes no third identity; after the add and
-    before the old one is turned off or, for an added one, before its
+    before the first identity's second mark is set (after its turning
+    off included, item 46 (g)) or, for an added one, before its
     rows are deleted (inside step 2 included), the old identity's page
     shows `KeyReplaceUnfinished` and Finish replacing, which completes
     the replacement and makes no third identity (Q-link); for an added
@@ -1877,8 +1953,10 @@ blocked.
     channel: the Replace dialog shows `KeyReplaceDesired`; with
     `channels.desired` empty, or replacing an added identity, it does
     not. Setup: no added identity holds a stored join of that
-    channel. After the replacement, no identity's session holds a join
-    of that channel until it is joined with Join. Waits for
+    channel. After the replacement, while the first identity is off,
+    no identity's session holds a join of that channel until it is
+    joined with Join; turned on again, the first identity's session
+    holds it (item 46 (c)). Waits for
     the first identity's replacement (§9's preamble).
 44. Refused before step 1 (rust-ui-dev-02's QUESTION 01a23a18-e06e),
     on each platform that offers Replace. Runs:
@@ -1952,6 +2030,44 @@ blocked.
     {old}'s page `KeyReplaceUnfinished` and Finish replacing. In no
     run does the node list more than the old identity and one new
     one.
+46. Turn on on a replaced first identity (§5.4; ADR-0067 decision 5,
+    A 2026-12-03), on each platform that offers Replace on the first
+    identity (§5.1). Setup: item 23's first-identity run done, the
+    first identity trusting `PEER_A` before it, a message of the
+    first identity left Not sent before Replace, and the new
+    identity's list not yet closed with Done.
+    (a) The first identity's overflow offers Turn on. Chosen:
+    `ConfirmIdentityOn`, the identity listed as on, and its page
+    showing the block with `KeyReplacedBy` and neither Replace nor
+    Finish replacing; Tab from the block reaches the page's next
+    control (§8). The new identity is still the default, and its
+    Trust page, its contacts and its list hold what they held before
+    the Turn on.
+    (b) `PEER_A` sends to the first identity's EndpointId: the message
+    arrives in its conversation. A message sent from it is Accepted by
+    remote transport, and the message left Not sent is tried.
+    (c) With `channels.desired` naming a channel and no Join made: once
+    the first identity is on, its session holds a join of that
+    channel, and the new identity's holds none.
+    (d) After a restart: the first identity is still on, and its page
+    is as in (a).
+    (e) Turn off chosen on it: listed as off, its page as after the
+    replacement, Turn on offered again; Undo turns it on, as (a).
+    (f) The first identity enabled outside the app, with the mark set
+    (the command-line client's `identities enable`, the app closed):
+    at the next start, the page is as in (a), with no Finish replacing
+    and no `KeyReplaceUnfinished`.
+    (g) The replacement cut after the turning off is answered and
+    before the second mark is set (a seam built with the mark, which
+    rust-ui-dev builds with the first identity's replacement): at the
+    next start, the first identity is off, its page shows
+    `KeyReplaceUnfinished` and Finish replacing, and neither Turn on
+    in its overflow nor `IdentityDefaultNeedsOn`. Run again with the first identity enabled by
+    `identities enable` before that start: the same page, the identity
+    on. In both, Finish replacing completes: the first identity is
+    off, the mark is set, and the page and overflow are as after the
+    replacement, Turn on offered, and no third identity is made.
+    Waits for the first identity's replacement (§9's preamble).
 
 ## 10. Strings
 
@@ -2015,16 +2131,16 @@ count.
 | `KeyReplaceCarries` | The new identity trusts the people that {identity} trusts and gets a copy of the contacts of {identity}. Nothing is sent to these people. | §5.2, every case, after `KeyReplaceBody`; must say both copies, that they are the new identity's, and that nobody is told (Q-trust, Q-carry) |
 | `KeyReplaceRemoves` | *proposed:* {identity} is then removed: | §5.2, an added identity, before identities §7's Remove list; must say the removal follows the new identity |
 | `KeyReplaceKeepsList` | Only one thing of {identity} stays: a list of the conversations where you shared its card or tried to share it, so that you can share the new card with the same people. The list holds no messages. | §5.2, an added identity, after the Remove list; must say what stays (the list, Q-list) beside what goes, that it is the only thing kept, and that it holds no messages |
-| `KeyReplaceTurnsOff` | *proposed:* {identity} is then turned off. You can still read its conversations and contacts, but it cannot send or receive messages. | §5.2, the first identity; must say what stays (to read) and what stops (send and receive) |
+| `KeyReplaceTurnsOff` | *proposed:* {identity} is then turned off. You can still read its conversations and contacts. While it is off, it cannot send or receive messages. | §5.2, the first identity; must say what stays (to read) and what stops (send and receive) and that it stops because the identity is off; names nothing as lost for good, since Turn on gives it back (ADR-0067 decision 5, A 2026-12-03); does not name Turn on |
 | `KeyReplaceListOver` | one: InterWeave then shows a list of the conversations in which to share the new card. The list can show at most {limit} conversations. It shows the {limit} conversations where you most recently shared or tried to share the card of {identity}, and not the other {left} conversation. other: InterWeave then shows a list of the conversations in which to share the new card. The list can show at most {limit} conversations. It shows the {limit} conversations where you most recently shared or tried to share the card of {identity}, and not the other {left} conversations. | §5.2, after the old identity's lines, and §5.3's Finish replacing dialog, only when more conversations match the list than it holds (Q-bound (a)); must say the bound, which are kept (the most recently shared), and how many will not be on the list; `{limit}` and `{left}` are counts formatted per locale; `{left}` is always 1 or more here, the first form for 1 and the second for any other count; must not say the replacement is refused or limited in any other way; must be true for the first identity (its conversations stay) and for an added one (deleted) |
 | `KeyReplaceOldNewer` | *proposed:* A newer version of InterWeave may be able to use this identity's key. To try to keep this identity, update InterWeave first. | §5.2, "possibly a newer version's"; must say the choice is the update or the replacement, and claim no more than *may* |
 | `KeyReplacePending` | *proposed:* In some conversations, this identity's card has not reached the contact yet. If InterWeave has not sent the card yet, replacing the identity cancels it. If InterWeave has already sent the card, it cannot be canceled, and the contact may still receive it. | §5.2, only when the old identity has own-card rows not yet Accepted by remote transport, and not when they cannot be read; must not promise a cancellation the client cannot make |
 | `KeyReplaceChannels` | *proposed:* The new identity starts with none of this identity's channels joined. You can join them again as the new identity. | §5.2, only when the old identity holds a stored join of a channel, and not when its stored joins cannot be read; must say: the new identity joins none of the old one's channels; the person can join again; names no channel |
-| `KeyReplaceDesired` | *proposed:* This device's settings join some channels for this identity automatically. After the replacement, the settings join these channels for none of your identities. You can join them yourself as the new identity. | §5.2, only when the identity replaced is the first and `channels.desired` names a channel; must say: the settings' channels are joined for no identity afterwards; an identity holds one only by its own Join; names no channel |
+| `KeyReplaceDesired` | *proposed:* This device's settings join some channels for this identity automatically. After the replacement, while this identity is off, the settings join these channels for none of your identities. You can join them yourself as the new identity. | §5.2, only when the identity replaced is the first and `channels.desired` names a channel; must say: the settings' channels are joined for no identity while the first identity is off (turned on, it joins them again; ADR-0067 decision 5, A 2026-12-03); an identity holds one only by its own Join; names no channel |
 | `KeyReplaceConfirm` | *proposed:* Replace | §5.2 confirm |
 | `KeyReplacing` | *proposed:* Replacing {identity}… | §5.3 |
 | `KeyReplaced` | {new} has replaced {old}. Your contacts get the card of {new} only when you share that card with them. | §5.4, the new identity's page, that session only; must name both identities and that contacts get the new card only after a share; as `KeyReplaceBody`, never that they cannot see the identity before it |
-| `KeyReplacedBy` | {new} has replaced this identity. | §5.4, the first identity's page after it was replaced |
+| `KeyReplacedBy` | {new} has replaced this identity. | §5.4, the first identity's page after it was replaced, off or turned on again, while the record names it |
 | `KeyReplaceFailed` | *proposed:* InterWeave could not make the new identity. {identity} has not changed. Choose Replace with a new identity to try again. | §5.4, step 1 failed and no record left; true only because nothing of the old identity is touched before step 1 (§5.3) and because it is never shown while a record is kept |
 | `KeyReplaceUnfinished` | {new} was made to replace this identity, but the replacement did not finish. | §5.3, the old identity's page after a stop between steps 1 and 5 |
 | `KeyReplaceTrustFull` | InterWeave stopped before {new} trusted all the people that this identity trusts, because this device cannot hold more trusted people. To make room, choose one of your other identities, not {new}, and stop trusting someone as that identity. Then choose Finish replacing. | §5.3, under `KeyReplaceUnfinished` when step 2 stopped at the trust overlay's row bound, only where an identity of this client other than this one and {new}, holding its own set (`set: own`, ruling R1), trusts at least one peer, in both its lists as its Trust page shows it ("Which line shows"; else `KeyReplaceTrustFullOutside`, `KeyReplaceTrustFullInherited` or `KeyReplaceUnfinished` alone); must say what did not finish and why; then (Q-bound (b), 2026-12-01) the act that makes room, stopping trusting someone under an identity other than this one and {new}, and Finish replacing after it; the removal is `KeyReplaceTrustFullRemove`'s; no figure, since the bound counts rows (two for one person trusted both ways) over every endpoint, which no screen shows; must not point to the first identity's removal (refused) or to Turn off (frees nothing); a stated limit: naming no identity, its "one of your other identities" can lead the person to the first identity where that identity is not this one and has no own set, and its Remove trust is then refused at the bound or frees no row (§5.3) |
@@ -2076,6 +2192,14 @@ count.
   person who put a directory there finds it where they put it.
   Considered and not taken: one line naming the location, once, when
   the step completes (architect-cto's suggestion, REPLY 01a209d9).
+- **`KeyReplacedBy` on a replaced first identity whose key opens
+  later** (§5.4): the page shows its fingerprint row and no block, so
+  no line names {new}. Saying it there would need a line under the
+  fingerprint row, which is the cards note's row (the next item), and
+  a key that opens after its replacement is not a case a person or a
+  test has met yet. Considered and not taken here: keeping the block
+  for that case alone, which would say "cannot be used" of a key that
+  can.
 - **The fingerprint row's own design** (the key-change proposal is
   withdrawn, ADR-0067 decision 5):
   built from `human-client-ui.md` §3 and §13 directly; their
@@ -2356,3 +2480,23 @@ The question, as asked:
   record is there and the read never looks at the owner; acceptance 14
   checks this reading. What happens to a directory in the key file's
   place when Replace removes the old identity is not designed here.
+
+The owner asked architect-cto for this ruling on 2026-12-03, after the
+review of STATE.md's join rule found that the cards note offered Turn
+on on any identity that is off while that rule held only if a replaced
+first identity stayed off; architect-cto ruled the same day (REPLY
+01a23a8f, item 2; ADR-0067 decision 5, A 2026-12-03), and brought
+here by REQUEST 01a23a90:
+
+- **Q-turn-on**: a replaced first identity is offered Turn on, and
+  turned on it takes back nothing of the replacement: it sends and
+  receives, its session joins the configuration's channels again, the
+  new identity keeps the default, its trusted peers, its contacts and
+  its list, and no second replacement of the first identity is offered
+  while the new identity exists. The record's second mark, set once
+  step 5's turning off is answered, says whether the replacement is
+  finished: while it is unset Finish replacing is offered and Turn on
+  is not, the first identity on or off; once it is set, the reverse.
+  §5.2 (`KeyReplaceTurnsOff`, `KeyReplaceDesired`), §5.3 (step 5 and
+  the unfinished state), §5.4, §8, acceptance 24, 43 and 46, §10 and
+  §11 follow it.
