@@ -4,6 +4,9 @@
 //! or one facade side alone. Held here, not in a root, so another client
 //! can name the same seam; the desktop does today. No tokio and no platform code.
 
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+
 use interweave_human_store::StoreError;
 use interweave_human_transport_client::{AssertingBinding, SessionBinding};
 use interweave_human_ui_model::HeldIdentity;
@@ -89,6 +92,15 @@ pub trait Facade {
     fn release_form(&mut self, parked: Option<ParkedForm>, now: u64) {
         let _ = (parked, now);
     }
+    /// Whether the hub still serves this facade, as a flag the hub clears
+    /// when it retires the facade, read before each step on the add form
+    /// ([`Roster::serve_while`]). A facade that holds no form ignores it.
+    fn serve_while(&mut self, serving: Arc<AtomicBool>) {
+        let _ = serving;
+    }
+    /// The hub no longer serves this facade: it takes no step on the add
+    /// form and parks it as it stands ([`Roster::stop_serving`]).
+    fn stop_serving(&mut self) {}
     /// Carry out what the person did that changes an identity, asked at
     /// `asked_at` and taken up at `now`, on the caller's clock
     /// ([`Roster::change`]). A facade that changes no identity does
@@ -157,6 +169,12 @@ impl<B: SessionBinding, A: AssertingBinding> Facade for Roster<B, A> {
     }
     fn release_form(&mut self, parked: Option<ParkedForm>, now: u64) {
         Roster::release_form(self, parked, now);
+    }
+    fn serve_while(&mut self, serving: Arc<AtomicBool>) {
+        Roster::serve_while(self, serving);
+    }
+    fn stop_serving(&mut self) {
+        Roster::stop_serving(self);
     }
     async fn change(&mut self, act: IdentityAct, asked_at: u64, now: u64) {
         Roster::change(self, act, asked_at, now).await;

@@ -105,6 +105,9 @@ struct Script {
     seeds: VecDeque<Reply<Result<TrustSeed, TransportError>>>,
     /// `admin.status` is taken and never answered: the daemon stopped.
     status_holds: bool,
+    /// An add answers only once this is set, however often it is polled
+    /// before: an add that ends later than the step that started it.
+    adds_wait_for: Option<Arc<std::sync::atomic::AtomicBool>>,
 }
 
 #[derive(Clone, Default)]
@@ -217,6 +220,11 @@ impl AdminPort for Port {
                 .pop_front()
                 .unwrap_or(Reply::Now(Ok(EndpointAddChange::Added(id))))
         });
+        if let Some(open) = self.log.with(|s| s.adds_wait_for.clone()) {
+            while !open.load(std::sync::atomic::Ordering::SeqCst) {
+                tokio::task::yield_now().await;
+            }
+        }
         answer(reply).await
     }
     fn remove_endpoint(
@@ -1248,9 +1256,10 @@ async fn a_parked_form_whose_key_is_gone_is_not_adopted() {
 /// as a keyed form, and its photo is still adopted, told by its number
 /// (the view's form stays "preparing" until it is). Mutation: `adopt_form`
 /// returning before it takes the photo, as it did when the key could not
-/// be read -- as run, the park's `photo_choice` assert fails first and,
-/// past it, the wait for `PhotoPrepared` ends at its
-/// `the photo was never told` panic.
+/// be read -- the wait for `PhotoPrepared` ends at its
+/// `the photo was never told` panic. The `photo_choice` assert reads the
+/// first roster's park, before `adopt_form` runs, so only a mutated
+/// `park_form` trips it.
 ///
 /// `add` polls the photo before it returns, so a photo that finished
 /// while a loaded host held the caller back is told there and nothing is
@@ -1505,7 +1514,7 @@ async fn a_create_during_the_hold_is_carried_out_on_the_adopted_form() {
 /// What a held roster that ends parks is its deferred acts, flagged, and
 /// no form; a facade released between carries them on, ahead of the
 /// next one's own. Mutations (as run): `park_form` returning `None` for a
-/// held roster -- the first expect fails; `release_form` carrying a
+/// held roster -- the first assert fails; `release_form` carrying a
 /// parked form's acts out after the roster's own -- the Create is made on
 /// the adopted form and sends its key.
 #[tokio::test]
@@ -1537,10 +1546,12 @@ async fn a_held_roster_parks_its_deferred_acts_and_no_form() {
 }
 
 /// What a held facade left alone -- its deferred acts, no form -- adopts no
-/// form at the release: a Create among them finds none and is told
-/// `NotStarted`. Mutation (as run): `adopt_form` making a form for a
-/// parked form with neither key nor photo -- the Create is told
-/// `CreateNoSeed`, a form having been made.
+/// form at the release: a Create that came to the held roster is not
+/// among them (the next test), so the park carries nothing, and a Create
+/// pressed after the release finds no form open and is told
+/// `NotStarted`. Mutation: `adopt_form` making a form for a parked form
+/// with neither key nor photo -- the later Create is told `CreateNoSeed`,
+/// a form having been made.
 #[tokio::test]
 async fn a_release_of_acts_alone_adopts_no_form() {
     let mut device = Device::new();
@@ -1549,19 +1560,146 @@ async fn a_release_of_acts_alone_adopts_no_form() {
     middle.hold_form();
     middle.add(create("Anna"), 10);
     let carried = middle.park_form().expect("a held roster parks");
+    assert!(carried.is_held() && carried.carried_acts().is_empty());
     let mut last = later_roster(&mut device);
     last.hold_form();
     started(&mut last).await;
     last.release_form(Some(carried), 12);
+    assert_eq!(last.take_add_told(), []);
+    last.add(create("Anna"), 3_000);
     assert_eq!(last.take_add_told(), [AddTold::NotStarted]);
+}
+
+/// A Create never crosses from one facade to the next as an act: the view
+/// ends every running Create `Unknown` at each stop and start, so one
+/// replayed by the next facade would end on a form the view no longer
+/// shows running, its `Ended` ignored and every later press told
+/// `NotStarted`. A held roster that defers a Create and parks leaves the
+/// other acts; the next roster adopts the keyed park and those acts, tells
+/// no `Ended` at the release, and a Create then creates with the adopted
+/// key. Mutation: `DeferredActs::carried` (or `ParkedForm`'s acts) keeping
+/// the Create -- the Create runs at the release and its `Ended` is told,
+/// failing the no-`Ended` assert.
+#[tokio::test]
+async fn a_deferred_create_is_not_carried_to_the_next_facade() {
+    let mut device = Device::new();
+    let (own, parked) = keyed_and_parked(&mut device).await;
+    let mut middle = later_roster(&mut device);
+    middle.hold_form();
+    started(&mut middle).await;
+    middle.add(AddAct::Opened, 10);
+    middle.add(create("Anna"), 11);
+    assert_eq!(middle.take_add_told(), [], "deferred: the view sees it run");
+    let carried = middle.park_form().expect("a held roster parks");
+    assert_eq!(carried.carried_acts(), [AddAct::Opened], "no Create");
+
+    let mut last = later_roster(&mut device);
+    last.hold_form();
+    started(&mut last).await;
+    last.release_form(Some(parked.then_acts(carried)), 14);
+    let told = last.take_add_told();
+    assert_eq!(told, [AddTold::Offered], "no Ended told at the release");
+    last.add(create("Anna"), 3_000);
+    let (endpoint, _, _) = created(&last.take_add_told());
+    assert_eq!(endpoint, own, "the adopted key");
+}
+
+/// A roster the hub stopped serving takes no step on the add form: its
+/// add, answering after the stop, is not polled, so no `Ended` goes to a
+/// view that cannot hear it; the acts after the stop are deferred and a
+/// Create among them dropped; the form parks as it stands, its key kept,
+/// and the next roster's Create sends the same key. Mutation: `poll_adding`
+/// not returning for a stopped roster -- the add ends `Created`, an
+/// `Ended` is told and `park_form` has no form, failing the first told
+/// assert.
+#[tokio::test]
+async fn a_roster_the_hub_stopped_serving_takes_no_step_on_the_form() {
+    let mut device = Device::new();
+    let open = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    device.script(|s| s.adds_wait_for = Some(Arc::clone(&open)));
+    let mut roster = device.roster(memory(), Vec::new());
+    started(&mut roster).await;
+    offered(&mut roster, 5);
+    roster.add(create("Anna"), 5);
+    assert!(roster.take_add_told().is_empty(), "the add is waited for");
+    let own = device.records().first().cloned().expect("a record");
+    roster.stop_serving();
+    open.store(true, std::sync::atomic::Ordering::SeqCst);
+    roster.add(AddAct::Opened, 6);
+    roster.add(create("Bruno"), 6);
+    roster.add(AddAct::ListOpened, 6);
+    roster.turn(7).await;
+    roster.turn(8).await;
+    assert_eq!(roster.take_add_told(), [], "nothing is told to no view");
+    let parked = roster.park_form().expect("the form parks as it stands");
+    assert_eq!(parked.endpoint(), Some(&own), "the key is kept");
+    assert_eq!(parked.carried_acts(), [AddAct::Opened], "no Create");
+    drop(roster);
+
+    let mut next = later_roster(&mut device);
+    next.hold_form();
+    started(&mut next).await;
+    next.release_form(Some(parked), 20);
+    assert_eq!(next.take_add_told(), [AddTold::Offered]);
+    next.add(create("Anna"), 3_000);
+    let (endpoint, _, _) = created(&next.take_add_told());
+    assert_eq!(endpoint, own, "the same key: one identity");
+}
+
+/// A roster the hub stopped serving starts and polls no settle, and it
+/// polls none already running: a record an earlier run left stays for the
+/// next facade, none of its rows deleted. Mutation: `poll_adding` not
+/// returning for a stopped roster -- the first turn's settle removes the
+/// record.
+#[tokio::test]
+async fn a_roster_the_hub_stopped_serving_settles_nothing() {
+    let mut device = Device::new();
+    let mut store = memory();
+    let earlier = device.left_by_a_form(&mut store);
+    let mut roster = device.roster(store, Vec::new());
+    roster.stop_serving();
+    started(&mut roster).await;
+    roster.add(AddAct::ListOpened, 10);
+    roster.turn(11).await;
+    assert!(
+        !device.log.steps().contains(&Step::Removed(earlier.clone())),
+        "{:?}",
+        device.log.steps()
+    );
+    assert_eq!(device.records(), [earlier], "the record stays");
+}
+
+/// The hub's flag stops a roster too: a turn already under way when the
+/// hub retires the facade reads it at the top of its poll
+/// (`Roster::serve_while`). Mutation: `stopped` not reading the flag --
+/// the add ends and its `Ended` is told.
+#[tokio::test]
+async fn a_cleared_serving_flag_stops_the_next_poll() {
+    let mut device = Device::new();
+    let open = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    device.script(|s| s.adds_wait_for = Some(Arc::clone(&open)));
+    let serving = Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let mut roster = device.roster(memory(), Vec::new());
+    roster.serve_while(Arc::clone(&serving));
+    started(&mut roster).await;
+    offered(&mut roster, 5);
+    roster.add(create("Anna"), 5);
+    let own = device.records().first().cloned().expect("a record");
+    serving.store(false, std::sync::atomic::Ordering::SeqCst);
+    open.store(true, std::sync::atomic::Ordering::SeqCst);
+    roster.turn(7).await;
+    assert_eq!(roster.take_add_told(), [], "no step after the retire");
+    let parked = roster.park_form().expect("the form parks");
+    assert_eq!(parked.endpoint(), Some(&own));
 }
 
 /// What a held roster defers is bounded by construction: whatever the
 /// person does, at most a Left, an Opened, one photo and one Create are
-/// kept, each the latest, and a Left clears what came before it.
-/// Mutations (as run): `DeferredActs::push` appending a photo instead of
-/// replacing -- the length assert fails; `Left` not clearing -- the first
-/// content assert fails.
+/// kept, each the latest, and a Left clears what came before it; the park
+/// carries the first three and never the Create. Mutations (as run):
+/// `DeferredActs::push` appending a photo instead of replacing -- the
+/// length assert fails; `Left` not clearing -- the first content assert
+/// fails.
 #[tokio::test]
 async fn a_held_roster_keeps_at_most_four_acts_whatever_the_person_does() {
     let mut device = Device::new();
@@ -1581,7 +1719,8 @@ async fn a_held_roster_keeps_at_most_four_acts_whatever_the_person_does() {
     let parked = roster.park_form().expect("a held roster parks");
     assert_eq!(
         parked.carried_acts(),
-        [AddAct::Opened, photo(199), create("Anna199")]
+        [AddAct::Opened, photo(199)],
+        "the Create is the roster's own to carry out, never the next facade's"
     );
 
     roster.add(AddAct::Left, 11);
