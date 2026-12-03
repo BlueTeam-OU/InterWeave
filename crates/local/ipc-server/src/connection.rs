@@ -1006,10 +1006,25 @@ mod tests {
     use crate::admission::{Limits, Slots};
     use crate::fake::{Fake, FakeAdmin, FakeSession, peer};
     use crate::hello::{KeepalivePolicy, WRITE_STALL};
-    use interweave_local_client_api::AdminCapability;
+    use interweave_local_client_api::{AdminCapability, SessionRequest};
 
     fn answer(id: &str) -> ResponseFrame {
         ResponseFrame::failure(RequestId::new(id).expect("an id"), TransportError::Internal)
+    }
+
+    fn shared(state: watch::Receiver<Option<ServerState>>) -> Arc<Shared> {
+        Arc::new(Shared {
+            config: ServerConfig {
+                peer: peer(),
+                limits: Limits::default(),
+                keepalive: KeepalivePolicy::default(),
+                shutdown_grace: Duration::from_secs(5),
+                command_deadline: Duration::from_secs(10),
+                write_stall: WRITE_STALL,
+            },
+            counters: Arc::default(),
+            state,
+        })
     }
 
     /// An admin connection over a control lane of `capacity`, `filled`
@@ -1032,18 +1047,7 @@ mod tests {
             .expect("an admin port");
         let mut connection = Connection {
             lanes: Lanes { control, events },
-            shared: Arc::new(Shared {
-                config: ServerConfig {
-                    peer: peer(),
-                    limits: Limits::default(),
-                    keepalive: KeepalivePolicy::default(),
-                    shutdown_grace: Duration::from_secs(5),
-                    command_deadline: Duration::from_secs(10),
-                    write_stall: WRITE_STALL,
-                },
-                counters: Arc::default(),
-                state,
-            }),
+            shared: shared(state),
             port: Port::Admin(Arc::new(admin)),
             version: IpcVersion { major: 3, minor: 0 },
             in_flight: JoinSet::new(),
@@ -1080,14 +1084,9 @@ mod tests {
         )
     }
 
-    /// `end` marks the connection's place ended before it returns, and so
-    /// before it queues the close or drops the lanes -- what lets the
-    /// writer finish and end the stream. With the writer already done
-    /// (its half dropped), the slot is free once `end` returns, at a
-    /// limit of one; the control: before `end` it is held and an open is
-    /// refused.
-    #[tokio::test]
-    async fn the_place_is_ended_before_the_writer_is_let_finish() {
+    /// An admin place at a limit of one whose writer is already done (its
+    /// half dropped): the slot goes the moment the place is marked ended.
+    fn written_place() -> (Arc<Slots>, Arc<Place>) {
         let slots = Slots::new(
             Limits {
                 max_clients: 16,
@@ -1105,6 +1104,75 @@ mod tests {
             slots.admit(Some(0), 0, AuthorityDomain::Admin).is_err(),
             "the control: held until the connection has ended"
         );
+        (slots, place)
+    }
+
+    /// `end` marks the connection's place ended as soon as its session is
+    /// closed, before the hand-over -- and so before the owed frames, the
+    /// close and the lanes' drop, which come after it and may let the
+    /// writer finish and end the stream. A leaving data connection whose
+    /// event lane the writer has not emptied waits in its hand-over (the
+    /// control: `end` is still running), and the place is already free
+    /// while it waits. Mutation: the mark moved after the hand-over, or
+    /// after `end` returned (#817 round 2, F3; round 3, F4).
+    #[tokio::test]
+    async fn the_place_is_ended_before_the_writer_is_let_finish() {
+        let (slots, place) = written_place();
+        let fake = Fake::default();
+        let session = fake
+            .open(SessionRequest::new("diag", None, [DataCapability::Commands]).expect("request"))
+            .await
+            .expect("a session");
+        let (control, _control) = mpsc::channel(4);
+        let (events, _events) = mpsc::channel(1);
+        events
+            .try_send(Frame::Response(answer("unread")))
+            .expect("room");
+        let (_, state) = watch::channel(None);
+        let connection = Connection::<FakeSession, FakeAdmin> {
+            lanes: Lanes { control, events },
+            shared: shared(state),
+            port: Port::Data(Arc::new(session)),
+            version: IpcVersion { major: 3, minor: 0 },
+            in_flight: JoinSet::new(),
+            outbox: VecDeque::new(),
+            tasks: HashMap::new(),
+            flight: HashMap::new(),
+            pending: VecDeque::new(),
+            keepalive: None,
+            sequence: 0,
+        };
+        let marked = Arc::clone(&place);
+        let ending = tokio::spawn(async move {
+            connection
+                .end(
+                    End::Left,
+                    tokio::time::Instant::now() + Duration::from_secs(30),
+                    &marked,
+                )
+                .await
+        });
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        while slots.admit(Some(0), 0, AuthorityDomain::Admin).is_err() {
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "the place was not freed while the hand-over waited"
+            );
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert!(
+            !ending.is_finished(),
+            "the control: the hand-over still waits"
+        );
+        assert_eq!(fake.script().closed, 1, "the session was closed first");
+        ending.abort();
+    }
+
+    /// With nothing to hand over, the place is free once `end` returns,
+    /// and the close still goes after the owed answer.
+    #[tokio::test]
+    async fn an_admin_end_frees_a_written_place() {
+        let (slots, place) = written_place();
         let (connection, rx) = ending(3, 0).await;
         connection
             .end(
@@ -1113,10 +1181,7 @@ mod tests {
                 &place,
             )
             .await;
-        assert!(
-            slots.admit(Some(0), 0, AuthorityDomain::Admin).is_ok(),
-            "freed by the end itself"
-        );
+        assert!(slots.admit(Some(0), 0, AuthorityDomain::Admin).is_ok());
         assert_eq!(drained(rx), ["a", "close ShuttingDown"]);
     }
 
