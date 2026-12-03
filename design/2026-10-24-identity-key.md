@@ -1114,7 +1114,8 @@ by the client before either starts, with nothing generated, written
 or sent. Such a press is Replace confirmed in §5.2's dialog, Replace
 pressed while a record is kept (it opens no dialog, "Not known"
 above), or Finish replacing pressed or confirmed in its dialog (§5.3).
-The line answers every such refusal, whatever its cause:
+One line, `KeyReplaceRefused`, answers every such refusal, whatever
+its cause:
 
 - the store is degraded (`StorageDegraded` shown). A store that
   refuses the record's write without being degraded first is not this
@@ -1126,37 +1127,38 @@ The line answers every such refusal, whatever its cause:
   built in #819), so the press that reaches this cause is a dialog
   confirmed after one started, such as a settle that the clean-up
   rule started for another identity while this dialog was open;
-- the identity is one that no page offers the action: the first
-  identity where §5.1 does not offer it, a partly removed identity
-  (§5.3), the new identity of a record (§5.3), or an identity the
-  client no longer holds. A press that reaches the client anyway gets
+- the identity is one for which no page offers the action: the first
+  identity where §5.1 does not offer the action, a partly removed
+  identity (§5.3), the new identity of a record (§5.3), or an
+  identity the client no longer holds. A press that reaches the client anyway gets
   the line, so that it is not answered with silence.
 
-`KeyReplaceRefused`, in `error`, under the actions, in its Replace
-form after Replace and in its Finish replacing form after Finish
-replacing. `KeyReplacing` is not shown, the actions stay as they were,
-and the block's other lines with them: `KeyReplaceUnfinished`,
+`KeyReplaceRefused` is shown in `error`, under the actions: its
+Replace form after Replace, and its Finish replacing form after Finish
+replacing. `KeyReplacing` is not shown, and the actions stay as they
+were. The block's other lines stay too: `KeyReplaceUnfinished`,
 `KeyReplaceTrustFull` and its kin, and `KeyReplaceUnknown` are still
-true, since nothing was written, and stay, the new line before
-`KeyReplaceUnknown`. `KeyReplaceFailed` is the one line it takes the
-place of, as the later answer to the same Replace. The line says no
-cause and no way on. The degraded store is named by the app's
+true, since nothing was written. The new line is placed before
+`KeyReplaceUnknown`. The new line takes the place of one line only,
+`KeyReplaceFailed`: both answer Replace, and the new line answers the
+later press. The line gives no cause and no next step. The degraded
+store is named by the app's
 `StorageDegraded` notice, as for Add an identity (identities §6.2,
 "With the store degraded"). A record that cannot be read has no fix
 the person can make. A running replacement, settle or Remove ends on
 its own, and the action is offered again when it does. And the
 remaining causes leave no action the person should take again. So a
 "try again" would be false or useless in each case. It is shown until
-the next press of Replace or Finish replacing, which removes it before
-it runs, until the page is left, or until the block shows another
+the next press of Replace or Finish replacing (that press removes the
+line first), until the page is left, or until the block shows another
 state; nothing is stored, so a reopened page does not show it. A
 press refused again shows it again and moves focus to it again (§8),
 so that no press is answered with silence.
 **Alternative named:** Replace and Finish replacing disabled while
 `StorageDegraded` shows, as Add an identity is. Not taken: an
 unreadable record, and a dialog confirmed after the store became
-degraded, would still need the line, so it would add a second way of
-saying the same refusal. **Alternative named:** `KeyReplaceFailed`.
+degraded, would still need the line, so the alternative would add a
+second way of saying the same refusal. **Alternative named:** `KeyReplaceFailed`.
 Rejected: it says InterWeave could not make the new identity, and
 no attempt was made; after Finish replacing, that new identity
 already exists.
@@ -1884,7 +1886,8 @@ and for folders at 0711 and 0701, 2026-11-23; `KeyNotNowAgain`,
 `KeyReplaceListOver`, `KeyReplaceFinishTitle`,
 `KeyReplaceTrustFull`, `KeyReplaceTrustFullRemove` and
 `KeyReplaceTrustFullOutside`, 2026-12-01;
-`KeyReplaceTrustFullInherited`, 2026-12-01, REPLY 01a23355); the third
+`KeyReplaceTrustFullInherited`, 2026-12-01, REPLY 01a23355;
+`KeyReplaceRefused`, 2026-12-03); the third
 column is what it must say. A row marked *retired* is not in the build from the Stage 22
 release; it stays here as the record. Part 2's rows (§5) are
 ux-designer's proposals for language-culture-en to finalise, marked
@@ -1951,7 +1954,7 @@ count.
 | `KeyReplaceTrustFullInherited` | InterWeave stopped before {new} trusted all the people that this identity trusts, because this device cannot hold more trusted people. This device is full because of trust that was set on it outside this app. | §5.3, under `KeyReplaceUnfinished` in `KeyReplaceTrustFull`'s place, when step 2 stopped at the row bound, no identity of this client other than this one and {new} holding its own set trusts anyone, a peer in one list alone not counting, and the first identity is not this one, has no own set and shows at least one peer as trusted ("Which line shows", ruling R1; architect-cto's acceptance, 2026-12-01); `KeyReplaceTrustFullOutside`'s musts less its sentence on the other identities: must say what did not finish and why, as `KeyReplaceTrustFull`'s first sentence does; that the room is taken by trust set on this device outside the app; must say nothing of whether the person's other identities trust anyone, since the first identity's Trust page shows trusted peers; must name no act in the app and no command; must not say that nothing in the app can make room (false where a row in one list alone can be freed, §5.3); never shown with `KeyReplaceTrustFullRemove` |
 | `KeyReplaceFinish` | *proposed:* Finish replacing | §5.3 action, in place of Replace; also the confirm of the dialog it opens over the list's bound |
 | `KeyReplaceFinishTitle` | Finish replacing {identity}? | §5.3, the title of the dialog Finish replacing opens when the list is still to be written and more conversations match than it holds |
-| `KeyReplaceRefused` | *proposed:* Replace: Could not replace {identity}. Nothing was changed. Finish replacing: Could not finish replacing {identity}. Nothing was changed. | §5.4, "Refused before step 1"; one whole text per action, as `IdentityChangeFailed`; must say the act did not happen and that nothing was changed by this press; must not say InterWeave tried to make a new identity, must not say why or how to go on (no cause the person can act on is common to the refusals), and in the Finish replacing form must not suggest the new identity made earlier was undone |
+| `KeyReplaceRefused` | Replace: Could not replace {identity}. Nothing was changed. Finish replacing: Could not finish replacing {identity}. Nothing was changed. | §5.4, "Refused before step 1"; one whole text per action, as `IdentityChangeFailed`; must say the act did not happen and that nothing was changed by this press; must not say InterWeave tried to make a new identity, must not say why or how to go on (no cause the person can act on is common to the refusals), and in the Finish replacing form must not suggest the new identity made earlier was undone |
 | `KeyReplaceUnknown` | *proposed:* InterWeave could not check whether the new identity was made. {identity} has not changed. Choose Replace with a new identity to check again. Checking again does not make a second new identity. If the check finds that the new identity was made, you can then finish replacing {identity} with it. | §5.4, a replaces record kept after a settle; must not say that anything failed or promise a fresh start, and must say that no second new identity is made |
 | `KeyReplaceNewKeyMissing` | *proposed:* {new} was made to replace this identity, but the key of {new} is missing, so the replacement cannot finish. Remove {new}, then replace this identity again. | §5.3, the old identity's page, an unfinished replacement whose new identity's key is missing; must say why it cannot finish and point to the new identity's Remove |
 | `KeyReplaceOpenNew` | *proposed:* Open {new} | §5.3 action, in place of Finish replacing; opens the new identity's page, switches nothing |
