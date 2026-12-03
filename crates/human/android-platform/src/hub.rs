@@ -325,10 +325,37 @@ pub enum StoreRefusal {
     KeyLost,
 }
 
-/// The add form a facade left open, with that facade's generation: a
-/// park from an older generation never replaces a newer one's
-/// (`an_older_facades_park_does_not_replace_a_newer_ones`).
-type ParkedSlot = Arc<Mutex<Option<(u64, ParkedForm)>>>;
+/// What the facades left of the add form, in two parts that arrive in
+/// either order. Bounded: one form and one collapsed list of acts.
+#[derive(Default)]
+struct FormSlot {
+    /// What the newest facade that released parked, with its generation:
+    /// a park from an older generation never replaces it
+    /// (`an_older_facades_park_does_not_replace_a_newer_ones`). `None`
+    /// inside is a release that left no form.
+    form: Option<(u64, Option<ParkedForm>)>,
+    /// The acts facades that ended while still held deferred, collapsed
+    /// together in generation order as far as the arrival order tells it
+    /// (a middle generation arriving last goes first), with the newest
+    /// generation among them. A held facade has no form of its own, so
+    /// it replaces no form
+    /// (`a_held_facades_park_keeps_the_older_facades_form_in_either_order`).
+    acts: Option<(u64, ParkedForm)>,
+}
+
+impl FormSlot {
+    /// What the next facade adopts: the form, then the acts after it.
+    fn take(&mut self) -> Option<ParkedForm> {
+        let form = self.form.take().and_then(|(_, form)| form);
+        let acts = self.acts.take().map(|(_, acts)| acts);
+        match (form, acts) {
+            (Some(form), Some(acts)) => Some(form.then_acts(acts)),
+            (form, acts) => form.or(acts),
+        }
+    }
+}
+
+type ParkedSlot = Arc<Mutex<FormSlot>>;
 
 /// What a facade finds of the form the facades before it left open
 /// ([`Hub::take_form`]).
@@ -336,7 +363,7 @@ pub(crate) enum FormWait {
     /// An older facade is alive and may still park: nothing is taken yet.
     Waiting,
     /// No older facade is alive: the form the last of them left, if any.
-    Done(Option<ParkedForm>),
+    Done(Option<Box<ParkedForm>>),
 }
 
 /// The running facade's generation and where its commands go, and how
@@ -428,7 +455,7 @@ impl Hub {
             slot: Mutex::new(Slot::default()),
             commands: Mutex::new(Commands::default()),
             generations: std::sync::atomic::AtomicU64::new(0),
-            form_parked: Arc::new(Mutex::new(None)),
+            form_parked: Arc::new(Mutex::new(FormSlot::default())),
             focused: AtomicBool::new(false),
             notices: Notices::default(),
             #[cfg(feature = "test-hooks")]
@@ -517,7 +544,12 @@ impl Hub {
     /// newer one reads the slot once every older facade has ended
     /// ([`Self::take_form`]), and a park of an older generation does not
     /// replace a newer one's
-    /// (`an_older_facades_park_does_not_replace_a_newer_ones`). The
+    /// (`an_older_facades_park_does_not_replace_a_newer_ones`). A facade
+    /// that ended while still held parks only the acts it deferred
+    /// ([`ParkedForm::is_held`]): they join those already parked, and
+    /// neither its generation nor its arrival replaces the form an older
+    /// facade parks, before or after it
+    /// (`a_held_facades_park_keeps_the_older_facades_form_in_either_order`). The
     /// commands lock is taken first, then the slot, then the parked form,
     /// here and in [`Self::attach`] and [`Self::take_form`].
     pub(crate) fn park_form(&self, generation: u64, form: Option<ParkedForm>) {
@@ -527,9 +559,12 @@ impl Hub {
             .form_parked
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        if parked
-            .as_ref()
-            .is_some_and(|(newer, _)| *newer > generation)
+        let held = form.as_ref().is_some_and(ParkedForm::is_held);
+        if !held
+            && parked
+                .form
+                .as_ref()
+                .is_some_and(|(newer, _)| *newer > generation)
         {
             return;
         }
@@ -537,11 +572,22 @@ impl Hub {
             .viewer
             .as_ref()
             .is_some_and(|v| v.alive.load(Ordering::SeqCst));
-        *parked = if shown {
-            form.map(|form| (generation, form))
-        } else {
-            None
-        };
+        if !shown {
+            *parked = FormSlot::default();
+            return;
+        }
+        match form {
+            // Acts alone: it holds no form, so what an older facade left
+            // stays, and these go with it, in generation order.
+            Some(acts) if held => {
+                parked.acts = Some(match parked.acts.take() {
+                    None => (generation, acts),
+                    Some((newest, kept)) if newest > generation => (newest, acts.then_acts(kept)),
+                    Some((_, kept)) => (generation, kept.then_acts(acts)),
+                });
+            }
+            released => parked.form = Some((generation, released)),
+        }
     }
 
     /// The form the facades before this one left open, once none of them
@@ -561,7 +607,7 @@ impl Hub {
             .unwrap_or_else(PoisonError::into_inner)
             .take();
         drop(commands);
-        FormWait::Done(form.map(|(_, form)| form))
+        FormWait::Done(form.map(Box::new))
     }
 
     fn slot(&self) -> MutexGuard<'_, Slot> {
@@ -631,7 +677,7 @@ impl Hub {
         *self
             .form_parked
             .lock()
-            .unwrap_or_else(PoisonError::into_inner) = None;
+            .unwrap_or_else(PoisonError::into_inner) = FormSlot::default();
         ViewLink {
             from,
             woken,
@@ -1320,7 +1366,7 @@ impl Drop for ViewLink {
     /// keeps no form for a view that cannot show it.
     fn drop(&mut self) {
         self.alive.store(false, Ordering::SeqCst);
-        *self.parked.lock().unwrap_or_else(PoisonError::into_inner) = None;
+        *self.parked.lock().unwrap_or_else(PoisonError::into_inner) = FormSlot::default();
     }
 }
 
@@ -2163,6 +2209,52 @@ mod tests {
         match hub.take_form(None) {
             FormWait::Done(Some(form)) => assert_eq!(form.photo_choice(), Some(2)),
             _ => panic!("a form was parked"),
+        }
+    }
+
+    /// A facade that ended while still held parks only the acts it
+    /// deferred, and they never replace the form an older facade parks:
+    /// whichever parks first, the slot holds the older facade's form and
+    /// the acts after it, and the acts of two held facades are in
+    /// generation order whichever arrived first. Mutations (as run):
+    /// `park_form` writing a held facade's park over the form -- the
+    /// photo choice is gone in the first case; joining the acts in
+    /// arrival order -- the last case reads `[Left]`.
+    #[test]
+    fn a_held_facades_park_keeps_the_older_facades_form_in_either_order() {
+        use interweave_human_app_core::ParkedForm;
+        let parked_by = |held_first: bool| {
+            let hub = Hub::new();
+            let _link = hub.attach(counting().1);
+            let (form, _answer) = ParkedForm::photo_only_for_test(4);
+            let acts = ParkedForm::held_for_test(vec![AddAct::Left, AddAct::Opened]);
+            if held_first {
+                hub.park_form(2, Some(acts));
+                hub.park_form(1, Some(form));
+            } else {
+                hub.park_form(1, Some(form));
+                hub.park_form(2, Some(acts));
+            }
+            match hub.take_form(None) {
+                FormWait::Done(Some(form)) => form,
+                _ => panic!("something was parked"),
+            }
+        };
+        for held_first in [true, false] {
+            let form = parked_by(held_first);
+            assert_eq!(form.photo_choice(), Some(4), "held first: {held_first}");
+            assert_eq!(form.carried_acts(), [AddAct::Left, AddAct::Opened]);
+        }
+
+        let hub = Hub::new();
+        let _link = hub.attach(counting().1);
+        hub.park_form(3, Some(ParkedForm::held_for_test(vec![AddAct::Opened])));
+        hub.park_form(2, Some(ParkedForm::held_for_test(vec![AddAct::Left])));
+        match hub.take_form(None) {
+            FormWait::Done(Some(form)) => {
+                assert_eq!(form.carried_acts(), [AddAct::Left, AddAct::Opened]);
+            }
+            _ => panic!("acts were parked"),
         }
     }
 

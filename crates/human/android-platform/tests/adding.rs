@@ -517,6 +517,64 @@ fn a_start_over_a_facade_past_its_stop_waits_for_its_form_and_creates_the_same_k
     let _ = service.stop(GRACE);
 }
 
+/// The start over a facade past its stop, as the test above, with the
+/// person leaving the form while the start still waits: the `Left` is
+/// deferred and carried out on the form the older facade parks, so its
+/// record and key go to the settle at the next turn and no form stays
+/// open that no view shows. Mutation: `Roster::add` not deferring a
+/// `Left` while held -- the key is still there at the deadline.
+#[test]
+fn a_form_left_while_the_start_waits_for_the_older_facade_is_settled() {
+    let app = app();
+    let (service, _view, first) = offered(&app);
+    let before = key_files(&app, &first);
+    service.hub().hold_turns_for_test();
+    std::thread::sleep(Duration::from_millis(1_000));
+    create(&service, "Work");
+    let deadline = Instant::now() + WAIT;
+    while key_files(&app, &first) == before {
+        assert!(Instant::now() < deadline, "the key was made");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+
+    let release = service.hub().hold_commands_for_test();
+    let parked = service.hub().commands_parked_for_test();
+    assert!(
+        service
+            .hub()
+            .command(
+                None,
+                interweave_human_app_core::Command::MarkRead(
+                    interweave_human_ui_model::RowId::from_stored(4_242)
+                )
+            )
+            .is_ok()
+    );
+    parked.recv_timeout(WAIT).expect("the command parks");
+    let stopped = service.stop(GRACE).expect("it ran");
+    assert!(!stopped.session_closed, "the command outlasted the grace");
+    service.hub().release_turns_for_test();
+    start(&app, &service).expect("the service starts again");
+    assert_eq!(service.hub().add(AddAct::Opened), Ok(()));
+    assert_eq!(service.hub().add(AddAct::Left), Ok(()));
+    std::thread::sleep(Duration::from_millis(1_500));
+    assert_eq!(
+        key_files(&app, &first).difference(&before).count(),
+        1,
+        "no settle while the older facade may still park"
+    );
+    drop(release);
+    let deadline = Instant::now() + WAIT;
+    while key_files(&app, &first).difference(&before).count() != 0 {
+        assert!(
+            Instant::now() < deadline,
+            "the left form's key was never settled"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let _ = service.stop(GRACE);
+}
+
 /// Where the view that showed the open form stands when the network
 /// service stops and starts under it.
 #[derive(Clone, Copy)]

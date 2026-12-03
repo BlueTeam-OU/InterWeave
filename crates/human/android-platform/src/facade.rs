@@ -313,16 +313,22 @@ impl FacadeLoop {
                 // owes skips its record as it skips any open form's. An
                 // older facade still alive -- the service stopped it past
                 // its grace -- may park its form later: this one holds its
-                // settle and its form's opening until that facade ends,
-                // and takes what it left then (`hold_form`, the loop's
-                // `waiting_form`).
+                // settle and defers every act on the form until that
+                // facade ends, and takes what it left then (`hold_form`,
+                // the loop's `waiting_form`).
                 let mut waiting_form = false;
                 match hub.take_form(None) {
                     FormWait::Waiting => {
                         facade.hold_form();
                         waiting_form = true;
                     }
-                    FormWait::Done(Some(parked)) => facade.adopt_form(parked),
+                    // Held and released at once: what was parked may carry
+                    // acts a held facade deferred, which go after the
+                    // adoption. Before the first turn, so the clock is 0.
+                    FormWait::Done(Some(parked)) => {
+                        facade.hold_form();
+                        facade.release_form(Some(*parked), 0);
+                    }
                     FormWait::Done(None) => {}
                 }
                 // Said once, by class, before the start returns: the row
@@ -366,8 +372,8 @@ impl FacadeLoop {
                             && let FormWait::Done(parked) = hub.take_form(Some(generation))
                         {
                             waiting_form = false;
-                            facade.release_form(parked, now());
-                            // The kept Opened's answer is told now, not at
+                            facade.release_form(parked.map(|parked| *parked), now());
+                            // The deferred acts' answers are told now, not at
                             // the next turn.
                             tell_held_more(facade, &hub, generation);
                         }
