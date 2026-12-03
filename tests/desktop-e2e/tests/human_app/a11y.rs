@@ -267,25 +267,7 @@ impl Window<'_> {
     }
 
     async fn element(&self, node: &AccessibleProxy<'_>, at: ObjectRefOwned) -> Option<Element> {
-        let action = ActionProxy::builder(&self.bus.conn)
-            .destination(at.name()?.clone())
-            .ok()?
-            .path(at.path().clone())
-            .ok()?
-            .cache_properties(zbus::proxy::CacheProperties::No)
-            .build()
-            .await
-            .ok()?;
-        // GetActions, the one call: the adapter does not serve the
-        // NActions property, so asking it reads every element as having
-        // none.
-        let actions = action
-            .get_actions()
-            .await
-            .unwrap_or_default()
-            .into_iter()
-            .map(|a| a.name)
-            .collect();
+        let actions = self.actions_at(&at).await;
         Some(Element {
             // The role's name as a screen reader computes it: the adapter
             // answers GetRole and not GetRoleName.
@@ -378,12 +360,16 @@ impl Window<'_> {
 
     /// Press `element` through its named accessible action, as a screen
     /// reader's activate command does.
+    ///
+    /// The action is asked of the element again until it is offered: the
+    /// adapter puts a new node on the bus one interface at a time, its
+    /// name and description (Accessible) before its actions (Action;
+    /// `accesskit_unix` 0.22's `Bus::register_interfaces`), so a read made
+    /// between the two finds a pressable control with no actions -- as
+    /// the first identity's row, drawn anew by Back, was read on #815's
+    /// run 46933924498.
     pub(crate) async fn activate(&self, element: &Element, action: &str) {
-        let index = element
-            .actions
-            .iter()
-            .position(|a| a == action)
-            .unwrap_or_else(|| panic!("{element:?} offers no {action:?} action"));
+        let index = self.offered(element, action).await;
         let proxy = ActionProxy::builder(&self.bus.conn)
             .destination(element.at.name().expect("a bus name").clone())
             .expect("a destination")
@@ -398,6 +384,54 @@ impl Window<'_> {
             proxy.do_action(index).await.expect("the action is sent"),
             "{element:?} accepted {action:?}"
         );
+    }
+
+    /// `action`'s index among those `element` offers: as read, or asked
+    /// of its path again until it is offered or [`PATIENCE`] runs out.
+    async fn offered(&self, element: &Element, action: &str) -> usize {
+        let deadline = tokio::time::Instant::now() + PATIENCE;
+        let mut actions = element.actions.clone();
+        loop {
+            if let Some(index) = actions.iter().position(|a| a == action) {
+                return index;
+            }
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "{element:?} offers no {action:?} action; its path offers {actions:?}"
+            );
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            actions = self.actions_at(&element.at).await;
+        }
+    }
+
+    /// The actions the element at `at` offers now; none when it has no
+    /// Action interface on the bus, whether not yet or no longer.
+    /// `GetActions`, the one call: the adapter does not serve the `NActions`
+    /// property, so asking it reads every element as having none.
+    async fn actions_at(&self, at: &ObjectRefOwned) -> Vec<String> {
+        let Some(name) = at.name() else {
+            return Vec::new();
+        };
+        let Ok(builder) = ActionProxy::builder(&self.bus.conn).destination(name.clone()) else {
+            return Vec::new();
+        };
+        let Ok(builder) = builder.path(at.path().clone()) else {
+            return Vec::new();
+        };
+        let Ok(proxy) = builder
+            .cache_properties(zbus::proxy::CacheProperties::No)
+            .build()
+            .await
+        else {
+            return Vec::new();
+        };
+        proxy
+            .get_actions()
+            .await
+            .unwrap_or_default()
+            .into_iter()
+            .map(|a| a.name)
+            .collect()
     }
 }
 
