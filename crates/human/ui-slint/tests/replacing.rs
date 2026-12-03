@@ -616,6 +616,79 @@ fn the_new_identitys_page_shows_key_replaced_and_the_share_again_list() {
     assert_eq!(focus_id(&view), "own-key-fingerprint", "shared");
 }
 
+/// §5.4 and §8 beside a key problem: the new identity's page can draw the
+/// share-again list while its key is not opened yet, where no fingerprint
+/// row is drawn. Done, and the list's last row shared from its
+/// conversation, each land focus on the key block's first stop (Try
+/// again), a control the page draws, its ring whole; Tab goes on from it.
+/// Mutation: `after_share_again` answering the fingerprint row whatever
+/// the page draws -- focus stays on the Done that went.
+#[test]
+fn share_again_done_beside_a_key_problem_lands_on_a_drawn_stop() {
+    let (mut view, mut model) = lost_b(KeyProblem::NotNow);
+    let peer = ProfileIdentity::generate()
+        .transport_identity()
+        .expect("a peer");
+    let rows = vec![ShareAgainEntry {
+        peer,
+        endpoint: endpoint_id("route"),
+        title: Some("Bea".to_owned()),
+    }];
+    model
+        .identities_mut()
+        .share_again_told(&key("b"), rows.clone());
+    turn(&mut view, &mut model);
+    assert!(shows(&view, en(UiText::KeyShareAgainTitle)), "the list");
+    assert!(shows(&view, en(UiText::TryAgain)), "the key block");
+    tab_to(&view, "own-share-done");
+    press(&view, Key::Return);
+    assert_eq!(
+        turn(&mut view, &mut model),
+        [IdentityIntent::ShareAgainDone(key("b"))]
+    );
+    model
+        .identities_mut()
+        .share_again_told(&key("b"), Vec::new());
+    turn(&mut view, &mut model);
+    assert!(!shows(&view, en(UiText::KeyShareAgainTitle)));
+    assert_eq!(focus_id(&view), "own-key-try", "after Done");
+    let cut = common::ring_cut(view.window()).expect("a ring");
+    assert!(cut.is_empty(), "{cut:#?}");
+    press(&view, Key::Tab);
+    slint::platform::update_timers_and_animations();
+    assert_ne!(focus_id(&view), "own-key-try", "Tab goes on");
+
+    // Back from the last row's conversation, shared: the same stop.
+    model.identities_mut().share_again_told(&key("b"), rows);
+    turn(&mut view, &mut model);
+    one(&view, &isolated("Bea")).invoke_accessible_default_action();
+    turn(&mut view, &mut model);
+    turn(&mut view, &mut model);
+    assert_eq!(
+        view.window().get_cards_page(),
+        CardsPage::None,
+        "the row's conversation"
+    );
+    // A key not opened shares no card: whether the sheet opens is not
+    // this test's.
+    if view.window().get_share_open() {
+        press(&view, Key::Escape);
+    }
+    let ids = model.identities_mut();
+    ids.act(IdentityIntent::OpenIdentities, false);
+    ids.act(IdentityIntent::OpenRow(key("b")), false);
+    turn(&mut view, &mut model);
+    turn(&mut view, &mut model);
+    assert_eq!(focus_id(&view), "own-share-row:0", "not shared");
+    model
+        .identities_mut()
+        .share_again_told(&key("b"), Vec::new());
+    turn(&mut view, &mut model);
+    assert_eq!(focus_id(&view), "own-key-try", "shared");
+    let cut = common::ring_cut(view.window()).expect("a ring");
+    assert!(cut.is_empty(), "{cut:#?}");
+}
+
 /// Cards §5.2 over §5.4: a share-again row closes the page on its way to
 /// the conversation, so with an unsaved change on the page it asks
 /// first. Continue editing keeps the page, the change and focus on the

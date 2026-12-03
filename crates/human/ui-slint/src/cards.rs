@@ -314,6 +314,47 @@ pub(crate) fn wire(window: &AppWindow, shared: &Rc<RefCell<Shared>>) {
 
 /// A key problem's reason line (design/2026-10-24-identity-key.md section
 /// 3's table).
+/// Where focus goes once the share-again list leaves Your card
+/// (identity-key §8): the fingerprint row where the page draws it, else
+/// the key block's first stop in its drawn order, else the page's title.
+/// The list is drawn beside a key problem too -- a new identity whose key
+/// is exposed, or not opened yet -- where no fingerprint row is drawn;
+/// focus asked of a control not drawn lands nowhere
+/// (`share_again_done_beside_a_key_problem_lands_on_a_drawn_stop`). Read
+/// from what the window draws, so the key block is rendered first.
+fn after_share_again(window: &AppWindow) -> String {
+    if !window.get_page_key_missing().is_empty() {
+        return CARDS_TITLE_FOCUS.to_owned();
+    }
+    if !window.get_own_key_problem() {
+        return "own-key-fingerprint".to_owned();
+    }
+    if !window.get_own_key_path().is_empty() {
+        return "own-key-path".to_owned();
+    }
+    let before = window.get_own_key_before();
+    if let Some(i) = (0..before.row_count()).find(|&i| before.row_data(i).is_some_and(|l| l.stop)) {
+        return format!("own-key-before:{i}");
+    }
+    // While a replacement runs, its progress line stands in place of
+    // every action.
+    let progress = !window.get_own_key_progress().is_empty();
+    let stop = if progress {
+        Some("own-key-progress")
+    } else if window.get_own_key_try_shown() {
+        Some("own-key-try")
+    } else if !window.get_own_key_replace().is_empty() {
+        Some("own-key-replace")
+    } else if !window.get_own_key_failure().is_empty() {
+        Some("own-key-failure")
+    } else if !window.get_own_key_after().is_empty() {
+        Some("own-key-after")
+    } else {
+        None
+    };
+    stop.unwrap_or(CARDS_TITLE_FOCUS).to_owned()
+}
+
 fn key_reason(problem: &KeyProblem) -> &'static str {
     text(match problem {
         KeyProblem::LostOnDevice => UiText::KeyLostDevice,
@@ -923,8 +964,8 @@ impl View {
                 if let Some(key) = self.cards.key_owner.clone() {
                     self.identities
                         .queue(&self.shared, IdentityIntent::ShareAgainDone(key));
-                    // The list and Done go: the fingerprint row (section 8).
-                    self.focus_key_after_draw("own-key-fingerprint".to_owned());
+                    // The list and Done go: what stands after it (section 8).
+                    self.focus_key_after_draw(after_share_again(&self.window));
                 }
                 return Vec::new();
             }
@@ -1939,7 +1980,6 @@ impl View {
                 .unwrap_or_default()
                 .into(),
         );
-        self.render_share_again(model, window, owner.as_ref());
         window.set_own_key_failure(
             match &step {
                 Some(KeyStep::StillNotNow) => text(UiText::KeyNotNowAgain),
@@ -1947,6 +1987,9 @@ impl View {
             }
             .into(),
         );
+        // After every line of the key block: where focus goes once the
+        // list leaves is read from what the block draws.
+        self.render_share_again(model, window, owner.as_ref());
         // Focus, once per change of step (section 8).
         let before = std::mem::replace(&mut self.cards.key_step_drawn, step.clone());
         if before != step && matches!(step, Some(KeyStep::StillNotNow)) {
@@ -2053,7 +2096,7 @@ impl View {
         }
         // Back from a row's conversation: the row that opened it while the
         // list holds it; once shared it leaves, and focus goes to the row
-        // in its place, else Done, else the fingerprint row.
+        // in its place, else Done, else what stands after the list.
         if let Some((at, entry)) = self.cards.share_opened.take() {
             if let Some(i) = rows.iter().position(|r| *r == entry) {
                 if self.cards.share_focused != Some(i) {
@@ -2066,7 +2109,7 @@ impl View {
                 let to = if at < rows.len() {
                     format!("own-share-row:{at}")
                 } else if rows.is_empty() {
-                    "own-key-fingerprint".to_owned()
+                    after_share_again(window)
                 } else {
                     "own-share-done".to_owned()
                 };
