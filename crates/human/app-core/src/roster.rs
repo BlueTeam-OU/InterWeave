@@ -1695,16 +1695,13 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
     where
         A: AssertingBinding,
     {
-        // Only a held roster releases: the replace below would otherwise
-        // overwrite a Retired roster's deferred acts with Free and lose
-        // them. The facade loop calls this only after `hold_form`.
-        if !self.adding.form_hold.is_held() {
-            return;
-        }
-        let FormHold::Held(own) = std::mem::replace(&mut self.adding.form_hold, FormHold::Free)
-        else {
+        // Taken out of a held roster alone, so a Free or Retired one is
+        // left as it is.
+        let FormHold::Held(own) = &mut self.adding.form_hold else {
             return;
         };
+        let own = std::mem::take(own);
+        self.adding.form_hold = FormHold::Free;
         let mut deferred = DeferredActs::default();
         if let Some(mut parked) = parked {
             deferred = std::mem::take(&mut parked.acts).into();
