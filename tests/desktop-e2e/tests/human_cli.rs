@@ -344,18 +344,26 @@ async fn every_batch_one_verb_against_two_daemons() {
     assert_eq!(status["session"], "ready", "{}", said(&out));
     assert_eq!(status["endpoint"], human_id().as_str());
 
-    // identities: the human endpoint, enabled; disabled, enabled and made
-    // the default again over the admin socket.
+    // identities: the human endpoint, enabled; its disable refused, as the
+    // one identity the profile holds and its default (human-client-ui.md
+    // §13: turning the first identity off is allowed only once another
+    // identity is enabled), so it stays enabled; enabled and made the
+    // default again over the admin socket.
     let out = human(&a, &["identities", "list", "--json"], "");
     assert_eq!(code(&out), Some(0), "{}", said(&out));
     let rows = lines(&out);
     assert_eq!(rows.len(), 1, "{}", said(&out));
     assert_eq!(rows[0]["endpoint"], human_id().as_str());
     assert_eq!(rows[0]["enabled"], true);
+    let out = human(&a, &["identities", "disable", "human"], "");
+    assert_eq!(code(&out), Some(1), "{}", said(&out));
+    assert!(said(&out).contains("identity"), "named: {}", said(&out));
+    let out = human(&a, &["identities", "list", "--json"], "");
+    assert_eq!(lines(&out)[0]["enabled"], true, "{}", said(&out));
     // The alias and the id name the one endpoint: the verbs take either.
     let id = human_id();
     for args in [
-        ["identities", "disable", "human"],
+        ["identities", "enable", "human"],
         ["identities", "enable", id.as_str()],
         ["identities", "default", "human"],
     ] {

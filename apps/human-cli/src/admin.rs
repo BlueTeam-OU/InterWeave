@@ -97,6 +97,43 @@ fn ours(profile: &Profile, verb: &Identities) -> Result<Vec<EndpointId>, Failure
     Ok(ours)
 }
 
+/// One endpoint of the daemon's list as [`may_disable`] reads it: its id,
+/// whether it is enabled, and whether it is the default.
+type Listed<'a> = (&'a EndpointId, bool, bool);
+
+/// Whether `identities disable` may turn `endpoint` off, by the daemon's
+/// list read just before: never the profile's default, and never where
+/// no other of `ours`, the identities the profile holds, would stay
+/// enabled -- the rules the graphical clients offer Turn off by (cards
+/// §5.2; `human-client-ui.md` §13: turning the first identity off is
+/// allowed only once another identity is enabled), so no client leaves a
+/// default that is off or no identity on, which no start then recovers
+/// from (ADR-0061 d. 7). A route that is enabled is no identity and keeps
+/// none on (`disable_is_refused_on_the_default_and_where_no_other_identity_stays_on`).
+fn may_disable(
+    endpoint: &EndpointId,
+    list: &[Listed<'_>],
+    ours: &[EndpointId],
+) -> Result<(), Failure> {
+    if list
+        .iter()
+        .any(|(id, _, default)| *id == endpoint && *default)
+    {
+        return Err(Failure::Refused(
+            "that identity is the default: make another identity the default first".to_owned(),
+        ));
+    }
+    let another_on = list
+        .iter()
+        .any(|(id, enabled, _)| *id != endpoint && *enabled && ours.contains(id));
+    if !another_on {
+        return Err(Failure::Refused(
+            "no other identity is enabled: turning this one off would leave none on".to_owned(),
+        ));
+    }
+    Ok(())
+}
+
 /// Whether `identities default --none` may clear `current`, the
 /// profile's default now: only when it is one of `ours`, or there is none.
 fn may_clear(current: Option<&EndpointId>, ours: &[EndpointId]) -> Result<(), Failure> {
@@ -490,6 +527,18 @@ pub(crate) async fn identities(
             }
         }
         Identities::SetEnabled(endpoint, enabled) => {
+            if !*enabled {
+                // Read first, as `--none` reads whose default it clears:
+                // the list says which identity is the default and which
+                // are on now.
+                let list = port.endpoints_result().await.map_err(refused)?;
+                let rows: Vec<Listed<'_>> = list
+                    .endpoints
+                    .iter()
+                    .map(|row| (&row.id, row.enabled, row.default))
+                    .collect();
+                may_disable(endpoint, &rows, &ours)?;
+            }
             let revoked = port
                 .set_endpoint_enabled(endpoint.clone(), *enabled)
                 .await
@@ -801,6 +850,73 @@ mod tests {
         ] {
             assert!(narrowed(&ours, &verb).is_ok(), "{verb:?}");
         }
+    }
+
+    /// `identities disable` is refused, by a sentence naming why, on the
+    /// profile's default and where no other identity the profile holds
+    /// would stay enabled -- the one identity held, or the others off --
+    /// whatever routes are enabled; the first turned off while an added
+    /// one is enabled and the default passes. Mutations: the default's
+    /// check dropped; `ours.contains` dropped -- an enabled route keeps
+    /// the last identity's disable.
+    #[test]
+    fn disable_is_refused_on_the_default_and_where_no_other_identity_stays_on() {
+        let id = interweave_test_support::endpoint_keys::endpoint_id;
+        let (human, added, agent) = (id("human"), id("added"), id("agent"));
+        let ours = [human.clone(), added.clone()];
+        let refused = |r: Result<(), Failure>, why: &str| match r {
+            Err(Failure::Refused(m)) => assert!(m.contains(why), "{m}"),
+            other => panic!("refused for {why}: {other:?}"),
+        };
+        // One identity held, and the default.
+        refused(
+            may_disable(
+                &human,
+                &[(&human, true, true), (&agent, true, false)],
+                std::slice::from_ref(&human),
+            ),
+            "the default",
+        );
+        // One identity held, not the default: an enabled route keeps none on.
+        refused(
+            may_disable(
+                &human,
+                &[(&human, true, false), (&agent, true, true)],
+                std::slice::from_ref(&human),
+            ),
+            "no other identity is enabled",
+        );
+        // The other identity off.
+        refused(
+            may_disable(
+                &human,
+                &[
+                    (&human, true, false),
+                    (&added, false, false),
+                    (&agent, true, true),
+                ],
+                &ours,
+            ),
+            "no other identity is enabled",
+        );
+        // The added identity the default and on: the first may go off.
+        assert!(
+            may_disable(
+                &human,
+                &[(&human, true, false), (&added, true, true)],
+                &ours
+            )
+            .is_ok()
+        );
+        // The added one, the default: refused as the default.
+        refused(
+            may_disable(
+                &added,
+                &[(&human, true, false), (&added, true, true)],
+                &ours,
+            ),
+            "the default",
+        );
     }
 
     /// `identities default --none` judges the default against the same
