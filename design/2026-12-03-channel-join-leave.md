@@ -281,10 +281,11 @@ the client may retry a send on it. **A refused Join is never retried
 by the client on its own**: it is shown, and the person decides.
 
 No Try again is offered. The field keeps its text, and pressing Join
-again is the retry. A text of its own for the device's limit
-(`JoinRefusedDeviceLimit`, §9) needs the transport to carry the
-denial's kind, which is a contract change and architect-cto's to
-decide (§14, Q1). It is shown only once that change is built.
+again is the retry. The text names no cause and promises nothing
+about a later try: it never reads as "busy, try again", since a full
+subscription table does not clear by waiting (architect-cto's INFO
+01a23966). The bound STATE.md names by a text of its own is the
+identity's 64 stored joins (§6.2), not the device's limit (§14, Q1).
 
 ### 6.4 No answer, or a stored join that could not be written
 
@@ -441,8 +442,7 @@ identity whose stored join it is:
   ordered by its last post.
 - **In the conversation**, `ChannelNotJoinedLine` stands in place of
   the composer, with **Try again** (`TryAgain`) at its end. The line
-  gives `JoinRefusedSession`'s reason (§6.3; the device's limit by its
-  own text only once §14 Q1's change is built). Try again asks the session to join
+  gives `JoinRefusedSession`'s reason (§6.3). Try again asks the session to join
   this one channel again, with §5.2's feedback in the button. Done: the
   composer comes back, and `ConfirmJoined` shows. Refused again: the
   line stays, and its reason is read again by the screen reader.
@@ -482,7 +482,6 @@ form shown with two or more identities held.
 | `AlreadyJoined` / `AlreadyJoinedAs` | You have already joined {channel}. / {identity} has already joined {channel}. | snackbar | nothing new was done; it is joined |
 | `JoinNoSession` / `JoinNoSessionAs` | You are not connected now. Try again when you are. / {identity} is not connected now. Try again when it is. | refusal reason (§6.1) | not connected now; nothing was joined |
 | `JoinLimit` / `JoinLimitAs` | You have joined as many channels as you can. Leave one to join another. / {identity} has joined as many channels as one identity can. Leave one to join another. | in place of Join (§6.2) | the limit is this identity's; leaving one frees room; no number |
-| `JoinRefusedDeviceLimit` | This device has joined as many channels as it can, for all your identities. | refusal reason (§6.3, §8), only once §14 Q1's change is built | the limit is the device's, across identities; names no identity |
 | `JoinRefusedSession` | This device could not join the channel. Nothing was saved. | refusal reason (§6.3, §8) | refused; nothing saved |
 | `JoinFailed` | Not joined. Nothing was saved. Choose Join to try again. | under the field (§6.4) | not joined; nothing saved; Join again is safe |
 | `ConfirmJoined` | Joined {channel} | snackbar | it worked |
@@ -571,8 +570,7 @@ observable on the running build, on the desktop and on Android.
    and Join is disabled. Giving B the lease back enables Join, and
    focus does not move.
 7. With `max_subscriptions` reached, a Join is refused with
-   `JoinRefusedSession` (`JoinRefusedDeviceLimit` only once §14 Q1's
-   change is built), nothing is written, and the client does not
+   `JoinRefusedSession`, nothing is written, and the client does not
    retry the join on its own: no join of the channel is held a minute
    later.
 8. With the store made to refuse the stored join's commit, `JoinFailed` shows,
@@ -599,7 +597,8 @@ observable on the running build, on the desktop and on Android.
     held).
 11. A stored join refused at a session's open. Setup: A and B join
     channels that no other identity has joined, so the case does not
-    depend on §14, Q5; B holds two or more; `max_subscriptions` is set
+    depend on whether a channel two identities joined counts once; B
+    holds two or more; `max_subscriptions` is set
     to the number of all their channels minus one, and A's session
     opens before B's. Then exactly one of B's stored joins is refused:
     B's session opens, B's other channels work, that channel's Chats
@@ -644,16 +643,14 @@ observable on the running build, on the desktop and on Android.
 
 Each is asked of its owner by message, never decided here.
 
-- **Q1 (answered by rust-ui-dev-02, REPLY 01a23961; now
-  architect-cto's):** every refused join reaches the client as
+- **Q1 (answered):** every refused join reaches the client as
   `TransportError::Overloaded`, so the device's subscription limit
-  cannot be told from another refusal (§6.3). STATE.md asks for the
-  bound to be shown "by a name of its own". This note reads that bound
-  as the 64 stored joins of one identity, which `JoinLimit` names
-  (§6.2). If it also means the device's `max_subscriptions`, the
-  transport must carry the denial's kind, a contract change in
-  p2p-network-dev's lane: the person at that limit can act only by
-  leaving a channel, and `JoinRefusedSession` does not say so.
+  cannot be told from another refusal (rust-ui-dev-02's REPLY
+  01a23961). The bound STATE.md names by a text of its own is the 64
+  stored joins of one identity, not `max_subscriptions`, and a refusal
+  of the session has one text that names no cause (architect-cto's
+  INFO 01a23966, which corrects STATE.md's sentence after #820). §6.2
+  and §6.3 hold it.
 - **Q2 (architect-cto, the rule):** a join whose answer is lost while
   the session lives may leave the session holding a join with no
   stored join. STATE.md ends such a join where the commit fails, and
@@ -668,8 +665,3 @@ Each is asked of its owner by message, never decided here.
   join of a channel the configuration names is kept, offers no Leave
   while the configuration names it, and holds the join from the open
   at which it no longer does (§7.1).
-- **Q5 (architect-cto, only with Q1's change):** does a channel that
-  two identities joined count once or twice against
-  `max_subscriptions`? `JoinRefusedDeviceLimit`'s wording ("for all
-  your identities") holds either way, but advice about which channel
-  to leave would not, so the text gives none.
