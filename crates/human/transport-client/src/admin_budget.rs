@@ -294,7 +294,9 @@ where
 
     /// Wait for a slot, then open. A failed open gives its slot back
     /// (`a_failed_open_gives_its_slot_back`); a port holds its slot until
-    /// it is dropped, so no more ports are open at once than the budget
+    /// it is dropped or its close has answered
+    /// (`a_held_ports_close_awaits_the_port_it_holds`), so no more ports
+    /// are open at once than the budget
     /// (`never_more_ports_open_at_once_than_the_budget`).
     fn admin(
         &self,
