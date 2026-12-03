@@ -9085,7 +9085,9 @@ route-delete control in the view, the rename of an identity, the
 notification clauses, and the join of a channel per identity are each
 built before this stage closes, and none is carried. The hold the
 census put on them is lifted from this date. Move, the rename and the
-notifications have their step and their design (step 2 above;
+notifications have their place and their design (the rename in step 1
+above, Move in step 2, the notifications in exit gate (b) and
+`human-client-ui.md` §13, named by no step's text;
 `design/2026-11-04-identities.md`, its §9 for the notifications, which
 specifies none for the desktop: the census's "the desktop posts no
 notification" is the design as it stands and owes no build). The
@@ -9103,6 +9105,16 @@ stand on each platform, and what a refused join at a session's open
 looks like. The three items the census left with no one (Turn off on
 Android, the assertion's four missing Android cases, the delta on an
 existing Android profile) go to rust-ui-dev-01 with this note.
+Two lines of the census's "no test found" list were overtaken before
+this note was written, by #818 (p2p-network-dev-02's, on `main` at
+3fd04b0ec, after the census's reading at 74ecb54c8): a trusted peer's
+directory query against a real runtime
+(`tests/support/tests/served_runtime.rs`, four cases, the querier a
+composed runtime over loopback TCP), and the composed profile holding
+with the authored entry disabled beside an added one
+(`crates/transport/embedded/tests/host.rs`,
+`the_first_identity_is_turned_off_beside_an_added_one`, on the
+embedded host). Read here, not run by this note's writer.
 
 *Carried from before, unchanged:* C-06, the rendered relayed-path
 indicator (rust-ui-dev-01); the migration notice on a phone, its
