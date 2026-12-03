@@ -312,8 +312,6 @@ pub(crate) fn wire(window: &AppWindow, shared: &Rc<RefCell<Shared>>) {
     });
 }
 
-/// A key problem's reason line (design/2026-10-24-identity-key.md section
-/// 3's table).
 /// Where focus goes once the share-again list leaves Your card
 /// (identity-key §8): the fingerprint row where the page draws it, else
 /// the key block's first stop in its drawn order, else the page's title.
@@ -355,6 +353,8 @@ fn after_share_again(window: &AppWindow) -> String {
     stop.unwrap_or(CARDS_TITLE_FOCUS).to_owned()
 }
 
+/// A key problem's reason line (design/2026-10-24-identity-key.md section
+/// 3's table).
 fn key_reason(problem: &KeyProblem) -> &'static str {
     text(match problem {
         KeyProblem::LostOnDevice => UiText::KeyLostDevice,
