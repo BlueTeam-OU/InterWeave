@@ -290,8 +290,10 @@ struct Slot {
     /// How many views have attached in this process: the attached one's
     /// number, while one is.
     attaches: u64,
-    /// The number of the view that last sent an add act: the window the
-    /// roster's open form is shown in, if it is still the attached one.
+    /// The number of the view that last sent an act of the add form
+    /// (any but [`AddAct::ListOpened`], which a window with no form sends
+    /// too): the window the roster's open form is shown in, if it is
+    /// still the attached one.
     /// A form parked while another view is attached is shown nowhere
     /// ([`Hub::park_form`]).
     form_view: u64,
@@ -780,8 +782,10 @@ impl Hub {
     /// # Errors
     /// The act, when no facade takes it.
     pub fn add(&self, act: AddAct) -> Result<(), AddAct> {
-        {
-            // The attached view sent it: the form is shown in its window.
+        if !matches!(act, AddAct::ListOpened) {
+            // The attached view sent an act of the form: the form is shown
+            // in its window. The list opening is not one
+            // (`a_form_parked_after_another_view_opened_the_list_is_left_to_the_settle`).
             let mut slot = self.slot();
             slot.form_view = slot.attaches;
         }

@@ -604,6 +604,10 @@ enum ViewIs {
     /// Still held, and another attached before the stop: a window made
     /// again while the facade runs shows no form either (#811 review F21).
     ReplacedWhileRunning,
+    /// As [`Self::ReplacedWhileRunning`], the new window opening the list
+    /// of identities before the stop: an add act, not one of the form
+    /// (#811 re-review of F21).
+    ReplacedAndListedWhileRunning,
 }
 
 /// The service stopping and starting under an open add form whose key
@@ -637,12 +641,18 @@ fn a_form_whose_window_is_gone_is_settled_at_the_next_start(view_is: ViewIs) {
     match view_is {
         ViewIs::GoneWhileRunning => drop(view.take()),
         ViewIs::ReplacedWhileRunning => replacement = Some(View::attach(&service)),
+        ViewIs::ReplacedAndListedWhileRunning => {
+            replacement = Some(View::attach(&service));
+            assert_eq!(service.hub().add(AddAct::ListOpened), Ok(()));
+        }
         ViewIs::GoneWhileStopped | ViewIs::ReplacedWhileStopped => {}
     }
     let stopped = service.stop(GRACE).expect("it ran");
     assert!(stopped.session_closed, "the facade closed in time");
     match view_is {
-        ViewIs::GoneWhileRunning | ViewIs::ReplacedWhileRunning => {}
+        ViewIs::GoneWhileRunning
+        | ViewIs::ReplacedWhileRunning
+        | ViewIs::ReplacedAndListedWhileRunning => {}
         ViewIs::GoneWhileStopped => drop(view.take()),
         ViewIs::ReplacedWhileStopped => replacement = Some(View::attach(&service)),
     }
@@ -702,6 +712,13 @@ fn a_form_parked_and_another_view_attached_before_the_start_is_left_to_the_settl
 #[test]
 fn a_form_parked_after_another_view_attached_while_running_is_left_to_the_settle() {
     a_form_whose_window_is_gone_is_settled_at_the_next_start(ViewIs::ReplacedWhileRunning);
+}
+
+/// Mutation (run): `Hub::add` recording the view for the list's opening
+/// too -- this one fails.
+#[test]
+fn a_form_parked_after_another_view_opened_the_list_is_left_to_the_settle() {
+    a_form_whose_window_is_gone_is_settled_at_the_next_start(ViewIs::ReplacedAndListedWhileRunning);
 }
 
 /// What the store of the profile names as pending adds, read once the
