@@ -979,6 +979,17 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
                     .map(|at| self.replace_names.remove(at).1)
                     .or_else(|| self.model.identities().shown_name(&key(&old)))
                     .unwrap_or_default();
+                // The run told Running for `old` ends here in every model:
+                // a stop after its rows' delete keeps it held, partly
+                // removed, with no replace state told after (ruling Q1),
+                // and its standing would hold Make default and Remove off
+                // until the next start
+                // (`a_replacement_done_with_its_rows_left_lets_go_of_the_old_identity`).
+                let models = std::iter::once(&mut self.model)
+                    .chain(self.behind.iter_mut().map(|(_, b)| &mut b.model));
+                for model in models {
+                    model.identities_mut().replace_done(&key(&old));
+                }
                 self.replaced_owed = Some(ReplacedOwed {
                     new,
                     old,
@@ -4461,5 +4472,76 @@ mod tests {
         log.borrow_mut().clear();
         act(&mut side, Vec::new());
         assert!(log.borrow().is_empty(), "{:?}", log.borrow());
+    }
+
+    /// Identity-key §5.3 through the model side: step 5 stopped after the
+    /// old identity's rows were deleted leaves it held, partly removed,
+    /// and no replace state is told for it after the run's Running (ruling
+    /// Q1). Once the replacement is told done, no model holds the old
+    /// identity's standing: no replacement runs, Make default is enabled
+    /// again, and the old identity's overflow offers Remove, enabled, so
+    /// it is finished as any unfinished Remove is. Mutation: the old
+    /// identity's standing dropped in the front's model alone, then in
+    /// none.
+    #[test]
+    fn a_replacement_done_with_its_rows_left_lets_go_of_the_old_identity() {
+        use crate::protocol::ReplaceState;
+        use interweave_human_ui_model::PageItem;
+        let log = Log::default();
+        let mut side = replacing_side(&log);
+        side.change_told(IdentityTold::Replace {
+            identity: second(),
+            state: ReplaceState::Running,
+        });
+        let mut list = vec![
+            held(first().as_str(), true),
+            held(second().as_str(), false),
+            held(third().as_str(), false),
+        ];
+        list[1].state = interweave_human_ui_model::IdentityState::PartlyRemoved;
+        list[2].card_name = Some("Cy".to_owned());
+        side.held_changed(&list).expect("three held");
+        let items = |side: &ModelSide<Person, Nothing>, of: &EndpointId, e: &EndpointId| {
+            model_of_key(side, of)
+                .identities()
+                .overflow(&key_of(e))
+                .into_iter()
+                .map(|i| (i.item, i.disabled))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            items(&side, &first(), &third()),
+            [(PageItem::MakeDefault, true), (PageItem::Remove, true)],
+            "control: held off while it runs"
+        );
+        side.change_told(IdentityTold::Replaced {
+            new: third(),
+            old: second(),
+        });
+        side.change_told(IdentityTold::RemoveEnded {
+            identity: second(),
+            ending: RemoveEnding::UnfinishedRows,
+        });
+        act(&mut side, Vec::new());
+        assert_eq!(side.front(), Some(&third()));
+        for of in [first(), second(), third()] {
+            let ids = model_of_key(&side, &of).identities();
+            assert_eq!(
+                ids.replace_block(&key_of(&second()))
+                    .and_then(|b| b.progress),
+                None,
+                "{of:?}: no run"
+            );
+            assert_eq!(
+                items(&side, &of, &second()),
+                [(PageItem::Remove, false)],
+                "{of:?}: the old identity's Remove"
+            );
+            assert_eq!(
+                items(&side, &of, &third()),
+                [(PageItem::MakeDefault, false), (PageItem::Remove, false)],
+                "{of:?}: the new identity's"
+            );
+        }
     }
 }
