@@ -61,6 +61,9 @@ interweave-human-android-platform = { path = "../../crates/human/android-platfor
 # dependencies).
 interweave-human-transport-client = { path = "../../crates/human/transport-client" }
 interweave-human-ui-model = { path = "../../crates/human/ui-model" }
+# advertise_assertion.rs: the roster the app's Service composes over the
+# embedded host's binding, whose held list is what the view's line reads.
+interweave-human-app-core = { path = "../../crates/human/app-core" }
 # paths.rs: the relay's PeerIds, read back, and the cases' runtime.
 libp2p = { workspace = true }
 # cluster_bound.rs: D's person's card, signed with a test-only key.
