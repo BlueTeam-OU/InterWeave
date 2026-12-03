@@ -661,7 +661,9 @@ exception is a first identity whose replacement is unfinished
 (identity-key §5.3): its page offers Finish replacing and no Turn on,
 since finishing turns it off (ADR-0067 decision 5, A 2026-12-03), and
 so does not show `IdentityDefaultNeedsOn` either, whose "turn it on
-first" would point to an action the page does not offer. One identity held and off is not a state the app's
+first" would point to an action the page does not offer; for the
+same reason its Turn off, offered while it is on, shows
+`ConfirmIdentityOff` without Undo (identity-key §5.3 has the rule). One identity held and off is not a state the app's
 actions reach (the two rules above), and a profile edited into it
 outside the app cannot start the runtime, which needs one identity on
 to lease (ADR-0061 d. 7): the app then shows its existing start-up
