@@ -4185,6 +4185,9 @@ version = "0.4.0"
 dependencies = [
  "ed25519-dalek",
  "futures",
+ "interweave-human-chat-protocol",
+ "interweave-human-store",
+ "interweave-human-transport-client",
  "interweave-ipc-client",
  "interweave-ipc-server",
  "interweave-local-client-api",
@@ -4198,6 +4201,7 @@ dependencies = [
  "interweave-trust-api",
  "jsonschema",
  "libp2p",
+ "rusqlite",
  "rustix 1.1.6",
  "serde_json",
  "sha2 0.10.9",
