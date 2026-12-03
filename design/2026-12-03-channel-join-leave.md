@@ -319,8 +319,9 @@ identity's 64 stored joins (§6.2), not the device's limit (§14, Q1).
 channel that reached the identity while the Join was in flight was
 committed (a Join in flight counts as the channel's stored join),
 and the post stays as unread content does; no stored
-join is written. STATE.md rules this where the commit fails; for a
-lost answer it is architect-cto's INFO 01a239b9, point 2. Such a
+join is written. STATE.md rules this where the commit fails and,
+since #821, where the answer is lost (architect-cto's INFO 01a239b9,
+point 2). Such a
 channel is listed while it holds an unread or kept post, as a left
 channel is (§7.3). The channel is drawn as a left channel is, with two
 differences, since the identity never held the channel: its Chats
@@ -432,7 +433,8 @@ not a way back. So the consequence is stated before the act instead
 cancels: the dialog counts them before the act, and no Undo brings
 them back. Whether STATE.md offers one was asked of architect-cto
 (their INFO 01a23963, point 1), who ruled that there is none (their
-REPLY to 01a23972, point 1): the dialog counted them before the act.
+REPLY to 01a23972, point 1), and STATE.md took the ruling in #821:
+the dialog counted them before the act.
 
 ### 7.3 What Leave does, and what the conversation shows after
 
