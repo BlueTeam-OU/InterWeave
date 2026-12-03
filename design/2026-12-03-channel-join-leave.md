@@ -2,8 +2,8 @@
 
 Status: proposal, 2026-12-03. Asked by architect-cto (REQUEST
 01a2394a, job j238). The rule is STATE.md's paragraph "An identity's
-joined channels" (A 2026-12-03, as revised in review up to c331a6691,
-on architect-cto's open #820), and the criterion is the
+joined channels" (A 2026-12-03, as revised in review in #820 and
+amended in #821, on main at a090a6251), and the criterion is the
 `human-client-ui.md` §13 bullet that came with it. This note places
 the two controls and what the person is told. It does not restate
 the rule: where this note and the rule differ, the rule governs, and
@@ -301,8 +301,8 @@ identity's 64 stored joins (§6.2), not the device's limit (§14, Q1).
   written, so no session that opens later joins the channel. When the
   session is still open, the client then ends the session's join, so
   that the session holds no join that the person was told did not
-  happen (architect-cto's ruling on §14 Q2, to be written into
-  STATE.md after #820: the same as when the commit fails). Unlike
+  happen (architect-cto's ruling on §14 Q2, written into STATE.md in
+  #821: the same as when the commit fails). Unlike
   `JoinRefusedSession` (§6.3), whose text promises nothing about a
   later try, `JoinFailed` says that Join can be chosen again
   (architect-cto's INFO 01a239b9, point 2: this text is the design's).
@@ -352,9 +352,9 @@ offered (the item is absent, not disabled) when:
   channel (STATE.md: the configuration decides; from the client's next
   start at which the configuration no longer names the channel, the
   stored join holds the join, and Leave is offered). "The client's next
-  start" is architect-cto's ruling (REPLY to 01a23972, point 2);
-  STATE.md at c331a6691 still says "the session's next open", and
-  takes the ruling in a change after #820 (#821). The client's start
+  start" is architect-cto's ruling (REPLY to 01a23972, point 2),
+  written into STATE.md in #821; as first written, STATE.md said "the
+  session's next open". The client's start
   is the start of its process on the desktop and the command line,
   and the start of its service on Android: each time the service
   stops and starts again, the configuration is read again
@@ -773,23 +773,23 @@ Each is asked of its owner by message, never decided here.
   01a23961). The one bound that STATE.md gives a text of its own is
   the 64 stored joins of one identity, not `max_subscriptions`, and a
   refusal of the session has one text that names no cause
-  (architect-cto's INFO 01a23966, which corrects STATE.md's sentence
-  after #820). §6.2 and §6.3 hold it.
+  (architect-cto's INFO 01a23966, written into STATE.md in #821).
+  §6.2 and §6.3 hold it.
 - **Q2 (answered, architect-cto's REPLY to 01a23972):** a join whose
   answer is lost while the session lives is ended by the client, and
   the Join is refused, as where the commit fails (§6.4). STATE.md
-  takes it in a change after #820.
+  took it in #821.
 - **Q3 (answered, the same REPLY):** the replacement confirmation says
   that the new identity joins none of the old one's channels, where
   the old identity holds at least one stored join
   (`KeyReplaceChannels`, identity-key note §5.2, built with the join),
   and, for the first identity with `channels.desired` naming a
   channel, `KeyReplaceDesired` (INFO 01a239b9, point 1).
-- **Q4 (answered by STATE.md at c331a6691 and the same REPLY):** a
+- **Q4 (answered by STATE.md and the same REPLY):** a
   first identity's stored join of a channel the configuration names
   stays, offers no Leave while the configuration names it, and holds
   the join from the client's next start at which it no longer does
   (§7.1). The configuration is read at the client's start (§7.1: the
   process's on the desktop and the command line, the service's on
-  Android); STATE.md at c331a6691 says "the session's next
-  open" and takes the ruling in a change after #820.
+  Android); STATE.md took the ruling in #821, having said "the
+  session's next open" before it.
