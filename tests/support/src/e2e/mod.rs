@@ -416,7 +416,9 @@ impl Daemon {
             if std::os::unix::net::UnixStream::connect(home.admin_socket()).is_ok() {
                 let request =
                     SessionRequest::new("e2e-serving", None, []).expect("a probe's request");
-                let mut open = std::pin::pin!(binding.open(request));
+                // Boxed: inline, the client's open future made every
+                // caller's future large (`clippy::large_futures`).
+                let mut open = Box::pin(binding.open(request));
                 // One connection waited on, the daemon's exit and the
                 // deadline read while it waits: a probe given up and
                 // opened again would leave its connection in the backlog
