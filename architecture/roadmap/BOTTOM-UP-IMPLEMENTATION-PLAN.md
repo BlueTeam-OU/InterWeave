@@ -9086,7 +9086,9 @@ notification clauses, and the join of a channel per identity are each
 built before this stage closes, and none is carried. The hold the
 census put on them is lifted from this date. Move, the rename and the
 notifications have their step and their design (step 2 above;
-`design/2026-11-04-identities.md`, its §9 for the notifications). The
+`design/2026-11-04-identities.md`, its §9 for the notifications, which
+specifies none for the desktop: the census's "the desktop posts no
+notification" is the design as it stands and owes no build). The
 join had neither, and takes these: its rule is STATE.md's paragraph of
 this date (an identity's joined channels: a content-free row per
 identity and channel, Join and Leave as acts of the identity in front,
