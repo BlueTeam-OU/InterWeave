@@ -6072,7 +6072,8 @@ export component AppWindow inherits Window {
     in property <string> own-key-after;
     in property <bool> own-key-after-error;
     callback own-key-replace-pressed();
-    // `KeyReplaced` under the fingerprint row, this session (section 5.4).
+    // `KeyReplaced`, this session (section 5.4): under the fingerprint
+    // row, or above the key block where the key cannot be used.
     in property <string> own-key-replaced;
     // The share-again list (section 5.4): its heading, one row each, Done.
     in property <string> own-share-title;

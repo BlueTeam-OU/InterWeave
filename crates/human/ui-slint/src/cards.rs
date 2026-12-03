@@ -1971,7 +1971,9 @@ impl View {
         };
         window.set_own_key_no_new_key(no_new_key.into());
         Self::render_replace_block(window, block.as_ref());
-        // `KeyReplaced` under the fingerprint row, this session's.
+        // `KeyReplaced` on the new identity's page, this session's: under
+        // the fingerprint row, or above the key block where the key cannot
+        // be used (`key_replaced_is_drawn_beside_a_key_problem`).
         window.set_own_key_replaced(
             owner
                 .as_ref()
