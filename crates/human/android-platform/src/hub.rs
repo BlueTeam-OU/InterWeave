@@ -600,9 +600,15 @@ impl Hub {
     /// is alive: while one is, [`FormWait::Waiting`], since one that has
     /// not ended may still park (`a_start_over_an_older_facade_waits_for_its_park`).
     /// `generation` is the asking facade's own, once it has started and
-    /// counts as alive itself; `None` before.
+    /// counts as alive itself; `None` before. A facade the hub no longer
+    /// serves takes nothing, under the same lock a retire takes, so the
+    /// form stays for the next facade
+    /// (`a_retired_facade_takes_no_parked_form`).
     pub(crate) fn take_form(&self, generation: Option<u64>) -> FormWait {
         let commands = self.commands();
+        if generation.is_some_and(|generation| !commands.current(generation)) {
+            return FormWait::Waiting;
+        }
         let own = usize::from(generation.is_some());
         if commands.alive > own {
             return FormWait::Waiting;
@@ -2206,6 +2212,37 @@ mod tests {
             _ => panic!("the older facade's form reaches the newer one"),
         }
         assert!(matches!(hub.take_form(Some(new)), FormWait::Done(None)));
+    }
+
+    /// A facade the hub retired takes no parked form, whatever it last
+    /// read of the hub before: the form stays for the next facade. The
+    /// check and the take are one step under the commands lock, so a
+    /// retire between a facade's `serves` and its `take_form` leaves no
+    /// window. Mutation (as run): `take_form` not refusing a generation
+    /// the hub no longer serves -- the retired facade takes the form and
+    /// the first assert fails.
+    #[test]
+    fn a_retired_facade_takes_no_parked_form() {
+        use interweave_human_app_core::ParkedForm;
+        let hub = Hub::new();
+        let _link = hub.attach(counting().1);
+        let (first, _rx1) = tokio::sync::mpsc::unbounded_channel();
+        let old = hub.started(first, held());
+        let (second, _rx2) = tokio::sync::mpsc::unbounded_channel();
+        let new = hub.started(second, held());
+        let (form, _answer) = ParkedForm::photo_only_for_test(7);
+        hub.park_form(old, Some(form));
+        hub.ended(old);
+        hub.retire(new);
+        assert!(
+            matches!(hub.take_form(Some(new)), FormWait::Waiting),
+            "a retired facade takes nothing"
+        );
+        hub.ended(new);
+        match hub.take_form(None) {
+            FormWait::Done(Some(form)) => assert_eq!(form.photo_choice(), Some(7)),
+            _ => panic!("the form stays for the next facade"),
+        }
     }
 
     /// An older facade that ends with no park -- it held no form, or it

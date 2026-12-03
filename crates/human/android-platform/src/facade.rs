@@ -373,9 +373,12 @@ impl FacadeLoop {
                 executor.block_on(async {
                     loop {
                         // A facade the hub no longer serves takes no step
-                        // on the add form, and never releases and adopts
-                        // the form an older facade parked: that form is
-                        // the next facade's, left in the hub's slot.
+                        // on the add form, and takes nothing from the slot:
+                        // `take_form` refuses it under the lock a retire
+                        // takes, so the form an older facade parked stays
+                        // for the next facade. A retire landing after a
+                        // take is the stop of a facade holding the form,
+                        // which parks it as it stands.
                         let serving = hub.serves(generation);
                         if !serving {
                             facade.stop_serving();
