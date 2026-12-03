@@ -675,6 +675,18 @@ observable on the running build, on the desktop and on Android.
    unread. The channel's row ends with `ChannelNotHeldTag`, its
    conversation shows `ChannelNotHeldLine` with Join, and its overflow
    offers no Leave. No stored join exists.
+8c. A Join whose answer is lost while the session stays open (§6.4,
+   first bullet). With the session made to apply the join and then to
+   withhold its answer until the call's time-out has passed:
+   `JoinFailed` shows under the field and Join is enabled. The session
+   holds no join of the channel afterwards, and no stored join exists. The identity is still connected throughout: no
+   §6.1 line shows on the page, and its other conversations' composers
+   stay enabled. After a restart, the identity's session has not joined
+   the channel. In a second pass, a post of the channel is taken while
+   the answer is withheld: after `JoinFailed`, the channel is in the
+   identity's Chats with the post unread, drawn as in 8b (the row ends
+   with `ChannelNotHeldTag`, the conversation shows
+   `ChannelNotHeldLine` with Join, and the overflow offers no Leave).
 9. Leave under B: the dialog shows `LeaveKeepsUnread` and
    `LeaveKeepsKept` with B's unread and kept counts, `LeavePending`
    with the count of B's posts not yet sent to the channel (absent
