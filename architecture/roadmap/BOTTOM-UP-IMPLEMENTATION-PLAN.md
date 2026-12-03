@@ -9078,6 +9078,30 @@ an existing Android profile. Held for the owner's word on whether
 each is carried by name: Move of a route, rename, the notification
 clauses, and the per-identity join.
 
+**2026-12-03, the owner's word on the four held items: "Build".**
+Asked which of the four the census held is carried by name, the owner
+answered with that word: Move of a route between two contacts with the
+route-delete control in the view, the rename of an identity, the
+notification clauses, and the join of a channel per identity are each
+built before this stage closes, and none is carried. The hold the
+census put on them is lifted from this date. Move, the rename and the
+notifications have their step and their design (step 2 above;
+`design/2026-11-04-identities.md`, its §9 for the notifications). The
+join had neither, and takes these: its rule is STATE.md's paragraph of
+this date (an identity's joined channels: a content-free row per
+identity and channel, Join and Leave as acts of the identity in front,
+the first identity's `channels.desired` joins unchanged), its
+criterion is the bullet added to `human-client-ui.md` §13 beside the
+two-identity channel bullet, which it makes reachable, and it is built
+under step 2 for the store, the model, the desktop and the command
+line and under step 3 for Android, after ux-designer places the two
+controls. Both bullets are criteria of step 4 and so of exit gate (a).
+Not decided here and the design's to propose: where Join and Leave
+stand on each platform, and what a refused join at a session's open
+looks like. The three items the census left with no one (Turn off on
+Android, the assertion's four missing Android cases, the delta on an
+existing Android profile) go to rust-ui-dev-01 with this note.
+
 *Carried from before, unchanged:* C-06, the rendered relayed-path
 indicator (rust-ui-dev-01); the migration notice on a phone, its
 screen-reader order and its two hooked desktop cases. *No longer
