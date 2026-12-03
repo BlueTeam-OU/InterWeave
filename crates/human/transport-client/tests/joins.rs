@@ -284,7 +284,11 @@ async fn a_refused_row_leaves_the_session_open_and_is_named() {
     assert_eq!(c.refused_rows(), &BTreeSet::from([ch("full")]));
     publish(&publisher, "kept", 1).await;
     let got = c.drain_inbound(16, 1).await;
-    assert_eq!(got.len(), 1, "the session joined the row it was not refused");
+    assert_eq!(
+        got.len(),
+        1,
+        "the session joined the row it was not refused"
+    );
     assert_eq!(unread_rows(c.store_mut()), 1);
 }
 

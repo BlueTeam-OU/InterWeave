@@ -294,7 +294,12 @@ type Opening<S> = Pin<Box<dyn Future<Output = Result<Opened<S>, OpenFailed>> + S
 /// leased, the channels it joined, and the identity's rows the session
 /// refused, which leave it open (`STATE.md`, "An identity's joined
 /// channels": a row whose join is refused stays a row, the refusal shown).
-type Opened<S> = (S, Option<EndpointId>, BTreeSet<ChannelId>, BTreeSet<ChannelId>);
+type Opened<S> = (
+    S,
+    Option<EndpointId>,
+    BTreeSet<ChannelId>,
+    BTreeSet<ChannelId>,
+);
 
 /// An [`Opening`] that failed: its error, and what the session's close
 /// handed back if the open got as far as a session -- a join failed
@@ -1563,7 +1568,8 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
         if let Some(held) = self.channels.held(&channel) {
             return Ok(held);
         }
-        let (Some(session), SessionState::Ready { .. }) = (self.session.as_ref(), &self.state) else {
+        let (Some(session), SessionState::Ready { .. }) = (self.session.as_ref(), &self.state)
+        else {
             return Err(JoinError::NoSession);
         };
         let join = membership(session, channel.clone(), true);
@@ -2374,7 +2380,8 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
                 // WAY HOLDS IS DROPPED UNCOMMITTED: one queued before a
                 // Leave was answered, or reaching the session because the
                 // leave failed (`a_post_after_a_leave_is_dropped_uncommitted`).
-                SessionEvent::Broadcast(broadcast) if !self.channels.admits(&broadcast.channel) => {}
+                SessionEvent::Broadcast(broadcast) if !self.channels.admits(&broadcast.channel) => {
+                }
                 SessionEvent::Broadcast(broadcast) => {
                     let origin = Origin::Channel {
                         channel: broadcast.channel.clone(),

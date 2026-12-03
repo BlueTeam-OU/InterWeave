@@ -36,7 +36,6 @@ pub use client::{
     TransportClient, WallClock,
 };
 pub use endpoint_admin::{DefaultChange, DefaultEnd, EndpointsRead, ListFailed};
-pub use joins::{JOIN_WAIT_MS, JoinError, JoinRefusal, JoinStarted, LeaveError};
 pub use identity_add::{
     AddOutcome, AliasRule, Ended, FormAdd, KeptBecause, Left, Local, PendingAddStore, SeedAsk,
     Settle, Settled,
@@ -48,6 +47,7 @@ pub use identity_replace::{
     CopyEnd, CopyStop, MintObserver, MintPoint, OtherIdentity, ReadingOthers, Replace,
     ReplaceOutcome, ReplaceStore, TrustCopy, TrustFullLine, which_line,
 };
+pub use joins::{JOIN_WAIT_MS, JoinError, JoinRefusal, JoinStarted, LeaveError};
 pub use settings_acts::{
     ChangingAddresses, ReadingAddresses, ReadingOwnAddresses, ReadingTrust, SettingTrust,
 };
