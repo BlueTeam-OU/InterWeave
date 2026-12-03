@@ -31,7 +31,7 @@ use crate::harness::AdminOpen as _;
 use crate::harness::{self as human_app, App, until_lease_of};
 use crate::world::app_conn;
 
-fn text(key: UiText) -> &'static str {
+pub(crate) fn text(key: UiText) -> &'static str {
     placeholder_en::text(key)
 }
 
@@ -77,7 +77,7 @@ async fn added() -> (Home, Daemon, EndpointId) {
 
 /// The window started over `home`, both identities leased, given the
 /// display's focus.
-async fn window_up<'b>(
+pub(crate) async fn window_up<'b>(
     bus: &'b Bus,
     home: &Home,
     id: &EndpointId,
@@ -93,15 +93,15 @@ async fn window_up<'b>(
     window
 }
 
-fn named(name: &'static str) -> impl Fn(&Element) -> bool {
+pub(crate) fn named(name: &'static str) -> impl Fn(&Element) -> bool {
     move |e: &Element| e.name == name
 }
 
-fn button(name: &'static str) -> impl Fn(&Element) -> bool {
+pub(crate) fn button(name: &'static str) -> impl Fn(&Element) -> bool {
     move |e: &Element| e.role == "button" && e.name == name
 }
 
-async fn press(
+pub(crate) async fn press(
     window: &Window<'_>,
     what: &str,
     found: impl Fn(&Element) -> bool,
@@ -113,7 +113,7 @@ async fn press(
 
 /// App options, Your identities, then the row named `row`: that
 /// identity's page, or the card editor for the identity in front.
-async fn open_row(window: &Window<'_>, row: &'static str, log: &dyn Fn() -> String) {
+pub(crate) async fn open_row(window: &Window<'_>, row: &'static str, log: &dyn Fn() -> String) {
     press(window, "App options", button(text(UiText::AppOptions)), log).await;
     press(
         window,
@@ -130,7 +130,7 @@ async fn open_row(window: &Window<'_>, row: &'static str, log: &dyn Fn() -> Stri
 }
 
 /// The overflow's menu opened, `shown` in it.
-async fn open_overflow(window: &Window<'_>, shown: UiText, log: &dyn Fn() -> String) {
+pub(crate) async fn open_overflow(window: &Window<'_>, shown: UiText, log: &dyn Fn() -> String) {
     press(
         window,
         "the overflow button",
@@ -176,7 +176,7 @@ async fn default_of(home: &Home) -> Option<EndpointId> {
 }
 
 /// Wait until the daemon's default is `to`.
-async fn until_default(home: &Home, to: &EndpointId, log: &dyn Fn() -> String) {
+pub(crate) async fn until_default(home: &Home, to: &EndpointId, log: &dyn Fn() -> String) {
     let deadline = tokio::time::Instant::now() + PATIENCE;
     while default_of(home).await.as_ref() != Some(to) {
         assert!(
