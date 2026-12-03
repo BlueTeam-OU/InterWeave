@@ -171,10 +171,11 @@ is sent.
    channel's conversation opens, and a snackbar shows. For a stored
    join it is `AlreadyJoined` (one identity held) or `AlreadyJoinedAs`
    (two or more). For a `channels.desired` channel it is
-   `AlreadyJoinedSettings`: this device's settings join the channel,
-   so the Join stored nothing of the person's, and the channel stays
-   only while the settings name it (architect-cto's REPLY to 01a23972,
-   point 3: the answer says whose the join is).
+   `AlreadyJoinedSettings` (one identity held) or
+   `AlreadyJoinedSettingsAs` (two or more): this device's settings join
+   the channel for this identity, so the Join stored nothing of the
+   person's (architect-cto's REPLY to 01a23972, point 3: the answer
+   says whose the join is).
    **A stored join that the session does not hold now** (refused at
    the session's open, §8): answered as joined too, as STATE.md says:
    nothing is written and the session is not asked. The page closes
@@ -325,7 +326,10 @@ offered (the item is absent, not disabled) when:
   holds even when a stored join of the first identity also names the
   channel (STATE.md: the configuration decides; the stored join holds
   the join again, and Leave is offered, from the client's next start at
-  which the configuration no longer names it).
+  which the configuration no longer names it). "The client's next
+  start" is architect-cto's ruling (REPLY to 01a23972, point 2);
+  STATE.md at c331a6691 still says "the session's next open", and
+  takes the ruling in a change after #820.
 - the identity has already left the channel (§7.3).
 
 A direct conversation's overflow never shows Leave.
@@ -390,8 +394,8 @@ Undo that might fail and that cannot bring back what was missed is
 not a way back. So the consequence is stated before the act instead
 (the request's item 4). The same holds for the pending posts Leave
 cancels: the dialog counts them before the act, and no Undo brings
-them back. Whether STATE.md offers one is open with architect-cto
-(their INFO 01a23963, point 1), and they ruled none (their REPLY to
+them back. Whether STATE.md offers one was asked of architect-cto
+(their INFO 01a23963, point 1), who ruled none (their REPLY to
 01a23972, point 1): the dialog counted them before the act.
 
 ### 7.3 What Leave does, and what the conversation shows after
@@ -501,7 +505,7 @@ form shown with two or more identities held.
 | `ChannelIdFirst` | A channel ID starts with a letter or a digit. | refusal reason | what the first character must be |
 | `ChannelIdChar` | "{char}" at position {count} is not allowed in a channel ID. | refusal reason; a space is named in words | which character, and where |
 | `AlreadyJoined` / `AlreadyJoinedAs` | You have already joined {channel}. / {identity} has already joined {channel}. | snackbar | nothing new was done; it is joined |
-| `AlreadyJoinedSettings` | This device's settings already join {channel}. | snackbar, a `channels.desired` channel (§5.1, step 4) | the join is the settings', not the person's; nothing was stored |
+| `AlreadyJoinedSettings` / `AlreadyJoinedSettingsAs` | This device's settings already join {channel}. / This device's settings already join {channel} for {identity}. | snackbar, a `channels.desired` channel (§5.1, step 4) | the join is the settings', not the person's; nothing was stored |
 | `JoinNoSession` / `JoinNoSessionAs` | You are not connected now. Try again when you are. / {identity} is not connected now. Try again when it is. | refusal reason (§6.1) | not connected now; nothing was joined |
 | `JoinLimit` / `JoinLimitAs` | You have joined as many channels as you can. Leave one to join another. / {identity} has joined as many channels as one identity can. Leave one to join another. | in place of Join (§6.2) | the limit is this identity's; leaving one frees room; no number |
 | `JoinRefusedSession` | This device could not join the channel. Nothing was saved. | refusal reason (§6.3) | refused; nothing saved |
@@ -584,8 +588,9 @@ observable on the running build, on the desktop and on Android.
    `ChannelIdChar` naming "é" at position 1 and never with
    `ChannelIdTooLong`.
 4. Under A, with two identities held, Join of an id in
-   `channels.desired` shows `AlreadyJoinedSettings`, opens the conversation
-   and writes no stored join; with A alone held, the same. A Join under
+   `channels.desired` shows `AlreadyJoinedSettingsAs`, opens the
+   conversation and writes no stored join; with A alone held, the same
+   with `AlreadyJoinedSettings`. A Join under
    B of the
    same id joins it for B.
 5. With B at 64 stored joins, the page opens with `JoinLimitAs`, and no call is
@@ -697,4 +702,5 @@ Each is asked of its owner by message, never decided here.
   kept, offers no Leave while the configuration names it, and holds
   the join from the client's next start at which it no longer does
   (§7.1). The configuration is read at the client's start, for the
-  life of the process.
+  life of the process; STATE.md at c331a6691 says "the session's next
+  open" and takes the ruling in a change after #820.

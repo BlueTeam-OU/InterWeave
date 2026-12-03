@@ -1368,6 +1368,9 @@ runs, item 30's on the first identity's key (a desktop configuration
 always names it), and item 34. Item 33's run that turns the first
 identity off waits for Turn off itself. On Android the same holds for
 an added identity until Add and Remove are built in the Android app.
+Item 42 waits for the join per identity
+(`design/2026-12-03-channel-join-leave.md`): until a client can Join,
+no identity holds a stored join, and the item cannot be set up.
 Q-link, Q-list, Q-trust and Q-carry are
 ruled (REPLY 01a20525); items 33 and 35 check Q-bound's two answers
 (§12, 2026-12-01). A cut "at a point" in
@@ -1754,7 +1757,10 @@ blocked.
     Replace dialog shows `KeyReplaceChannels`; with none, it does not.
     After the replacement, the new identity's session holds no join of
     that channel and the new identity has no stored join of it
-    (`design/2026-12-03-channel-join-leave.md`).
+    (`design/2026-12-03-channel-join-leave.md`). (b) With a test seam
+    that fails the read of the old identity's stored joins: the dialog
+    opens, shows no `KeyReplaceChannels`, and Replace is offered and
+    goes ahead.
 
 ## 10. Strings
 
@@ -1821,7 +1827,7 @@ count.
 | `KeyReplaceListOver` | one: InterWeave then shows a list of the conversations in which to share the new card. The list can show at most {limit} conversations. It shows the {limit} conversations where you most recently shared or tried to share the card of {identity}, and not the other {left} conversation. other: InterWeave then shows a list of the conversations in which to share the new card. The list can show at most {limit} conversations. It shows the {limit} conversations where you most recently shared or tried to share the card of {identity}, and not the other {left} conversations. | §5.2, after the old identity's lines, and §5.3's Finish replacing dialog, only when more conversations match the list than it holds (Q-bound (a)); must say the bound, which are kept (the most recently shared), and how many will not be on the list; `{limit}` and `{left}` are counts formatted per locale; `{left}` is always 1 or more here, the first form for 1 and the second for any other count; must not say the replacement is refused or limited in any other way; must be true for the first identity (its conversations stay) and for an added one (deleted) |
 | `KeyReplaceOldNewer` | *proposed:* A newer version of InterWeave may be able to use this identity's key. To try to keep this identity, update InterWeave first. | §5.2, "possibly a newer version's"; must say the choice is the update or the replacement, and claim no more than *may* |
 | `KeyReplacePending` | *proposed:* In some conversations, this identity's card has not reached the contact yet. If InterWeave has not sent the card yet, replacing the identity cancels it. If InterWeave has already sent the card, it cannot be canceled, and the contact may still receive it. | §5.2, only when the old identity has own-card rows not yet Accepted by remote transport, and not when they cannot be read; must not promise a cancellation the client cannot make |
-| `KeyReplaceChannels` | *proposed:* The new identity does not join this identity's channels. You can join them again as the new identity. | §5.2, only when the old identity holds a stored join of a channel, and not when they cannot be read | the new identity joins none of the old one's channels; the person can join again; names no channel |
+| `KeyReplaceChannels` | *proposed:* The new identity does not join this identity's channels. You can join them again as the new identity. | §5.2, only when the old identity holds a stored join of a channel, and not when they cannot be read; must say: the new identity joins none of the old one's channels; the person can join again; names no channel |
 | `KeyReplaceConfirm` | *proposed:* Replace | §5.2 confirm |
 | `KeyReplacing` | *proposed:* Replacing {identity}… | §5.3 |
 | `KeyReplaced` | {new} has replaced {old}. Your contacts get the card of {new} only when you share that card with them. | §5.4, the new identity's page, that session only; must name both identities and that contacts get the new card only after a share; as `KeyReplaceBody`, never that they cannot see the identity before it |
