@@ -35,6 +35,8 @@ use interweave_profile_config::{ProfilePaths, XdgRoots};
 use interweave_profile_identity::ProfileIdentity;
 use interweave_transport_api::{EndpointId, TransportIdentity};
 
+#[cfg(feature = "desktop-identities")]
+pub mod identities;
 pub mod netns;
 pub mod relay;
 #[cfg(feature = "served-runtime")]
