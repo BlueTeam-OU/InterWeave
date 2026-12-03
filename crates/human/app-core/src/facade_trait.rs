@@ -79,10 +79,12 @@ pub trait Facade {
     fn adopt_form(&mut self, parked: ParkedForm) {
         let _ = parked;
     }
-    /// An older facade may still park its form: hold the settle and the
-    /// form's opening until [`Facade::release_form`] ([`Roster::hold_form`]).
+    /// An older facade may still park its form: hold the settle and defer
+    /// every act on the form until [`Facade::release_form`]
+    /// ([`Roster::hold_form`]).
     fn hold_form(&mut self) {}
-    /// The older facades ended, the last leaving `parked`
+    /// The older facades ended, the last leaving `parked`; the acts
+    /// deferred are carried out after it is adopted
     /// ([`Roster::release_form`]).
     fn release_form(&mut self, parked: Option<ParkedForm>, now: u64) {
         let _ = (parked, now);
