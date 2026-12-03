@@ -49,7 +49,7 @@ use interweave_profile_config::paths::ProfilePaths;
 use interweave_profile_config::{AliasError, EndpointAlias, MAX_ENDPOINTS};
 use interweave_transport_api::{EndpointId, TransportError};
 
-use crate::admin_call::{Answered, Call, Listing, Removing, list, remove};
+use crate::admin_call::{Answered, Call, Listing, Removing, closed, list, remove};
 use crate::client::AssertingBinding;
 use crate::identity_remove::take_keys;
 use crate::trust::FirstSeed;
@@ -186,9 +186,11 @@ pub(crate) fn add<A: AssertingBinding>(
                 .admin(BTreeSet::from([AdminCapability::Endpoints]))
                 .await
                 .map_err(|_| AddFailure::NotSent)?;
-            port.add_endpoint(key, alias, kinds)
+            let answer = port
+                .add_endpoint(key, alias, kinds)
                 .await
-                .map_err(AddFailure::Error)
+                .map_err(AddFailure::Error);
+            closed(port, answer).await
         },
         now,
     )
@@ -1009,7 +1011,8 @@ impl SeedAsk {
                 else {
                     return false;
                 };
-                port.seed_endpoint_trust(first).await.is_ok()
+                let answer = port.seed_endpoint_trust(first).await.is_ok();
+                closed(port, answer).await
             },
             now,
         );

@@ -168,6 +168,27 @@ impl AdminPort for Port {
     }
 }
 
+/// A facade over `daemon` whose admin side is `budget`.
+fn facade(
+    daemon: &Counting,
+    budget: &AdminBudget<Counting>,
+) -> TransportClient<FakeNode, AdminBudget<Counting>> {
+    TransportClient::new(
+        daemon.node.clone(),
+        budget.clone(),
+        HumanStore::open_in_memory(&human(), StoreOptions::default()).expect("store"),
+        ClientConfig {
+            client_kind: "human-client".to_owned(),
+            endpoints: vec![human()],
+            channels: Vec::new(),
+            max_payload_bytes: 49_152,
+        },
+        Box::new(|| 1_786_600_000_000),
+        0,
+    )
+    .expect("an empty store")
+}
+
 fn node() -> FakeNode {
     let config = || FakeConfig {
         peer: ProfileIdentity::generate()
@@ -282,9 +303,9 @@ async fn a_held_ports_close_awaits_the_port_it_holds() {
     assert_eq!(daemon.count.closes.load(Ordering::SeqCst), before + 1);
 }
 
-/// Many opens at once, each holding its port across several polls: no
-/// more ports are ever open at once than the budget, the budget is used
-/// in full, and every open is answered. Mutation: a free slot taken
+/// Many opens at once, each holding its port across several polls, then
+/// closing it: no more ports are ever open at once than the budget, the
+/// budget is used in full, and every open is answered. Mutation: a free slot taken
 /// without counting it down (the peak passes three).
 #[tokio::test]
 async fn never_more_ports_open_at_once_than_the_budget() {
@@ -297,7 +318,7 @@ async fn never_more_ports_open_at_once_than_the_budget() {
             for _ in 0..3 {
                 tokio::task::yield_now().await;
             }
-            drop(port);
+            port.close().await.expect("closed");
         }
     });
     futures::future::join_all(calls).await;
@@ -461,7 +482,7 @@ fn at_one_the_status_port_holds_no_slot_between_reads() {
 
 /// From a budget of two, one status port stands, holding its slot and
 /// its connection between reads; a second status-only port, while the
-/// first stands, reads transiently; once the first is dropped, the next
+/// first stands, reads transiently; once the first is closed, the next
 /// status port stands again. Mutations: the standing mark never taken (a
 /// second standing port holds a second slot); the mark never cleared (no
 /// port stands after the first).
@@ -491,7 +512,11 @@ fn one_status_port_stands_and_a_second_reads_transiently() {
         .expect("a free slot")
         .expect("answered");
     assert_eq!(daemon.live(), 1, "the second read closed with its answer");
-    drop(standing);
+    standing
+        .close()
+        .now_or_never()
+        .expect("closed")
+        .expect("closed");
     assert_eq!(daemon.live(), 0);
     let _next = open(&budget, status())
         .now_or_never()
@@ -508,20 +533,7 @@ fn one_status_port_stands_and_a_second_reads_transiently() {
 async fn the_clients_status_reader_at_one_holds_no_connection_between_reads() {
     let daemon = counting();
     let budget = AdminBudget::new(daemon.clone(), 1);
-    let mut client = TransportClient::new(
-        daemon.node.clone(),
-        budget.clone(),
-        HumanStore::open_in_memory(&human(), StoreOptions::default()).expect("store"),
-        ClientConfig {
-            client_kind: "human-client".to_owned(),
-            endpoints: vec![human()],
-            channels: Vec::new(),
-            max_payload_bytes: 49_152,
-        },
-        Box::new(|| 1_786_600_000_000),
-        0,
-    )
-    .expect("an empty store");
+    let mut client = facade(&daemon, &budget);
     let mut now = 0;
     while client.connectivity() == Connectivity::Unknown {
         client.tick(now).await;
@@ -538,4 +550,127 @@ async fn the_clients_status_reader_at_one_holds_no_connection_between_reads() {
         .now_or_never()
         .expect("the slot is free")
         .expect("opened");
+}
+
+/// A held port's close dropped before it ended, and a held port dropped
+/// without its close, keep the slot until the port's close ends -- it
+/// answered, or its wait ran out (`Timeout` here) -- and the close goes
+/// on under the budget, polled by the wait for the slot. The rule for a
+/// close dropped part-way (architect-cto's request 01a23a45 item 3).
+/// Positive control: with the close answered, the same wait opens.
+/// Mutations: the dropped close's slot given back in its drop (the
+/// first wait opens at once); the dropped port's slot given back in its
+/// drop (the second wait opens at once).
+#[test]
+fn a_dropped_close_keeps_its_slot_until_the_close_ends() {
+    let daemon = counting();
+    let release = Arc::new(tokio::sync::Notify::new());
+    *daemon.count.hold_close.lock().unwrap() = Some(Arc::clone(&release));
+    let budget = AdminBudget::new(daemon.clone(), 1);
+
+    // The close asked, then dropped part-way.
+    let port = open(&budget, endpoints())
+        .now_or_never()
+        .expect("a free slot")
+        .expect("opened");
+    let mut closing = Box::pin(port.close());
+    assert!(closing.as_mut().now_or_never().is_none(), "the close runs");
+    drop(closing);
+    assert_eq!(daemon.count.closes.load(Ordering::SeqCst), 1);
+    let mut next = open(&budget, endpoints());
+    assert!(
+        next.as_mut().now_or_never().is_none(),
+        "the slot stays held while the dropped close runs"
+    );
+    assert_eq!(daemon.live(), 1, "its port is not dropped either");
+    release.notify_one();
+    let held = next
+        .as_mut()
+        .now_or_never()
+        .expect("the close ended: the slot is the wait's")
+        .expect("opened");
+    assert_eq!(daemon.live(), 1, "the closed port gone, the new one open");
+
+    // The port dropped without its close: the close is the budget's.
+    drop(held);
+    let mut after = open(&budget, endpoints());
+    assert!(
+        after.as_mut().now_or_never().is_none(),
+        "the slot stays held while the dropped port's close runs"
+    );
+    assert_eq!(
+        daemon.count.closes.load(Ordering::SeqCst),
+        2,
+        "asked by the wait"
+    );
+    release.notify_one();
+    let _opened = after
+        .as_mut()
+        .now_or_never()
+        .expect("the close ended: the slot is the wait's")
+        .expect("opened");
+    assert_eq!(daemon.opened(), 3);
+}
+
+/// A wait in a task is woken when a close the budget holds on ends: the
+/// close's own waker is the budget's, which wakes every waiter, so the
+/// slot is taken without any other poll. Mutation: the held-on closes
+/// polled with the polling waiter's waker alone, once before it queues
+/// (the task waits until its bound).
+#[tokio::test]
+async fn a_close_held_on_wakes_the_wait_when_it_ends() {
+    let daemon = counting();
+    let release = Arc::new(tokio::sync::Notify::new());
+    *daemon.count.hold_close.lock().unwrap() = Some(Arc::clone(&release));
+    let budget = AdminBudget::new(daemon.clone(), 1);
+    let port = budget.admin(endpoints()).await.expect("opened");
+    drop(port);
+    let waiting = tokio::spawn(open(&budget, endpoints()));
+    for _ in 0..8 {
+        tokio::task::yield_now().await;
+    }
+    assert!(!waiting.is_finished(), "the slot is the close's");
+    release.notify_one();
+    tokio::time::timeout(Duration::from_secs(5), waiting)
+        .await
+        .expect("woken when the close ended")
+        .expect("the task")
+        .expect("opened");
+}
+
+/// An admin call through the facade ends its port: the close is asked
+/// with the answer, the answer is the call's whatever the close answers
+/// -- here a close that has not answered, then answers `Timeout` -- and
+/// the slot stays held until the close ends. The control is the same
+/// call with the close answered at once: the same answer. Mutations: the
+/// call's port dropped and not closed (no close reaches the daemon with
+/// the answer); the close awaited before the answer (no answer while the
+/// close runs).
+#[tokio::test]
+async fn a_calls_answer_is_its_own_whatever_its_close_answers() {
+    let daemon = counting();
+    let budget = AdminBudget::new(daemon.clone(), 1);
+    let client = facade(&daemon, &budget);
+    let control = format!("{:?}", client.addresses().await);
+    assert_eq!(daemon.count.closes.load(Ordering::SeqCst), 1, "closed");
+
+    let release = Arc::new(tokio::sync::Notify::new());
+    *daemon.count.hold_close.lock().unwrap() = Some(Arc::clone(&release));
+    let answer = client
+        .addresses()
+        .now_or_never()
+        .expect("answered while its close runs");
+    assert_eq!(format!("{answer:?}"), control, "the call's own answer");
+    assert_eq!(
+        daemon.count.closes.load(Ordering::SeqCst),
+        2,
+        "the close asked with the answer"
+    );
+    let mut next = open(&budget, endpoints());
+    assert!(
+        next.as_mut().now_or_never().is_none(),
+        "the slot is held until the close ends"
+    );
+    release.notify_one();
+    let _opened = next.await.expect("opened once the close answered Timeout");
 }

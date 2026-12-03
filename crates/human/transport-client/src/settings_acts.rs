@@ -49,7 +49,7 @@ use interweave_transport_api::{EndpointId, TransportError, TransportIdentity};
 
 use std::collections::BTreeSet;
 
-use crate::admin_call::{ADD_WAIT_MS, Answered, Call};
+use crate::admin_call::{ADD_WAIT_MS, Answered, Call, closed};
 use crate::client::{
     AssertingBinding, added_with_peer, address_list, change_failure, line_outcome, lines_outcome,
     own_address_list, trust_set_answer,
@@ -128,7 +128,10 @@ impl<A: AssertingBinding> StartActs for Over<A> {
         let binding = Arc::clone(&self.0);
         Box::pin(async move {
             let port = IdentityTrustPort::open(&*binding, endpoint, seed.as_ref()).await?;
-            let read: Boxed<Rows> = Box::pin(async move { port.read().await.1 });
+            let read: Boxed<Rows> = Box::pin(async move {
+                let (port, rows) = port.read().await;
+                port.end(rows).await
+            });
             Ok(read)
         })
     }
@@ -145,7 +148,10 @@ impl<A: AssertingBinding> StartActs for Over<A> {
             let port = IdentityTrustPort::open(&*binding, endpoint, seed.as_ref()).await?;
             let set: Boxed<TrustSetAnswered> = Box::pin(async move {
                 let (port, change) = port.set(peer, allowed).await;
-                let back: Boxed<Rows> = Box::pin(async move { port.read().await.1 });
+                let back: Boxed<Rows> = Box::pin(async move {
+                    let (port, rows) = port.read().await;
+                    port.end(rows).await
+                });
                 (change, back)
             });
             Ok(set)
@@ -159,7 +165,8 @@ impl<A: AssertingBinding> StartActs for Over<A> {
                 .admin(BTreeSet::from([AdminCapability::Peers]))
                 .await
                 .map_err(classify_address)?;
-            address_list(port.bootstrap_addresses().await)
+            let answer = port.bootstrap_addresses().await;
+            closed(port, address_list(answer)).await
         })
     }
 
@@ -170,7 +177,8 @@ impl<A: AssertingBinding> StartActs for Over<A> {
                 .admin(BTreeSet::from([AdminCapability::Peers]))
                 .await
                 .map_err(classify_address)?;
-            own_address_list(port.own_addresses().await)
+            let answer = port.own_addresses().await;
+            closed(port, own_address_list(answer)).await
         })
     }
 
@@ -200,8 +208,10 @@ impl<A: AssertingBinding> StartActs for Over<A> {
                         .await
                         .map(|change| line_outcome(&change)),
                 };
-                let back: Boxed<Listed> =
-                    Box::pin(async move { address_list(port.bootstrap_addresses().await) });
+                let back: Boxed<Listed> = Box::pin(async move {
+                    let answer = port.bootstrap_addresses().await;
+                    closed(port, address_list(answer)).await
+                });
                 (outcome, back)
             });
             Ok(change)

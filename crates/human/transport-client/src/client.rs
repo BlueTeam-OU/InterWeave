@@ -214,7 +214,7 @@ enum Hiding {
 
 /// Assert `endpoint` unadvertised over a connection of its own holding
 /// `admin.endpoints` alone, never the standing status connection: the
-/// port is dropped with the answer, which closes it.
+/// port's close is asked with the answer (`admin_call`'s `closed`).
 async fn assert_hidden<A: AdminBinding>(
     binding: &A,
     endpoint: EndpointId,
@@ -222,7 +222,8 @@ async fn assert_hidden<A: AdminBinding>(
     let admin = binding
         .admin(BTreeSet::from([AdminCapability::Endpoints]))
         .await?;
-    admin.set_endpoint_advertise(endpoint, false).await
+    let answer = admin.set_endpoint_advertise(endpoint, false).await;
+    crate::admin_call::closed(admin, answer).await
 }
 
 /// How often a healthy admin connection is asked for status.
@@ -1267,7 +1268,8 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
     /// The failure's class.
     pub async fn addresses(&self) -> Result<AddressList, AddressProblem> {
         let admin = self.peers_port().await?;
-        address_list(admin.bootstrap_addresses().await)
+        let answer = admin.bootstrap_addresses().await;
+        crate::admin_call::closed(admin, address_list(answer)).await
     }
 
     /// Add `address` as typed, then read the list back. The runtime
@@ -1313,13 +1315,13 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
             .peers_port()
             .await
             .map_err(AddressChangeFailure::NotMade)?;
-        let change = admin
-            .add_bootstrap_addresses(lines.clone())
-            .await
-            .map_err(change_failure)?;
+        let change = match admin.add_bootstrap_addresses(lines.clone()).await {
+            Ok(change) => change,
+            Err(e) => return crate::admin_call::closed(admin, Err(change_failure(e))).await,
+        };
         let outcome = lines_outcome(change, &lines);
         let list = address_list(admin.bootstrap_addresses().await);
-        Ok(AddressAnswer { outcome, list })
+        crate::admin_call::closed(admin, Ok(AddressAnswer { outcome, list })).await
     }
 
     /// This device's own addresses for the show screen (ADR-0062 decision
@@ -1330,7 +1332,8 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
     /// The failure's class: `Incompatible` below 2.8, nothing sent.
     pub async fn own_addresses(&self) -> Result<ShowAddresses, AddressProblem> {
         let admin = self.peers_port().await?;
-        own_address_list(admin.own_addresses().await)
+        let answer = admin.own_addresses().await;
+        crate::admin_call::closed(admin, own_address_list(answer)).await
     }
 
     /// Remove `address`, then read the list back. A configuration entry
@@ -1359,9 +1362,13 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
         } else {
             admin.remove_bootstrap_address(address).await
         };
-        let outcome = line_outcome(&change.map_err(change_failure)?);
+        let change = match change {
+            Ok(change) => change,
+            Err(e) => return crate::admin_call::closed(admin, Err(change_failure(e))).await,
+        };
+        let outcome = line_outcome(&change);
         let list = address_list(admin.bootstrap_addresses().await);
-        Ok(AddressAnswer { outcome, list })
+        crate::admin_call::closed(admin, Ok(AddressAnswer { outcome, list })).await
     }
 
     /// [`Self::identity_trust`] as an owned act, held across the caller's
@@ -1580,7 +1587,9 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
         let _ = self.finish_opening(remainder).await;
         let _ = self.close_session(None, remainder).await;
         self.reading = None;
-        self.admin = None;
+        if let Some(admin) = self.admin.take() {
+            crate::admin_call::closed(admin, ()).await;
+        }
         self.set_state(SessionState::Closed);
     }
 
@@ -1849,8 +1858,12 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
             return;
         };
         self.reading = None;
-        // A read that failed drops its connection; the next opens anew.
+        // A read that failed ends its connection, its close asked here;
+        // the next opens anew.
         let Ok(status) = answer else {
+            if let Some(admin) = admin {
+                let _ = crate::admin_call::closed(admin, ()).now_or_never();
+            }
             self.admin_failed(now);
             return;
         };

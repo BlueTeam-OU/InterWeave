@@ -5,7 +5,10 @@
 //! client -- each identity's advertise assertion, trust, peers and
 //! settings acts, the roster's list, remove, default, add and settle, and
 //! the standing status connection -- takes a slot of one shared budget
-//! before it opens, and gives it back when its port is dropped. Each of
+//! before it opens, and gives it back once its port's close has ended:
+//! awaited by the caller, or, for a port dropped without its close or a
+//! close dropped part-way, held on by the budget, which polls it at each
+//! wait for a slot and at each standing status read. Each of
 //! those calls is limited per identity already; together, N identities
 //! could open more connections than the daemon's `ipc.max_admin_clients`,
 //! past which it closes the newest with `Overloaded`.
@@ -41,8 +44,8 @@
 use std::collections::{BTreeSet, VecDeque};
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::task::{Context, Poll, Waker};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
+use std::task::{Context, Poll, Wake, Waker};
 use std::time::Duration;
 
 use futures::future::Either;
@@ -72,11 +75,37 @@ pub fn budget_for(max_admin_clients: Option<u32>) -> usize {
     if limit >= 3 { limit - 1 } else { limit.max(1) }
 }
 
+/// A port's close, boxed so the budget can hold it on past the future
+/// that asked it.
+type CloseFuture = Pin<Box<dyn Future<Output = Result<(), TransportError>> + Send>>;
+
+/// The close of `port`, boxed: made where the port's type is known to be
+/// `Send` and `'static`, and kept as a function in [`Held`], whose drop
+/// needs it with no bound on the port.
+fn boxed_close<P>(port: P) -> CloseFuture
+where
+    P: AdminPort + Send + 'static,
+{
+    Box::pin(port.close())
+}
+
 /// The shared queue: how many slots are free, who waits for one, in
 /// order, and who was handed one and has not taken it yet.
 struct Gate {
     budget: usize,
     queue: Mutex<Queue>,
+    /// Closes whose asker went before they ended: a held port dropped
+    /// without its close, or its close dropped part-way. Each keeps its
+    /// slot -- and the standing mark, if it was the standing port's --
+    /// until it ends, and is polled by each wait for a slot
+    /// (`a_dropped_close_keeps_its_slot_until_the_close_ends`).
+    unfinished: Mutex<Vec<Unfinished>>,
+}
+
+/// A close the budget holds on: its slot is counted taken until it ends.
+struct Unfinished {
+    close: CloseFuture,
+    standing: bool,
 }
 
 struct Queue {
@@ -116,6 +145,7 @@ impl Gate {
                 granted: Vec::new(),
                 standing: false,
             }),
+            unfinished: Mutex::new(Vec::new()),
         }
     }
 
@@ -123,11 +153,60 @@ impl Gate {
         self.queue.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    fn lock_unfinished(&self) -> MutexGuard<'_, Vec<Unfinished>> {
+        self.unfinished
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
     fn release(&self) {
         let woken = self.lock().release();
         if let Some(waker) = woken {
             waker.wake();
         }
+    }
+
+    /// Wake every waiter: each polls the unfinished closes when it runs.
+    fn wake_waiting(&self) {
+        let wakers: Vec<Waker> = self.lock().waiting.iter().map(|(_, w)| w.clone()).collect();
+        for waker in wakers {
+            waker.wake();
+        }
+    }
+
+    /// Hold `close` on with what its port held: the slot -- and the
+    /// standing mark -- stay taken until the close ends. Nothing is
+    /// polled here, so a drop outside any task holds it on as well; the
+    /// waiters are woken to poll it.
+    fn hold_on(&self, close: CloseFuture, ends: Ends) {
+        let Ends { slot, standing } = ends;
+        slot.keep();
+        let standing = standing.map(Standing::keep).is_some();
+        self.lock_unfinished().push(Unfinished { close, standing });
+        self.wake_waiting();
+    }
+
+    /// Poll each unfinished close once; one that ended gives its slot
+    /// back, and its mark. One that has not is left with a waker that
+    /// wakes every waiter, so whichever runs next polls it again.
+    fn drive(gate: &Arc<Self>) {
+        let mut taken = std::mem::take(&mut *gate.lock_unfinished());
+        if taken.is_empty() {
+            return;
+        }
+        let waker = Waker::from(Arc::new(WakeWaiting(Arc::downgrade(gate))));
+        let mut cx = Context::from_waker(&waker);
+        taken.retain_mut(|unfinished| {
+            if unfinished.close.as_mut().poll(&mut cx).is_pending() {
+                return true;
+            }
+            if unfinished.standing {
+                gate.lock().standing = false;
+            }
+            gate.release();
+            false
+        });
+        gate.lock_unfinished().append(&mut taken);
     }
 
     fn acquire(gate: &Arc<Self>) -> Acquire {
@@ -150,35 +229,110 @@ impl Gate {
             return None;
         }
         queue.standing = true;
-        Some(Standing(Arc::clone(gate)))
+        Some(Standing(Some(Arc::clone(gate))))
     }
 }
 
-/// A slot held: given back when dropped.
-struct Slot(Arc<Gate>);
+/// The waker an unfinished close is polled with: weak, so a close the
+/// gate holds does not hold the gate.
+struct WakeWaiting(Weak<Gate>);
+
+impl Wake for WakeWaiting {
+    fn wake(self: Arc<Self>) {
+        if let Some(gate) = self.0.upgrade() {
+            gate.wake_waiting();
+        }
+    }
+}
+
+/// A slot held: given back when dropped, unless kept for a close the
+/// budget holds on.
+struct Slot(Option<Arc<Gate>>);
+
+impl Slot {
+    /// Leave the slot taken: the gate gives it back when the close it
+    /// was kept for ends ([`Gate::drive`]).
+    fn keep(mut self) {
+        self.0 = None;
+    }
+}
 
 impl Drop for Slot {
     fn drop(&mut self) {
-        self.0.release();
+        if let Some(gate) = self.0.take() {
+            gate.release();
+        }
     }
 }
 
-/// The mark of the one standing status-only port: cleared when dropped.
-struct Standing(Arc<Gate>);
+/// The mark of the one standing status-only port: cleared when dropped,
+/// unless kept as [`Slot::keep`] keeps a slot.
+struct Standing(Option<Arc<Gate>>);
+
+impl Standing {
+    fn keep(mut self) {
+        self.0 = None;
+    }
+}
 
 impl Drop for Standing {
     fn drop(&mut self) {
-        self.0.lock().standing = false;
+        if let Some(gate) = self.0.take() {
+            gate.lock().standing = false;
+        }
     }
+}
+
+/// What a held port gives back once its close has ended.
+struct Ends {
+    slot: Slot,
+    standing: Option<Standing>,
 }
 
 /// A wait for a slot. Dropped before it took one, it leaves the queue,
 /// and a slot already handed to it goes on to the next waiter
 /// (`a_dropped_waiter_leaves_the_queue_and_opens_nothing`,
-/// `a_slot_handed_to_a_dropped_waiter_goes_to_the_next`).
+/// `a_slot_handed_to_a_dropped_waiter_goes_to_the_next`). Each poll
+/// polls the closes the budget holds on, before it looks for a slot and
+/// again once it is queued, so a close that ends after that wakes it.
 struct Acquire {
     gate: Arc<Gate>,
     ticket: Option<u64>,
+}
+
+impl Acquire {
+    /// A slot if one is this wait's now; otherwise queued, its waker kept.
+    fn take(&mut self, cx: &Context<'_>) -> Option<Slot> {
+        let mut queue = self.gate.lock();
+        match self.ticket {
+            None => {
+                // Behind anyone waiting, whatever is free: first come,
+                // first served (`slots_are_handed_out_in_the_order_asked`).
+                if queue.free > 0 && queue.waiting.is_empty() {
+                    queue.free -= 1;
+                    drop(queue);
+                    return Some(Slot(Some(Arc::clone(&self.gate))));
+                }
+                let ticket = queue.next_ticket;
+                queue.next_ticket = queue.next_ticket.wrapping_add(1);
+                queue.waiting.push_back((ticket, cx.waker().clone()));
+                self.ticket = Some(ticket);
+                None
+            }
+            Some(ticket) => {
+                if let Some(at) = queue.granted.iter().position(|&t| t == ticket) {
+                    queue.granted.swap_remove(at);
+                    drop(queue);
+                    self.ticket = None;
+                    return Some(Slot(Some(Arc::clone(&self.gate))));
+                }
+                if let Some((_, waker)) = queue.waiting.iter_mut().find(|(t, _)| *t == ticket) {
+                    waker.clone_from(cx.waker());
+                }
+                None
+            }
+        }
+    }
 }
 
 impl Future for Acquire {
@@ -186,35 +340,13 @@ impl Future for Acquire {
 
     fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Slot> {
         let this = &mut *self;
-        let mut queue = this.gate.lock();
-        match this.ticket {
-            None => {
-                // Behind anyone waiting, whatever is free: first come,
-                // first served (`slots_are_handed_out_in_the_order_asked`).
-                if queue.free > 0 && queue.waiting.is_empty() {
-                    queue.free -= 1;
-                    drop(queue);
-                    return Poll::Ready(Slot(Arc::clone(&this.gate)));
-                }
-                let ticket = queue.next_ticket;
-                queue.next_ticket = queue.next_ticket.wrapping_add(1);
-                queue.waiting.push_back((ticket, cx.waker().clone()));
-                this.ticket = Some(ticket);
-                Poll::Pending
-            }
-            Some(ticket) => {
-                if let Some(at) = queue.granted.iter().position(|&t| t == ticket) {
-                    queue.granted.swap_remove(at);
-                    drop(queue);
-                    this.ticket = None;
-                    return Poll::Ready(Slot(Arc::clone(&this.gate)));
-                }
-                if let Some((_, waker)) = queue.waiting.iter_mut().find(|(t, _)| *t == ticket) {
-                    waker.clone_from(cx.waker());
-                }
-                Poll::Pending
-            }
+        Gate::drive(&this.gate);
+        if let Some(slot) = this.take(cx) {
+            return Poll::Ready(slot);
         }
+        // Queued now: a close that ends from here on wakes this wait.
+        Gate::drive(&this.gate);
+        this.take(cx).map_or(Poll::Pending, Poll::Ready)
     }
 }
 
@@ -294,9 +426,10 @@ where
 
     /// Wait for a slot, then open. A failed open gives its slot back
     /// (`a_failed_open_gives_its_slot_back`); a port holds its slot until
-    /// it is dropped or its close has answered
-    /// (`a_held_ports_close_awaits_the_port_it_holds`), so no more ports
-    /// are open at once than the budget
+    /// its close has ended, whether awaited or held on after a drop
+    /// (`a_held_ports_close_awaits_the_port_it_holds`,
+    /// `a_dropped_close_keeps_its_slot_until_the_close_ends`), so no more
+    /// ports are open at once than the budget
     /// (`never_more_ports_open_at_once_than_the_budget`).
     fn admin(
         &self,
@@ -314,35 +447,132 @@ where
             };
             let slot = Gate::acquire(&gate).await;
             let port = inner.admin(capabilities).await?;
-            if status_only && standing.is_none() {
-                // Transient: the identity kept, the port dropped and its
-                // slot given back before the port is handed out.
-                let local = port.port().clone();
-                drop(port);
-                drop(slot);
+            let held = Held::new(port, Ends { slot, standing }, &gate);
+            if status_only
+                && held
+                    .ends
+                    .as_ref()
+                    .is_some_and(|ends| ends.standing.is_none())
+            {
+                // Transient: the identity kept, the port's close asked
+                // before the port is handed out, its slot held until that
+                // close ends.
+                let local = held.local.clone();
+                held.closing().ask().await;
                 return Ok(BudgetedPort {
                     kind: Kind::Transient { local, inner, gate },
                 });
             }
             Ok(BudgetedPort {
-                kind: Kind::Held(Held {
-                    port,
-                    _slot: slot,
-                    _standing: standing,
-                }),
+                kind: Kind::Held(held),
             })
         }
     }
 }
 
-/// An open port and the slot it holds. Fields drop in order: the port is
-/// dropped before its slot is given back. Dropping it asks the close; the
-/// daemon may count the connection a moment longer, until it reads the
-/// end of the stream (#814's review, R1).
+/// An open port and what it gives back once its close has ended. Closed,
+/// it closes the port it holds ([`Closing`]); dropped without a close,
+/// it hands the port's close to the budget, which keeps the slot until
+/// that close ends: the daemon counts the connection until it reads the
+/// end of the stream, and frees it before it ends the stream in turn
+/// (`LOCAL-CLIENT.md` §5, A 2026-12-02), so a slot given on at the drop
+/// would lend a place the daemon may still count (#814's review, R1).
+/// The drop polls nothing: a port may be dropped outside any task.
 struct Held<P> {
-    port: P,
-    _slot: Slot,
-    _standing: Option<Standing>,
+    /// `None` only once taken by [`Held::closing`].
+    port: Option<P>,
+    /// `None` only once taken by [`Held::closing`].
+    ends: Option<Ends>,
+    /// The port's identity, kept to answer [`AdminPort::port`].
+    local: LocalAdminPort,
+    close: fn(P) -> CloseFuture,
+    gate: Arc<Gate>,
+}
+
+impl<P> Held<P> {
+    fn new(port: P, ends: Ends, gate: &Arc<Gate>) -> Self
+    where
+        P: AdminPort + Send + 'static,
+    {
+        Self {
+            local: port.port().clone(),
+            port: Some(port),
+            ends: Some(ends),
+            close: boxed_close::<P>,
+            gate: Arc::clone(gate),
+        }
+    }
+
+    /// The port: there until [`Held::closing`] takes it, which consumes
+    /// the held port, so never `None` where a caller can ask.
+    fn port(&self) -> Option<&P> {
+        self.port.as_ref()
+    }
+
+    /// The port's close, with what it gives back when it ends.
+    fn closing(mut self) -> Closing {
+        Closing {
+            close: self.port.take().map(self.close),
+            ends: self.ends.take(),
+            gate: Arc::clone(&self.gate),
+        }
+    }
+}
+
+impl<P> Drop for Held<P> {
+    fn drop(&mut self) {
+        if let (Some(port), Some(ends)) = (self.port.take(), self.ends.take()) {
+            self.gate.hold_on((self.close)(port), ends);
+        }
+    }
+}
+
+/// A held port's close on its way. Ended, it gives the slot back -- and
+/// the standing mark -- and answers what the port's close answered;
+/// dropped before it ended, the close goes on under the budget, which
+/// keeps them until it ends (the rule of
+/// `a_dropped_close_keeps_its_slot_until_the_close_ends`).
+struct Closing {
+    close: Option<CloseFuture>,
+    ends: Option<Ends>,
+    gate: Arc<Gate>,
+}
+
+impl Closing {
+    /// Poll the close once, here, and hand what is left to the budget:
+    /// the close is asked in the caller's task -- over IPC the end of the
+    /// client's stream is sent -- and the caller does not wait for its
+    /// answer, while the slot stays held until it comes.
+    async fn ask(mut self) {
+        std::future::poll_fn(|cx| {
+            let _ = Pin::new(&mut self).poll(cx);
+            Poll::Ready(())
+        })
+        .await;
+    }
+}
+
+impl Future for Closing {
+    type Output = Result<(), TransportError>;
+
+    fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
+        let Some(close) = self.close.as_mut() else {
+            // Polled after it ended: nothing is left to close.
+            return Poll::Ready(Ok(()));
+        };
+        let answer = std::task::ready!(close.as_mut().poll(cx));
+        self.close = None;
+        self.ends = None;
+        Poll::Ready(answer)
+    }
+}
+
+impl Drop for Closing {
+    fn drop(&mut self) {
+        if let (Some(close), Some(ends)) = (self.close.take(), self.ends.take()) {
+            self.gate.hold_on(close, ends);
+        }
+    }
 }
 
 enum Kind<A: AdminBinding> {
@@ -360,35 +590,42 @@ pub struct BudgetedPort<A: AdminBinding> {
     kind: Kind<A>,
 }
 
-/// One status read on a connection of its own, under a slot: the port is
-/// dropped before the slot is given back, as in [`Held`].
+/// One status read on a connection of its own, under a slot: the answer
+/// taken, the port's close asked and held on as a held port's is.
 async fn read_status_once<A>(inner: Arc<A>, gate: Arc<Gate>) -> Result<AdminStatus, TransportError>
 where
     A: AdminBinding + Send + Sync,
-    A::Admin: Send,
+    A::Admin: Send + 'static,
 {
     let slot = Gate::acquire(&gate).await;
     let port = inner
         .admin(BTreeSet::from([AdminCapability::Status]))
         .await?;
-    let answer = port.status().await;
-    drop(port);
-    drop(slot);
+    let held = Held::new(
+        port,
+        Ends {
+            slot,
+            standing: None,
+        },
+        &gate,
+    );
+    let answer = match held.port() {
+        Some(port) => port.status().await,
+        None => Err(TransportError::BackendUnavailable),
+    };
+    held.closing().ask().await;
     answer
 }
 
-/// Delegate to the held port; a transient port holds `admin.status`
-/// alone, so anything else is refused as the daemon would refuse it.
+/// The held port; a transient port holds `admin.status` alone, so
+/// anything else is refused as the daemon would refuse it.
 macro_rules! held {
     ($self:ident, $port:ident => $call:expr) => {
         match &$self.kind {
-            Kind::Held(held) => {
-                let $port = &held.port;
-                Either::Left($call)
-            }
-            Kind::Transient { .. } => {
-                Either::Right(std::future::ready(Err(TransportError::CapabilityDenied)))
-            }
+            Kind::Held(Held {
+                port: Some($port), ..
+            }) => Either::Left($call),
+            _ => Either::Right(std::future::ready(Err(TransportError::CapabilityDenied))),
         }
     };
 }
@@ -400,35 +637,39 @@ where
 {
     fn port(&self) -> &LocalAdminPort {
         match &self.kind {
-            Kind::Held(held) => held.port.port(),
+            Kind::Held(held) => &held.local,
             Kind::Transient { local, .. } => local,
         }
     }
 
     /// A held port answers what the port it holds answers to its close,
-    /// and gives its slot back only after that close, so the budget never
-    /// lends a place the daemon may still count (`LOCAL-CLIENT.md` §5,
-    /// A 2026-12-02; `a_held_ports_close_awaits_the_port_it_holds`). A
+    /// and gives its slot back only after that close has ended -- the
+    /// close dropped before it ended goes on under the budget, the slot
+    /// held -- so the budget never lends a place the daemon may still
+    /// count (`LOCAL-CLIENT.md` §5, A 2026-12-02;
+    /// `a_held_ports_close_awaits_the_port_it_holds`,
+    /// `a_dropped_close_keeps_its_slot_until_the_close_ends`). A
     /// transient port holds no connection: `Ok` at once.
-    async fn close(self) -> Result<(), TransportError> {
+    fn close(self) -> impl Future<Output = Result<(), TransportError>> + Send {
         match self.kind {
-            Kind::Held(Held {
-                port,
-                _slot: slot,
-                _standing: standing,
-            }) => {
-                let answer = port.close().await;
-                drop(slot);
-                drop(standing);
-                answer
-            }
-            Kind::Transient { .. } => Ok(()),
+            Kind::Held(held) => Either::Left(held.closing()),
+            Kind::Transient { .. } => Either::Right(std::future::ready(Ok(()))),
         }
     }
 
+    /// A held port's read polls, first, the closes the budget holds on:
+    /// the standing status port reads on its interval, so a close held
+    /// on is seen to end even while no open waits for a slot.
     fn status(&self) -> impl Future<Output = Result<AdminStatus, TransportError>> + Send {
         match &self.kind {
-            Kind::Held(held) => Either::Left(held.port.status()),
+            Kind::Held(held) => {
+                let gate = Arc::clone(&held.gate);
+                let read = held!(self, p => p.status());
+                Either::Left(async move {
+                    Gate::drive(&gate);
+                    read.await
+                })
+            }
             Kind::Transient { inner, gate, .. } => {
                 Either::Right(read_status_once(Arc::clone(inner), Arc::clone(gate)))
             }

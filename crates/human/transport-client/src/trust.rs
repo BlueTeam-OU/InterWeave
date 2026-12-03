@@ -209,6 +209,13 @@ impl<P: AdminPort> IdentityTrustPort<P> {
         }
     }
 
+    /// `answer`, once the connection's close has been asked: the end of
+    /// every use of the port that reaches its last call
+    /// ([`crate::admin_call`]'s `closed`).
+    pub(crate) async fn end<T>(self, answer: T) -> T {
+        crate::admin_call::closed(self.port, answer).await
+    }
+
     /// Write `peer` into, or out of, both members of the identity's set;
     /// the connection handed back as [`Self::read`] hands it.
     pub(crate) async fn set(
