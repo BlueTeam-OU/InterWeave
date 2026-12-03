@@ -1139,9 +1139,10 @@ its cause:
 
 `KeyReplaceRefused` is shown in `error`, under the actions: its
 Replace form after Replace, and its Finish replacing form after Finish
-replacing. Where the block draws no action at that moment (another
-act runs, or the action is not offered on this page), the line is the
-block's last line. `KeyReplacing` is not shown, and the actions stay
+replacing. Where the block draws neither Replace nor Finish replacing
+at that moment (another act runs, or the action is not offered on this
+page), the line is the block's last line, and focus moves from it as
+§8 says. `KeyReplacing` is not shown, and the actions stay
 as they were. The block's other lines stay too: `KeyReplaceUnfinished`,
 `KeyReplaceTrustFull` and its kin, and `KeyReplaceUnknown` are still
 true, since nothing was written. The new line is placed before
@@ -1256,7 +1257,7 @@ be used" (not on a partly removed identity's row, §4.2). §4.3's sheet: title, 
 | replaced | after the switch to the new identity (§5.4, no transition), the `KeyReplaced` line on its card page, which is announced by being focused, not again | keyboard; screen reader |
 | step 5 stopped after the old identity's rows were deleted (§5.3; under Replace or Finish replacing) | as "replaced": `KeyReplaced` on {new}'s card page, announced by being focused; the snackbar `IdentityRemoveUnfinishedRows` takes no focus and is announced once, after `KeyReplaced` | keyboard; screen reader reads `KeyReplaced`, then the snackbar, once each |
 | the replacement failed | `KeyReplaceFailed`, announced by being focused, not again | keyboard; screen reader |
-| Replace confirmed, Replace pressed while a record is kept, or Finish replacing pressed or confirmed, and refused before step 1 or a settle starts (§5.4, "Refused before step 1"), the first press or a later one | `KeyReplaceRefused`, announced by being focused, not again; it is placed under the actions, so Shift+Tab reaches the action pressed and Tab the next line or control; where the block draws no action (§5.4), it is the block's last line, so Shift+Tab reaches the block's line before it and Tab the page's next control | keyboard; screen reader |
+| Replace confirmed, Replace pressed while a record is kept, or Finish replacing pressed or confirmed, and refused before step 1 or a settle starts (§5.4, "Refused before step 1"), the first press or a later one | `KeyReplaceRefused`, announced by being focused, not again; it is placed under the actions, so Shift+Tab reaches the action pressed and Tab the next line or control; where the block draws no Replace or Finish replacing (§5.4), it is the block's last line, so Shift+Tab reaches the previous Tab stop (an action the block still draws, such as Try again, else the page's control before the block; the block's text lines are not stops of their own) and Tab the page's next control | keyboard; screen reader |
 | Replace pressed while a record names the old identity (§5.3, settling), and not refused before the settle starts (the row above) | the block's progress line, as while `KeyReplacing` shows; then as `added`/`unchanged` (the `KeyReplaceUnfinished` row below), `refused` (as "the replacement failed") or kept (the next row) | keyboard; screen reader announces `KeyReplacing` once |
 | a settle ended with the record kept | `KeyReplaceUnknown`, announced by being focused, not again; it is placed under the actions, so Shift+Tab reaches Replace and Tab the page's next control | keyboard; screen reader |
 | the old identity's page opened while a settle at the app's open runs | the page title, as §4.1; the progress line is read in order and announced once when the settle ends, with the line it ends on | keyboard; screen reader |
@@ -1861,9 +1862,11 @@ blocked.
     - first and second runs: under the actions, Replace still
       offered;
     - third run: the block's last line, no action offered while the
-      held settle runs; Shift+Tab reaches the block's line before it;
+      held settle runs; Shift+Tab reaches the page's control before
+      the block, never `KeyNoNewKey`;
       once the seam lets the settle end, Replace is offered again;
-    - fourth run: the block's last line, after
+    - fourth run, with the new identity's key file removed so that its
+      page draws §4.1's block: the block's last line, after
       `KeyReplaceNewRemove` where that shows; no Replace offered,
       before or after.
     Then, in the first run:
