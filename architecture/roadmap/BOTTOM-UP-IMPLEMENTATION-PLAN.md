@@ -9296,7 +9296,10 @@ the census re-read once the lanes' builds are on `main`; the version
 commit, p2p-network-dev's, from a green `main` (workspace 0.4.0 to
 0.5.0, the APK's `versionCode` 4 to 5); this record completed with
 what landed between this reading and that commit; the tag, the
-owner's act by hand under ADR-0066. *Owed after it:* the page read
+owner's act by hand under ADR-0066. Owed with the version commit and
+asked of p2p-network-dev then: whether a `v0.4.0` node and a `main`
+node still exchange a broadcast, measured or read from a test, so
+that the notes say one or the other. *Owed after it:* the page read
 against its checksums and signatures, as for `v0.4.0`; and the
 Android update in place from the published `v0.4.0` to the published
 `v0.5.0` on the test phone, which needs the published APK (the ruling
