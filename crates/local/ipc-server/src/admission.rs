@@ -159,8 +159,9 @@ impl Place {
         })
     }
 
-    /// The connection is no longer served: nothing of it holds a session,
-    /// a port or a call any more.
+    /// The connection is no longer served: its calls are aborted and its
+    /// session closed (an admin port, counting nothing, goes as `end`
+    /// returns).
     pub(crate) fn ended(&self) {
         self.mark(|state| state.ended = true);
     }
