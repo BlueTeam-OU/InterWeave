@@ -109,3 +109,9 @@ rustix = { workspace = true, features = ["time"] }
 # test builds alone; tools/checks/check_shipped_test_hooks.sh fails a
 # shipped graph that resolves `test-hooks` anywhere.
 interweave-test-support = { path = "../../tests/support", features = ["served-runtime"] }
+
+[package.metadata.cargo-machete]
+# zeroize is named only by app-core's scripted device, which
+# tests/replacing.rs compiles in by #[path]: cargo-machete reads no path
+# module, so it sees no use.
+ignored = ["zeroize"]
