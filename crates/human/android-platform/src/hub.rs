@@ -287,6 +287,14 @@ struct Slot {
     /// viewer. At most [`ADD_TOLD_CAP`]; past it the oldest goes
     /// (`add_told_kept_with_no_viewer_is_handed_to_the_next_view_once`).
     adds: Vec<AddTold>,
+    /// How many views have attached in this process: the attached one's
+    /// number, while one is.
+    attaches: u64,
+    /// The number of the view that last sent an add act: the window the
+    /// roster's open form is shown in, if it is still the attached one.
+    /// A form parked while another view is attached is shown nowhere
+    /// ([`Hub::park_form`]).
+    form_view: u64,
 }
 
 /// How many add tolds the hub keeps for a view not attached yet.
@@ -309,6 +317,8 @@ impl Default for Slot {
             refused: None,
             migrated_acknowledged: false,
             adds: Vec::new(),
+            attaches: 0,
+            form_view: 0,
         }
     }
 }
@@ -410,10 +420,12 @@ pub struct Hub {
     /// starting under the form does not end it (identities §6.2, "When
     /// the network service stops or starts under the form"). The view
     /// that showed the form holds it as well: a window that is gone
-    /// ([`ViewLink`] dropped) or replaced by another ([`Self::attach`])
-    /// takes the form's place with it, so the record the form protects
-    /// from a settle goes to the next start's settle
-    /// (`a_form_parked_for_a_view_that_is_gone_is_left_to_the_settle`).
+    /// ([`ViewLink`] dropped) or replaced by another ([`Self::attach`]),
+    /// while a facade runs or none does, takes the form's place with it,
+    /// so the record the form protects from a settle goes to the next
+    /// start's settle
+    /// (`a_form_parked_for_a_view_that_is_gone_is_left_to_the_settle`,
+    /// `a_form_parked_after_another_view_attached_while_running_is_left_to_the_settle`).
     /// A facade past its stop parks late, so the facade that starts next
     /// reads it once every older facade has ended ([`Self::take_form`]).
     /// Shared with each [`ViewLink`], which clears it as it is dropped.
@@ -544,9 +556,10 @@ impl Hub {
     }
 
     /// What facade `generation` left of its open add form, replacing what
-    /// an older generation left. Kept for a view still attached: with
-    /// none, or one whose window is gone, no form is open to be taken
-    /// over and the record is left to the next start's settle
+    /// an older generation left. Kept for the view that last acted on it,
+    /// still attached: with none, one whose window is gone, or one
+    /// attached after it, no form is open to be taken over and the record
+    /// is left to the next start's settle
     /// (`a_form_parked_for_a_view_that_is_gone_is_left_to_the_settle`).
     /// A facade past its stop parks late, a newer one perhaps running: the
     /// newer one reads the slot once every older facade has ended
@@ -576,10 +589,14 @@ impl Hub {
         {
             return;
         }
-        let shown = slot
-            .viewer
-            .as_ref()
-            .is_some_and(|v| v.alive.load(Ordering::SeqCst));
+        // The window that acted on the form, still attached and not gone:
+        // one attached since, while the facade ran, shows no form either
+        // (`a_form_parked_after_another_view_attached_while_running_is_left_to_the_settle`).
+        let shown = slot.form_view == slot.attaches
+            && slot
+                .viewer
+                .as_ref()
+                .is_some_and(|v| v.alive.load(Ordering::SeqCst));
         if !shown {
             *parked = FormSlot::default();
             return;
@@ -686,6 +703,7 @@ impl Hub {
             viewer.send(ToView::MigratedAcknowledged);
         }
         slot.viewer = Some(viewer);
+        slot.attaches += 1;
         // A form parked is the view before this one's: this window shows
         // none, so its record is no open form's.
         *self
@@ -762,6 +780,11 @@ impl Hub {
     /// # Errors
     /// The act, when no facade takes it.
     pub fn add(&self, act: AddAct) -> Result<(), AddAct> {
+        {
+            // The attached view sent it: the form is shown in its window.
+            let mut slot = self.slot();
+            slot.form_view = slot.attaches;
+        }
         match self.to_facade(ToFacade::Add(act)) {
             Ok(()) => Ok(()),
             Err(ToFacade::Add(act)) => Err(act),
@@ -1456,6 +1479,17 @@ mod tests {
             held: vec![me()],
             front: me(),
         }
+    }
+
+    /// A view attached that has acted on the add form, as one that shows
+    /// it has: a form parked while it is attached is kept for the next
+    /// facade.
+    fn showing(hub: &Hub) -> ViewLink {
+        let link = hub.attach(counting().1);
+        let mut slot = hub.slot();
+        slot.form_view = slot.attaches;
+        drop(slot);
+        link
     }
 
     fn counting() -> (Arc<AtomicUsize>, Arc<dyn Fn() + Send + Sync>) {
@@ -2191,7 +2225,7 @@ mod tests {
     fn a_start_over_an_older_facade_waits_for_its_park() {
         use interweave_human_app_core::ParkedForm;
         let hub = Hub::new();
-        let _link = hub.attach(counting().1);
+        let _link = showing(&hub);
         let (first, _rx1) = tokio::sync::mpsc::unbounded_channel();
         let old = hub.started(first, held());
         hub.retire(old);
@@ -2227,7 +2261,7 @@ mod tests {
     fn a_retired_facade_takes_no_parked_form() {
         use interweave_human_app_core::ParkedForm;
         let hub = Hub::new();
-        let _link = hub.attach(counting().1);
+        let _link = showing(&hub);
         let (first, _rx1) = tokio::sync::mpsc::unbounded_channel();
         let old = hub.started(first, held());
         let (second, _rx2) = tokio::sync::mpsc::unbounded_channel();
@@ -2291,7 +2325,7 @@ mod tests {
     fn an_older_facades_park_does_not_replace_a_newer_ones() {
         use interweave_human_app_core::ParkedForm;
         let hub = Hub::new();
-        let _link = hub.attach(counting().1);
+        let _link = showing(&hub);
         let (older, _a) = ParkedForm::photo_only_for_test(1);
         let (newer, _b) = ParkedForm::photo_only_for_test(2);
         hub.park_form(2, Some(newer));
@@ -2315,7 +2349,7 @@ mod tests {
         use interweave_human_app_core::ParkedForm;
         let parked_by = |held_first: bool| {
             let hub = Hub::new();
-            let _link = hub.attach(counting().1);
+            let _link = showing(&hub);
             let (form, _answer) = ParkedForm::photo_only_for_test(4);
             let acts = ParkedForm::held_for_test(vec![AddAct::Left, AddAct::Opened]);
             if held_first {
@@ -2337,7 +2371,7 @@ mod tests {
         }
 
         let hub = Hub::new();
-        let _link = hub.attach(counting().1);
+        let _link = showing(&hub);
         hub.park_form(3, Some(ParkedForm::held_for_test(vec![AddAct::Opened])));
         hub.park_form(2, Some(ParkedForm::held_for_test(vec![AddAct::Left])));
         match hub.take_form(None) {
