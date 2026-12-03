@@ -392,9 +392,8 @@ impl Daemon {
         std::fs::read_to_string(&self.log).unwrap_or_default()
     }
 
-    /// Until the daemon's IPC server ANSWERS a hello on the data socket,
-    /// and the admin socket accepts a connection -- or the daemon exits,
-    /// which fails the test with its log.
+    /// Until the daemon's IPC server ANSWERS a hello on the data socket --
+    /// or the daemon exits, which fails the test with its log.
     ///
     /// An answer, not a connect. The daemon binds both sockets before its
     /// runtime starts (`lifecycle.md` steps 4 then 5) and spawns the server
@@ -403,40 +402,45 @@ impl Daemon {
     /// the kernel's backlog all that while, so a wait on the connect alone
     /// returned while the runtime was still starting, and a peer that
     /// dialled this daemon at once met no listener and a 30 s backoff
-    /// (`two_hosts`, 2026-12-03). Any answer counts -- the hello's response
-    /// or the server's `close` with its code -- since only the server
-    /// writes one; `BackendUnavailable` does not (a socket nothing serves:
-    /// a killed daemon leaves its stale ones behind), nor the client's own
-    /// `Timeout`. The probe asks for no endpoint and no capability, so it
-    /// takes no lease (`serving_waits_for_an_answer_not_a_connect`).
+    /// (`two_hosts`, 2026-12-03). The admin socket is accepted by the same
+    /// server task (`serve_handing_over`), so it is not probed apart: a
+    /// connect to it would hold an admin slot until the server read its
+    /// end, against a budget a caller may measure next.
+    ///
+    /// What counts as an answer: the hello's response, or the server's
+    /// `close` with any code but the two below. What does not:
+    /// `BackendUnavailable` (no socket, or one nothing serves -- a killed
+    /// daemon leaves its stale ones behind) and `Timeout`, which is the
+    /// client's own hello bound (twice `HELLO_TIMEOUT`) and also a code the
+    /// server may close with; either way the probe is opened again. The
+    /// probe asks for no endpoint and no capability, so it takes no lease
+    /// (`serving_waits_for_an_answer_not_a_connect` reads its hello).
     pub async fn serving(&mut self, home: &Home) {
         let deadline = tokio::time::Instant::now() + PATIENCE;
         let binding = home.binding();
         loop {
-            if std::os::unix::net::UnixStream::connect(home.admin_socket()).is_ok() {
-                let request =
-                    SessionRequest::new("e2e-serving", None, []).expect("a probe's request");
-                // Boxed: inline, the client's open future made every
-                // caller's future large (`clippy::large_futures`).
-                let mut open = Box::pin(binding.open(request));
-                // One connection waited on, the daemon's exit and the
-                // deadline read while it waits: a probe given up and
-                // opened again would leave its connection in the backlog
-                // for the server to meet once it starts.
-                let answered = loop {
-                    if let Ok(outcome) =
-                        tokio::time::timeout(Duration::from_millis(50), &mut open).await
-                    {
-                        break outcome;
-                    }
-                    self.still_starting(deadline);
-                };
-                if !matches!(
-                    answered,
-                    Err(TransportError::BackendUnavailable | TransportError::Timeout)
-                ) {
-                    return;
+            let request = SessionRequest::new("e2e-serving", None, []).expect("a probe's request");
+            // Boxed: inline, the client's open future made every caller's
+            // future large (`clippy::large_futures`).
+            let mut open = Box::pin(binding.open(request));
+            // One connection waited on until the client's own bound, the
+            // daemon's exit and the deadline read while it waits: a probe
+            // given up on each poll and opened again would leave one
+            // connection per poll in the backlog for the server to meet
+            // once it starts.
+            let answered = loop {
+                if let Ok(outcome) =
+                    tokio::time::timeout(Duration::from_millis(50), &mut open).await
+                {
+                    break outcome;
                 }
+                self.still_starting(deadline);
+            };
+            if !matches!(
+                answered,
+                Err(TransportError::BackendUnavailable | TransportError::Timeout)
+            ) {
+                return;
             }
             self.still_starting(deadline);
             tokio::time::sleep(Duration::from_millis(50)).await;
@@ -702,7 +706,8 @@ mod tests {
     /// its runtime starts -- keep it waiting; the same probe answered with
     /// one `close` ends the wait (the positive control). The answer goes
     /// to the connection already in the backlog, so the wait opened one
-    /// probe and not one per poll.
+    /// probe and not one per poll; and that probe's hello claims no
+    /// endpoint and asks for no capability.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn serving_waits_for_an_answer_not_a_connect() {
         use std::io::Read as _;
@@ -731,8 +736,24 @@ mod tests {
 
         let answer = std::thread::spawn(move || {
             let (mut probe, _) = data.accept().expect("the probe, from the backlog");
-            let mut hello = [0_u8; 1];
-            probe.read_exact(&mut hello).expect("the probe's hello");
+            // The whole hello, read and checked: the probe claims no
+            // endpoint and asks for no capability, so it takes no lease.
+            let mut length = [0_u8; interweave_ipc_protocol::LENGTH_PREFIX_BYTES];
+            probe.read_exact(&mut length).expect("the hello's length");
+            let mut body = vec![0_u8; u32::from_be_bytes(length) as usize];
+            probe.read_exact(&mut body).expect("the hello's body");
+            let hello: serde_json::Value = serde_json::from_slice(&body).expect("a JSON hello");
+            assert_eq!(hello["type"], "hello", "{hello}");
+            assert!(
+                hello.get("endpoint").is_none_or(serde_json::Value::is_null),
+                "{hello}"
+            );
+            assert!(
+                hello
+                    .get("requested_capabilities")
+                    .is_none_or(|c| c.as_array().is_some_and(Vec::is_empty)),
+                "{hello}"
+            );
             let close =
                 interweave_ipc_protocol::encode_frame(r#"{"type":"close","code":"Overloaded"}"#)
                     .expect("a close frame");
