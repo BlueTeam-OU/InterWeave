@@ -2250,3 +2250,84 @@ async fn the_endpoint_set_methods_round_trip() {
         })
     );
 }
+
+/// An admin port opened against the script, with the server's end of its
+/// connection.
+async fn admin_opened(script: &Script) -> (interweave_ipc_client::IpcAdmin, Server) {
+    use interweave_local_client_api::{AdminBinding as _, AdminCapability};
+    let (admin, server) = tokio::join!(
+        script.binding.admin([AdminCapability::Status].into()),
+        async {
+            let (mut server, _) = admin_hello(script).await;
+            admin_response(&mut server, 0, &["admin.status"]).await;
+            server
+        }
+    );
+    (admin.expect("an admin port"), server)
+}
+
+/// An admin port's close (`LOCAL-CLIENT.md` §5, A 2026-12-02) shuts the
+/// write half and answers `Ok` only at the server's end of stream: the
+/// close is still waiting after the server read the client's end and
+/// before it ended its own half, and answers once it did. The server
+/// frees the place before that end (`LOCAL-IPC.md` §Multiple clients), so
+/// the end is the client's signal that the place is free.
+#[tokio::test]
+async fn an_admin_close_answers_ok_at_the_servers_end() {
+    use interweave_local_client_api::AdminPort as _;
+    let script = Script::new();
+    let (admin, mut server) = admin_opened(&script).await;
+    let mut closing = tokio::spawn(admin.close());
+    assert!(
+        server.read().await.is_none(),
+        "the client shut its write half"
+    );
+    // The control: with the server's half still open, the close waits.
+    assert!(
+        tokio::time::timeout(Duration::from_millis(200), &mut closing)
+            .await
+            .is_err(),
+        "answered before the server ended the stream"
+    );
+    server.stream.shutdown().await.expect("the server's end");
+    let closed = tokio::time::timeout(PATIENCE, closing)
+        .await
+        .expect("answered at the end")
+        .expect("joins");
+    assert_eq!(closed, Ok(()));
+}
+
+/// A server that ends the connection another way -- a stop racing the
+/// close, `close{ShuttingDown}` -- is the close's error, carrying that
+/// code: the place is then not known to be free.
+#[tokio::test]
+async fn an_admin_close_answers_the_code_the_server_ended_it_with() {
+    use interweave_local_client_api::AdminPort as _;
+    let script = Script::new();
+    let (admin, mut server) = admin_opened(&script).await;
+    let (closed, ()) = tokio::join!(admin.close(), async {
+        assert!(server.read().await.is_none(), "the client sent its Finish");
+        server
+            .write(&json!({"type": "close", "code": "ShuttingDown"}))
+            .await;
+        drop(server);
+    });
+    assert_eq!(closed, Err(TransportError::ShuttingDown));
+}
+
+/// A server that never ends the stream is given up on after `CLOSE_WAIT`,
+/// `Timeout`, and not before.
+#[tokio::test(start_paused = true)]
+async fn an_admin_close_that_is_not_answered_times_out() {
+    use interweave_local_client_api::AdminPort as _;
+    let script = Script::new();
+    let (admin, mut server) = admin_opened(&script).await;
+    let started = tokio::time::Instant::now();
+    let (closed, _held_open) = tokio::join!(admin.close(), async {
+        assert!(server.read().await.is_none(), "the client sent its Finish");
+        // Returned, not dropped: the stream stays open past the wait.
+        server
+    });
+    assert!(started.elapsed() >= CLOSE_WAIT, "{:?}", started.elapsed());
+    assert_eq!(closed, Err(TransportError::Timeout));
+}
