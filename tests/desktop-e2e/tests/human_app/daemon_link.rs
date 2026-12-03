@@ -298,8 +298,9 @@ async fn the_client_keeps_data_and_admin_apart_on_their_own_sockets() {
         endpoint: None,
         methods: reads(&["admin.endpoints.list"]),
     };
-    // Those reads go out on the client's own schedule, after the session
-    // is ready; nothing waited on above orders them before the stop.
+    // Those reads go out on the client's own schedule -- the first list
+    // read at the first turn, the rest once the session is ready --
+    // and nothing waited on above orders them before the stop.
     let expected_capabilities: BTreeSet<String> = capabilities
         .union(&assertion.capabilities)
         .cloned()
@@ -316,7 +317,10 @@ async fn the_client_keeps_data_and_admin_apart_on_their_own_sockets() {
     admin
         .until_asked(
             pid,
-            "its status, the two lists and both endpoint list reads",
+            &format!(
+                "{expected_capabilities:?} and {expected_methods:?} between its connections, \
+                 and two connections each {list_read:?}"
+            ),
             |seen| {
                 let all = seen.iter().fold(Asked::default(), |mut all, c| {
                     all.capabilities.extend(c.capabilities.iter().cloned());
