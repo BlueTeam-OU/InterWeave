@@ -456,10 +456,10 @@ dialog; on Android `AlertDialog`'s placement). In order:
   replacement takes no stored join). It is built with the join per
   identity, not before it: until a client can Join, no identity holds
   a stored join to lose. Where the stored joins cannot be read, the
-  line is not shown, as for `KeyReplacePending` (above). This goes
-  beyond STATE.md, whose confirmation speaks where the replaced
-  identity holds a stored join and is silent where the count cannot
-  be read; it is asked of architect-cto (QUESTION 01a23a79);
+  line is not shown, as for `KeyReplacePending` (above), and the
+  replacement is not refused: `STATE.md` and `human-client-ui.md` §13
+  say so (A 2026-12-03 (iv), architect-cto's REPLY 01a23a8f to
+  QUESTION 01a23a79);
 - `KeyReplaceDesired`, only when the identity replaced is the first
   identity and the profile's `channels.desired` names at least one
   channel: after the replacement, this device's settings join those
