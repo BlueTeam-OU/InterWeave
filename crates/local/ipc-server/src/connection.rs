@@ -62,7 +62,7 @@ use tokio::net::UnixStream;
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinSet;
 
-use crate::admission::Slot;
+use crate::admission::{Place, Releasing, Slot};
 use crate::counters::Counters;
 use crate::frames::{FrameReader, Lanes, ReadError, spawn_writer};
 use crate::hello::{Established, ServerConfig, hello};
@@ -131,8 +131,11 @@ enum End {
     Stop,
 }
 
-/// Serve one admitted connection to its end. `slot` is released when
-/// this returns.
+/// Serve one admitted connection to its end. `slot` goes into the
+/// connection's [`Place`], shared with its write half ([`Releasing`]): released once
+/// the connection has ended and its writer is done, before the second of
+/// the two reaches the stream (`LOCAL-IPC.md` §Multiple clients,
+/// A 2026-12-02).
 pub(crate) async fn run<B>(
     stream: UnixStream,
     domain: AuthorityDomain,
@@ -145,15 +148,18 @@ pub(crate) async fn run<B>(
     B::Session: Send + Sync + 'static,
     B::Admin: Send + Sync + 'static,
 {
-    let (read, mut write) = stream.into_split();
+    let (read, write) = stream.into_split();
+    let place = Place::new(slot);
+    let mut write = Releasing::new(write, Arc::clone(&place));
     let mut reader = FrameReader::new(read);
     let (established, reply) = hello(&mut reader, domain, &binding, &shared.config).await;
     if let Some(bytes) = reply.and_then(|frame| frame.encode().ok()) {
         let _ = write.write_all(&bytes).await;
     }
     let Some(established) = established else {
+        // Refused at `hello`: nothing was served.
+        place.ended();
         let _ = write.shutdown().await;
-        drop(slot);
         return;
     };
     let (port, version, keepalive, lane) = match established {
@@ -215,10 +221,14 @@ pub(crate) async fn run<B>(
             .unwrap_or(End::Close(TransportError::ShuttingDown));
     }
     let counters = Arc::clone(&connection.shared.counters);
-    let held = connection.end(end, left_until).await;
+    // `end` marks the place ended once nothing of the connection is
+    // served: it goes as the writer finishes, or then if the writer gave
+    // up first (`a_stalled_connection_keeps_its_place_until_its_session_closed`).
+    let held = connection.end(end, left_until, &place).await;
     // The writer may be blocked on a client that no longer reads: it gets
     // CLOSE_GRACE to flush the close, and is aborted after, so the slot is
-    // always released (#151 review, F1). What it never wrote is a stop's
+    // always released (#151 review, F1) -- by its place, before the
+    // abort's drop ends the stream. What it never wrote is a stop's
     // dropped events: its own count when it ended, the lane's when it was
     // aborted -- less the frame it was part-way through, which nothing
     // counts (`LOCAL-IPC.md`'s shutdown order).
@@ -247,7 +257,6 @@ pub(crate) async fn run<B>(
     if leaving {
         counters.dropped_at_close(u64::try_from(unwritten + held).unwrap_or(u64::MAX));
     }
-    drop(slot);
 }
 
 /// The frame `event` is written as on a connection at `version`,
@@ -849,7 +858,7 @@ where
     /// panicked is answered `Internal` as the loop answers it, and an
     /// aborted one still running is answered only by the `close`
     /// (`a_request_id_reused_while_outstanding_closes_the_connection`).
-    async fn end(mut self, end: End, until: tokio::time::Instant) -> usize {
+    async fn end(mut self, end: End, until: tokio::time::Instant, place: &Place) -> usize {
         let leaving = matches!(end, End::Left);
         let close = match end {
             End::Gone | End::Stalled => None,
@@ -903,6 +912,14 @@ where
                 remainder = taken;
             }
         }
+        // Its calls aborted and its session closed, the connection is no
+        // longer served: the place is marked so HERE, before the hand-over,
+        // the owed frames, the close and the lanes' drop, any of which may
+        // let the writer finish and end the stream -- marked after `end`
+        // returned, a writer on another worker could shut first and the
+        // client be refused its next open (#817 round 2, F3;
+        // `the_place_is_ended_before_the_writer_is_let_finish`).
+        place.ended();
         let handed = if leaving {
             hand_remainder(
                 &self.lanes,
@@ -986,13 +1003,28 @@ async fn sleep_until(at: Option<tokio::time::Instant>) {
 mod tests {
     #![allow(clippy::expect_used, clippy::panic)]
     use super::*;
-    use crate::admission::Limits;
+    use crate::admission::{Limits, Slots};
     use crate::fake::{Fake, FakeAdmin, FakeSession, peer};
     use crate::hello::{KeepalivePolicy, WRITE_STALL};
-    use interweave_local_client_api::AdminCapability;
+    use interweave_local_client_api::{AdminCapability, SessionRequest};
 
     fn answer(id: &str) -> ResponseFrame {
         ResponseFrame::failure(RequestId::new(id).expect("an id"), TransportError::Internal)
+    }
+
+    fn shared(state: watch::Receiver<Option<ServerState>>) -> Arc<Shared> {
+        Arc::new(Shared {
+            config: ServerConfig {
+                peer: peer(),
+                limits: Limits::default(),
+                keepalive: KeepalivePolicy::default(),
+                shutdown_grace: Duration::from_secs(5),
+                command_deadline: Duration::from_secs(10),
+                write_stall: WRITE_STALL,
+            },
+            counters: Arc::default(),
+            state,
+        })
     }
 
     /// An admin connection over a control lane of `capacity`, `filled`
@@ -1015,18 +1047,7 @@ mod tests {
             .expect("an admin port");
         let mut connection = Connection {
             lanes: Lanes { control, events },
-            shared: Arc::new(Shared {
-                config: ServerConfig {
-                    peer: peer(),
-                    limits: Limits::default(),
-                    keepalive: KeepalivePolicy::default(),
-                    shutdown_grace: Duration::from_secs(5),
-                    command_deadline: Duration::from_secs(10),
-                    write_stall: WRITE_STALL,
-                },
-                counters: Arc::default(),
-                state,
-            }),
+            shared: shared(state),
             port: Port::Admin(Arc::new(admin)),
             version: IpcVersion { major: 3, minor: 0 },
             in_flight: JoinSet::new(),
@@ -1053,6 +1074,120 @@ mod tests {
         (connection, rx)
     }
 
+    /// A place whose slot nothing else is counted against.
+    fn unbounded_place() -> Arc<Place> {
+        let slots = Slots::new(Limits::default(), Arc::default());
+        Place::new(
+            slots
+                .admit(Some(0), 0, AuthorityDomain::Admin)
+                .expect("a slot"),
+        )
+    }
+
+    /// An admin place at a limit of one whose writer is already done (its
+    /// half dropped): the slot goes the moment the place is marked ended.
+    fn written_place() -> (Arc<Slots>, Arc<Place>) {
+        let slots = Slots::new(
+            Limits {
+                max_clients: 16,
+                max_admin_clients: 1,
+            },
+            Arc::default(),
+        );
+        let place = Place::new(
+            slots
+                .admit(Some(0), 0, AuthorityDomain::Admin)
+                .expect("the one admin slot"),
+        );
+        drop(Releasing::new(tokio::io::sink(), Arc::clone(&place)));
+        assert!(
+            slots.admit(Some(0), 0, AuthorityDomain::Admin).is_err(),
+            "the control: held until the connection has ended"
+        );
+        (slots, place)
+    }
+
+    /// `end` marks the connection's place ended before the hand-over --
+    /// and so before the owed frames, the
+    /// close and the lanes' drop, which come after it and may let the
+    /// writer finish and end the stream. A leaving data connection whose
+    /// event lane the writer has not emptied waits in its hand-over (the
+    /// control: `end` is still running), and the place is already free
+    /// while it waits. Mutation: the mark moved after the hand-over, or
+    /// after `end` returned (#817 round 2, F3; round 3, F4). That the mark
+    /// comes only after the session's close is not this test's: the fake
+    /// closes at once here, and the order is pinned by
+    /// `a_stalled_connection_keeps_its_place_until_its_session_closed`.
+    #[tokio::test]
+    async fn the_place_is_ended_before_the_writer_is_let_finish() {
+        let (slots, place) = written_place();
+        let fake = Fake::default();
+        let session = fake
+            .open(SessionRequest::new("diag", None, [DataCapability::Commands]).expect("request"))
+            .await
+            .expect("a session");
+        let (control, _control) = mpsc::channel(4);
+        let (events, _events) = mpsc::channel(1);
+        events
+            .try_send(Frame::Response(answer("unread")))
+            .expect("room");
+        let (_, state) = watch::channel(None);
+        let connection = Connection::<FakeSession, FakeAdmin> {
+            lanes: Lanes { control, events },
+            shared: shared(state),
+            port: Port::Data(Arc::new(session)),
+            version: IpcVersion { major: 3, minor: 0 },
+            in_flight: JoinSet::new(),
+            outbox: VecDeque::new(),
+            tasks: HashMap::new(),
+            flight: HashMap::new(),
+            pending: VecDeque::new(),
+            keepalive: None,
+            sequence: 0,
+        };
+        let marked = Arc::clone(&place);
+        let ending = tokio::spawn(async move {
+            connection
+                .end(
+                    End::Left,
+                    tokio::time::Instant::now() + Duration::from_secs(30),
+                    &marked,
+                )
+                .await
+        });
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        while slots.admit(Some(0), 0, AuthorityDomain::Admin).is_err() {
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "the place was not freed while the hand-over waited"
+            );
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert!(
+            !ending.is_finished(),
+            "the control: the hand-over still waits"
+        );
+        assert_eq!(fake.script().closed, 1, "the session was closed");
+        ending.abort();
+    }
+
+    /// With nothing to hand over, the place is free once `end` returns,
+    /// and the close still goes after the owed answer.
+    #[tokio::test]
+    async fn an_admin_end_frees_a_written_place() {
+        let (slots, place) = written_place();
+        let (connection, rx) = ending(3, 0).await;
+        connection
+            .end(
+                End::Close(TransportError::ShuttingDown),
+                tokio::time::Instant::now(),
+                &place,
+            )
+            .await;
+        assert!(slots.admit(Some(0), 0, AuthorityDomain::Admin).is_ok());
+        assert_eq!(drained(rx), ["a", "close ShuttingDown"]);
+    }
+
     fn drained(mut rx: mpsc::Receiver<Frame>) -> Vec<String> {
         std::iter::from_fn(|| rx.try_recv().ok())
             .map(|frame| match frame {
@@ -1075,6 +1210,7 @@ mod tests {
             .end(
                 End::Close(TransportError::ShuttingDown),
                 tokio::time::Instant::now(),
+                &unbounded_place(),
             )
             .await;
         assert_eq!(drained(rx), ["f0", "f1", "close ShuttingDown"]);
@@ -1084,6 +1220,7 @@ mod tests {
             .end(
                 End::Close(TransportError::ShuttingDown),
                 tokio::time::Instant::now(),
+                &unbounded_place(),
             )
             .await;
         assert_eq!(drained(rx), ["f0", "f1", "a", "close ShuttingDown"]);
@@ -1094,6 +1231,7 @@ mod tests {
             connection.end(
                 End::Close(TransportError::ShuttingDown),
                 tokio::time::Instant::now(),
+                &unbounded_place(),
             ),
         )
         .await

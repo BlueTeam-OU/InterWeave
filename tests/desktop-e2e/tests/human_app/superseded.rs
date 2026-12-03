@@ -329,6 +329,16 @@ impl<P: AdminPort + Sync> AdminPort for HeldPort<P> {
     fn shutdown(&self, grace: Duration) -> impl Future<Output = Result<(), TransportError>> + Send {
         self.port.shutdown(grace)
     }
+
+    /// The held IPC port's own close: on the trait's default the holder
+    /// would answer `Ok` before the daemon freed the place
+    /// (`LOCAL-CLIENT.md` §5, A 2026-12-02).
+    fn close(self) -> impl Future<Output = Result<(), TransportError>> + Send
+    where
+        Self: Sized,
+    {
+        self.port.close()
+    }
 }
 
 // --- the client ----------------------------------------------------------

@@ -41,6 +41,9 @@ pub(crate) struct Script {
     pub(crate) leased: BTreeSet<String>,
     /// Sessions closed.
     pub(crate) closed: usize,
+    /// Session closes begun: one counted here and not yet in `closed` is
+    /// a close still running.
+    pub(crate) closing: usize,
     /// When set, `send_direct` waits for this before answering.
     pub(crate) hold_send: Option<Arc<tokio::sync::Notify>>,
     /// The status `admin.status` reports.
@@ -257,7 +260,11 @@ impl DataSessionPort for FakeSession {
     /// one step, under the script's lock, as the runtime's one command
     /// does (`LOCAL-CLIENT.md`, A 2026-11-28).
     async fn close(self) -> Result<Vec<SessionEvent>, interweave_local_client_api::CloseError> {
-        let delay = self.fake.script().close_delay;
+        let delay = {
+            let mut script = self.fake.script();
+            script.closing += 1;
+            script.close_delay
+        };
         tokio::time::sleep(delay).await;
         let mut script = self.fake.script();
         script.closed += 1;

@@ -97,6 +97,54 @@ pub struct RemoveDialogView {
     pub remove: DialogRemove,
 }
 
+/// Identities §7's Remove list: what goes, the may-have-reached line when
+/// its count is not zero, and what others keep. The one builder of it, so
+/// the Replace dialog's removal says exactly what Remove's says
+/// (identity-key §5.2;
+/// `the_replace_dialogs_remove_list_is_removes_own`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct RemoveList {
+    pub(crate) loses: Vec<Said>,
+    pub(crate) may_have_reached: Option<Said>,
+    pub(crate) others_keep: Said,
+}
+
+impl RemoveList {
+    /// The list naming `name` (isolated), with `may_have_reached` the
+    /// messages waiting to be sent that may already have arrived.
+    pub(crate) fn of(name: &str, may_have_reached: u64) -> Self {
+        let naming = |text| Said::of(text).with("identity", name.to_owned());
+        Self {
+            loses: vec![
+                Said::of(UiText::IdentityRemoveLoses),
+                naming(UiText::IdentityRemoveLosesConversations),
+                naming(UiText::IdentityRemoveLosesContacts),
+                naming(UiText::IdentityRemoveLosesTrust),
+                naming(UiText::IdentityRemoveLosesCard),
+                naming(UiText::IdentityRemoveKey),
+                naming(UiText::IdentityRemoveLosesReach),
+            ],
+            may_have_reached: (may_have_reached > 0).then(|| {
+                Said::of(by_count(
+                    may_have_reached,
+                    UiText::IdentityRemoveMayHaveReachedOne,
+                    UiText::IdentityRemoveMayHaveReached,
+                ))
+                .with("n", may_have_reached.to_string())
+            }),
+            others_keep: naming(UiText::IdentityRemoveOthersKeep),
+        }
+    }
+
+    /// Its lines in the order they are read.
+    pub(crate) fn lines(self) -> impl Iterator<Item = Said> {
+        self.loses
+            .into_iter()
+            .chain(self.may_have_reached)
+            .chain(std::iter::once(self.others_keep))
+    }
+}
+
 /// The dialog open on one identity.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct RemoveDialog {
@@ -146,27 +194,13 @@ impl RemoveDialog {
     }
 
     pub(crate) fn view(&self) -> RemoveDialogView {
+        let list = RemoveList::of(&self.name, self.may_have_reached);
         RemoveDialogView {
             key: self.key.clone(),
             title: self.naming(UiText::IdentityRemoveTitle),
-            loses: vec![
-                Said::of(UiText::IdentityRemoveLoses),
-                self.naming(UiText::IdentityRemoveLosesConversations),
-                self.naming(UiText::IdentityRemoveLosesContacts),
-                self.naming(UiText::IdentityRemoveLosesTrust),
-                self.naming(UiText::IdentityRemoveLosesCard),
-                self.naming(UiText::IdentityRemoveKey),
-                self.naming(UiText::IdentityRemoveLosesReach),
-            ],
-            may_have_reached: (self.may_have_reached > 0).then(|| {
-                Said::of(by_count(
-                    self.may_have_reached,
-                    UiText::IdentityRemoveMayHaveReachedOne,
-                    UiText::IdentityRemoveMayHaveReached,
-                ))
-                .with("n", self.may_have_reached.to_string())
-            }),
-            others_keep: self.naming(UiText::IdentityRemoveOthersKeep),
+            loses: list.loses,
+            may_have_reached: list.may_have_reached,
+            others_keep: list.others_keep,
             cancel: DialogCancel {
                 text: UiText::Cancel,
                 enabled: !self.running,

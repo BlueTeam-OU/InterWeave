@@ -15,17 +15,20 @@
 //! libp2p, a daemon or IPC, and nothing claims more than the transport
 //! proved: `Accepted` is remote queue admission, never read or seen.
 
+mod admin_budget;
 mod admin_call;
 mod backoff;
 mod client;
 mod endpoint_admin;
 mod identity_add;
 mod identity_remove;
+mod identity_replace;
 mod problem;
 mod queue;
 mod settings_acts;
 mod trust;
 
+pub use admin_budget::{AdminBudget, BUDGET_WHEN_UNKNOWN, BudgetedPort, budget_for};
 pub use admin_call::ADD_WAIT_MS;
 pub use client::{
     AssertingBinding, CancelledSend, ClientConfig, OPEN_WAIT_MS, STATUS_WAIT_MS, SessionBinding,
@@ -38,6 +41,10 @@ pub use identity_add::{
 };
 pub use identity_remove::{
     IdentityRows, KeysTaken, Removal, RemoveEnd, RowsDeleted, RowsKept, Stopped, begin_remove,
+};
+pub use identity_replace::{
+    CopyEnd, CopyStop, MintObserver, MintPoint, OtherIdentity, ReadingOthers, Replace,
+    ReplaceOutcome, ReplaceStore, TrustCopy, TrustFullLine, which_line,
 };
 pub use settings_acts::{
     ChangingAddresses, ReadingAddresses, ReadingOwnAddresses, ReadingTrust, SettingTrust,

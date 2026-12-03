@@ -21,6 +21,11 @@
 //! [`PATIENCE`] and panics naming its step past it, so a driver or
 //! stop-order regression fails the case by name rather than hanging it
 //! until the CI job is killed (`within`'s tests).
+//!
+//! [`TrustedQuerier`] is the far side of gate (b)'s other half: a second
+//! composed runtime the served home trusts, which asks the home's
+//! directory (`/interweave/endpoints/1.0.0`) over a real connection what
+//! it advertises to a trusted peer.
 
 use std::future::Future;
 use std::path::PathBuf;
@@ -31,18 +36,21 @@ use interweave_ipc_server::{
     bind_replacing_stale, serve_handing_over,
 };
 use interweave_local_client_api::{
-    AdminBinding as _, AdminCapability, AdminPort as _, EndpointAdminView,
+    AdminBinding as _, AdminCapability, AdminPort as _, DataCapability, DataSessionBinding as _,
+    DataSessionPort as _, EndpointAdminView, SessionRequest,
 };
 use interweave_profile_config::endpoint_overlay::EndpointOverlay;
 use interweave_profile_config::{DAEMON_LOCK_WAIT, ProfileConfig, ProfileLock, profile_format};
 use interweave_profile_identity::ProfileIdentity;
-use interweave_transport_api::{EndpointId, TransportError};
+use interweave_transport_api::{
+    EndpointId, TransportError, TransportEvent, TransportIdentity, TransportRuntime as _,
+};
 use interweave_transport_composition::{ComposedRuntime, CompositionOptions, SHUTDOWN_GRACE};
 pub use interweave_transport_composition::{OverlayFault, PublishHold};
 use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
 
-use super::{Home, PATIENCE};
+use super::{Home, PATIENCE, free_port};
 
 /// The daemon's request deadline when a request names none
 /// (`TRANSPORT.md`: 10 s), as `apps/transport-daemon` sets it.
@@ -288,6 +296,143 @@ impl ServedRuntime {
             let _ = std::fs::remove_file(socket);
         }
         drop(lock);
+    }
+}
+
+/// A peer the served home trusts and that trusts it back: its own key,
+/// made first so the served home's profile can allowlist it
+/// (`example("human-desktop.yaml", querier.peer(), ..)`), and its own
+/// home holding the shipped desktop example with the served home as its
+/// one allowed peer and its one static entry.
+///
+/// Each [`Self::list`] composes a FRESH runtime under the same key,
+/// connects it to the served home over TCP, asks once and stops it. So
+/// a querier outlives a [`ServedRuntime::stop`] and asks the next start
+/// on the same home as it asked the first (`served_runtime`'s
+/// `a_trusted_peer_is_listed_no_identity_after_a_restart`), and each
+/// answer crosses the wire: a runtime keeps a directory for its TTL
+/// (`query_endpoints`, `cached`), which across a `set_advertise` or a
+/// restart would answer what the home advertised before (the control in
+/// `a_trusted_peer_is_listed_no_unadvertised_identity_while_leased`
+/// asks again after a `set_advertise`).
+///
+/// Both ends listen on loopback. ADR-0052 refuses a loopback address a
+/// PEER supplies, at its learn sites; the querier's route to the home is
+/// its own profile's static-bootstrap entry, an operator input outside
+/// that boundary, and the home answers on the connection the querier
+/// made, having no route to the querier of its own. The automated-client
+/// suite's two daemons connect on loopback the same way.
+pub struct TrustedQuerier {
+    home: Home,
+    peer: TransportIdentity,
+}
+
+impl Default for TrustedQuerier {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl TrustedQuerier {
+    /// A querier with a freshly generated key in a home of its own.
+    #[must_use]
+    pub fn new() -> Self {
+        let home = Home::new("human-desktop");
+        let peer = home.write_key();
+        Self { home, peer }
+    }
+
+    /// The querier's `PeerId`, for the served home's allowlist.
+    #[must_use]
+    pub fn peer(&self) -> &TransportIdentity {
+        &self.peer
+    }
+
+    /// The `EndpointId`s `served`'s directory lists to this trusted peer:
+    /// a fresh runtime composed from the querier's home, connected to
+    /// `served`'s first listening address, asked through a data session
+    /// holding `endpoints.query` (`query_endpoints(served's PeerId)`),
+    /// then stopped. What the home lists is `EndpointRegistry::advertised_for`'s:
+    /// an endpoint enabled, advertised, LEASED, and admitted by its inbound
+    /// set -- an added endpoint's own set starts empty and admits no one
+    /// until `admin.trust.set` writes a peer into it.
+    ///
+    /// # Errors
+    /// The query's own error, as the session answered it. An error is
+    /// never read as an empty list: `Ok(vec![])` is the home's answer
+    /// that it advertises nothing to this peer (`served_runtime`'s
+    /// `an_untrusted_querier_is_answered_an_error_not_an_empty_list`).
+    ///
+    /// # Panics
+    /// At a step of the querier's own that fails or is not done within
+    /// [`PATIENCE`], naming it: the compose, the connection to `served`,
+    /// the session, the answer, the stop. A connection that never comes
+    /// or a query that never answers is not an answer.
+    pub async fn list(
+        &mut self,
+        served: &ServedRuntime,
+    ) -> Result<Vec<EndpointId>, TransportError> {
+        let home_peer = served.runtime().local_identity().peer;
+        let at = served
+            .runtime()
+            .listening()
+            .first()
+            .expect("the served home listens");
+        let route = format!("{at}/p2p/{}", home_peer.as_str());
+        let listen = format!(
+            "/ip4/127.0.0.1/tcp/{}",
+            free_port(std::net::Ipv4Addr::LOCALHOST)
+        );
+        self.home.write_config(&super::example(
+            "human-desktop.yaml",
+            &home_peer,
+            &listen,
+            Some(&route),
+        ));
+        let paths = &self.home.paths;
+        let profile = ProfileConfig::load(paths).expect("the querier's profile");
+        let identity =
+            ProfileIdentity::load(&profile.identity.key_file_in(paths)).expect("the querier's key");
+        let mut runtime = within(
+            "the querier composes",
+            Box::pin(ComposedRuntime::start(
+                &identity,
+                &profile,
+                CompositionOptions::from_profile(&profile, paths),
+            )),
+        )
+        .await
+        .expect("the querier composes");
+        within("the querier connects to the served home", async {
+            loop {
+                match runtime.next_event().await {
+                    Some(TransportEvent::PeerConnected { peer, .. }) if peer == home_peer => break,
+                    Some(_) => {}
+                    None => panic!("the querier's runtime ended before it connected"),
+                }
+            }
+        })
+        .await;
+        let session = within(
+            "the querier's session",
+            runtime.sessions().open(
+                SessionRequest::new("human-client", None, [DataCapability::EndpointsQuery])
+                    .expect("a session request"),
+            ),
+        )
+        .await
+        .expect("the querier's session opens");
+        let answer = within(
+            "the served home's directory answers",
+            session.query_endpoints(home_peer),
+        )
+        .await
+        .map(|directory| directory.endpoints);
+        drop(session);
+        within("the querier stops", runtime.stop())
+            .await
+            .expect("the querier stops");
+        answer
     }
 }
 

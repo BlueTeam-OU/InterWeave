@@ -344,7 +344,8 @@ async fn walked_with_a_send_midway(rows: &[Row]) -> (Vec<String>, Vec<String>) {
 /// handed over.
 #[tokio::test]
 async fn a_row_committed_mid_walk_prints_after_the_walks_last_row() {
-    let (texts, mut expected) = walked_with_a_send_midway(&rows(HELD_ROW_CAP + 100, 0)).await;
+    let (texts, mut expected) =
+        Box::pin(walked_with_a_send_midway(&rows(HELD_ROW_CAP + 100, 0))).await;
     expected.push("late".to_owned());
     assert_eq!(texts, expected);
 }
@@ -362,7 +363,7 @@ async fn a_row_committed_mid_walk_drawn_before_the_cursor_prints_last() {
             kept: false,
         })
         .collect();
-    let (texts, mut expected) = walked_with_a_send_midway(&ahead).await;
+    let (texts, mut expected) = Box::pin(walked_with_a_send_midway(&ahead)).await;
     expected.push("late".to_owned());
     assert_eq!(texts, expected);
 }

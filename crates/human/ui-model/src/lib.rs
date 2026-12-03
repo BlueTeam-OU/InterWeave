@@ -24,6 +24,7 @@ mod identity_default;
 mod identity_flow;
 mod identity_profile;
 mod identity_remove;
+mod identity_replace;
 mod labels;
 mod look;
 mod migrated;
@@ -58,6 +59,11 @@ pub use identity_flow::{
 };
 pub use identity_profile::{ProfileEndpoint, ProfileFacts};
 pub use identity_remove::{DialogCancel, DialogRemove, RemoveDialogView, RemoveEnding};
+pub use identity_replace::{
+    BlockLine, ReplaceAction, ReplaceActionKind, ReplaceBlockView, ReplaceDialogKind,
+    ReplaceDialogView, ReplaceStanding, SHARE_AGAIN_LIMIT, ShareAgainEntry, ShareAgainView,
+    TrustLineKind, told_of,
+};
 /// The store row an intent names, as the model hands it to a view.
 pub use interweave_human_core::RowId;
 pub use labels::{

@@ -14,7 +14,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use interweave_local_client_api::{
-    AdminBinding, AdminCapability, AdminPort, TrustChange, TrustDirection, TrustedPeer,
+    AdminBinding, AdminCapability, AdminPort, EndpointSetKind, TrustChange, TrustDirection,
+    TrustedPeer,
 };
 use interweave_transport_api::{EndpointId, TransportError, TransportIdentity};
 
@@ -108,6 +109,16 @@ impl NodePeer {
     }
 }
 
+/// One identity's trust as its two `admin.trust.list` answers gave it.
+pub(crate) struct HeldTrust {
+    /// The set kind the inbound answer carried.
+    pub(crate) inbound: EndpointSetKind,
+    /// The set kind the outbound answer carried.
+    pub(crate) outbound: EndpointSetKind,
+    /// The peers both answers hold, in the inbound answer's order.
+    pub(crate) both: Vec<TrustedPeer>,
+}
+
 /// One administrative connection holding `admin.trust` alone, bound to
 /// one identity's endpoint: the port is never handed out, and its only
 /// calls are the identity's read and write.
@@ -151,6 +162,14 @@ impl<P: AdminPort> IdentityTrustPort<P> {
     /// future `Send` only for a port that is also `Sync`, and the settings
     /// acts hold it as a `Send` future across turns (`settings_acts.rs`).
     pub(crate) async fn read(self) -> (Self, Result<Vec<TrustedPeer>, TransportError>) {
+        let (port, held) = self.read_held().await;
+        (port, held.map(|held| held.both))
+    }
+
+    /// [`Self::read`]'s peers with the set kind each of the two answers
+    /// carried, which "Which line shows" reads (`design/2026-10-24-identity-key.md`
+    /// §5.3; architect-cto's ruling R1, 2026-12-01).
+    pub(crate) async fn read_held(self) -> (Self, Result<HeldTrust, TransportError>) {
         let inbound = match self
             .port
             .endpoint_trust(self.endpoint.clone(), TrustDirection::Inbound)
@@ -169,12 +188,29 @@ impl<P: AdminPort> IdentityTrustPort<P> {
         };
         let held: BTreeSet<&TransportIdentity> =
             outbound.allowed.iter().map(|row| &row.peer).collect();
-        let rows = inbound
+        let both = inbound
             .allowed
             .into_iter()
             .filter(|row| held.contains(&row.peer))
             .collect();
-        (self, Ok(rows))
+        (
+            self,
+            Ok(HeldTrust {
+                inbound: inbound.set,
+                outbound: outbound.set,
+                both,
+            }),
+        )
+    }
+
+    /// The same connection, bound to another identity's endpoint: a
+    /// Replace's trust copy reads the old identity and writes the new one
+    /// on one connection (`identity_replace.rs`). The port stays private.
+    pub(crate) fn rebind(self, endpoint: EndpointId) -> Self {
+        Self {
+            port: self.port,
+            endpoint,
+        }
     }
 
     /// Write `peer` into, or out of, both members of the identity's set;

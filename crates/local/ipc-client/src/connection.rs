@@ -60,6 +60,13 @@ const DRAIN_BUDGET: usize = 1024 * 1024;
 /// bounds. Held above the bound by
 /// `the_clients_close_wait_outlasts_the_servers_bound`
 /// (`tests/local-client-conformance`, which sees both sides).
+///
+/// An admin port's close waits the same (`LOCAL-CLIENT.md` §5, A
+/// 2026-12-02). It hands nothing over, so a healthy server ends it as soon
+/// as its calls in flight are aborted, but the server's bound is the same
+/// one, and a shorter wait would only answer `Timeout` for a place the
+/// server is still about to free: past the wait the caller goes on as
+/// after a drop either way.
 pub const CLOSE_WAIT: Duration = Duration::from_secs(10);
 
 /// What the writer is handed: frames already encoded, each by the code

@@ -1184,3 +1184,9 @@ async fn a_later_ports_write_supersedes_an_older_ports() {
     let p = pair();
     suite::a_later_ports_write_supersedes_an_older_ports(&p.a).await;
 }
+
+#[tokio::test]
+async fn item_16_an_admin_close_frees_its_place() {
+    let p = pair();
+    suite::an_admin_close_frees_its_place(&p.a, suite::AdminLimit::Unbounded).await;
+}

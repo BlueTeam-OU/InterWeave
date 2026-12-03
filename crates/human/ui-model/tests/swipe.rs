@@ -1439,3 +1439,142 @@ fn a_copy_is_confirmed_with_no_undo_and_its_closing_moves_no_focus() {
         "its closing names no focus target: the view keeps the button's"
     );
 }
+
+/// A replacement's step 3 (design/2026-10-24-identity-key.md §5.3,
+/// acceptance 26): an own card row withdrawn -- a Cancelled no person
+/// asked for, with no record kept -- leaves the list with no snackbar of
+/// its own, and the open Cancel snackbar of another own card row closes
+/// with its Undo, which would restore nothing now. Mutation: the
+/// withdrawal opening its own snackbar, as a person's Cancel does.
+#[test]
+fn a_withdrawn_card_row_closes_a_card_rows_cancel_snackbar() {
+    use interweave_human_ui_model::SentCard;
+    let p = peer();
+    let k = key(&p);
+    let mut model = UiModel::new();
+    let card = SentCard {
+        name: "Ada".to_owned(),
+        photo: None,
+    };
+    for n in [1, 2] {
+        model.card_queued(
+            row(n),
+            k.clone(),
+            format!("{:032x}", 1000 + n),
+            card.clone(),
+            10 + u64::try_from(n).expect("small"),
+        );
+    }
+    model.cancel_requested(row(1));
+    cancel(&mut model, 1, true);
+    let up = model.snackbar().expect("the person's Cancel confirmed");
+    assert!(up.undo, "with its Undo");
+    status(
+        &mut model,
+        2,
+        OutboundStatus::Cancelled {
+            may_have_reached: false,
+        },
+    );
+    model.cancelled(row(2), false);
+    assert_eq!(model.snackbar(), None, "closed, no snackbar of its own");
+    assert!(shown(&model, &k).is_empty(), "both rows gone");
+}
+
+/// A replacement's step 3 withdraws an own card row with no Undo: focus
+/// inside that row moves as a person's Cancel moves it -- to the next
+/// message, else the one before, else the header -- and nowhere when it
+/// was elsewhere, the model naming the row it took. Mutation: the
+/// withdrawal naming no focus (the build before) -- no outcome of it.
+#[test]
+fn a_withdrawn_card_row_moves_focus_that_was_in_it() {
+    use interweave_human_ui_model::SentCard;
+    let p = peer();
+    let k = key(&p);
+    let mut model = UiModel::new();
+    let before = read(&mut model, &p, 1, 1);
+    let card = SentCard {
+        name: "Ada".to_owned(),
+        photo: None,
+    };
+    let withdraw = |model: &mut UiModel, n: i64| {
+        status(
+            model,
+            n,
+            OutboundStatus::Cancelled {
+                may_have_reached: false,
+            },
+        );
+        model.cancelled(row(n), false);
+    };
+    for n in [2, 3] {
+        model.card_queued(
+            row(n),
+            k.clone(),
+            format!("{:032x}", 1000 + n),
+            card.clone(),
+            10 + u64::try_from(n).expect("small"),
+        );
+    }
+    let [_, second, third] = shown(&model, &k)[..] else {
+        panic!("three rows: {:?}", shown(&model, &k));
+    };
+    let was = model.outcome().map(|o| o.id);
+    withdraw(&mut model, 2);
+    let outcome = model.outcome().expect("the withdrawal's");
+    assert_ne!(Some(outcome.id), was, "a new one, for the view to act on");
+    assert_eq!(outcome.announce, None, "a withdrawal says nothing here");
+    assert_eq!(outcome.moves_from, Some(FocusTarget::Item(second)));
+    assert_eq!(outcome.focus, Some(FocusTarget::Item(third)), "the next");
+    withdraw(&mut model, 3);
+    let outcome = model.outcome().expect("the withdrawal's");
+    assert_eq!(outcome.moves_from, Some(FocusTarget::Item(third)));
+    assert_eq!(
+        outcome.focus,
+        Some(FocusTarget::Item(before)),
+        "the one before"
+    );
+    let mut model = UiModel::new();
+    model.card_queued(row(4), k.clone(), format!("{:032x}", 1004), card, 20);
+    withdraw(&mut model, 4);
+    assert_eq!(
+        model.outcome().and_then(|o| o.focus.clone()),
+        Some(FocusTarget::Header(k)),
+        "no row left: the header"
+    );
+}
+
+/// A replacement's step 3 lets go of every own card row's Undo whether or
+/// not a row is left to withdraw (identity-key §5.3): told so, the open
+/// Cancel snackbar of a card row closes with its Undo, and one of a text
+/// row stays. Mutation: the telling a no-op -- the card row's snackbar
+/// stays up with an Undo that restores nothing.
+#[test]
+fn a_card_rows_undo_let_go_closes_its_snackbar() {
+    use interweave_human_ui_model::SentCard;
+    let p = peer();
+    let k = key(&p);
+    let mut model = UiModel::new();
+    pending(&mut model, &p, 1, 1);
+    cancel(&mut model, 1, true);
+    assert!(model.snackbar().expect("a text row's Cancel").undo);
+    model.card_undos_withdrawn();
+    assert!(model.snackbar().is_some(), "a text row's: it stays");
+
+    let mut model = UiModel::new();
+    model.card_queued(
+        row(2),
+        k,
+        format!("{:032x}", 1002),
+        SentCard {
+            name: "Ada".to_owned(),
+            photo: None,
+        },
+        10,
+    );
+    model.cancel_requested(row(2));
+    cancel(&mut model, 2, true);
+    assert!(model.snackbar().expect("the card row's Cancel").undo);
+    model.card_undos_withdrawn();
+    assert_eq!(model.snackbar(), None, "closed with its Undo");
+}

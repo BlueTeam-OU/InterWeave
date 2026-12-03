@@ -1692,6 +1692,93 @@ mod tests {
         }
     }
 
+    /// A connection whose writer gave up on a client that stopped reading
+    /// keeps its place until the connection has ended: while its session's
+    /// close is still running, an open at `max_clients` 1 is refused
+    /// `Overloaded`, and once the close is done the place is free again
+    /// (`LOCAL-IPC.md` §Multiple clients, A 2026-12-02; the place's rule,
+    /// `admission::Place`). The window is real: the session's close begins
+    /// only after `serve` saw the writer's end, so the refused probe is
+    /// made after the writer gave up and before the session closed, and
+    /// the admitted one is the control that the probe can be admitted.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_stalled_connection_keeps_its_place_until_its_session_closed() {
+        let fake = Fake::default();
+        fake.script().close_delay = Duration::from_secs(2);
+        let mut config = config();
+        config.limits = Limits {
+            max_clients: 1,
+            max_admin_clients: 1,
+        };
+        config.write_stall = Duration::from_millis(300);
+        let harness = Harness::start(&fake, config);
+        let socket = &harness.paths.data;
+        let mut deaf = Client::connect(socket).await;
+        deaf.hello(DATA).await;
+        let unknown = encode_frame(r#"{"type":"request","id":"x","method":"no.such.method"}"#)
+            .expect("frame");
+        let flood: Vec<u8> = unknown
+            .iter()
+            .copied()
+            .cycle()
+            .take(unknown.len() * 40_000)
+            .collect();
+        let mut write = deaf.write;
+        let flooding = tokio::spawn(async move {
+            // The server stops reading once it gives up: the write may
+            // block or fail, which is not what is judged.
+            let _ = tokio::io::AsyncWriteExt::write_all(&mut write, &flood).await;
+            write
+        });
+        let deadline = tokio::time::Instant::now() + PATIENCE;
+        while fake.script().closing == 0 {
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "the stalled connection was never ended"
+            );
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let probe = |label: &'static str| async move {
+            let mut next = Client::connect(socket).await;
+            let _ = tokio::io::AsyncWriteExt::write_all(
+                &mut next.write,
+                &encode_frame(DATA_QUIET).expect("frame"),
+            )
+            .await;
+            let reply = next.next_reply().await;
+            (label, reply)
+        };
+        let (label, refused) = probe("while the session's close runs").await;
+        assert_eq!(fake.script().closed, 0, "{label}: the window had closed");
+        match refused {
+            Some(Frame::Close(close)) if close.code == TransportError::Overloaded => {}
+            other => panic!("{label}: refused Overloaded, got {other:?}"),
+        }
+        while fake.script().closed == 0 {
+            assert!(
+                tokio::time::Instant::now() < deadline + Duration::from_secs(2),
+                "the session's close never finished"
+            );
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let deadline = tokio::time::Instant::now() + PATIENCE;
+        loop {
+            match probe("after the close").await {
+                (_, Some(Frame::HelloResponse(_))) => break,
+                (_, Some(Frame::Close(close))) if close.code == TransportError::Overloaded => {}
+                (label, other) => panic!("{label}: the place frees, got {other:?}"),
+            }
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "the place was never freed"
+            );
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        flooding.abort();
+        drop(deaf.reader);
+        harness.stop().await;
+    }
+
     /// A port call that panics is answered `Internal`, once, and the
     /// connection goes on.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

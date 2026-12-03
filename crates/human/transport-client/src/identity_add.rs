@@ -96,10 +96,12 @@ impl PendingAddStore for HumanStore {
 }
 
 /// What an add writes on this device, lent for one call: the store that
-/// holds the pending-add record, and where an identity's key file is
-/// kept and under whose custody (ADR-0063; `identity_key`).
-pub struct Local<'a, S: PendingAddStore + ?Sized> {
-    /// The store holding the pending-add record.
+/// holds the record the act writes -- the pending-add record here
+/// ([`PendingAddStore`]), the replaces record for a Replace
+/// (`identity_replace.rs`'s `ReplaceStore`) -- and where an identity's
+/// key file is kept and under whose custody (ADR-0063; `identity_key`).
+pub struct Local<'a, S: ?Sized> {
+    /// The store holding the act's record.
     pub store: &'a mut S,
     /// The profile whose `endpoint-keys/` holds the key file.
     pub paths: &'a ProfilePaths,
@@ -159,7 +161,7 @@ pub enum Left {
 }
 
 /// Why an add ended without an answer the daemon gave.
-enum AddFailure {
+pub(crate) enum AddFailure {
     /// The connection did not open, so the add was not sent
     /// (`an_add_whose_connection_did_not_open_was_not_sent`).
     NotSent,
@@ -167,10 +169,10 @@ enum AddFailure {
     Error(TransportError),
 }
 
-type Adding = Result<EndpointAddChange, AddFailure>;
+pub(crate) type Adding = Result<EndpointAddChange, AddFailure>;
 
 /// The add of `key`'s file under `alias`, on a connection of its own.
-fn add<A: AssertingBinding>(
+pub(crate) fn add<A: AssertingBinding>(
     binding: &Arc<A>,
     key: String,
     alias: String,
@@ -195,7 +197,7 @@ fn add<A: AssertingBinding>(
 /// What a list that answered says of one id (ADR-0061 decision 7, A
 /// 2026-11-26: Found is the id listed while its key file is at its key
 /// path).
-enum Seen {
+pub(crate) enum Seen {
     /// Listed, its key file there; the row's alias.
     Found(Option<String>),
     /// Listed, its key path empty.
@@ -206,7 +208,11 @@ enum Seen {
     Unsure,
 }
 
-fn seen(views: &[EndpointAdminView], endpoint: &EndpointId, paths: &ProfilePaths) -> Seen {
+pub(crate) fn seen(
+    views: &[EndpointAdminView],
+    endpoint: &EndpointId,
+    paths: &ProfilePaths,
+) -> Seen {
     let Some(view) = views.iter().find(|v| v.endpoint == *endpoint) else {
         return Seen::Absent;
     };
@@ -215,6 +221,16 @@ fn seen(views: &[EndpointAdminView], endpoint: &EndpointId, paths: &ProfilePaths
         Ok(false) => Seen::KeyGone,
         Err(_) => Seen::Unsure,
     }
+}
+
+/// The aliases a list's rows hold, each one the profile can parse: what
+/// an alias for a new identity is chosen past (§6.2, "The alias").
+pub(crate) fn aliases_in_use(views: &[EndpointAdminView]) -> Vec<EndpointAlias> {
+    views
+        .iter()
+        .filter_map(|v| v.alias.as_deref())
+        .filter_map(|a| EndpointAlias::parse(a).ok())
+        .collect()
 }
 
 /// Where a running Create is.
@@ -631,11 +647,7 @@ impl<A: AssertingBinding> FormAdd<A> {
         let alias = if let Some(alias) = self.unknown_alias.clone() {
             alias
         } else {
-            let mut in_use: Vec<EndpointAlias> = views
-                .iter()
-                .filter_map(|v| v.alias.as_deref())
-                .filter_map(|a| EndpointAlias::parse(a).ok())
-                .collect();
+            let mut in_use = aliases_in_use(&views);
             in_use.extend(self.refused.iter().cloned());
             match (self.alias_rule)(&self.name, &in_use) {
                 Ok(alias) => alias.as_str().to_owned(),
