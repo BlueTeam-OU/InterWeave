@@ -1180,6 +1180,42 @@ mod tests {
         );
     }
 
+    /// §5.3, step 5 stopped after the rows' delete: the old identity stays
+    /// held, partly removed, and no replace state is told for it (ruling
+    /// Q1). Once the replacement is told done, it holds no standing: Make
+    /// default and Remove are enabled again on every overflow, Remove
+    /// offered on the old identity itself, and focus does not move.
+    /// Mutation: `replace_done` keeping the standing -- `b` stays running
+    /// and Remove is not offered on it.
+    #[test]
+    fn a_replacement_done_with_its_old_identity_held_lets_go_of_it() {
+        let mut m = model(&["a", "b", "c"], &[("b", KeyProblem::Missing)]);
+        let items = |m: &Identities, t| -> Vec<(PageItem, bool)> {
+            m.overflow(&key(t))
+                .into_iter()
+                .map(|i| (i.item, i.disabled))
+                .collect()
+        };
+        m.replace_told(&key("b"), ReplaceStanding::Running);
+        let mut held = holding(&["a", "b", "c"], &[("b", KeyProblem::Missing)]);
+        held[1].state = IdentityState::PartlyRemoved;
+        m.held_changed(held).unwrap();
+        assert_eq!(
+            items(&m, "c"),
+            [(PageItem::MakeDefault, true), (PageItem::Remove, true)],
+            "held off while it runs"
+        );
+        let before = m.focus_request();
+        m.replace_done(&key("b"));
+        assert_eq!(m.replace_block(&key("b")).and_then(|b| b.progress), None);
+        assert_eq!(items(&m, "b"), [(PageItem::Remove, false)]);
+        assert_eq!(
+            items(&m, "c"),
+            [(PageItem::MakeDefault, false), (PageItem::Remove, false)]
+        );
+        assert_eq!(m.focus_request(), before, "focus does not move");
+    }
+
     /// What a replacement shows of an identity goes with it once the held
     /// list drops it: the store's bound is the identities held.
     #[test]

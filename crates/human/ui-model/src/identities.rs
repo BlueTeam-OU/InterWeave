@@ -2249,6 +2249,18 @@ impl Identities {
         self.show_change(Said::of(UiText::IdentityRemoveUnfinishedRows).with("identity", old_name));
     }
 
+    /// The replacement of `old` is done, told to every model whatever
+    /// identity it shows: `old` holds no replacement standing from now
+    /// on, and focus does not move. Step 5 stopped after the rows' delete
+    /// leaves `old` held, partly removed, with no replace state told for
+    /// it (ruling Q1): its standing as it ran is what is dropped here, or
+    /// Make default and Remove would stay held off on every page until
+    /// the next start
+    /// (`a_replacement_done_with_its_old_identity_held_lets_go_of_it`).
+    pub fn replace_done(&mut self, old: &IdentityKey) {
+        self.change.replace.retain(|(k, _)| k != old);
+    }
+
     /// `KeyReplaced` on `key`'s page, this session, until the page is
     /// left.
     #[must_use]
