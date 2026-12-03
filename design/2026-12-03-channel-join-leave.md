@@ -346,9 +346,14 @@ Cancel is shown disabled, and Escape, Back and a tap outside the dialog
 do nothing, until Leave ends. Focus stays on Leave, whose accessible
 name is then `Leaving` ("Leaving {channel}"). A Leave cannot be called
 back halfway: once the stored join is deleted, the channel is left
-(§7.3). Deleting a stored join is a local write, so this state is
-normally too short to see; it is specified for a store that is slow to
-answer.
+(§7.3). **Leave ends when the delete commits** (or fails). The
+session's leave follows it and never holds the dialog (§7.3). The
+delete is bounded as Remove's local steps are (identities §7, "While
+Remove runs"): it begins within 5 seconds of the press or not at all.
+When it waits longer than that on the facade's queue (a command ahead
+of it), it deletes nothing, and Leave ends with `LeaveFailed`, whose
+"Nothing was changed" is then true. Once the delete has begun, it
+waits only for the store's write lock.
 
 **Alternative named:** leave at once, with an Undo snackbar that joins
 again. Rejected. The undo would not restore what Leave ended: posts
@@ -362,7 +367,9 @@ not a way back. So the consequence is stated before the act instead
 
 Leave deletes the stored join, then ends the session's join
 (STATE.md). With no session held, deleting the stored join is the whole
-act, and Leave works.
+act, and Leave works. Done below is shown when the delete commits. The
+session's leave is then sent without the person waiting for it, and
+its outcome is the last bullet's.
 
 - **Done**: the dialog closes, and the snackbar `ConfirmLeft`
   ("Left {channel}"), with no action, shows and is announced politely.
@@ -524,7 +531,9 @@ observable on the running build, on the desktop and on Android.
    session has joined it, and A's has not.
 3. Each grammar refusal of §5.1 shows its reason, writes nothing and
    sends nothing: `Test One` (names the space, at position 5), `.x`,
-   and 129 characters (with the count).
+   129 characters (with the count), and 65 "é", which is refused with
+   `ChannelIdChar` naming "é" at position 1 and never with
+   `ChannelIdTooLong`.
 4. Under A, with two identities held, Join of an id in
    `channels.desired` shows `AlreadyJoinedAs`, opens the conversation
    and writes no stored join. With A alone held, the same shows
@@ -549,10 +558,13 @@ observable on the running build, on the desktop and on Android.
 10. A's desired channel has no Leave in its overflow, and its Details
     show `ChannelFromSettingsAs` (`ChannelFromSettings` with A alone
     held).
-11. A stored join refused at a session's open (made with the device's
-    `max_subscriptions` taken up by A's joins before B's session opens):
-    B's session opens, B's other channels work, the channel's Chats row
-    reads `ChannelNotJoinedNow`, and the conversation shows
+11. A stored join refused at a session's open. Setup: A and B join
+    channels that no other identity has joined, so the case does not
+    depend on §14, Q5; B holds two or more; `max_subscriptions` is set
+    to the number of all their channels minus one, and A's session
+    opens before B's. Then exactly one of B's stored joins is refused:
+    B's session opens, B's other channels work, that channel's Chats
+    row reads `ChannelNotJoinedNow`, and its conversation shows
     `ChannelNotJoinedLine` with Try again. A then leaves one of its
     channels, and Try again under B joins it, with no restart.
 11b. In the state of 11, Join a channel under B with the same id runs
