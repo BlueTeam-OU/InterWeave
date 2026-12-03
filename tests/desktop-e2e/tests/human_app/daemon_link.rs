@@ -19,7 +19,7 @@ use std::time::Duration;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::{UnixListener, UnixStream};
 
-use crate::common::human;
+use crate::common::{PATIENCE, human};
 use crate::harness::{self as app, human_lease, until_lease};
 use crate::world::{self, Peer, envelope, ids, two_daemons, until_rows};
 
@@ -136,6 +136,42 @@ impl Tap {
             .map(|s| s.sent.clone())
             .collect()
     }
+
+    /// Wait until what `pid`'s connections asked, each read apart,
+    /// satisfies `done`, failing with `what`, what was seen and `log()`
+    /// when `PATIENCE` runs out. A case that asserts what a client asked
+    /// on its own schedule waits here before it stops the client: what
+    /// the case otherwise waits on says nothing about when those reads go
+    /// out, and under load they came after the stop (merge-queue run
+    /// 47009573433). A stop between a connection's `hello` and its
+    /// request leaves a connection that asked a capability and nothing
+    /// else, so `done` names every connection it waits for, not only
+    /// the union of what was asked.
+    pub(crate) async fn until_asked(
+        &self,
+        pid: i32,
+        what: &str,
+        done: impl Fn(&[Asked]) -> bool,
+        log: impl Fn() -> String,
+    ) {
+        let deadline = tokio::time::Instant::now() + PATIENCE;
+        loop {
+            let seen: Vec<Asked> = self
+                .from(pid)
+                .iter()
+                .map(|c| asked(std::slice::from_ref(c)))
+                .collect();
+            if done(&seen) {
+                return;
+            }
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "the client never asked {what}: {seen:?}\n{}",
+                log()
+            );
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    }
 }
 
 /// What one connection asked for: the capabilities its `hello`
@@ -233,27 +269,6 @@ async fn the_client_keeps_data_and_admin_apart_on_their_own_sockets() {
         |p| p.got(&outbound.app_message_id),
     )
     .await;
-    assert!(client.terminate().success(), "{}", client.log());
-
-    let on_data = asked(&data.from(pid));
-    let on_admin = asked(&admin.from(pid));
-    let me = i32::try_from(std::process::id()).expect("a pid");
-    assert!(
-        on_data.endpoint.as_deref() == Some(human().as_str()) && !on_data.methods.is_empty(),
-        "control: the tap read the client's lease and its send: {on_data:?}"
-    );
-    assert!(
-        asked(&admin.from(me))
-            .methods
-            .iter()
-            .any(|m| m.starts_with("admin.")),
-        "control: the admin tap read this test's own lease queries"
-    );
-    let admin_named = |names: &BTreeSet<String>| names.iter().any(|n| n.starts_with("admin."));
-    assert!(
-        !admin_named(&on_data.capabilities) && !admin_named(&on_data.methods),
-        "no admin authority asked for or used on the data socket: {on_data:?}"
-    );
     // What a client no person touched asks: its status, and the two lists
     // the no-reach notice keys on, read once a session is ready.
     let reads =
@@ -283,6 +298,63 @@ async fn the_client_keeps_data_and_admin_apart_on_their_own_sockets() {
         endpoint: None,
         methods: reads(&["admin.endpoints.list"]),
     };
+    // Those reads go out on the client's own schedule -- the first list
+    // read at the first turn, the rest once the session is ready --
+    // and nothing waited on above orders them before the stop.
+    let expected_capabilities: BTreeSet<String> = capabilities
+        .union(&assertion.capabilities)
+        .cloned()
+        .collect();
+    let expected_methods: BTreeSet<String> = methods
+        .union(&assertion.methods)
+        .chain(&list_read.methods)
+        .cloned()
+        .collect();
+    // The roster reads the endpoint list at both its moments here, the
+    // first turn and the session becoming ready, so two whole list reads
+    // are waited for: the first alone puts `list` in the union while the
+    // second can still be a bare `hello`.
+    admin
+        .until_asked(
+            pid,
+            &format!(
+                "{expected_capabilities:?} and {expected_methods:?} between its connections, \
+                 and two connections each {list_read:?}"
+            ),
+            |seen| {
+                let all = seen.iter().fold(Asked::default(), |mut all, c| {
+                    all.capabilities.extend(c.capabilities.iter().cloned());
+                    all.methods.extend(c.methods.iter().cloned());
+                    all
+                });
+                all.capabilities.is_superset(&expected_capabilities)
+                    && all.methods.is_superset(&expected_methods)
+                    && seen.iter().filter(|c| **c == list_read).count() >= 2
+            },
+            || client.log(),
+        )
+        .await;
+    assert!(client.terminate().success(), "{}", client.log());
+
+    let on_data = asked(&data.from(pid));
+    let on_admin = asked(&admin.from(pid));
+    let me = i32::try_from(std::process::id()).expect("a pid");
+    assert!(
+        on_data.endpoint.as_deref() == Some(human().as_str()) && !on_data.methods.is_empty(),
+        "control: the tap read the client's lease and its send: {on_data:?}"
+    );
+    assert!(
+        asked(&admin.from(me))
+            .methods
+            .iter()
+            .any(|m| m.starts_with("admin.")),
+        "control: the admin tap read this test's own lease queries"
+    );
+    let admin_named = |names: &BTreeSet<String>| names.iter().any(|n| n.starts_with("admin."));
+    assert!(
+        !admin_named(&on_data.capabilities) && !admin_named(&on_data.methods),
+        "no admin authority asked for or used on the data socket: {on_data:?}"
+    );
     let connections: Vec<Asked> = admin
         .from(pid)
         .iter()
@@ -298,17 +370,7 @@ async fn the_client_keeps_data_and_admin_apart_on_their_own_sockets() {
          {connections:?}"
     );
     assert!(
-        on_admin.capabilities
-            == capabilities
-                .union(&assertion.capabilities)
-                .cloned()
-                .collect()
-            && on_admin.methods
-                == methods
-                    .union(&assertion.methods)
-                    .chain(&list_read.methods)
-                    .cloned()
-                    .collect(),
+        on_admin.capabilities == expected_capabilities && on_admin.methods == expected_methods,
         "control: the client was seen reading its status and the two lists: {on_admin:?}"
     );
     assert!(
