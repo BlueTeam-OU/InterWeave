@@ -83,6 +83,13 @@ pub(crate) enum CardsInput {
     Share(ConversationKey),
     /// The identity's key block: Try again.
     KeyTryAgain,
+    /// The key block's replacement action: Replace with a new identity,
+    /// Finish replacing or Open {new}.
+    KeyReplace,
+    /// A row of the share-again list, by its place as drawn.
+    ShareAgainRow(i32),
+    /// Done under the share-again list.
+    ShareAgainDone,
     /// The share sheet's Open your card, while the key cannot be used.
     OpenCardFromShare,
     /// An identity's page's Copy beside its alias.
@@ -291,6 +298,10 @@ pub(crate) fn wire(window: &AppWindow, shared: &Rc<RefCell<Shared>>) {
         }
     });
     window.on_own_key_try_again(on(shared, CardsInput::KeyTryAgain));
+    window.on_own_key_replace_pressed(on(shared, CardsInput::KeyReplace));
+    window.on_own_share_done_pressed(on(shared, CardsInput::ShareAgainDone));
+    let s = Rc::clone(shared);
+    window.on_own_share_row(move |at| enqueue(&s, Input::Cards(CardsInput::ShareAgainRow(at))));
     window.on_share_open_card(on(shared, CardsInput::OpenCardFromShare));
     let s = Rc::clone(shared);
     window.on_share_confirmed(move || {
@@ -299,6 +310,47 @@ pub(crate) fn wire(window: &AppWindow, shared: &Rc<RefCell<Shared>>) {
             enqueue(&s, Input::Cards(CardsInput::Share(key)));
         }
     });
+}
+
+/// Where focus goes once the share-again list leaves Your card
+/// (identity-key §8): the fingerprint row where the page draws it, else
+/// the key block's first stop in its drawn order, else the page's title.
+/// The list is drawn beside a key problem too -- a new identity whose key
+/// is exposed, or not opened yet -- where no fingerprint row is drawn;
+/// focus asked of a control not drawn lands nowhere
+/// (`share_again_done_beside_a_key_problem_lands_on_a_drawn_stop`). Read
+/// from what the window draws, so the key block is rendered first.
+fn after_share_again(window: &AppWindow) -> String {
+    if !window.get_page_key_missing().is_empty() {
+        return CARDS_TITLE_FOCUS.to_owned();
+    }
+    if !window.get_own_key_problem() {
+        return "own-key-fingerprint".to_owned();
+    }
+    if !window.get_own_key_path().is_empty() {
+        return "own-key-path".to_owned();
+    }
+    let before = window.get_own_key_before();
+    if let Some(i) = (0..before.row_count()).find(|&i| before.row_data(i).is_some_and(|l| l.stop)) {
+        return format!("own-key-before:{i}");
+    }
+    // While a replacement runs, its progress line stands in place of
+    // every action.
+    let progress = !window.get_own_key_progress().is_empty();
+    let stop = if progress {
+        Some("own-key-progress")
+    } else if window.get_own_key_try_shown() {
+        Some("own-key-try")
+    } else if !window.get_own_key_replace().is_empty() {
+        Some("own-key-replace")
+    } else if !window.get_own_key_failure().is_empty() {
+        Some("own-key-failure")
+    } else if !window.get_own_key_after().is_empty() {
+        Some("own-key-after")
+    } else {
+        None
+    };
+    stop.unwrap_or(CARDS_TITLE_FOCUS).to_owned()
 }
 
 /// A key problem's reason line (design/2026-10-24-identity-key.md section
@@ -623,6 +675,23 @@ pub(crate) struct CardScreens {
     key_step_drawn: Option<KeyStep>,
     /// Try again pressed for this problem, until its answer is drawn.
     retrying: Option<KeyProblem>,
+    /// Whose key block was last drawn -- the identity in front, or the one
+    /// whose page is behind it: what the block's replacement action names
+    /// (design/2026-10-24-identity-key.md section 5).
+    key_owner: Option<IdentityKey>,
+    /// The share-again list's rows as last drawn, by place: what a row's
+    /// press opens (section 5.4).
+    share_rows: Vec<interweave_human_ui_model::ShareAgainEntry>,
+    /// The identity whose share-again list this showing of its card page
+    /// has asked for: asked once per opening.
+    share_asked: Option<IdentityKey>,
+    /// A row's conversation to open the share sheet on, once it is shown.
+    share_after_select: Option<ConversationKey>,
+    /// The row that opened a conversation, by place, with the list's
+    /// length then: where focus returns on the card page (section 8).
+    share_opened: Option<(usize, interweave_human_ui_model::ShareAgainEntry)>,
+    /// The row focus was put on as the page showed again, by place.
+    share_focused: Option<usize>,
     /// The conversation whose share sheet opened the card page: Back
     /// returns to its sheet (design/2026-10-24-identity-key.md section
     /// 4.3).
@@ -881,6 +950,27 @@ impl View {
             CardsInput::KeyTryAgain => {
                 self.cards.retrying = model.key_problem().cloned();
                 return model.retry_key().into_iter().collect();
+            }
+            // The model judges it against the block it holds now: an
+            // action no longer offered asks nothing.
+            CardsInput::KeyReplace => {
+                if let Some(key) = self.cards.key_owner.clone() {
+                    self.identities
+                        .queue(&self.shared, IdentityIntent::ReplaceAction(key));
+                }
+                return Vec::new();
+            }
+            CardsInput::ShareAgainDone => {
+                if let Some(key) = self.cards.key_owner.clone() {
+                    self.identities
+                        .queue(&self.shared, IdentityIntent::ShareAgainDone(key));
+                    // The list and Done go: what stands after it (section 8).
+                    self.focus_key_after_draw(after_share_again(&self.window));
+                }
+                return Vec::new();
+            }
+            CardsInput::ShareAgainRow(at) => {
+                return self.open_share_again_row(model, at);
             }
             CardsInput::CopyAlias => self.copy_alias(),
             CardsInput::OpenCardFromShare => {
@@ -1853,15 +1943,44 @@ impl View {
             .into(),
         );
         window.set_own_key_try_shown(problem.as_ref().is_some_and(KeyProblem::offers_try_again));
+        // Whose block this is: the page's own identity, in front or behind
+        // (`render_page` draws a page behind from its own model).
+        let owner = model
+            .identity()
+            .map(|own| IdentityKey::new(own.endpoint.as_str()));
+        let ids = model.identities();
+        let block = owner
+            .as_ref()
+            .filter(|_| problem.is_some())
+            .and_then(|k| ids.replace_block(k));
+        self.cards.key_owner.clone_from(&owner);
         // Design §3: every kind whose Try again cannot open the key says
-        // no new key can be made for it, so the person does not look for one.
-        window.set_own_key_no_new_key(
-            if problem.as_ref().is_some_and(|p| !p.offers_try_again()) {
-                text(UiText::KeyNoNewKey)
-            } else {
-                ""
+        // no new key can be made for it, so the person does not look for
+        // one; the model says it, or `KeyReplaceNewRemove` in its place,
+        // where it knows the identity (section 5.3).
+        let no_new_key = match &block {
+            Some(b) => b
+                .no_new_key
+                .as_ref()
+                .map(interweave_human_ui_model::Said::english)
+                .unwrap_or_default(),
+            None if problem.as_ref().is_some_and(|p| !p.offers_try_again()) => {
+                text(UiText::KeyNoNewKey).to_owned()
             }
-            .into(),
+            None => String::new(),
+        };
+        window.set_own_key_no_new_key(no_new_key.into());
+        Self::render_replace_block(window, block.as_ref());
+        // `KeyReplaced` on the new identity's page, this session's: under
+        // the fingerprint row, or above the key block where the key cannot
+        // be used (`key_replaced_is_drawn_beside_a_key_problem`).
+        window.set_own_key_replaced(
+            owner
+                .as_ref()
+                .and_then(|k| ids.replaced_line(k))
+                .map(|s| s.english())
+                .unwrap_or_default()
+                .into(),
         );
         window.set_own_key_failure(
             match &step {
@@ -1870,6 +1989,9 @@ impl View {
             }
             .into(),
         );
+        // After every line of the key block: where focus goes once the
+        // list leaves is read from what the block draws.
+        self.render_share_again(model, window, owner.as_ref());
         // Focus, once per change of step (section 8).
         let before = std::mem::replace(&mut self.cards.key_step_drawn, step.clone());
         if before != step && matches!(step, Some(KeyStep::StillNotNow)) {
@@ -1886,6 +2008,141 @@ impl View {
         } else if matches!(step, Some(KeyStep::StillNotNow)) {
             self.cards.retrying = None;
         }
+    }
+
+    /// What a replacement adds to the key block (identity-key §5.1 to
+    /// §5.4): its action, the lines read before it, its progress line in
+    /// place of every action while it runs, and the line under the
+    /// actions. Nothing of it where `block` is `None`.
+    fn render_replace_block(
+        window: &AppWindow,
+        block: Option<&interweave_human_ui_model::ReplaceBlockView>,
+    ) {
+        use interweave_human_ui_model::Said;
+        let said = |s: Option<&Said>| s.map(Said::english).unwrap_or_default();
+        let action = block.and_then(|b| b.action.as_ref());
+        window.set_own_key_replace(said(action.map(|a| &a.said)).into());
+        window.set_own_key_replace_text(action.is_some_and(|a| a.text_button));
+        window.set_own_key_progress(said(block.and_then(|b| b.progress.as_ref())).into());
+        let after = block.and_then(|b| b.after.as_ref());
+        window.set_own_key_after(said(after.map(|l| &l.said)).into());
+        window.set_own_key_after_error(after.is_some_and(|l| l.error));
+        // `KeyReplaceTrustFullRemove` is read in order after the line it
+        // follows and is no stop of its own; every other line is focused
+        // when its stop ends there (section 8).
+        let before: Vec<crate::generated::KeyLineShown> = block
+            .map(|b| {
+                b.before
+                    .iter()
+                    .map(|l| crate::generated::KeyLineShown {
+                        text: l.said.english().into(),
+                        stop: l.said.text != UiText::KeyReplaceTrustFullRemove,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let drawn = window.get_own_key_before();
+        let same = drawn.row_count() == before.len()
+            && before
+                .iter()
+                .enumerate()
+                .all(|(i, l)| drawn.row_data(i).as_ref() == Some(l));
+        if !same {
+            window.set_own_key_before(ModelRc::from(Rc::new(VecModel::from(before))));
+        }
+    }
+
+    /// The new identity's share-again list on its card page (identity-key
+    /// §5.4), asked of the root once each time the page shows, so it is
+    /// shown across leaving the page and a restart; and where focus goes
+    /// back to after a row's conversation (§8). Drawn on the page of the
+    /// identity in front alone: a row opens a conversation of it.
+    fn render_share_again(
+        &mut self,
+        model: &UiModel,
+        window: &AppWindow,
+        owner: Option<&IdentityKey>,
+    ) {
+        let shown = self.page == crate::Page::Cards
+            && self.cards.page == Some(CardsPage::OwnCard)
+            && !self.cards.behind;
+        // With one identity held no replacement has been made: a new
+        // identity is held beside the identity that remains (section 5.1
+        // offers no Replace of the first identity in this build).
+        if !shown {
+            self.cards.share_asked = None;
+        } else if let Some(key) = owner
+            && model.identities().shows_identity()
+            && self.cards.share_asked.as_ref() != Some(key)
+        {
+            self.cards.share_asked = Some(key.clone());
+            self.identities
+                .queue(&self.shared, IdentityIntent::ShareAgainAsk(key.clone()));
+        }
+        let list = owner
+            .filter(|_| shown)
+            .and_then(|k| model.identities().share_again(k));
+        let rows = list.as_ref().map(|l| l.rows.clone()).unwrap_or_default();
+        window.set_own_share_title(list.as_ref().map_or("", |l| text(l.title)).into());
+        window.set_own_share_done(list.as_ref().map_or("", |l| text(l.done)).into());
+        if rows != self.cards.share_rows {
+            let texts: Vec<SharedString> = rows.iter().map(|r| r.text().into()).collect();
+            window.set_own_share_rows(ModelRc::from(Rc::new(VecModel::from(texts))));
+            self.cards.share_rows.clone_from(&rows);
+        }
+        // The render that opens the page leaves focus to the opening's
+        // own request (the title); the next one, which the list's ask
+        // wakes, moves it.
+        if !shown || self.cards.opened_now.is_some() {
+            return;
+        }
+        // Back from a row's conversation: the row that opened it while the
+        // list holds it; once shared it leaves, and focus goes to the row
+        // in its place, else Done, else what stands after the list.
+        if let Some((at, entry)) = self.cards.share_opened.take() {
+            if let Some(i) = rows.iter().position(|r| *r == entry) {
+                if self.cards.share_focused != Some(i) {
+                    self.cards.share_focused = Some(i);
+                    self.focus_key_after_draw(format!("own-share-row:{i}"));
+                }
+                self.cards.share_opened = Some((at, entry));
+            } else {
+                self.cards.share_focused = None;
+                let to = if at < rows.len() {
+                    format!("own-share-row:{at}")
+                } else if rows.is_empty() {
+                    after_share_again(window)
+                } else {
+                    "own-share-done".to_owned()
+                };
+                self.focus_key_after_draw(to);
+            }
+        }
+    }
+
+    /// A share-again row (identity-key §5.4): the conversation of the
+    /// identity in front with that row's route -- a new one where it has
+    /// none -- with the share sheet open on it.
+    fn open_share_again_row(&mut self, model: &UiModel, at: i32) -> Vec<Intent> {
+        if self.cards.behind {
+            return Vec::new();
+        }
+        let Some((at, row)) = usize::try_from(at)
+            .ok()
+            .and_then(|i| self.cards.share_rows.get(i).cloned().map(|r| (i, r)))
+        else {
+            return Vec::new();
+        };
+        let key = ConversationKey::Direct {
+            peer: row.peer.clone(),
+            endpoint: Some(row.endpoint.clone()),
+        };
+        let raised = self.take_cards(model, CardsInput::CloseOnward);
+        self.cards.share_opened = Some((at, row));
+        self.cards.share_focused = None;
+        self.cards.share_after_select = Some(key.clone());
+        enqueue(&self.shared, Input::Select(key));
+        raised
     }
 
     /// When a card came, as its row says it: the date and the time.
@@ -2492,6 +2749,12 @@ impl View {
         window.set_share_label(text(UiText::ShareCard).into());
         if !offered {
             window.set_share_open(false);
+        }
+        // A share-again row's conversation, now shown: its share sheet
+        // opens (design/2026-10-24-identity-key.md section 5.4).
+        if offered && key.is_some() && self.cards.share_after_select == key {
+            self.cards.share_after_select = None;
+            window.set_share_open(true);
         }
         self.shared.borrow_mut().cards.shareable = key.clone().filter(|_| offered);
         let title = key

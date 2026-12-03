@@ -19,8 +19,8 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use interweave_human_store::{
-    AppMessageId, HumanStore, InboundKind, InboundOrigin, NewInbound, NewOutbound,
-    OutboundDestination, OwnCard, StoreError, StoreOptions,
+    AppMessageId, Carried, HumanStore, InboundKind, InboundOrigin, NewInbound, NewOutbound,
+    OutboundDestination, OwnCard, Replacement, StoreError, StoreOptions,
 };
 use interweave_test_support::endpoint_keys::endpoint_id;
 use interweave_transport_api::{
@@ -144,6 +144,21 @@ fn seed(path: &Path, store: &mut HumanStore, identity: &EndpointId, base: u32, p
         rusqlite::params![contact, identity.as_str(), PEER, remote().as_str()],
     )
     .expect("its route");
+    // The identity replaced a predecessor and holds its share-again list.
+    store
+        .write_replaces(&predecessor(base), identity)
+        .expect("its replaces record");
+    assert_eq!(
+        store
+            .carry(&predecessor(base), identity, &[(peer(), remote(), 1)], 0)
+            .expect("its share-again list"),
+        Carried::Written { listed: 1, left: 0 }
+    );
+}
+
+/// The identity the seeded identity `base` replaced.
+fn predecessor(base: u32) -> EndpointId {
+    endpoint_id(&format!("predecessor-{base}"))
 }
 
 /// Two identities on one store, each holding every kind of row on the
@@ -464,7 +479,8 @@ fn a_delete_that_meets_a_held_write_lock_waits_once_and_keeps_every_row() {
 
 /// Mutations: the union kept with its duplicates (`UNION ALL`) -- an id
 /// is named once per row; and the pending-add record read with the rows
-/// -- an id only it names is listed.
+/// -- an id only it names is listed; the replaces record read with the
+/// rows -- each seeded predecessor is listed.
 #[test]
 fn the_ids_with_rows_are_each_named_once_and_a_record_names_none() {
     let dir = common::private_tempdir();
@@ -483,4 +499,112 @@ fn the_ids_with_rows_are_each_named_once_and_a_record_names_none() {
         first.identities_with_rows().expect("read"),
         Vec::<EndpointId>::new()
     );
+}
+
+fn replacement(old: EndpointId, new: EndpointId, carried: bool) -> Replacement {
+    Replacement { old, new, carried }
+}
+
+/// Removing an identity takes the replaces row naming it as the NEW id
+/// (`predecessor-0` by `removed`) and the row naming it as the OLD id
+/// (`removed` by `successor`), and no other identity's row. Mutations:
+/// the delete by `old_endpoint_id` alone -- the first row stays; by
+/// `new_endpoint_id` alone -- the second stays; no delete -- both.
+#[test]
+fn removing_either_identity_takes_its_replaces_record() {
+    let dir = common::private_tempdir();
+    let path = path_in(&dir);
+    let (mut first, _second) = two_identities(&path);
+    first
+        .write_replaces(&removed(), &endpoint_id("successor"))
+        .expect("the removed identity replaced in turn");
+    assert_eq!(
+        first.replaces().expect("read"),
+        [
+            replacement(predecessor(0), removed(), true),
+            replacement(predecessor(100), other(), true),
+            replacement(removed(), endpoint_id("successor"), false),
+        ],
+        "the premise"
+    );
+    first.remove_identity_rows(&removed()).expect("the rows go");
+    assert_eq!(
+        first.replaces().expect("read"),
+        [replacement(predecessor(100), other(), true)],
+        "a removed identity is named by no row; another's stays"
+    );
+    assert_eq!(
+        first.share_again(&removed()).expect("read"),
+        Vec::new(),
+        "its list went with it"
+    );
+    assert_eq!(
+        first.share_again(&other()).expect("read"),
+        [(peer(), remote())],
+        "another identity's list stays"
+    );
+}
+
+/// Discarding a replacement by its new identity takes the record naming
+/// it and every row of the new identity, and answers the old id; the
+/// other identity's rows and record stay. A second discard finds no
+/// record. Mutation: the replaces delete dropped from the shared delete
+/// -- the record stays.
+#[test]
+fn discarding_a_replacement_takes_its_record_and_the_new_rows_alone() {
+    let dir = common::private_tempdir();
+    let path = path_in(&dir);
+    let (mut first, _second) = two_identities(&path);
+    let kept = rows_of(&path, &removed());
+    assert_eq!(
+        first.discard_replacement(&other()).expect("discarded"),
+        Some(predecessor(100)),
+        "the old id the record named"
+    );
+    for (table, n) in rows_of(&path, &other()) {
+        assert_eq!(n, 0, "{table} holds no row of the discarded identity");
+    }
+    assert_eq!(
+        cells_naming(&path, &other()),
+        Vec::<String>::new(),
+        "no cell names it"
+    );
+    assert_eq!(rows_of(&path, &removed()), kept, "the other's rows stay");
+    assert_eq!(
+        first.replaces().expect("read"),
+        [replacement(predecessor(0), removed(), true)]
+    );
+    assert_eq!(
+        first.discard_replacement(&other()).expect("again"),
+        None,
+        "no record the second time"
+    );
+}
+
+/// The discard is ONE transaction: refused at its last statement (a
+/// trigger on the last-front row's delete), it keeps the record and every
+/// row. Mutation: the rows' delete committed before the last-front row's
+/// -- the record and rows are gone.
+#[test]
+fn a_discard_refused_at_its_last_statement_keeps_the_record_and_the_rows() {
+    let dir = common::private_tempdir();
+    let path = path_in(&dir);
+    let (mut first, _second) = two_identities(&path);
+    first
+        .set_last_front(&other())
+        .expect("the new one in front");
+    let before = rows_of(&path, &other());
+    let records = first.replaces().expect("read");
+    rusqlite::Connection::open(&path)
+        .expect("a second connection")
+        .execute_batch(
+            "CREATE TRIGGER planted_refusal BEFORE DELETE ON settings
+               WHEN old.key = 'last_front'
+             BEGIN SELECT RAISE(ABORT, 'planted'); END;",
+        )
+        .expect("planted");
+    let refused = first.discard_replacement(&other());
+    assert!(refused.is_err(), "{refused:?}");
+    assert_eq!(rows_of(&path, &other()), before, "every row kept");
+    assert_eq!(first.replaces().expect("read"), records, "the record kept");
 }

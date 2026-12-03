@@ -17,11 +17,18 @@
 //! paragraph): an id it names is not an identity yet, and neither the
 //! deletion nor the ids read here take or count it
 //! (`a_pending_add_record_is_never_taken`,
-//! `the_ids_with_rows_are_each_named_once_and_a_record_names_none`). The
-//! replaces record and the share-again list of STATE.md's replacement
-//! paragraph are not in the store, so there is no row of them to delete.
+//! `the_ids_with_rows_are_each_named_once_and_a_record_names_none`).
+//!
+//! A replacement's two records (schema v16, STATE.md's replacement
+//! paragraph) go with an identity's rows: the share-again list is the new
+//! identity's, under its `local_endpoint_id`, and so one of
+//! [`IDENTITY_TABLES`]; the replaces record names two identities and is
+//! deleted in the transaction that removes either, so a removed identity
+//! is named by no row (`removing_either_identity_takes_its_replaces_record`).
+//! A replaces row is not counted by [`HumanStore::identities_with_rows`]:
+//! its ids are the record's, as a pending-add row's is.
 
-use rusqlite::{TransactionBehavior, params};
+use rusqlite::{OptionalExtension as _, Transaction, TransactionBehavior, params};
 
 use interweave_transport_api::EndpointId;
 
@@ -39,13 +46,18 @@ const IDENTITY_TABLES: &[&str] = &[
     "contact_routes",
     "contacts",
     "conversation_index",
+    // The share-again list is the NEW identity's (schema v16), deleted
+    // with its Remove (STATE.md's replacement paragraph).
+    "share_again",
 ];
 
 impl HumanStore {
     /// Delete every row of the local identity `endpoint`, whichever
     /// handle asks: its pending outbound (attempted no further), its
     /// unread and kept messages, its read pairs, its contacts and their
-    /// routes, its conversations' index rows and its own card, and the
+    /// routes, its conversations' index rows, its own card, its
+    /// share-again list, every replaces row naming it as old or new
+    /// (`removing_either_identity_takes_its_replaces_record`), and the
     /// `settings` row of the identity last in front when that row names
     /// `endpoint`. All in ONE transaction, so a failure at any statement
     /// leaves every row as it was
@@ -69,6 +81,26 @@ impl HumanStore {
         self.lock().remove_identity_rows(endpoint)
     }
 
+    /// Discard a replacement by its new identity `new`: the replaces row
+    /// naming `new` as its new id and every row of `new`
+    /// ([`Self::remove_identity_rows`]'s), in ONE transaction
+    /// (`discarding_a_replacement_takes_its_record_and_the_new_rows_alone`,
+    /// `a_discard_refused_at_its_last_statement_keeps_the_record_and_the_rows`).
+    /// The old identity's rows stay. Answers the old id the record named,
+    /// or `None` where no record named `new` (its rows are deleted all
+    /// the same). Truncates the write-ahead log after the commit as
+    /// Remove does.
+    ///
+    /// # Errors
+    /// A storage error, with no row deleted, or [`StoreError::Corrupt`]
+    /// for an old id this build does not write (the delete committed).
+    pub fn discard_replacement(
+        &mut self,
+        new: &EndpointId,
+    ) -> Result<Option<EndpointId>, StoreError> {
+        self.lock().discard_replacement(new)
+    }
+
     /// Every local identity that holds a row in any table
     /// [`Self::remove_identity_rows`] deletes from, each once, sorted: what
     /// the clean-up rule asks of the store before it deletes the rows of
@@ -87,28 +119,49 @@ impl HumanStore {
 
 impl Core {
     pub(crate) fn remove_identity_rows(&mut self, endpoint: &EndpointId) -> Result<(), StoreError> {
-        let id = endpoint.as_str();
         let deleted = (|| -> Result<(), rusqlite::Error> {
             let tx = self
                 .conn
                 .transaction_with_behavior(TransactionBehavior::Immediate)?;
-            for table in IDENTITY_TABLES {
-                tx.execute(
-                    &format!("DELETE FROM {table} WHERE local_endpoint_id = ?1"),
-                    params![id],
-                )?;
-            }
-            tx.execute("DELETE FROM own_cards WHERE endpoint_id = ?1", params![id])?;
-            tx.execute(
-                "DELETE FROM settings WHERE key = ?1 AND value = ?2",
-                params![LAST_FRONT_SETTING, id],
-            )?;
+            delete_identity_rows(&tx, endpoint)?;
             tx.commit()
         })();
         match deleted {
             Ok(()) => {
                 self.release_done();
                 Ok(())
+            }
+            Err(e) => Err(self.note_failure(e)),
+        }
+    }
+
+    pub(crate) fn discard_replacement(
+        &mut self,
+        new: &EndpointId,
+    ) -> Result<Option<EndpointId>, StoreError> {
+        let discarded = (|| -> Result<Option<String>, rusqlite::Error> {
+            let tx = self
+                .conn
+                .transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let old: Option<String> = tx
+                .query_row(
+                    "SELECT old_endpoint_id FROM replaces WHERE new_endpoint_id = ?1",
+                    params![new.as_str()],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            // The record names `new`, so the identity's delete takes it.
+            delete_identity_rows(&tx, new)?;
+            tx.commit()?;
+            Ok(old)
+        })();
+        match discarded {
+            Ok(old) => {
+                self.release_done();
+                old.map(|o| {
+                    EndpointId::parse_derived(o).map_err(|e| StoreError::Corrupt(e.to_string()))
+                })
+                .transpose()
             }
             Err(e) => Err(self.note_failure(e)),
         }
@@ -130,4 +183,29 @@ impl Core {
         })
         .collect()
     }
+}
+
+/// Every row of `endpoint` inside `tx`: its rows in each of
+/// [`IDENTITY_TABLES`], its own card, every replaces row naming it as old
+/// or new, and the last-front row when it names it -- that delete last,
+/// as `a_refusal_at_the_last_statement_keeps_every_row_and_the_last_front_row`
+/// plants its refusal there.
+fn delete_identity_rows(tx: &Transaction<'_>, endpoint: &EndpointId) -> rusqlite::Result<()> {
+    let id = endpoint.as_str();
+    for table in IDENTITY_TABLES {
+        tx.execute(
+            &format!("DELETE FROM {table} WHERE local_endpoint_id = ?1"),
+            params![id],
+        )?;
+    }
+    tx.execute("DELETE FROM own_cards WHERE endpoint_id = ?1", params![id])?;
+    tx.execute(
+        "DELETE FROM replaces WHERE old_endpoint_id = ?1 OR new_endpoint_id = ?1",
+        params![id],
+    )?;
+    tx.execute(
+        "DELETE FROM settings WHERE key = ?1 AND value = ?2",
+        params![LAST_FRONT_SETTING, id],
+    )?;
+    Ok(())
 }

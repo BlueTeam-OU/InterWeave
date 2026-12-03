@@ -425,6 +425,49 @@ pub struct ModelSide<S: Surface, O: Opener> {
     /// [`Problem::MigratedNotRead`] was said: a relist carries the same
     /// failed read again, and the root logs it once.
     migrated_unread_said: bool,
+    /// The name each old identity was shown by as its replacement began,
+    /// the one `KeyReplaced` and a stop after its rows' delete name it by
+    /// (identity-key §5.3): its card is gone by the time either is told.
+    /// At most one an identity held.
+    replace_names: Vec<(EndpointId, String)>,
+    /// A replacement done, its switch to the new identity owed to the next
+    /// [`Self::take_identity_acts`], which can send it.
+    replaced_owed: Option<ReplacedOwed>,
+}
+
+/// A replacement done (`IdentityTold::Replaced`), as the switch owed for
+/// it carries it out.
+#[derive(Debug)]
+struct ReplacedOwed {
+    new: EndpointId,
+    old: EndpointId,
+    /// The old identity's name, as it was shown.
+    name: String,
+    /// Step 5 stopped after the old identity's rows were deleted:
+    /// `IdentityRemoveUnfinishedRows` follows `KeyReplaced`.
+    rows_left: bool,
+}
+
+/// The model's standing for a replacement's state as the roster tells it.
+fn standing(state: crate::protocol::ReplaceState) -> interweave_human_ui_model::ReplaceStanding {
+    use crate::protocol::{ReplaceState, TrustLine};
+    use interweave_human_ui_model::{ReplaceStanding, TrustLineKind};
+    let key = |e: &EndpointId| IdentityKey::new(e.as_str());
+    match state {
+        ReplaceState::Offered => ReplaceStanding::Offered,
+        ReplaceState::Running => ReplaceStanding::Running,
+        ReplaceState::Failed => ReplaceStanding::Failed,
+        ReplaceState::Unknown => ReplaceStanding::Unknown,
+        ReplaceState::Unfinished { new, trust_line } => ReplaceStanding::Unfinished {
+            new: key(&new),
+            trust: trust_line.map(|line| match line {
+                TrustLine::Full { remove_line } => TrustLineKind::Full { remove_line },
+                TrustLine::Outside => TrustLineKind::Outside,
+                TrustLine::Inherited => TrustLineKind::Inherited,
+            }),
+        },
+        ReplaceState::NewKeyMissing { new } => ReplaceStanding::NewKeyMissing { new: key(&new) },
+    }
 }
 
 impl<S: Surface, O: Opener> ModelSide<S, O> {
@@ -448,6 +491,8 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
             add: AddSide::default(),
             pages: false,
             migrated_unread_said: false,
+            replace_names: Vec::new(),
+            replaced_owed: None,
         }
     }
 
@@ -604,6 +649,9 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
     /// focus asked for the switch -- goes in front with it
     /// (`a_choice_in_the_switcher_brings_the_identity_in_front_in_the_switchs_order`).
     pub fn take_identity_acts(&mut self, mut send: impl FnMut(Crossing)) {
+        // A replacement told done since the last take switches first: what
+        // the person does next is the new identity's.
+        self.replaced_now(&mut send);
         for intent in self.surface.take_identity_intents() {
             if let IdentityIntent::TryAgain(key) = intent {
                 if let Some(identity) = self.held_endpoint(&key) {
@@ -801,6 +849,21 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
             FrontOutcome::RemoveAsked(key) => endpoint(key).map(IdentityAct::RemoveAsked),
             FrontOutcome::Removing(key) => endpoint(key).map(IdentityAct::Remove),
             FrontOutcome::SettingDefault(key) => endpoint(key).map(IdentityAct::MakeDefault),
+            FrontOutcome::ReplaceAsked(key) => endpoint(key).map(IdentityAct::ReplaceAsked),
+            FrontOutcome::Replacing { key, told } => {
+                endpoint(key).map(|identity| IdentityAct::Replace {
+                    identity,
+                    told: *told,
+                })
+            }
+            FrontOutcome::Finishing { key, told } => {
+                endpoint(key).map(|identity| IdentityAct::FinishReplacing {
+                    identity,
+                    told: *told,
+                })
+            }
+            FrontOutcome::ShareAgainAsked(key) => endpoint(key).map(IdentityAct::ShareAgainAsked),
+            FrontOutcome::ShareAgainDone(key) => endpoint(key).map(IdentityAct::ShareAgainDone),
             _ => None,
         }
     }
@@ -837,6 +900,11 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
             IdentityTold::RemoveEnded { identity, ending } => {
                 if ending == RemoveEnding::UnfinishedRows {
                     self.made_new(&identity);
+                    // A replacement's step 5 stopped after the rows'
+                    // delete: Remove's snackbar follows `KeyReplaced`.
+                    if let Some(owed) = self.replaced_owed.as_mut().filter(|o| o.old == identity) {
+                        owed.rows_left = true;
+                    }
                 }
                 self.model
                     .identities_mut()
@@ -856,6 +924,136 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
                     let _ = model.identities_mut().profile_told(facts.clone());
                 }
             }
+            // Replace with a new identity (identity-key §5). The dialogs
+            // and their focus are the front's model's, as Remove's are;
+            // where a replacement stands and the share-again list are
+            // every model's, since the page of an identity behind the
+            // front is drawn from its own model
+            // (`a_replacement_reaches_every_model_and_its_dialog_the_fronts`).
+            IdentityTold::ReplaceCount {
+                identity,
+                matching,
+                pending,
+            } => {
+                // Pending rows that could not be read show no
+                // `KeyReplacePending`: the design does not decide that
+                // case (reported to the design owner).
+                self.model.identities_mut().replace_count(
+                    &key(&identity),
+                    matching,
+                    pending.unwrap_or(false),
+                );
+            }
+            IdentityTold::FinishCount { identity, matching } => {
+                self.model
+                    .identities_mut()
+                    .finish_count(&key(&identity), matching);
+            }
+            IdentityTold::Replace { identity, state } => {
+                if state == crate::protocol::ReplaceState::Running
+                    && let Some(name) = self.model.identities().shown_name(&key(&identity))
+                {
+                    self.replace_names.retain(|(e, _)| *e != identity);
+                    if self.replace_names.len() >= interweave_human_ui_model::IDENTITY_CAP {
+                        self.replace_names.remove(0);
+                    }
+                    self.replace_names.push((identity.clone(), name));
+                }
+                let standing = standing(state);
+                let models = std::iter::once(&mut self.model)
+                    .chain(self.behind.iter_mut().map(|(_, b)| &mut b.model));
+                for model in models {
+                    model
+                        .identities_mut()
+                        .replace_told(&key(&identity), standing.clone());
+                }
+            }
+            IdentityTold::ReplaceRefused(identity) => {
+                self.model.identities_mut().replace_refused(&key(&identity));
+            }
+            IdentityTold::Replaced { new, old } => {
+                let name = self
+                    .replace_names
+                    .iter()
+                    .position(|(e, _)| *e == old)
+                    .map(|at| self.replace_names.remove(at).1)
+                    .or_else(|| self.model.identities().shown_name(&key(&old)))
+                    .unwrap_or_default();
+                // The run told Running for `old` ends here in every model:
+                // a stop after its rows' delete keeps it held, partly
+                // removed, with no replace state told after (ruling Q1),
+                // and its standing would hold Make default and Remove off
+                // until the next start
+                // (`a_replacement_done_with_its_rows_left_lets_go_of_the_old_identity`).
+                let models = std::iter::once(&mut self.model)
+                    .chain(self.behind.iter_mut().map(|(_, b)| &mut b.model));
+                for model in models {
+                    model.identities_mut().replace_done(&key(&old));
+                }
+                self.replaced_owed = Some(ReplacedOwed {
+                    new,
+                    old,
+                    name,
+                    rows_left: false,
+                });
+            }
+            IdentityTold::ShareAgain { new, rows } => {
+                let rows: Vec<interweave_human_ui_model::ShareAgainEntry> = rows
+                    .into_iter()
+                    .map(|r| interweave_human_ui_model::ShareAgainEntry {
+                        peer: r.peer,
+                        endpoint: r.endpoint,
+                        title: r.title,
+                    })
+                    .collect();
+                let models = std::iter::once(&mut self.model)
+                    .chain(self.behind.iter_mut().map(|(_, b)| &mut b.model));
+                for model in models {
+                    model
+                        .identities_mut()
+                        .share_again_told(&key(&new), rows.clone());
+                }
+            }
+        }
+    }
+
+    /// The replacement done since the last call, carried out: the switch
+    /// to the new identity, sent as any switch is, then the result on its
+    /// page (identity-key §5.4) -- `KeyReplaced` focused, and Remove's
+    /// unfinished snackbar after it where step 5 stopped after the rows'
+    /// delete. The identities' shown state goes in front with the switch,
+    /// as a choice in the switcher carries it
+    /// (`a_replacement_done_switches_to_the_new_identity_with_its_line`).
+    fn replaced_now(&mut self, send: &mut impl FnMut(Crossing)) {
+        let Some(owed) = self.replaced_owed.take() else {
+            return;
+        };
+        if self
+            .held_endpoint(&IdentityKey::new(owed.new.as_str()))
+            .is_none()
+        {
+            return;
+        }
+        let carried = self.model.identities().clone();
+        let old_front = self.identity.clone();
+        if old_front.as_ref() != Some(&owed.new) && !self.switch(&owed.new, &mut *send) {
+            return;
+        }
+        *self.model.identities_mut() = carried;
+        let ids = self.model.identities_mut();
+        ids.replaced(&IdentityKey::new(owed.new.as_str()), owed.name.clone());
+        if owed.rows_left {
+            ids.replace_remove_unfinished(owed.name);
+        }
+        // The model left behind names its own identity again, as after a
+        // choice in the switcher.
+        if let Some(old) = old_front.filter(|o| *o != owed.new)
+            && let Some((_, behind)) = self.behind.iter_mut().find(|(e, _)| *e == old)
+        {
+            behind
+                .model
+                .identities_mut()
+                .start(Some(IdentityKey::new(old.as_str())));
         }
     }
 
@@ -1486,6 +1684,7 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
                 self.model.contact_restored(&contact_id, change);
             }
             Update::ContactUndoWithdrawn(hold) => self.model.contact_undo_withdrawn(hold),
+            Update::CardUndosWithdrawn => self.model.card_undos_withdrawn(),
             Update::IdentityShown(identity) => self.model.identity_shown(identity),
             Update::OwnPhotoPrepared { seq, photo } => self.model.own_photo_prepared(seq, photo),
             Update::KeyRetried(identity) => self.model.key_retried(identity),
@@ -4112,5 +4311,237 @@ mod tests {
         }));
         assert!(!offered(&side, &first()), "in front");
         assert!(!offered(&side, &second()), "behind");
+    }
+
+    /// The first in front; `second`, added, named "Bea", its key lost;
+    /// `third` added, named "Cy"; a root that changes identities.
+    fn replacing_side(log: &Log) -> ModelSide<Person, Nothing> {
+        let mut side = person_side(log);
+        side.can_change(true);
+        assert!(side.hold_more(&[third()]));
+        let mut list = vec![
+            held(first().as_str(), true),
+            held(second().as_str(), false),
+            held(third().as_str(), false),
+        ];
+        list[1].card_name = Some("Bea".to_owned());
+        list[1].key_problem = Some(interweave_human_ui_model::KeyProblem::Missing);
+        list[2].card_name = Some("Cy".to_owned());
+        side.held_changed(&list).expect("three held");
+        side
+    }
+
+    fn model_of_key<'a>(side: &'a ModelSide<Person, Nothing>, e: &EndpointId) -> &'a UiModel {
+        side.model_of(e).expect("held")
+    }
+
+    /// Identity-key §5.2 and §5.3 through the model side: Replace pressed
+    /// asks the dialog's counts, the counts open the dialog in the front's
+    /// model -- an unread count as at the bound, its confirm telling 0 --
+    /// and where the replacement stands and the share-again list reach
+    /// every model, the page of an identity behind the front being drawn
+    /// from its own. Mutations: the standing told the front's model alone;
+    /// the dialog's confirm not taken as an act.
+    #[test]
+    fn a_replacement_reaches_every_model_and_its_dialog_the_fronts() {
+        use crate::protocol::{ReplaceState, ShareAgainRow};
+        let log = Log::default();
+        let mut side = replacing_side(&log);
+        act(
+            &mut side,
+            vec![IdentityIntent::ReplaceAction(key_of(&second()))],
+        );
+        assert_eq!(
+            side.take_identity_change_acts(),
+            [IdentityAct::ReplaceAsked(second())]
+        );
+        side.change_told(IdentityTold::RemoveCount {
+            identity: second(),
+            count: 0,
+        });
+        side.change_told(IdentityTold::ReplaceCount {
+            identity: second(),
+            matching: None,
+            pending: None,
+        });
+        assert!(side.model().identities().replace_dialog().is_some());
+        act(&mut side, vec![IdentityIntent::ReplaceConfirm]);
+        assert_eq!(
+            side.take_identity_change_acts(),
+            [IdentityAct::Replace {
+                identity: second(),
+                told: 0
+            }]
+        );
+        side.change_told(IdentityTold::Replace {
+            identity: second(),
+            state: ReplaceState::Running,
+        });
+        for e in [first(), second(), third()] {
+            let block = model_of_key(&side, &e)
+                .identities()
+                .replace_block(&key_of(&second()))
+                .expect("its key lost");
+            assert!(block.progress.is_some(), "{e:?}: running");
+        }
+        let peer = interweave_profile_identity::ProfileIdentity::generate()
+            .transport_identity()
+            .expect("a peer");
+        side.change_told(IdentityTold::ShareAgain {
+            new: third(),
+            rows: vec![ShareAgainRow {
+                peer,
+                endpoint: endpoint_id("route"),
+                title: None,
+            }],
+        });
+        for e in [first(), second(), third()] {
+            let list = model_of_key(&side, &e)
+                .identities()
+                .share_again(&key_of(&third()));
+            assert_eq!(list.map(|l| l.rows.len()), Some(1), "{e:?}");
+        }
+        act(
+            &mut side,
+            vec![IdentityIntent::ShareAgainDone(key_of(&third()))],
+        );
+        assert_eq!(
+            side.take_identity_change_acts(),
+            [IdentityAct::ShareAgainDone(third())]
+        );
+    }
+
+    /// Identity-key §5.4 and §8 through the model side: a replacement told
+    /// done switches to the new identity at the next take -- the surface
+    /// told, the switch sent last as any switch is -- and its page shows
+    /// `KeyReplaced` naming the old identity by the name it had when it
+    /// ran, focused; where step 5 stopped after the rows' delete, Remove's
+    /// unfinished snackbar names it after. Mutations: the switch not
+    /// owed; the old name read after its card went (its alias).
+    #[test]
+    fn a_replacement_done_switches_to_the_new_identity_with_its_line() {
+        use crate::protocol::ReplaceState;
+        use interweave_human_ui_model::{IdentityFocus, isolated};
+        let log = Log::default();
+        let mut side = replacing_side(&log);
+        side.change_told(IdentityTold::Replace {
+            identity: second(),
+            state: ReplaceState::Running,
+        });
+        // Step 5 deleted its rows: the card's name is gone.
+        let mut list = vec![
+            held(first().as_str(), true),
+            held(second().as_str(), false),
+            held(third().as_str(), false),
+        ];
+        list[1].state = interweave_human_ui_model::IdentityState::PartlyRemoved;
+        list[2].card_name = Some("Cy".to_owned());
+        side.held_changed(&list).expect("three held");
+        side.change_told(IdentityTold::Replaced {
+            new: third(),
+            old: second(),
+        });
+        side.change_told(IdentityTold::RemoveEnded {
+            identity: second(),
+            ending: RemoveEnding::UnfinishedRows,
+        });
+        log.borrow_mut().clear();
+        act(&mut side, Vec::new());
+        assert_eq!(side.front(), Some(&third()));
+        assert_eq!(
+            log.borrow().last().map(String::as_str),
+            Some("front ?"),
+            "{:?}",
+            log.borrow()
+        );
+        let ids = side.model().identities();
+        assert_eq!(ids.front(), Some(&key_of(&third())));
+        assert_eq!(ids.identity_page().map(|p| p.key), Some(key_of(&third())));
+        assert_eq!(
+            ids.focus_request().map(|(_, f)| f),
+            Some(IdentityFocus::KeyReplaced)
+        );
+        let line = ids.replaced_line(&key_of(&third())).expect("KeyReplaced");
+        assert!(line.english().contains(&isolated("Bea")), "{line:?}");
+        let snack = ids.change_snackbar().map(|(_, s)| s.english());
+        assert!(
+            snack.as_ref().is_some_and(|s| s.contains(&isolated("Bea"))),
+            "{snack:?}"
+        );
+        // Nothing owed is carried out twice.
+        log.borrow_mut().clear();
+        act(&mut side, Vec::new());
+        assert!(log.borrow().is_empty(), "{:?}", log.borrow());
+    }
+
+    /// Identity-key §5.3 through the model side: step 5 stopped after the
+    /// old identity's rows were deleted leaves it held, partly removed,
+    /// and no replace state is told for it after the run's Running (ruling
+    /// Q1). Once the replacement is told done, no model holds the old
+    /// identity's standing: no replacement runs, Make default is enabled
+    /// again, and the old identity's overflow offers Remove, enabled, so
+    /// it is finished as any unfinished Remove is. Mutation: the old
+    /// identity's standing dropped in the front's model alone, then in
+    /// none.
+    #[test]
+    fn a_replacement_done_with_its_rows_left_lets_go_of_the_old_identity() {
+        use crate::protocol::ReplaceState;
+        use interweave_human_ui_model::PageItem;
+        let log = Log::default();
+        let mut side = replacing_side(&log);
+        side.change_told(IdentityTold::Replace {
+            identity: second(),
+            state: ReplaceState::Running,
+        });
+        let mut list = vec![
+            held(first().as_str(), true),
+            held(second().as_str(), false),
+            held(third().as_str(), false),
+        ];
+        list[1].state = interweave_human_ui_model::IdentityState::PartlyRemoved;
+        list[2].card_name = Some("Cy".to_owned());
+        side.held_changed(&list).expect("three held");
+        let items = |side: &ModelSide<Person, Nothing>, of: &EndpointId, e: &EndpointId| {
+            model_of_key(side, of)
+                .identities()
+                .overflow(&key_of(e))
+                .into_iter()
+                .map(|i| (i.item, i.disabled))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            items(&side, &first(), &third()),
+            [(PageItem::MakeDefault, true), (PageItem::Remove, true)],
+            "control: held off while it runs"
+        );
+        side.change_told(IdentityTold::Replaced {
+            new: third(),
+            old: second(),
+        });
+        side.change_told(IdentityTold::RemoveEnded {
+            identity: second(),
+            ending: RemoveEnding::UnfinishedRows,
+        });
+        act(&mut side, Vec::new());
+        assert_eq!(side.front(), Some(&third()));
+        for of in [first(), second(), third()] {
+            let ids = model_of_key(&side, &of).identities();
+            assert_eq!(
+                ids.replace_block(&key_of(&second()))
+                    .and_then(|b| b.progress),
+                None,
+                "{of:?}: no run"
+            );
+            assert_eq!(
+                items(&side, &of, &second()),
+                [(PageItem::Remove, false)],
+                "{of:?}: the old identity's Remove"
+            );
+            assert_eq!(
+                items(&side, &of, &third()),
+                [(PageItem::MakeDefault, false), (PageItem::Remove, false)],
+                "{of:?}: the new identity's"
+            );
+        }
     }
 }

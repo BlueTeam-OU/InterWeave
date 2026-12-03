@@ -29,7 +29,7 @@ use rusqlite::{Connection, OptionalExtension as _, Transaction, params};
 use crate::StoreError;
 
 /// The schema version this build writes and expects.
-pub const SCHEMA_VERSION: i64 = 15;
+pub const SCHEMA_VERSION: i64 = 16;
 
 /// The three tables ADR-0044 lets hold content.
 const RETENTION_TABLES: &[&str] = &["pending_outbound", "unread_inbound", "kept_inbound"];
@@ -44,7 +44,9 @@ const RETENTION_TABLES: &[&str] = &["pending_outbound", "unread_inbound", "kept_
 /// own card (STATE.md `own_cards`, plan §29 step 2), the person's own
 /// presentation and no one else's content, and since v15 the pending-add
 /// record (STATE.md's pending-add paragraph), one `EndpointId` per row and
-/// nothing else.
+/// nothing else, and since v16 a replacement's two records (STATE.md's
+/// replacement paragraph): the replaces record, two `EndpointId`s and a
+/// carried marker per row, and the share-again list, a remote route and its place per row.
 pub const REQUIRED_TABLES: &[&str] = &[
     "pending_outbound",
     "unread_inbound",
@@ -56,6 +58,8 @@ pub const REQUIRED_TABLES: &[&str] = &[
     "read_pairs",
     "own_cards",
     "pending_adds",
+    "replaces",
+    "share_again",
 ];
 
 /// Table names that would make this a conversation archive.
@@ -192,6 +196,9 @@ fn run_migrations(
     }
     if current < 15 {
         migration_15(&tx)?;
+    }
+    if current < 16 {
+        migration_16(&tx)?;
     }
     // The version bump rides the SAME transaction as the DDL above, which
     // is what makes a crashed migration a no-op rather than a schema the
@@ -883,6 +890,46 @@ fn migration_15(tx: &Transaction<'_>) -> Result<(), StoreError> {
         "
         CREATE TABLE pending_adds (
             endpoint_id  TEXT  NOT NULL PRIMARY KEY
+        );
+        ",
+    )
+    .map_err(migration_error)
+}
+
+/// v16 — a replacement's two records (STATE.md's replacement paragraph,
+/// ADR-0067 decision 5, ADR-0061 decision 7), both content-free.
+///
+/// `replaces`: one row saying the identity `new_endpoint_id` replaces the
+/// identity `old_endpoint_id`. Keyed by the old id, so at most one row
+/// names an old identity; the new id UNIQUE, so one new identity replaces
+/// one old one; never an identity replacing itself. `carried`, 0 or 1 and
+/// nothing else, says whether the share-again list was written: set to 1
+/// in the transaction that writes it, so a replacement finished after a
+/// restart knows whether its list was carried (the architecture role's
+/// ruling of 2026-12-02 for this build).
+///
+/// `share_again`: the old identity's remote routes, `{peer_id,
+/// endpoint_id}` and their place (`position` 0 the most recently shared),
+/// stored under the NEW identity's `local_endpoint_id`. No title and no
+/// message. One row per route under an identity, one route per place.
+///
+/// A table build only: no row is written.
+fn migration_16(tx: &Transaction<'_>) -> Result<(), StoreError> {
+    tx.execute_batch(
+        "
+        CREATE TABLE replaces (
+            old_endpoint_id  TEXT  NOT NULL PRIMARY KEY,
+            new_endpoint_id  TEXT  NOT NULL UNIQUE,
+            carried          INTEGER NOT NULL DEFAULT 0 CHECK (carried IN (0, 1)),
+            CHECK (old_endpoint_id <> new_endpoint_id)
+        );
+        CREATE TABLE share_again (
+            local_endpoint_id  TEXT     NOT NULL,
+            position           INTEGER  NOT NULL,
+            peer_id            TEXT     NOT NULL,
+            endpoint_id        TEXT     NOT NULL,
+            PRIMARY KEY (local_endpoint_id, position),
+            UNIQUE (local_endpoint_id, peer_id, endpoint_id)
         );
         ",
     )
@@ -2273,6 +2320,41 @@ const EXPECTED_SCHEMA: &[TableShape] = &[
         name: "pending_adds",
         columns: &[("endpoint_id", "TEXT", true, true)],
         unique_keys: &[&["endpoint_id"]],
+        generated: &[],
+        autoincrement: false,
+        indexes: &[],
+        foreign_keys: &[],
+    },
+    TableShape {
+        // CONTENT-FREE BY SHAPE: the two ids and the carried marker, no
+        // other column -- no alias, no client kinds
+        // (`the_replacement_tables_hold_their_columns_and_nothing_else`).
+        name: "replaces",
+        columns: &[
+            ("old_endpoint_id", "TEXT", true, true),
+            col("new_endpoint_id", "TEXT", true),
+            col("carried", "INTEGER", true),
+        ],
+        unique_keys: &[&["old_endpoint_id"], &["new_endpoint_id"]],
+        generated: &[],
+        autoincrement: false,
+        indexes: &[],
+        foreign_keys: &[],
+    },
+    TableShape {
+        // CONTENT-FREE BY SHAPE: a route and its place, no title and no
+        // message (`the_replacement_tables_hold_their_columns_and_nothing_else`).
+        name: "share_again",
+        columns: &[
+            ("local_endpoint_id", "TEXT", true, true),
+            ("position", "INTEGER", true, true),
+            col("peer_id", "TEXT", true),
+            col("endpoint_id", "TEXT", true),
+        ],
+        unique_keys: &[
+            &["local_endpoint_id", "position"],
+            &["local_endpoint_id", "peer_id", "endpoint_id"],
+        ],
         generated: &[],
         autoincrement: false,
         indexes: &[],

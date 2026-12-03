@@ -60,12 +60,15 @@ pub use records::{
     ReadEphemeral, RowId, StoredInbound,
 };
 pub use schema::{REQUIRED_TABLES, SCHEMA_VERSION};
+pub use store::carry::Carried;
 pub use store::contacts::{
     AcceptUndo, Accepted, AcceptedCard, CardStanding, Contact, ContactListing, ContactName,
     ContactRestored, ContactRoute, DeletedContact, KeyStanding, OwnCard, PhotoAccepted,
     RemovedPhoto, RouteDeleted, ValueSource, direct_conversation_id, name_key,
 };
 pub use store::pending_adds::PENDING_ADD_CAP;
+pub use store::replaces::Replacement;
+pub use store::share_again::SHARE_AGAIN_CAP;
 pub use store::window::{
     ConversationUnread, InboundCounts, Order, PageRange, StoreConversation, WindowCursor,
     WindowLimits, WindowPage,
@@ -276,6 +279,25 @@ pub enum StoreError {
     /// the client settles the rows it holds and writes once more
     /// (A 2026-11-26 (iii)).
     PendingAddBound,
+    /// The replaces record already names the old identity with another
+    /// new one, or the new identity as another's replacement, or the two
+    /// ids are one (STATE.md's replacement paragraph: at most one row
+    /// names an old identity). No row was changed. Not degradation and
+    /// not recovery.
+    ReplacesConflict,
+    /// A share-again list of more than [`SHARE_AGAIN_CAP`] rows: refused
+    /// whole, nothing written and no row truncated (STATE.md's
+    /// replacement paragraph, A 2026-12-01). Not degradation and not
+    /// recovery. The carry takes at most that many candidates, so it is
+    /// the list's insert below the carry that answers it.
+    ShareAgainBound,
+    /// A carry for an old and a new identity that no replaces row names
+    /// together: nothing written.
+    NoReplacement,
+    /// The share-again list of this identity was already written (its
+    /// record is carried, or rows are held): the list is written once, and
+    /// nothing was written now.
+    ShareAgainWritten,
 }
 
 impl StoreError {
@@ -418,6 +440,23 @@ impl core::fmt::Display for StoreError {
             Self::PendingAddBound => write!(
                 f,
                 "the store already holds {PENDING_ADD_CAP} identities being added; nothing was written"
+            ),
+            Self::ReplacesConflict => f.write_str(
+                "the store already records another replacement of one of these identities; \
+                 nothing was written",
+            ),
+            Self::ShareAgainBound => write!(
+                f,
+                "the list of conversations to share the new card on holds at most \
+                 {SHARE_AGAIN_CAP}; nothing was written"
+            ),
+            Self::NoReplacement => f.write_str(
+                "no replacement in the store names this identity as the new one; nothing was \
+                 written",
+            ),
+            Self::ShareAgainWritten => f.write_str(
+                "the list of conversations to share the new card on was already written; \
+                 nothing was written",
             ),
             Self::UnsupportedPlatform => write!(
                 f,
