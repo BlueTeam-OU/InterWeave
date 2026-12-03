@@ -82,9 +82,8 @@ Identities §4 stands. In addition:
   right-to-left layout the id stays a left-to-right run, isolated from
   the text around it.
 - **No count, list or state on these screens is computed from another
-  identity's joins** (identities §4). The device's subscription limit
-  (§6.3) is the one exception. It is the device's, and its text names
-  no identity.
+  identity's joins** (identities §4). No screen tells the device's
+  subscription limit apart from another refusal (§6.3).
 
 Identities §5's table gains two rows:
 
@@ -172,13 +171,13 @@ is sent.
    channel's conversation opens, and the snackbar `AlreadyJoined`
    (one identity held) or `AlreadyJoinedAs` (two or more) shows.
    **A stored join that the session does not hold now** (refused at
-   the session's open, §8): Join runs §8's Try again for this id, with
-   §5.2's feedback on this page. Done: §5.3. Refused: §6, on this page.
-   Nothing is written either way, as STATE.md says. Asking the session
-   again goes beyond STATE.md's "answered as joined", and is this
-   note's: the person asked for the channel, and the session does not
-   hold it. Saying "already joined" there would contradict the line the
-   conversation shows ("Not joined now").
+   the session's open, §8): answered as joined too, as STATE.md says:
+   nothing is written and the session is not asked. The page closes
+   and the channel's conversation opens, showing §8's
+   `ChannelNotJoinedLine` with its Try again, which takes focus. No
+   snackbar shows: "already joined" would contradict the line the
+   conversation shows ("Not joined now"), and the line already says
+   what is true and offers the act that joins.
 5. **This identity has 64 stored joins**: §6.2. In practice the page shows
    this before the person types (§6.2), so this check catches only a
    race with another window or the command-line client.
@@ -342,7 +341,8 @@ Leave opens a dialog. It does not leave at once with an undo:
     they are read or no longer kept. With `{count}` unread and
     `{count}` kept, each count shown only when it is not zero.
   - `LeaveReadGo`, shown only when the conversation shows posts that
-    are read and not kept: those posts are no longer shown once the
+    are read and not kept and holds no unread and no kept post (the
+    case in which the conversation leaves the list, §7.3): those posts are no longer shown once the
     person closes the conversation (§7.3).
   - `LeavePending`, shown only when the identity has posts waiting to
     be sent to this channel (from the store, counted at the moment the
@@ -409,7 +409,10 @@ its outcome is the last bullet's.
   until the person closes it, so that nothing vanishes under the
   person's eyes. After that, a left channel with nothing unread and
   nothing kept is not on the list, and its read posts are not shown
-  again. The dialog said so before the act (`LeaveReadGo`). This is
+  again. The dialog said so before the act (`LeaveReadGo`). A left
+  channel that stays listed, holding an unread or kept post, shows its
+  read posts too while the process runs, as identities §5.4 says, and
+  `LeaveReadGo` was not shown for it. This is
   narrower than identities §5.4's rule that what the session showed
   stays findable: STATE.md decides what a left channel lists, and the
   person was told first.
@@ -442,7 +445,11 @@ identity whose stored join it is:
   ordered by its last post.
 - **In the conversation**, `ChannelNotJoinedLine` stands in place of
   the composer, with **Try again** (`TryAgain`) at its end. The line
-  gives `JoinRefusedSession`'s reason (§6.3). Try again asks the session to join
+  gives its own reason, `ChannelNotJoinedReason`: this device could
+  not join the channel when the identity connected, and the join is
+  kept, to be tried again at the next connection or by Try again. It
+  never says "Nothing was saved", which is §6.3's text for a Join from
+  the page and would be false here: the stored join stays (STATE.md). Try again asks the session to join
   this one channel again, with §5.2's feedback in the button. Done: the
   composer comes back, and `ConfirmJoined` shows. Refused again: the
   line stays, and its reason is read again by the screen reader.
@@ -491,7 +498,7 @@ form shown with two or more identities held.
 | `LeaveBody` / `LeaveBodyAs` | You will stop receiving posts in this channel. Posts sent while you are away are not received, even if you join again. / {identity} will stop … | dialog body | posts stop; missed posts never come, even after a rejoin |
 | `LeaveKeeps` | The {count} unread and {count} kept posts stay here until you read them or stop keeping them. | dialog body, only when not zero; each count only when not zero | unread and kept stay, and until when |
 | `LeavePending` | {count} posts that you have not sent yet will not be sent. | dialog body, only when not zero (§7.2) | how many waiting posts the Leave cancels; that they will never be sent |
-| `LeaveReadGo` | Posts you have read and not kept will no longer be shown once you close this conversation. | dialog body, only when such posts are shown (§7.2) | read, not kept posts go from view after closing; not before |
+| `LeaveReadGo` | Posts you have read and not kept will no longer be shown once you close this conversation. | dialog body, only when such posts are shown and nothing unread or kept is held (§7.2) | read, not kept posts go from view after closing; not before |
 | `LeaveOthers` | Your other identities are not changed. | dialog body, two or more identities | the others are not changed; names none |
 | `LeaveAction` | Leave | dialog primary | the act |
 | `Leaving` | Leaving {channel} | Leave's accessible name while it runs (§7.2) | that it is under way |
@@ -503,6 +510,7 @@ form shown with two or more identities held.
 | `ChannelFromSettings` / `ChannelFromSettingsAs` | This device's settings join this channel. It cannot be left here. / This device's settings join this channel for {identity}. It cannot be left here. | a desired channel's Details | why there is no Leave |
 | `ChannelNotJoinedNow` | Not joined now | a refused channel's Chats row, its second line (§8) | the join did not hold now |
 | `ChannelNotJoinedLine` | Not joined now: {reason} | in place of the composer (§8) | not joined, why, and Try again |
+| `ChannelNotJoinedReason` | This device could not join this channel. Your join is kept and is tried again when you next connect. | the `{reason}` of `ChannelNotJoinedLine` (§8) | not joined now; the join is kept; it is tried again; no cause, no "nothing was saved" |
 
 ## 10. Focus and keyboard
 
@@ -532,7 +540,7 @@ Identities §11's keys hold. Tab order:
 | F11 | the Join page closes with nothing changed (Back, Escape, the back arrow) | the Chats menu's button (`AppOptions`), the opener of the menu Join was chosen from | keyboard, both layouts |
 | F12 | Leave runs (§7.2) | stays on Leave, read as `Leaving`; Tab does not reach the disabled Cancel | keyboard; desktop screen reader, with the store made slow to answer |
 | F13 | Leave ends with `LeaveFailed` | the conversation's overflow button; the snackbar's Try again is reached as any snackbar's action | keyboard, with the store made to refuse the delete |
-| F14 | Join of a stored join the session does not hold (§5.1, step 4) | as F3 while it runs, then F4 when done or F2 when refused | keyboard, with acceptance 11b |
+| F14 | Join of a stored join the session does not hold (§5.1, step 4) | the Try again at the end of `ChannelNotJoinedLine` in the conversation that opens | keyboard, with acceptance 11b |
 
 TalkBack does not reach the app yet (identities §11), so the TalkBack
 checks of these rows are blocked until it does. That is a
@@ -570,15 +578,20 @@ observable on the running build, on the desktop and on Android.
    and Join is disabled. Giving B the lease back enables Join, and
    focus does not move.
 7. With `max_subscriptions` reached, a Join is refused with
-   `JoinRefusedSession`, nothing is written, and the client does not
-   retry the join on its own: no join of the channel is held a minute
-   later.
+   `JoinRefusedSession` and nothing is written. Within the next
+   minute, A leaves one of its channels, freeing a place. A minute
+   after the refusal, B's session still holds no join of the channel
+   and B has no stored join of it: the client did not retry the join
+   on its own.
 8. With the store made to refuse the stored join's commit, `JoinFailed` shows,
    and the session holds no join of the channel afterwards.
 9. Leave under B: the dialog shows `LeaveKeeps` with B's unread and
    kept counts, `LeavePending` with the count of B's posts not yet
-   sent to the channel (absent when there are none), and `LeaveReadGo`
-   when read, not kept posts are shown. After Leave, the unread and
+   sent to the channel (absent when there are none), and no
+   `LeaveReadGo`, since unread or kept posts are held. A second run on
+   a conversation holding only read, not kept posts shows
+   `LeaveReadGo`, and after Leave and closing, the channel is not on
+   B's list. After Leave, the unread and
    kept posts are still in the conversation, and the pending posts are
    gone from it and never reach a peer. A later post is stored nowhere
    for B, while A, which joined it too, takes it. The conversation
@@ -589,9 +602,10 @@ observable on the running build, on the desktop and on Android.
 9b. Leave held on the queue: with a command held ahead of Leave's
    delete on the facade's queue for more than 5 seconds, Leave ends
    with `LeaveFailed`, and nothing was changed: the stored join still
-   stands, the conversation still shows its composer, and after a
-   restart the session joins the channel again. The snackbar's Try
-   again, with nothing held, then ends as Done (§7.3).
+   stands and the conversation still shows its composer. The
+   snackbar's Try again, with nothing held, then ends as Done (§7.3).
+   In a second pass, the same `LeaveFailed` followed by a restart:
+   the session joins the channel again.
 10. A's desired channel has no Leave in its overflow, and its Details
     show `ChannelFromSettingsAs` (`ChannelFromSettings` with A alone
     held).
@@ -605,10 +619,10 @@ observable on the running build, on the desktop and on Android.
     row reads `ChannelNotJoinedNow`, and its conversation shows
     `ChannelNotJoinedLine` with Try again. A then leaves one of its
     channels, and Try again under B joins it, with no restart.
-11b. In the state of 11, Join a channel under B with the same id runs
-    the join (F14): no `AlreadyJoined` shows. Done, it shows
-    `ConfirmJoined`. Refused, the page shows the refusal, and no second
-    stored join is written either way.
+11b. In the state of 11, Join a channel under B with the same id: no
+    call is made to the session, no `AlreadyJoined` shows, and no
+    second stored join is written. The conversation opens with
+    `ChannelNotJoinedLine` and focus on its Try again (F14).
 12. Remove of B leaves no stored join of B's. The identity Remove dialog
     names "the channels it joined" among what goes (§12).
 13. Every row of §10's focus table, by its check.
