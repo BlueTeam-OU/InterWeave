@@ -1108,11 +1108,30 @@ settle's outcome, the one at the next open included, so after a
 restart it shows again only when that settle also ended with the
 record kept.
 
-**Refused before step 1** (Replace confirmed, or Finish replacing
-pressed, and the client refuses it before step 1 or a settle starts,
-with nothing generated, written or sent: the store cannot write, its
-`replaces` records cannot be read, or the client holds no key
-factory; rust-ui-dev-02's QUESTION 01a23a18-e06e, option (a)):
+**Refused before step 1** (rust-ui-dev-02's QUESTION 01a23a18-e06e,
+option (a)). A press that would start the step or a settle is refused
+by the client before either starts, with nothing generated, written
+or sent. Such a press is Replace confirmed in §5.2's dialog, Replace
+pressed while a record is kept (it opens no dialog, "Not known"
+above), or Finish replacing pressed or confirmed in its dialog (§5.3).
+The line answers every such refusal, whatever its cause:
+
+- the store is degraded (`StorageDegraded` shown). A store that
+  refuses the record's write without being degraded first is not this
+  case: the step has started, and it ends as "Failed" above;
+- the `replaces` records cannot be read;
+- the client holds no key factory;
+- a replacement, a settle or a Remove runs on this client. While one
+  runs, no identity's page offers Replace or Finish replacing (as
+  built in #819), so the press that reaches this cause is a dialog
+  confirmed after one started, such as a settle that the clean-up
+  rule started for another identity while this dialog was open;
+- the identity is one that no page offers the action: the first
+  identity where §5.1 does not offer it, a partly removed identity
+  (§5.3), the new identity of a record (§5.3), or an identity the
+  client no longer holds. A press that reaches the client anyway gets
+  the line, so that it is not answered with silence.
+
 `KeyReplaceRefused`, in `error`, under the actions, in its Replace
 form after Replace and in its Finish replacing form after Finish
 replacing. `KeyReplacing` is not shown, the actions stay as they were,
@@ -1121,21 +1140,18 @@ and the block's other lines with them: `KeyReplaceUnfinished`,
 true, since nothing was written, and stay, the new line before
 `KeyReplaceUnknown`. `KeyReplaceFailed` is the one line it takes the
 place of, as the later answer to the same Replace. The line says no
-cause and no way on. The store's cause is named by the app's
+cause and no way on. The degraded store is named by the app's
 `StorageDegraded` notice, as for Add an identity (identities §6.2,
 "With the store degraded"). A record that cannot be read has no fix
-the person can make. And a client without a key factory does not
-offer Replace (§5.1, Replace is offered only where Add is built), so
+the person can make. A running replacement, settle or Remove ends on
+its own, and the action is offered again when it does. And the
+remaining causes leave no action the person should take again. So a
 "try again" would be false or useless in each case. It is shown until
 the next press of Replace or Finish replacing, which removes it before
 it runs, until the page is left, or until the block shows another
 state; nothing is stored, so a reopened page does not show it. A
 press refused again shows it again and moves focus to it again (§8),
-so that no press is answered with silence. The client's other
-refusals before step 1 do not reach the person: while a replacement,
-a settle or a Remove runs on this client, no identity's page offers
-Replace or Finish replacing (as built in #819), and the line is not
-shown for them.
+so that no press is answered with silence.
 **Alternative named:** Replace and Finish replacing disabled while
 `StorageDegraded` shows, as Add an identity is. Not taken: an
 unreadable record, and a dialog confirmed after the store became
@@ -1232,15 +1248,15 @@ be used" (not on a partly removed identity's row, §4.2). §4.3's sheet: title, 
 | replaced | after the switch to the new identity (§5.4, no transition), the `KeyReplaced` line on its card page, which is announced by being focused, not again | keyboard; screen reader |
 | step 5 stopped after the old identity's rows were deleted (§5.3; under Replace or Finish replacing) | as "replaced": `KeyReplaced` on {new}'s card page, announced by being focused; the snackbar `IdentityRemoveUnfinishedRows` takes no focus and is announced once, after `KeyReplaced` | keyboard; screen reader reads `KeyReplaced`, then the snackbar, once each |
 | the replacement failed | `KeyReplaceFailed`, announced by being focused, not again | keyboard; screen reader |
-| Replace confirmed, or Finish replacing pressed, and refused before step 1 (§5.4, "Refused before step 1"), the first press or a later one | `KeyReplaceRefused`, announced by being focused, not again; it is placed under the actions, so Shift+Tab reaches the action pressed and Tab the next line or control | keyboard; screen reader |
-| Replace pressed while a record names the old identity (§5.3, settling) | the block's progress line, as while `KeyReplacing` shows; then as `added`/`unchanged` (the `KeyReplaceUnfinished` row below), `refused` (as "the replacement failed") or kept (the next row) | keyboard; screen reader announces `KeyReplacing` once |
+| Replace confirmed, Replace pressed while a record is kept, or Finish replacing pressed or confirmed, and refused before step 1 or a settle starts (§5.4, "Refused before step 1"), the first press or a later one | `KeyReplaceRefused`, announced by being focused, not again; it is placed under the actions, so Shift+Tab reaches the action pressed and Tab the next line or control | keyboard; screen reader |
+| Replace pressed while a record names the old identity (§5.3, settling), and not refused before the settle starts (the row above) | the block's progress line, as while `KeyReplacing` shows; then as `added`/`unchanged` (the `KeyReplaceUnfinished` row below), `refused` (as "the replacement failed") or kept (the next row) | keyboard; screen reader announces `KeyReplacing` once |
 | a settle ended with the record kept | `KeyReplaceUnknown`, announced by being focused, not again; it is placed under the actions, so Shift+Tab reaches Replace and Tab the page's next control | keyboard; screen reader |
 | the old identity's page opened while a settle at the app's open runs | the page title, as §4.1; the progress line is read in order and announced once when the settle ends, with the line it ends on | keyboard; screen reader |
 | the old identity's page with `KeyReplaceNewKeyMissing` opened, or Finish replacing pressed and ended in it | the page title when opened; after Finish replacing, `KeyReplaceNewKeyMissing`, announced by being focused, not again; Tab reaches Open {new} after it | keyboard; screen reader |
 | Open {new} pressed | the new identity's page title, as §4.1; `KeyReplaceNewRemove` read in order, then the page's controls; Back returns to the old identity's page, focus on Open {new} | keyboard |
 | the new identity removed from its page while the replacement was unfinished | as identities §7's Remove done; on returning to the old identity's page, Replace with a new identity, in the block | keyboard |
 | the old identity's page with `KeyReplaceUnfinished` opened | the page title, as §4.1; Tab reaches Finish replacing after `KeyReplaceUnfinished` | keyboard |
-| Finish replacing pressed | the progress line, then as "replaced", or as one of the four stops below | keyboard; screen reader |
+| Finish replacing pressed, and not refused before the settle starts (§5.4, "Refused before step 1") | the progress line, then as "replaced", or as one of the four stops below | keyboard; screen reader |
 | Finish replacing pressed with the list still to be written and over its bound (§5.3) | the dialog's Cancel | keyboard; screen reader reads `KeyReplaceFinishTitle`, then `KeyReplaceListOver` |
 | that dialog cancelled (Cancel, Back, Escape, scrim) | Finish replacing | keyboard |
 | that dialog confirmed | as "Finish replacing pressed" | keyboard; screen reader |
@@ -1819,21 +1835,42 @@ blocked.
     of that channel until an identity joins it by its own act. Waits for
     the first identity's replacement (§9's preamble).
 44. Refused before step 1 (rust-ui-dev-02's QUESTION 01a23a18-e06e),
-    on each platform that offers Replace, with the store made to refuse
-    writes, and in a second run with a seam that fails the read of the
-    `replaces` records. Replace confirmed: `KeyReplaceRefused`'s
-    Replace form under the actions, in `error`, focused; Replace still
-    offered; no `KeyReplacing` shown, no key file at any new key path,
-    no record, no administrative add in the client's log, and no new
-    identity listed. Replace pressed and confirmed again: the line is
-    shown again and focused again. With `KeyReplaceFailed` shown before
-    the press, it is gone and the new line is in its place. On an
-    unfinished replacement (item 24's seam), Finish replacing pressed:
-    the Finish replacing form, with `KeyReplaceUnfinished` still shown;
-    with a record kept and `KeyReplaceUnknown` shown, Replace pressed:
-    the Replace form before `KeyReplaceUnknown`, which stays. After the
-    store takes writes again, or the seam is lifted, and the page is
-    left and opened again: no `KeyReplaceRefused`.
+    on each platform that offers Replace. Runs:
+    - the store degraded, with `StorageDegraded` shown before the
+      press;
+    - a seam that fails the read of the `replaces` records;
+    - the Replace dialog open on an added identity while a settle of
+      another identity's record is made to start (a seam holding that
+      settle's add);
+    - Replace on the new identity of a kept record, sent by a seam
+      past the page that does not offer it.
+    In each run, Replace confirmed shows `KeyReplaceRefused`'s Replace
+    form under the actions, in `error`, focused, and Replace still
+    offered. No `KeyReplacing` is shown. There is no key file at any
+    new key path, no record, no administrative add in the client's
+    log, and no new identity listed.
+    Then, in the first run:
+    - Replace pressed and confirmed again: the line is shown again and
+      focused again.
+    - With `KeyReplaceFailed` shown before the press, it is gone and
+      the new line is in its place.
+    - On an unfinished replacement (item 24's seam), Finish replacing
+      pressed: the Finish replacing form, with `KeyReplaceUnfinished`
+      still shown and Finish replacing still offered. With item 33's
+      row bound set up so that `KeyReplaceTrustFull` shows, the same:
+      `KeyReplaceTrustFull` stays.
+    - With a record kept and `KeyReplaceUnknown` shown, Replace
+      pressed (no dialog opens): the Replace form before
+      `KeyReplaceUnknown`, which stays, and focus on the new line,
+      never on a progress line.
+    - With the line shown, the store takes writes again and Replace is
+      pressed: the line is gone when the dialog opens, and is not
+      shown under `KeyReplacing` after the confirm.
+    - On the desktop, with the line shown beside `KeyReplaceUnknown`,
+      the store takes writes again and a list moment's settle
+      (identities §7's clean-up rule) ends with the page open: the
+      block shows that settle's outcome, without `KeyReplaceRefused`.
+    - The page left and opened again: no `KeyReplaceRefused`.
 
 ## 10. Strings
 
