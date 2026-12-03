@@ -817,7 +817,10 @@ mod tests {
         m.act(IdentityIntent::TurnOff(key("a")), false);
         m.profile_told(facts(&ab, &["a"], Some("b"))).unwrap();
         m.enabled_ended(&key("a"), false, DefaultEnding::Done);
-        assert_eq!(snackbar(&m), Some(format!("The identity {} is now turned off", name("a"))));
+        assert_eq!(
+            snackbar(&m),
+            Some(format!("The identity {} is now turned off", name("a")))
+        );
         assert_eq!(
             m.change_undo(),
             Some(SnackbarUndo {
@@ -912,7 +915,10 @@ mod tests {
         );
         m.profile_told(facts(&ab, &[], Some("b"))).unwrap();
         m.enabled_ended(&key("a"), true, DefaultEnding::Done);
-        assert_eq!(snackbar(&m), Some(format!("The identity {} is now turned on", name("a"))));
+        assert_eq!(
+            snackbar(&m),
+            Some(format!("The identity {} is now turned on", name("a")))
+        );
         assert_eq!(m.change_undo(), None);
     }
 
