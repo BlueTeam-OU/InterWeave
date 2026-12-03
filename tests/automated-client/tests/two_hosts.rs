@@ -1701,7 +1701,11 @@ async fn a_restart_of_the_far_daemon_measured_from_its_return() {
         tokio::time::sleep_until(next.min(exit + outage)).await;
     }
 
-    // B's return: from the moment its daemon serves both sockets.
+    // B's return: from the moment its daemon's IPC server answers, so
+    // its runtime has started and its listener is bound
+    // (`Daemon::serving`). The records under `runs/` dated before
+    // 2026-12-03 measured from an earlier mark, the moment both sockets
+    // accepted a connect, which can precede the runtime's start.
     b.start().await;
     let back = tokio::time::Instant::now();
     let mut after = Vec::new();

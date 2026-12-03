@@ -59,6 +59,9 @@ interweave-transport-composition = { path = "../../crates/transport/composition"
 [dev-dependencies]
 # This package's own tests of `served-runtime` (`tests/served_runtime.rs`).
 interweave-test-support = { path = ".", features = ["served-runtime"] }
+# `e2e::tests`: a `close` frame for the stand-in server that answers
+# `Daemon::serving`'s probe. Already in the graph under the IPC client.
+interweave-ipc-protocol = { path = "../../crates/api/ipc-protocol" }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "time"] }
 
 [features]

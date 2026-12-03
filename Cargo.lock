@@ -4186,6 +4186,7 @@ dependencies = [
  "ed25519-dalek",
  "futures",
  "interweave-ipc-client",
+ "interweave-ipc-protocol",
  "interweave-ipc-server",
  "interweave-local-client-api",
  "interweave-profile-config",
