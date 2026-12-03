@@ -376,6 +376,12 @@ struct Commands {
     /// How many relists a retired facade's late end has owed the view:
     /// a listing read before the latest is listed again (#495 review F2).
     relists: u64,
+    /// Whether the generation in `generation` is served, shared with that
+    /// facade's roster ([`Hub::serving_flag`]): cleared under this lock
+    /// whenever the generation stops being current, so a roster in the
+    /// middle of a turn learns it before its next step on the add form
+    /// (`a_retired_generations_flag_is_cleared_and_a_new_ones_is_not`).
+    serving: Arc<AtomicBool>,
 }
 
 impl Commands {
@@ -909,11 +915,14 @@ impl Hub {
             .fetch_add(1, Ordering::SeqCst)
             .wrapping_add(1);
         let mut commands = self.commands();
+        // A facade replaced without a retire is no longer served either.
+        commands.serving.store(false, Ordering::SeqCst);
         *commands = Commands {
             generation: Some(generation),
             sender: Some(sender),
             alive: commands.alive + 1,
             relists: commands.relists,
+            serving: Arc::new(AtomicBool::new(true)),
         };
         // Said under the commands lock, as `retire` and `ended` say
         // theirs: an old facade's stop cannot then say "not running" after
@@ -943,9 +952,23 @@ impl Hub {
         }
         commands.generation = None;
         commands.sender = None;
+        commands.serving.store(false, Ordering::SeqCst);
         // Under the lock that decided it (see `started`).
         self.say_running(None);
         drop(commands);
+    }
+
+    /// Whether facade `generation` is served, as a flag the hub clears
+    /// when the generation stops being current ([`Self::retire`],
+    /// [`Self::ended`], a later [`Self::started`]). A generation that is
+    /// not current already gets a flag that is cleared.
+    pub(crate) fn serving_flag(&self, generation: u64) -> Arc<AtomicBool> {
+        let commands = self.commands();
+        if commands.current(generation) {
+            Arc::clone(&commands.serving)
+        } else {
+            Arc::new(AtomicBool::new(false))
+        }
     }
 
     /// Facade `generation`'s thread ended. Still the hub's, it is retired
@@ -961,6 +984,7 @@ impl Hub {
         if commands.current(generation) {
             commands.generation = None;
             commands.sender = None;
+            commands.serving.store(false, Ordering::SeqCst);
             self.say_running(None);
         } else if commands.generation.is_some() {
             // Generations only grow and a start makes its own current,
@@ -2198,6 +2222,27 @@ mod tests {
         assert!(matches!(hub.take_form(Some(new)), FormWait::Waiting));
         hub.ended(old);
         assert!(matches!(hub.take_form(Some(new)), FormWait::Done(None)));
+    }
+
+    /// A facade's serving flag is set while the hub serves it and cleared
+    /// the moment the hub retires it, whatever the facade is doing then; a
+    /// newer facade's is its own, and a generation not current is handed
+    /// a cleared one. Mutation: `retire` not clearing the flag -- the
+    /// "cleared by the retire" assert fails.
+    #[test]
+    fn a_retired_generations_flag_is_cleared_and_a_new_ones_is_not() {
+        let hub = Hub::new();
+        let (first, _rx1) = tokio::sync::mpsc::unbounded_channel();
+        let old = hub.started(first, held());
+        let flag = hub.serving_flag(old);
+        assert!(flag.load(Ordering::SeqCst), "served");
+        hub.retire(old);
+        assert!(!flag.load(Ordering::SeqCst), "cleared by the retire");
+        let (second, _rx2) = tokio::sync::mpsc::unbounded_channel();
+        let new = hub.started(second, held());
+        assert!(hub.serving_flag(new).load(Ordering::SeqCst), "its own");
+        assert!(!hub.serving_flag(old).load(Ordering::SeqCst), "not current");
+        assert!(!flag.load(Ordering::SeqCst));
     }
 
     /// A park of an older generation does not replace a newer one's.

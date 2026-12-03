@@ -353,6 +353,10 @@ impl FacadeLoop {
                     },
                 };
                 let facade = &mut held.side;
+                // The hub clears it when it retires this facade, so a
+                // turn already under way stops at its next step on the
+                // add form, not only the loop before its next turn.
+                facade.serve_while(hub.serving_flag(generation));
                 let _ = report.send(Ok(generation));
                 let start = Instant::now();
                 let now = || u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
@@ -368,7 +372,16 @@ impl FacadeLoop {
                 };
                 executor.block_on(async {
                     loop {
-                        if waiting_form
+                        // A facade the hub no longer serves takes no step
+                        // on the add form, and never releases and adopts
+                        // the form an older facade parked: that form is
+                        // the next facade's, left in the hub's slot.
+                        let serving = hub.serves(generation);
+                        if !serving {
+                            facade.stop_serving();
+                        }
+                        if serving
+                            && waiting_form
                             && let FormWait::Done(parked) = hub.take_form(Some(generation))
                         {
                             waiting_form = false;
@@ -442,7 +455,10 @@ impl FacadeLoop {
                             // Every command accepted before the close is
                             // carried out, never dropped (owner's finding
                             // P2-2); past the stop's grace its answer is
-                            // refused at the retired hub.
+                            // refused at the retired hub, which is enough
+                            // for a command and not for an add act: that
+                            // one is carried to a roster told it is no
+                            // longer served, which defers it (below).
                             Woke::Closed => (closing(&hub, generation, &mut waiting), true),
                             Woke::Message(message) => (vec![message], false),
                             Woke::Poll => (Vec::new(), false),
@@ -455,6 +471,15 @@ impl FacadeLoop {
                         // In the order sent: a switch's commands of the old
                         // front come before the switch itself.
                         for message in batch {
+                            // Asked again for each message: the stop can
+                            // land while an earlier one of the batch, or
+                            // of the drain, was carried out. An add act
+                            // carried after it reaches a roster that takes
+                            // no step on the form
+                            // (`a_stop_during_a_batch_stops_the_acts_after_it`).
+                            if !hub.serves(generation) {
+                                facade.stop_serving();
+                            }
                             if matches!(message, ToFacade::Command { .. }) {
                                 hub.before_command();
                             }
@@ -471,7 +496,9 @@ impl FacadeLoop {
                         // closing the form the next facade takes over
                         // without telling anyone of the identity made
                         // (`a_form_left_while_the_start_waits_for_the_older_facade_is_settled`).
-                        if !hub.turns_held() && hub.serves(generation) {
+                        if !hub.serves(generation) {
+                            facade.stop_serving();
+                        } else if !hub.turns_held() {
                             let routed = facade.turn(now()).await;
                             tell_held_more(facade, &hub, generation);
                             publish(routed);
@@ -606,6 +633,13 @@ mod closing_tests {
             std::sync::mpsc::SyncSender<()>,
             std::sync::mpsc::Receiver<()>,
         )>,
+        /// What it was asked, in the order: "command", "add",
+        /// "`stop_serving`".
+        events: Arc<Mutex<Vec<&'static str>>>,
+        /// The first ask for the held rows waits for this: the loop's
+        /// first wait is not reached until the test lets it, so what the
+        /// test sends before is taken in one batch.
+        gate: Option<std::sync::mpsc::Receiver<()>>,
     }
 
     impl Recorder {
@@ -625,6 +659,8 @@ mod closing_tests {
                 added: Vec::new(),
                 turned: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
                 blocks: None,
+                events: Arc::new(Mutex::new(Vec::new())),
+                gate: None,
             }
         }
     }
@@ -657,7 +693,11 @@ mod closing_tests {
                 .collect()
         }
         fn add(&mut self, act: AddAct, _now: u64) {
+            self.events.lock().expect("unpoisoned").push("add");
             self.added.push(act);
+        }
+        fn stop_serving(&mut self) {
+            self.events.lock().expect("unpoisoned").push("stop_serving");
         }
         fn take_add_told(&mut self) -> Vec<AddTold> {
             std::mem::take(&mut self.told)
@@ -668,6 +708,7 @@ mod closing_tests {
             command: Command,
             _now: u64,
         ) -> impl Future<Output = Option<Routed>> {
+            self.events.lock().expect("unpoisoned").push("command");
             if let Some((parked, release)) = &self.blocks {
                 let _ = parked.send(());
                 let _ = release.recv();
@@ -702,6 +743,9 @@ mod closing_tests {
             self.unread
         }
         fn held_identities(&mut self) -> Option<Vec<HeldIdentity>> {
+            if let Some(gate) = self.gate.take() {
+                let _ = gate.recv();
+            }
             self.rows.take()
         }
     }
@@ -1062,6 +1106,65 @@ mod closing_tests {
             turned.load(Ordering::SeqCst),
             at_stop,
             "no turn after the stop"
+        );
+    }
+
+    /// A stop that lands while a batch is carried out reaches the facade
+    /// before the add act after it in that batch: the facade is told
+    /// `stop_serving` between the command that was running at the stop and
+    /// the act, so the roster defers the act and polls no add on a hub
+    /// that no longer hears it. The loop is held at its first wait, so the
+    /// command and the act are taken in one batch, and the command blocks
+    /// until the stop is retired. Mutation: the loop not asking
+    /// `Hub::serves` before each message of a batch (the turn's own ask
+    /// comes after the batch) -- the events read `command, add`.
+    #[test]
+    fn a_stop_during_a_batch_stops_the_acts_after_it() {
+        use std::time::{Duration, Instant};
+        let executor = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .enable_time()
+            .build()
+            .expect("a runtime");
+        let hub = Arc::new(Hub::new());
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let (parked_tell, parked) = std::sync::mpsc::sync_channel(1);
+        let (release, released) = std::sync::mpsc::channel();
+        let (go, gate) = std::sync::mpsc::channel();
+        let into = Arc::clone(&events);
+        let facade = FacadeLoop::spawn(
+            executor.handle().clone(),
+            move || {
+                let mut recorder = Recorder::new(vec![me()], me());
+                recorder.events = into;
+                recorder.blocks = Some((parked_tell, released));
+                recorder.gate = Some(gate);
+                Ok(recorder)
+            },
+            &hub,
+            |_| {},
+        )
+        .expect("spawned");
+        assert_eq!(hub.command(None, Command::Reopen), Ok(()));
+        assert_eq!(hub.add(AddAct::Opened), Ok(()));
+        go.send(()).expect("the loop waits at its gate");
+        parked
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the command blocks the thread");
+        assert!(
+            !facade.close(Duration::from_millis(200)),
+            "the facade is kept past its grace"
+        );
+        release.send(()).expect("the thread waits");
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while hub.facade_alive() {
+            assert!(Instant::now() < deadline, "the thread ends");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let events = events.lock().expect("unpoisoned").clone();
+        assert!(
+            events.starts_with(&["command", "stop_serving", "add"]),
+            "stopped before the act was carried: {events:?}"
         );
     }
 
