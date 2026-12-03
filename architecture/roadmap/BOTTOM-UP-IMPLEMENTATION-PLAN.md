@@ -9213,6 +9213,12 @@ answered, so that a finished replacement turned on again is told from
 one stopped before its last step and is not offered Finish replacing
 (STATE.md's replacement paragraph); the mark is the store's, built
 with the first identity's replacement.
+Ruled with it, on ux-designer-01's question of the same day
+(01a23a79-3678; STATE.md's joined-channels paragraph, A 2026-12-03
+(iv), and `human-client-ui.md` §13): where the replaced identity's
+stored joins cannot be read as the confirmation opens, the
+confirmation says nothing of them and the replacement is not refused,
+as the unread pending cards were ruled.
 
 **2026-12-03 (iv), the fifth release is `v0.5.0`: the pre-cut record,
 a draft.** The owner's word of 2026-12-02, in session: the next
