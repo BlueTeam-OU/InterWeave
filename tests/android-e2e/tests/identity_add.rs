@@ -65,9 +65,15 @@ const PROFILE: &str = "human-android";
 /// directory beside `AVAILABILITY_OVERLAY`).
 const OVERLAY: &str = "interweave/state/profiles/human-android/endpoint-overlay.json";
 
-/// The directory of the added identities' key files
-/// (`ENDPOINT_KEYS_DIR`, `<EndpointId>.key`).
+/// The directory of every held identity's key file
+/// (`ENDPOINT_KEYS_DIR`, `<EndpointId>.key`): the added ones' and,
+/// since the profile's second form (ADR-0067), the first identity's,
+/// which the profile's configuration names and the overlay does not.
 const KEY_DIR: &str = "interweave/state/profiles/human-android/endpoint-keys";
+
+/// The profile's configuration, which names the first identity's key
+/// (`- key: <EndpointId>.key`, `provision_identity`).
+const CONFIG: &str = "interweave/config/profiles/human-android/config.yaml";
 
 /// `E2eCase`'s reading of the app's Keystore aliases (`E2eCase.kt`).
 const KEY_INFO: &str = "key-info";
@@ -212,6 +218,7 @@ fn a_create_on_the_phone_holds_the_identity_across_a_process_death() {
     );
 
     // Last: reading the Keystore restarts the app.
+    let configured = configured();
     let aliases = keystore_aliases();
     let mine = alias_of(&id);
     let entry = aliases
@@ -223,7 +230,7 @@ fn a_create_on_the_phone_holds_the_identity_across_a_process_death() {
         "the Keystore refused to hand over {mine:?}'s key: {aliases:?}"
     );
     assert_eq!(
-        endpoint_aliases(&aliases),
+        endpoint_aliases(&aliases, &configured),
         restarted.added,
         "the Keystore's identity keys are the overlay's added identities"
     );
@@ -390,9 +397,10 @@ fn a_process_killed_while_create_runs_is_settled_at_the_next_start() {
     );
 
     // Last: reading the Keystore restarts the app.
+    let configured = configured();
     let aliases = keystore_aliases();
     assert_eq!(
-        endpoint_aliases(&aliases),
+        endpoint_aliases(&aliases, &configured),
         settled.added,
         "a Keystore key is left that no identity holds, or one is missing"
     );
@@ -706,7 +714,8 @@ fn the_add_form_is_reached_and_left_by_keys_in_reading_order() {
 // --- the phone's side --------------------------------------------------
 
 /// What the app's private files say of the added identities: the
-/// overlay's entries and the key directory's files, by `EndpointId`.
+/// overlay's entries and the key directory's files, by `EndpointId`,
+/// the key files of the identities the configuration names left out.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Disk {
     added: BTreeSet<String>,
@@ -714,10 +723,26 @@ struct Disk {
 }
 
 fn disk() -> Disk {
-    Disk {
-        added: added_ids(&run_as_cat(OVERLAY)).unwrap_or_else(|e| panic!("{e}")),
-        files: key_file_ids(&run_as_ls(KEY_DIR)),
-    }
+    disk_of(
+        &run_as_cat(OVERLAY),
+        &run_as_ls(KEY_DIR),
+        &run_as_cat(CONFIG),
+    )
+    .unwrap_or_else(|e| panic!("{e}"))
+}
+
+/// [`Disk`] from the overlay's text, the key directory's listing and
+/// the configuration's text.
+fn disk_of(overlay: &str, listing: &str, config: &str) -> Result<Disk, String> {
+    Ok(Disk {
+        added: added_ids(overlay)?,
+        files: &key_file_ids(listing) - &configured_ids(config),
+    })
+}
+
+/// The identities the profile's configuration names: the first one's.
+fn configured() -> BTreeSet<String> {
+    configured_ids(&run_as_cat(CONFIG))
 }
 
 /// A phone in a state no case may start from: a key file no entry names
@@ -807,12 +832,14 @@ fn alias_of(id: &str) -> String {
     format!("interweave.idk1.{PROFILE}.{id}")
 }
 
-/// The ids among `aliases` that are added identities' keys.
-fn endpoint_aliases(aliases: &[(String, bool)]) -> BTreeSet<String> {
+/// The ids among `aliases` that are added identities' keys: an
+/// identity's key, less those of the identities in `configured`.
+fn endpoint_aliases(aliases: &[(String, bool)], configured: &BTreeSet<String>) -> BTreeSet<String> {
     let prefix = format!("interweave.idk1.{PROFILE}.");
     aliases
         .iter()
         .filter_map(|(a, _)| a.strip_prefix(&prefix).map(str::to_owned))
+        .filter(|id| !configured.contains(id))
         .collect()
 }
 
@@ -1042,6 +1069,20 @@ fn added_ids(overlay: &str) -> Result<BTreeSet<String>, String> {
 }
 
 /// The ids of the `<id>.key` files a directory listing names.
+/// The ids of the key files a profile configuration's `key:` lines
+/// name (`- key: <EndpointId>.key`).
+fn configured_ids(config: &str) -> BTreeSet<String> {
+    config
+        .lines()
+        .filter_map(|l| {
+            let l = l.trim();
+            l.strip_prefix("- ").unwrap_or(l).strip_prefix("key:")
+        })
+        .filter_map(|v| v.trim().trim_matches(['"', '\'']).strip_suffix(".key"))
+        .map(str::to_owned)
+        .collect()
+}
+
 fn key_file_ids(listing: &str) -> BTreeSet<String> {
     listing
         .lines()
@@ -1143,6 +1184,35 @@ fn the_overlays_added_entries_and_the_key_directory_are_read_by_id() {
     );
 }
 
+/// The Pixel 9a's profile after its first identity was made by hand
+/// (2026-12-03): the configuration names the key file, the key
+/// directory holds it, and the overlay names no added identity -- a
+/// consistent phone, which the case must start from.
+#[test]
+fn the_first_identitys_key_file_is_the_configurations_not_an_added_one() {
+    let config = "runtime:\n  android:\n    endpoint: 12D3KooWfirst\n\
+                  endpoints:\n    - key: 12D3KooWfirst.key\n      alias: human\n";
+    assert_eq!(
+        configured_ids(config),
+        ["12D3KooWfirst"].map(String::from).into()
+    );
+    assert_eq!(configured_ids("endpoints: []\n"), BTreeSet::new());
+    assert_eq!(
+        configured_ids("    - key: \"q.key\"\n"),
+        ["q"].map(String::from).into()
+    );
+    let d = disk_of("", "12D3KooWfirst.key\n", config).unwrap();
+    assert_consistent(&d, "the phone as made by hand");
+    let more = disk_of(
+        r#"{"added":[{"key":"12D3KooWadded.key"}]}"#,
+        "12D3KooWfirst.key\n12D3KooWadded.key\n",
+        config,
+    )
+    .unwrap();
+    assert_consistent(&more, "with one added");
+    assert_eq!(more.added, ["12D3KooWadded"].map(String::from).into());
+}
+
 /// What adb handed the case on the Pixel 9a for a profile with no added
 /// identity: status 0, the shell's complaint on stdout. Read as no file,
 /// so the overlay's reader is given `""`, not the complaint.
@@ -1170,8 +1240,14 @@ fn only_the_added_identities_keys_are_the_endpoint_aliases() {
     ]
     .map(|(a, r)| (a.to_owned(), r));
     assert_eq!(
-        endpoint_aliases(&aliases),
+        endpoint_aliases(&aliases, &BTreeSet::new()),
         ["abc234"].map(String::from).into()
+    );
+    let first = ["abc234".to_owned()].into();
+    assert_eq!(
+        endpoint_aliases(&aliases, &first),
+        BTreeSet::new(),
+        "the first identity's key is not an added one"
     );
     assert_eq!(alias_of("abc234"), "interweave.idk1.human-android.abc234");
 }
