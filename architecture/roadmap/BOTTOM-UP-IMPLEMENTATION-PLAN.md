@@ -9212,7 +9212,10 @@ a second mark for the first identity, set once the turning off is
 answered, so that a finished replacement turned on again is told from
 one stopped before its last step and is not offered Finish replacing
 (STATE.md's replacement paragraph); the mark is the store's, built
-with the first identity's replacement.
+with the first identity's replacement. While the mark is unset the
+first identity is offered no Turn on, finishing coming first (the
+decision's body and its history note, which says how this differs
+from the option rejected there and what it costs).
 Ruled with it, on ux-designer-01's question of the same day
 (01a23a79-3678; STATE.md's joined-channels paragraph, A 2026-12-03
 (iv), and `human-client-ui.md` §13): where the replaced identity's
