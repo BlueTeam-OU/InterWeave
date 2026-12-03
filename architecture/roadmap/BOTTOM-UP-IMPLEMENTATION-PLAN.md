@@ -9192,6 +9192,124 @@ configuration names a channel, that the configuration joins those
 channels for no identity afterwards, an identity holding one only by a
 Join of its own, a clause built with the first identity's replacement.
 
+**2026-12-03 (iii), a replaced first identity may be turned on again.**
+The point the review of the note above left open, ruled the same day on
+the owner's word to rule it (ADR-0067 decision 5, A 2026-12-03, whose
+history note has the reasons): the first identity, turned off by its
+replacement, is offered Turn on as any identity that is off, and that
+takes back nothing of the replacement. Turned on, it holds its lease,
+sends and receives, and joins the configuration's channels again; the
+new identity keeps the default and what the replacement gave it; no
+second replacement of the first identity is offered while the new one
+exists. So the clause of the note above reads, in STATE.md and in
+`human-client-ui.md` §13, "for no identity while the first identity is
+off", where that note says "afterwards". Built with the first
+identity's replacement, which waits on Turn off and on a desktop start
+with the first identity off (rust-ui-dev-02, the census above); the
+design's confirmation string and its acceptance are ux-designer's.
+Added on the review of this note's change: the replaces record takes
+a second mark for the first identity, set once the turning off is
+answered, so that a finished replacement turned on again is told from
+one stopped before its last step and is not offered Finish replacing
+(STATE.md's replacement paragraph); the mark is the store's, built
+with the first identity's replacement. While the mark is unset the
+first identity is offered no Turn on, finishing coming first (the
+decision's body and its history note, which says how this differs
+from the option rejected there and what it costs).
+Ruled with it, on ux-designer-01's question of the same day
+(01a23a79-3678; STATE.md's joined-channels paragraph, A 2026-12-03
+(iv), and `human-client-ui.md` §13): where the replaced identity's
+stored joins cannot be read as the confirmation opens, the
+confirmation says nothing of them and the replacement is not refused,
+as the unread pending cards were ruled.
+
+**2026-12-03 (iv), the fifth release is `v0.5.0`: the pre-cut record,
+a draft.** The owner's word of 2026-12-02, in session: the next
+release is cut at this stage's close. This note is written before the
+close and before any version commit, so that what the release breaks
+is on record while the lanes build; it is completed, not replaced,
+when the stage closes. Read by architect-cto on `v0.4.0..9ad466662`
+(`main` that day; 1,969 commits, 355 of them merges), a diff of the
+public surfaces and not a line audit; nothing was run for it.
+
+*The number.* A MINOR by ADR-0065 decision 3, as every release before
+`1.0.0`, whose notes name each change below as breaking (decision 4).
+Nothing here is additive beside `v0.4.0`: ADR-0067 is a clean break by
+the owner's direction, taken because the one installed base is the
+fleet's, updated together.
+
+*What breaks for a `v0.4.0` install.*
+
+- **The wire, direct.** `main` speaks `/interweave/direct/3.0.0`
+  where `v0.4.0` speaks `2.0.0`, and a `v0.4.0` node and a `v0.5.0`
+  node exchange no direct message on any route: the stream is refused
+  at negotiation both ways
+  (`tests/interoperability/tests/upgrade_matrix_direct.rs`,
+  `direct_2_0_0_is_refused_both_ways_beside_a_3_0_0_control`;
+  p2p-network-dev-02's reading, REPLY 01a2381f-2e1f).
+- **The wire, endpoint directory.** `/interweave/endpoints/2.0.0`
+  where `v0.4.0` has `1.0.0`.
+- **Every EndpointId.** An endpoint's id is derived from its own key
+  (ADR-0067); the labels `v0.4.0` used (`human`, `claude`) name
+  nothing on the wire. A peer's stored route to a label is rebound
+  only where a key was recorded for it (below).
+- **Local IPC.** Major 3, minor 0, where `v0.4.0` negotiates 2.13
+  (`crates/api/ipc-protocol/src/version.rs`); the transport contract
+  version is `"3.0"`. A `v0.4.0` client program is refused by a
+  `v0.5.0` daemon as an unsupported major and the reverse, so the
+  archive's programs are updated together, the bridge's plugin
+  included.
+- **The profile.** A configured endpoint names its sealed key file;
+  a start on a `v0.4.0` entry by id is refused, naming
+  `transportctl endpoint adopt`, which the person or the deployment
+  runs once. No program rewrites `config.yaml`. On Android the
+  document is the app's own and the app replaces it itself (ADR-0067,
+  A 2026-11-19 and A 2026-11-21); what an updated phone then shows
+  was not read for this draft and is the post-cut run's to measure.
+- **The human store.** Schema 16 where `v0.4.0` wrote 13
+  (`crates/human/store/src/schema.rs`). The migration to 14 is the
+  one exception to ADR-0044's durable states: a conversation whose
+  remote endpoint recorded no key is discarded with its unread and
+  kept rows, every pending row and every unread card proposal goes,
+  and the client says once how many (STATE.md §Migrations;
+  `release.rs`,
+  `an_upgrade_reads_the_previous_builds_artefacts_and_counts_what_v14_discards`).
+  A `v0.4.0` build refuses a store written at 16, so there is no way
+  back to it on the same store.
+- **Contracts and vectors.** `fixtures/direct-v2` and `fixtures/ipc-v2`
+  are `direct-v3` and `ipc-v3`; under `architecture/contracts/schemas/`
+  8 files were added and 29 changed.
+
+*What the notes say first:* a `v0.4.0` node and a `v0.5.0` node
+exchange no direct message and no endpoint-directory query, so the
+nodes of one deployment are updated together; and the update discards
+the messages and proposals named above. The notes say nothing of
+broadcast between the two until it is measured (below).
+
+*Not verified by this draft:* the published `v0.4.0` binary against
+`main`, on direct or on broadcast (`tools/ci/previous-builds.txt`
+holds one build, of Stage 13, and no published release); whether
+broadcast between the two versions still passes; the 12 files changed
+under the other fixture directories; the profile-format marker; and
+`crates/api/discovery-api`'s two test strings that still spell
+`direct/2.0.0`, which read as test data.
+
+*Owed before the cut, in order:* the stage's close, the owner's, on
+the census re-read once the lanes' builds are on `main`; the version
+commit, p2p-network-dev's, from a green `main` (workspace 0.4.0 to
+0.5.0, the APK's `versionCode` 4 to 5); this record completed with
+what landed between this reading and that commit; the tag, the
+owner's act by hand under ADR-0066. Owed with the version commit and
+asked of p2p-network-dev then: whether a `v0.4.0` node and a `main`
+node still exchange a broadcast, measured or read from a test, so
+that the notes say one or the other. *Owed after it:* the page read
+against its checksums and signatures, as for `v0.4.0`; and the
+Android update in place from the published `v0.4.0` to the published
+`v0.5.0` on the test phone, which needs the published APK (the ruling
+of 2026-11-08) and is the first update to cross the store's break on
+a phone: the same PeerId, the first identity's derived id, and the
+migration notice with its count.
+
 *Carried from before, unchanged:* C-06, the rendered relayed-path
 indicator (rust-ui-dev-01); the migration notice on a phone, its
 screen-reader order and its two hooked desktop cases. *No longer
