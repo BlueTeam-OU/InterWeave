@@ -297,7 +297,7 @@ identity's 64 stored joins (§6.2), not the device's limit (§14, Q1).
 
 - **The session's answer never came** (the call's time-out, the session
   lost during the call): the person is told `JoinFailed`: not joined,
-  nothing was saved, and Join can be pressed again. No stored join was
+  no join was saved, and Join can be pressed again. No stored join was
   written, so no session that opens later joins the channel. When the
   session is still open, the client then ends the session's join, so
   that the session holds no join that the person was told did not
@@ -559,8 +559,8 @@ first is for a count of 1 and the second for any other count.
 | `JoinNoSession` / `JoinNoSessionAs` | You are not connected now. Try again when you are connected. / {identity} is not connected now. Try again when {identity} is connected. | refusal reason (§6.1) | not connected now; nothing was joined |
 | `JoinLimit` / `JoinLimitAs` | You have joined as many channels as you can. Leave one to join another. / {identity} has joined as many channels as one identity can join. Leave one to join another. | in place of Join (§6.2) | the limit is this identity's; leaving one frees room; no number |
 | `JoinRefusedSession` | This device could not join the channel. Nothing was saved. | refusal reason (§6.3) | refused; nothing saved |
-| `JoinFailed` | Nothing was saved. Choose Join to try again. | under the field (§6.4); in `ChannelNotHeldLine` after "Not joined:" (§6.4) | no join saved; Join again is safe; "not joined" is said by `JoinRefusedLead` before it (§6) |
-| `JoinAgainFailed` | Nothing was saved, so it is safe to choose Join again. | in a left channel's line, in place of `ChannelLeftLine` (§7.3) | as `JoinFailed`, naming Join again, the only button there |
+| `JoinFailed` | Nothing was saved. Choose Join to try again. | under the field (§6.4); in `ChannelNotHeldLine` after "Not joined:" (§6.4) | no join saved; Join again is safe; "not joined" is said by `JoinRefusedLead` before it (§6); must not deny the posts §6.4 keeps, which a conversation of the channel may show beside it |
+| `JoinAgainFailed` | Nothing was saved, so it is safe to choose Join again. | in a left channel's line, in place of `ChannelLeftLine` (§7.3) | as `JoinFailed`, naming Join again, the only button there; must not deny the posts §6.4 keeps |
 | `ConfirmJoined` | Joined {channel} | snackbar | it worked |
 | `ChannelNoPostsYet` | No posts yet | an empty channel's row and conversation | joined, nothing yet; not an error |
 | `LeaveChannel` | Leave channel | overflow item | the act |
