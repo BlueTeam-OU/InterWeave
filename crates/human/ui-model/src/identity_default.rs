@@ -958,8 +958,9 @@ mod tests {
     /// Cards §5.2, "While a change runs": while a Turn off runs its
     /// page's button reads `IdentityChanging`, every identity's Make
     /// default, Turn off, Turn on and Remove are disabled, and acts of
-    /// them send nothing; a Make default's shown Undo is disabled.
-    /// Mutation: Turn on left enabled while a change runs.
+    /// them send nothing. Mutation: Turn on left enabled while a change
+    /// runs. The shown Undo is
+    /// `while_a_turn_runs_a_make_defaults_shown_undo_is_disabled`'s.
     #[test]
     fn while_a_turn_runs_every_change_item_is_disabled() {
         let abc = ["a", "b", "c"];
@@ -990,6 +991,29 @@ mod tests {
         ] {
             assert_eq!(m.act(act, false), FrontOutcome::Unchanged);
         }
+    }
+
+    /// Cards §5.2, "While a change runs": the Undo of a Make default
+    /// still shown is disabled while a Turn off starts after it, and
+    /// enabled before. Mutation: the Undo's `enabled` read from anything
+    /// but a change running.
+    #[test]
+    fn while_a_turn_runs_a_make_defaults_shown_undo_is_disabled() {
+        let abc = ["a", "b", "c"];
+        let mut m = model(&abc, Some("a"));
+        m.profile_told(facts(&abc, &[], Some("a"))).unwrap();
+        make_default_done(&mut m, &abc, "c");
+        m.profile_told(facts(&abc, &[], Some("c"))).unwrap();
+        assert_eq!(
+            m.change_undo().map(|u| u.enabled),
+            Some(true),
+            "the premise: the Make default's Undo is shown"
+        );
+        m.act(IdentityIntent::ClosePage, false);
+        open_page(&mut m, "a");
+        m.act(IdentityIntent::TurnOff(key("a")), false);
+        assert!(m.identity_page().unwrap().changing.is_some(), "a Turn runs");
+        assert_eq!(m.change_undo().map(|u| u.enabled), Some(false));
     }
 
     /// Acceptance 25's sequence: Make default `b`, Turn off the first, then
