@@ -360,7 +360,9 @@ type ParkedSlot = Arc<Mutex<FormSlot>>;
 /// What a facade finds of the form the facades before it left open
 /// ([`Hub::take_form`]).
 pub(crate) enum FormWait {
-    /// An older facade is alive and may still park: nothing is taken yet.
+    /// Nothing is taken: an older facade is alive and may still park, or
+    /// the asking facade is one the hub no longer serves, and the slot is
+    /// left for the next facade.
     Waiting,
     /// No older facade is alive: the form the last of them left, if any.
     Done(Option<Box<ParkedForm>>),
@@ -601,9 +603,9 @@ impl Hub {
     /// not ended may still park (`a_start_over_an_older_facade_waits_for_its_park`).
     /// `generation` is the asking facade's own, once it has started and
     /// counts as alive itself; `None` before. A facade the hub no longer
-    /// serves takes nothing, under the same lock a retire takes, so the
-    /// form stays for the next facade
-    /// (`a_retired_facade_takes_no_parked_form`).
+    /// serves is answered [`FormWait::Waiting`] too and takes nothing,
+    /// under the same lock a retire takes, so the form stays for the next
+    /// facade (`a_retired_facade_takes_no_parked_form`).
     pub(crate) fn take_form(&self, generation: Option<u64>) -> FormWait {
         let commands = self.commands();
         if generation.is_some_and(|generation| !commands.current(generation)) {
