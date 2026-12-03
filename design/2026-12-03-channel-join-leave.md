@@ -340,10 +340,13 @@ Leave opens a dialog. It does not leave at once with an undo:
     opens): the unread and kept posts stay in this conversation until
     they are read or no longer kept. With `{count}` unread and
     `{count}` kept, each count shown only when it is not zero.
-  - `LeaveReadGo`, shown only when the conversation shows posts that
-    are read and not kept and holds no unread and no kept post (the
-    case in which the conversation leaves the list, §7.3): those posts are no longer shown once the
-    person closes the conversation (§7.3).
+  - `LeaveReadGo`, shown whenever the conversation shows posts that
+    are read and not kept, in one of two forms (§7.3):
+    - holding no unread and no kept post, `LeaveReadGo`: those posts
+      are no longer shown once the person closes the conversation;
+    - holding an unread or kept post, `LeaveReadGoLater`: those posts
+      are no longer shown once nothing unread or kept is left here and
+      the person closes the conversation.
   - `LeavePending`, shown only when the identity has posts waiting to
     be sent to this channel (from the store, counted at the moment the
     dialog opens): `{count}` posts that have not been sent yet will not
@@ -411,8 +414,10 @@ its outcome is the last bullet's.
   nothing kept is not on the list, and its read posts are not shown
   again. The dialog said so before the act (`LeaveReadGo`). A left
   channel that stays listed, holding an unread or kept post, shows its
-  read posts too while the process runs, as identities §5.4 says, and
-  `LeaveReadGo` was not shown for it. This is
+  read posts too while it stays listed, as identities §5.4 says. Once
+  its last unread post is read and nothing is kept, it leaves the list
+  when the person closes it, and its read posts go with it, as
+  `LeaveReadGoLater` said before the act. This is
   narrower than identities §5.4's rule that what the session showed
   stays findable: STATE.md decides what a left channel lists, and the
   person was told first.
@@ -489,7 +494,7 @@ form shown with two or more identities held.
 | `AlreadyJoined` / `AlreadyJoinedAs` | You have already joined {channel}. / {identity} has already joined {channel}. | snackbar | nothing new was done; it is joined |
 | `JoinNoSession` / `JoinNoSessionAs` | You are not connected now. Try again when you are. / {identity} is not connected now. Try again when it is. | refusal reason (§6.1) | not connected now; nothing was joined |
 | `JoinLimit` / `JoinLimitAs` | You have joined as many channels as you can. Leave one to join another. / {identity} has joined as many channels as one identity can. Leave one to join another. | in place of Join (§6.2) | the limit is this identity's; leaving one frees room; no number |
-| `JoinRefusedSession` | This device could not join the channel. Nothing was saved. | refusal reason (§6.3, §8) | refused; nothing saved |
+| `JoinRefusedSession` | This device could not join the channel. Nothing was saved. | refusal reason (§6.3) | refused; nothing saved |
 | `JoinFailed` | Not joined. Nothing was saved. Choose Join to try again. | under the field (§6.4) | not joined; nothing saved; Join again is safe |
 | `ConfirmJoined` | Joined {channel} | snackbar | it worked |
 | `ChannelNoPostsYet` | No posts yet | an empty channel's row and conversation | joined, nothing yet; not an error |
@@ -499,6 +504,7 @@ form shown with two or more identities held.
 | `LeaveKeeps` | The {count} unread and {count} kept posts stay here until you read them or stop keeping them. | dialog body, only when not zero; each count only when not zero | unread and kept stay, and until when |
 | `LeavePending` | {count} posts that you have not sent yet will not be sent. | dialog body, only when not zero (§7.2) | how many waiting posts the Leave cancels; that they will never be sent |
 | `LeaveReadGo` | Posts you have read and not kept will no longer be shown once you close this conversation. | dialog body, only when such posts are shown and nothing unread or kept is held (§7.2) | read, not kept posts go from view after closing; not before |
+| `LeaveReadGoLater` | Posts you have read and not kept will no longer be shown once nothing unread or kept is left here and you close this conversation. | dialog body, when such posts are shown and an unread or kept post is held (§7.2) | read, not kept posts go later, when the conversation empties and is closed; not before |
 | `LeaveOthers` | Your other identities are not changed. | dialog body, two or more identities | the others are not changed; names none |
 | `LeaveAction` | Leave | dialog primary | the act |
 | `Leaving` | Leaving {channel} | Leave's accessible name while it runs (§7.2) | that it is under way |
@@ -587,11 +593,12 @@ observable on the running build, on the desktop and on Android.
    and the session holds no join of the channel afterwards.
 9. Leave under B: the dialog shows `LeaveKeeps` with B's unread and
    kept counts, `LeavePending` with the count of B's posts not yet
-   sent to the channel (absent when there are none), and no
-   `LeaveReadGo`, since unread or kept posts are held. A second run on
-   a conversation holding only read, not kept posts shows
-   `LeaveReadGo`, and after Leave and closing, the channel is not on
-   B's list. After Leave, the unread and
+   sent to the channel (absent when there are none), and, with read,
+   not kept posts shown, `LeaveReadGoLater`. After Leave, B reads the
+   last unread post and closes the conversation: the channel is no
+   longer on B's list. A second run on a conversation holding only
+   read, not kept posts shows `LeaveReadGo`, and after Leave and
+   closing, the channel is not on B's list. After Leave, the unread and
    kept posts are still in the conversation, and the pending posts are
    gone from it and never reach a peer. A later post is stored nowhere
    for B, while A, which joined it too, takes it. The conversation
@@ -617,7 +624,8 @@ observable on the running build, on the desktop and on Android.
     opens before B's. Then exactly one of B's stored joins is refused:
     B's session opens, B's other channels work, that channel's Chats
     row reads `ChannelNotJoinedNow`, and its conversation shows
-    `ChannelNotJoinedLine` with Try again. A then leaves one of its
+    `ChannelNotJoinedLine` with Try again, its reason
+    `ChannelNotJoinedReason` and never "Nothing was saved". A then leaves one of its
     channels, and Try again under B joins it, with no restart.
 11b. In the state of 11, Join a channel under B with the same id: no
     call is made to the session, no `AlreadyJoined` shows, and no
