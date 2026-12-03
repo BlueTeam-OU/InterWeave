@@ -653,10 +653,17 @@ people who write to it are not reached while it is off. A snackbar
 holds **Turn on this identity** (`TurnOnIdentity`), which runs at once
 with `ConfirmIdentityOn`. **Turn on** is in the overflow of the page
 of any identity that is off, with two or more held, however it came
-to be off — the first identity by Turn off, an added one in the
-configuration (§5.7.6) — beside Remove on an added one, so no state
-leaves the person without it and `IdentityDefaultNeedsOn` always has a
-control to follow. One identity held and off is not a state the app's
+to be off — the first identity by Turn off or by its replacement
+(identity-key §5.4), an added one in the configuration (§5.7.6) —
+beside Remove on an added one, so no state leaves the person without it
+and `IdentityDefaultNeedsOn` always has a control to follow. The one
+exception is a first identity whose replacement is unfinished
+(identity-key §5.3): its page offers Finish replacing and no Turn on,
+since finishing turns it off (ADR-0067 decision 5, A 2026-12-03), and
+so does not show `IdentityDefaultNeedsOn` either, whose "turn it on
+first" would point to an action the page does not offer; for the
+same reason its Turn off, offered while it is on, shows
+`ConfirmIdentityOff` without Undo (identity-key §5.3 has the rule). One identity held and off is not a state the app's
 actions reach (the two rules above), and a profile edited into it
 outside the app cannot start the runtime, which needs one identity on
 to lease (ADR-0061 d. 7): the app then shows its existing start-up
@@ -2617,7 +2624,7 @@ and are for them to write.
 | `ConfirmIdentityRemovedSwitched` | {identity} removed. You are now using {front}. | snackbar after Remove of the identity in front with two or more left; must name both |
 | `IdentityRemoveLabel` | The label {route} can then be given to a new identity. If that happens, people who have {identity} as a contact will reach the new identity through the contact they saved for {identity}, until they accept the new identity's card. | Remove dialog, last line; must say the label is freed and what reusing it would mean for this identity's contacts |
 | `TurnOffIdentity` / `TurnOnIdentity` | Turn off this identity / Turn on this identity | Turn off: the first identity's overflow; Turn on: the overflow of any identity that is off (§5.2) |
-| `ConfirmIdentityOff` / `ConfirmIdentityOn` | {identity} turned off / {identity} turned on | snackbars; the first with Undo |
+| `ConfirmIdentityOff` / `ConfirmIdentityOn` | {identity} turned off / {identity} turned on | snackbars; the first with Undo, except on a first identity whose replacement is unfinished (§5.2; identity-key §5.3) |
 | `IdentityDefaultNeedsOn` | To make this identity the default, first turn it on. | §5.2, on an identity that is off |
 | `IdentityChangeFailed` | Make default, one identity: Could not set the default. Nothing was changed. Make default, two or more identities: Could not make {identity} the default. Nothing was changed. Remove: Could not remove {identity}. Nothing was changed. Turn off: Could not turn off {identity}. Nothing was changed. Turn on: Could not turn on {identity}. Nothing was changed. | snackbar when the device refuses Make default, Remove, Turn off or Turn on (not a Remove that fails after its key is taken: identities §7's `IdentityRemoveUnfinished` and `IdentityRemoveUnfinishedRows`); one whole text per action, each saying nothing was changed and, with two or more identities, naming the identity (language-culture-en: a button's words placed into a sentence cannot be translated or reordered); with one identity, Make default's form names no identity and does not use the word; the one-identity Make default form added in round 5 |
 | `IdentityNoDefault` | One identity: People who write to your PeerId without using your label do not reach you. To let them reach you, choose Make default in the menu on this page. Two or more identities: You have no default identity. People who write to your PeerId without using one of your labels do not reach any of your identities. To set a default, open an identity that is turned on and choose Make default. | §5.1, when the profile has no default; must say who is not reached; with one identity, a one-identity form on the card page, naming no identity, saying people who write to the PeerId without the label do not reach the person and that Make default in the page's menu fixes it; the one-identity form added in round 4 |
