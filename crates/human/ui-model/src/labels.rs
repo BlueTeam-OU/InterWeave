@@ -1845,6 +1845,27 @@ ui_texts! {
     IdentityChangeUnknownDefaultOne => "Could not tell whether the default was set. This page shows the result once it is known.",
     /// The same, two or more identities held.
     IdentityChangeUnknownDefault => "Could not tell whether {identity} is now the default. This page shows the result once it is known.",
+    /// The first identity's overflow, with two or more held, while
+    /// another identity is on and it is not the default: turn it off
+    /// (cards §5.2).
+    TurnOffIdentity => "Turn off this identity",
+    /// The overflow of an identity that is off, two or more held: turn
+    /// it on (cards §5.2).
+    TurnOnIdentity => "Turn on this identity",
+    /// The snackbar after Turn off, with Undo, which turns it on again.
+    ConfirmIdentityOff => "{identity} turned off",
+    /// The snackbar after Turn on, no Undo.
+    ConfirmIdentityOn => "{identity} turned on",
+    /// The snackbar when the device refuses Turn off (cards §10,
+    /// `IdentityChangeFailed`).
+    IdentityChangeFailedOff => "Could not turn off {identity}. Nothing was changed.",
+    /// The snackbar when the device refuses Turn on, or a Turn off's Undo.
+    IdentityChangeFailedOn => "Could not turn on {identity}. Nothing was changed.",
+    /// The snackbar when Turn off's answer was lost and the list read
+    /// back did not answer, no Undo (cards §10, `IdentityChangeUnknown`).
+    IdentityChangeUnknownOff => "Could not tell whether {identity} was turned off. This page shows the result once it is known.",
+    /// The same for Turn on, and for a Turn off's Undo.
+    IdentityChangeUnknownOn => "Could not tell whether {identity} was turned on. This page shows the result once it is known.",
     /// THE STAGE 22 MIGRATION NOTICE
     /// (design/2026-11-19-stage22-migration-notice.md §7; every value
     /// below language-culture-en's final English, j386): the banner on
@@ -2748,6 +2769,8 @@ mod tests {
             UiText::IdentityChangeFailedDefaultOne,
             UiText::IdentityChangeFailedDefault,
             UiText::IdentityChangeFailedRemove,
+            UiText::IdentityChangeFailedOff,
+            UiText::IdentityChangeFailedOn,
         ];
         for text in refused.map(placeholder_en::text) {
             assert!(text.ends_with(" Nothing was changed."), "{text}");
@@ -2765,6 +2788,8 @@ mod tests {
         for text in [
             UiText::IdentityChangeUnknownDefaultOne,
             UiText::IdentityChangeUnknownDefault,
+            UiText::IdentityChangeUnknownOff,
+            UiText::IdentityChangeUnknownOn,
         ]
         .map(placeholder_en::text)
         {
