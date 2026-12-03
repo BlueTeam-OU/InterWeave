@@ -465,7 +465,13 @@ impl FacadeLoop {
                         if closing_now {
                             break;
                         }
-                        if !hub.turns_held() {
+                        // A facade past its stop takes no turn: it closes
+                        // at its next wait, and a turn's add answers would
+                        // end its Create on a hub that no longer hears it,
+                        // closing the form the next facade takes over
+                        // without telling anyone of the identity made
+                        // (`a_form_left_while_the_start_waits_for_the_older_facade_is_settled`).
+                        if !hub.turns_held() && hub.serves(generation) {
                             let routed = facade.turn(now()).await;
                             tell_held_more(facade, &hub, generation);
                             publish(routed);
@@ -592,6 +598,14 @@ mod closing_tests {
         told: Vec<AddTold>,
         /// The add acts carried out.
         added: Vec<AddAct>,
+        /// How many turns it took.
+        turned: Arc<std::sync::atomic::AtomicUsize>,
+        /// A command blocks the thread: it says so on the first and waits
+        /// on the second.
+        blocks: Option<(
+            std::sync::mpsc::SyncSender<()>,
+            std::sync::mpsc::Receiver<()>,
+        )>,
     }
 
     impl Recorder {
@@ -609,6 +623,8 @@ mod closing_tests {
                 more: Vec::new(),
                 told: Vec::new(),
                 added: Vec::new(),
+                turned: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+                blocks: None,
             }
         }
     }
@@ -624,6 +640,8 @@ mod closing_tests {
             Vec::new()
         }
         fn turn(&mut self, _now: u64) -> impl Future<Output = Routed> {
+            self.turned
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             let Some(held) = self.holds_in_turn.take() else {
                 return std::future::ready(Vec::new());
             };
@@ -650,6 +668,10 @@ mod closing_tests {
             command: Command,
             _now: u64,
         ) -> impl Future<Output = Option<Routed>> {
+            if let Some((parked, release)) = &self.blocks {
+                let _ = parked.send(());
+                let _ = release.recv();
+            }
             let answer = self.held.contains(identity).then(|| {
                 if let Some(rows) = self.after_command.take() {
                     self.rows = Some(rows);
@@ -986,6 +1008,61 @@ mod closing_tests {
             "a later view is told the new identity"
         );
         let _ = facade.close(std::time::Duration::from_secs(5));
+    }
+
+    /// A facade kept past its stop's grace takes no turn after it: a turn
+    /// there would end its Create on a hub that no longer hears it, the
+    /// identity made and the form closed with nobody told
+    /// (`tests/adding.rs`,
+    /// `a_form_left_while_the_start_waits_for_the_older_facade_is_settled`).
+    /// Mutation: the loop's turn not asking `Hub::serves` -- the turn after
+    /// the release is counted.
+    #[test]
+    fn a_facade_past_its_stop_takes_no_turn() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::time::{Duration, Instant};
+        let executor = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .enable_time()
+            .build()
+            .expect("a runtime");
+        let hub = Arc::new(Hub::new());
+        let turned = Arc::new(AtomicUsize::new(0));
+        let (parked_tell, parked) = std::sync::mpsc::sync_channel(1);
+        let (release, released) = std::sync::mpsc::channel();
+        let counted = Arc::clone(&turned);
+        let facade = FacadeLoop::spawn(
+            executor.handle().clone(),
+            move || {
+                let mut recorder = Recorder::new(vec![me()], me());
+                recorder.turned = counted;
+                recorder.blocks = Some((parked_tell, released));
+                Ok(recorder)
+            },
+            &hub,
+            |_| {},
+        )
+        .expect("spawned");
+        assert_eq!(hub.command(None, Command::Reopen), Ok(()));
+        parked
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the command blocks the thread");
+        assert!(
+            !facade.close(Duration::from_millis(200)),
+            "the facade is kept past its grace"
+        );
+        let at_stop = turned.load(Ordering::SeqCst);
+        release.send(()).expect("the thread waits");
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while hub.facade_alive() {
+            assert!(Instant::now() < deadline, "the thread ends");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(
+            turned.load(Ordering::SeqCst),
+            at_stop,
+            "no turn after the stop"
+        );
     }
 
     /// Every command the hub accepted before the close is handed to the

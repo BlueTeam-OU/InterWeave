@@ -843,6 +843,12 @@ impl Hub {
 
     // --- the facade's side -------------------------------------------------
 
+    /// Whether facade `generation` is the one the hub serves: false from
+    /// its stop on, while a facade kept past the stop's grace still runs.
+    pub(crate) fn serves(&self, generation: u64) -> bool {
+        self.commands().current(generation)
+    }
+
     /// Whether a test holds the facade's turns
     /// ([`Self::hold_turns_for_test`]); false in a build without the hooks.
     #[cfg_attr(

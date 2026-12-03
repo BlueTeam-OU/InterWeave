@@ -520,13 +520,13 @@ fn a_start_over_a_facade_past_its_stop_waits_for_its_form_and_creates_the_same_k
 /// The start over a facade past its stop, as the test above, with the
 /// person leaving the form while the start still waits: the `Left` is
 /// deferred and carried out on the form the older facade parks, so its
-/// record and key go to the settle at the next turn and no form stays
-/// open that no view shows. Mutation: `Roster::add` not deferring a
-/// `Left` while held -- the key is still there at the deadline.
+/// record goes to the settle at the next turn and no form stays open that
+/// no view shows. Mutation: `Roster::add` not deferring a `Left` while
+/// held -- at the deadline the key is still there and no identity holds it.
 #[test]
 fn a_form_left_while_the_start_waits_for_the_older_facade_is_settled() {
     let app = app();
-    let (service, _view, first) = offered(&app);
+    let (service, mut view, first) = offered(&app);
     let before = key_files(&app, &first);
     service.hub().hold_turns_for_test();
     std::thread::sleep(Duration::from_millis(1_000));
@@ -564,11 +564,25 @@ fn a_form_left_while_the_start_waits_for_the_older_facade_is_settled() {
         "no settle while the older facade may still park"
     );
     drop(release);
+    // The settle of the left form's record either takes its key or, when
+    // the add the Create had sent reached the daemon before the older
+    // session closed (a loaded host decides it), holds the id as an
+    // identity and keeps the key, as in the window-gone cases below. Met
+    // as 2 of 20 runs failing at a host load of about 30 while the case
+    // waited for the key alone. A form still kept open is settled neither
+    // way: every settle skips its record.
     let deadline = Instant::now() + WAIT;
-    while key_files(&app, &first).difference(&before).count() != 0 {
+    loop {
+        view.take();
+        let took = key_files(&app, &first).difference(&before).count() == 0;
+        let held = view.held.as_ref().is_some_and(|h| h.held.len() > 1)
+            || view.said.iter().any(|s| matches!(s, Said::HeldMore(_)));
+        if took || held {
+            break;
+        }
         assert!(
             Instant::now() < deadline,
-            "the left form's key was never settled"
+            "the left form's record was never settled: its key stays and no identity holds it"
         );
         std::thread::sleep(Duration::from_millis(50));
     }
