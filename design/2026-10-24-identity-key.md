@@ -46,7 +46,7 @@ What part 2 adds and changes (§10): added `KeyReplace`,
 `KeyReplaceUnfinished`, `KeyReplaceTrustFull`, `KeyReplaceTrustFullRemove`,
 `KeyReplaceTrustFullOutside`, `KeyReplaceTrustFullInherited`, `KeyReplaceFinish`,
 `KeyReplaceFinishTitle`, `KeyReplaceUnknown`, `KeyReplaceNewKeyMissing`, `KeyReplaceOpenNew`,
-`KeyReplaceNewRemove`, `KeyReplaceRefused`, `KeyShareAgainDone`; brought back changed: `KeyShareAgainTitle`; reused
+`KeyReplaceNewRemove`, `KeyReplaceNewUnknown`, `KeyReplaceRefused`, `KeyShareAgainDone`; brought back changed: `KeyShareAgainTitle`; reused
 unchanged from `design/2026-11-04-identities.md` §7: `IdentityRemoveLoses`,
 `IdentityRemoveKey`, `IdentityRemoveMayHaveReached`,
 `IdentityRemoveOthersKeep`. The other retired keys stay retired.
@@ -714,6 +714,36 @@ already knows**:
     next open. `KeyReplaceFailed` is never shown while a record is
     kept, since its "Choose Replace with a new identity to try again"
     would promise a fresh start that Replace does not make then.
+    **The new identity's page while the record is kept this way.**
+    The new identity is listed whenever the device lists its id (an
+    add that was applied though its answer was lost, or a remove that
+    did not answer), and its rows are never taken for the record's
+    sake (identities §7). Where its key cannot be used, its page
+    offers no Replace, whatever its card: a Replace there would make
+    a third identity and leave {old} unreplaced, as for the new
+    identity of an unfinished replacement (below), and would make a
+    second record over an identity whose own add the old identity's
+    settle may still apply. Its block shows `KeyReplaceNewUnknown`
+    ("This identity was made to replace {old}, but InterWeave could
+    not check whether it was made. To check again, open {old} and
+    choose Replace with a new identity. Until then, this identity
+    cannot be replaced.") in place of `KeyNoNewKey`, and for
+    "temporarily unusable", where `KeyNoNewKey` is not shown, in the
+    same place, before Try again. For "key folder not safe" the block
+    is §4.1's, which offers no Replace. The line is text, not in
+    `error`, since nothing is known to have failed. It points to
+    {old}'s Replace, the one act that settles the record from a page
+    (§5.4, "Not known"), and not to this identity's Remove, which
+    stays offered as identities §7 offers it: a settle may yet finish
+    the replacement with this identity, and a Remove would end it.
+    The line follows the record: once a settle ends with the record
+    discarded, the identity's rows go with it (identities §7); once it
+    ends with `added` or `unchanged`, the page shows what it shows for
+    the new identity of an unfinished replacement (below); while it
+    ends with the record kept, the line stays. This page is reached
+    from Your identities as any identity's is; the old identity's
+    block offers no Open {new} in this state, since {new} may not
+    exist on the device.
   A record alone thus shows as unfinished only after its add has
   answered `added` or `unchanged`, and as the old identity's former
   state only after the record is discarded.
@@ -1268,6 +1298,8 @@ be used" (not on a partly removed identity's row, §4.2). §4.3's sheet: title, 
 | the old identity's page opened while a settle at the app's open runs | the page title, as §4.1; the progress line is read in order and announced once when the settle ends, with the line it ends on | keyboard; screen reader |
 | the old identity's page with `KeyReplaceNewKeyMissing` opened, or Finish replacing pressed and ended in it | the page title when opened; after Finish replacing, `KeyReplaceNewKeyMissing`, announced by being focused, not again; Tab reaches Open {new} after it | keyboard; screen reader |
 | Open {new} pressed | the new identity's page title, as §4.1; `KeyReplaceNewRemove` read in order, then the page's controls; Back returns to the old identity's page, focus on Open {new} | keyboard |
+| the new identity's page opened while a record that names it is kept with `KeyReplaceUnknown` (§5.3) | the page title, as §4.1; `KeyReplaceNewUnknown` is text, read in order where `KeyNoNewKey` would be, not a stop of its own; Tab from the block goes to Try again where §3 keeps it, else to the page's next control, never to a Replace | keyboard; desktop screen reader reads it once, after `KeyCannotShare` |
+| a settle ends while that page is open (a list moment's settle, identities §7's clean-up rule) | stays where it was, and the page shows what the settle left (§5.3); where the record was discarded and the identity leaves Your identities, identities F22 | keyboard |
 | the new identity removed from its page while the replacement was unfinished | as identities §7's Remove done; on returning to the old identity's page, Replace with a new identity, in the block | keyboard |
 | the old identity's page with `KeyReplaceUnfinished` opened | the page title, as §4.1; Tab reaches Finish replacing after `KeyReplaceUnfinished` | keyboard |
 | Finish replacing pressed, and not refused before the settle starts (§5.4, "Refused before step 1") | the progress line, then as "replaced", or as one of the four stops below | keyboard; screen reader |
@@ -1897,6 +1929,29 @@ blocked.
       (identities §7's clean-up rule) ends with the page open: the
       block shows that settle's outcome, without `KeyReplaceRefused`.
     - The page left and opened again: no `KeyReplaceRefused`.
+45. The new identity's page while the record is kept with
+    `KeyReplaceUnknown` (§5.3), on each platform where Replace is
+    offered (§5.1), set up as item 37's first case: the settle's add
+    refused, the new key path emptied and the remove answering
+    `Internal`, so that the device still lists the new id and its key
+    is missing. (a) The new identity is in Your identities; its page
+    shows §4.1's block with `KeyReplaceNewUnknown` in place of
+    `KeyNoNewKey`, naming {old}, and no Replace. (b) A card saved on
+    that page (name filled): still no Replace, and the line stays. (c)
+    A press sent by item 44's fourth-run seam on this page: as item 44
+    says for that run. (d) Tab from the block
+    reaches the page's next control, never a Replace; the screen
+    reader reads the line once, after `KeyCannotShare` (desktop). (e)
+    On {old}'s page, Replace (no dialog) settles the record: with the
+    remove now answering `EndpointUnknown`, the record and the new
+    identity's rows are deleted, the new identity leaves Your
+    identities, and {old}'s page shows `KeyReplaceFailed` and Replace.
+    (f) With the seam instead keeping the key file and letting the
+    settle's add answer `added` (item 36 (b)): the new identity's page
+    shows what an unfinished replacement's new identity shows, and
+    {old}'s page `KeyReplaceUnfinished` and Finish replacing. In no
+    run does the node list more than the old identity and one new
+    one.
 
 ## 10. Strings
 
@@ -1983,6 +2038,7 @@ count.
 | `KeyReplaceNewKeyMissing` | *proposed:* {new} was made to replace this identity, but the key of {new} is missing, so the replacement cannot finish. Remove {new}, then replace this identity again. | §5.3, the old identity's page, an unfinished replacement whose new identity's key is missing; must say why it cannot finish and point to the new identity's Remove |
 | `KeyReplaceOpenNew` | *proposed:* Open {new} | §5.3 action, in place of Finish replacing; opens the new identity's page, switches nothing |
 | `KeyReplaceNewRemove` | *proposed:* This identity was made to replace {old}, but the key of this identity is missing, so the replacement cannot finish. Remove this identity, then replace {old} again. | §5.3, the new identity's page in that case, in place of `KeyNoNewKey` |
+| `KeyReplaceNewUnknown` | *proposed:* This identity was made to replace {old}, but InterWeave could not check whether it was made. To check again, open {old} and choose Replace with a new identity. Until then, this identity cannot be replaced. | §5.3, the new identity's page while a record that names it is kept with `KeyReplaceUnknown` on {old}'s page, in place of `KeyNoNewKey` (for "temporarily unusable", before Try again); must name {old}; must say, as `KeyReplaceUnknown` does on {old}'s page, that whether it was made is not known, and nothing that says it failed; must point to Replace on {old} as the way to check, and say this identity cannot be replaced until then (its page offers no Replace); must not tell the person to remove this identity, since a check may finish the replacement with it |
 | `KeyShareAgainDone` | *proposed:* Done | §5.4, closes the share-again list |
 
 `TryAgain` and `Cancel` are the existing keys.
