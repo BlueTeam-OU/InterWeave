@@ -302,12 +302,11 @@ identity's 64 stored joins (§6.2), not the device's limit (§14, Q1).
   session is still open, the client then ends the session's join, so
   that the session holds no join that the person was told did not
   happen (architect-cto's ruling on §14 Q2, to be written into
-  STATE.md after #820: the same as when the commit fails). Unlike a
-  refusal by the session (§6.3), a lost answer may be retried, so
-  `JoinFailed` says that Join can be chosen again (architect-cto's
-  INFO 01a239b9, point 2: this text is the design's). Any post the
-  Join took while it was in flight stays as unread content does, and
-  no stored join is written.
+  STATE.md after #820: the same as when the commit fails). Unlike
+  `JoinRefusedSession` (§6.3), whose text promises nothing about a
+  later try, `JoinFailed` says that Join can be chosen again
+  (architect-cto's INFO 01a239b9, point 2: this text is the design's).
+  Join stays enabled after either.
 - **The session joined, and the store could not commit the stored
   join**: the client ends the session's join, so that nothing holds a
   join that no stored join stands for, and the Join is refused
@@ -315,6 +314,23 @@ identity's 64 stored joins (§6.2), not the device's limit (§14, Q1).
   store cannot commit because the device cannot store new messages,
   identities §5.2's `StorageDegraded` notice is the one that speaks,
   and the page shows §6.1's line.
+
+**Posts a failed Join took.** In both cases above, a post of the
+channel that reached the identity while the Join was in flight was
+committed (a Join in flight counts as its stored join, STATE.md) and
+stays as unread content does; no stored join is written. Such a
+channel is listed while it holds an unread or kept post, as a left
+channel is (§7.3), and drawn as one with two differences, since the
+identity never held it: its Chats row's second line ends with
+`ChannelNotHeldTag` in place of `ChannelLeftTag`, and its
+conversation shows `ChannelNotHeldLine` in place of
+`ChannelLeftLine`, with **Join** (`JoinAction`) at its end, which runs
+§5.1 from step 4 for this ChannelId as Join again does. Its refusals
+show in that line as in §7.3, "Not joined:" then the reason; there,
+`JoinFailed` stays as it is, since it names Join, the button this line
+shows.
+When the last such post is read and not kept, the channel leaves the
+list as a left channel does.
 
 ## 7. Leave
 
@@ -557,6 +573,8 @@ first is for a count of 1 and the second for any other count.
 | `ChannelLeftLine` / `ChannelLeftLineAs` | You have left this channel. / {identity} has left this channel. | in place of the composer | left; no posting |
 | `JoinAgain` | Join again | at the end of `ChannelLeftLine` | joins this channel again |
 | `ChannelLeftTag` | Channel left | a left channel's Chats row | left, in words; never "Left" alone, which reads as a direction |
+| `ChannelNotHeldTag` | *proposed:* Not joined | a Chats row of a channel the identity never held, listed for posts a failed Join took (§6.4) | not joined; never "left", which the identity never did |
+| `ChannelNotHeldLine` / `ChannelNotHeldLineAs` | *proposed:* You have not joined this channel. / {identity} has not joined this channel. | in place of the composer, the same channel (§6.4), with Join at its end | not joined; no claim that it was ever joined or left |
 | `LeaveFailed` | Could not leave {channel}. Nothing was changed. | snackbar, with Try again | not left; nothing changed |
 | `ChannelFromSettings` / `ChannelFromSettingsAs` | This channel is joined automatically, by this device's settings, so it cannot be left here. / This channel is joined for {identity} automatically, by this device's settings, so it cannot be left here. | a desired channel's Details | why there is no Leave |
 | `ChannelNotJoinedNow` | Not joined now | a refused channel's Chats row, its second line (§8) | the join did not hold now |
@@ -636,7 +654,14 @@ observable on the running build, on the desktop and on Android.
    and B has no stored join of it: the client did not retry the join
    on its own.
 8. With the store made to refuse the stored join's commit, `JoinFailed` shows,
-   and the session holds no join of the channel afterwards.
+   and the session holds no join of the channel afterwards. The same
+   seam under Join again on a left channel shows "Not joined:" then
+   `JoinAgainFailed`, and never `JoinFailed`.
+8b. With item 8's seam and a post sent to the channel while the Join
+   is in flight: after `JoinFailed`, the post is in the identity's
+   Chats as an unread post of the channel, whose row ends with
+   `ChannelNotHeldTag`, and whose conversation shows
+   `ChannelNotHeldLine` with Join; no stored join exists.
 9. Leave under B: the dialog shows `LeaveKeepsUnread` and
    `LeaveKeepsKept` with B's unread and kept counts, `LeavePending`
    with the count of B's posts not yet sent to the channel (absent
@@ -706,7 +731,11 @@ observable on the running build, on the desktop and on Android.
   `human-client-ui.md` §13 says what the new identity takes. The rule
   says it takes none of the old identity's joins, and its confirmation
   says so: `KeyReplaceChannels`, added to identity-key §5.2 with its
-  acceptance item 42 (§14, Q3).
+  acceptance item 42 (§14, Q3). Where the first identity is replaced
+  and `channels.desired` names a channel, it also says that the
+  settings join those channels for no identity afterwards:
+  `KeyReplaceDesired` with item 43 (architect-cto's INFO 01a239b9,
+  point 1), built with the first identity's replacement.
 
 ## 13. Deliberately left out
 
@@ -741,11 +770,14 @@ Each is asked of its owner by message, never decided here.
 - **Q3 (answered, the same REPLY):** the replacement confirmation says
   that the new identity joins none of the old one's channels, where
   the old identity holds at least one stored join
-  (`KeyReplaceChannels`, identity-key note §5.2, built with the join).
+  (`KeyReplaceChannels`, identity-key note §5.2, built with the join),
+  and, for the first identity with `channels.desired` naming a
+  channel, `KeyReplaceDesired` (INFO 01a239b9, point 1).
 - **Q4 (answered by STATE.md at c331a6691 and the same REPLY):** a
   first identity's stored join of a channel the configuration names
   stays, offers no Leave while the configuration names it, and holds
   the join from the client's next start at which it no longer does
-  (§7.1). The configuration is read at the client's start, for the
-  life of the process; STATE.md at c331a6691 says "the session's next
+  (§7.1). The configuration is read at the client's start (§7.1: the
+  process's on the desktop and the command line, the service's on
+  Android); STATE.md at c331a6691 says "the session's next
   open" and takes the ruling in a change after #820.

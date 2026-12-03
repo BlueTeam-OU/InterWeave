@@ -40,7 +40,8 @@ What part 1 adds, changes and retires (§10):
 What part 2 adds and changes (§10): added `KeyReplace`,
 `KeyReplaceTitle`, `KeyReplaceBody`, `KeyReplaceRemoves`,
 `KeyReplaceCarries`, `KeyReplaceKeepsList`, `KeyReplaceTurnsOff`,
-`KeyReplaceListOver`, `KeyReplaceOldNewer`, `KeyReplacePending`, `KeyReplaceConfirm`,
+`KeyReplaceListOver`, `KeyReplaceOldNewer`, `KeyReplacePending`,
+`KeyReplaceChannels`, `KeyReplaceDesired`, `KeyReplaceConfirm`,
 `KeyReplacing`, `KeyReplaced`, `KeyReplacedBy`, `KeyReplaceFailed`,
 `KeyReplaceUnfinished`, `KeyReplaceTrustFull`, `KeyReplaceTrustFullRemove`,
 `KeyReplaceTrustFullOutside`, `KeyReplaceTrustFullInherited`, `KeyReplaceFinish`,
@@ -1365,7 +1366,7 @@ Items 1, 6 and 19's "no action" describe part 1's interim. With
 part 2 built, every kind that shows `KeyNoNewKey` also shows Replace
 with a new identity after it wherever §5.1 offers Replace, and item 21
 replaces "no action" in items 1, 6 and 19 there.
-Items 21–40 are part 2's. On a client that does not yet offer Replace
+Items 21–43 are part 2's. On a client that does not yet offer Replace
 on the first identity (§5.1, ruling 6 of REPLY 01a237a6-be74), the
 first identity's page shows part 1's interim as items 1, 6 and 19
 say, and every run that expects Replace on the first identity is
@@ -1775,8 +1776,9 @@ blocked.
 43. Replacing the first identity with `channels.desired` naming a
     channel: the Replace dialog shows `KeyReplaceDesired`; with
     `channels.desired` empty, or replacing an added identity, it does
-    not. After the replacement, no identity's session holds a join of
-    that channel until an identity joins it by its own act. Waits for
+    not. Setup: no added identity holds a stored join of that
+    channel. After the replacement, no identity's session holds a join
+    of that channel until an identity joins it by its own act. Waits for
     the first identity's replacement (§9's preamble).
 
 ## 10. Strings
