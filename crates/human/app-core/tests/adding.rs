@@ -1473,21 +1473,40 @@ async fn a_create_before_the_new_rosters_seed_answers_waits_and_the_next_runs() 
 /// Mutation: `park_form` not keeping the photo -- `park_form` answers
 /// `None` and the first expect fails; `adopt_form` not keeping it -- the
 /// photo is never told.
+///
+/// `add` polls the photo before it returns, so a photo that finished
+/// while a loaded host held the caller back is told there and nothing is
+/// left to park (met once in about fifty runs at a host load of 60). The
+/// form is then opened and the photo chosen again, at most five times; a
+/// park that answers `None` with the photo not told fails at once.
 #[tokio::test]
 async fn a_photo_under_preparation_goes_on_in_the_roster_that_adopts_it() {
     let mut device = Device::new();
     let mut first = device.roster(memory(), Vec::new());
     started(&mut first).await;
-    first.add(AddAct::Opened, 4);
-    first.add(
-        AddAct::PreparePhoto {
-            chosen: png(40, 30),
-            seq: 9,
-        },
-        5,
-    );
-    let parked = first.park_form().expect("a photo under way parks");
-    assert_eq!(parked.photo_choice(), Some(9));
+    let mut seq = 9;
+    let parked = loop {
+        first.add(AddAct::Opened, 4);
+        first.add(
+            AddAct::PreparePhoto {
+                chosen: png(40, 30),
+                seq,
+            },
+            5,
+        );
+        if let Some(parked) = first.park_form() {
+            break parked;
+        }
+        let told = first.take_add_told();
+        assert!(
+            told.iter()
+                .any(|t| matches!(t, AddTold::PhotoPrepared { seq: s, .. } if *s == seq)),
+            "a photo under way parks: nothing parked, and the photo not told: {told:?}"
+        );
+        assert!(seq < 13, "the photo finished inside add five times running");
+        seq += 1;
+    };
+    assert_eq!(parked.photo_choice(), Some(seq));
     assert_eq!(parked.endpoint(), None, "no key was made");
     drop(first);
 
@@ -1504,9 +1523,9 @@ async fn a_photo_under_preparation_goes_on_in_the_roster_that_adopts_it() {
         matches!(
             told.as_slice(),
             [AddTold::PhotoPrepared {
-                seq: 9,
+                seq: s,
                 photo: Some(_)
-            }]
+            }] if *s == seq
         ),
         "{told:?}"
     );
