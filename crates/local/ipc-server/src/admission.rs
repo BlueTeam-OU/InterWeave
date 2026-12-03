@@ -110,8 +110,8 @@ impl Slots {
 }
 
 /// A connection's place, shared by its task and its write half: the slot
-/// is released when BOTH the connection has ended (`run` has finished
-/// with its session, its port and its calls) AND its write half is done
+/// is released when BOTH the connection has ended (`end` has aborted its
+/// calls and closed its session, [`Place::ended`]) AND its write half is done
 /// (shut or dropped), at whichever comes second, and before that second
 /// one reaches the stream (`LOCAL-IPC.md` §Multiple clients, A 2026-12-02).
 ///

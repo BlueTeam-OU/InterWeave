@@ -1107,14 +1107,17 @@ mod tests {
         (slots, place)
     }
 
-    /// `end` marks the connection's place ended as soon as its session is
-    /// closed, before the hand-over -- and so before the owed frames, the
+    /// `end` marks the connection's place ended before the hand-over --
+    /// and so before the owed frames, the
     /// close and the lanes' drop, which come after it and may let the
     /// writer finish and end the stream. A leaving data connection whose
     /// event lane the writer has not emptied waits in its hand-over (the
     /// control: `end` is still running), and the place is already free
     /// while it waits. Mutation: the mark moved after the hand-over, or
-    /// after `end` returned (#817 round 2, F3; round 3, F4).
+    /// after `end` returned (#817 round 2, F3; round 3, F4). That the mark
+    /// comes only after the session's close is not this test's: the fake
+    /// closes at once here, and the order is pinned by
+    /// `a_stalled_connection_keeps_its_place_until_its_session_closed`.
     #[tokio::test]
     async fn the_place_is_ended_before_the_writer_is_let_finish() {
         let (slots, place) = written_place();
@@ -1164,7 +1167,7 @@ mod tests {
             !ending.is_finished(),
             "the control: the hand-over still waits"
         );
-        assert_eq!(fake.script().closed, 1, "the session was closed first");
+        assert_eq!(fake.script().closed, 1, "the session was closed");
         ending.abort();
     }
 
