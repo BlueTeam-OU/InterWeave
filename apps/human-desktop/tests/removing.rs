@@ -35,7 +35,9 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use interweave_human_app_core::{AddFactory, Opener, Roster, RosterConfig, Surface};
+use interweave_human_app_core::{
+    AddFactory, CHANGE_QUEUE_WAIT_MS, Opener, Roster, RosterConfig, Surface,
+};
 use interweave_human_desktop::app::{App, SlintSurface};
 use interweave_human_desktop::facade_thread::{FacadeFault, FacadeThread};
 use interweave_human_store::identity_key::{self, FilesystemCustody};
@@ -867,12 +869,15 @@ fn a_remove_applied_late_leaves_at_the_next_list_with_no_snackbar() {
 
 /// Acceptance 13a, through the window, and architect-cto's ruling of
 /// Q-B1 (b): a command held ahead of the Remove in the facade's queue --
-/// a trust read whose connection's opening holds the facade thread six
-/// seconds -- makes the
+/// a trust read whose connection's opening holds the facade thread
+/// `CHANGE_QUEUE_WAIT_MS` and five seconds more -- makes the
 /// roster take the Remove up past `CHANGE_QUEUE_WAIT_MS` from the press,
 /// so it takes nothing: `IdentityChangeFailed` (Remove's form), the key
 /// still at its path, the rows there, the session leased, no remove
-/// sent. About six seconds of real time. Mutation: the facade thread
+/// sent. The press comes after the hold starts, so the hold's excess
+/// over the bound is all the time the press may take: one second of it
+/// let a loaded run press late enough for the Remove to run (2026-12-03,
+/// a full workspace run). About ten seconds of real time. Mutation: the facade thread
 /// stamping the act when it takes it up instead of the window's press --
 /// the Remove runs and ends done.
 #[test]
@@ -881,7 +886,7 @@ fn a_remove_taken_up_past_its_bound_ends_failed_with_the_key_at_its_path() {
     let removed = desk.removed.clone();
     desk.open_page(1);
     desk.open_remove();
-    desk.admins.script().trust_hold = Some(Duration::from_secs(6));
+    desk.admins.script().trust_hold = Some(Duration::from_millis(CHANGE_QUEUE_WAIT_MS + 5_000));
     RAISED.with(|raised| {
         raised
             .borrow_mut()
