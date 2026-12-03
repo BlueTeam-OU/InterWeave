@@ -302,7 +302,12 @@ identity's 64 stored joins (§6.2), not the device's limit (§14, Q1).
   session is still open, the client then ends the session's join, so
   that the session holds no join that the person was told did not
   happen (architect-cto's ruling on §14 Q2, to be written into
-  STATE.md after #820: the same as when the commit fails).
+  STATE.md after #820: the same as when the commit fails). Unlike a
+  refusal by the session (§6.3), a lost answer may be retried, so
+  `JoinFailed` says that Join can be chosen again (architect-cto's
+  INFO 01a239b9, point 2: this text is the design's). Any post the
+  Join took while it was in flight stays as unread content does, and
+  no stored join is written.
 - **The session joined, and the store could not commit the stored
   join**: the client ends the session's join, so that nothing holds a
   join that no stored join stands for, and the Join is refused
@@ -330,7 +335,10 @@ offered (the item is absent, not disabled) when:
   stored join holds the join, and Leave is offered). "The client's next
   start" is architect-cto's ruling (REPLY to 01a23972, point 2);
   STATE.md at c331a6691 still says "the session's next open", and
-  takes the ruling in a change after #820.
+  takes the ruling in a change after #820 (#821). The client's start
+  is the process's on the desktop and the command line, and the
+  service's on Android, where a stop and start of the service is a
+  new reading (architect-cto's INFO 01a239b9, point 3).
 - the identity has already left the channel (§7.3).
 
 A direct conversation's overflow never shows Leave.
