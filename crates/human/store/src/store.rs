@@ -31,9 +31,12 @@ use crate::records::{
 };
 use crate::schema::{migrate, verify_shape};
 
+pub mod carry;
 pub mod contacts;
 pub mod identity_rows;
 pub mod pending_adds;
+pub mod replaces;
+pub mod share_again;
 pub mod window;
 
 /// A stored timestamp, refusing a negative one rather than flattening it.

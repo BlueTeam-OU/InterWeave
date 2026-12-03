@@ -1064,6 +1064,60 @@ ui_texts! {
     KeyDirUnsafePath => "Folder location: {path}",
     /// IDENTITY KEY (design/2026-10-24-identity-key.md section 10): §6
     KeyNotNowAgain => "InterWeave still could not use this identity's key.",
+    /// IDENTITY KEY (design/2026-10-24-identity-key.md section 10): §5.1 action; names the result, a new identity, not a new key
+    KeyReplace => "Replace with a new identity",
+    /// IDENTITY KEY (section 10): §5.2 title
+    KeyReplaceTitle => "Replace {identity} with a new identity?",
+    /// IDENTITY KEY (section 10): §5.2, every case; never "key change", never that contacts cannot see the new identity before a share
+    KeyReplaceBody => "InterWeave makes a new identity with this card's name and photo. To your contacts, the new identity is a different identity from {identity}, and they get the new identity's card only when you share that card with them. Messages they send to {identity} will no longer reach you.",
+    /// IDENTITY KEY (section 10): §5.2, every case, after `KeyReplaceBody`
+    KeyReplaceCarries => "The new identity trusts the people that {identity} trusts and gets a copy of the contacts of {identity}. Nothing is sent to these people.",
+    /// IDENTITY KEY (section 10): §5.2, an added identity, before identities §7's Remove list
+    KeyReplaceRemoves => "{identity} is then removed:",
+    /// IDENTITY KEY (section 10): §5.2, an added identity, after the Remove list
+    KeyReplaceKeepsList => "Only one thing of {identity} stays: a list of the conversations where you shared its card or tried to share it, so that you can share the new card with the same people. The list holds no messages.",
+    /// IDENTITY KEY (section 10): §5.2 and §5.3's Finish dialog, only past the list's bound, `{left}` 1
+    KeyReplaceListOverOne => "InterWeave then shows a list of the conversations in which to share the new card. The list can show at most {limit} conversations. It shows the {limit} conversations where you most recently shared or tried to share the card of {identity}, and not the other {left} conversation.",
+    /// IDENTITY KEY (section 10): the same, `{left}` any other count
+    KeyReplaceListOver => "InterWeave then shows a list of the conversations in which to share the new card. The list can show at most {limit} conversations. It shows the {limit} conversations where you most recently shared or tried to share the card of {identity}, and not the other {left} conversations.",
+    /// IDENTITY KEY (section 10): §5.2, "possibly a newer version's"
+    KeyReplaceOldNewer => "A newer version of InterWeave may be able to use this identity's key. To try to keep this identity, update InterWeave first.",
+    /// IDENTITY KEY (section 10): §5.2, only with own-card rows not yet Accepted by remote transport; promises no cancellation the client cannot make
+    KeyReplacePending => "In some conversations, this identity's card has not reached the contact yet. If InterWeave has not sent the card yet, replacing the identity cancels it. If InterWeave has already sent the card, it cannot be canceled, and the contact may still receive it.",
+    /// IDENTITY KEY (section 10): §5.2 confirm
+    KeyReplaceConfirm => "Replace",
+    /// IDENTITY KEY (section 10): §5.3, the block while the step or a settle runs
+    KeyReplacing => "Replacing {identity}…",
+    /// IDENTITY KEY (section 10): §5.4, the new identity's page, that session only
+    KeyReplaced => "{new} has replaced {old}. Your contacts get the card of {new} only when you share that card with them.",
+    /// IDENTITY KEY (section 10): §5.4, step 1 failed and no record left; never while a record is kept
+    KeyReplaceFailed => "InterWeave could not make the new identity. {identity} has not changed. Choose Replace with a new identity to try again.",
+    /// IDENTITY KEY (section 10): §5.3, the old identity's page after a stop between steps 1 and 5
+    KeyReplaceUnfinished => "{new} was made to replace this identity, but the replacement did not finish.",
+    /// IDENTITY KEY (section 10): §5.3, under `KeyReplaceUnfinished` at the trust overlay's row bound, an identity other than the two with its own set trusting someone
+    KeyReplaceTrustFull => "InterWeave stopped before {new} trusted all the people that this identity trusts, because this device cannot hold more trusted people. To make room, choose one of your other identities, not {new}, and stop trusting someone as that identity. Then choose Finish replacing.",
+    /// IDENTITY KEY (section 10): §5.3, after `KeyReplaceTrustFull`, only where the node has an added identity other than the two
+    KeyReplaceTrustFullRemove => "Or, to make room, remove one of your other identities that you added and no longer use, but not {new}.",
+    /// IDENTITY KEY (section 10): §5.3, in `KeyReplaceTrustFull`'s place where no other identity trusts anyone
+    KeyReplaceTrustFullOutside => "InterWeave stopped before {new} trusted all the people that this identity trusts, because this device cannot hold more trusted people. This identity and {new} are the two identities in this replacement. None of your other identities trusts anyone. This device is full because of trust that was set on it outside this app.",
+    /// IDENTITY KEY (section 10): §5.3, in `KeyReplaceTrustFull`'s place where the first identity has no own set and shows trusted peers
+    KeyReplaceTrustFullInherited => "InterWeave stopped before {new} trusted all the people that this identity trusts, because this device cannot hold more trusted people. This device is full because of trust that was set on it outside this app.",
+    /// IDENTITY KEY (section 10): §5.3 action in place of Replace, and the confirm of its dialog over the list's bound
+    KeyReplaceFinish => "Finish replacing",
+    /// IDENTITY KEY (section 10): §5.3, the title of Finish replacing's dialog over the list's bound
+    KeyReplaceFinishTitle => "Finish replacing {identity}?",
+    /// IDENTITY KEY (section 10): §5.4, a replaces record kept after a settle; says nothing failed
+    KeyReplaceUnknown => "InterWeave could not check whether the new identity was made. {identity} has not changed. Choose Replace with a new identity to check again. Checking again does not make a second new identity. If the check finds that the new identity was made, you can then finish replacing {identity} with it.",
+    /// IDENTITY KEY (section 10): §5.3, the old identity's page, the new identity's key missing
+    KeyReplaceNewKeyMissing => "{new} was made to replace this identity, but the key of {new} is missing, so the replacement cannot finish. Remove {new}, then replace this identity again.",
+    /// IDENTITY KEY (section 10): §5.3 action in place of Finish replacing; opens the new identity's page, switches nothing
+    KeyReplaceOpenNew => "Open {new}",
+    /// IDENTITY KEY (section 10): §5.3, the new identity's page in that case, in place of `KeyNoNewKey`
+    KeyReplaceNewRemove => "This identity was made to replace {old}, but the key of this identity is missing, so the replacement cannot finish. Remove this identity, then replace {old} again.",
+    /// IDENTITY KEY (section 10): §5.4 list heading; says the card to share is the new identity's
+    KeyShareAgainTitle => "Share your new card in these conversations",
+    /// IDENTITY KEY (section 10): §5.4, closes the share-again list
+    KeyShareAgainDone => "Done",
     /// A conversation's action: send this identity's own card to the
     /// counterparty. Offered in a direct conversation only, never sent
     /// on its own.
@@ -2210,6 +2264,24 @@ pub const fn by_count(count: u64, one: UiText, many: UiText) -> UiText {
     if count == 1 { one } else { many }
 }
 
+/// A count as the placeholder English formats one for a `{limit}` or
+/// `{left}` (identity-key §10): its digits in groups of three, a comma
+/// between them, so 4096 reads "4,096"
+/// (`a_count_is_grouped_by_three_with_commas`). The one locale this build
+/// carries; another locale's table brings its own grouping.
+#[must_use]
+pub(crate) fn count_text(count: u64) -> String {
+    let digits = count.to_string();
+    let mut out = String::with_capacity(digits.len() + digits.len() / 3);
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
+}
+
 /// `template` with each `{name}` replaced by its value, inserted verbatim
 /// -- an id is never translated or reshaped (U4b). A name the template
 /// does not hold is ignored; a placeholder left unfilled stays visible.
@@ -2776,6 +2848,8 @@ mod tests {
             ("front", "Grace"),
             ("short", "…abcd1234"),
             ("alias", "anna-rossi"),
+            ("limit", "4,096"),
+            ("left", "4"),
             (
                 "path",
                 "/home/ada/.local/state/interweave/default/identity-keys",
@@ -2895,6 +2969,9 @@ mod tests {
         // The first line of the list of what goes, in the store's discard
         // and in the identity Remove dialog: one heading, two dialogs.
         (UiText::DiscardStoreLosesOne, UiText::IdentityRemoveLoses),
+        // The identity flow's Done, which goes on; the share-again list's,
+        // which closes the list and lets its rows go (identity-key §5.4).
+        (UiText::IdDone, UiText::KeyShareAgainDone),
     ];
 
     #[test]
@@ -2921,6 +2998,21 @@ mod tests {
                 n,
                 "no two interface texts read the same on {host:?}"
             );
+        }
+    }
+
+    #[test]
+    fn a_count_is_grouped_by_three_with_commas() {
+        for (n, text) in [
+            (0, "0"),
+            (4, "4"),
+            (999, "999"),
+            (4_096, "4,096"),
+            (5_904, "5,904"),
+            (100_000, "100,000"),
+            (1_234_567, "1,234,567"),
+        ] {
+            assert_eq!(count_text(n), text);
         }
     }
 

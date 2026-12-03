@@ -1,0 +1,1327 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Andrea Benetton
+//! The roster replaces an added identity with a new one
+//! (`design/2026-10-24-identity-key.md` §5.3 and §5.4; ADR-0067 decision
+//! 5; ADR-0061 decision 7; `STATE.md`'s replacement paragraph;
+//! architect-cto's rulings Q1 to Q8 and j190 of 2026-12-02): over the
+//! fake network for the sessions, an admin binding whose endpoint list,
+//! add, remove, default change and the endpoint dimension of
+//! `admin.trust` are scripted (`changes/mod.rs`), a real store on disk
+//! and a real `endpoint-keys/` under a private directory.
+//!
+//! What this does NOT prove: the daemon's add, remove, trust overlay and
+//! its row bound (the scripted port answers as the contract says;
+//! `crates/transport/composition` proves the daemon's), a page, a dialog,
+//! a window, the desktop's facade thread, Android's Keystore, or a
+//! replacement of the first identity, which this build refuses (Q6).
+//!
+//! Every key here is TEST-ONLY (`interweave_test_support::endpoint_keys`,
+//! or generated into a temporary directory).
+
+#![allow(clippy::expect_used, clippy::panic, clippy::unwrap_used)]
+
+mod changes;
+mod common;
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+
+use changes::{Device, Reply, Sets, Step, WALL, human, started, view};
+use interweave_human_app_core::{
+    Command, Failure, IdentityAct, IdentityTold, ReplaceState, Roster, TrustLine, Update,
+};
+use interweave_human_store::identity_key::{self, FilesystemCustody};
+use interweave_human_store::{AcceptedCard, OwnCard, SHARE_AGAIN_CAP, StoreOptions};
+use interweave_human_ui_model::{ConversationKey, RemoveEnding};
+use interweave_local_client_api::{
+    EndpointAddChange, EndpointAddRefusal, EndpointRemoveChange, EndpointRemoveRefusal,
+};
+use interweave_profile_identity::ProfileIdentity;
+use interweave_test_support::endpoint_keys::endpoint_id;
+use interweave_transport_api::{EndpointId, TransportError, TransportIdentity};
+
+type Held = Roster<changes::Data, changes::Admins>;
+
+fn peer() -> TransportIdentity {
+    ProfileIdentity::generate()
+        .transport_identity()
+        .expect("a peer id")
+}
+
+/// `endpoint` holds a contact named `name` on `peer`'s route `on`.
+fn contact(
+    device: &Device,
+    endpoint: &EndpointId,
+    peer: &TransportIdentity,
+    on: &EndpointId,
+    name: &str,
+) {
+    device
+        .open(StoreOptions::default())
+        .handle_speaking_as(endpoint.clone())
+        .accept_card(
+            &AcceptedCard {
+                peer,
+                endpoint: on,
+                name,
+                surname: None,
+                identity_key: [7; 32],
+                photo: None,
+            },
+            WALL,
+        )
+        .expect("accepted");
+}
+
+/// `endpoint`'s card was shared on `peer`'s route `on` at `at`.
+fn shared(
+    device: &Device,
+    endpoint: &EndpointId,
+    peer: &TransportIdentity,
+    on: &EndpointId,
+    at: u64,
+) {
+    device
+        .open(StoreOptions::default())
+        .handle_speaking_as(endpoint.clone())
+        .mark_card_shared(peer, on, at)
+        .expect("marked");
+}
+
+/// `endpoint`'s contacts' names, sorted.
+fn contacts_of(device: &Device, endpoint: &EndpointId) -> Vec<String> {
+    let mut names: Vec<String> = device
+        .open(StoreOptions::default())
+        .handle_speaking_as(endpoint.clone())
+        .contacts()
+        .expect("contacts")
+        .into_iter()
+        .map(|c| c.display_name)
+        .collect();
+    names.sort();
+    names
+}
+
+fn records(device: &Device) -> Vec<(EndpointId, EndpointId, bool)> {
+    device
+        .open(StoreOptions::default())
+        .replaces()
+        .expect("the record reads")
+        .into_iter()
+        .map(|r| (r.old, r.new, r.carried))
+        .collect()
+}
+
+fn card_name(device: &Device, endpoint: &EndpointId) -> Option<String> {
+    device
+        .open(StoreOptions::default())
+        .own_card(endpoint)
+        .expect("the card reads")
+        .map(|c| c.name)
+}
+
+fn trusted(device: &Device, endpoint: &EndpointId) -> Vec<TransportIdentity> {
+    device.log.with(|s| {
+        s.trust
+            .as_ref()
+            .and_then(|t| t.get(endpoint))
+            .map(|sets| sets.inbound.clone())
+            .unwrap_or_default()
+    })
+}
+
+fn trust_writes(device: &Device) -> usize {
+    device.log.count(|s| matches!(s, Step::TrustSet(..)))
+}
+
+fn key_files(device: &Device) -> usize {
+    std::fs::read_dir(device.paths.state_dir().join("endpoint-keys")).map_or(0, Iterator::count)
+}
+
+/// A state told that ends an act: anything but `Running`.
+fn ends(told: &IdentityTold) -> bool {
+    match told {
+        IdentityTold::Replace { state, .. } => *state != ReplaceState::Running,
+        IdentityTold::Replaced { .. } | IdentityTold::ReplaceRefused(_) => true,
+        _ => false,
+    }
+}
+
+/// Carry out `act` at `now`, then turn until it ends: everything told.
+async fn act(roster: &mut Held, act: IdentityAct, now: u64) -> Vec<IdentityTold> {
+    roster.change(act, now, now).await;
+    let mut told = roster.take_change_told();
+    for t in now + 1..now + 40 {
+        if told.iter().any(ends) {
+            break;
+        }
+        roster.turn(t).await;
+        told.extend(roster.take_change_told());
+    }
+    told
+}
+
+fn replace(identity: &EndpointId, told: u64) -> IdentityAct {
+    IdentityAct::Replace {
+        identity: identity.clone(),
+        told,
+    }
+}
+
+fn finish(identity: &EndpointId, told: Option<u64>) -> IdentityAct {
+    IdentityAct::FinishReplacing {
+        identity: identity.clone(),
+        told,
+    }
+}
+
+/// The states told of `identity`, in order.
+fn states(told: &[IdentityTold], identity: &EndpointId) -> Vec<ReplaceState> {
+    told.iter()
+        .filter_map(|t| match t {
+            IdentityTold::Replace { identity: i, state } if i == identity => Some(state.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The new identity the told states or result name.
+fn new_of(told: &[IdentityTold]) -> EndpointId {
+    told.iter()
+        .find_map(|t| match t {
+            IdentityTold::Replaced { new, .. }
+            | IdentityTold::Replace {
+                state: ReplaceState::Unfinished { new, .. } | ReplaceState::NewKeyMissing { new },
+                ..
+            } => Some(new.clone()),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("no new identity told: {told:?}"))
+}
+
+/// The scripted trust, set: what `Script::trust` holds.
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "the script's field is an Option, unset answering as the trait's default"
+)]
+fn trust_of(entries: Vec<(EndpointId, Sets)>) -> Option<BTreeMap<EndpointId, Sets>> {
+    Some(entries.into_iter().collect())
+}
+
+/// Replace confirmed on an added identity that is the default, trusts P
+/// and Q, holds contacts A and B and shared its card in A's and B's
+/// conversations: one new identity, registered, with the old card's name,
+/// both contacts, P and Q trusted in that order, made the default; the
+/// old identity removed by Remove's order with its record, its key and
+/// its rows; the new one in front, `KeyReplaced` and the list of A and B,
+/// the most recently shared first, titled from the copied contacts.
+/// Mutations: the carry skipped -- no contact and no list; step 4 skipped
+/// -- the remove is refused as the default's and no result is told.
+#[tokio::test]
+async fn an_added_identity_is_replaced_whole() {
+    let device = Device::new(1);
+    let a = device.added(0);
+    let (p, q) = (peer(), peer());
+    device.script(|s| s.trust = trust_of(vec![(a.clone(), Sets::own(&[p.clone(), q.clone()]))]));
+    let (pa, pb) = (peer(), peer());
+    let (ea, eb) = (endpoint_id("anna"), endpoint_id("bruno"));
+    contact(&device, &a, &pa, &ea, "Anna");
+    contact(&device, &a, &pb, &eb, "Bruno");
+    shared(&device, &a, &pa, &ea, WALL - 10);
+    shared(&device, &a, &pb, &eb, WALL + 10);
+    let mut roster = device.roster(Some(a.clone()));
+    started(&mut roster).await;
+
+    let told = act(&mut roster, replace(&a, 2), 10).await;
+    let new = new_of(&told);
+    assert_eq!(states(&told, &a), [ReplaceState::Running], "{told:?}");
+    assert!(told.contains(&IdentityTold::Replaced {
+        new: new.clone(),
+        old: a.clone()
+    }));
+    let list = told
+        .iter()
+        .find_map(|t| match t {
+            IdentityTold::ShareAgain { new: n, rows } if n == &new => Some(rows.clone()),
+            _ => None,
+        })
+        .expect("the list told");
+    let routes: Vec<(TransportIdentity, EndpointId, Option<String>)> = list
+        .into_iter()
+        .map(|r| (r.peer, r.endpoint, r.title))
+        .collect();
+    assert_eq!(
+        routes,
+        [
+            (pb.clone(), eb.clone(), Some("Bruno".to_owned())),
+            (pa.clone(), ea.clone(), Some("Anna".to_owned())),
+        ],
+        "the most recently shared first, titled from the copy"
+    );
+
+    assert_ne!(new, a);
+    assert!(device.key_file(&new), "the new key");
+    assert!(!device.key_file(&a), "the old key taken");
+    assert!(!device.rows_of(&a), "the old rows deleted");
+    assert!(records(&device).is_empty(), "the record went with them");
+    assert_eq!(card_name(&device, &new).as_deref(), Some("Added 0"));
+    assert_eq!(contacts_of(&device, &new), ["Anna", "Bruno"]);
+    assert_eq!(trusted(&device, &new), [p, q], "P then Q");
+    let steps = device.log.steps();
+    let at = |f: &dyn Fn(&Step) -> bool| steps.iter().position(f).expect("taken");
+    let added = at(&|s| matches!(s, Step::Added { endpoint, .. } if endpoint == &new));
+    let defaulted = at(&|s| *s == Step::Default(Some(new.clone())));
+    let removed = at(&|s| matches!(s, Step::Removed { endpoint, .. } if endpoint == &a));
+    assert!(added < defaulted && defaulted < removed, "{steps:?}");
+    assert_eq!(
+        device.log.count(|s| matches!(s, Step::Added { .. })),
+        1,
+        "one new identity"
+    );
+    assert_eq!(
+        roster.held().cloned().collect::<Vec<_>>(),
+        [human(), new.clone()]
+    );
+    assert_eq!(roster.front(), &new, "the new identity in front");
+    assert_eq!(
+        device
+            .open(StoreOptions::default())
+            .last_front()
+            .expect("read"),
+        Some(new),
+        "where the next start opens it"
+    );
+}
+
+/// The add answered `refused`: the record is discarded once the new key
+/// path is emptied and the remove answered, and `Failed` is told, never
+/// with a record left; the old identity is as it was and holds no second
+/// identity. Mutation: `Unknown` told as `Failed` -- the next test's
+/// state fails.
+#[tokio::test]
+async fn a_refused_add_ends_failed_with_no_record_left() {
+    let device = Device::new(1);
+    let a = device.added(0);
+    device.script(|s| {
+        s.adds.push_back(Reply::Now(Ok(EndpointAddChange::Refused {
+            reason: EndpointAddRefusal::Exists,
+            detail: String::new(),
+        })));
+    });
+    let mut roster = device.roster(None);
+    started(&mut roster).await;
+    let told = act(&mut roster, replace(&a, 0), 10).await;
+    assert_eq!(
+        states(&told, &a),
+        [ReplaceState::Running, ReplaceState::Failed]
+    );
+    assert!(records(&device).is_empty(), "no record left");
+    assert_eq!(key_files(&device), 1, "the old key alone");
+    assert!(
+        device.key_file(&a) && device.rows_of(&a),
+        "the old one as it was"
+    );
+    assert_eq!(roster.held().count(), 2, "no second identity held");
+    assert_eq!(
+        device.log.count(|s| matches!(s, Step::Removed { .. })),
+        1,
+        "the new id's remove"
+    );
+}
+
+/// Any other answer of the add keeps the record and the new key, and is
+/// `Unknown`, never `Failed`. Replace then settles the record with no
+/// second key: the add sent again with the same key registers it, which
+/// is `Unfinished`; Finish replacing completes it. Mutation: `Unknown`
+/// told `Failed` -- the second state fails.
+#[tokio::test]
+async fn an_add_not_known_is_unknown_and_replace_settles_it_with_no_second_key() {
+    let device = Device::new(1);
+    let a = device.added(0);
+    device.script(|s| {
+        s.adds.push_back(Reply::Now(Err(TransportError::Internal)));
+        s.trust = trust_of(Vec::new());
+    });
+    let mut roster = device.roster(None);
+    started(&mut roster).await;
+    let told = act(&mut roster, replace(&a, 0), 10).await;
+    assert_eq!(
+        states(&told, &a),
+        [ReplaceState::Running, ReplaceState::Unknown]
+    );
+    let kept = records(&device);
+    assert_eq!(kept.len(), 1, "the record kept");
+    let new = kept[0].1.clone();
+    assert!(device.key_file(&new), "its key kept");
+    let keys = key_files(&device);
+
+    let told = act(&mut roster, replace(&a, 0), 50).await;
+    assert_eq!(
+        states(&told, &a),
+        [
+            ReplaceState::Running,
+            ReplaceState::Unfinished {
+                new: new.clone(),
+                trust_line: None
+            }
+        ]
+    );
+    assert_eq!(key_files(&device), keys, "no second key");
+    assert_eq!(
+        device
+            .log
+            .count(|s| matches!(s, Step::Added { endpoint, .. } if endpoint == &new)),
+        2,
+        "the same add, again"
+    );
+    let told = act(&mut roster, finish(&a, None), 100).await;
+    assert!(
+        told.contains(&IdentityTold::Replaced { new, old: a }),
+        "{told:?}"
+    );
+}
+
+/// More conversations match at the carry than the list holds and than
+/// the count told: nothing of step 2 is written -- no list, no contact,
+/// no trust -- and the step stops `Unfinished` with the new count told.
+/// Finish replacing with no dialog asks first, again with nothing
+/// written; with the count confirmed it writes the first 4,096 and
+/// completes. Mutation: the carry given the count as told whatever --
+/// `Grew` is not met and the list is written at the first try.
+#[tokio::test]
+async fn a_list_grown_past_the_count_told_writes_nothing_and_finish_with_the_new_count_writes() {
+    let device = Device::new(1);
+    let a = device.added(0);
+    let p = peer();
+    device.script(|s| {
+        s.trust = trust_of(vec![(a.clone(), Sets::own(std::slice::from_ref(&p)))]);
+    });
+    contact(&device, &a, &p, &endpoint_id("anna"), "Anna");
+    let over = SHARE_AGAIN_CAP + 1;
+    {
+        let mut sql = device.sql();
+        let tx = sql.transaction().expect("a transaction");
+        for n in 0..over {
+            let mut key = [0_u8; 32];
+            key[..8].copy_from_slice(&u64::try_from(n).expect("small").to_le_bytes());
+            let endpoint = EndpointId::from_ed25519_public(&key);
+            tx.execute(
+                "INSERT INTO conversation_index
+                     (conversation_id, local_endpoint_id, peer_id, endpoint_id, card_shared_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                rusqlite::params![
+                    format!("test:{n}"),
+                    a.as_str(),
+                    p.as_str(),
+                    endpoint.as_str(),
+                    i64::try_from(n).expect("small")
+                ],
+            )
+            .expect("a row");
+        }
+        tx.commit().expect("committed");
+    }
+    let matching = u64::try_from(over).expect("small");
+    let mut roster = device.roster(None);
+    started(&mut roster).await;
+
+    let told = act(&mut roster, replace(&a, 0), 10).await;
+    let new = new_of(&told);
+    assert!(
+        told.contains(&IdentityTold::FinishCount {
+            identity: a.clone(),
+            matching
+        }),
+        "{told:?}"
+    );
+    let nothing = |device: &Device| {
+        assert!(contacts_of(device, &new).is_empty(), "no contact copied");
+        assert!(
+            device
+                .open(StoreOptions::default())
+                .share_again(&new)
+                .expect("the list")
+                .is_empty(),
+            "no list"
+        );
+        assert_eq!(trust_writes(device), 0, "no trust written");
+        assert!(!records(device)[0].2, "not carried");
+    };
+    nothing(&device);
+
+    let told = act(&mut roster, finish(&a, None), 50).await;
+    assert!(told.contains(&IdentityTold::FinishCount {
+        identity: a.clone(),
+        matching
+    }));
+    nothing(&device);
+
+    let told = act(&mut roster, finish(&a, Some(matching)), 100).await;
+    assert!(told.contains(&IdentityTold::Replaced {
+        new: new.clone(),
+        old: a
+    }));
+    assert_eq!(
+        device
+            .open(StoreOptions::default())
+            .share_again(&new)
+            .expect("the list")
+            .len(),
+        SHARE_AGAIN_CAP
+    );
+    assert_eq!(contacts_of(&device, &new), ["Anna"]);
+}
+
+/// The trust copy meets the row bound after P: the step stops
+/// `Unfinished` with `KeyReplaceTrustFull` and its Remove line, another
+/// added identity with its own set trusting someone; the new identity
+/// holds P alone. Finish replacing with nothing freed ends the same way
+/// and writes nothing more; once room is made it copies Q alone -- the
+/// carried contacts are not copied again -- and completes. Mutations:
+/// the line read from no others -- `Outside`; the carry run again on
+/// Finish -- refused as written, so Finish never completes.
+#[tokio::test]
+#[expect(
+    clippy::many_single_char_names,
+    reason = "P, Q and W as the design's acceptance names them"
+)]
+async fn a_copy_at_the_row_bound_is_unfinished_with_its_line_and_finish_resumes_it() {
+    let device = Device::new(2);
+    let (a, w) = (device.added(0), device.added(1));
+    let (p, q, r) = (peer(), peer(), peer());
+    device.script(|s| {
+        s.trust = trust_of(vec![
+            (a.clone(), Sets::own(&[p.clone(), q.clone()])),
+            (w.clone(), Sets::own(std::slice::from_ref(&r))),
+        ]);
+        s.trust_room = Some(1);
+    });
+    contact(&device, &a, &p, &endpoint_id("anna"), "Anna");
+    let mut roster = device.roster(None);
+    started(&mut roster).await;
+
+    let told = act(&mut roster, replace(&a, 0), 10).await;
+    let new = new_of(&told);
+    let full = ReplaceState::Unfinished {
+        new: new.clone(),
+        trust_line: Some(TrustLine::Full { remove_line: true }),
+    };
+    assert_eq!(states(&told, &a), [ReplaceState::Running, full.clone()]);
+    assert_eq!(
+        trusted(&device, &new),
+        std::slice::from_ref(&p),
+        "P and no other"
+    );
+    assert_eq!(contacts_of(&device, &new), ["Anna"]);
+
+    let writes = trust_writes(&device);
+    let told = act(&mut roster, finish(&a, None), 50).await;
+    assert_eq!(states(&told, &a), [ReplaceState::Running, full]);
+    assert_eq!(trust_writes(&device), writes + 1, "Q tried once more");
+    assert_eq!(trusted(&device, &new), std::slice::from_ref(&p));
+
+    device.script(|s| s.trust_room = None);
+    let told = act(&mut roster, finish(&a, None), 100).await;
+    assert!(told.contains(&IdentityTold::Replaced {
+        new: new.clone(),
+        old: a
+    }));
+    assert_eq!(trusted(&device, &new), [p.clone(), q], "P and Q once each");
+    assert_eq!(
+        device
+            .log
+            .count(|s| matches!(s, Step::TrustSet(e, peer) if e == &new && peer == &p)),
+        1,
+        "P not written twice"
+    );
+    assert_eq!(
+        contacts_of(&device, &new),
+        ["Anna"],
+        "the copy not made twice"
+    );
+}
+
+/// The new identity's key file deleted while unfinished: Finish replacing
+/// ends `NewKeyMissing` with nothing written -- no store row, no trust,
+/// nothing asked of the device. Mutation: the key check dropped -- the
+/// settle's list is asked.
+#[tokio::test]
+async fn finish_with_the_new_key_missing_ends_there_with_nothing_written() {
+    let device = Device::new(1);
+    let a = device.added(0);
+    let p = peer();
+    device.script(|s| {
+        s.trust = trust_of(vec![(a.clone(), Sets::own(std::slice::from_ref(&p)))]);
+        s.trust_room = Some(0);
+    });
+    let mut roster = device.roster(None);
+    started(&mut roster).await;
+    let told = act(&mut roster, replace(&a, 0), 10).await;
+    let new = new_of(&told);
+    std::fs::remove_file(identity_key::key_path(&device.paths, &new)).expect("deleted");
+    device.script(|s| s.trust_room = None);
+    let steps = device.log.steps().len();
+    let before = records(&device);
+
+    let told = act(&mut roster, finish(&a, None), 50).await;
+    assert_eq!(
+        states(&told, &a),
+        [ReplaceState::NewKeyMissing { new: new.clone() }]
+    );
+    assert_eq!(device.log.steps().len(), steps, "nothing asked");
+    assert_eq!(records(&device), before);
+    assert!(trusted(&device, &new).is_empty());
+}
+
+/// Step 5's administrative remove refused after the rows' delete: the
+/// result is told -- the new identity in front, `KeyReplaced` and the
+/// list -- and then Remove's own unfinished state on the old identity,
+/// never a replace state (Q1); no record is left. Mutation: the result
+/// left out on that end -- `Replaced` is missing.
+#[tokio::test]
+async fn step_5_stopped_after_its_rows_tells_the_result_then_removes_state() {
+    let device = Device::new(1);
+    let a = device.added(0);
+    device.script(|s| {
+        s.trust = trust_of(Vec::new());
+        s.removes
+            .push_back(Reply::Now(Ok(EndpointRemoveChange::Refused {
+                reason: EndpointRemoveRefusal::Authored,
+                detail: String::new(),
+            })));
+    });
+    let mut roster = device.roster(None);
+    started(&mut roster).await;
+    let told = act(&mut roster, replace(&a, 0), 10).await;
+    let new = new_of(&told);
+    let replaced = told
+        .iter()
+        .position(|t| matches!(t, IdentityTold::Replaced { .. }))
+        .expect("the result");
+    let unfinished = told
+        .iter()
+        .position(|t| {
+            *t == IdentityTold::RemoveEnded {
+                identity: a.clone(),
+                ending: RemoveEnding::UnfinishedRows,
+            }
+        })
+        .expect("Remove's own state");
+    assert!(replaced < unfinished, "{told:?}");
+    assert_eq!(states(&told, &a), [ReplaceState::Running]);
+    assert!(records(&device).is_empty());
+    assert!(!device.rows_of(&a));
+    assert_eq!(roster.front(), &new);
+}
+
+/// Replace is refused with nothing touched on the first identity (Q6),
+/// on the new identity of a record, while a Remove runs, and while
+/// another replacement runs; a Remove pressed while a replacement runs
+/// is refused. Mutations: each guard dropped -- the first identity mints
+/// a key; the Remove's key is taken.
+#[tokio::test]
+async fn replace_is_refused_on_the_first_identity_and_while_a_remove_runs() {
+    let device = Device::new(2);
+    let (a, b) = (device.added(0), device.added(1));
+    device.script(|s| s.removes.push_back(Reply::Holds));
+    let mut roster = device.roster(None);
+    started(&mut roster).await;
+
+    let told = act(&mut roster, replace(&human(), 0), 10).await;
+    assert_eq!(told, [IdentityTold::ReplaceRefused(human())]);
+    assert_eq!(key_files(&device), 2, "no key minted");
+
+    roster.change(IdentityAct::Remove(b.clone()), 20, 20).await;
+    let _ = roster.take_change_told();
+    let told = act(&mut roster, replace(&a, 0), 21).await;
+    assert_eq!(told, [IdentityTold::ReplaceRefused(a.clone())]);
+    assert!(records(&device).is_empty());
+
+    let device = Device::new(2);
+    let (a, b) = (device.added(0), device.added(1));
+    device.script(|s| s.adds.push_back(Reply::Holds));
+    let mut roster = device.roster(None);
+    started(&mut roster).await;
+    roster.change(replace(&a, 0), 10, 10).await;
+    let _ = roster.take_change_told();
+    roster.change(IdentityAct::Remove(b.clone()), 11, 11).await;
+    assert_eq!(
+        roster.take_change_told(),
+        [IdentityTold::RemoveEnded {
+            identity: b.clone(),
+            ending: RemoveEnding::Refused
+        }]
+    );
+    assert!(device.key_file(&b), "its key at its path");
+    let told = act(&mut roster, replace(&b, 0), 12).await;
+    assert_eq!(told[0], IdentityTold::ReplaceRefused(b));
+    let new = records(&device)[0].1.clone();
+    let told = act(&mut roster, replace(&new, 0), 13).await;
+    assert_eq!(told[0], IdentityTold::ReplaceRefused(new));
+}
+
+/// A record left ahead -- the key sealed, the add never answered -- with
+/// `a`'s key path emptied, and `a` held: the record, the new key and
+/// `a`'s rows as each case leaves them.
+fn left_ahead(device: &Device, a: &EndpointId, sealed: bool) -> EndpointId {
+    let new = if sealed {
+        identity_key::create(&device.paths, &FilesystemCustody)
+            .expect("a key")
+            .endpoint()
+            .clone()
+    } else {
+        endpoint_id("never-sealed")
+    };
+    device
+        .open(StoreOptions::default())
+        .write_replaces(a, &new)
+        .expect("a record");
+    std::fs::remove_file(identity_key::key_path(&device.paths, a)).expect("a's key gone");
+    new
+}
+
+/// j190 (i): the list lacks both the old and the new identity, the old
+/// one's key path is empty: nothing of the old identity is deleted and
+/// the record stays; the record is settled -- its add sent again.
+/// Mutation: the wait dropped -- the old identity's rows are deleted.
+#[tokio::test]
+async fn the_rule_waits_on_an_old_identity_while_the_list_lacks_its_new_one() {
+    let device = Device::new(1);
+    let a = device.added(0);
+    let new = left_ahead(&device, &a, true);
+    device.script(|s| {
+        s.listed = vec![view(&human())];
+        s.adds.push_back(Reply::Now(Err(TransportError::Internal)));
+    });
+    let mut roster = device.roster(None).cleaning();
+    started(&mut roster).await;
+    for now in 3..8 {
+        roster.turn(now).await;
+    }
+    assert!(device.rows_of(&a), "the old identity's rows wait");
+    assert_eq!(records(&device), [(a.clone(), new.clone(), false)]);
+    assert!(device.key_file(&new));
+    assert!(
+        device
+            .log
+            .count(|s| matches!(s, Step::Added { endpoint, .. } if endpoint == &new))
+            >= 1,
+        "the record settled: its add sent again"
+    );
+    assert!(!roster.take_change_told().contains(&IdentityTold::Left(a)));
+}
+
+/// j190 (ii): the list holds the new identity and lacks the old one,
+/// whose key path is empty: the old identity's rows go, and the record
+/// with them. Mutation: the rule held back whenever a record names the
+/// old identity -- the rows stay.
+#[tokio::test]
+async fn the_rule_takes_an_old_identity_and_its_record_once_the_list_holds_the_new_one() {
+    let device = Device::new(1);
+    let a = device.added(0);
+    let new = left_ahead(&device, &a, true);
+    device.script(|s| s.listed = vec![view(&human()), view(&new)]);
+    let mut roster = device.roster(None).cleaning();
+    started(&mut roster).await;
+    for now in 3..8 {
+        roster.turn(now).await;
+    }
+    assert!(!device.rows_of(&a), "the old identity's rows went");
+    assert!(records(&device).is_empty(), "the record with them");
+    assert!(roster.take_change_told().contains(&IdentityTold::Left(a)));
+}
+
+/// j190 (iii): the new identity listed with its key missing holds the
+/// rule back on nothing: the old identity, unlisted with its key path
+/// empty, goes with the record. Mutation: the rule waiting while the new
+/// identity's key is missing -- the rows stay.
+#[tokio::test]
+async fn a_new_identity_listed_with_its_key_missing_holds_no_rule_back() {
+    let device = Device::new(1);
+    let a = device.added(0);
+    let new = left_ahead(&device, &a, false);
+    device.script(|s| s.listed = vec![view(&human()), view(&new)]);
+    let mut roster = device.roster(None).cleaning();
+    started(&mut roster).await;
+    for now in 3..8 {
+        roster.turn(now).await;
+    }
+    assert!(!device.rows_of(&a), "the old identity's rows went");
+    assert!(records(&device).is_empty());
+}
+
+/// An old identity the endpoint overlay lacks is not held at start, yet
+/// it has rows and a record naming a new identity the list lacks too: the
+/// rule owes it a settle (j190), and the settle runs though no side holds
+/// it -- the add sent once, its alias chosen from the old card's name in
+/// the store -- and its outcome is applied with no model row for it.
+/// Refused for a key never sealed, the record goes and the next list's
+/// rule takes the old identity's rows; added, the new identity is held
+/// and, once the list holds it, the rule takes the old identity's rows
+/// and the record with them. Mutation: the owed settle started only for
+/// a held identity (the build before) -- no add is ever sent, and the
+/// old identity's rows and its record stay.
+#[tokio::test]
+async fn an_owed_settle_runs_for_an_old_identity_not_held() {
+    use interweave_human_app_core::AddAct;
+    let unheld = |sealed: bool| {
+        let device = Device::new(0);
+        let old = endpoint_id("unheld-old");
+        let new = if sealed {
+            identity_key::create(&device.paths, &FilesystemCustody)
+                .expect("a key")
+                .endpoint()
+                .clone()
+        } else {
+            endpoint_id("never-sealed")
+        };
+        let mut store = device.open(StoreOptions::default());
+        store
+            .set_own_card(
+                &OwnCard {
+                    endpoint: old.clone(),
+                    name: "Old one".to_owned(),
+                    surname: None,
+                    photo: None,
+                },
+                WALL,
+            )
+            .expect("a card");
+        store.write_replaces(&old, &new).expect("a record");
+        device.script(|s| s.listed = vec![view(&human())]);
+        (device, old, new)
+    };
+    let adds = |device: &Device, new: &EndpointId| {
+        device.log.with(|s| {
+            s.steps
+                .iter()
+                .filter_map(|step| match step {
+                    Step::Added { endpoint, alias } if endpoint == new => Some(alias.clone()),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        })
+    };
+
+    // Never sealed: the add is refused for the missing key.
+    let (device, old, new) = unheld(false);
+    let mut roster = device.roster(None).cleaning();
+    started(&mut roster).await;
+    for now in 3..8 {
+        roster.turn(now).await;
+    }
+    assert!(!roster.held().any(|e| e == &old), "never held");
+    assert_eq!(adds(&device, &new), ["old-one"], "sent once, as named");
+    assert!(
+        roster.take_change_told().contains(&IdentityTold::Replace {
+            identity: old.clone(),
+            state: ReplaceState::Failed
+        }),
+        "the outcome told"
+    );
+    assert!(records(&device).is_empty(), "the record discarded");
+    roster.add(AddAct::ListOpened, 8);
+    for now in 9..12 {
+        roster.turn(now).await;
+    }
+    assert!(!device.rows_of(&old), "the rule took the old rows");
+    assert_eq!(adds(&device, &new).len(), 1, "never sent again");
+
+    // Sealed: the add answers added.
+    let (device, old, new) = unheld(true);
+    let mut roster = device.roster(None).cleaning();
+    started(&mut roster).await;
+    for now in 3..8 {
+        roster.turn(now).await;
+    }
+    assert_eq!(adds(&device, &new), ["old-one"]);
+    assert!(roster.held().any(|e| e == &new), "the new identity held");
+    assert!(
+        roster
+            .take_change_told()
+            .iter()
+            .any(|t| matches!(t, IdentityTold::Replace {
+                identity,
+                state: ReplaceState::Unfinished { new: n, .. },
+            } if identity == &old && n == &new)),
+        "the outcome told"
+    );
+    device.script(|s| s.listed = vec![view(&human()), view(&new)]);
+    roster.add(AddAct::ListOpened, 8);
+    for now in 9..12 {
+        roster.turn(now).await;
+    }
+    assert!(!device.rows_of(&old), "the rule took the old rows");
+    assert!(records(&device).is_empty(), "and the record with them");
+    assert_eq!(adds(&device, &new).len(), 1, "never sent again");
+}
+
+/// The new identity of a record, unlisted with its key path empty and
+/// rows of its own, keeps its rows while the record names it (identity
+/// key §9 item 38). Mutation: the exception dropped -- its rows go.
+#[tokio::test]
+async fn the_rule_takes_no_new_identity_a_record_names() {
+    let device = Device::new(1);
+    let a = device.added(0);
+    let new = endpoint_id("never-sealed");
+    let mut store = device.open(StoreOptions::default());
+    store.write_replaces(&a, &new).expect("a record");
+    store
+        .set_own_card(
+            &OwnCard {
+                endpoint: new.clone(),
+                name: "Kept".to_owned(),
+                surname: None,
+                photo: None,
+            },
+            WALL,
+        )
+        .expect("a row of its own");
+    drop(store);
+    device.script(|s| {
+        s.listed = vec![view(&human()), view(&a)];
+        // The settle's add not known: the record stays, and no act runs
+        // that names the new identity while the list is read.
+        s.adds.push_back(Reply::Now(Err(TransportError::Internal)));
+    });
+    let mut roster = device.roster(None).cleaning();
+    started(&mut roster).await;
+    for now in 3..8 {
+        roster.turn(now).await;
+    }
+    assert!(device.rows_of(&new), "its rows kept");
+    assert_eq!(records(&device).len(), 1);
+}
+
+/// At the first turn a record left ahead is settled: its add sent again
+/// registers the new identity, held at once, and `Unfinished` is told.
+/// Finish replacing writes its card from the old card as it is then, and
+/// completes; a card the new identity already has is never rewritten.
+/// Mutation: the card written whether or not it has one -- the second
+/// device's card reads the old name.
+#[tokio::test]
+async fn the_first_turn_settles_a_record_and_finish_writes_a_card_only_where_none_is() {
+    for has_card in [false, true] {
+        let device = Device::new(1);
+        let a = device.added(0);
+        let new = identity_key::create(&device.paths, &FilesystemCustody)
+            .expect("a key")
+            .endpoint()
+            .clone();
+        let mut store = device.open(StoreOptions::default());
+        store.write_replaces(&a, &new).expect("a record");
+        if has_card {
+            store
+                .set_own_card(
+                    &OwnCard {
+                        endpoint: new.clone(),
+                        name: "Renamed".to_owned(),
+                        surname: None,
+                        photo: None,
+                    },
+                    WALL,
+                )
+                .expect("its card");
+        }
+        drop(store);
+        device.script(|s| s.trust = trust_of(Vec::new()));
+        let mut roster = device.roster(None);
+        roster.turn(0).await;
+        let mut told = roster.take_change_told();
+        for now in 1..5 {
+            roster.turn(now).await;
+            told.extend(roster.take_change_told());
+        }
+        assert_eq!(
+            states(&told, &a),
+            [
+                ReplaceState::Running,
+                ReplaceState::Unfinished {
+                    new: new.clone(),
+                    trust_line: None
+                }
+            ],
+            "has_card {has_card}"
+        );
+        assert!(roster.held().any(|e| e == &new), "held at once");
+        let told = act(&mut roster, finish(&a, None), 10).await;
+        assert!(told.contains(&IdentityTold::Replaced {
+            new: new.clone(),
+            old: a
+        }));
+        let expected = if has_card { "Renamed" } else { "Added 0" };
+        assert_eq!(card_name(&device, &new).as_deref(), Some(expected));
+    }
+}
+
+/// The dialog's counts: the Remove list's, and the conversations the list
+/// would hold -- two shared and one with an own card row not yet Accepted
+/// (Q4). After Replace, step 3 withdraws that row with no Undo, the
+/// earlier Cancel of another card row restores nothing, and the list
+/// holds the three routes by their latest time. Step 4's change refused
+/// keeps the old identity here to be asked. Mutations: the pending routes
+/// left out of the count -- 2; the withdrawal skipped -- no `Cancelled`;
+/// the Undo kept -- the Restore succeeds.
+#[tokio::test]
+async fn step_3_withdraws_the_held_card_rows_and_lets_go_of_their_undo() {
+    let device = Device::new(1);
+    let a = device.added(0);
+    device.script(|s| {
+        s.trust = trust_of(Vec::new());
+        s.defaults
+            .push_back(Reply::Now(Err(TransportError::Internal)));
+    });
+    let (pa, pb) = (peer(), peer());
+    let (ea, eb) = (endpoint_id("anna"), endpoint_id("bruno"));
+    shared(&device, &a, &pa, &ea, WALL - 10);
+    shared(&device, &a, &pb, &eb, WALL + 10);
+    let mut roster = device.roster(Some(a.clone()));
+    started(&mut roster).await;
+    roster
+        .side_mut(&a)
+        .expect("held")
+        .set_key_source(interweave_human_app_core::KeySource::new(
+            device.paths.clone(),
+            a.clone(),
+            Box::new(FilesystemCustody),
+        ));
+    let route = |endpoint: EndpointId| ConversationKey::Direct {
+        peer: device.peer.peer().clone(),
+        endpoint: Some(endpoint),
+    };
+    let queued = |updates: Vec<(EndpointId, Vec<Update>)>| {
+        updates
+            .into_iter()
+            .flat_map(|(_, u)| u)
+            .find_map(|u| match u {
+                Update::CardQueued { row, .. } => Some(row),
+                _ => None,
+            })
+            .expect("queued")
+    };
+    device.node.inject_send(TransportError::Timeout);
+    let held = queued(
+        roster
+            .execute(&a, Command::ShareCard(route(human())), 5)
+            .await
+            .expect("held"),
+    );
+    roster.turn(6).await;
+    device.node.inject_send(TransportError::Timeout);
+    let cancelled = queued(
+        roster
+            .execute(&a, Command::ShareCard(route(endpoint_id("other"))), 7)
+            .await
+            .expect("held"),
+    );
+    roster.turn(8).await;
+    roster
+        .execute(&a, Command::Cancel(cancelled), 9)
+        .await
+        .expect("held");
+
+    roster
+        .change(IdentityAct::ReplaceAsked(a.clone()), 10, 10)
+        .await;
+    let told = roster.take_change_told();
+    assert!(
+        told.contains(&IdentityTold::ReplaceCount {
+            identity: a.clone(),
+            matching: Some(3),
+            pending: Some(true),
+        }),
+        "{told:?}"
+    );
+    assert!(
+        told.iter()
+            .any(|t| matches!(t, IdentityTold::RemoveCount { identity, .. } if identity == &a))
+    );
+
+    roster.change(replace(&a, 3), 11, 11).await;
+    let mut withdrawn = Vec::new();
+    let mut told = roster.take_change_told();
+    // What step 3 told the model is routed at the turn after it, so one
+    // turn runs whether or not the act ended in the press itself.
+    for now in 12..30 {
+        if now > 12 && told.iter().any(ends) {
+            break;
+        }
+        for (e, updates) in roster.turn(now).await {
+            if e == a {
+                withdrawn.extend(updates);
+            }
+        }
+        told.extend(roster.take_change_told());
+    }
+    let new = new_of(&told);
+    assert!(
+        withdrawn.contains(&Update::Cancelled {
+            row: held,
+            restorable: false
+        }),
+        "{withdrawn:?}"
+    );
+    let restored = roster
+        .execute(&a, Command::Restore(cancelled), 40)
+        .await
+        .expect("held");
+    assert!(
+        restored.iter().flat_map(|(_, u)| u).any(|u| matches!(
+            u,
+            Update::Failed {
+                why: Failure::NoSuchRow,
+                ..
+            }
+        )),
+        "{restored:?}"
+    );
+    let list = device
+        .open(StoreOptions::default())
+        .share_again(&new)
+        .expect("the list");
+    assert_eq!(
+        list,
+        [(pb, eb), (device.peer.peer().clone(), human()), (pa, ea)],
+        "by the latest time"
+    );
+}
+
+/// A surface that draws nothing and hands over the presses a test queues.
+#[derive(Default)]
+struct Pressed {
+    batches: std::collections::VecDeque<Vec<interweave_human_ui_model::ViewEvent>>,
+}
+
+impl interweave_human_app_core::Surface for Pressed {
+    fn render(&mut self, _model: &interweave_human_ui_model::UiModel) {}
+    fn take_events(
+        &mut self,
+        _model: &interweave_human_ui_model::UiModel,
+    ) -> Vec<interweave_human_ui_model::ViewEvent> {
+        self.batches.pop_front().unwrap_or_default()
+    }
+}
+
+struct NoOpener;
+
+impl interweave_human_app_core::Opener for NoOpener {
+    fn open(&mut self, _destination: &str) {}
+    fn ask_network_access(&mut self) {}
+    fn authenticate(&mut self) {}
+}
+
+/// Step 3 (identity-key §5.3) where the person's own Cancel took the old
+/// identity's only own card row: no row is left to withdraw, so no
+/// `Cancelled` goes out, and the model is told all the same that the
+/// card rows' Undo was let go: the Cancel snackbar closes rather than
+/// keep an Undo whose Restore would fail `NoSuchRow`. Mutations: the
+/// telling dropped from `withdraw_own_cards` -- nothing told; the model
+/// side applying it as nothing -- the snackbar stays up.
+#[tokio::test]
+async fn step_3_closes_a_card_rows_cancel_snackbar_with_no_row_left() {
+    use interweave_human_app_core::ModelSide;
+    use interweave_human_ui_model::{Intent, ViewEvent};
+    /// What the turns routed to `a`, applied to its model and kept.
+    fn apply(
+        model: &mut ModelSide<Pressed, NoOpener>,
+        told: &mut Vec<Update>,
+        a: &EndpointId,
+        routed: Vec<(EndpointId, Vec<Update>)>,
+    ) {
+        for (e, updates) in routed {
+            if &e == a {
+                for update in updates {
+                    told.push(update.clone());
+                    model.apply(update);
+                }
+            }
+        }
+    }
+    let device = Device::new(1);
+    let a = device.added(0);
+    device.script(|s| s.trust = trust_of(Vec::new()));
+    let mut roster = device.roster(None);
+    started(&mut roster).await;
+    roster
+        .side_mut(&a)
+        .expect("held")
+        .set_key_source(interweave_human_app_core::KeySource::new(
+            device.paths.clone(),
+            a.clone(),
+            Box::new(FilesystemCustody),
+        ));
+    let start = roster
+        .start()
+        .into_iter()
+        .find(|(e, _)| e == &a)
+        .expect("a's start")
+        .1
+        .expect("started");
+    let mut model = ModelSide::new(Pressed::default(), NoOpener);
+    model.apply(Update::Started(Box::new(start)));
+    let mut a_told = Vec::new();
+
+    let route = ConversationKey::Direct {
+        peer: device.peer.peer().clone(),
+        endpoint: Some(human()),
+    };
+    device.node.inject_send(TransportError::Timeout);
+    let shared = roster
+        .execute(&a, Command::ShareCard(route), 5)
+        .await
+        .expect("held");
+    let row = shared
+        .iter()
+        .flat_map(|(_, u)| u)
+        .find_map(|u| match u {
+            Update::CardQueued { row, .. } => Some(*row),
+            _ => None,
+        })
+        .expect("queued");
+    apply(&mut model, &mut a_told, &a, shared);
+    let turned = roster.turn(6).await;
+    apply(&mut model, &mut a_told, &a, turned);
+    model
+        .surface_mut()
+        .batches
+        .push_back(vec![ViewEvent::Intent(Intent::Cancel(row))]);
+    for command in model.turn() {
+        let done = roster.execute(&a, command, 7).await.expect("held");
+        apply(&mut model, &mut a_told, &a, done);
+    }
+    let up = model.model().snackbar().expect("the person's Cancel");
+    assert!(up.undo, "with its Undo");
+
+    roster.change(replace(&a, 1), 10, 10).await;
+    let mut told = roster.take_change_told();
+    let at = a_told.len();
+    for now in 11..30 {
+        if now > 11 && told.iter().any(ends) {
+            break;
+        }
+        let turned = roster.turn(now).await;
+        apply(&mut model, &mut a_told, &a, turned);
+        told.extend(roster.take_change_told());
+    }
+    let step_3 = &a_told[at..];
+    assert!(
+        step_3.contains(&Update::CardUndosWithdrawn),
+        "told: {step_3:?}"
+    );
+    assert!(
+        !step_3.iter().any(|u| matches!(u, Update::Cancelled { .. })),
+        "no row left to withdraw: {step_3:?}"
+    );
+    assert_eq!(model.model().snackbar(), None, "closed with its Undo");
+}
+
+/// What a process started again over the files a cut left reads, for
+/// each point. The test runs itself in a child process per point, which
+/// ends at the point with the cut's status; the parent then starts a
+/// roster over the same files.
+const CHILD_ROOT: &str = "INTERWEAVE_TEST_REPLACE_ROOT";
+const CHILD_OLD: &str = "INTERWEAVE_TEST_REPLACE_OLD";
+
+/// A cut after each point of the act leaves a state the next start reads
+/// as the design says: before the record, nothing; after the record and
+/// before the seal, a settle whose add is refused for the missing key
+/// discards it (`Failed`); from the seal on, the settle registers the new
+/// identity (`Unfinished`) and Finish replacing completes it, with one new
+/// identity; after the old identity's rows' delete, no record is left.
+/// Mutation: the cut's status changed -- every child's status fails.
+#[tokio::test]
+async fn a_cut_after_each_point_leaves_what_the_next_start_reads() {
+    use interweave_human_app_core::test_hooks::{REPLACE_CUT_STATUS, REPLACE_CUT_VARIABLE};
+    if let Ok(root) = std::env::var(CHILD_ROOT) {
+        let old = EndpointId::parse_derived(std::env::var(CHILD_OLD).expect("the old id"))
+            .expect("an id");
+        let device = Device::reopen(PathBuf::from(root), vec![old.clone()]);
+        device.script(|s| s.trust = trust_of(vec![(old.clone(), Sets::own(&[peer(), peer()]))]));
+        let mut roster = device.roster(Some(old.clone()));
+        started(&mut roster).await;
+        let _ = act(&mut roster, replace(&old, 0), 10).await;
+        panic!("the cut was not reached");
+    }
+    let points = [
+        "KeyGenerated",
+        "Recorded",
+        "Sealed",
+        "Added",
+        "Carried",
+        "TrustPeer(1)",
+        "CardsWithdrawn",
+        "DefaultSet",
+        "OldKeyTaken",
+        "OldRowsDeleted",
+    ];
+    for point in points {
+        let device = Device::new(1);
+        let a = device.added(0);
+        contact(&device, &a, &peer(), &endpoint_id("anna"), "Anna");
+        let status = std::process::Command::new(std::env::current_exe().expect("this test"))
+            .args([
+                "--exact",
+                "a_cut_after_each_point_leaves_what_the_next_start_reads",
+                "--test-threads=1",
+            ])
+            .env(CHILD_ROOT, &device.root)
+            .env(CHILD_OLD, a.as_str())
+            .env(REPLACE_CUT_VARIABLE, point)
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .expect("the child ran");
+        assert_eq!(status.code(), Some(REPLACE_CUT_STATUS), "{point}");
+
+        let kept = records(&device);
+        let after = Device::reopen(device.root.clone(), vec![a.clone()]);
+        after.script(|s| s.trust = trust_of(Vec::new()));
+        let mut roster = after.roster(None);
+        let mut told = Vec::new();
+        for now in 0..6 {
+            roster.turn(now).await;
+            told.extend(roster.take_change_told());
+        }
+        match point {
+            "KeyGenerated" => {
+                assert!(kept.is_empty(), "{point}: no record");
+                assert_eq!(key_files(&device), 1, "{point}: no new key");
+                assert!(states(&told, &a).is_empty(), "{point}: {told:?}");
+            }
+            "Recorded" => {
+                assert_eq!(kept.len(), 1, "{point}");
+                assert_eq!(
+                    states(&told, &a),
+                    [ReplaceState::Running, ReplaceState::Failed],
+                    "{point}"
+                );
+                assert!(records(&device).is_empty(), "{point}: discarded");
+            }
+            "OldRowsDeleted" => {
+                assert!(kept.is_empty(), "{point}: the record went with the rows");
+                assert!(!device.rows_of(&a), "{point}");
+            }
+            _ => {
+                let new = kept[0].1.clone();
+                assert_eq!(
+                    states(&told, &a).last(),
+                    Some(&ReplaceState::Unfinished {
+                        new: new.clone(),
+                        trust_line: None
+                    }),
+                    "{point}: {told:?}"
+                );
+                let told = act(&mut roster, finish(&a, None), 10).await;
+                assert!(
+                    told.contains(&IdentityTold::Replaced {
+                        new: new.clone(),
+                        old: a.clone()
+                    }),
+                    "{point}: {told:?}"
+                );
+                assert_eq!(key_files(&device), 1, "{point}: the new key alone");
+                assert_eq!(contacts_of(&device, &new), ["Anna"], "{point}");
+            }
+        }
+    }
+}

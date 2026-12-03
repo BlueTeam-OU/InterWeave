@@ -46,11 +46,11 @@ pub use profile::{
 };
 pub use protocol::{
     AddAct, AddTold, CardSaved, Command, Crossing, Failure, FormPhoto, IdentityAct, IdentityTold,
-    Start, Update, WindowCommand,
+    ReplaceState, ShareAgainRow, Start, TrustLine, Update, WindowCommand,
 };
 pub use roster::{
-    AddFactory, Bindings, CHANGE_QUEUE_WAIT_MS, HoldRefused, Roster, RosterConfig, RosterError,
-    Routed, SwitchOutcome,
+    AddFactory, Bindings, CHANGE_QUEUE_WAIT_MS, HoldRefused, ReplacePoint, Roster, RosterConfig,
+    RosterError, Routed, SwitchOutcome,
 };
 
 // ui-model does not depend on profile-config, so this is the one place
@@ -59,3 +59,10 @@ pub use roster::{
 // A change to either fails the build here, not a test that reads one side.
 const _: () =
     assert!(interweave_human_ui_model::IDENTITY_CAP == interweave_profile_config::MAX_ENDPOINTS);
+
+// Likewise the share-again list's bound: the store writes at most
+// SHARE_AGAIN_CAP rows, and the Replace dialog's KeyReplaceListOver says
+// so with the model's SHARE_AGAIN_LIMIT (identity-key 5.2).
+const _: () = assert!(
+    interweave_human_ui_model::SHARE_AGAIN_LIMIT == interweave_human_store::SHARE_AGAIN_CAP as u64
+);

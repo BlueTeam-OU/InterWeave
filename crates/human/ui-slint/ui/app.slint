@@ -90,6 +90,26 @@ export struct RemoveDialogShown {
     running: bool,
 }
 
+// The Replace and Finish replacing dialogs
+// (design/2026-10-24-identity-key.md sections 5.2 and 5.3), one at a
+// time, every string from Rust in the design's order: the title, its
+// lines, Cancel and the confirm, filled in `error` where `danger`.
+export struct ReplaceDialogShown {
+    open: bool,
+    title: string,
+    lines: [string],
+    cancel: string,
+    confirm: string,
+    danger: bool,
+}
+
+// A line of the key block read before the replacement's action: a stop
+// of its own where focus may be put on it (section 8), text otherwise.
+export struct KeyLineShown {
+    text: string,
+    stop: bool,
+}
+
 // The add form as drawn (identities section 6.2), every string from Rust.
 // The fields' text is `add-name` and `add-surname`, which the person edits.
 export struct AddFormShown {
@@ -5287,6 +5307,11 @@ export component AppWindow inherits Window {
     in property <RemoveDialogShown> id-remove;
     callback id-remove-cancel();
     callback id-remove-confirm();
+    // Replace with a new identity's dialog, or Finish replacing's
+    // (design/2026-10-24-identity-key.md sections 5.2, 5.3).
+    in property <ReplaceDialogShown> id-replace;
+    callback id-replace-cancel();
+    callback id-replace-confirm();
     // The identity snackbar is a change's -- a Remove's end, Make
     // default's -- shown on the card page in front, where its page was,
     // rather than in Chats' pane (cards section 5.2: "its snackbar shown
@@ -6034,6 +6059,28 @@ export component AppWindow inherits Window {
     in property <string> own-key-try-label;
     in property <string> own-key-failure;
     callback own-key-try-again();
+    // Replace with a new identity (section 5): its action's label --
+    // Replace, Finish replacing or Open {new} -- empty where none is
+    // offered, drawn a text button where `own-key-replace-text`; the lines
+    // read before it; `KeyReplacing` with its progress in place of every
+    // action while a replacement runs; the line under the actions,
+    // `KeyReplaceFailed` (in `error`) or `KeyReplaceUnknown`.
+    in property <string> own-key-replace;
+    in property <bool> own-key-replace-text;
+    in property <[KeyLineShown]> own-key-before;
+    in property <string> own-key-progress;
+    in property <string> own-key-after;
+    in property <bool> own-key-after-error;
+    callback own-key-replace-pressed();
+    // `KeyReplaced`, this session (section 5.4): under the fingerprint
+    // row, or above the key block where the key cannot be used.
+    in property <string> own-key-replaced;
+    // The share-again list (section 5.4): its heading, one row each, Done.
+    in property <string> own-share-title;
+    in property <[string]> own-share-rows;
+    in property <string> own-share-done;
+    callback own-share-row(int);
+    callback own-share-done-pressed();
     in property <string> own-peer;
     callback own-card-save();
     callback own-card-remove-photo();
@@ -6067,7 +6114,8 @@ export component AppWindow inherits Window {
     // "Leaving asks first"), with an unsaved change asks first, and on
     // Close without saving the way taken goes on -- 0 Back, 1 the
     // conversation picked (its handle below), 2 Trust, 3 Peers, 4
-    // Contacts, 5 an identity switch the model holds (`ask-for-switch`)
+    // Contacts, 5 an identity switch the model holds (`ask-for-switch`),
+    // 6 a share-again row (`a_share_again_row_over_a_change_asks_first`)
     // (`a_conversation_picked_beside_the_editor_with_a_change_asks_first`,
     // `a_page_from_the_app_options_with_a_change_asks_first`,
     // `another_page_from_a_filled_add_form_asks_and_goes_on_after_close_without_saving`).
@@ -6210,6 +6258,13 @@ export component AppWindow inherits Window {
             root.leave-cards-page();
             return;
         }
+        // A share-again row goes on by its own press, which closes the
+        // page itself and needs the list it drew still held.
+        if (root.own-discard-then == 6) {
+            root.own-discard-then = 0;
+            root.own-share-row(root.own-discard-then-handle);
+            return;
+        }
         root.go-on();
     }
     // The add form was let go after a way of leaving other than Back:
@@ -6321,6 +6376,12 @@ export component AppWindow inherits Window {
         // nothing while Remove runs, the dialog staying (identities F29).
         if (root.id-remove.open) {
             if (!root.id-remove.running) { root.id-remove-cancel(); }
+            return true;
+        }
+        // The Replace and Finish replacing dialogs: Back cancels
+        // (identity-key section 5.2).
+        if (root.id-replace.open) {
+            root.id-replace-cancel();
             return true;
         }
         // Back on the viewfinder is its Close (section 5.5).
@@ -8924,6 +8985,21 @@ export component AppWindow inherits Window {
                                     focused(k) => { root.focus-id = k; }
                                 }
                             }
+                            // KeyReplaced, this session's, announced by being
+                            // focused (identity-key section 8): under the
+                            // fingerprint row, and drawn as well where the new
+                            // key reads as unusable, so that the focus the
+                            // replacement asks always has its line
+                            // (`key_replaced_is_drawn_beside_a_key_problem`).
+                            if root.own-key-replaced != "" && root.page-key-missing == "": FocusLine {
+                                text: root.own-key-replaced;
+                                font-size: Type.body-medium;
+                                rtl: root.rtl;
+                                focus-key: "own-key-replaced";
+                                focus-seq: root.focus-seq;
+                                focus-wanted: root.focus-target == "own-key-replaced";
+                                focused(k) => { root.focus-id = k; }
+                            }
                             // The key cannot be used (design/2026-10-24-identity-key.md
                             // section 4.1): the warning, the reason, what it
                             // stops, and Try again where the kind offers it --
@@ -8990,13 +9066,41 @@ export component AppWindow inherits Window {
                                     accessible-role: text;
                                     accessible-label: Drawn.spoken(self.text);
                                 }
+                                // Read before the replacement's action:
+                                // KeyReplaceUnfinished and its trust line, or
+                                // KeyReplaceNewKeyMissing (section 5.3).
+                                for line[i] in root.own-key-before: VerticalLayout {
+                                    if line.stop: FocusLine {
+                                        text: line.text;
+                                        font-size: Type.body-medium;
+                                        rtl: root.rtl;
+                                        focus-key: "own-key-before:" + i;
+                                        focus-seq: root.focus-seq;
+                                        focus-wanted: root.focus-target == "own-key-before:" + i;
+                                        focused(k) => { root.focus-id = k; }
+                                    }
+                                    if !line.stop: Text {
+                                        text: line.text;
+                                        font-size: Type.body-medium;
+                                        wrap: word-wrap;
+                                        min-height: self.preferred-height;
+                                        min-width: 0px;
+                                        color: Palette.on-surface;
+                                        accessible-role: text;
+                                        accessible-label: Drawn.spoken(self.text);
+                                    }
+                                }
                                 // The row exists only with its button, so a kind
                                 // with nothing to press leaves no gap of the
                                 // block's spacing under its last line
                                 // (`the_key_block_offers_no_new_key_and_try_again_where_it_may_pass`).
-                                if root.own-key-try-shown: HorizontalLayout {
+                                // While a replacement runs, its progress line
+                                // stands in place of every action (section 5.3).
+                                if (root.own-key-try-shown || root.own-key-replace != "")
+                                    && root.own-key-progress == "": HorizontalLayout {
                                     alignment: start;
-                                    ActionButton {
+                                    spacing: 8px;
+                                    if root.own-key-try-shown: ActionButton {
                                         text: root.own-key-try-label;
                                         tonal: true;
                                         target: 48px;
@@ -9004,6 +9108,39 @@ export component AppWindow inherits Window {
                                         focus-seq: root.focus-seq;
                                         focus-wanted: root.focus-target == "own-key-try";
                                         pressed => { root.own-key-try-again(); }
+                                        focused(k) => { root.focus-id = k; }
+                                    }
+                                    if root.own-key-replace != "": ActionButton {
+                                        text: root.own-key-replace;
+                                        tonal: !root.own-key-replace-text;
+                                        text-button: root.own-key-replace-text;
+                                        wraps: true;
+                                        target: 48px;
+                                        focus-key: "own-key-replace";
+                                        focus-seq: root.focus-seq;
+                                        focus-wanted: root.focus-target == "own-key-replace";
+                                        pressed => { root.own-key-replace-pressed(); }
+                                        focused(k) => { root.focus-id = k; }
+                                    }
+                                }
+                                if root.own-key-progress != "": HorizontalLayout {
+                                    alignment: start;
+                                    spacing: 8px;
+                                    VerticalLayout {
+                                        alignment: center;
+                                        ProgressRing {
+                                            size: 24px;
+                                            reduced-motion: root.reduced-motion;
+                                        }
+                                    }
+                                    FocusLine {
+                                        horizontal-stretch: 1;
+                                        text: root.own-key-progress;
+                                        font-size: Type.body-medium;
+                                        rtl: root.rtl;
+                                        focus-key: "own-key-progress";
+                                        focus-seq: root.focus-seq;
+                                        focus-wanted: root.focus-target == "own-key-progress";
                                         focused(k) => { root.focus-id = k; }
                                     }
                                 }
@@ -9015,6 +9152,69 @@ export component AppWindow inherits Window {
                                     focus-seq: root.focus-seq;
                                     focus-wanted: root.focus-target == "own-key-failure";
                                     focused(k) => { root.focus-id = k; }
+                                }
+                                // Under the actions (section 5.4): in `error`
+                                // for KeyReplaceFailed alone.
+                                if root.own-key-after != "": FocusLine {
+                                    text: root.own-key-after;
+                                    font-size: Type.body-medium;
+                                    ink: root.own-key-after-error ? Palette.error : Palette.on-surface;
+                                    rtl: root.rtl;
+                                    focus-key: "own-key-after";
+                                    focus-seq: root.focus-seq;
+                                    focus-wanted: root.focus-target == "own-key-after";
+                                    focused(k) => { root.focus-id = k; }
+                                }
+                            }
+                            // The share-again list (section 5.4), on the new
+                            // identity's page until each row was shared from
+                            // or Done was chosen.
+                            if root.own-share-title != "" && root.page-key-missing == "": VerticalLayout {
+                                spacing: FocusMode.ring-reach;
+                                Text {
+                                    text: root.own-share-title;
+                                    font-size: Type.title-small;
+                                    font-weight: 700;
+                                    wrap: word-wrap;
+                                    min-height: self.preferred-height;
+                                    min-width: 0px;
+                                    color: Palette.on-surface;
+                                    accessible-role: text;
+                                    accessible-label: Drawn.spoken(self.text);
+                                }
+                                for row[i] in root.own-share-rows: HorizontalLayout {
+                                    alignment: start;
+                                    ActionButton {
+                                        text: row;
+                                        text-button: true;
+                                        wraps: true;
+                                        target: 24px;
+                                        focus-key: "own-share-row:" + i;
+                                        focus-seq: root.focus-seq;
+                                        focus-wanted: root.focus-target == "own-share-row:" + i;
+                                        // A row closes the page on its way to the
+                                        // conversation: an unsaved change asks first, as
+                                        // every way off the editor does (cards section 5.2).
+                                        pressed => {
+                                            if (!root.ask-before-leaving(6, i, "own-share-row:" + i)) {
+                                                root.own-share-row(i);
+                                            }
+                                        }
+                                        focused(k) => { root.focus-id = k; }
+                                    }
+                                }
+                                HorizontalLayout {
+                                    alignment: start;
+                                    ActionButton {
+                                        text: root.own-share-done;
+                                        tonal: true;
+                                        target: 24px;
+                                        focus-key: "own-share-done";
+                                        focus-seq: root.focus-seq;
+                                        focus-wanted: root.focus-target == "own-share-done";
+                                        pressed => { root.own-share-done-pressed(); }
+                                        focused(k) => { root.focus-id = k; }
+                                    }
                                 }
                             }
                             // Spaced as the fingerprint above it, a pair alike.
@@ -11379,6 +11579,124 @@ export component AppWindow inherits Window {
                             focus-seq: root.focus-seq;
                             focus-wanted: root.focus-target == "id-remove-confirm";
                             pressed => { root.id-remove-confirm(); }
+                            focused(k) => { root.focus-id = k; }
+                        }
+                    }
+                }
+            }
+        }
+        // Replace with a new identity's confirmation, or Finish replacing's
+        // over the list's bound (identity-key sections 5.2, 5.3, 8): placed
+        // as the Remove dialog, its lines in a scroll, Cancel then the
+        // confirm, one a line. Focus opens on Cancel, so Enter alone never
+        // replaces; Escape, Back and the scrim cancel; Tab goes round
+        // inside it.
+        if root.id-replace.open: TouchArea {
+            x: 0;
+            y: 0;
+            width: root.width;
+            height: root.height;
+            clicked => {
+                FocusMode.keyboard = false;
+                root.id-replace-cancel();
+            }
+            Rectangle { background: #00000052; }
+        }
+        if root.id-replace.open: FocusScope {
+            focus-on-click: false;
+            focus-on-tab-navigation: false;
+            x: (root.width - self.width) / 2;
+            y: (root.height - self.height) / 2;
+            width: min(root.width - 48px, 560px);
+            height: min(replace-lines.preferred-height + replace-buttons.preferred-height + 64px,
+                root.height - 48px);
+            key-pressed(event) => {
+                if (event.text == Key.Escape) {
+                    root.id-replace-cancel();
+                    return accept;
+                }
+                if (FocusMode.navigates(event)) {
+                    FocusMode.keyboard = true;
+                    if (event.text == Key.Tab && replace-confirm.has-focus) {
+                        replace-title.focus();
+                        return accept;
+                    }
+                    if (event.text == Key.Backtab && replace-title.has-focus) {
+                        replace-confirm.focus();
+                        return accept;
+                    }
+                }
+                reject
+            }
+            Rectangle {
+                background: Palette.surface-container-high;
+                border-radius: 28px;
+                clip: true;
+                TouchArea {}
+                VerticalLayout {
+                    padding: 24px;
+                    padding-top: 24px - FocusMode.ring-reach;
+                    spacing: 16px;
+                    replace-flick := Flickable {
+                        vertical-stretch: 1;
+                        min-height: 0px;
+                        content-height: replace-lines.preferred-height;
+                        interactive: replace-lines.preferred-height > self.height;
+                        function reveal(y: length, h: length) {
+                            if (y + h + FocusMode.ring-reach > self.height - self.content-y) {
+                                self.content-y = max(self.height - self.content-height,
+                                    self.height - y - h - FocusMode.ring-reach);
+                            }
+                            if (y - FocusMode.ring-reach < -self.content-y) {
+                                self.content-y = min(0px, FocusMode.ring-reach - y);
+                            }
+                        }
+                        replace-lines := VerticalLayout {
+                            width: parent.width;
+                            padding: FocusMode.ring-reach;
+                            spacing: 8px + FocusMode.ring-reach;
+                            replace-title := FocusNote {
+                                text: root.id-replace.title;
+                                font-size: Type.title-large;
+                                rtl: root.rtl;
+                                focus-key: "id-replace-title";
+                                focused(k) => {
+                                    root.focus-id = k;
+                                    replace-flick.reveal(self.y, self.height);
+                                }
+                            }
+                            for line[i] in root.id-replace.lines: FocusNote {
+                                text: line;
+                                rtl: root.rtl;
+                                focus-key: "id-replace-line:" + i;
+                                focused(k) => {
+                                    root.focus-id = k;
+                                    replace-flick.reveal(self.y, self.height);
+                                }
+                            }
+                        }
+                    }
+                    replace-buttons := VerticalLayout {
+                        spacing: 8px;
+                        ActionButton {
+                            text: root.id-replace.cancel;
+                            text-button: true;
+                            wraps: true;
+                            target: 48px;
+                            focus-key: "id-replace-cancel";
+                            focus-seq: root.focus-seq;
+                            focus-wanted: root.focus-target == "id-replace-cancel";
+                            pressed => { root.id-replace-cancel(); }
+                            focused(k) => { root.focus-id = k; }
+                        }
+                        replace-confirm := CreateButton {
+                            text: root.id-replace.confirm;
+                            danger: root.id-replace.danger;
+                            reduced-motion: root.reduced-motion;
+                            focus-key: "id-replace-confirm";
+                            focus-seq: root.focus-seq;
+                            focus-wanted: root.focus-target == "id-replace-confirm";
+                            pressed => { root.id-replace-confirm(); }
                             focused(k) => { root.focus-id = k; }
                         }
                     }

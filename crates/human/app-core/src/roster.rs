@@ -78,6 +78,11 @@
 //! - an add form's Create, its leaving and the settle of pending-add
 //!   records run here, polled at each turn and never awaited
 //!   ([`Roster::add`] has what each is held to and its test);
+//! - Replace with a new identity of an added identity runs its five steps
+//!   and the settle of its record, one act at a time, never on the first
+//!   identity and never while a Remove runs ([`replace`] has the steps,
+//!   the stops and their tests;
+//!   `replace_is_refused_on_the_first_identity_and_while_a_remove_runs`);
 //! - what each identity's row says is told at start and when it changes
 //!   (`the_held_identities_are_told_at_start_and_on_change_alone`), in
 //!   identities §5.2's states
@@ -129,6 +134,9 @@ use crate::profile::KeySource;
 use crate::protocol::{
     AddAct, AddTold, CardSaved, Command, Failure, IdentityAct, IdentityTold, Start, Update,
 };
+
+mod replace;
+pub use replace::ReplacePoint;
 
 /// How long an act that changes an identity may wait in the facade's
 /// queue, from the person's press to the roster taking it up, in the
@@ -325,6 +333,9 @@ pub struct Roster<B: SessionBinding, A: AdminBinding> {
     /// held then and every side held later starts with no counts
     /// (`ok_through_one_identity_leaves_no_counts_in_any_other_start`).
     migrated_acknowledged: bool,
+    /// Replace with a new identity: the act running, the settles owed and
+    /// each old identity's state as told ([`replace`]).
+    replacing: replace::Replacing<A>,
 }
 
 /// The add form open now, the settle running, and what is told of them
@@ -587,6 +598,7 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
             default_change: None,
             default_ends: 0,
             migrated_acknowledged: false,
+            replacing: replace::Replacing::new(),
         };
         // An unreadable row is read as no row, so a start is not refused
         // over it (`the_front_at_start_is_the_last_held_else_the_default_else_the_first`);
@@ -636,7 +648,10 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
     /// `a_list_that_names_another_default_moves_the_rosters`), and the
     /// rows of every id it lacks whose key path holds no key file are
     /// deleted -- never the first identity's, never an id a pending-add
-    /// record names -- a held one of them un-held and told
+    /// record names, never the new id of a replaces record, and an old
+    /// id a replaces record names only once the list holds that record's
+    /// new id, its rows' delete taking the record (j190; [`replace`]'s
+    /// tests) -- a held one of them un-held and told
     /// [`IdentityTold::Left`]
     /// (`rows_of_an_id_the_list_lacks_with_an_empty_key_path_are_deleted_and_it_is_unheld`,
     /// `an_identity_whose_key_file_is_there_keeps_its_rows`,
@@ -696,7 +711,10 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
     /// The rest of the answer is taken as from any read: a change of the
     /// default changes no endpoint's presence, nor whether it is enabled,
     /// so the held list, the endpoints and the rule read the same.
-    fn listed(&mut self, views: &[EndpointAdminView], stale_default: bool) {
+    fn listed(&mut self, views: &[EndpointAdminView], stale_default: bool)
+    where
+        A: AssertingBinding,
+    {
         if !stale_default {
             self.default = views.iter().find(|v| v.default).map(|v| v.endpoint.clone());
         }
@@ -719,6 +737,11 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
         let Ok(pending) = self.store.pending_adds() else {
             return;
         };
+        // Nor a replaces record: it may name a new key (ADR-0061 decision
+        // 7, A 2026-12-02 (ii)).
+        let Ok(records) = self.store.replaces() else {
+            return;
+        };
         let mut ids: Vec<EndpointId> = self.store.identities_with_rows().unwrap_or_default();
         for held in &self.held {
             if !ids.contains(&held.endpoint) {
@@ -730,15 +753,41 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
             std::fs::symlink_metadata(identity_key::key_path(&factory.paths, id))
                 .is_ok_and(|m| m.file_type().is_file())
         };
+        let listed = |id: &EndpointId| views.iter().any(|v| &v.endpoint == id);
+        // An old identity a record names whose new one the list lacks too:
+        // the record is the one thing naming the new key, so the old
+        // identity's rows and the record wait while the record is settled
+        // (j190; `the_rule_waits_on_an_old_identity_while_the_list_lacks_its_new_one`).
+        // Where the list holds the new one, its key file or not, the rule
+        // runs on the old one, whose rows' delete takes the record
+        // (`the_rule_takes_an_old_identity_and_its_record_once_the_list_holds_the_new_one`,
+        // `a_new_identity_listed_with_its_key_missing_holds_no_rule_back`).
+        let waits = |id: &EndpointId| records.iter().any(|r| &r.old == id && !listed(&r.new));
+        let mut owed = Vec::new();
         let gone: Vec<EndpointId> = ids
             .into_iter()
             .filter(|id| {
                 id != &first
-                    && !views.iter().any(|v| &v.endpoint == id)
+                    && !listed(id)
                     && !pending.contains(id)
                     && !key_file(id)
+                    // A record's new identity is the replacement's, never
+                    // the rule's while the record names it
+                    // (`the_rule_takes_no_new_identity_a_record_names`).
+                    && !records.iter().any(|r| &r.new == id)
+                    && !self.replacing.names(id)
+            })
+            .filter(|id| {
+                if waits(id) {
+                    owed.push(id.clone());
+                    return false;
+                }
+                true
             })
             .collect();
+        for old in owed {
+            self.replacing.owe(old);
+        }
         for id in gone {
             // A delete that fails takes nothing: the next list tries again.
             if self.store.remove_identity_rows(&id).is_err() || !self.holds(&id) {
@@ -752,6 +801,7 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
             self.unhold(&id);
             self.change_told.push(IdentityTold::Left(id));
         }
+        self.records_gone();
     }
 
     /// Hold `endpoint`, made while the roster runs -- by an add form's
@@ -1007,10 +1057,12 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
             routed.push((i, updates));
         }
         self.poll_adding(now);
-        let routed = self.route(routed);
+        let mut routed = self.route(routed);
         // After the routing, which names identities by their index: a
-        // Remove done here, or the rule, takes its identity out of the
-        // held list.
+        // replacement's step 5, a Remove done here, or the rule, takes its
+        // identity out of the held list.
+        self.poll_replace(now).await;
+        routed.extend(std::mem::take(&mut self.replacing.updates));
         self.poll_removal(now);
         self.poll_default(now);
         self.poll_list(now);
@@ -1495,6 +1547,10 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
     /// messages that may already have arrived, its own alone, and none
     /// for an identity whose rows are gone
     /// (`the_count_the_dialog_asks_is_that_identitys_alone`).
+    ///
+    /// A Remove pressed while a replacement runs is refused with nothing
+    /// touched. The replacement's acts -- its dialog's counts, Replace,
+    /// Finish replacing and the share-again list -- are [`replace`]'s.
     pub async fn change(&mut self, act: IdentityAct, asked_at: u64, now: u64)
     where
         A: AssertingBinding,
@@ -1517,7 +1573,7 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
                 }
             }
             IdentityAct::Remove(identity) => {
-                if let Some(ending) = self.remove(&identity, asked_at, now).await {
+                if let Some(ending) = self.remove(&identity, asked_at, now, false).await {
                     self.list_moment();
                     self.change_told
                         .push(IdentityTold::RemoveEnded { identity, ending });
@@ -1530,6 +1586,14 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
                         .push(IdentityTold::DefaultEnded { to, ending });
                 }
                 self.poll_default(now);
+            }
+            act @ (IdentityAct::ReplaceAsked(_)
+            | IdentityAct::Replace { .. }
+            | IdentityAct::FinishReplacing { .. }
+            | IdentityAct::ShareAgainAsked(_)
+            | IdentityAct::ShareAgainDone(_)) => {
+                self.replace_act(act, now).await;
+                self.poll_removal(now);
             }
         }
         self.poll_list(now);
@@ -1603,12 +1667,16 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
     }
 
     /// Remove's local steps, up to the remove sent: how it ended when it
-    /// ended before that.
+    /// ended before that. `replacing` is a replacement's step 5, whose run
+    /// is out of [`Self::replacing`] while it calls this; a Remove the
+    /// person pressed while a replacement runs is refused
+    /// (`replace_is_refused_on_the_first_identity_and_while_a_remove_runs`).
     async fn remove(
         &mut self,
         identity: &EndpointId,
         asked_at: u64,
         now: u64,
+        replacing: bool,
     ) -> Option<RemoveEnding>
     where
         A: AssertingBinding,
@@ -1623,6 +1691,7 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
             || self.default.as_ref() == Some(identity)
             || self.store.health() == StorageHealth::Degraded
             || self.removal.is_some()
+            || self.replacing.running()
         {
             return Some(RemoveEnding::Refused);
         }
@@ -1668,6 +1737,9 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
                 return Some(stopped(RemoveEnding::Unfinished));
             }
         };
+        if replacing {
+            replace::reached(ReplacePoint::OldKeyTaken);
+        }
         // A busy store -- the write lock held past its busy timeout --
         // is a refusal of the delete too: every row kept, the session
         // untouched, and the store's own health as that error left it.
@@ -1675,6 +1747,9 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
             self.held[i].side.key_removed();
             return Some(stopped(RemoveEnding::Unfinished));
         };
+        if replacing {
+            replace::reached(ReplacePoint::OldRowsDeleted);
+        }
         // Closed once: a Remove again finds the session closed already.
         if self.closed.insert(identity.clone()) {
             self.held[i].side.close_for_remove().await;
@@ -1699,6 +1774,13 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
         };
         self.stale = true;
         self.list_moment();
+        if self.replace_removal_ended(&identity, end) {
+            return;
+        }
+        // A Remove of a replacement's new identity takes its record
+        // (`design/2026-10-24-identity-key.md` §5.3): the old one stands
+        // as before.
+        self.records_gone();
         let ending = match end {
             RemoveEnd::Done => {
                 self.unhold(&identity);
@@ -1726,6 +1808,7 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
         self.closed.remove(identity);
         self.held_more.retain(|e| e != identity);
         self.adding.unheld.retain(|(e, _)| e != identity);
+        self.replacing.forget(identity);
         if &self.front == identity {
             self.front = self.resolve(None);
         }

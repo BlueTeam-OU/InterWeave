@@ -29,9 +29,10 @@ use interweave_human_store::identity_key::{
 use interweave_human_store::{HumanStore, OwnCard, StoreOptions};
 use interweave_local_client_api::{
     AdminBinding, AdminCapability, AdminPort, AdminStatus, DataCapability, DataSessionBinding,
-    DataSessionPort, EndpointAddChange, EndpointAdminView, EndpointRemoveChange, EndpointSource,
-    Generation, LocalAdminPort, SessionEvent, SessionLosses, SessionRequest, TrustAdminView,
-    TrustChange, TrustSeed,
+    DataSessionPort, EndpointAddChange, EndpointAddRefusal, EndpointAdminView,
+    EndpointRemoveChange, EndpointSetKind, EndpointSource, EndpointTrustView, Generation,
+    LocalAdminPort, SessionEvent, SessionLosses, SessionRequest, TrustAdminView, TrustChange,
+    TrustDirection, TrustSeed, TrustSource, TrustedPeer,
 };
 use interweave_local_client_fake::{FakeConfig, FakeEndpoint, FakeNetwork, FakeNode, FakeSession};
 use interweave_profile_config::paths::ProfilePaths;
@@ -71,6 +72,29 @@ pub(crate) enum Step {
     Removed { endpoint: EndpointId, leased: bool },
     /// `admin.endpoints.set_default` asked.
     Default(Option<EndpointId>),
+    /// `admin.endpoints.add` asked, for the key file's endpoint.
+    Added { endpoint: EndpointId, alias: String },
+    /// `admin.trust.set` asked on the endpoint dimension.
+    TrustSet(EndpointId, TransportIdentity),
+}
+
+/// One endpoint's own trusted set, as the scripted trust answers it.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Sets {
+    pub(crate) set: Option<EndpointSetKind>,
+    pub(crate) inbound: Vec<TransportIdentity>,
+    pub(crate) outbound: Vec<TransportIdentity>,
+}
+
+impl Sets {
+    /// An own set trusting `peers` both ways, in that order.
+    pub(crate) fn own(peers: &[TransportIdentity]) -> Self {
+        Self {
+            set: Some(EndpointSetKind::Own),
+            inbound: peers.to_vec(),
+            outbound: peers.to_vec(),
+        }
+    }
 }
 
 /// How the next call of a kind is answered.
@@ -99,6 +123,17 @@ pub(crate) struct Script {
     pub(crate) defaults: VecDeque<Reply<Result<(), TransportError>>>,
     /// A handle of the roster's store, read as a session closes.
     pub(crate) probe: Option<HumanStore>,
+    /// The next adds' answers; once empty, `added`.
+    pub(crate) adds: VecDeque<Reply<Result<EndpointAddChange, TransportError>>>,
+    /// The endpoint dimension of `admin.trust`, answered from here when
+    /// set (an endpoint absent holds an empty own set, as an add gives
+    /// one); unset, as the trait's default answers it.
+    pub(crate) trust: Option<BTreeMap<EndpointId, Sets>>,
+    /// How many more peers a write may add before it is refused
+    /// `InvalidArgument`, the overlay's row bound; unset, no bound.
+    pub(crate) trust_room: Option<usize>,
+    /// The profile, whose key paths an add reads.
+    pub(crate) paths: Option<ProfilePaths>,
 }
 
 #[derive(Clone, Default)]
@@ -295,15 +330,97 @@ impl AdminPort for Port {
         });
         answer(reply).await
     }
-    fn add_endpoint(
+    async fn add_endpoint(
         &self,
         key: String,
-        _alias: String,
+        alias: String,
         _allowed_client_kinds: Vec<String>,
-    ) -> impl Future<Output = Result<EndpointAddChange, TransportError>> + Send {
+    ) -> Result<EndpointAddChange, TransportError> {
         let id = interweave_profile_config::endpoint_key::parse_key_file_name(&key)
             .expect("a key file's name");
-        std::future::ready(Ok(EndpointAddChange::Added(id)))
+        let reply = self.log.with(|s| {
+            s.steps.push(Step::Added {
+                endpoint: id.clone(),
+                alias,
+            });
+            // As the daemon reads it: a key file at the id's key path.
+            let key_file = s
+                .paths
+                .as_ref()
+                .is_none_or(|paths| identity_key::key_path(paths, &id).exists());
+            s.adds.pop_front().unwrap_or_else(|| {
+                Reply::Now(Ok(if key_file {
+                    EndpointAddChange::Added(id)
+                } else {
+                    EndpointAddChange::Refused {
+                        reason: EndpointAddRefusal::KeyMissing,
+                        detail: String::new(),
+                    }
+                }))
+            })
+        });
+        answer(reply).await
+    }
+    fn endpoint_trust(
+        &self,
+        endpoint: EndpointId,
+        direction: TrustDirection,
+    ) -> impl Future<Output = Result<EndpointTrustView, TransportError>> + Send {
+        let held = self.log.with(|s| {
+            s.trust
+                .as_ref()
+                .map(|t| t.get(&endpoint).cloned().unwrap_or_default())
+        });
+        std::future::ready(held.ok_or(TransportError::ProtocolUnsupported).map(|sets| {
+            let peers = match direction {
+                TrustDirection::Inbound => sets.inbound,
+                TrustDirection::Outbound => sets.outbound,
+            };
+            EndpointTrustView {
+                set: sets.set.unwrap_or(EndpointSetKind::Own),
+                allowed: peers
+                    .into_iter()
+                    .map(|peer| TrustedPeer {
+                        peer,
+                        persisted: true,
+                        source: TrustSource::Administered,
+                    })
+                    .collect(),
+            }
+        }))
+    }
+    fn set_endpoint_trust(
+        &self,
+        endpoint: EndpointId,
+        peer: TransportIdentity,
+        allowed: bool,
+    ) -> impl Future<Output = Result<TrustChange, TransportError>> + Send {
+        std::future::ready(self.log.with(|s| {
+            s.steps.push(Step::TrustSet(endpoint.clone(), peer.clone()));
+            if s.trust.is_none() {
+                return Err(TransportError::ProtocolUnsupported);
+            }
+            if allowed {
+                match s.trust_room {
+                    Some(0) => return Err(TransportError::InvalidArgument),
+                    Some(n) => s.trust_room = Some(n - 1),
+                    None => {}
+                }
+            }
+            let sets = s
+                .trust
+                .as_mut()
+                .expect("set above")
+                .entry(endpoint)
+                .or_default();
+            for list in [&mut sets.inbound, &mut sets.outbound] {
+                list.retain(|p| p != &peer);
+                if allowed {
+                    list.push(peer.clone());
+                }
+            }
+            Ok(TrustChange::Set)
+        }))
     }
     async fn remove_endpoint(
         &self,
@@ -398,7 +515,10 @@ pub(crate) struct Device {
     pub(crate) node: FakeNode,
     pub(crate) peer: FakeNode,
     pub(crate) log: Log,
-    pub(crate) dir: tempfile::TempDir,
+    /// The profile's private directory, removed with the device; none for
+    /// a device reopened over another's ([`Self::reopen`]).
+    pub(crate) dir: Option<tempfile::TempDir>,
+    pub(crate) root: PathBuf,
     pub(crate) paths: ProfilePaths,
     pub(crate) store_path: PathBuf,
     /// The added identities, each with its key file, in the order made.
@@ -424,11 +544,8 @@ impl Device {
     /// key file and an own card, every one configured on the fake.
     pub(crate) fn new(added: usize) -> Self {
         let dir = crate::common::private_tempdir();
-        let paths = ProfilePaths::resolve_embedded(
-            "default",
-            interweave_profile_config::TrustBoundary::new(dir.path()).expect("a boundary"),
-        )
-        .expect("paths");
+        let root = dir.path().to_path_buf();
+        let paths = Self::paths_under(&root);
         let added: Vec<EndpointId> = (0..added)
             .map(|_| {
                 identity_key::create(&paths, &FilesystemCustody)
@@ -437,19 +554,7 @@ impl Device {
                     .clone()
             })
             .collect();
-        let mut endpoints = vec![human()];
-        endpoints.extend(added.iter().cloned());
-        let (node, peer) = FakeNetwork::pair(fake(&endpoints), fake(&[human()]));
-        let store_path = dir.path().join("human.sqlite");
-        let device = Self {
-            node,
-            peer,
-            log: Log::default(),
-            dir,
-            paths,
-            store_path,
-            added,
-        };
+        let device = Self::over(Some(dir), root, added);
         let mut store = device.open(StoreOptions::default());
         for (n, endpoint) in device.added.iter().enumerate() {
             store
@@ -465,6 +570,44 @@ impl Device {
                 .expect("a card");
         }
         device
+    }
+
+    fn paths_under(root: &std::path::Path) -> ProfilePaths {
+        ProfilePaths::resolve_embedded(
+            "default",
+            interweave_profile_config::TrustBoundary::new(root).expect("a boundary"),
+        )
+        .expect("paths")
+    }
+
+    /// A device over the profile at `root`, holding the first identity
+    /// and `added`, every one configured on a new fake: the network and
+    /// the script are this device's, the files the profile's.
+    fn over(dir: Option<tempfile::TempDir>, root: PathBuf, added: Vec<EndpointId>) -> Self {
+        let paths = Self::paths_under(&root);
+        let mut endpoints = vec![human()];
+        endpoints.extend(added.iter().cloned());
+        let (node, peer) = FakeNetwork::pair(fake(&endpoints), fake(&[human()]));
+        let store_path = root.join("human.sqlite");
+        let log = Log::default();
+        log.with(|s| s.paths = Some(paths.clone()));
+        Self {
+            node,
+            peer,
+            log,
+            dir,
+            root,
+            paths,
+            store_path,
+            added,
+        }
+    }
+
+    /// The device another made at `root`, as a process started again over
+    /// its files finds it: its store and keys as they were left, a new
+    /// fake and a new script. Removes nothing when dropped.
+    pub(crate) fn reopen(root: PathBuf, added: Vec<EndpointId>) -> Self {
+        Self::over(None, root, added)
     }
 
     /// The `n`th added identity.

@@ -28,6 +28,10 @@ use crate::identity_default::{
 };
 use crate::identity_profile::ProfileFacts;
 use crate::identity_remove::{RemoveDialog, RemoveDialogView, RemoveEnding};
+use crate::identity_replace::{
+    ReplaceActionKind, ReplaceBlockView, ReplaceDialog, ReplaceDialogKind, ReplaceDialogView,
+    ReplaceStanding, SHARE_AGAIN_LIMIT, ShareAgainEntry, ShareAgainView,
+};
 use crate::labels::{HostText, UiText, by_count, fill, isolated, placeholder_en};
 use crate::model::cards::KeyProblem;
 
@@ -341,6 +345,34 @@ pub enum FrontOutcome {
     /// that is no identity, by its `EndpointId` -- and tells how it ended
     /// ([`Identities::default_ended`]). Nothing switches.
     SettingDefault(IdentityKey),
+    /// Replace with a new identity was pressed on this identity and no
+    /// record names it: the root asks the dialog's counts
+    /// ([`Identities::replace_count`]), and the dialog is drawn once they
+    /// are told (identity-key §5.2).
+    ReplaceAsked(IdentityKey),
+    /// The dialog's Replace, or Replace while a record names the identity
+    /// (a settle, no dialog): the root runs it, `told` the count the
+    /// dialog showed ([`crate::identity_replace::told_of`]), and tells each
+    /// change ([`Identities::replace_told`]).
+    Replacing {
+        /// The old identity.
+        key: IdentityKey,
+        /// The count told.
+        told: u64,
+    },
+    /// Finish replacing, or its dialog's: `told` the dialog's count,
+    /// `None` where none was shown (§5.3).
+    Finishing {
+        /// The old identity.
+        key: IdentityKey,
+        /// The count told, if a dialog showed one.
+        told: Option<u64>,
+    },
+    /// The new identity's card page shows: its share-again list is asked
+    /// (§5.4, across leaving the page and a restart).
+    ShareAgainAsked(IdentityKey),
+    /// Done under the share-again list: every row goes.
+    ShareAgainDone(IdentityKey),
 }
 
 /// Which notification was opened (identities §9).
@@ -421,6 +453,22 @@ pub enum IdentityIntent {
     /// Back or a press outside it: the held act is dropped, as
     /// [`Identities::discard_cancelled`] drops it.
     KeepEditing,
+    /// The replacement's action on this identity's key block (identity-key
+    /// §5): Replace with a new identity, Finish replacing or Open {new},
+    /// whichever the block offers as the model holds it now
+    /// ([`Identities::replace_block`]).
+    ReplaceAction(IdentityKey),
+    /// The Replace or Finish dialog's Cancel, Enter on it, Escape, Back or
+    /// the scrim: it closes with nothing changed, focus on the block's
+    /// action.
+    ReplaceCancel,
+    /// The dialog's confirm: Replace, or Finish replacing.
+    ReplaceConfirm,
+    /// The card page of this identity shows: its share-again list is asked
+    /// again (§5.4), once per opening and after a row's conversation.
+    ShareAgainAsk(IdentityKey),
+    /// Done under this new identity's share-again list.
+    ShareAgainDone(IdentityKey),
 }
 
 /// Where an act asks focus to go (identities §11's focus table).
@@ -460,6 +508,29 @@ pub enum IdentityFocus {
     /// identity that left ([`Identities::focus_from`]), in Your identities
     /// or the switcher, and otherwise stays where it was.
     RowIfOnLeft,
+    /// The Replace or Finish dialog's Cancel: it opened (identity-key §8).
+    ReplaceCancel,
+    /// The key block's replacement action, on the page of
+    /// [`Identities::replace_focus_page`]: its dialog was cancelled, or
+    /// Back came from the new identity's page Open {new} opened.
+    ReplaceAction,
+    /// The block's progress line: a replacement or a settle began.
+    ReplaceProgress,
+    /// The block's line at this place among those read before the action
+    /// ([`ReplaceBlockView::before`]): a run ended unfinished, or with the
+    /// new identity's key missing.
+    ReplaceBefore(usize),
+    /// The block's line under the actions: a run ended failed or not
+    /// known.
+    ReplaceAfter,
+    /// The title of the page of [`Identities::replace_focus_page`]: a
+    /// Replace confirmed was refused while its block draws no action and
+    /// no line that takes focus (`KeyNoNewKey` is text, not a stop, §8),
+    /// so focus goes where §4.1's page opens it.
+    ReplaceTitle,
+    /// `KeyReplaced` on the new identity's card page: the replacement is
+    /// done (§5.4).
+    KeyReplaced,
 }
 
 /// The switch's snackbar while it is up, by its id: a Switch back or a
@@ -856,6 +927,30 @@ struct ChangeState {
     /// The page the newest change of the default ran on, which a focus
     /// request of it names.
     changed_page: Option<IdentityKey>,
+    /// Where each replacement stands, by its old identity, as last told:
+    /// at most one entry an identity held ([`IDENTITY_CAP`]), an entry
+    /// dropped once its identity is not held
+    /// (`a_replacement_standing_goes_with_its_identity`).
+    replace: Vec<(IdentityKey, ReplaceStanding)>,
+    /// The Replace or Finish dialog, from its asking until it closes.
+    replace_dialog: Option<ReplaceDialog>,
+    /// The page a replacement's focus request is about.
+    replace_page: Option<IdentityKey>,
+    /// A Replace or Finish replacing asked of the root -- confirmed in its
+    /// dialog, or pressed where none opens -- until the root tells where
+    /// it stands, asks its count, or refuses it: a refusal then finds
+    /// focus a control the block still draws
+    /// (`a_refusal_after_the_confirm_lands_focus_on_the_block`).
+    replace_asked: Option<IdentityKey>,
+    /// `KeyReplaced`, this session's, on the new identity's page until
+    /// that page is left: the new identity and the old one's name.
+    replaced: Option<(IdentityKey, String)>,
+    /// The page Open {new} was chosen on, which Back from the new
+    /// identity's page returns to.
+    opened_new_from: Option<IdentityKey>,
+    /// Each new identity's share-again list as last told, at most one an
+    /// identity held, each at most [`SHARE_AGAIN_LIMIT`] rows.
+    share_again: Vec<(IdentityKey, Vec<ShareAgainEntry>)>,
 }
 
 /// An identity a held list dropped, as things stood before it was.
@@ -1063,6 +1158,20 @@ impl Identities {
         {
             self.change.remove = None;
         }
+        // What a replacement shows of an identity no longer held has no
+        // page to show on.
+        let held = &self.held;
+        let kept = |k: &IdentityKey| held.iter().any(|h| &h.key == k);
+        self.change.replace.retain(|(k, _)| kept(k));
+        self.change.share_again.retain(|(k, _)| kept(k));
+        if self
+            .change
+            .replace_dialog
+            .as_ref()
+            .is_some_and(|d| !kept(&d.key))
+        {
+            self.change.replace_dialog = None;
+        }
         // An Undo that would make a removed identity the default again
         // is withdrawn (cards §5.2;
         // `undo_is_withdrawn_when_the_previous_default_is_removed`).
@@ -1131,6 +1240,9 @@ impl Identities {
         self.change.remove = None;
         self.change.running = None;
         self.change.undo = None;
+        self.change.replace_dialog = None;
+        self.change.replaced = None;
+        self.change.opened_new_from = None;
         self.front.as_ref()
     }
 
@@ -1162,8 +1274,12 @@ impl Identities {
         };
         self.previous = Some(previous.clone());
         // An identity's page is one identity's pane, which a switch
-        // closes (`Pane::IdentityPage`; `a_switch_closes_an_identitys_page`).
+        // closes (`Pane::IdentityPage`; `a_switch_closes_an_identitys_page`),
+        // and `KeyReplaced` with it: the line is shown until its page is
+        // left (identity-key §5.4).
         self.page = None;
+        self.change.replaced = None;
+        self.change.opened_new_from = None;
         // Whatever was held is answered by the switch made: the change it
         // was held for was the old front's
         // (`a_held_switch_goes_with_its_target_its_page_its_front_or_a_switch`).
@@ -1279,6 +1395,47 @@ impl Identities {
                 }
                 _ => FrontOutcome::Unchanged,
             },
+            IdentityIntent::ReplaceAction(key) => self.replace_action(key),
+            IdentityIntent::ReplaceCancel => {
+                // A dialog still waiting for its count is not drawn, so
+                // nothing cancels it but its answer or its refusal.
+                if let Some(dialog) = self.change.replace_dialog.take_if(|d| d.shown()) {
+                    self.change.replace_page = Some(dialog.key);
+                    self.ask_focus(IdentityFocus::ReplaceAction);
+                }
+                FrontOutcome::Unchanged
+            }
+            IdentityIntent::ReplaceConfirm => {
+                let Some(dialog) = self.change.replace_dialog.take_if(|d| d.shown()) else {
+                    return FrontOutcome::Unchanged;
+                };
+                let told = dialog.told();
+                self.change.replace_asked = Some(dialog.key.clone());
+                match dialog.kind {
+                    ReplaceDialogKind::Replace => FrontOutcome::Replacing {
+                        key: dialog.key,
+                        told,
+                    },
+                    ReplaceDialogKind::Finish => FrontOutcome::Finishing {
+                        key: dialog.key,
+                        told: Some(told),
+                    },
+                }
+            }
+            IdentityIntent::ShareAgainAsk(key) => {
+                if self.changes && self.get(&key).is_some() {
+                    FrontOutcome::ShareAgainAsked(key)
+                } else {
+                    FrontOutcome::Unchanged
+                }
+            }
+            IdentityIntent::ShareAgainDone(key) => {
+                if self.share_again(&key).is_some() {
+                    FrontOutcome::ShareAgainDone(key)
+                } else {
+                    FrontOutcome::Unchanged
+                }
+            }
             IdentityIntent::AddAnother => {
                 // Disabled while the store cannot write: it opens nothing
                 // (`add_another_is_disabled_while_the_store_is_degraded`).
@@ -1302,6 +1459,8 @@ impl Identities {
             IdentityIntent::CloseIdentities => {
                 self.list_open = false;
                 self.page = None;
+                self.change.replaced = None;
+                self.change.opened_new_from = None;
                 FrontOutcome::Unchanged
             }
             IdentityIntent::OpenRow(key) => {
@@ -1315,6 +1474,21 @@ impl Identities {
                 }
             }
             IdentityIntent::ClosePage => {
+                // `KeyReplaced` is the page's until it is left (§5.4).
+                if self.page.is_some() {
+                    self.change.replaced = None;
+                }
+                // Back from the page Open {new} opened: the old identity's
+                // page again, focus on Open {new} (identity-key §8).
+                if let Some(old) = self.change.opened_new_from.take()
+                    && self.page.is_some()
+                    && self.get(&old).is_some()
+                {
+                    self.page = Some(old.clone());
+                    self.change.replace_page = Some(old.clone());
+                    self.ask_focus(IdentityFocus::ReplaceAction);
+                    return FrontOutcome::OpenPage(old);
+                }
                 // Back on the row it was opened from
                 // (`back_from_a_rows_page_returns_to_the_list_on_that_row`).
                 if let Some(key) = self.page.take()
@@ -1469,7 +1643,12 @@ impl Identities {
         if !self.changes {
             return Vec::new();
         }
-        let running = self.change.running.is_some();
+        // While a replacement runs, its step 4 may change the default and
+        // its step 5 removes: Make default is disabled, and Remove is not
+        // offered on the identity being replaced (identity-key §5.3;
+        // `while_a_replacement_runs_remove_is_not_offered`).
+        let replacing = self.replacement_runs();
+        let running = self.change.running.is_some() || replacing;
         let mut items = Vec::new();
         if self.can_make_default(key) {
             items.push(OverflowItem {
@@ -1478,7 +1657,8 @@ impl Identities {
                 disabled: running,
             });
         }
-        if self.shows_identity() && self.can_remove(key) {
+        let replaced_now = matches!(self.standing(key), Some(ReplaceStanding::Running));
+        if self.shows_identity() && self.can_remove(key) && !replaced_now {
             items.push(OverflowItem {
                 item: PageItem::Remove,
                 text: UiText::RemoveIdentity,
@@ -1680,6 +1860,16 @@ impl Identities {
         if let Some(dialog) = self.change.remove.as_mut().filter(|d| d.key() == key) {
             dialog.count(count);
         }
+        // The Replace dialog's Remove list says what Remove's would
+        // (identity-key §5.2), its count asked with it.
+        if let Some(dialog) = self
+            .change
+            .replace_dialog
+            .as_mut()
+            .filter(|d| &d.key == key && d.kind == ReplaceDialogKind::Replace)
+        {
+            dialog.may_have_reached = count;
+        }
     }
 
     /// How the running Remove of `key` ended. The dialog closes. Done is
@@ -1776,6 +1966,342 @@ impl Identities {
             self.change.focus_from = Some(gone.key);
             self.ask_focus(IdentityFocus::RowIfOnLeft);
         }
+    }
+
+    /// Where a replacement of `key` stands, as last told; `None` for
+    /// offered.
+    fn standing(&self, key: &IdentityKey) -> Option<&ReplaceStanding> {
+        self.change
+            .replace
+            .iter()
+            .find(|(k, _)| k == key)
+            .map(|(_, s)| s)
+    }
+
+    /// Whether any replacement, or a settle of one, runs.
+    fn replacement_runs(&self) -> bool {
+        self.change
+            .replace
+            .iter()
+            .any(|(_, s)| *s == ReplaceStanding::Running)
+    }
+
+    /// Whether a Replace or Finish replacing pressed now would be refused
+    /// for what else runs: a replacement or a settle of any identity, or a
+    /// Remove, as the root refuses both (identity-key §5.3: one act at a
+    /// time). While it holds, the block offers neither action on any
+    /// identity
+    /// (`while_another_replacement_or_a_remove_runs_no_replace_is_offered`).
+    fn replace_held_off(&self) -> bool {
+        self.replacement_runs()
+            || self
+                .change
+                .remove
+                .as_ref()
+                .is_some_and(RemoveDialog::is_running)
+    }
+
+    /// Whether Replace with a new identity is offered on `h` by what it
+    /// is (identity-key §5.1): on a root that changes identities, an
+    /// added identity -- never the first, which this build does not
+    /// replace (ruling 6; `the_first_identity_is_offered_no_replace`) --
+    /// whose key cannot be used, that has a card's name for the new card
+    /// and the new alias to take, and is not partly removed.
+    fn offers_replace(&self, h: &HeldIdentity) -> bool {
+        self.changes
+            && self.shows_identity()
+            && !h.is_first
+            && h.state != IdentityState::PartlyRemoved
+            && h.key_problem.is_some()
+            && h.card_name.as_deref().is_some_and(|n| !n.is_empty())
+    }
+
+    /// A held identity's name, isolated, or its short key where it is not
+    /// held.
+    fn isolated_name(&self, key: &IdentityKey) -> String {
+        self.get(key)
+            .map_or_else(|| isolated(&key.short()), |h| isolated(&h.name()))
+    }
+
+    /// The old identity whose record names `key` as its new one, if any.
+    fn replaced_by_record(&self, key: &IdentityKey) -> Option<&IdentityKey> {
+        self.change
+            .replace
+            .iter()
+            .find(|(_, s)| s.new_identity() == Some(key))
+            .map(|(old, _)| old)
+    }
+
+    /// What a replacement adds to `key`'s key block, while its key cannot
+    /// be used (identity-key §4.1, §5): `None` for an identity not held or
+    /// whose key opens.
+    #[must_use]
+    pub fn replace_block(&self, key: &IdentityKey) -> Option<ReplaceBlockView> {
+        let h = self.get(key)?;
+        let problem = h.key_problem.as_ref()?;
+        let new_of = self
+            .replaced_by_record(key)
+            .map(|old| self.isolated_name(old));
+        Some(crate::identity_replace::block(
+            problem,
+            &isolated(&h.name()),
+            self.offers_replace(h),
+            self.replace_held_off(),
+            self.standing(key),
+            new_of.as_deref(),
+            &|k| self.isolated_name(k),
+        ))
+    }
+
+    /// The block's action on `key`, as the block offers it now: Replace
+    /// opens its dialog, or settles a record with none; Finish replacing
+    /// runs, its dialog asked only by the count the root finds; Open {new}
+    /// opens the new identity's page.
+    fn replace_action(&mut self, key: IdentityKey) -> FrontOutcome {
+        let Some(action) = self.replace_block(&key).and_then(|b| b.action) else {
+            return FrontOutcome::Unchanged;
+        };
+        if self.change.replace_dialog.is_some() {
+            return FrontOutcome::Unchanged;
+        }
+        self.change.replace_page = Some(key.clone());
+        match action.kind {
+            ReplaceActionKind::Replace => {
+                if self.standing(&key) == Some(&ReplaceStanding::Unknown) {
+                    // A record is kept: Replace settles it, no dialog and
+                    // no second key (§5.3).
+                    self.change.replace_asked = Some(key.clone());
+                    return FrontOutcome::Replacing { key, told: 0 };
+                }
+                let newer = self
+                    .get(&key)
+                    .is_some_and(|h| matches!(h.key_problem, Some(KeyProblem::NewerVersion)));
+                let name = self.isolated_name(&key);
+                self.change.replace_dialog = Some(ReplaceDialog::replace(key.clone(), name, newer));
+                FrontOutcome::ReplaceAsked(key)
+            }
+            ReplaceActionKind::Finish => {
+                self.change.replace_asked = Some(key.clone());
+                FrontOutcome::Finishing { key, told: None }
+            }
+            ReplaceActionKind::OpenNew(new) => {
+                if self.get(&new).is_none() {
+                    return FrontOutcome::Unchanged;
+                }
+                self.change.opened_new_from = Some(key);
+                self.list_open = true;
+                self.page = Some(new.clone());
+                FrontOutcome::OpenPage(new)
+            }
+        }
+    }
+
+    /// The Replace or Finish dialog, once its count is told.
+    #[must_use]
+    pub fn replace_dialog(&self) -> Option<ReplaceDialogView> {
+        self.change.replace_dialog.as_ref()?.view()
+    }
+
+    /// The Replace dialog's counts for `key`, as the root read them:
+    /// `matching` `None` where they could not be read. The dialog is drawn
+    /// now, focus on Cancel (§5.2, §8).
+    pub fn replace_count(&mut self, key: &IdentityKey, matching: Option<u64>, pending: bool) {
+        let Some(dialog) = self
+            .change
+            .replace_dialog
+            .as_mut()
+            .filter(|d| &d.key == key && d.kind == ReplaceDialogKind::Replace && !d.shown())
+        else {
+            return;
+        };
+        dialog.counted = crate::identity_replace::Counted::Told { matching, pending };
+        self.ask_focus(IdentityFocus::ReplaceCancel);
+    }
+
+    /// A Finish replacing of `key` found more conversations matching than
+    /// the list holds: its dialog opens with `matching`, focus on Cancel
+    /// (§5.3, "Finish replacing over the list's bound").
+    pub fn finish_count(&mut self, key: &IdentityKey, matching: u64) {
+        if self.get(key).is_none() || self.change.replace_dialog.is_some() {
+            return;
+        }
+        self.change.replace_asked.take_if(|k| k == key);
+        let name = self.isolated_name(key);
+        self.change.replace_dialog = Some(ReplaceDialog::finish(key.clone(), name, matching));
+        self.change.replace_page = Some(key.clone());
+        self.ask_focus(IdentityFocus::ReplaceCancel);
+    }
+
+    /// Where a replacement of `key` stands now, as the root tells it at
+    /// each change. Focus moves as §8 says
+    /// ([`crate::identity_replace::focus_on_change`]).
+    pub fn replace_told(&mut self, key: &IdentityKey, standing: ReplaceStanding) {
+        if self.get(key).is_none() {
+            return;
+        }
+        self.change.replace_asked.take_if(|k| k == key);
+        let at = self.change.replace.iter().position(|(k, _)| k == key);
+        let was = at.map(|i| self.change.replace[i].1.clone());
+        if let Some(to) = crate::identity_replace::focus_on_change(was.as_ref(), &standing) {
+            self.change.replace_page = Some(key.clone());
+            self.ask_focus(to);
+        }
+        // A dialog asked of a replacement that runs now -- a settle at
+        // the app's open -- has nothing left to confirm.
+        if standing == ReplaceStanding::Running
+            && self
+                .change
+                .replace_dialog
+                .as_ref()
+                .is_some_and(|d| &d.key == key)
+        {
+            self.change.replace_dialog = None;
+        }
+        match (at, standing) {
+            (Some(i), ReplaceStanding::Offered) => {
+                self.change.replace.remove(i);
+            }
+            (Some(i), standing) => self.change.replace[i].1 = standing,
+            (None, ReplaceStanding::Offered) => {}
+            (None, standing) => self.change.replace.push((key.clone(), standing)),
+        }
+    }
+
+    /// A Replace pressed on `key` was not taken up: nothing changed, and
+    /// a dialog still waiting for its count is dropped. One refused after
+    /// it was confirmed -- its dialog gone, the control that held focus
+    /// with it -- puts focus on what the block draws now: its action,
+    /// else the line a run ending in its standing focuses, else the page's
+    /// title, the block holding no other stop (identity-key §8). It never
+    /// leaves focus where the dialog was
+    /// (`a_refusal_after_the_confirm_lands_focus_on_the_block`).
+    pub fn replace_refused(&mut self, key: &IdentityKey) {
+        if self
+            .change
+            .replace_dialog
+            .as_ref()
+            .is_some_and(|d| &d.key == key && !d.shown())
+        {
+            self.change.replace_dialog = None;
+        }
+        if self.change.replace_asked.take_if(|k| k == key).is_none() {
+            return;
+        }
+        let Some(block) = self.replace_block(key) else {
+            return;
+        };
+        let to = if block.action.is_some() {
+            IdentityFocus::ReplaceAction
+        } else {
+            let was = ReplaceStanding::Running;
+            let now = self.standing(key).unwrap_or(&ReplaceStanding::Offered);
+            crate::identity_replace::focus_on_change(Some(&was), now)
+                .unwrap_or(IdentityFocus::ReplaceTitle)
+        };
+        self.change.replace_page = Some(key.clone());
+        self.ask_focus(to);
+    }
+
+    /// The replacement of `old` by `new` is done (§5.4), told after the
+    /// held list without `old` (or with it partly removed): `new` comes in
+    /// front with no switch's snackbar -- there is nothing to switch back
+    /// to -- its page opens over Your identities, and `KeyReplaced` is
+    /// focused on it (§8). `old_name` is the name the old identity was
+    /// shown by while it ran.
+    pub fn replaced(&mut self, new: &IdentityKey, old_name: String) {
+        if self.get(new).is_none() {
+            return;
+        }
+        self.front = Some(new.clone());
+        self.previous = None;
+        self.pending = None;
+        self.opening = None;
+        self.snackbar = None;
+        self.switcher_open = false;
+        self.list_open = true;
+        self.page = Some(new.clone());
+        self.change.replace_dialog = None;
+        self.change.opened_new_from = None;
+        self.change.replaced = Some((new.clone(), old_name));
+        self.change.replace_page = Some(new.clone());
+        self.ask_focus(IdentityFocus::KeyReplaced);
+    }
+
+    /// The name `key` is shown by now, isolated, for a replacement's
+    /// later words about it: held, else as the held list that dropped it
+    /// recorded it.
+    #[must_use]
+    pub fn shown_name(&self, key: &IdentityKey) -> Option<String> {
+        self.get(key).map(|h| isolated(&h.name())).or_else(|| {
+            self.change
+                .departed
+                .iter()
+                .find(|d| &d.key == key)
+                .map(|d| d.name.clone())
+        })
+    }
+
+    /// Step 5 stopped after the old identity's rows were deleted (§5.3):
+    /// after `KeyReplaced`, identities §7's `IdentityRemoveUnfinishedRows`
+    /// naming it by `old_name`, with no Undo; focus stays on
+    /// `KeyReplaced`.
+    pub fn replace_remove_unfinished(&mut self, old_name: String) {
+        self.show_change(Said::of(UiText::IdentityRemoveUnfinishedRows).with("identity", old_name));
+    }
+
+    /// The replacement of `old` is done, told to every model whatever
+    /// identity it shows: `old` holds no replacement standing from now
+    /// on, and focus does not move. Step 5 stopped after the rows' delete
+    /// leaves `old` held, partly removed, with no replace state told for
+    /// it (ruling Q1): its standing as it ran is what is dropped here, or
+    /// Make default and Remove would stay held off on every page until
+    /// the next start
+    /// (`a_replacement_done_with_its_old_identity_held_lets_go_of_it`).
+    pub fn replace_done(&mut self, old: &IdentityKey) {
+        self.change.replace.retain(|(k, _)| k != old);
+    }
+
+    /// `KeyReplaced` on `key`'s page, this session, until the page is
+    /// left.
+    #[must_use]
+    pub fn replaced_line(&self, key: &IdentityKey) -> Option<Said> {
+        let (new, old) = self.change.replaced.as_ref().filter(|(n, _)| n == key)?;
+        Some(
+            Said::of(UiText::KeyReplaced)
+                .with("new", self.isolated_name(new))
+                .with("old", old.clone()),
+        )
+    }
+
+    /// The share-again list of `new` as the root read it: at most
+    /// [`SHARE_AGAIN_LIMIT`] rows kept, the first in its order.
+    pub fn share_again_told(&mut self, new: &IdentityKey, mut rows: Vec<ShareAgainEntry>) {
+        if self.get(new).is_none() {
+            return;
+        }
+        rows.truncate(usize::try_from(SHARE_AGAIN_LIMIT).unwrap_or(usize::MAX));
+        let lists = &mut self.change.share_again;
+        lists.retain(|(k, _)| k != new);
+        if !rows.is_empty() {
+            lists.push((new.clone(), rows));
+        }
+    }
+
+    /// The share-again list on `key`'s card page, while it holds a row.
+    #[must_use]
+    pub fn share_again(&self, key: &IdentityKey) -> Option<ShareAgainView> {
+        let (_, rows) = self.change.share_again.iter().find(|(k, _)| k == key)?;
+        Some(ShareAgainView {
+            title: UiText::KeyShareAgainTitle,
+            rows: rows.clone(),
+            done: UiText::KeyShareAgainDone,
+        })
+    }
+
+    /// The page a replacement's focus request is about.
+    #[must_use]
+    pub const fn replace_focus_page(&self) -> Option<&IdentityKey> {
+        self.change.replace_page.as_ref()
     }
 
     /// A change's snackbar: it replaces whatever snackbar is up.

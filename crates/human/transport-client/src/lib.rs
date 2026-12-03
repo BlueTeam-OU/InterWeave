@@ -22,6 +22,7 @@ mod client;
 mod endpoint_admin;
 mod identity_add;
 mod identity_remove;
+mod identity_replace;
 mod problem;
 mod queue;
 mod settings_acts;
@@ -40,6 +41,10 @@ pub use identity_add::{
 };
 pub use identity_remove::{
     IdentityRows, KeysTaken, Removal, RemoveEnd, RowsDeleted, RowsKept, Stopped, begin_remove,
+};
+pub use identity_replace::{
+    CopyEnd, CopyStop, MintObserver, MintPoint, OtherIdentity, ReadingOthers, Replace,
+    ReplaceOutcome, ReplaceStore, TrustCopy, TrustFullLine, which_line,
 };
 pub use settings_acts::{
     ChangingAddresses, ReadingAddresses, ReadingOwnAddresses, ReadingTrust, SettingTrust,

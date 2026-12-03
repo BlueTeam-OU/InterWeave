@@ -35,15 +35,10 @@ fn version(path: &std::path::Path) -> i64 {
         .expect("the version")
 }
 
-/// The version this build writes.
-#[test]
-fn this_build_writes_v15() {
-    assert_eq!(SCHEMA_VERSION, 15);
-}
-
-/// A store at v14 opens at v15 with the table, empty, and keeps the rows
-/// it held. Mutation: `run_migrations` without `migration_15` -- the open
-/// is refused, "table `pending_adds` is missing".
+/// A store at v14 opens at this build's version with the table, empty,
+/// and keeps the rows it held. Mutation: `run_migrations` without
+/// `migration_15` -- the open is refused, "table `pending_adds` is
+/// missing".
 #[test]
 fn a_v14_store_gains_the_pending_add_table_and_keeps_its_rows() {
     let dir = common::private_tempdir();
@@ -60,7 +55,7 @@ fn a_v14_store_gains_the_pending_add_table_and_keeps_its_rows() {
     assert_eq!(version(&path), 14);
 
     let store = open(&path);
-    assert_eq!(version(&path), 15);
+    assert_eq!(version(&path), SCHEMA_VERSION);
     assert_eq!(store.pending_adds().expect("read"), Vec::new());
     assert_eq!(
         store.last_front().expect("read"),

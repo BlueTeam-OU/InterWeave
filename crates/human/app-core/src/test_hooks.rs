@@ -11,6 +11,9 @@
 //! refuses one after its page was read; and on the own view's read, so a
 //! Try again whose page cannot be told is driven
 //! (`a_try_again_whose_view_cannot_be_read_moves_the_row_with_the_next_turn`).
+//! It also holds a replacement's cut ([`REPLACE_CUT_VARIABLE`]): the
+//! process ends after a named point of the act, so a test reads what the
+//! next start finds.
 //! Nothing that ships builds this module (architect-cto's A1 for j68).
 
 use std::collections::HashSet;
@@ -170,5 +173,25 @@ impl StoreFaults {
     pub(crate) fn photo(&self, contact_id: &str) -> (Duration, bool) {
         let f = self.faults.lock().unwrap_or_else(PoisonError::into_inner);
         (f.photo_delay, f.unreadable_photos.contains(contact_id))
+    }
+}
+
+/// The variable naming the point of a replacement after which the process
+/// ends, as a kill there would end it (`design/2026-10-24-identity-key.md`
+/// §9 item 24): a [`crate::ReplacePoint`] as `{:?}` writes it, such as
+/// `Recorded` or `TrustPeer(2)`. Unset, or naming no point passed,
+/// nothing ends.
+pub const REPLACE_CUT_VARIABLE: &str = "INTERWEAVE_REPLACE_CUT_AFTER";
+
+/// The exit status a replacement's cut ends the process with: the store's
+/// crash points' own.
+pub const REPLACE_CUT_STATUS: i32 = 86;
+
+/// End the process here when [`REPLACE_CUT_VARIABLE`] names `point`, with
+/// no destructor run and nothing more written
+/// (`a_cut_after_each_point_leaves_what_the_next_start_reads`).
+pub(crate) fn replace_reached(point: crate::ReplacePoint) {
+    if std::env::var(REPLACE_CUT_VARIABLE).is_ok_and(|at| at == format!("{point:?}")) {
+        std::process::exit(REPLACE_CUT_STATUS);
     }
 }

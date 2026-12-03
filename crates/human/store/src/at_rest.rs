@@ -455,6 +455,42 @@ pub fn pending_adds_read_only(
     paths: &ProfilePaths,
     cipher: &dyn KeyCipher,
 ) -> Result<Vec<EndpointId>, StoreError> {
+    record_read_only(
+        paths,
+        cipher,
+        "pending_adds",
+        crate::store::pending_adds::read,
+    )
+}
+
+/// The replaces record (schema v16), read as [`pending_adds_read_only`]
+/// reads the pending-add record, by the same steps and with the same
+/// answers: no store, a store from before the record's table (v15), a
+/// store not yet encrypted or whose rewrite a crash stopped, are no
+/// record, since no build writes a row before a keyed open; a store that
+/// is there and does not open is an error
+/// (`the_replaces_record_is_read_while_a_client_holds_the_store`,
+/// `a_v15_store_and_no_store_read_no_replaces_record`,
+/// `a_store_that_does_not_open_is_an_error_and_never_an_empty_replaces_record`).
+///
+/// # Errors
+/// As [`pending_adds_read_only`]'s.
+pub fn replaces_read_only(
+    paths: &ProfilePaths,
+    cipher: &dyn KeyCipher,
+) -> Result<Vec<crate::Replacement>, StoreError> {
+    record_read_only(paths, cipher, "replaces", crate::store::replaces::read)
+}
+
+/// One content-free record's rows, read without a lock, a migration, a
+/// write or a marker: the steps [`pending_adds_read_only`] states, for
+/// the table `table`, read by `read`.
+fn record_read_only<T>(
+    paths: &ProfilePaths,
+    cipher: &dyn KeyCipher,
+    table: &str,
+    read: fn(&Connection) -> Result<Vec<T>, StoreError>,
+) -> Result<Vec<T>, StoreError> {
     let names = Names::of(paths);
     if !present(&names.dir)? {
         return Ok(Vec::new());
@@ -471,10 +507,10 @@ pub fn pending_adds_read_only(
     refuse_newer_plaintext(&names)?;
     match survey(&names)? {
         // A STORE NOT YET REWRITTEN, OR WHOSE REWRITE A CRASH STOPPED,
-        // HOLDS NO PENDING-ADD ROW, so it is no record and nothing is
-        // opened: a row is written only through a keyed open, which
-        // finishes the rewrite before it hands out a store; migration 15
-        // makes the table empty and nothing writes a row before the
+        // HOLDS NO PENDING-ADD OR REPLACES ROW, so it is no record and
+        // nothing is opened: a row is written only through a keyed open,
+        // which finishes the rewrite before it hands out a store;
+        // migrations 15 and 16 make the tables empty and nothing writes a row before the
         // rewrite, whose copy -- the `.encrypted` of the last two states
         // -- is of that empty table. A plaintext from before the table
         // has none at all. Reading one would answer a key it never had,
@@ -503,15 +539,15 @@ pub fn pending_adds_read_only(
             crate::schema::SCHEMA_VERSION
         )));
     }
-    let table: bool = tx.query_row(
-        "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'pending_adds')",
-        [],
+    let present: bool = tx.query_row(
+        "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1)",
+        [table],
         |r| r.get(0),
     )?;
-    if !table {
+    if !present {
         return Ok(Vec::new());
     }
-    crate::store::pending_adds::read(&tx)
+    read(&tx)
 }
 
 /// A WRITABLE connection to the encrypted store under its key, bypassing

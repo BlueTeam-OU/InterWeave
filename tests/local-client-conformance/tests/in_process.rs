@@ -1040,3 +1040,11 @@ async fn a_later_ports_write_supersedes_an_older_ports() {
     suite::a_later_ports_write_supersedes_an_older_ports(&a).await;
     pair.stop().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn item_16_an_admin_close_frees_its_place() {
+    let pair = Pair::start().await;
+    let (a, _) = pair.bindings();
+    suite::an_admin_close_frees_its_place(&a, suite::AdminLimit::Unbounded).await;
+    pair.stop().await;
+}

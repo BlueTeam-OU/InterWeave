@@ -189,6 +189,10 @@ pub struct FacadeSide<B: interweave_human_transport_client::SessionBinding, A: A
     /// replaces (review F2 on #289); at most [`CANCELLED_CAP`], the oldest
     /// going first.
     cancelled: VecDeque<CancelledSend>,
+    /// The rows of `cancelled` that held the identity's own card: what a
+    /// replacement's step 3 lets go with their Undo
+    /// ([`Self::withdraw_own_cards`]), let go with their record.
+    cancelled_cards: std::collections::BTreeSet<RowId>,
     reported: Option<Diagnostics>,
     /// Each pending row's last reported status, until it is terminal: a
     /// listing shows a pending row as a first attempt, and the facade
@@ -466,6 +470,7 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
             wall: Box::new(wall),
             copies: ReadCopies::default(),
             cancelled: VecDeque::new(),
+            cancelled_cards: std::collections::BTreeSet::new(),
             reported: None,
             outbound: BTreeMap::new(),
             card_rows: BTreeMap::new(),
@@ -1241,33 +1246,46 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
                 })
                 .map_err(|e| store_failure(&e)),
             Command::Retry(row) => self.client.retry(*row, now).map_err(|e| row_failure(&e)),
-            Command::Cancel(row) => match self.client.cancel(*row) {
-                Ok(record) => {
-                    // The row's Cancelled status first, so the model reads
-                    // whether it may have reached the remote from it.
-                    while let Some(event) = self.client.next_event() {
-                        self.on_event(event, &mut updates);
-                    }
-                    updates.push(Update::Cancelled {
-                        row: *row,
-                        restorable: record.is_some(),
-                    });
-                    if let Some(record) = record {
-                        self.cancelled.push_back(record);
-                        while self.cancelled.len() > CANCELLED_CAP {
-                            self.cancelled.pop_front();
+            Command::Cancel(row) => {
+                // Read before the cancel, whose Cancelled status takes the
+                // row out of `card_rows`.
+                let card = self.card_rows.contains_key(row);
+                match self.client.cancel(*row) {
+                    Ok(record) => {
+                        // The row's Cancelled status first, so the model
+                        // reads whether it may have reached the remote
+                        // from it.
+                        while let Some(event) = self.client.next_event() {
+                            self.on_event(event, &mut updates);
                         }
+                        updates.push(Update::Cancelled {
+                            row: *row,
+                            restorable: record.is_some(),
+                        });
+                        if let Some(record) = record {
+                            if card {
+                                self.cancelled_cards.insert(*row);
+                            }
+                            self.cancelled.push_back(record);
+                            while self.cancelled.len() > CANCELLED_CAP {
+                                if let Some(gone) = self.cancelled.pop_front() {
+                                    self.cancelled_cards.remove(&gone.row());
+                                }
+                            }
+                        }
+                        Ok(())
                     }
-                    Ok(())
+                    Err(e) => Err(row_failure(&e)),
                 }
-                Err(e) => Err(row_failure(&e)),
-            },
+            }
             Command::Restore(row) => match self
                 .cancelled
                 .iter()
                 .position(|c| c.row() == *row)
-                .and_then(|at| self.cancelled.remove(at))
-            {
+                .and_then(|at| {
+                    self.cancelled_cards.remove(row);
+                    self.cancelled.remove(at)
+                }) {
                 None => Err(Failure::NoSuchRow),
                 Some(record) => match Box::pin(self.client.restore(record, now)).await {
                     Ok(restored) => {
@@ -1283,6 +1301,7 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
             },
             Command::ForgetCancelled(row) => {
                 self.cancelled.retain(|c| c.row() != *row);
+                self.cancelled_cards.remove(row);
                 Ok(())
             }
             Command::ForgetCopy(from) => {
@@ -1724,6 +1743,84 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
             Ok(None) => {}
             Err(e) => say(updates, Update::CardsNotRead(store_failure(&e))),
         }
+    }
+
+    /// The routes this identity holds an own card row on not yet Accepted
+    /// by remote transport, each with the later of the time the row was
+    /// written and the time of its last attempt (architect-cto's Q4,
+    /// 2026-12-02): what a replacement's count and its carry read as
+    /// `pending` (`HumanStore::share_again_matches`, `HumanStore::carry`;
+    /// `step_3_withdraws_the_held_card_rows_and_lets_go_of_their_undo`).
+    /// Read from the store, which keeps such a row until it is terminal:
+    /// a row on the wire counts, as a row step 3 withdraws does (§5.4,
+    /// "withdrawn or on its way").
+    ///
+    /// # Errors
+    /// The store's.
+    pub(crate) fn pending_card_routes(
+        &mut self,
+    ) -> Result<Vec<(TransportIdentity, EndpointId, u64)>, StoreError> {
+        let store = self.client.store_mut();
+        let rows = listing::walk(|after| store.pending_outbound_page(after, listing::limits()))?;
+        Ok(rows
+            .iter()
+            .filter_map(|row| {
+                let (peer, endpoint) = cards::own_card_route(row)?;
+                let at = row
+                    .last_attempt_at
+                    .map_or(row.created_at, |last| last.max(row.created_at));
+                Some((peer, endpoint, at))
+            })
+            .collect())
+    }
+
+    /// A replacement's step 3 (`design/2026-10-24-identity-key.md` §5.3):
+    /// every own card row this identity's client holds that is not on the
+    /// wire -- Not sent, and Sending not yet handed to the transport --
+    /// withdrawn with no Undo, and the Undo of every earlier Cancel of an
+    /// own card row let go, so its snackbar's Undo restores nothing
+    /// (`step_3_withdraws_the_held_card_rows_and_lets_go_of_their_undo`).
+    /// The model is told of that letting go first, and on its own, so a
+    /// card row's Cancel snackbar closes even where no row is left to
+    /// withdraw
+    /// (`step_3_closes_a_card_rows_cancel_snackbar_with_no_row_left`).
+    /// A row on the wire is left: it may still arrive. What the withdrawals
+    /// tell the identity's model comes back with whether every one held:
+    /// one refused stops the step there, those before it withdrawn.
+    pub(crate) fn withdraw_own_cards(&mut self) -> (Vec<Update>, Result<(), Failure>) {
+        let mut updates = Vec::new();
+        if let Err(e) = self.read_card_rows() {
+            return (updates, Err(store_failure(&e)));
+        }
+        // An Undo restores nothing from here on, whatever follows.
+        let cards = std::mem::take(&mut self.cancelled_cards);
+        self.cancelled.retain(|c| !cards.contains(&c.row()));
+        updates.push(Update::CardUndosWithdrawn);
+        let rows: Vec<RowId> = self
+            .card_rows
+            .keys()
+            .copied()
+            .filter(|row| !self.client.in_flight(*row))
+            .collect();
+        for row in rows {
+            match self.client.cancel(row) {
+                Ok(_) => {
+                    while let Some(event) = self.client.next_event() {
+                        self.on_event(event, &mut updates);
+                    }
+                    updates.push(Update::Cancelled {
+                        row,
+                        restorable: false,
+                    });
+                }
+                // Gone already: it reached a terminal status meanwhile.
+                Err(RowError::NoSuchRow) => {
+                    self.card_rows.remove(&row);
+                }
+                Err(e) => return (updates, Err(row_failure(&e))),
+            }
+        }
+        (updates, Ok(()))
     }
 
     /// The identity's own card, as the person edited it: held to the bounds
