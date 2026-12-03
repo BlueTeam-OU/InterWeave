@@ -111,9 +111,10 @@ impl Slots {
 
 /// A connection's place, shared by its task and its write half: the slot
 /// is released when BOTH the connection has ended (`end` has aborted its
-/// calls and closed its session, [`Place::ended`]) AND its write half is done
-/// (shut or dropped), at whichever comes second, and before that second
-/// one reaches the stream (`LOCAL-IPC.md` §Multiple clients, A 2026-12-02).
+/// calls and closed any session, or `run` refused it at `hello`;
+/// [`Place::ended`]) AND its write half is done (shut or dropped), at
+/// whichever comes second, and before that second one reaches the stream
+/// (`LOCAL-IPC.md` §Multiple clients, A 2026-12-02).
 ///
 /// At a client's orderly close the connection ends first -- the writer
 /// reads its control lane's end only once `end` has dropped the lane --
@@ -161,7 +162,7 @@ impl Place {
 
     /// The connection is no longer served: its calls are aborted and its
     /// session closed (an admin port, counting nothing, goes as `end`
-    /// returns).
+    /// returns), or `run` refused it at `hello` and served nothing.
     pub(crate) fn ended(&self) {
         self.mark(|state| state.ended = true);
     }
