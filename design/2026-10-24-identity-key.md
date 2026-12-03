@@ -454,8 +454,9 @@ dialog; on Android `AlertDialog`'s placement). In order:
   channel: after the replacement, this device's settings join those
   channels for no identity, and an identity holds one only by a Join
   of its own. The first identity is turned off and holds no session,
-  and the new identity is an added one, which joins nothing of
-  `channels.desired` (architect-cto's INFO 01a239b9, point 1, written
+  and the new identity is an added one, which joins none of the
+  channels `channels.desired` names (architect-cto's INFO 01a239b9,
+  point 1, written
   in #821). It is built with the first identity's replacement, not
   with the join;
 - actions **Cancel** (`Cancel`) and **Replace** (`KeyReplaceConfirm`).
@@ -1778,7 +1779,7 @@ blocked.
     `channels.desired` empty, or replacing an added identity, it does
     not. Setup: no added identity holds a stored join of that
     channel. After the replacement, no identity's session holds a join
-    of that channel until an identity joins it by its own act. Waits for
+    of that channel until it is joined with Join. Waits for
     the first identity's replacement (§9's preamble).
 
 ## 10. Strings
@@ -1847,7 +1848,7 @@ count.
 | `KeyReplaceOldNewer` | *proposed:* A newer version of InterWeave may be able to use this identity's key. To try to keep this identity, update InterWeave first. | §5.2, "possibly a newer version's"; must say the choice is the update or the replacement, and claim no more than *may* |
 | `KeyReplacePending` | *proposed:* In some conversations, this identity's card has not reached the contact yet. If InterWeave has not sent the card yet, replacing the identity cancels it. If InterWeave has already sent the card, it cannot be canceled, and the contact may still receive it. | §5.2, only when the old identity has own-card rows not yet Accepted by remote transport, and not when they cannot be read; must not promise a cancellation the client cannot make |
 | `KeyReplaceChannels` | *proposed:* The new identity starts with none of this identity's channels joined. You can join them again as the new identity. | §5.2, only when the old identity holds a stored join of a channel, and not when its stored joins cannot be read; must say: the new identity joins none of the old one's channels; the person can join again; names no channel |
-| `KeyReplaceDesired` | *proposed:* This device's settings join some channels automatically for this identity. After the replacement, they join them for none of your identities. To keep reading one, join it as the new identity. | §5.2, only when the identity replaced is the first and `channels.desired` names a channel; must say: the settings' channels are joined for no identity afterwards; an identity holds one only by its own Join; names no channel |
+| `KeyReplaceDesired` | *proposed:* This device's settings join some channels for this identity automatically. After the replacement, the settings join these channels for none of your identities. You can join them yourself as the new identity. | §5.2, only when the identity replaced is the first and `channels.desired` names a channel; must say: the settings' channels are joined for no identity afterwards; an identity holds one only by its own Join; names no channel |
 | `KeyReplaceConfirm` | *proposed:* Replace | §5.2 confirm |
 | `KeyReplacing` | *proposed:* Replacing {identity}… | §5.3 |
 | `KeyReplaced` | {new} has replaced {old}. Your contacts get the card of {new} only when you share that card with them. | §5.4, the new identity's page, that session only; must name both identities and that contacts get the new card only after a share; as `KeyReplaceBody`, never that they cannot see the identity before it |

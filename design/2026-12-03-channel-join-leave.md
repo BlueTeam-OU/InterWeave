@@ -297,7 +297,7 @@ identity's 64 stored joins (§6.2), not the device's limit (§14, Q1).
 
 - **The session's answer never came** (the call's time-out, the session
   lost during the call): the person is told `JoinFailed`: not joined,
-  no join was saved, and Join can be pressed again. No stored join was
+  no join was saved, and Join can be chosen again. No stored join was
   written, so no session that opens later joins the channel. When the
   session is still open, the client then ends the session's join, so
   that the session holds no join that the person was told did not
@@ -317,20 +317,21 @@ identity's 64 stored joins (§6.2), not the device's limit (§14, Q1).
 
 **Posts a failed Join took.** In both cases above, a post of the
 channel that reached the identity while the Join was in flight was
-committed (a Join in flight counts as its stored join) and stays as
-unread content does; no stored join is written. STATE.md rules this
-where the commit fails; for a lost answer it is architect-cto's INFO
-01a239b9, point 2. Such a
+committed (a Join in flight counts as the channel's stored join),
+and the post stays as unread content does; no stored
+join is written. STATE.md rules this where the commit fails; for a
+lost answer it is architect-cto's INFO 01a239b9, point 2. Such a
 channel is listed while it holds an unread or kept post, as a left
-channel is (§7.3), and drawn as one with two differences, since the
-identity never held it: its Chats row's second line ends with
+channel is (§7.3). The channel is drawn as a left channel is, with two
+differences, since the identity never held the channel: its Chats
+row's second line ends with
 `ChannelNotHeldTag` in place of `ChannelLeftTag`, and its
 conversation shows `ChannelNotHeldLine` in place of
 `ChannelLeftLine`, with **Join** (`JoinAction`) at its end, which runs
-§5.1 from step 4 for this ChannelId as Join again does. Its refusals
-show in that line as in §7.3, "Not joined:" then the reason; there,
-`JoinFailed` stays as it is, since it names Join, the button this line
-shows.
+§5.1 from step 4 for this ChannelId as Join again does. The refusals
+of this Join show in place of `ChannelNotHeldLine` as in §7.3: "Not
+joined:", then the reason. In this line, `JoinFailed` is shown
+unchanged, since its text names Join, the button this line shows.
 When the last such post is read and not kept, the channel leaves the
 list as a left channel does.
 
@@ -354,12 +355,13 @@ offered (the item is absent, not disabled) when:
   start" is architect-cto's ruling (REPLY to 01a23972, point 2);
   STATE.md at c331a6691 still says "the session's next open", and
   takes the ruling in a change after #820 (#821). The client's start
-  is the process's on the desktop and the command line, and the
-  service's on Android, where a stop and start of the service is a
-  new reading (architect-cto's INFO 01a239b9, point 3).
+  is the start of its process on the desktop and the command line,
+  and the start of its service on Android: each time the service
+  stops and starts again, the configuration is read again
+  (architect-cto's INFO 01a239b9, point 3).
 - the identity has already left the channel (§7.3);
-- the identity holds no stored join of the channel and never left it,
-  the channel being listed only for posts a failed Join took (§6.4).
+- the identity holds no stored join of the channel and never left it:
+  the channel is listed only for posts a failed Join took (§6.4).
   STATE.md offers Leave only for a channel a stored join stands for.
 
 A direct conversation's overflow never shows Leave.
@@ -450,8 +452,9 @@ person waiting for it, and its outcome is the last bullet's.
   step 4 for this ChannelId, with §5.2's feedback in the button and the
   refusals of §6 shown in that line in place of `ChannelLeftLine`,
   each as two texts: `JoinRefusedLead` ("Not joined:"), then its
-  reason. The id is not repeated there, since the conversation names
-  the channel. In that line, `JoinFailed` is replaced by
+  reason. Unlike on the Join page, no id is shown between the two
+  texts, since the open conversation already names the channel. In
+  that line, `JoinFailed` is replaced by
   `JoinAgainFailed`, which names Join again, the button the line
   shows.
 - **On Chats**, the conversation stays listed while it holds an unread
@@ -549,7 +552,7 @@ first is for a count of 1 and the second for any other count.
 | `JoinClose` | Close | back arrow's accessible name | closes without joining |
 | `Joining` | Joining {channel} | Join's accessible name while it runs | that it is under way |
 | `ChannelIdNeeded` | Type a channel ID. | under the field | the field is empty |
-| `JoinRefusedLead` | Not joined: | first of the three refusal texts on the Join page (§6), first of the two on the Join again line (§7.3) and on `ChannelNotHeldLine` (§6.4) | nothing was joined |
+| `JoinRefusedLead` | Not joined: | first of the three refusal texts on the Join page (§6), first of the two in a left channel's line (§7.3) and in a not-joined channel's line (§6.4) | nothing was joined |
 | `ChannelIdTooLong` | A channel ID has at most 128 characters. This one has {count}. | refusal reason | the limit and the count |
 | `ChannelIdFirst` | A channel ID starts with a letter or a digit. | refusal reason | what the first character must be |
 | `ChannelIdChar` | "{char}" at position {position} is not allowed in a channel ID. | refusal reason, for any character but a space | which character, and where |
@@ -559,8 +562,8 @@ first is for a count of 1 and the second for any other count.
 | `JoinNoSession` / `JoinNoSessionAs` | You are not connected now. Try again when you are connected. / {identity} is not connected now. Try again when {identity} is connected. | refusal reason (§6.1) | not connected now; nothing was joined |
 | `JoinLimit` / `JoinLimitAs` | You have joined as many channels as you can. Leave one to join another. / {identity} has joined as many channels as one identity can join. Leave one to join another. | in place of Join (§6.2) | the limit is this identity's; leaving one frees room; no number |
 | `JoinRefusedSession` | This device could not join the channel. Nothing was saved. | refusal reason (§6.3) | refused; nothing saved |
-| `JoinFailed` | Nothing was saved. Choose Join to try again. | under the field (§6.4); in `ChannelNotHeldLine` after "Not joined:" (§6.4) | no join saved; Join again is safe; "not joined" is said by `JoinRefusedLead` before it (§6); must not deny the posts §6.4 keeps, which a conversation of the channel may show beside it |
-| `JoinAgainFailed` | Nothing was saved, so it is safe to choose Join again. | in a left channel's line, in place of `ChannelLeftLine` (§7.3) | as `JoinFailed`, naming Join again, the only button there; must not deny the posts §6.4 keeps |
+| `JoinFailed` | *proposed:* The join was not saved. Choose Join to try again. | under the field (§6.4); in a not-joined channel's line, in place of `ChannelNotHeldLine`, after "Not joined:" (§6.4) | no join saved; Join again is safe; "not joined" is said by `JoinRefusedLead` before it (§6); must not deny the posts §6.4 keeps, which a conversation of the channel may show beside it |
+| `JoinAgainFailed` | *proposed:* The join was not saved, so it is safe to choose Join again. | in a left channel's line, in place of `ChannelLeftLine` (§7.3) | as `JoinFailed`, naming Join again, the only button there; must not deny the posts §6.4 keeps |
 | `ConfirmJoined` | Joined {channel} | snackbar | it worked |
 | `ChannelNoPostsYet` | No posts yet | an empty channel's row and conversation | joined, nothing yet; not an error |
 | `LeaveChannel` | Leave channel | overflow item | the act |
@@ -660,16 +663,16 @@ observable on the running build, on the desktop and on Android.
    and B has no stored join of it: the client did not retry the join
    on its own.
 8. With the store made to refuse the stored join's commit, `JoinFailed` shows,
-   and the session holds no join of the channel afterwards. The same
-   seam under Join again on a left channel shows "Not joined:" then
-   `JoinAgainFailed`, and never `JoinFailed`.
+   and the session holds no join of the channel afterwards. With the
+   store refusing the commit in the same way, Join again on a left
+   channel shows "Not joined:",
+   then `JoinAgainFailed`, and never `JoinFailed`.
 8b. With the store made to hold the stored join's commit until a post
-   of the channel has been taken, and then to refuse it: after
-   `JoinFailed`, the post is in the identity's
-   Chats as an unread post of the channel, whose row ends with
-   `ChannelNotHeldTag`, and whose conversation shows
-   `ChannelNotHeldLine` with Join; its overflow offers no Leave; no
-   stored join exists.
+   of the channel has been taken, and then to refuse the commit: after
+   `JoinFailed`, the channel is in the identity's Chats with the post
+   unread. The channel's row ends with `ChannelNotHeldTag`, its
+   conversation shows `ChannelNotHeldLine` with Join, and its overflow
+   offers no Leave. No stored join exists.
 9. Leave under B: the dialog shows `LeaveKeepsUnread` and
    `LeaveKeepsKept` with B's unread and kept counts, `LeavePending`
    with the count of B's posts not yet sent to the channel (absent
@@ -686,15 +689,16 @@ observable on the running build, on the desktop and on Android.
    shown until it is closed; after it is closed, the channel's Chats
    row is there only if something unread or kept remains, and the same
    holds after a restart.
-9a. Join again refused. Setup, as in 11, so that it does not depend
-   on whether a channel two identities joined counts once: with two
-   identities held, B leaves a channel that no other identity has
-   joined; then `max_subscriptions` is set to the number of distinct
-   channels the device holds after that Leave (each channel once,
-   `channels.desired` included), and the transport restarted so that
-   the limit takes effect: on the desktop the daemon and the client,
-   on Android the app with its service stopped. The left conversation
-   stays listed across it (an unread post in it). Join
+9a. Join again refused. The setup is as in 11, so that the result
+   does not depend on whether a channel that two identities joined
+   counts once. With two identities held, B leaves a channel that no
+   other identity has joined. Then `max_subscriptions` is set to the
+   number of distinct channels the device holds after that Leave (each
+   channel once, `channels.desired` included), and the transport is
+   restarted so that the limit takes effect: on the desktop, the
+   daemon and the client; on Android, the app, with its service
+   stopped. The left conversation stays listed across the restart,
+   since it holds an unread post. Join
    again on it shows, in place of `ChannelLeftLineAs`, "Not joined:"
    followed by `JoinRefusedSession`'s text, with no id between them,
    and writes nothing.
@@ -740,8 +744,8 @@ observable on the running build, on the desktop and on Android.
   says it takes none of the old identity's joins, and its confirmation
   says so: `KeyReplaceChannels`, added to identity-key §5.2 with its
   acceptance item 42 (§14, Q3). Where the first identity is replaced
-  and `channels.desired` names a channel, it also says that the
-  settings join those channels for no identity afterwards:
+  and `channels.desired` names a channel, the confirmation also says
+  that afterwards the settings join those channels for no identity:
   `KeyReplaceDesired` with item 43 (architect-cto's INFO 01a239b9,
   point 1), built with the first identity's replacement.
 
