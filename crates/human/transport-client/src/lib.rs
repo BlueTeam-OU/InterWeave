@@ -34,7 +34,7 @@ pub use client::{
     AssertingBinding, CancelledSend, ClientConfig, OPEN_WAIT_MS, STATUS_WAIT_MS, SessionBinding,
     TransportClient, WallClock,
 };
-pub use endpoint_admin::{DefaultChange, DefaultEnd, EndpointsRead, ListFailed};
+pub use endpoint_admin::{DefaultChange, DefaultEnd, EnabledChange, EndpointsRead, ListFailed};
 pub use identity_add::{
     AddOutcome, AliasRule, Ended, FormAdd, KeptBecause, Left, Local, PendingAddStore, SeedAsk,
     Settle, Settled,

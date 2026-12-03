@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Andrea Benetton
-//! The endpoint list and the default's change the identities' pages
-//! ask (`design/2026-10-21-contact-cards.md` §5.2, Make default;
-//! `LOCAL-IPC.md`, `admin.endpoints.list` and `set_default`), over a
-//! scripted admin port. Everything the client did on the port goes to
-//! one log in the order it was done. Isolation only: what the daemon's
-//! list and default's change do is proved beside it.
+//! The endpoint list, the default's change and an endpoint turned on or
+//! off, as the identities' pages ask them
+//! (`design/2026-10-21-contact-cards.md` §5.2, Make default and Turn off
+//! this identity; `LOCAL-IPC.md`, `admin.endpoints.list`, `set_default`
+//! and `set_enabled`), over a scripted admin port. Everything the client
+//! did on the port goes to one log in the order it was done. Isolation
+//! only: what the daemon's list and changes do is proved beside it.
 
 #![allow(clippy::expect_used, clippy::panic, clippy::unwrap_used)]
 
@@ -16,7 +17,7 @@ use std::task::Poll;
 use std::time::Duration;
 
 use interweave_human_transport_client::{
-    ADD_WAIT_MS, DefaultChange, DefaultEnd, EndpointsRead, ListFailed,
+    ADD_WAIT_MS, DefaultChange, DefaultEnd, EnabledChange, EndpointsRead, ListFailed,
 };
 use interweave_local_client_api::{
     AdminBinding, AdminCapability, AdminPort, AdminStatus, EndpointAddChange, EndpointAdminView,
@@ -37,6 +38,8 @@ enum Step {
     Listed,
     /// `admin.endpoints.set_default` asked.
     SetDefault(Option<EndpointId>),
+    /// `admin.endpoints.set_enabled` asked.
+    SetEnabled(EndpointId, bool),
 }
 
 /// How the next call of a kind is answered.
@@ -58,6 +61,8 @@ struct Script {
     listed: Vec<EndpointAdminView>,
     /// The next default changes' answers; once empty, done.
     defaults: VecDeque<Reply<Result<(), TransportError>>>,
+    /// The next enabled changes' answers; once empty, done.
+    enables: VecDeque<Reply<Result<Option<Generation>, TransportError>>>,
 }
 
 #[derive(Clone, Default)]
@@ -187,10 +192,14 @@ impl AdminPort for ScriptedPort {
     }
     fn set_endpoint_enabled(
         &self,
-        _: EndpointId,
-        _: bool,
+        endpoint: EndpointId,
+        enabled: bool,
     ) -> impl Future<Output = Result<Option<Generation>, TransportError>> + Send {
-        unsupported()
+        let answer = self.log.with(|s| {
+            s.steps.push(Step::SetEnabled(endpoint, enabled));
+            s.enables.pop_front().unwrap_or(Reply::Now(Ok(None)))
+        });
+        reply(answer)
     }
     fn trust(&self) -> impl Future<Output = Result<TrustAdminView, TransportError>> + Send {
         unsupported()
@@ -424,4 +433,130 @@ fn a_default_change_whose_answer_is_lost_is_read_back() {
         "the list read back did not answer in its own wait"
     );
     assert_eq!(log.take(), steps);
+}
+
+/// `view` on or off.
+fn view_on(endpoint: &EndpointId, on: bool) -> EndpointAdminView {
+    EndpointAdminView {
+        enabled: on,
+        ..view(endpoint, false)
+    }
+}
+
+/// An endpoint turned on or off: `set_enabled` asked with the value
+/// wanted on a connection of its own, done on its answer; refused by name
+/// -- `EndpointUnknown`, or `InvalidArgument` for a result the composed
+/// profile would refuse, nothing written -- or not sent, it changed
+/// nothing, and no list is read back. Mutation: `InvalidArgument` read
+/// back as a lost answer -- a list is read.
+#[test]
+fn an_enabled_change_is_done_or_refused_by_name() {
+    let (log, binding) = admins();
+    let anna = endpoint_id("anna");
+    for on in [false, true] {
+        let set = vec![
+            Step::Opened(endpoints()),
+            Step::SetEnabled(anna.clone(), on),
+            Step::Closed,
+        ];
+        let mut change = EnabledChange::new(Arc::clone(&binding), anna.clone(), on, 0);
+        assert_eq!(change.endpoint(), &anna);
+        assert_eq!(change.on(), on);
+        assert!(log.steps().is_empty(), "nothing is sent until the poll");
+        assert_eq!(change.poll(0), Some(DefaultEnd::Set));
+        assert_eq!(log.take(), set, "made, its connection closed");
+        assert!(!change.is_running());
+        assert_eq!(change.poll(1), None);
+
+        for refusal in [
+            TransportError::EndpointUnknown,
+            TransportError::InvalidArgument,
+        ] {
+            log.with(|s| s.enables.push_back(Reply::Now(Err(refusal))));
+            let mut change = EnabledChange::new(Arc::clone(&binding), anna.clone(), on, 0);
+            assert_eq!(change.poll(0), Some(DefaultEnd::Refused), "{refusal:?}");
+            assert_eq!(log.take(), set, "{refusal:?}: no list is read back");
+        }
+    }
+    log.with(|s| s.open_fails = Some(TransportError::BackendUnavailable));
+    let mut change = EnabledChange::new(Arc::clone(&binding), anna, false, 0);
+    assert_eq!(change.poll(0), Some(DefaultEnd::Refused), "not sent");
+    assert!(log.take().is_empty());
+}
+
+/// A Turn off or Turn on whose answer is lost -- `Internal`, another
+/// error, or none within the wait -- is read back: the endpoint listed on
+/// or off as asked is done, a list that answers otherwise refused, and a
+/// list that does not answer not known, never refused. Mutation: the read
+/// back taking any row of the endpoint as made -- a list naming it still
+/// on ends a Turn off done.
+#[test]
+fn an_enabled_change_whose_answer_is_lost_is_read_back() {
+    let anna = endpoint_id("anna");
+    let bert = endpoint_id("bert");
+    let lost = |error: Option<TransportError>,
+                list: Reply<Result<Vec<EndpointAdminView>, TransportError>>| {
+        let (log, binding) = admins();
+        log.with(|s| {
+            s.enables
+                .push_back(error.map_or(Reply::Holds, |e| Reply::Now(Err(e))));
+            s.lists.push_back(list);
+        });
+        (log, EnabledChange::new(binding, anna.clone(), false, 0))
+    };
+    let mut steps = vec![
+        Step::Opened(endpoints()),
+        Step::SetEnabled(anna.clone(), false),
+        Step::Closed,
+    ];
+    steps.extend(one_list());
+
+    let off = || Reply::Now(Ok(vec![view_on(&bert, true), view_on(&anna, false)]));
+    let (log, mut change) = lost(Some(TransportError::Internal), off());
+    assert_eq!(change.poll(0), Some(DefaultEnd::Set), "listed off");
+    assert_eq!(log.take(), steps);
+
+    let (_, mut change) = lost(
+        Some(TransportError::BackendUnavailable),
+        Reply::Now(Ok(vec![view_on(&bert, false), view_on(&anna, true)])),
+    );
+    assert_eq!(
+        change.poll(0),
+        Some(DefaultEnd::Refused),
+        "listed on: not made"
+    );
+
+    let (_, mut change) = lost(
+        Some(TransportError::Internal),
+        Reply::Now(Ok(vec![view_on(&bert, false)])),
+    );
+    assert_eq!(
+        change.poll(0),
+        Some(DefaultEnd::Refused),
+        "the list does not hold it"
+    );
+
+    let (_, mut change) = lost(
+        Some(TransportError::Internal),
+        Reply::Now(Err(TransportError::BackendUnavailable)),
+    );
+    assert_eq!(change.poll(0), Some(DefaultEnd::Unknown));
+
+    let (log, mut change) = lost(None, off());
+    assert_eq!(change.poll(0), None);
+    assert_eq!(change.poll(ADD_WAIT_MS - 1), None);
+    assert_eq!(
+        change.poll(ADD_WAIT_MS),
+        Some(DefaultEnd::Set),
+        "no answer within the wait, read back"
+    );
+    assert_eq!(log.take(), steps);
+
+    let (_, mut change) = lost(Some(TransportError::Internal), Reply::Holds);
+    assert_eq!(change.poll(10), None);
+    assert_eq!(
+        change.poll(10 + ADD_WAIT_MS),
+        Some(DefaultEnd::Unknown),
+        "the list read back did not answer in its own wait"
+    );
 }
