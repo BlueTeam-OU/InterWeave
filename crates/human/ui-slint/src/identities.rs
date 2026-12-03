@@ -36,12 +36,16 @@ use crate::{Input, Shared, View, enqueue};
 /// item's focus key after "own-".
 pub(crate) const ADD_ANOTHER_ITEM: &str = "add-another";
 const MAKE_DEFAULT_ITEM: &str = "make-default";
+const TURN_OFF_ITEM: &str = "turn-off";
+const TURN_ON_ITEM: &str = "turn-on";
 const REMOVE_ITEM: &str = "remove";
 
 /// The key an overflow item of `item` names.
 pub(crate) const fn item_key(item: PageItem) -> &'static str {
     match item {
         PageItem::MakeDefault => MAKE_DEFAULT_ITEM,
+        PageItem::TurnOff => TURN_OFF_ITEM,
+        PageItem::TurnOn => TURN_ON_ITEM,
         PageItem::Remove => REMOVE_ITEM,
     }
 }
@@ -325,6 +329,8 @@ impl IdentityViews {
             let intent = match item.as_str() {
                 ADD_ANOTHER_ITEM => Some(IdentityIntent::AddAnother),
                 MAKE_DEFAULT_ITEM => named().map(IdentityIntent::MakeDefault),
+                TURN_OFF_ITEM => named().map(IdentityIntent::TurnOff),
+                TURN_ON_ITEM => named().map(IdentityIntent::TurnOn),
                 REMOVE_ITEM => named().map(IdentityIntent::Remove),
                 _ => None,
             };
