@@ -405,7 +405,8 @@ impl Daemon {
     /// (`two_hosts`, 2026-12-03). The admin socket is accepted by the same
     /// server task (`serve_handing_over`), so it is not probed apart: a
     /// connect to it would hold an admin slot until the server read its
-    /// end, against a budget a caller may measure next.
+    /// end, against a budget a caller may measure next
+    /// (`serving_waits_for_an_answer_not_a_connect`).
     ///
     /// What counts as an answer: the hello's response, or the server's
     /// `close` with any code but the two below. What does not:
@@ -706,8 +707,8 @@ mod tests {
     /// its runtime starts -- keep it waiting; the same probe answered with
     /// one `close` ends the wait (the positive control). The answer goes
     /// to the connection already in the backlog, so the wait opened one
-    /// probe and not one per poll; and that probe's hello claims no
-    /// endpoint and asks for no capability.
+    /// probe and not one per poll, and none on the admin socket; and that
+    /// probe's hello claims no endpoint and asks for no capability.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn serving_waits_for_an_answer_not_a_connect() {
         use std::io::Read as _;
@@ -717,7 +718,7 @@ mod tests {
         let data = home.data_socket();
         super::private_dir(data.parent().expect("a directory"));
         let data = UnixListener::bind(&data).expect("the data socket");
-        let _admin = UnixListener::bind(home.admin_socket()).expect("the admin socket");
+        let admin = UnixListener::bind(home.admin_socket()).expect("the admin socket");
         let (log, stderr) = new_daemon_log(home.root.path());
         let child = std::process::Command::new("sleep")
             .arg("60")
@@ -766,6 +767,15 @@ mod tests {
                 next.as_ref()
                     .is_err_and(|e| e.kind() == std::io::ErrorKind::WouldBlock),
                 "a second probe was waiting: {next:?}"
+            );
+            // And nothing on the admin socket: the wait never connects to
+            // it, so it holds no admin slot.
+            admin.set_nonblocking(true).expect("non-blocking");
+            let held = admin.accept().map(|_| ());
+            assert!(
+                held.as_ref()
+                    .is_err_and(|e| e.kind() == std::io::ErrorKind::WouldBlock),
+                "the wait connected to the admin socket: {held:?}"
             );
         });
         tokio::time::timeout(std::time::Duration::from_secs(10), waiting)
