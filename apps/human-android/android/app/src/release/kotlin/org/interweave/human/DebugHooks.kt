@@ -8,7 +8,7 @@ import android.content.Intent
 /** The release build has no test hooks: the debug source set's are its own. */
 internal object DebugHooks {
     @Suppress("UNUSED_PARAMETER")
-    fun register(service: Service, restart: () -> Unit): () -> Unit = {}
+    fun register(service: Service, restart: () -> Unit, stop: () -> Unit, start: () -> Unit): () -> Unit = {}
 
     @Suppress("UNUSED_PARAMETER")
     fun fromLaunch(intent: Intent?) {}

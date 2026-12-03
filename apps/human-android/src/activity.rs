@@ -14,11 +14,14 @@ use std::time::{Duration, Instant};
 use interweave_human_android_platform::start_rules::StartRules;
 use interweave_human_android_platform::{ServiceHost, ViewLink, ViewSide, onboarding};
 use interweave_human_app_core::{Failure, ModelSide, Opener, Problem, Surface, Update};
-use interweave_human_ui_model::{IdentityIntent, RuntimeHost, UiModel, ViewEvent, WindowEvent};
+use interweave_human_ui_model::{
+    AddIntent, IdentityIntent, RuntimeHost, UiModel, ViewEvent, WindowEvent,
+};
 use interweave_human_ui_slint::{
     ActivityEvent, AndroidApp, ClipMark, PeerIdClipboard, PhotoPick, PhotoRequest, ShowOpen,
     TouchSettings, View, after, defer, init_android, invoke_on_window,
 };
+use interweave_transport_api::EndpointId;
 
 use crate::jni::{PROFILE, log};
 
@@ -66,6 +69,41 @@ impl Surface for AndroidSurface {
     // `ViewSide::take_identity_acts`).
     fn take_identity_intents(&mut self) -> Vec<IdentityIntent> {
         self.0.borrow_mut().take_identity_intents()
+    }
+
+    // An unsaved edit holds the switch until the person answers
+    // (cards §5.2; `ModelSide::take_identity_acts`).
+    fn unsaved_edit(&self) -> bool {
+        self.0.borrow().unsaved_edit()
+    }
+
+    // The view holds the old front's open conversation, composer text and
+    // pages, which the next render would otherwise draw over the new
+    // front's model; what closing those pages tells the old front's model
+    // goes back to it, as on the desktop.
+    fn front_changed(
+        &mut self,
+        _old: &EndpointId,
+        _new: &EndpointId,
+        left: &UiModel,
+    ) -> Vec<ViewEvent> {
+        self.0.borrow_mut().front_changed(left)
+    }
+
+    // The add form's presses, which the model side turns into the acts
+    // of the roster's add (`ViewSide::take_add_acts`).
+    fn take_add_intents(&mut self) -> Vec<AddIntent> {
+        self.0.borrow_mut().take_add_intents()
+    }
+
+    // The page of an identity behind the front, drawn from its own model
+    // and carried out as it (`ViewSide::page_turn`).
+    fn render_page(&mut self, model: &UiModel) {
+        self.0.borrow_mut().render_page(model);
+    }
+
+    fn take_page_events(&mut self, model: &UiModel) -> Vec<ViewEvent> {
+        self.0.borrow_mut().take_page_events(model)
     }
 }
 
@@ -562,6 +600,10 @@ struct Root {
     view: Rc<RefCell<View>>,
     side: ViewSide<AndroidSurface, AndroidOpener>,
     link: ViewLink,
+    /// The front's index as the trace last said it, so a line comes at
+    /// the attach and at each change and not at every turn.
+    #[cfg(feature = "ui-trace")]
+    traced_front: Option<usize>,
 }
 
 impl Root {
@@ -595,9 +637,30 @@ impl Root {
                     side.connect_owed();
                 }
                 side
-            }),
+            })
+            // The Service's roster is always given its add factory
+            // (`service.rs`, `Roster::adding`): every model made, at an
+            // attach and at each change of the running state, can add
+            // and carries the pages behind the front
+            // (`ViewSide::adding`).
+            .adding(),
             view,
             link,
+            #[cfg(feature = "ui-trace")]
+            traced_front: None,
+        }
+    }
+
+    /// The identity in front, in the debug trace: once it is known, and
+    /// again at each switch (`ViewSide::front_index`).
+    #[cfg(feature = "ui-trace")]
+    fn trace_front(&mut self) {
+        let index = self.side.front_index();
+        if index.is_some() && index != self.traced_front {
+            self.traced_front = index;
+            if let Some(index) = index {
+                log(&interweave_human_ui_slint::front_line(index));
+            }
         }
     }
 
@@ -672,10 +735,9 @@ impl Root {
         if let Some(problem) = self.side.take_held_refused() {
             log(&format!("the identities held were not taken: {problem:?}"));
         }
-        // What an add act or a settle came to, by class: no Android
-        // screen sends an add act or shows its answer yet (the add form is
-        // a later change, plan section 30's note of 2026-11-27), so the
-        // platform log is where a settle at the start is seen.
+        // What an add act or a settle came to, by class, for the platform
+        // log: the form and the list show what concerns them, and a
+        // settle at the start, told with no form open, is seen only here.
         for class in self.side.take_add_classes() {
             log(&format!("identity add: {class}"));
         }
@@ -708,11 +770,19 @@ impl Root {
         if self.side.take_identity_acts(|crossing| hub.cross(crossing)) {
             log("a command found no running network service");
         }
+        #[cfg(feature = "ui-trace")]
+        self.trace_front();
         // The front's commands, by name once the hub said what the facade
         // holds: before that the one model is the front's, whichever it
         // is (android-platform's `ToFacade::Command`).
         let front = self.side.side().front().cloned();
         let now = u64::try_from(EPOCH.elapsed().as_millis()).unwrap_or(u64::MAX);
+        // The list's and the form's acts, in the person's order -- the
+        // list's Add just taken among them -- before the turn, whose
+        // render then shows what they did to the form.
+        if self.side.take_add_acts(|act| hub.add(act)) {
+            log("an identity add found no running network service");
+        }
         let held = crate::onboard::held_start().is_some();
         let turned = rules().turn(&mut self.side, held, opened, now);
         if turned.started {
@@ -735,6 +805,11 @@ impl Root {
                     why: Failure::ServiceStopped,
                 });
             }
+        }
+        // The page of an identity behind the front, drawn from its own
+        // model; what the person did there is carried out as it.
+        if self.side.page_turn(|crossing| hub.cross(crossing)) {
+            log("a command found no running network service");
         }
         for problem in self.side.side_mut().take_problems() {
             match problem {

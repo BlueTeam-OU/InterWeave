@@ -36,8 +36,8 @@ pub use client::{
 };
 pub use endpoint_admin::{DefaultChange, DefaultEnd, EndpointsRead, ListFailed};
 pub use identity_add::{
-    AddOutcome, AliasRule, Ended, FormAdd, KeptBecause, Left, Local, PendingAddStore, SeedAsk,
-    Settle, Settled,
+    AddOutcome, AliasRule, Ended, FormAdd, FormParked, KeptBecause, Left, Local, PendingAddStore,
+    SeedAsk, Settle, Settled,
 };
 pub use identity_remove::{
     IdentityRows, KeysTaken, Removal, RemoveEnd, RowsDeleted, RowsKept, Stopped, begin_remove,
