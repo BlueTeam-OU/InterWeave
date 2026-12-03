@@ -46,7 +46,7 @@ What part 2 adds and changes (§10): added `KeyReplace`,
 `KeyReplaceUnfinished`, `KeyReplaceTrustFull`, `KeyReplaceTrustFullRemove`,
 `KeyReplaceTrustFullOutside`, `KeyReplaceTrustFullInherited`, `KeyReplaceFinish`,
 `KeyReplaceFinishTitle`, `KeyReplaceUnknown`, `KeyReplaceNewKeyMissing`, `KeyReplaceOpenNew`,
-`KeyReplaceNewRemove`, `KeyShareAgainDone`; brought back changed: `KeyShareAgainTitle`; reused
+`KeyReplaceNewRemove`, `KeyReplaceRefused`, `KeyShareAgainDone`; brought back changed: `KeyShareAgainTitle`; reused
 unchanged from `design/2026-11-04-identities.md` §7: `IdentityRemoveLoses`,
 `IdentityRemoveKey`, `IdentityRemoveMayHaveReached`,
 `IdentityRemoveOthersKeep`. The other retired keys stay retired.
@@ -472,7 +472,8 @@ already have been shared cannot be taken back.
 
 ### 5.3 Doing it
 
-Confirm: the dialog closes, and the block shows `KeyReplacing`
+Confirm (unless it is refused before step 1, §5.4): the dialog
+closes, and the block shows `KeyReplacing`
 ("Replacing {identity}…") with an indeterminate progress indicator in
 place of its actions, for as long as it takes. It is not cancellable:
 a half-done replacement is the one outcome the step must not leave
@@ -652,7 +653,8 @@ already knows**:
   the client reads nothing from such a list: it **settles** the record by
   sending the same add again, with the key at the new identity's key
   path, at the app's next open and whenever Replace is pressed on the
-  old identity. The add sent again makes its alias again, as step 1
+  old identity (unless that press is refused before the settle
+  starts, §5.4). The add sent again makes its alias again, as step 1
   made it, from the old identity's card name as it is then, since the
   record holds no alias (ADR-0061 decision 7, A 2026-11-26 (ii)).
   Two cases end in the `refused` item below, which discards the
@@ -1123,10 +1125,12 @@ its cause:
 - the `replaces` records cannot be read;
 - the client holds no key factory;
 - a replacement, a settle or a Remove runs on this client. While one
-  runs, no identity's page offers Replace or Finish replacing (as
-  built in #819), so the press that reaches this cause is a dialog
-  confirmed after one started, such as a settle that the clean-up
-  rule started for another identity while this dialog was open;
+  runs for an identity the client holds, no identity's page offers
+  Replace or Finish replacing (as built in #819). A press can still
+  reach this cause: a dialog confirmed after one started, such as a
+  settle that the clean-up rule started for another identity while
+  this dialog was open, or a press while a settle runs for an old
+  identity that the client does not hold;
 - the identity is one for which no page offers the action: the first
   identity where §5.1 does not offer the action, a partly removed
   identity (§5.3), the new identity of a record (§5.3), or an
@@ -1135,8 +1139,10 @@ its cause:
 
 `KeyReplaceRefused` is shown in `error`, under the actions: its
 Replace form after Replace, and its Finish replacing form after Finish
-replacing. `KeyReplacing` is not shown, and the actions stay as they
-were. The block's other lines stay too: `KeyReplaceUnfinished`,
+replacing. Where the block draws no action at that moment (another
+act runs, or the action is not offered on this page), the line is the
+block's last line. `KeyReplacing` is not shown, and the actions stay
+as they were. The block's other lines stay too: `KeyReplaceUnfinished`,
 `KeyReplaceTrustFull` and its kin, and `KeyReplaceUnknown` are still
 true, since nothing was written. The new line is placed before
 `KeyReplaceUnknown`. The new line takes the place of one line only,
@@ -1250,7 +1256,7 @@ be used" (not on a partly removed identity's row, §4.2). §4.3's sheet: title, 
 | replaced | after the switch to the new identity (§5.4, no transition), the `KeyReplaced` line on its card page, which is announced by being focused, not again | keyboard; screen reader |
 | step 5 stopped after the old identity's rows were deleted (§5.3; under Replace or Finish replacing) | as "replaced": `KeyReplaced` on {new}'s card page, announced by being focused; the snackbar `IdentityRemoveUnfinishedRows` takes no focus and is announced once, after `KeyReplaced` | keyboard; screen reader reads `KeyReplaced`, then the snackbar, once each |
 | the replacement failed | `KeyReplaceFailed`, announced by being focused, not again | keyboard; screen reader |
-| Replace confirmed, Replace pressed while a record is kept, or Finish replacing pressed or confirmed, and refused before step 1 or a settle starts (§5.4, "Refused before step 1"), the first press or a later one | `KeyReplaceRefused`, announced by being focused, not again; it is placed under the actions, so Shift+Tab reaches the action pressed and Tab the next line or control | keyboard; screen reader |
+| Replace confirmed, Replace pressed while a record is kept, or Finish replacing pressed or confirmed, and refused before step 1 or a settle starts (§5.4, "Refused before step 1"), the first press or a later one | `KeyReplaceRefused`, announced by being focused, not again; it is placed under the actions, so Shift+Tab reaches the action pressed and Tab the next line or control; where the block draws no action (§5.4), it is the block's last line, so Shift+Tab reaches the block's line before it and Tab the page's next control | keyboard; screen reader |
 | Replace pressed while a record names the old identity (§5.3, settling), and not refused before the settle starts (the row above) | the block's progress line, as while `KeyReplacing` shows; then as `added`/`unchanged` (the `KeyReplaceUnfinished` row below), `refused` (as "the replacement failed") or kept (the next row) | keyboard; screen reader announces `KeyReplacing` once |
 | a settle ended with the record kept | `KeyReplaceUnknown`, announced by being focused, not again; it is placed under the actions, so Shift+Tab reaches Replace and Tab the page's next control | keyboard; screen reader |
 | the old identity's page opened while a settle at the app's open runs | the page title, as §4.1; the progress line is read in order and announced once when the settle ends, with the line it ends on | keyboard; screen reader |
@@ -1422,7 +1428,7 @@ Items 1, 6 and 19's "no action" describe part 1's interim. With
 part 2 built, every kind that shows `KeyNoNewKey` also shows Replace
 with a new identity after it wherever §5.1 offers Replace, and item 21
 replaces "no action" in items 1, 6 and 19 there.
-Items 21–43 are part 2's. On a client that does not yet offer Replace
+Items 21–44 are part 2's. On a client that does not yet offer Replace
 on the first identity (§5.1, ruling 6 of REPLY 01a237a6-be74), the
 first identity's page shows part 1's interim as items 1, 6 and 19
 say, and every run that expects Replace on the first identity is
@@ -1846,11 +1852,20 @@ blocked.
       settle's add);
     - Replace on the new identity of a kept record, sent by a seam
       past the page that does not offer it.
-    In each run, Replace confirmed shows `KeyReplaceRefused`'s Replace
-    form under the actions, in `error`, focused, and Replace still
-    offered. No `KeyReplacing` is shown. There is no key file at any
-    new key path, no record, no administrative add in the client's
-    log, and no new identity listed.
+    In each run, Replace confirmed (in the fourth, sent) shows
+    `KeyReplaceRefused`'s Replace form, in `error`, focused, and no
+    `KeyReplacing`. The press leaves no key file, record,
+    administrative add (in the client's log) or listed identity beyond
+    those present before it. Where the line stands and what the block
+    offers:
+    - first and second runs: under the actions, Replace still
+      offered;
+    - third run: the block's last line, no action offered while the
+      held settle runs; Shift+Tab reaches the block's line before it;
+      once the seam lets the settle end, Replace is offered again;
+    - fourth run: the block's last line, after
+      `KeyReplaceNewRemove` where that shows; no Replace offered,
+      before or after.
     Then, in the first run:
     - Replace pressed and confirmed again: the line is shown again and
       focused again.
