@@ -526,28 +526,51 @@ class NetworkService : Service() {
      */
     private fun relayNotices() {
         val manager = getSystemService(NotificationManager::class.java)
-        // What the shade shows is reconciled with the plan, not only with
-        // what this process posted: a process that died left its
-        // notifications (and their summary) in the shade, and the first
-        // plan cancels whichever of them it no longer holds.
-        var posted: Set<String> = manager.activeNotifications
-            .filter { it.id == MESSAGES_ID }
-            .mapNotNull { it.tag }
-            .toSet()
-        val relay = Native.beginNotices()
-        // The first answer is the plan as it is now, not the next change:
-        // in a new process nothing changes until an arrival, and what a
-        // dead one left would stay while its identity is read in a
-        // focused window.
-        posted = post(manager, NoticePlan.parse(Native.noticesNow()), posted)
+        // Every post and cancel of a relay is made under [noticeLock],
+        // together with the check that the relay is still the current
+        // one, and a new relay's start takes the same lock: a check made
+        // outside it can be passed by a relay that a newer one supersedes
+        // before its post lands, and the old post would then replace the
+        // newer relay's notification or its cancel withdraw the newer
+        // relay's tags. Only the blocking wait is outside it, so a newer
+        // relay is never kept waiting on an older one's wait.
+        val (relay, first) = synchronized(noticeLock) {
+            val relay = Native.beginNotices()
+            // What the shade shows is reconciled with the plan, not only
+            // with what this process posted: a process that died left its
+            // notifications (and their summary) in the shade, and the
+            // first plan cancels whichever of them it no longer holds.
+            // Read after the start, so a superseded relay's last post is
+            // not in what this one reads.
+            val shown: Set<String> = manager.activeNotifications
+                .filter { it.id == MESSAGES_ID }
+                .mapNotNull { it.tag }
+                .toSet()
+            // The first answer is the plan as it is now, not the next
+            // change: in a new process nothing changes until an arrival,
+            // and what a dead one left would stay while its identity is
+            // read in a focused window.
+            Pair(relay, post(manager, NoticePlan.parse(Native.noticesNow()), shown))
+        }
+        var posted: Set<String> = first
         while (alive && Native.noticesCurrent(relay)) {
             // A newer loop (a Service made again) makes this one's wait
             // answer null without taking the change it would have.
             val plan = Native.waitNotices(relay, NOTICE_WAIT_MS) ?: continue
-            posted = post(manager, NoticePlan.parse(plan), posted)
+            val mine = synchronized(noticeLock) {
+                if (Native.noticesCurrent(relay)) {
+                    posted = post(manager, NoticePlan.parse(plan), posted)
+                    true
+                } else {
+                    false
+                }
+            }
+            if (!mine) break
         }
         // A superseded loop withdraws nothing: the tags are the newer one's.
-        if (Native.noticesCurrent(relay)) for (tag in posted) manager.cancel(tag, MESSAGES_ID)
+        synchronized(noticeLock) {
+            if (Native.noticesCurrent(relay)) for (tag in posted) manager.cancel(tag, MESSAGES_ID)
+        }
     }
 
     /** Post [plan] and withdraw what [before] posted and it no longer holds. */
@@ -563,7 +586,8 @@ class NetworkService : Service() {
         }
         plan.summary?.let { summary ->
             now.add(SUMMARY_TAG)
-            manager.notify(SUMMARY_TAG, MESSAGES_ID, summaryNotice(plan, summary))        }
+            manager.notify(SUMMARY_TAG, MESSAGES_ID, summaryNotice(plan, summary))
+        }
         for (tag in before - now) manager.cancel(tag, MESSAGES_ID)
         return now
     }
@@ -617,7 +641,18 @@ class NetworkService : Service() {
             .setAutoCancel(true)
             .setGroup(MESSAGES_GROUP)
             .setGroupSummary(true)
-            .setGroupAlertBehavior(Notification.GROUP_ALERT_SUMMARY)
+            // A plan that does not alert posts nothing that does. The
+            // children are GROUP_ALERT_SUMMARY, silenced under any
+            // summary; the summary alerts for itself unless its own
+            // behaviour is GROUP_ALERT_CHILDREN, so a plan with no alert
+            // asks that. setOnlyAlertOnce alone silences only an update of
+            // a notification already showing, and not the summary a relay
+            // posts first after a restart or after a swipe-dismiss, which
+            // is a new post and would sound. (No API 31 setSilent: the
+            // framework builder has none, the androidx one does.)
+            .setGroupAlertBehavior(
+                if (plan.alert) Notification.GROUP_ALERT_SUMMARY else Notification.GROUP_ALERT_CHILDREN,
+            )
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .build()
 
@@ -701,6 +736,14 @@ class NetworkService : Service() {
         private const val MESSAGES_ID = 2
         private const val NETWORK_OFF_ID = 3
         private const val NOTICE_WAIT_MS = 1000L
+
+        /**
+         * Held by a notice relay around its currency check and the post or
+         * cancel the check guards, and by a new relay around its start, its
+         * read of the shade and its first post. Process-wide: two Service
+         * instances overlap while one is made again, and each runs a relay.
+         */
+        private val noticeLock = Any()
 
         /** The group every identity's notification and their summary share. */
         private const val MESSAGES_GROUP = "org.interweave.human.MESSAGES"
