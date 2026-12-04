@@ -14,6 +14,7 @@ origin:
 derived_from:
   - 0556e46e95a77975
   - 1624a18bbe632111
+  - 2fceb46196bc8ac3
 ---
 
 ## InterWeave test steps: counts name their unit, a predicted result, the log's own words, runs per client, words that collide, trace line order
@@ -72,7 +73,7 @@ In device-run steps of design/ specs (add-a-peer s8 item 12, PR #676, commit b09
 Also, when a list loses an item in the author's edit, check the "and" before the last item that is left.
 
 **Why:** found in the first pass and by the cold read on #676. A second-language reader takes the wrong meaning.
-**How to apply:** check every imperative step and every "back"/"Settings" in a spec's test text. See [[cold-read]] and [[interweave-terms-android-notes]].
+**How to apply:** check every imperative step and every "back"/"Settings" in a spec's test text. See [[cold-read]] and the section below-list-collides in [[interweave-terms-android-read-and-words]].
 
 ### trace-line-order
 
@@ -89,7 +90,7 @@ page=connect", which a correct build fails. I asked the author (Q1/Q2 in
 REPLY 01a1ce72) and did not reword it. Related: the section read-the-cited-section in [[interweave-test-step-prose]],
 [[en-conditions-kept-whole]].
 
-*References: cold-read, en-claims-hold-on-every-path, en-conditions-kept-whole, en-lists-and-cases, en-new-case-rechecks-its-rule, en-only-and-quantifiers, en-pointers-name-their-target, interweave-key-wording-checks, interweave-terms-android-notes, interweave-test-step-prose*
+*References: cold-read, en-claims-hold-on-every-path, en-conditions-kept-whole, en-lists-and-cases, en-new-case-rechecks-its-rule, en-only-and-quantifiers, en-pointers-name-their-target, interweave-key-wording-checks, interweave-terms-android-read-and-words, interweave-test-step-prose*
 
 *Anchors: `design/2026-11-04-long-message.md::nine rounds of each shape a day`, `design/2026-10-22-add-a-peer.md::expected`, `apps/human-android/android/app/src/main/kotlin/org/interweave/human/NetworkService.kt::one notice, then end`, `design/2026-10-22-add-a-peer.md::count the seconds from`, `crates/human/ui-slint/src/trace.rs::changes`, `tests/android-e2e/src/screen.rs::last_of`*
 

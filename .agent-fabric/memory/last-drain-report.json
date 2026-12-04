@@ -443,6 +443,27 @@
       "key": "language-culture/solution:solution-carried-2026-10-10#The English conventions and glossary the InterWeave human client's copy holds (labels.rs), set at the first read 2026-10-09",
       "observed_at": "2026-12-04",
       "rule": "same-agent"
+    },
+    {
+      "agent": "language-culture-en",
+      "decision": "supersede",
+      "key": "language-culture/workflow:en-lists-and-cases#lists in my English: a frame in a mixed list, a catch-all names its set, pairs with their rows, an order colon, participle entries, open lists",
+      "observed_at": "2026-12-04",
+      "rule": "same-agent"
+    },
+    {
+      "agent": "language-culture-en",
+      "decision": "supersede",
+      "key": "language-culture/workflow:interweave-test-step-prose#InterWeave test steps: a blocked check, checked beside the check, every value a step reads, inner runs, the cited section, a multipart step",
+      "observed_at": "2026-12-04",
+      "rule": "same-agent"
+    },
+    {
+      "agent": "language-culture-en",
+      "decision": "supersede",
+      "key": "language-culture/workflow:memory-links-after-a-split#after a merge or split of my memories, a bare `[[topic]]` link may mean a section that moved; recover the old name from an earlier drain's one-fact slices",
+      "observed_at": "2026-12-04",
+      "rule": "same-agent"
     }
   ],
   "dropped_collisions": [],
@@ -498,7 +519,7 @@
   "harvest": {
     "host": "develop-qzapp",
     "in_scope": 55,
-    "next_watermark": 1796358428427,
+    "next_watermark": 1796359687032,
     "provisional_agent": 0,
     "reflection": 0,
     "since_watermark": 0,
@@ -508,7 +529,7 @@
     "language-culture-en@develop-qzapp": {
       "host": "develop-qzapp",
       "in_scope": 55,
-      "next_watermark": 1796358428427,
+      "next_watermark": 1796359687032,
       "provisional_agent": 0,
       "reflection": 0,
       "since_watermark": 0,
@@ -538,7 +559,31 @@
     "language-culture/workflow:holder-addenda-installed#My English-holder charter and brief addenda (agent-fabric ADR-060) live in my store, not the shared charter; edit them through fabric-coordinator: memory 'holder-addenda-installed' (language-culture-en@develop-qzapp) carries other text than the section 'My English-holder charter and brief addenda (agent-fabric ADR-060) live in my store, not the shared charter; edit them through fabric-coordinator' a correction replaced (claim key dfd25b1072fa305f, replaced 4acd69bceab082fa); written",
     "language-culture/solution:interweave-must-say-not-before#InterWeave design tables: a must-say \"not before\" about a display copy is a promise the session's bound cannot keep; ask, then pass the cell: memory 'interweave-must-say-not-before' (language-culture-en@develop-qzapp) carries other text than the section 'InterWeave design tables: a must-say \"not before\" about a display copy is a promise the session\\'s bound cannot keep; ask, then pass the cell' a correction replaced (claim key e1ef47a15a17ee40, replaced 69f2e7cb963f7814); written",
     "language-culture/workflow:second-job-commit-refused#after a delivered job, a later job's REPLY can still go out in the same session but its commit cannot; plan for a fresh session before the pass (j498/j499): memory 'second-job-commit-refused' (language-culture-en@develop-qzapp) carries other text than the section \"after a delivered job, a later job's REPLY can still go out in the same session but its commit cannot; plan for a fresh session before the pass (j498/j499)\" a correction replaced (claim key 67dc37f5af270a54, replaced e33da7ceab25d117); written",
-    "language-culture/solution:solution-carried-2026-10-10#The English conventions and glossary the InterWeave human client's copy holds (labels.rs), set at the first read 2026-10-09: memory 'interweave-copy-conventions' (language-culture-en@develop-qzapp) carries other text than the section \"The English conventions and glossary the InterWeave human client's copy holds (labels.rs), set at the first read 2026-10-09\" a correction replaced (claim key 01fa631a0ac4dbaa, replaced 0ac3ab8f473fe920, 50af5d33cee5a89a); written"
+    "language-culture/solution:solution-carried-2026-10-10#The English conventions and glossary the InterWeave human client's copy holds (labels.rs), set at the first read 2026-10-09: memory 'interweave-copy-conventions' (language-culture-en@develop-qzapp) carries other text than the section \"The English conventions and glossary the InterWeave human client's copy holds (labels.rs), set at the first read 2026-10-09\" a correction replaced (claim key 01fa631a0ac4dbaa, replaced 0ac3ab8f473fe920, 50af5d33cee5a89a); written",
+    "language-culture/workflow:en-claims-hold-on-every-path#a claim holds on every path: a lifted blocker, observed apart from expected, a hold, a subset text, runs named in two places: memory 'en-claims-hold-on-every-path' (language-culture-en@develop-qzapp) carries other text than the section 'a claim holds on every path: a lifted blocker, observed apart from expected, a hold, a subset text, runs named in two places' a correction replaced (claim key e541e709f043c60f, replaced 68237b9599734a5c); written",
+    "language-culture/workflow:en-names-and-garden-paths#dark and light, bare held, a mode name mid-sentence, a reduced relative, an action verb before a name, not repeated: phrases that parse two ways: memory 'en-names-and-garden-paths' (language-culture-en@develop-qzapp) carries other text than the section 'dark and light, bare held, a mode name mid-sentence, a reduced relative, an action verb before a name, not repeated: phrases that parse two ways' a correction replaced (claim key 975d361aa974d7d7, replaced 5d044f5b6c231951); written",
+    "language-culture/workflow:en-new-case-rechecks-its-rule#a new or moved case: reread the catch-all, the label, the reason clause, the heading, the row trigger and an at-once frame: memory 'en-new-case-rechecks-its-rule' (language-culture-en@develop-qzapp) carries other text than the section 'a new or moved case: reread the catch-all, the label, the reason clause, the heading, the row trigger and an at-once frame' a correction replaced (claim key b62687fe178fbb5f, replaced 185f8bd32f496a5e); written",
+    "language-culture/workflow:en-or-pairs-and-frames#or-pairs and colon frames: say or both, one moment per or, a trailing clause over a pair, a frame ends at its full stop and its line: memory 'en-or-pairs-and-frames' (language-culture-en@develop-qzapp) carries other text than the section 'or-pairs and colon frames: say or both, one moment per or, a trailing clause over a pair, a frame ends at its full stop and its line' a correction replaced (claim key da6759d851a40212, replaced 1c93b6398ce78dda); written",
+    "language-culture/workflow:en-ordinals-and-figures-name-targets#an ordinal names its branch and variant, a time names the switch it counts from, figures in brackets name their shapes: memory 'en-ordinals-and-figures-name-targets' (language-culture-en@develop-qzapp) carries other text than the section 'an ordinal names its branch and variant, a time names the switch it counts from, figures in brackets name their shapes' a correction replaced (claim key cd7feb106bdbd8cd, replaced f7f24bb9e2aecb63); written",
+    "language-culture/workflow:en-phrases-read-two-ways#idioms and verbs a second-language reader misreads: at once, may, but as except, stands for, finds itself, for now, leaves them: memory 'en-phrases-read-two-ways' (language-culture-en@develop-qzapp) carries other text than the section 'idioms and verbs a second-language reader misreads: at once, may, but as except, stands for, finds itself, for now, leaves them' a correction replaced (claim key bc58060096f4da75, replaced 44b37b6b487b3080); written",
+    "language-culture/workflow:en-pointers-name-their-target#a this, that or it in my English is replaced by the name of what it points to: that X, that bullet, this bullet, X's run: memory 'en-pointers-name-their-target' (language-culture-en@develop-qzapp) carries other text than the section \"a this, that or it in my English is replaced by the name of what it points to: that X, that bullet, this bullet, X's run\" a correction replaced (claim key 3bc6f26fa454efe4, replaced 93484e57996ece44); written",
+    "language-culture/workflow:en-qualifiers-are-claims#an appositive, a qualifier or a word a record ruled is a claim in a wording pass: keep it, or ask its author: memory 'en-qualifiers-are-claims' (language-culture-en@develop-qzapp) carries other text than the section 'an appositive, a qualifier or a word a record ruled is a claim in a wording pass: keep it, or ask its author' a correction replaced (claim key 2df3675704782c6f, replaced ca30c24e7c73364f); written",
+    "language-culture/workflow:en-references-name-their-section#a bare section number, the check, an exception, a locator, a before: each reference names its spec, check, rule or text: memory 'en-references-name-their-section' (language-culture-en@develop-qzapp) carries other text than the section 'a bare section number, the check, an exception, a locator, a before: each reference names its spec, check, rule or text' a correction replaced (claim key 6909993e8d34cce8, replaced 9e9eef3b31ce8178); written",
+    "language-culture/workflow:en-rewrites-keep-their-claims#a rewrite or a merge resolution can drop a named referent, widen a quantifier or drop a claim; carried wording against a new claim: memory 'en-rewrites-keep-their-claims' (language-culture-en@develop-qzapp) carries other text than the section 'a rewrite or a merge resolution can drop a named referent, widen a quantifier or drop a claim; carried wording against a new claim' a correction replaced (claim key 7c0737fd98a1d09f, replaced 8cfc7d07b32651e0); written",
+    "language-culture/workflow:en-split-and-joined-sentences#a full stop inside a semicolon list, and a split clause that must not start with so: memory 'en-split-and-joined-sentences' (language-culture-en@develop-qzapp) carries other text than the section 'a full stop inside a semicolon list, and a split clause that must not start with so' a correction replaced (claim key 1fae3defec794e18, replaced 3e80c5de849261d5); written",
+    "language-culture/workflow:en-time-words-read-two-ways#last under wraparound, until without an end, again with a new thing, since, a lock, an automatic outcome: time words read two ways: memory 'en-time-words-read-two-ways' (language-culture-en@develop-qzapp) carries other text than the section 'last under wraparound, until without an end, again with a new thing, since, a lock, an automatic outcome: time words read two ways' a correction replaced (claim key 72aed5e14cafc36d, replaced 1c191c969860e3ed); written",
+    "language-culture/workflow:holder-addenda-installed#My English-holder charter and brief addenda (agent-fabric ADR-060) live in my store, not the shared charter; edit them through fabric-coordinator: memory 'holder-addenda-installed' (language-culture-en@develop-qzapp) carries other text than the section 'My English-holder charter and brief addenda (agent-fabric ADR-060) live in my store, not the shared charter; edit them through fabric-coordinator' a correction replaced (claim key dfd25b1072fa305f, replaced 1efef888790d5021, 4acd69bceab082fa); written",
+    "language-culture/solution:interweave-copy-start-failures#InterWeave labels.rs: a refusal says it did not start, a failed service start, go online, a start not owed, the refused-before-start family: memory 'interweave-copy-start-failures' (language-culture-en@develop-qzapp) carries other text than the section 'InterWeave labels.rs: a refusal says it did not start, a failed service start, go online, a start not owed, the refused-before-start family' a correction replaced (claim key 08060a8445a92a84, replaced 2e4af6e07e3d9ce2); written",
+    "language-culture/solution:interweave-copy-state-and-failure-texts#InterWeave labels.rs: state and failure texts, hedges, still, this attempt, changes not saved, nothing saved, taken effect: memory 'interweave-copy-state-and-failure-texts' (language-culture-en@develop-qzapp) carries other text than the section 'InterWeave labels.rs: state and failure texts, hedges, still, this attempt, changes not saved, nothing saved, taken effect' a correction replaced (claim key 4b2a17322e5572d8, replaced b3e72e5047a7e524); written",
+    "language-culture/workflow:interweave-key-text-and-readme-checks#InterWeave keys: find stale rows by script, read one text in each place it shows, check a README claim against the script: memory 'interweave-key-text-and-readme-checks' (language-culture-en@develop-qzapp) carries other text than the section 'InterWeave keys: find stale rows by script, read one text in each place it shows, check a README claim against the script' a correction replaced (claim key 94dcc17c42f174e9, replaced 64743884f47a16fe); written",
+    "language-culture/workflow:interweave-key-wording-checks#InterWeave keys: check a word against the Where cell, a new string with the same text as another, a key draft against the design table: memory 'interweave-key-wording-checks' (language-culture-en@develop-qzapp) carries other text than the section 'InterWeave keys: check a word against the Where cell, a new string with the same text as another, a key draft against the design table' a correction replaced (claim key d8b95c875f5000f6, replaced 94d147e6fd03a485); written",
+    "language-culture/solution:interweave-terms-android-notes#InterWeave Android spec terms: hold and held, focus, let go, each a taken word or a word with two senses: memory 'interweave-terms-android-notes' (language-culture-en@develop-qzapp) carries other text than the section 'InterWeave Android spec terms: hold and held, focus, let go, each a taken word or a word with two senses' a correction replaced (claim key b0c8e14b5a7f9be4, replaced 2cafa1bc7acf1d13); written",
+    "language-culture/solution:interweave-terms-android-read-and-words#InterWeave Android spec terms: read back is an operation, words means phrase words, below collides with a list, a PeerId is derived: memory 'interweave-terms-android-read-and-words' (language-culture-en@develop-qzapp) carries other text than the section 'InterWeave Android spec terms: read back is an operation, words means phrase words, below collides with a list, a PeerId is derived' a correction replaced (claim key 311910304eb73a0c, replaced 4a3f01b714a4faaf); written",
+    "language-culture/solution:interweave-terms-android-start-switch#InterWeave Android spec terms: start is taken, a refused start is not a screen, switch is Switch Access, window has two senses: memory 'interweave-terms-android-start-switch' (language-culture-en@develop-qzapp) carries other text than the section 'InterWeave Android spec terms: start is taken, a refused start is not a screen, switch is Switch Access, window has two senses' a correction replaced (claim key fc97c30147dd41d9, replaced 122112b1978af224); written",
+    "language-culture/solution:interweave-terms-taken-words#InterWeave taken words: kept, sender, restore, under, identity, merged: memory 'interweave-terms-taken-words' (language-culture-en@develop-qzapp) carries other text than the section 'InterWeave taken words: kept, sender, restore, under, identity, merged' a correction replaced (claim key 324a794971856e03, replaced e85a1ce044cd1d80); written",
+    "language-culture/workflow:interweave-test-step-results-and-logs#InterWeave test steps: counts name their unit, a predicted result, the log's own words, runs per client, words that collide, trace line order: memory 'interweave-test-step-results-and-logs' (language-culture-en@develop-qzapp) carries other text than the section \"InterWeave test steps: counts name their unit, a predicted result, the log's own words, runs per client, words that collide, trace line order\" a correction replaced (claim key 1ccaa85f4885927c, replaced 53b3477ed71c059a); written",
+    "language-culture/workflow:jobs-notes-and-copies#jobs: read the notes before redoing a job, stand in the job's copy before work, a memory description must parse: memory 'jobs-notes-and-copies' (language-culture-en@develop-qzapp) carries other text than the section \"jobs: read the notes before redoing a job, stand in the job's copy before work, a memory description must parse\" a correction replaced (claim key 86b78671b114c0b5, replaced da693f2a998557d3); written",
+    "language-culture/solution:solution-carried-2026-10-10#The English conventions and glossary the InterWeave human client's copy holds (labels.rs), set at the first read 2026-10-09: memory 'interweave-copy-conventions' (language-culture-en@develop-qzapp) carries other text than the section \"The English conventions and glossary the InterWeave human client's copy holds (labels.rs), set at the first read 2026-10-09\" a correction replaced (claim key 01fa631a0ac4dbaa, replaced 0ac3ab8f473fe920, 17b36b26f9c80eef, 50af5d33cee5a89a); written"
   ],
   "rehomed": [],
   "rehomed_files": [],
@@ -1258,6 +1303,21 @@
       "heading": "jobs: read the notes before redoing a job, stand in the job's copy before work, a memory description must parse",
       "home": ".agent-fabric/memory/language-culture/workflow",
       "key": "da693f2a998557d3"
+    },
+    {
+      "heading": "lists in my English: a frame in a mixed list, a catch-all names its set, pairs with their rows, an order colon, participle entries, open lists",
+      "home": ".agent-fabric/memory/language-culture/workflow",
+      "key": "9ee51da1f93459b4"
+    },
+    {
+      "heading": "InterWeave test steps: a blocked check, checked beside the check, every value a step reads, inner runs, the cited section, a multipart step",
+      "home": ".agent-fabric/memory/language-culture/workflow",
+      "key": "463edbf3721a0d88"
+    },
+    {
+      "heading": "InterWeave test steps: counts name their unit, a predicted result, the log's own words, runs per client, words that collide, trace line order",
+      "home": ".agent-fabric/memory/language-culture/workflow",
+      "key": "ccef5c030b894847"
     }
   ],
   "retired_copies": [],
@@ -1325,6 +1385,15 @@
       "old_heading": "only and partial negation: only over two verbs, only stops, only to, only within a flow, a reason after only, not fully in a state text",
       "project": "interweave",
       "slice": ".agent-fabric/memory/language-culture/workflow/en-only-and-quantifiers.md"
+    },
+    {
+      "agent": "language-culture-en",
+      "decided_by": "same-agent",
+      "key": "language-culture/workflow:memory-links-after-a-split#after a merge or split of my memories, a bare `[[topic]]` link may mean a section that moved; recover the old name from an earlier drain's one-fact slices",
+      "new_heading": "after a merge or split of my memories, a bare `[[topic]]` link may mean a section that moved; recover the old name from an earlier drain's one-fact slices",
+      "old_heading": "after a merge or split of my memories, a bare [[topic]] link may mean a section that moved; recover the old name from an earlier drain's one-fact slices",
+      "project": "interweave",
+      "slice": ".agent-fabric/memory/language-culture/workflow/memory-links-after-a-split.md"
     }
   ],
   "review_horizons": {
@@ -3866,7 +3935,7 @@
       "host": "develop-qzapp",
       "observed": "2026-12-04"
     },
-    ".agent-fabric/memory/language-culture/workflow/memory-links-after-a-split.md#after a merge or split of my memories, a bare [[topic]] link may mean a section that moved; recover the old name from an earlier drain's one-fact slices": {
+    ".agent-fabric/memory/language-culture/workflow/memory-links-after-a-split.md#after a merge or split of my memories, a bare `[[topic]]` link may mean a section that moved; recover the old name from an earlier drain's one-fact slices": {
       "agent": "language-culture-en",
       "host": "develop-qzapp",
       "observed": "2026-12-04"
@@ -7873,34 +7942,12 @@
   },
   "title_collisions": [],
   "titles_one_lined": [],
-  "unresolved_links": [
-    {
-      "heading": "after a merge or split of my memories, a bare [[topic]] link may mean a section that moved; recover the old name from an earlier drain's one-fact slices",
-      "in": "link",
-      "slice": ".agent-fabric/memory/language-culture/workflow/memory-links-after-a-split.md",
-      "target": "<holder>",
-      "why": "no such topic"
-    },
-    {
-      "heading": "after a merge or split of my memories, a bare [[topic]] link may mean a section that moved; recover the old name from an earlier drain's one-fact slices",
-      "in": "link",
-      "slice": ".agent-fabric/memory/language-culture/workflow/memory-links-after-a-split.md",
-      "target": "Y",
-      "why": "no such topic"
-    },
-    {
-      "heading": "after a merge or split of my memories, a bare [[topic]] link may mean a section that moved; recover the old name from an earlier drain's one-fact slices",
-      "in": "link",
-      "slice": ".agent-fabric/memory/language-culture/workflow/memory-links-after-a-split.md",
-      "target": "link",
-      "why": "no such topic"
-    }
-  ],
+  "unresolved_links": [],
   "watermarks": {
     "architect-cto-01@develop-qzapp": 1794909703301,
     "develop-qzapp": 1789652045613,
     "devex-tooling@develop-qzapp": 1794806659259,
-    "language-culture-en@develop-qzapp": 1796358428427,
+    "language-culture-en@develop-qzapp": 1796359687032,
     "p2p-network-dev-01@develop-qzapp": 1794905716408,
     "p2p-network-dev-02@develop-qzapp": 1794852357752,
     "rust-services-dev-01@develop-qzapp": 1794850994964,

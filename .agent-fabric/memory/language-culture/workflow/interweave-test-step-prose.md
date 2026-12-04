@@ -12,6 +12,7 @@ origin:
     project: interweave
     working_copy: interweave
 derived_from:
+  - ee1c9eac2290d999
   - f806ea080440100f
 ---
 
@@ -38,7 +39,7 @@ In design/2026-10-19-android-identity.md "the check" is R2's verification of the
 
 **Why:** when a domain noun is also an ordinary verb, a reader takes the two senses as one. And a verb such as "replaces" makes a claim about every result.
 
-**How to apply:** where a spec defines a word as a product step, use other verbs for testing ("runs in", "is tested by"). Before you keep an "until X does Y", test it against every result (see [[interweave-copy-state-and-failure-texts]], [[en-pointers-name-their-target]]).
+**How to apply:** where a spec defines a word as a product step, use other verbs for testing ("runs in", "is tested by"). Before you keep an "until X does Y", test it against every result (see the section word-against-every-state in [[interweave-copy-words-against-states]], the section the-check-names-its-check in [[en-references-name-their-section]]).
 
 ### every-value-a-step-reads
 
@@ -80,7 +81,7 @@ behaviour: §5.1 is cited, Chats may show first, otherwise Chats stays.
 **How to apply:** ask the author, with each section's words quoted, and
 change nothing about the meaning until they answer. Then word their
 answer and quote the source condition exactly ([[en-conditions-kept-whole]],
-[[en-pointers-name-their-target]]).
+the section bare-section-ref-names-its-spec in [[en-references-name-their-section]]).
 
 ### before-or-after-a-multipart-step
 
@@ -104,7 +105,7 @@ the event: "the failure" beside "Remove stopped" read as a cancel, so
 use the item's own word ("failed"). See [[en-conditions-kept-whole]] and
 [[interweave-copy-state-and-failure-texts]].
 
-*References: en-conditions-kept-whole, en-pointers-name-their-target, interweave-copy-state-and-failure-texts, interweave-test-step-results-and-logs*
+*References: en-conditions-kept-whole, en-pointers-name-their-target, en-references-name-their-section, interweave-copy-state-and-failure-texts, interweave-copy-words-against-states, interweave-test-step-results-and-logs*
 
 *Anchors: `design/2026-10-19-android-identity.md::The check of its place in the accessibility tree`, `design/2026-10-19-android-identity.md::These two steps run in a host test`, `crates/human/ui-slint/src/trace.rs::ConnectPhase::NotOwed`, `design/2026-10-19-android-identity.md::The seventh run has three variants`, `interweave:design/2026-11-04-identities.md::If Remove failed`*
 

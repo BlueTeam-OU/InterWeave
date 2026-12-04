@@ -13,6 +13,7 @@ origin:
     working_copy: interweave
 derived_from:
   - 4c03e6fd692c961e
+  - 767226f815702c9c
 ---
 
 ## lists in my English: a frame in a mixed list, a catch-all names its set, pairs with their rows, an order colon, participle entries, open lists
@@ -49,7 +50,7 @@ list the N members in brackets at the catch-all. Write every pair whole ("A with
 is C with B"), never "A or C, with B". Then ask the cold reader to list every possible
 outcome as pass, fail or void. That question found an outcome the text did not decide
 (Q4: connect=open on a phone that had entries). Related: [[interweave-test-step-prose]],
-[[interweave-copy-state-and-failure-texts]], [[cold-read]].
+the section word-against-every-state in [[interweave-copy-words-against-states]], [[cold-read]].
 
 ### pair-each-with-its-row
 
@@ -90,7 +91,7 @@ On #754 (j442, 2026-11-24), the identity note's §6 listed the writes of a start
 **Why:** a summary of an open list in another place (a revision note, a REPLY, a commit message) closes it again, and nothing in the body warns the reader.
 **How to apply:** when a list is made open, grep for each place that summarises it, and check that each one says "examples" or "some of". See [[interweave-key-wording-checks]] and the section catch-all-names-its-set in this file.
 
-*References: cold-read, en-conditions-kept-whole, en-edits-move-nearby-meaning, en-one-case-and-sub-list-frames, en-pointers-name-their-target, interweave-copy-state-and-failure-texts, interweave-key-wording-checks, interweave-test-step-prose*
+*References: cold-read, en-conditions-kept-whole, en-edits-move-nearby-meaning, en-one-case-and-sub-list-frames, en-pointers-name-their-target, interweave-copy-words-against-states, interweave-key-wording-checks, interweave-test-step-prose*
 
 *Anchors: `design/2026-10-19-android-identity.md::Every other input leaves the mode as it was: Back, Escape`, `design/2026-10-19-android-identity.md::none of the four pairs above`, `design/2026-10-19-android-identity.md::keeps the Authentication needed`, `design/2026-10-21-contact-cards.md::in §5.1's order, each`, `design/2026-10-24-identity-key.md::in three runs`, `design/2026-10-24-identity-key.md::in three runs, one each of the`, `design/2026-10-19-android-identity.md::gives examples of what such a`*
 
