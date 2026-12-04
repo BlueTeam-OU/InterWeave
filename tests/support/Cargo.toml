@@ -63,7 +63,6 @@ interweave-transport-composition = { path = "../../crates/transport/composition"
 interweave-human-chat-protocol = { path = "../../crates/human/chat-protocol", optional = true }
 interweave-human-store = { path = "../../crates/human/store", optional = true }
 interweave-human-transport-client = { path = "../../crates/human/transport-client", optional = true }
-rusqlite = { workspace = true, optional = true }
 
 [dev-dependencies]
 # This package's own tests of `served-runtime` (`tests/served_runtime.rs`)
@@ -101,5 +100,4 @@ desktop-identities = [
     "dep:interweave-human-chat-protocol",
     "dep:interweave-human-store",
     "dep:interweave-human-transport-client",
-    "dep:rusqlite",
 ]

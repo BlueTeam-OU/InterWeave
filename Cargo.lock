@@ -4202,7 +4202,6 @@ dependencies = [
  "interweave-trust-api",
  "jsonschema",
  "libp2p",
- "rusqlite",
  "rustix 1.1.6",
  "serde_json",
  "sha2 0.10.9",
