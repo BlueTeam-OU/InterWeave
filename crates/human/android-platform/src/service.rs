@@ -1072,6 +1072,9 @@ impl ServiceHost {
                     0,
                 )?
                 .adding(factory)
+                // The offline admin answers BackendUnavailable, so the
+                // list read fails and `cleaning` removes nothing here; it
+                // is kept so the roster is built the same on both paths.
                 .cleaning())
             },
             sources,

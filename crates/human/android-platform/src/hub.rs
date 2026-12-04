@@ -40,12 +40,17 @@ pub const TO_VIEW: usize = 256;
 /// The identities a facade holds, as a view is told them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Held {
-    /// In held order.
+    /// In held order: the roster's list as it is now, replaced whenever
+    /// the roster's changes ([`Hub::held_now`]), never an accumulation of
+    /// every identity once held (`a_front_the_roster_moved_is_what_the_notices_read`).
     pub held: Vec<EndpointId>,
-    /// In front now: the identity in front at the start, then the last
-    /// one a facade took a switch to ([`Hub::cross`]), so a view attached
-    /// later is told the one the roster and the store show
-    /// (`an_accepted_switch_is_what_a_later_attach_is_told`).
+    /// In front now: the identity in front at the start, then the one a
+    /// facade took a switch to ([`Hub::cross`]), or the roster moved the
+    /// front to itself ([`Hub::held_now`]: a Remove done of the front, a
+    /// leaving, a Replace), so a view attached later is told the one the
+    /// roster and the store show
+    /// (`an_accepted_switch_is_what_a_later_attach_is_told`,
+    /// `a_front_the_roster_moved_is_what_the_notices_read`).
     pub front: EndpointId,
 }
 
@@ -758,14 +763,13 @@ impl Hub {
     /// notice, and what waited of that identity is read now; the other
     /// identities' notices stay until they are in front and read
     /// (`focus_withdraws_the_front_identitys_notice_alone`). With no
-    /// identity known in front, focus withdraws every notice.
+    /// identity known in front (no facade runs, as in a restart's gap),
+    /// focus withdraws nothing: an unknown front is not every identity's
+    /// (`focus_with_no_front_known_withdraws_no_notice`).
     pub fn set_focused(&self, focused: bool) {
         self.focused.store(focused, Ordering::SeqCst);
-        if focused {
-            match self.front() {
-                Some(front) => self.notices.clear_identity(front.as_str()),
-                None => self.notices.clear_all(),
-            }
+        if focused && let Some(front) = self.front() {
+            self.notices.clear_identity(front.as_str());
         }
     }
 
@@ -780,9 +784,12 @@ impl Hub {
     /// plan withdraws every notice. `None` when nothing changed.
     #[must_use]
     pub fn wait_notice_plan(&self, timeout: std::time::Duration) -> Option<NoticePlan> {
-        let counts = self.notices.wait_change(timeout)?;
+        let (counts, arrived) = self.notices.wait_change_arrival(timeout)?;
         let slot = self.slot();
-        Some(NoticePlan::of(slot.identities.as_deref(), &counts))
+        let mut plan = NoticePlan::of(slot.identities.as_deref(), &counts);
+        // Posted again with no new message, a plan must not alert.
+        plan.alert = arrived && !plan.items.is_empty();
+        Some(plan)
     }
 
     /// Whether a view's window has the person's focus now.
@@ -1171,6 +1178,38 @@ impl Hub {
         }
     }
 
+    /// Facade `generation`'s roster now holds `now`, which differs from
+    /// what it last told: the hub's copy is replaced by it, not grown, and
+    /// the attached view is told [`ToView::Held`] again, which replaces
+    /// the view side's. Without it the front a Remove done, a leaving or a
+    /// Replace moved stays the one the notices read and the one a later
+    /// view is named with. Refused unless it is the hub's current facade.
+    pub(crate) fn held_now(&self, generation: u64, now: Held) {
+        let commands = self.commands();
+        if !commands.current(generation) {
+            return;
+        }
+        let mut slot = self.slot();
+        if slot.held.as_ref() == Some(&now) {
+            return;
+        }
+        let fronted = slot
+            .held
+            .as_ref()
+            .is_none_or(|held| held.front != now.front);
+        slot.held = Some(now.clone());
+        // A focused window shows the new front, which reads what waited
+        // of it, as a switch's does (`cross_front`).
+        if fronted && self.focused() {
+            self.notices.clear_identity(now.front.as_str());
+        }
+        if let Some(viewer) = slot.viewer.as_ref()
+            && !viewer.send(ToView::Held(now))
+        {
+            slot.viewer = None;
+        }
+    }
+
     /// Facade `generation` held `more` while it runs: the held list a
     /// view attached later is told gains them, and the attached view is
     /// told [`ToView::HeldMore`], listed or not -- one not listed hears
@@ -1237,9 +1276,10 @@ impl Hub {
             return;
         }
         let mut slot = self.slot();
-        // An identity that left, or whose Remove is done, takes its
-        // notice with it (identities §9): its messages are deleted, so a
-        // count of them would post a notification nobody can open.
+        // An identity's notice is cleared when it leaves the list
+        // (identities §9): one that left, or whose Remove is done. A
+        // Remove that ends `UnfinishedRows` keeps the identity held, so
+        // its notice stays.
         match &told {
             IdentityTold::Left(identity)
             | IdentityTold::RemoveEnded {
@@ -1520,9 +1560,10 @@ impl Hub {
         std::thread::sleep(self.read_held(&update));
         if matches!(update, Update::Received(_)) {
             // Read in the window only while it has focus AND shows this
-            // identity; an arrival for another identity, or with no
-            // window focused, is a notice.
-            let read_here = self.focused() && self.front().is_none_or(|f| f == *identity);
+            // identity; an arrival for another identity, with no window
+            // focused or with no front known, is a notice
+            // (`an_arrival_with_no_front_known_is_counted`).
+            let read_here = self.focused() && self.front().is_some_and(|f| f == *identity);
             if !read_here {
                 self.notices.received(identity.as_str());
             }
@@ -2444,6 +2485,9 @@ mod tests {
     fn an_arrival_asks_a_notice_only_while_no_window_has_focus() {
         let now = std::time::Duration::ZERO;
         let hub = Hub::new();
+        let (commands, rx) = tokio::sync::mpsc::unbounded_channel();
+        std::mem::forget(rx);
+        hub.started(commands, held());
         // Generation 0 is no facade's, as a retired one is not the hub's:
         // the notice counts the committed row all the same.
         hub.update(0, &me(), arrival());
@@ -2542,6 +2586,149 @@ mod tests {
             vec![(me().as_str().to_owned(), 1)],
             "the old front is now another identity"
         );
+    }
+
+    /// A plan alerts only for a new message: the plan an arrival asks
+    /// does, and a rename's refresh, the clear of one identity while
+    /// another waits, a Remove done and a leaving do not. Mutations:
+    /// `alert` always true fails the quiet asserts; `alert` always false
+    /// fails the arrival's and the encoded `1`.
+    #[test]
+    fn only_a_plan_after_an_arrival_alerts() {
+        use interweave_human_ui_model::RemoveEnding;
+        let (hub, g) = two_held();
+        let now = std::time::Duration::ZERO;
+        hub.identities(g, vec![named(&me(), "Ann"), named(&other(), "Bo")]);
+        hub.update(g, &me(), arrival());
+        hub.update(g, &other(), arrival());
+        let arrived = hub.wait_notice_plan(now).expect("changed");
+        assert!(arrived.alert, "an arrival alerts");
+        assert!(arrived.encode().starts_with("P\tNew messages\t1\n"));
+
+        hub.identities(g, vec![named(&me(), "Ann"), named(&other(), "Bea")]);
+        assert!(!hub.wait_notice_plan(now).expect("posted").alert, "refresh");
+
+        hub.set_focused(true);
+        let cleared = hub.wait_notice_plan(now).expect("one cleared");
+        assert_eq!(cleared.items.len(), 1, "the other still waits");
+        assert!(!cleared.alert, "a clear");
+        hub.set_focused(false);
+
+        hub.update(g, &me(), arrival());
+        assert!(hub.wait_notice_plan(now).expect("again").alert);
+        hub.identity_told(
+            g,
+            IdentityTold::RemoveEnded {
+                identity: other(),
+                ending: RemoveEnding::Done,
+            },
+        );
+        assert!(
+            !hub.wait_notice_plan(now).expect("removed").alert,
+            "a Remove done"
+        );
+        hub.update(g, &me(), arrival());
+        let _ = hub.wait_notice_plan(now);
+        hub.identity_told(g, IdentityTold::Left(me()));
+        assert!(!hub.wait_notice_plan(now).expect("left").alert, "a leaving");
+    }
+
+    /// A Remove done of the front moves the front with no switch the view
+    /// started: the roster's front and list then replace the hub's. An
+    /// arrival for the new front under focus posts nothing, one for the
+    /// removed identity's place is not read there, the new front's waiting
+    /// notice is read at once, and a view attached after is told the list
+    /// without the removed identity. Mutations: `held_now` not replacing
+    /// `slot.held` fails the arrival, the later-attach and the list
+    /// asserts; its `clear_identity` removed fails "read at once".
+    #[test]
+    fn a_front_the_roster_moved_is_what_the_notices_read() {
+        let (hub, g) = two_held();
+        hub.set_focused(true);
+        hub.update(g, &other(), arrival());
+        assert_eq!(waiting(&hub), vec![(other().as_str().to_owned(), 1)]);
+        hub.held_now(
+            g,
+            Held {
+                held: vec![other()],
+                front: other(),
+            },
+        );
+        assert_eq!(
+            hub.notices().wait_change(std::time::Duration::ZERO),
+            Some(Vec::new()),
+            "the new front is read at once"
+        );
+        hub.update(g, &other(), arrival());
+        assert_eq!(
+            hub.notices().wait_change(std::time::Duration::ZERO),
+            None,
+            "an arrival for the new front under focus is read there"
+        );
+        let mut late = hub.attach(Arc::new(|| {}));
+        assert!(
+            matches!(&late.take()[0], ToView::Held(h) if h.held == [other()] && h.front == other()),
+            "a view attached after is not named the removed identity"
+        );
+    }
+
+    /// The same for a Left of the front under `.cleaning()`, which the
+    /// roster tells as a held list and front alone. Mutation: `held_now`
+    /// not telling the attached view `Held` fails the told assert.
+    #[test]
+    fn a_front_the_roster_moved_is_told_to_the_attached_view() {
+        let (hub, g) = two_held();
+        let mut view = hub.attach(Arc::new(|| {}));
+        let _ = view.take();
+        let now = Held {
+            held: vec![other()],
+            front: other(),
+        };
+        hub.held_now(g, now.clone());
+        hub.held_now(g, now.clone());
+        let told: Vec<_> = view
+            .take()
+            .into_iter()
+            .filter_map(|m| match m {
+                ToView::Held(h) => Some(h),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(told, vec![now], "once, replacing the view side's copy");
+        hub.held_now(
+            g + 1,
+            Held {
+                held: vec![me()],
+                front: me(),
+            },
+        );
+        assert!(view.take().is_empty(), "a retired facade's is refused");
+    }
+
+    /// An unknown front is not every identity's (restart's gap: no facade
+    /// holds identities): focus withdraws no notice. Mutation: `None =>
+    /// clear_all` restored in `set_focused` fails it.
+    #[test]
+    fn focus_with_no_front_known_withdraws_no_notice() {
+        let hub = Hub::new();
+        hub.update(0, &me(), arrival());
+        hub.update(0, &other(), arrival());
+        let _ = waiting(&hub);
+        hub.set_focused(true);
+        assert_eq!(hub.notices().wait_change(std::time::Duration::ZERO), None);
+        hub.set_focused(false);
+        hub.set_focused(true);
+        assert_eq!(hub.notices().wait_change(std::time::Duration::ZERO), None);
+    }
+
+    /// With no front known a focused window reads nobody's arrival.
+    /// Mutation: `is_none_or` restored in `update` fails it.
+    #[test]
+    fn an_arrival_with_no_front_known_is_counted() {
+        let hub = Hub::new();
+        hub.set_focused(true);
+        hub.update(0, &me(), arrival());
+        assert_eq!(waiting(&hub), vec![(me().as_str().to_owned(), 1)]);
     }
 
     fn named(identity: &EndpointId, name: &str) -> HeldIdentity {

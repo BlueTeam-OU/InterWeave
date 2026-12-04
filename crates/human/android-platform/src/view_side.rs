@@ -692,9 +692,10 @@ impl<S: Surface, O: Opener> ViewSide<S, O> {
     /// (`a_switch_intent_reaches_the_facade_after_the_old_fronts_commands`).
     pub fn take_identity_acts(
         &mut self,
+        now: u64,
         cross: impl FnMut(Crossing) -> Result<(), Crossing>,
     ) -> bool {
-        self.carry(cross, |side, send| side.take_identity_acts(send))
+        self.carry(cross, |side, send| side.take_identity_acts(now, send))
     }
 
     /// Run `act` on the model side, each crossing it sends handed to
@@ -1093,6 +1094,29 @@ mod tests {
         assert_eq!(handed.front_index(), Some(1), "handed back: as shown");
     }
 
+    /// The list and front the hub tells again -- the roster moved its
+    /// front, a Remove done of it -- replace the view side's copy, so a
+    /// model made at the service's stop names the roster's front and not
+    /// the removed identity. Mutation: the `Held` arm keeping the first
+    /// list told fails both asserts.
+    #[test]
+    fn a_model_made_after_a_removal_names_the_roster_not_the_removed() {
+        let mut side = ViewSide::new(|| ModelSide::new(Blank, Blank));
+        side.apply(ToView::Held(Held {
+            held: vec![me(), other()],
+            front: me(),
+        }))
+        .expect("applied");
+        side.apply(ToView::Held(Held {
+            held: vec![other()],
+            front: other(),
+        }))
+        .expect("applied");
+        side.apply(ToView::Running(false)).expect("applied");
+        assert_eq!(side.side().front(), Some(&other()), "the roster's front");
+        assert!(side.side().model_of(&me()).is_none(), "the removed is gone");
+    }
+
     #[test]
     fn a_service_that_stops_leaves_no_ready_session_and_no_rows() {
         let mut side = view_side();
@@ -1366,7 +1390,7 @@ mod tests {
         side.side_mut()
             .carry_held_drafts(vec![(me(), general(), "of me".to_owned())]);
         intents.borrow_mut().extend(choose(&other()));
-        assert!(!side.take_identity_acts(|c| hub.cross(c)), "taken");
+        assert!(!side.take_identity_acts(0, |c| hub.cross(c)), "taken");
         side.side_mut()
             .carry_held_drafts(vec![(other(), general(), "of other".to_owned())]);
 
@@ -1374,7 +1398,7 @@ mod tests {
         side.apply(ToView::Running(true)).expect("applied");
         side.apply(ToView::Identities(told())).expect("applied");
         intents.borrow_mut().extend(choose(&me()));
-        assert!(!side.take_identity_acts(|c| hub.cross(c)), "taken back");
+        assert!(!side.take_identity_acts(0, |c| hub.cross(c)), "taken back");
         let draft = |e: &EndpointId| {
             side.side()
                 .model_of(e)
@@ -1414,7 +1438,7 @@ mod tests {
         hub.retire(generation);
         side.apply(ToView::Identities(told())).expect("applied");
         intents.borrow_mut().extend(choose(&other()));
-        assert!(side.take_identity_acts(|c| hub.cross(c)), "handed back");
+        assert!(side.take_identity_acts(0, |c| hub.cross(c)), "handed back");
         assert_eq!(side.side().front(), Some(&other()), "applied locally");
 
         side.apply(ToView::Running(true)).expect("applied");
@@ -1527,7 +1551,7 @@ mod tests {
         // The other identity's own: not Ready, and no send of its own
         // waiting, whatever the first has.
         intents.borrow_mut().extend(choose(&other()));
-        assert!(!side.take_identity_acts(|c| hub.cross(c)), "taken");
+        assert!(!side.take_identity_acts(0, |c| hub.cross(c)), "taken");
         assert_eq!(side.side().front(), Some(&other()));
         own(&side, false);
         assert_eq!(press(&mut side), 1, "not swallowed by the first's send");
@@ -1535,7 +1559,7 @@ mod tests {
 
         // And back: the first's own, Ready with its send still waiting.
         intents.borrow_mut().extend(choose(&me()));
-        assert!(!side.take_identity_acts(|c| hub.cross(c)), "taken");
+        assert!(!side.take_identity_acts(0, |c| hub.cross(c)), "taken");
         own(&side, true);
         assert_eq!(press(&mut side), 0, "its own send is still in flight");
 
@@ -1552,10 +1576,10 @@ mod tests {
         side.apply(ToView::Identities(told())).expect("applied");
         assert_eq!(side.side().front(), Some(&me()), "the kept model shown");
         intents.borrow_mut().extend(choose(&other()));
-        assert!(side.take_identity_acts(|c| hub.cross(c)), "handed back");
+        assert!(side.take_identity_acts(0, |c| hub.cross(c)), "handed back");
         assert_eq!(side.side().front(), Some(&other()), "applied locally");
         intents.borrow_mut().extend(choose(&me()));
-        assert!(side.take_identity_acts(|c| hub.cross(c)), "handed back");
+        assert!(side.take_identity_acts(0, |c| hub.cross(c)), "handed back");
         assert_eq!(side.side().front(), Some(&me()), "and back");
         side.apply(ToView::AuthenticationNeeded(false))
             .expect("applied");
@@ -2281,7 +2305,7 @@ mod tests {
             ]
         };
         intents.borrow_mut().extend(choose(&other()));
-        assert!(!side.take_identity_acts(|c| hub.cross(c)), "taken");
+        assert!(!side.take_identity_acts(0, |c| hub.cross(c)), "taken");
         side.apply(ToView::Running(false)).expect("applied");
         assert_eq!(side.side().front(), Some(&other()), "named with the new");
 
@@ -2294,7 +2318,7 @@ mod tests {
         ])))
         .expect("applied");
         intents.borrow_mut().extend(choose(&me()));
-        assert!(side.take_identity_acts(|c| hub.cross(c)), "handed back");
+        assert!(side.take_identity_acts(0, |c| hub.cross(c)), "handed back");
         side.apply(ToView::Running(false)).expect("applied");
         assert_eq!(side.side().front(), Some(&other()), "a handed-back switch");
     }
@@ -2341,7 +2365,7 @@ mod tests {
         .expect("applied");
         intents.borrow_mut().push(IdentityIntent::OpenSwitcher);
         assert!(
-            !side.take_identity_acts(|c| hub.cross(c)),
+            !side.take_identity_acts(0, |c| hub.cross(c)),
             "opening crosses nothing"
         );
         assert!(rx.try_recv().is_err(), "nothing crossed yet");
@@ -2349,7 +2373,7 @@ mod tests {
             interweave_human_ui_model::IdentityKey::new(other().as_str()),
         ));
         assert!(
-            !side.take_identity_acts(|c| hub.cross(c)),
+            !side.take_identity_acts(0, |c| hub.cross(c)),
             "a facade took them"
         );
         assert_eq!(
@@ -2370,7 +2394,7 @@ mod tests {
             IdentityIntent::Choose(interweave_human_ui_model::IdentityKey::new(me().as_str())),
         ]);
         assert!(
-            side.take_identity_acts(|c| hub.cross(c)),
+            side.take_identity_acts(0, |c| hub.cross(c)),
             "handed back: said"
         );
         assert!(rx.try_recv().is_err(), "nothing crossed after the stop");
@@ -2381,7 +2405,7 @@ mod tests {
         intents.borrow_mut().push(IdentityIntent::TryAgain(
             interweave_human_ui_model::IdentityKey::new(me().as_str()),
         ));
-        assert!(side.take_identity_acts(|c| hub.cross(c)), "handed back");
+        assert!(side.take_identity_acts(0, |c| hub.cross(c)), "handed back");
         assert!(
             side.side_mut().take_problems().iter().any(|p| matches!(
                 p,
@@ -2479,7 +2503,7 @@ mod tests {
             .borrow_mut()
             .0
             .extend([IdentityIntent::OpenIdentities, IdentityIntent::Add]);
-        side.take_identity_acts(|_| Ok(()));
+        side.take_identity_acts(0, |_| Ok(()));
     }
 
     fn anna() -> AddIntent {
@@ -2576,7 +2600,7 @@ mod tests {
         hub: &crate::Hub,
         rx: &mut tokio::sync::mpsc::UnboundedReceiver<crate::ToFacade>,
     ) -> Vec<IdentityAct> {
-        side.take_identity_acts(|_| Ok(()));
+        side.take_identity_acts(0, |_| Ok(()));
         assert!(
             !side.take_identity_change_acts(|act| hub.identity_act(act)),
             "a facade took them"
@@ -2639,7 +2663,7 @@ mod tests {
         let nobody = crate::Hub::new();
         let (mut side, pressed) = forming_with(true, true);
         press_remove(&pressed);
-        side.take_identity_acts(|_| Ok(()));
+        side.take_identity_acts(0, |_| Ok(()));
         let mut offered = 0;
         let handed_back = side.take_identity_change_acts(|act| {
             offered += 1;

@@ -28,6 +28,9 @@ struct State {
     counts: Counts,
     /// The counts changed since the platform last asked.
     changed: bool,
+    /// A message was counted since the platform last asked: the only
+    /// change a person is to be alerted of.
+    arrived: bool,
 }
 
 /// The notification a person opened, as the Activity hands it over
@@ -99,6 +102,7 @@ impl Notices {
             return;
         }
         state.changed = true;
+        state.arrived = true;
         self.changed.notify_all();
     }
 
@@ -140,6 +144,14 @@ impl Notices {
     /// not. Several changes in between are one answer, the latest.
     #[must_use]
     pub fn wait_change(&self, timeout: Duration) -> Option<Counts> {
+        self.wait_change_arrival(timeout).map(|(counts, _)| counts)
+    }
+
+    /// As [`Self::wait_change`], with whether a message was counted since
+    /// the last answer: a clear, a refresh and a removal are changes with
+    /// none (`only_an_arrival_is_said_to_have_arrived`).
+    #[must_use]
+    pub fn wait_change_arrival(&self, timeout: Duration) -> Option<(Counts, bool)> {
         let state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         let (mut state, _) = self
             .changed
@@ -149,7 +161,8 @@ impl Notices {
             return None;
         }
         state.changed = false;
-        Some(state.counts.clone())
+        let arrived = std::mem::take(&mut state.arrived);
+        Some((state.counts.clone(), arrived))
     }
 
     /// A notification was opened. Only the latest open matters: one still
@@ -252,6 +265,42 @@ mod tests {
             !held
                 .iter()
                 .any(|(k, _)| k == &format!("identity-{IDENTITY_CAP}"))
+        );
+    }
+
+    /// Only a counted message is an arrival: a refresh, the clear of one
+    /// identity while another waits, and a clear of all say none, and an
+    /// arrival said is not said again. Mutation: `arrived` set in
+    /// `refresh` or `clear_identity` fails the matching assert; never
+    /// taken in the wait fails "said once".
+    #[test]
+    fn only_an_arrival_is_said_to_have_arrived() {
+        let notices = Notices::default();
+        notices.received("a");
+        notices.received("b");
+        assert_eq!(
+            notices.wait_change_arrival(NOW),
+            Some((counts(&[("a", 1), ("b", 1)]), true))
+        );
+        notices.refresh();
+        assert_eq!(
+            notices.wait_change_arrival(NOW),
+            Some((counts(&[("a", 1), ("b", 1)]), false)),
+            "a refresh"
+        );
+        notices.clear_identity("a");
+        assert_eq!(
+            notices.wait_change_arrival(NOW),
+            Some((counts(&[("b", 1)]), false)),
+            "one cleared while another waits"
+        );
+        notices.received("b");
+        let _ = notices.wait_change_arrival(NOW);
+        notices.clear_all();
+        assert_eq!(
+            notices.wait_change_arrival(NOW),
+            Some((Vec::new(), false)),
+            "arrival said once"
         );
     }
 

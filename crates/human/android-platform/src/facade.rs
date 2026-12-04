@@ -178,7 +178,29 @@ async fn carry<F: Facade>(
 /// left and a default set land on the list as it now is
 /// (`ModelSide::change_told`;
 /// `what_came_of_an_identity_act_is_told_after_the_held_list`).
-fn tell_identities<F: Facade>(facade: &mut F, hub: &Hub, generation: u64) {
+///
+/// The held list and the front the roster has now follow, when they differ
+/// from what the facade last told: a Remove done of the front, a leaving
+/// under `.cleaning()` and a Replace move the front with no switch the
+/// view started, and the hub's copy and the view's replace what they hold
+/// with it (`Hub::held_now`;
+/// `a_front_the_roster_moved_is_told_to_the_hub_and_the_view`). Only a
+/// change the roster itself made is told, so a switch the hub accepted and
+/// the facade has not carried out yet is never undone by a stale read.
+fn tell_identities<F: Facade>(
+    facade: &mut F,
+    hub: &Hub,
+    generation: u64,
+    told: &mut crate::hub::Held,
+) {
+    let now = crate::hub::Held {
+        held: facade.held(),
+        front: facade.front(),
+    };
+    if now != *told {
+        hub.held_now(generation, now.clone());
+        *told = now;
+    }
     if let Some(identities) = facade.held_identities() {
         hub.identities(generation, identities);
     }
@@ -363,13 +385,11 @@ impl FacadeLoop {
                 }
                 // Named before the hub says the facade runs, so a view
                 // hears whose updates follow before the first of them.
-                let generation = hub.started(
-                    commands,
-                    crate::hub::Held {
-                        held: facade.held(),
-                        front: facade.front(),
-                    },
-                );
+                let mut told_held = crate::hub::Held {
+                    held: facade.held(),
+                    front: facade.front(),
+                };
+                let generation = hub.started(commands, told_held.clone());
                 let mut held = Held {
                     side: facade,
                     _ends: Ends {
@@ -464,7 +484,7 @@ impl FacadeLoop {
                         // first wait, and then after each round of commands
                         // and its turn, either of which may change them
                         // (`the_view_is_told_the_identities_at_start_and_on_change_alone`).
-                        tell_identities(facade, &hub, generation);
+                        tell_identities(facade, &hub, generation, &mut told_held);
                         // A close is taken first when both are ready: what
                         // was accepted before it is carried out by the
                         // close's own drain below, never dropped.
@@ -532,7 +552,7 @@ impl FacadeLoop {
                     }
                     // What the drain of a close carried out told rows and
                     // answers the top of the loop was not reached for.
-                    tell_identities(facade, &hub, generation);
+                    tell_identities(facade, &hub, generation, &mut told_held);
                     facade.close().await;
                 });
                 hub.park_form(generation, facade.park_form());
@@ -647,6 +667,9 @@ mod closing_tests {
         rows: Option<Vec<HeldIdentity>>,
         /// What a command changes the rows to.
         after_command: Option<Vec<HeldIdentity>>,
+        /// The list and front a command leaves, as a Remove done of the
+        /// front does.
+        moves_front: Option<(Vec<EndpointId>, EndpointId)>,
         /// An identity the next turn holds, as a settle does: it is held
         /// before the turn answers, which routes an update to it.
         holds_in_turn: Option<EndpointId>,
@@ -689,6 +712,7 @@ mod closing_tests {
                 fronted: Vec::new(),
                 rows: None,
                 after_command: None,
+                moves_front: None,
                 holds_in_turn: None,
                 more: Vec::new(),
                 told: Vec::new(),
@@ -764,6 +788,10 @@ mod closing_tests {
                 let _ = release.recv();
             }
             let answer = self.held.contains(identity).then(|| {
+                if let Some((held, front)) = self.moves_front.take() {
+                    self.held = held;
+                    self.front = front;
+                }
                 if let Some(rows) = self.after_command.take() {
                     self.rows = Some(rows);
                 }
@@ -1138,6 +1166,58 @@ mod closing_tests {
             std::thread::sleep(Duration::from_millis(10));
         }
         assert_eq!(order, ["rows", "told"]);
+        let _ = facade.close(Duration::from_secs(5));
+    }
+
+    /// A front the roster moved with no switch the view started -- a
+    /// Remove done of the front -- reaches the hub's copy and the view,
+    /// which are told the roster's list and front. Mutations:
+    /// `tell_identities` not telling the held list -- the `Held` assert
+    /// fails; telling it from `held_identities`' rows alone -- the same,
+    /// the rows here being unchanged.
+    #[test]
+    fn a_front_the_roster_moved_is_told_to_the_hub_and_the_view() {
+        let executor = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .enable_time()
+            .build()
+            .expect("a runtime");
+        let hub = Arc::new(Hub::new());
+        let mut link = hub.attach(Arc::new(|| {}));
+        let facade = FacadeLoop::spawn(
+            executor.handle().clone(),
+            move || {
+                let mut recorder = Recorder::new(vec![me(), other()], me());
+                recorder.moves_front = Some((vec![other()], other()));
+                Ok(recorder)
+            },
+            &hub,
+            |_| {},
+        )
+        .expect("spawned");
+        hub.command(Some(me()), Command::Reopen).expect("sent");
+        let moved = Held {
+            held: vec![other()],
+            front: other(),
+        };
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let mut told = Vec::new();
+        while !told.contains(&moved) {
+            assert!(Instant::now() < deadline, "told within 10 s: {told:?}");
+            for message in link.take() {
+                if let crate::hub::ToView::Held(held) = message {
+                    told.push(held);
+                }
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let mut late = hub.attach(Arc::new(|| {}));
+        assert!(
+            late.take()
+                .iter()
+                .any(|m| matches!(m, crate::hub::ToView::Held(h) if *h == moved)),
+            "a view attached after is named the roster's front"
+        );
         let _ = facade.close(Duration::from_secs(5));
     }
 

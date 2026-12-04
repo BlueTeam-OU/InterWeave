@@ -21,7 +21,7 @@ pub struct NoticeItem {
     /// when the counts name no identity the hub holds (no facade has told
     /// its identities yet).
     pub identity: String,
-    /// Its title: the count (`MessagesWaiting`'s texts).
+    /// Its title: the count ([`messages_title`]).
     pub title: String,
     /// Its sub-text, the identity's name: only with two or more held.
     pub subtext: Option<String>,
@@ -56,6 +56,11 @@ pub struct NoticePlan {
     pub items: Vec<NoticeItem>,
     /// The group's summary: present exactly when there are items.
     pub summary: Option<NoticeSummary>,
+    /// Whether the plan follows a message's arrival: the platform alerts
+    /// only for such a plan, and posts every other quietly
+    /// (`Hub::wait_notice_plan`;
+    /// `only_a_plan_after_an_arrival_alerts`).
+    pub alert: bool,
 }
 
 /// The title a count of messages has: `NewMessage` for one,
@@ -95,6 +100,7 @@ impl NoticePlan {
                     summary: Some(NoticeSummary {
                         with_news: Vec::new(),
                     }),
+                    alert: false,
                 }
             };
         };
@@ -136,6 +142,7 @@ impl NoticePlan {
             public,
             items,
             summary,
+            alert: false,
         }
     }
 
@@ -143,7 +150,8 @@ impl NoticePlan {
     /// separated by a tab, any tab or line break inside a field made a
     /// space (`encoding_keeps_a_name_with_a_tab_or_a_newline_in_its_field`).
     ///
-    /// `P<TAB>public`, then `C<TAB>identity<TAB>secret<TAB>title<TAB>subtext`
+    /// `P<TAB>public<TAB>alert` (`1` when the plan follows an arrival),
+    /// then `C<TAB>identity<TAB>secret<TAB>title<TAB>subtext`
     /// per item, then `S<TAB>with-news` for the summary, its keys joined
     /// by a unit separator; its content is the `P` line's. The empty plan
     /// is the empty string.
@@ -160,7 +168,11 @@ impl NoticePlan {
                 .map(|c| if c.is_control() { ' ' } else { c })
                 .collect::<String>()
         };
-        let mut lines = vec![format!("P\t{}", field(&self.public))];
+        let mut lines = vec![format!(
+            "P\t{}\t{}",
+            field(&self.public),
+            u8::from(self.alert)
+        )];
         for item in &self.items {
             lines.push(format!(
                 "C\t{}\t{}\t{}\t{}",
@@ -391,7 +403,7 @@ mod tests {
         let plan = NoticePlan::of(Some(&two), &counts(&[("a", 1), ("b", 1)]));
         let encoded = plan.encode();
         let lines: Vec<Vec<&str>> = encoded.lines().map(|l| l.split('\t').collect()).collect();
-        assert_eq!(lines[0], vec!["P", LOCKED]);
+        assert_eq!(lines[0], vec!["P", LOCKED, "0"]);
         assert_eq!(lines[1], vec!["C", "a", "1", "New message", "An n x"]);
         assert_eq!(lines[2][0], "C");
         assert_eq!(lines[3][0], "S");
