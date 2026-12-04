@@ -320,6 +320,12 @@ page shows the file's own state, and for every kind that shows
 `KeyNoNewKey` ("not protected" and "missing" among them) it offers
 Replace.
 
+With one identity held there is no Your identities list, and §4.1's
+page is the one the menu's Your card opens (§4.2): Replace is offered
+there as on any §4.1 page, and its dialog opens over that page
+(rust-ui-dev-02's Q9, REPLY 01a23fd1-8598). §5.4 says where the result
+is shown.
+
 It is offered nowhere else: not in the share sheet (§4.3, whose Open
 your card leads here), not in the list of identities (§4.2's row opens
 this page). It replaces part 1's no-action state and changes nothing
@@ -333,7 +339,9 @@ replacement, deleted its rows before the device removed it
 (identities §7). It has none after a restart too, when nothing stored
 says that it was being removed or had been replaced; Remove is its way
 on. It
-also has none when its card was never written (identities §6.2). Such
+also has none when its card was never written (identities §6.2). The same holds for the first identity
+while it has no card to take a name from, its card never saved
+(rust-ui-dev-02's Q10, REPLY 01a23fd1-8598). Such
 a page shows the block with `KeyNoNewKey` and no action, as part 1
 does. Once the person saves a card on it, which the page allows
 outside the span of a Remove (§4.1; identities §7), Replace is offered
@@ -497,8 +505,15 @@ dialog closes, and the block shows `KeyReplacing`
 ("Replacing {identity}…") with an indeterminate progress indicator in
 place of its actions, for as long as it takes. It is not cancellable:
 a half-done replacement is the one outcome the step must not leave
-unsaid. The rest of the page stays usable, but Remove and Turn off are
-not offered while it runs.
+unsaid. The rest of the page stays usable, but while it runs Remove is not
+offered and Turn off is shown disabled, as cards §5.2 shows the
+overflow's items while a change runs (rust-ui-dev-02's Q11, REPLY
+01a23fd1-8598). A snackbar of a Turn off of this identity that is
+still showing when Replace is confirmed is withdrawn as the step
+starts, its Undo with it: that Undo is a Turn on, which the first
+identity is not offered while a record names it with its second mark
+unset (below). The Turn off stands; nothing held focus
+in the snackbar, so focus does not move (Q12).
 
 The step, in this order:
 
@@ -706,8 +721,8 @@ already knows**:
   the old identity any more. While a record names the old identity,
   Replace opens no dialog and mints no second key. While the client
   settles the record, the old identity's block shows `KeyReplacing`
-  with its progress line in place of its actions, and Remove and Turn
-  off are not offered, as while the step runs. The add's answer
+  with its progress line in place of its actions, and Remove is not
+  offered and Turn off is shown disabled, as while the step runs. The add's answer
   decides:
   - `added` or `unchanged`: the new identity is registered, and the
     replacement is one stopped after its add: the next case,
@@ -818,6 +833,20 @@ already knows**:
   Once the mark is set, no Finish replacing is
   offered for that record, whether the first identity is on or off,
   and Turn on is offered as §5.4 says.
+  The same holds in every other state in which a record names the
+  first identity as the old one with its second mark unset: "not
+  known" (`KeyReplaceUnknown`, §5.4) and the new identity's key
+  missing (`KeyReplaceNewKeyMissing`, below). Its overflow offers no
+  Turn on, its page no `IdentityDefaultNeedsOn`, and a Turn off there
+  carries no Undo, since a settle that finds the add, or a key that
+  opens again, finishes the replacement and turns the first identity
+  off. A first identity the person had turned off before pressing
+  Replace is therefore not offered Turn on until the record is
+  resolved: a settle that discards it, Remove of {new}, which deletes
+  it (`STATE.md`), or a finish that sets the mark. Each of those
+  states names the way on (Replace to check again, Open {new} to
+  remove it), so the page is no dead end (rust-ui-dev-02's Q8, REPLY
+  01a23fd1-8598).
   A refusal anywhere in steps 2 to 5 before step 5 deletes the old
   identity's rows leaves this state too, never `KeyReplaceFailed`,
   whose words are true only before step 1 has stored the new identity;
@@ -1124,7 +1153,11 @@ snackbar is not shown there either: the person confirmed an act on the
 old identity's page, `KeyReplaced` says where they now are, and the
 identity they were in before is one choice away in the switch on Chats
 (cards §5.7.1). With one result, whichever identity was in front,
-Replace always ends in the same place. (A hypothesis: falsified if, in
+Replace always ends in the same place. Where the first identity was
+held alone and Replace was pressed on the page Your card opened, the
+client now holds two identities: the new identity's page is shown as
+Your identities opens it, and Back from it leads to Your identities,
+where the first identity is listed as off (Q9). (A hypothesis: falsified if, in
 a test, people right after a replacement say they are still in the
 identity they were in before — the old one, or the one in front when
 Replace was pressed — or send from that identity.)
@@ -1400,7 +1433,7 @@ be used" (not on a partly removed identity's row, §4.2). §4.3's sheet: title, 
 | a settle ends while that page is open (a list moment's settle, identities §7's clean-up rule) | stays where it was, and the page shows what the settle left (§5.3); where the record was discarded and the identity leaves Your identities, identities F22 | keyboard |
 | the new identity removed from its page while the replacement was unfinished | as identities §7's Remove done; on returning to the old identity's page, Replace with a new identity, in the block | keyboard |
 | the old identity's page with `KeyReplaceUnfinished` opened | the page title, as §4.1; Tab reaches Finish replacing after `KeyReplaceUnfinished` | keyboard |
-| Turn off chosen on a first identity whose replacement is unfinished, the identity on (§5.3) | stays on the overflow button, as cards §9 item 1's focus table; `ConfirmIdentityOff` has no Undo, so nothing in the snackbar takes focus; the page's block is unchanged | keyboard |
+| Turn off chosen on a first identity whose replacement is unfinished, the identity on (§5.3) | stays on the overflow button where the overflow still holds an item, as cards §9 item 1's focus table; where it then holds none (no Turn on while the mark is unset, no Make default on an identity that is off, no Remove on the first identity) the button goes and focus goes to the page title, as cards' row for a change that leaves no button (identities F31; rust-ui-dev-02's Q7, REPLY 01a23fd1-8598); `ConfirmIdentityOff` has no Undo, so nothing in the snackbar takes focus; the page's block is unchanged | keyboard |
 | a replaced first identity's page opened, the record's second mark set, the identity off or turned on again (§5.4) | the page title, as §4.1; `KeyReplacedBy` is text, read in order after `KeyNoNewKey` where §3 shows it, else after `KeyCannotShare`, not a stop of its own; Tab from the block goes to Try again where §3 keeps it, else to the page's next control, never to a Replace or a Finish replacing | keyboard; desktop screen reader reads it once |
 | Turn on or Turn off chosen on that page, and the Undo of Turn off | stays on the overflow button, as cards §9 item 1's focus table; the block is unchanged, so nothing in it takes focus | keyboard |
 | Finish replacing pressed, and not refused before the settle starts (§5.4, "Refused before step 1") | the progress line, then as "replaced", or as one of the four stops below | keyboard; screen reader |
@@ -2101,10 +2134,26 @@ blocked.
     (the same seam), on every platform: at the next start, the first
     identity is on, its page shows `KeyReplaceUnfinished` and Finish
     replacing, and its overflow Turn off and no Turn on. Turn off
-    chosen: `ConfirmIdentityOff` with no Undo, focus on the overflow
-    button (§8), the identity listed as off, the page unchanged, and
+    chosen: `ConfirmIdentityOff` with no Undo, focus on the page title,
+    the overflow then holding no item (§8), the identity listed as off, the page unchanged, and
     still no Turn on. A restart leaves it so. Finish replacing then
     completes as in (g), and Turn on is offered.
+    (i) The first identity turned off, then Replace confirmed on it
+    with the add's answer lost (item 36's seam): `KeyReplaceUnknown`,
+    and neither Turn on in its overflow nor `IdentityDefaultNeedsOn`.
+    A settle that then discards the record (as item 37's second
+    settle does): `KeyReplaceFailed` shows, and Turn on is offered
+    again.
+    (j) Two identities held, the first on and not the default: while
+    Replace on it runs (`KeyReplacing`, a seam holding the step), its
+    overflow shows Turn off disabled. Again, with Turn
+    off chosen on it first and Replace confirmed while that Turn off's
+    snackbar shows: the snackbar is gone when `KeyReplacing` shows, and
+    the overflow offers no Turn on while the step runs.
+    (k) The first identity held alone: the page the menu's Your card
+    opens offers Replace, and once replaced, the new identity's page
+    is shown with `KeyReplaced`; Back leads to Your identities, listing
+    the new identity and the first identity as off.
     Waits for the first identity's replacement (§9's preamble).
 
 ## 10. Strings
