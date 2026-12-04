@@ -9055,6 +9055,8 @@ through its `human-client-ui.md` §13 bullet.
   added one on. The command-line client's `identities disable` turns
   off the one identity a profile holds and exits 0: "offered only
   while another identity is enabled" is held by nothing.
+  (Overtaken by #830, on `main` at 587c92f95; the note of 2026-12-04
+  below. This bullet reads from that date as history.)
 - Move of a route between two contacts, on every surface, and the
   route-delete control in the view (the store, the model and the
   command line have the delete).
@@ -9317,6 +9319,55 @@ owed:* the host Validate rows against `v0.4.0`'s archive, run by
 rust-ui-dev-02 on 2026-11-24, 7 passed and 2 ignored
 (`packaging/linux/evidence/2026-11-24-v0.4.0-release-rows.md`, whose
 limits stand as that record names them).
+
+**2026-12-04, Turn off is built on the desktop and the command line.**
+#830 (rust-ui-dev-02's, on `main` at 587c92f95) overtakes the census's
+second "Not built" bullet, which reads from this date as history, and
+with it the "Owed before this stage closes" line's first two items
+(Turn off from the client, and a desktop start with the first identity
+off). As the census was read, the command-line client's `identities
+disable` turned off the one identity a profile held and exited 0, and
+no graphical client turned an identity off. Read by architect-cto on
+`main` at 587c92f95, each test found by name:
+
+- Turn off and Turn on from the desktop, end to end over the shipped
+  daemon (`tests/desktop-e2e/tests/human_app/turning_off.rs`,
+  `turn_off_the_first_identity_once_another_is_on`): the added
+  identity made the default, the first turned off, listed by the
+  daemon as disabled and unleased, the same after a restart, and
+  Turn on restoring it; headless,
+  `turn_off_and_turn_on_through_the_window`
+  (`apps/human-desktop/tests/removing.rs`).
+- The state that lists an identity as off
+  (`an_identity_that_is_off_is_listed_as_off_and_cannot_send` and
+  `turn_on_is_offered_on_any_identity_that_is_off`, both in
+  `crates/human/ui-model/src/identity_default.rs`).
+- The desktop start with the first identity off and an added one on
+  (`a_desk_starts_with_the_first_identity_off_and_an_added_one_on`,
+  `apps/human-desktop/tests/removing.rs`, and the end-to-end case
+  above after its restart). Step 2's sentence that a desktop in that
+  state is refused its session at start reads as history with it.
+- The command line's guard
+  (`disable_is_refused_on_the_default_and_where_no_other_identity_stays_on`,
+  `apps/human-cli/src/admin.rs`); against the daemon, the refusal on
+  the one identity in `every_batch_one_verb_against_two_daemons` and
+  the success in
+  `identities_disable_turns_the_first_off_once_another_is_the_default`
+  (`tests/desktop-e2e/tests/human_cli.rs`).
+
+*Not proved by these, carried from #830's reviews:* the rule is
+judged on the list one call read, so two changes made at once from
+two clients are not serialised and can still leave no identity on;
+an identity turned on by another client before the desktop's first
+list answers stays refused; the roster's Remove guard does not check
+a Make default or a Turn that is running (the view serialises them;
+older than #830); the new command-line case opens its administrative
+ports without a retry. The command line
+turning off an added identity that is not the default while another
+stays on is the rule, not a gap. *Still not built of the bullet's
+subject:* Turn off on Android (rust-ui-dev-01, the note of
+2026-12-03), and the first identity's arm of the replacement, which
+no longer waits on Turn off and is rust-ui-dev-02's next.
 
 ### Record
 
