@@ -21,11 +21,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, SyncSender, TrySendError};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use interweave_human_app_core::{AddAct, AddTold, Command, Crossing, ParkedForm, Update};
+use interweave_human_app_core::{
+    AddAct, AddTold, Command, Crossing, IdentityAct, IdentityTold, ParkedForm, Update,
+};
 use interweave_human_ui_model::{HeldIdentity, StartBusy, UnlockFacts};
 use interweave_transport_api::EndpointId;
 
 use crate::notice::Notices;
+use crate::notice_plan::NoticePlan;
 
 /// How many messages wait for the view at most. A view that falls that
 /// far behind is detached rather than waited for: the facade then keeps
@@ -37,12 +40,17 @@ pub const TO_VIEW: usize = 256;
 /// The identities a facade holds, as a view is told them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Held {
-    /// In held order.
+    /// In held order: the roster's list as it is now, replaced whenever
+    /// the roster's changes ([`Hub::held_now`]), never an accumulation of
+    /// every identity once held (`a_front_the_roster_moved_is_what_the_notices_read`).
     pub held: Vec<EndpointId>,
-    /// In front now: the identity in front at the start, then the last
-    /// one a facade took a switch to ([`Hub::cross`]), so a view attached
-    /// later is told the one the roster and the store show
-    /// (`an_accepted_switch_is_what_a_later_attach_is_told`).
+    /// In front now: the identity in front at the start, then the one a
+    /// facade took a switch to ([`Hub::cross`]), or the roster moved the
+    /// front to itself ([`Hub::held_now`]: a Remove done of the front, a
+    /// leaving, a Replace), so a view attached later is told the one the
+    /// roster and the store show
+    /// (`an_accepted_switch_is_what_a_later_attach_is_told`,
+    /// `a_front_the_roster_moved_is_what_the_notices_read`).
     pub front: EndpointId,
 }
 
@@ -67,6 +75,18 @@ pub enum ToFacade {
     /// carried out in the order it was sent among the commands and
     /// switches (`Facade::add`).
     Add(AddAct),
+    /// What the person did that changes an identity -- the Remove
+    /// dialog's opening, its Remove, Make default or its Undo -- and when
+    /// the hub took it from the view, which is the press's moment: the
+    /// roster judges how long the act waited in this queue from it
+    /// (`Roster::change`), so it is stamped here and never when the
+    /// facade takes it up.
+    Identity {
+        /// The act.
+        act: IdentityAct,
+        /// When the hub took it.
+        asked: std::time::Instant,
+    },
 }
 
 /// What a view is sent.
@@ -81,6 +101,14 @@ pub enum ToView {
     /// facade comes and goes with the service, and a take may hold one
     /// start's messages after another's, each start's naming in its order.
     Held(Held),
+    /// What the roster holds now, told because it changed while the view
+    /// ran ([`Hub::held_now`], [`Hub::front_carried`]), with the hub's
+    /// count of accepted switches when it was told. The list is applied
+    /// always; the front only if the view has made no switch of its own
+    /// after that count: a message queued before the person's switch was
+    /// accepted names a front older than the one on the screen
+    /// (`view_side`'s `a_held_older_than_the_last_switch_keeps_the_front`).
+    HeldAt(Held, u64),
     /// Identities held since the last [`ToView::Held`], made while the
     /// client runs ([`AddAct::Create`], or a settle): sent before any
     /// update for them, so the model side gives each a model of its own
@@ -92,6 +120,11 @@ pub enum ToView {
     /// What came of the add form's acts and of the settles
     /// ([`AddTold`]), in the order the facade told it.
     Add(AddTold),
+    /// What came of the identity acts ([`IdentityTold`]: a Remove's
+    /// count and end, a default set, an identity that left, the profile's
+    /// facts), in the order the facade told it, after the held list of
+    /// the same turn ([`ToView::Identities`]).
+    Identity(IdentityTold),
     /// The held identities as their rows read now -- name, alias, state,
     /// unread -- told by the facade at its start and after a turn that
     /// changed them (app-core's `Facade::held_identities`), and to a view
@@ -287,6 +320,11 @@ struct Slot {
     /// viewer. At most [`ADD_TOLD_CAP`]; past it the oldest goes
     /// (`add_told_kept_with_no_viewer_is_handed_to_the_next_view_once`).
     adds: Vec<AddTold>,
+    /// The same for what the facade told of an identity act while no view
+    /// took it, kept and cleared as `adds` is, at most
+    /// [`IDENTITY_TOLD_CAP`]
+    /// (`identity_told_kept_with_no_viewer_is_handed_to_the_next_view_once`).
+    identity_tolds: Vec<IdentityTold>,
     /// How many views have attached in this process: the attached one's
     /// number, while one is.
     attaches: u64,
@@ -297,10 +335,25 @@ struct Slot {
     /// A form parked while another view is attached is shown nowhere
     /// ([`Hub::park_form`]).
     form_view: u64,
+    /// Switches accepted ([`Hub::cross`]) and not yet carried by the
+    /// facade that runs ([`Hub::front_carried`]). Whenever the slot lock
+    /// is released: while it is not 0 the front written here is the
+    /// target of the last switch accepted; at 0 it is the roster's.
+    /// Counted again from 0 at every start and stop, so a facade's late
+    /// carry changes nothing of the next one's.
+    switches_pending: usize,
+    /// How many switches this process has accepted: grows with each one,
+    /// never reset. A [`ToView::HeldAt`] carries it, and the view side
+    /// applies that message's front only if no switch of its own came
+    /// after it.
+    switch_seq: u64,
 }
 
 /// How many add tolds the hub keeps for a view not attached yet.
 const ADD_TOLD_CAP: usize = 32;
+
+/// How many identity tolds the hub keeps for a view not attached yet.
+const IDENTITY_TOLD_CAP: usize = 32;
 
 impl Default for Slot {
     fn default() -> Self {
@@ -319,8 +372,11 @@ impl Default for Slot {
             refused: None,
             migrated_acknowledged: false,
             adds: Vec::new(),
+            identity_tolds: Vec::new(),
             attaches: 0,
             form_view: 0,
+            switches_pending: 0,
+            switch_seq: 0,
         }
     }
 }
@@ -686,6 +742,9 @@ impl Hub {
         for told in std::mem::take(&mut slot.adds) {
             viewer.send(ToView::Add(told));
         }
+        for told in std::mem::take(&mut slot.identity_tolds) {
+            viewer.send(ToView::Identity(told));
+        }
         viewer.send(ToView::NetworkAccess(slot.network));
         viewer.send(ToView::AuthenticationNeeded(slot.authentication));
         if let Some(answer) = slot.store {
@@ -722,12 +781,106 @@ impl Hub {
     }
 
     /// The view's window gained or lost the person's focus: while it has
-    /// it, an arrival is read there and asks no notice.
+    /// it, an arrival of the identity in front is read there and asks no
+    /// notice, and what waited of that identity is read now; the other
+    /// identities' notices stay until they are in front and read
+    /// (`focus_withdraws_the_front_identitys_notice_alone`). With no
+    /// identity known in front (no facade runs, as in a restart's gap),
+    /// focus withdraws nothing: an unknown front is not every identity's
+    /// (`focus_with_no_front_known_withdraws_no_notice`).
     pub fn set_focused(&self, focused: bool) {
+        // Under the slot, as every write of the front is: a front written
+        // meanwhile sees the focus, or this sees the front.
+        let slot = self.slot();
         self.focused.store(focused, Ordering::SeqCst);
-        if focused {
-            self.notices.clear();
+        if focused && let Some(held) = slot.held.as_ref() {
+            self.notices.clear_identity(held.front.as_str());
         }
+    }
+
+    /// Write what the roster holds, the one place the hub's copy of the
+    /// held list and front is written. Whenever an identity is in front of
+    /// a focused window its notice clears (identities §9), however the
+    /// front came there: a switch, a roster's own move, a start under
+    /// focus (`a_start_under_focus_withdraws_the_new_fronts_notice`). The
+    /// notice counts follow the list: an identity not held keeps none
+    /// (`a_replaced_identitys_count_goes_with_the_held_list`).
+    fn set_held(&self, slot: &mut Slot, held: Option<Held>) {
+        if let Some(held) = &held {
+            self.notices
+                .retain_held(held.held.iter().map(EndpointId::as_str));
+            if self.focused() {
+                self.notices.clear_identity(held.front.as_str());
+            }
+        }
+        slot.held = held;
+    }
+
+    /// The identity in front, once a facade holds identities.
+    fn front(&self) -> Option<EndpointId> {
+        self.slot().held.as_ref().map(|held| held.front.clone())
+    }
+
+    /// Wait at most `timeout` for the notices to change, and answer what
+    /// the platform posts for them: the identities' notifications, their
+    /// summary and the lock screen's one form ([`NoticePlan`]); an empty
+    /// plan withdraws every notice. `None` when nothing changed.
+    #[must_use]
+    pub fn wait_notice_plan(&self, timeout: std::time::Duration) -> Option<NoticePlan> {
+        let (counts, arrived) = self.notices.wait_change_arrival(timeout)?;
+        Some(self.plan_of(&counts, arrived))
+    }
+
+    fn plan_of(&self, counts: &crate::notice::Counts, arrived: bool) -> NoticePlan {
+        let slot = self.slot();
+        let mut plan = NoticePlan::of(slot.identities.as_deref(), counts);
+        // Posted again with no new message, a plan must not alert.
+        plan.alert = arrived && !plan.items.is_empty();
+        plan
+    }
+
+    /// The platform's notice loop starts: the number its calls carry. An
+    /// older loop is superseded: a take it makes after this is refused.
+    pub fn begin_notice_relay(&self) -> u64 {
+        self.notices.begin_relay()
+    }
+
+    /// Whether `relay` is still the platform's current notice loop.
+    #[must_use]
+    pub fn notice_relay_current(&self, relay: u64) -> bool {
+        self.notices.relay_current(relay)
+    }
+
+    /// What the platform posts for the notices as they are now, changed
+    /// since it last asked or not: a loop's first answer, so what an
+    /// earlier process left in the shade is reconciled at once and not at
+    /// the next arrival. An empty plan withdraws every notice; a plan
+    /// never alerts (`the_plan_now_is_answered_unchanged_and_never_alerts`).
+    #[must_use]
+    pub fn notice_plan_now(&self) -> NoticePlan {
+        self.plan_of(&self.notices.counts_now(), false)
+    }
+
+    /// Wait at most `timeout` until the notices have a change for notice
+    /// loop `relay`, taking none ([`Notices::wait_pending`]): the loop
+    /// then takes it with [`Self::wait_notice_plan_for`] under the lock
+    /// that decides which loop is current.
+    #[must_use]
+    pub fn await_notice_change(&self, relay: u64, timeout: std::time::Duration) -> bool {
+        self.notices.wait_pending(relay, timeout)
+    }
+
+    /// As [`Self::wait_notice_plan`] for notice loop `relay`: `None` too
+    /// when it is not the current loop at the take, whose change is then
+    /// left for the current one.
+    #[must_use]
+    pub fn wait_notice_plan_for(
+        &self,
+        relay: u64,
+        timeout: std::time::Duration,
+    ) -> Option<NoticePlan> {
+        let (counts, arrived) = self.notices.wait_relay(relay, timeout)?;
+        Some(self.plan_of(&counts, arrived))
     }
 
     /// Whether a view's window has the person's focus now.
@@ -770,7 +923,7 @@ impl Hub {
         match self.to_facade(ToFacade::Command { identity, command }) {
             Ok(()) => Ok(()),
             Err(ToFacade::Command { command, .. }) => Err(command),
-            Err(ToFacade::Front(_) | ToFacade::Add(_)) => {
+            Err(ToFacade::Front(_) | ToFacade::Add(_) | ToFacade::Identity { .. }) => {
                 unreachable!("handed back as it was sent")
             }
         }
@@ -796,26 +949,55 @@ impl Hub {
         }
     }
 
+    /// Hand an identity act -- Remove, Make default, their dialogs and
+    /// Undo -- to the facade that takes commands, in the order sent among
+    /// the commands, switches and add acts, stamped with the moment it is
+    /// taken (the press's, [`ToFacade::Identity`]).
+    ///
+    /// Handed back, never kept, when no facade takes it: an act is for
+    /// the facade serving when it was sent, as a Create is
+    /// (`an_identity_act_with_no_facade_is_handed_back_and_not_carried_into_a_later_one`).
+    ///
+    /// # Errors
+    /// The act, when no facade takes it.
+    pub fn identity_act(&self, act: IdentityAct) -> Result<(), IdentityAct> {
+        match self.to_facade(ToFacade::Identity {
+            act,
+            asked: std::time::Instant::now(),
+        }) {
+            Ok(()) => Ok(()),
+            Err(ToFacade::Identity { act, .. }) => Err(act),
+            Err(_) => unreachable!("handed back as it was sent"),
+        }
+    }
+
     /// Hand over what the model side sends across: a command as the
     /// identity it names, as [`Self::command`] does, or the switch.
     ///
     /// # Errors
-    /// The crossing, when no facade takes it.
-    pub fn cross(&self, crossing: Crossing) -> Result<(), Crossing> {
+    /// The crossing, when no facade takes it. Taken, the hub's count of
+    /// switches accepted so far, this one included when it is a switch:
+    /// the view side keeps it as the order of its own last switch
+    /// ([`ToView::HeldAt`]).
+    pub fn cross(&self, crossing: Crossing) -> Result<u64, Crossing> {
         match crossing {
             Crossing::Command { identity, command } => self
                 .command(Some(identity.clone()), command)
+                .map(|()| self.slot().switch_seq)
                 .map_err(|command| Crossing::Command { identity, command }),
             Crossing::Front(to) => self.cross_front(to),
         }
     }
 
     /// The switch to `to`, sent to the facade that takes commands; once it
-    /// is taken, the held list a view attached later is told names `to` in
-    /// front. The commands lock is held across both, as `ended` and
-    /// `started` hold it around the slot, so a stop or a start cannot fall
-    /// between the send and the record.
-    fn cross_front(&self, to: EndpointId) -> Result<(), Crossing> {
+    /// is taken, the hub's front is `to` until the facade has carried it
+    /// ([`Self::front_carried`]) and the count of switches pending and of
+    /// switches accepted both grow, in the one hold of the slot that
+    /// writes the front. A switch handed back counts for nothing. The
+    /// commands lock is held across both, as `ended` and `started` hold
+    /// it around the slot, so a stop or a start cannot fall between the
+    /// send and the record.
+    fn cross_front(&self, to: EndpointId) -> Result<u64, Crossing> {
         let commands = self.commands();
         let Some(sender) = commands.sender.as_ref() else {
             return Err(Crossing::Front(to));
@@ -823,16 +1005,60 @@ impl Hub {
         if let Err(back) = sender.send(ToFacade::Front(to.clone())) {
             return match back.0 {
                 ToFacade::Front(to) => Err(Crossing::Front(to)),
-                ToFacade::Command { .. } | ToFacade::Add(_) => {
+                ToFacade::Command { .. } | ToFacade::Add(_) | ToFacade::Identity { .. } => {
                     unreachable!("handed back as it was sent")
                 }
             };
         }
-        if let Some(held) = self.slot().held.as_mut() {
-            held.front = to;
+        let mut slot = self.slot();
+        slot.switches_pending += 1;
+        slot.switch_seq += 1;
+        let seq = slot.switch_seq;
+        if let Some(mut held) = slot.held.clone() {
+            held.front.clone_from(&to);
+            self.set_held(&mut slot, Some(held));
         }
+        drop(slot);
         drop(commands);
-        Ok(())
+        Ok(seq)
+    }
+
+    /// Facade `generation` carried a switch, whatever came of it and
+    /// whether or not it was served, and `now` is what its roster holds:
+    /// one switch fewer is pending, and when none is, the hub's front is
+    /// the roster's again. A roster that moved its front itself while the
+    /// switch waited (a Remove done of the front, a leaving) is told here,
+    /// where the hub can tell it from the switch it carried; a switch the
+    /// roster turned down is taken back (`Unchanged`) the same way
+    /// (`a_roster_front_move_while_a_switch_is_parked_is_told_once_it_is_carried`).
+    /// Refused unless it is the hub's current facade, so a retired one's
+    /// late carry changes nothing
+    /// (`a_retired_facades_late_carry_changes_nothing`).
+    pub(crate) fn front_carried(&self, generation: u64, now: Held) {
+        let commands = self.commands();
+        if !commands.current(generation) {
+            return;
+        }
+        let mut slot = self.slot();
+        slot.switches_pending = slot.switches_pending.saturating_sub(1);
+        if slot.switches_pending == 0 {
+            self.apply_roster(&mut slot, now);
+        }
+    }
+
+    /// Replace the hub's held list and front with `now` and tell the
+    /// attached view, if that is a change.
+    fn apply_roster(&self, slot: &mut Slot, now: Held) {
+        if slot.held.as_ref() == Some(&now) {
+            return;
+        }
+        self.set_held(slot, Some(now.clone()));
+        let seq = slot.switch_seq;
+        if let Some(viewer) = slot.viewer.as_ref()
+            && !viewer.send(ToView::HeldAt(now, seq))
+        {
+            slot.viewer = None;
+        }
     }
 
     /// Send `message` to the facade that takes commands, or hand it back.
@@ -1043,18 +1269,20 @@ impl Hub {
     fn say_running(&self, start: Option<(u64, Held)>) {
         let mut slot = self.slot();
         slot.running = start.is_some();
-        let start = start.map(|(start, held)| {
-            slot.start = start;
-            slot.held = Some(held.clone());
-            (start, held)
-        });
-        if start.is_none() {
-            slot.held = None;
+        // A switch accepted of the facade before is carried, or lost with
+        // it, never by the next.
+        slot.switches_pending = 0;
+        if let Some((start, held)) = &start {
+            slot.start = *start;
+            self.set_held(&mut slot, Some(held.clone()));
+        } else {
+            self.set_held(&mut slot, None);
         }
         // A facade that starts tells its own; one that stopped holds none.
         slot.identities = None;
         // Likewise: a retired facade's tolds are not the next one's.
         slot.adds.clear();
+        slot.identity_tolds.clear();
         if let Some(viewer) = slot.viewer.as_mut() {
             // Listed again from the new facade's first turn: rows the
             // last one showed may have changed while none ran.
@@ -1080,11 +1308,42 @@ impl Hub {
         }
         let mut slot = self.slot();
         slot.identities = Some(identities.clone());
+        // A notice posted names identities: a changed name is posted again.
+        self.notices.refresh();
         if let Some(viewer) = slot.viewer.as_ref()
             && !viewer.send(ToView::Identities(identities))
         {
             slot.viewer = None;
         }
+    }
+
+    /// Facade `generation`'s roster now holds `now`, which differs from
+    /// what it last told: the hub's copy is replaced by it, not grown, and
+    /// the attached view is told [`ToView::HeldAt`], which replaces the
+    /// view side's list and, unless the person switched since, its front.
+    /// Without it the front a Remove done, a leaving or a Replace moved
+    /// stays the one the notices read and the one a later view is named
+    /// with. While a switch waits to be carried the hub keeps the front it
+    /// took ([`Self::front_carried`] reconciles it). Refused unless it is
+    /// the hub's current facade.
+    pub(crate) fn held_now(&self, generation: u64, now: Held) {
+        let commands = self.commands();
+        if !commands.current(generation) {
+            return;
+        }
+        let mut slot = self.slot();
+        let mut now = now;
+        // While a switch waits to be carried, the hub's front is its
+        // target (`Self::cross_front`): only the list is the roster's,
+        // unless the target left it. The front is reconciled when the
+        // switch is carried ([`Self::front_carried`]).
+        if slot.switches_pending > 0
+            && let Some(held) = slot.held.as_ref()
+            && now.held.contains(&held.front)
+        {
+            now.front.clone_from(&held.front);
+        }
+        self.apply_roster(&mut slot, now);
     }
 
     /// Facade `generation` held `more` while it runs: the held list a
@@ -1104,12 +1363,13 @@ impl Hub {
             return;
         }
         let mut slot = self.slot();
-        if let Some(held) = slot.held.as_mut() {
+        if let Some(mut held) = slot.held.clone() {
             for identity in &more {
                 if !held.held.contains(identity) {
                     held.held.push(identity.clone());
                 }
             }
+            self.set_held(&mut slot, Some(held));
         }
         if let Some(viewer) = slot.viewer.as_ref()
             && !viewer.send(ToView::HeldMore(more))
@@ -1142,6 +1402,44 @@ impl Hub {
             slot.adds.remove(0);
         }
         slot.adds.push(kept);
+    }
+
+    /// Facade `generation` tells what came of an identity act: to the
+    /// attached view, or kept for the next to attach when none takes it;
+    /// refused unless it is the hub's current facade.
+    pub(crate) fn identity_told(&self, generation: u64, told: IdentityTold) {
+        let commands = self.commands();
+        if !commands.current(generation) {
+            return;
+        }
+        let mut slot = self.slot();
+        // An identity's notice is cleared when it leaves the list
+        // (identities §9): one that left, or whose Remove is done. A
+        // Remove that ends `UnfinishedRows` keeps the identity held, so
+        // its notice stays. An identity a Replace dropped leaves with the
+        // held list the roster tells next, which `set_held` reconciles the
+        // counts with, not with a variant of this match.
+        match &told {
+            IdentityTold::Left(identity)
+            | IdentityTold::RemoveEnded {
+                identity,
+                ending: interweave_human_ui_model::RemoveEnding::Done,
+            } => self.notices.clear_identity(identity.as_str()),
+            _ => {}
+        }
+        let kept = told.clone();
+        if slot
+            .viewer
+            .as_ref()
+            .is_some_and(|v| v.send(ToView::Identity(told)))
+        {
+            return;
+        }
+        slot.viewer = None;
+        if slot.identity_tolds.len() == IDENTITY_TOLD_CAP {
+            slot.identity_tolds.remove(0);
+        }
+        slot.identity_tolds.push(kept);
     }
 
     /// Facade `generation` could not list the store for an identity it
@@ -1399,8 +1697,15 @@ impl Hub {
     pub(crate) fn update(&self, generation: u64, identity: &EndpointId, update: Update) {
         #[cfg(feature = "dev-stand-ins")]
         std::thread::sleep(self.read_held(&update));
-        if matches!(update, Update::Received(_)) && !self.focused() {
-            self.notices.received();
+        if matches!(update, Update::Received(_)) {
+            // Read in the window only while it has focus AND shows this
+            // identity; an arrival for another identity, with no window
+            // focused or with no front known, is a notice
+            // (`an_arrival_with_no_front_known_is_counted`).
+            let read_here = self.focused() && self.front().is_some_and(|f| f == *identity);
+            if !read_here {
+                self.notices.received(identity.as_str());
+            }
         }
         let commands = self.commands();
         if !commands.current(generation) {
@@ -1812,7 +2117,7 @@ mod tests {
         let g = hub.started(commands, held());
         assert_eq!(hub.command(None, Command::Reopen), Ok(()));
         assert_eq!(hub.add(AddAct::Opened), Ok(()));
-        assert_eq!(hub.cross(Crossing::Front(me())), Ok(()));
+        assert!(hub.cross(Crossing::Front(me())).is_ok());
         assert_eq!(hub.add(AddAct::Left), Ok(()));
         let mut order = Vec::new();
         while let Ok(message) = rx.try_recv() {
@@ -1943,6 +2248,150 @@ mod tests {
         );
     }
 
+    fn identity_tolds_in(taken: &[ToView]) -> Vec<IdentityTold> {
+        taken
+            .iter()
+            .filter_map(|t| match t {
+                ToView::Identity(told) => Some(told.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn counted(count: u64) -> IdentityTold {
+        IdentityTold::RemoveCount {
+            identity: me(),
+            count,
+        }
+    }
+
+    /// An identity act crosses in the order sent among commands, switches
+    /// and add acts, carrying the act it was given, and is handed back
+    /// whole once no facade takes it; one handed back is not carried into
+    /// a facade that starts later, as a Create is not. Mutation (as
+    /// run): `Hub::identity_act` answering `Ok` for an act no facade took
+    /// -- the first assert fails.
+    #[test]
+    fn an_identity_act_with_no_facade_is_handed_back_and_not_carried_into_a_later_one() {
+        let hub = Hub::new();
+        assert_eq!(
+            hub.identity_act(IdentityAct::Remove(me())),
+            Err(IdentityAct::Remove(me())),
+            "no facade runs"
+        );
+        let (commands, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let g = hub.started(commands, held());
+        assert_eq!(hub.command(None, Command::Reopen), Ok(()));
+        assert_eq!(hub.identity_act(IdentityAct::RemoveAsked(me())), Ok(()));
+        assert_eq!(hub.add(AddAct::Opened), Ok(()));
+        assert_eq!(hub.identity_act(IdentityAct::MakeDefault(me())), Ok(()));
+        // The stamp is the clock's, so the order is read without it.
+        let mut shape = Vec::new();
+        while let Ok(message) = rx.try_recv() {
+            shape.push(match message {
+                ToFacade::Command { .. } => "command".to_owned(),
+                ToFacade::Add(_) => "add".to_owned(),
+                ToFacade::Front(_) => "front".to_owned(),
+                ToFacade::Identity { act, .. } => format!("{act:?}"),
+            });
+        }
+        assert_eq!(
+            shape,
+            [
+                "command".to_owned(),
+                format!("{:?}", IdentityAct::RemoveAsked(me())),
+                "add".to_owned(),
+                format!("{:?}", IdentityAct::MakeDefault(me())),
+            ]
+        );
+        hub.retire(g);
+        assert_eq!(
+            hub.identity_act(IdentityAct::Remove(me())),
+            Err(IdentityAct::Remove(me())),
+            "the facade is retired"
+        );
+        let (later, mut later_rx) = tokio::sync::mpsc::unbounded_channel();
+        hub.started(later, held());
+        assert!(
+            later_rx.try_recv().is_err(),
+            "an act handed back is not carried into the next facade"
+        );
+    }
+
+    /// An identity told while no view is attached is handed to the view
+    /// that attaches next, in the order told, once; one told to an
+    /// attached view is not kept; what waits is bounded, the oldest going;
+    /// a retired facade's is not the next one's, and a facade no longer
+    /// the hub's tells nothing. Mutations (as run): no bound -- the
+    /// "bounded" assert fails; `say_running` not clearing them -- the
+    /// retired-facade assert fails; `identity_told` not asking the
+    /// generation -- the retired-facade assert fails.
+    #[test]
+    fn identity_told_kept_with_no_viewer_is_handed_to_the_next_view_once() {
+        let hub = Hub::new();
+        let (commands, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let g = hub.started(commands, held());
+        hub.identity_told(g, counted(1));
+        hub.identity_told(g, counted(2));
+        let mut first = hub.attach(Arc::new(|| {}));
+        assert_eq!(
+            identity_tolds_in(&first.take()),
+            [counted(1), counted(2)],
+            "told once, in order"
+        );
+        let mut second = hub.attach(Arc::new(|| {}));
+        assert!(
+            identity_tolds_in(&second.take()).is_empty(),
+            "not told again"
+        );
+        hub.identity_told(g, counted(3));
+        assert_eq!(
+            identity_tolds_in(&second.take()),
+            [counted(3)],
+            "told live, in order with the rest"
+        );
+        let mut third = hub.attach(Arc::new(|| {}));
+        assert!(
+            identity_tolds_in(&third.take()).is_empty(),
+            "a live told is not kept"
+        );
+
+        drop(third);
+        for count in 0..=u64::try_from(IDENTITY_TOLD_CAP).expect("small") {
+            hub.identity_told(g, counted(count));
+        }
+        let mut late = hub.attach(Arc::new(|| {}));
+        let kept = identity_tolds_in(&late.take());
+        assert_eq!(kept.len(), IDENTITY_TOLD_CAP, "bounded");
+        assert_eq!(kept[0], counted(1), "the oldest went");
+        assert_eq!(
+            kept.last(),
+            Some(&counted(u64::try_from(IDENTITY_TOLD_CAP).expect("small"))),
+            "the newest stayed"
+        );
+
+        drop(late);
+        hub.identity_told(g, counted(7));
+        hub.retire(g);
+        let (commands, _rx2) = tokio::sync::mpsc::unbounded_channel();
+        let next = hub.started(commands, held());
+        hub.identity_told(g, counted(8));
+        let mut after = hub.attach(Arc::new(|| {}));
+        assert!(
+            identity_tolds_in(&after.take()).is_empty(),
+            "a retired facade's told is not the next one's"
+        );
+        drop(after);
+        hub.identity_told(next, counted(9));
+        hub.identity_told(g, counted(10));
+        let mut last = hub.attach(Arc::new(|| {}));
+        assert_eq!(
+            identity_tolds_in(&last.take()),
+            [counted(9)],
+            "only the current generation's"
+        );
+    }
+
     /// What the model side sends across reaches the facade naming the
     /// identity it is for, a command or a switch, in the order sent; with
     /// no facade it is handed back whole. Mutations: `cross` sending the
@@ -1958,8 +2407,8 @@ mod tests {
         assert_eq!(hub.cross(Crossing::Front(me())), Err(Crossing::Front(me())));
         let (commands, mut rx) = tokio::sync::mpsc::unbounded_channel();
         hub.started(commands, held());
-        assert_eq!(hub.cross(command), Ok(()));
-        assert_eq!(hub.cross(Crossing::Front(me())), Ok(()));
+        assert!(hub.cross(command).is_ok());
+        assert!(hub.cross(Crossing::Front(me())).is_ok());
         assert_eq!(
             rx.try_recv().ok(),
             Some(ToFacade::Command {
@@ -2175,19 +2624,22 @@ mod tests {
     fn an_arrival_asks_a_notice_only_while_no_window_has_focus() {
         let now = std::time::Duration::ZERO;
         let hub = Hub::new();
+        let (commands, rx) = tokio::sync::mpsc::unbounded_channel();
+        std::mem::forget(rx);
+        hub.started(commands, held());
         // Generation 0 is no facade's, as a retired one is not the hub's:
         // the notice counts the committed row all the same.
         hub.update(0, &me(), arrival());
         assert_eq!(
             hub.notices().wait_change(now),
-            Some(1),
+            Some(vec![(me().as_str().to_owned(), 1)]),
             "unfocused: noticed"
         );
 
         hub.set_focused(true);
         assert_eq!(
             hub.notices().wait_change(now),
-            Some(0),
+            Some(Vec::new()),
             "focus withdraws it"
         );
         hub.update(0, &me(), arrival());
@@ -2200,6 +2652,620 @@ mod tests {
             None,
             "the control: an update that is no arrival asks nothing"
         );
+    }
+
+    fn other() -> EndpointId {
+        interweave_test_support::endpoint_keys::endpoint_id("second")
+    }
+
+    /// A hub whose facade holds `me()` in front and `other()` behind.
+    fn two_held() -> (Hub, u64) {
+        let hub = Hub::new();
+        let (commands, rx) = tokio::sync::mpsc::unbounded_channel();
+        // The facade's receiving end stays open for the hub's life.
+        std::mem::forget(rx);
+        let generation = hub.started(
+            commands,
+            Held {
+                held: vec![me(), other()],
+                front: me(),
+            },
+        );
+        (hub, generation)
+    }
+
+    /// What a [`ToView::HeldAt`] tells, with the count it carries.
+    fn held_at(message: ToView) -> Option<Held> {
+        match message {
+            ToView::HeldAt(held, _) => Some(held),
+            _ => None,
+        }
+    }
+
+    fn waiting(hub: &Hub) -> Vec<(String, u32)> {
+        hub.notices()
+            .wait_change(std::time::Duration::ZERO)
+            .unwrap_or_default()
+    }
+
+    /// Identities §9: one notification per identity with news. A window
+    /// with focus reads the identity in front and no other: its notice
+    /// goes and the others stay. Mutation: `set_focused` clearing every
+    /// identity fails it.
+    #[test]
+    fn focus_withdraws_the_front_identitys_notice_alone() {
+        let (hub, g) = two_held();
+        hub.update(g, &me(), arrival());
+        hub.update(g, &other(), arrival());
+        hub.update(g, &other(), arrival());
+        let _ = waiting(&hub);
+        hub.set_focused(true);
+        assert_eq!(waiting(&hub), vec![(other().as_str().to_owned(), 2)]);
+    }
+
+    /// A focused window shows the identity in front, so an arrival for
+    /// another is not read there. Mutation: `read_here` without the
+    /// front test fails it.
+    #[test]
+    fn an_arrival_for_another_identity_is_noticed_while_the_window_has_focus() {
+        let (hub, g) = two_held();
+        hub.set_focused(true);
+        hub.update(g, &me(), arrival());
+        assert_eq!(hub.notices().wait_change(std::time::Duration::ZERO), None);
+        hub.update(g, &other(), arrival());
+        assert_eq!(waiting(&hub), vec![(other().as_str().to_owned(), 1)]);
+    }
+
+    /// Switching, with the window focused, reads the new front's waiting
+    /// messages there. Mutation: the clear in `cross_front` removed
+    /// fails it.
+    #[test]
+    fn a_switch_under_focus_withdraws_the_new_fronts_notice() {
+        let (hub, g) = two_held();
+        hub.set_focused(true);
+        hub.update(g, &other(), arrival());
+        let _ = waiting(&hub);
+        assert!(hub.cross(Crossing::Front(other())).is_ok());
+        assert_eq!(waiting(&hub), Vec::new(), "withdrawn");
+        hub.update(g, &me(), arrival());
+        assert_eq!(
+            waiting(&hub),
+            vec![(me().as_str().to_owned(), 1)],
+            "the old front is now another identity"
+        );
+    }
+
+    /// A plan alerts only for a new message: the plan an arrival asks
+    /// does, and a rename's refresh, the clear of one identity while
+    /// another waits, a Remove done and a leaving do not. Mutations:
+    /// `alert` always true fails the quiet asserts; `alert` always false
+    /// fails the arrival's and the encoded `1`.
+    #[test]
+    fn only_a_plan_after_an_arrival_alerts() {
+        use interweave_human_ui_model::RemoveEnding;
+        let (hub, g) = two_held();
+        let now = std::time::Duration::ZERO;
+        hub.identities(g, vec![named(&me(), "Ann"), named(&other(), "Bo")]);
+        hub.update(g, &me(), arrival());
+        hub.update(g, &other(), arrival());
+        let arrived = hub.wait_notice_plan(now).expect("changed");
+        assert!(arrived.alert, "an arrival alerts");
+        assert!(arrived.encode().starts_with("P\tNew messages\t1\n"));
+
+        hub.identities(g, vec![named(&me(), "Ann"), named(&other(), "Bea")]);
+        assert!(!hub.wait_notice_plan(now).expect("posted").alert, "refresh");
+
+        hub.set_focused(true);
+        let cleared = hub.wait_notice_plan(now).expect("one cleared");
+        assert_eq!(cleared.items.len(), 1, "the other still waits");
+        assert!(!cleared.alert, "a clear");
+        hub.set_focused(false);
+
+        hub.update(g, &me(), arrival());
+        assert!(hub.wait_notice_plan(now).expect("again").alert);
+        hub.identity_told(
+            g,
+            IdentityTold::RemoveEnded {
+                identity: other(),
+                ending: RemoveEnding::Done,
+            },
+        );
+        assert!(
+            !hub.wait_notice_plan(now).expect("removed").alert,
+            "a Remove done"
+        );
+        hub.update(g, &me(), arrival());
+        let _ = hub.wait_notice_plan(now);
+        hub.identity_told(g, IdentityTold::Left(me()));
+        assert!(!hub.wait_notice_plan(now).expect("left").alert, "a leaving");
+    }
+
+    /// A Remove done of the front moves the front with no switch the view
+    /// started: the roster's front and list then replace the hub's. An
+    /// arrival for the new front under focus posts nothing, one for the
+    /// removed identity's place is not read there, the new front's waiting
+    /// notice is read at once, and a view attached after is told the list
+    /// without the removed identity. Mutations: `held_now` not replacing
+    /// `slot.held` fails the arrival, the later-attach and the list
+    /// asserts; its `clear_identity` removed fails "read at once".
+    #[test]
+    fn a_front_the_roster_moved_is_what_the_notices_read() {
+        let (hub, g) = two_held();
+        hub.set_focused(true);
+        hub.update(g, &other(), arrival());
+        assert_eq!(waiting(&hub), vec![(other().as_str().to_owned(), 1)]);
+        hub.held_now(
+            g,
+            Held {
+                held: vec![other()],
+                front: other(),
+            },
+        );
+        assert_eq!(
+            hub.notices().wait_change(std::time::Duration::ZERO),
+            Some(Vec::new()),
+            "the new front is read at once"
+        );
+        hub.update(g, &other(), arrival());
+        assert_eq!(
+            hub.notices().wait_change(std::time::Duration::ZERO),
+            None,
+            "an arrival for the new front under focus is read there"
+        );
+        let mut late = hub.attach(Arc::new(|| {}));
+        assert!(
+            matches!(&late.take()[0], ToView::Held(h) if h.held == [other()] && h.front == other()),
+            "a view attached after is not named the removed identity"
+        );
+    }
+
+    /// The same for a Left of the front under `.cleaning()`, which the
+    /// roster tells as a held list and front alone. Mutation: `held_now`
+    /// not telling the attached view `HeldAt` fails the told assert.
+    #[test]
+    fn a_front_the_roster_moved_is_told_to_the_attached_view() {
+        let (hub, g) = two_held();
+        let mut view = hub.attach(Arc::new(|| {}));
+        let _ = view.take();
+        let now = Held {
+            held: vec![other()],
+            front: other(),
+        };
+        hub.held_now(g, now.clone());
+        hub.held_now(g, now.clone());
+        let told: Vec<_> = view.take().into_iter().filter_map(held_at).collect();
+        assert_eq!(told, vec![now], "once, replacing the view side's copy");
+        hub.held_now(
+            g + 1,
+            Held {
+                held: vec![me()],
+                front: me(),
+            },
+        );
+        assert!(view.take().is_empty(), "a retired facade's is refused");
+    }
+
+    /// A relay's first answer is the plan as the counts are now, changed
+    /// or not: none counted is an empty plan that withdraws every notice
+    /// a process left, counts waiting are posted again, and neither
+    /// alerts nor takes the change a later wait answers. Mutations:
+    /// `notice_plan_now` reading the plan only after a change (through
+    /// `wait_notice_plan`, an empty plan when nothing changed) and setting
+    /// `alert` from the arrival (`plan_of(.., true)`) both fail the
+    /// "posted again, not alerted" assert; `counts_now` taking the change
+    /// flag fails "kept for the wait".
+    #[test]
+    fn the_plan_now_is_answered_unchanged_and_never_alerts() {
+        let (hub, g) = two_held();
+        let empty = hub.notice_plan_now();
+        assert!(empty.items.is_empty() && empty.summary.is_none());
+        assert!(!empty.alert);
+        hub.update(g, &other(), arrival());
+        let live = hub.notice_plan_now();
+        assert_eq!(live.items.len(), 1, "counts waiting are planned");
+        assert!(!live.alert, "posted again, not alerted");
+        let waited = hub
+            .wait_notice_plan(std::time::Duration::ZERO)
+            .expect("kept for the wait");
+        assert!(waited.alert, "the arrival still alerts once");
+        assert_eq!(
+            hub.notice_plan_now().items.len(),
+            1,
+            "answered again with no change"
+        );
+    }
+
+    /// A relay superseded by a newer one takes no change. Mutation:
+    /// `wait_notice_plan_for` through the relay-less wait fails it.
+    #[test]
+    fn an_older_relay_leaves_the_change_to_the_newer() {
+        let (hub, g) = two_held();
+        let old = hub.begin_notice_relay();
+        let new = hub.begin_notice_relay();
+        assert!(!hub.notice_relay_current(old) && hub.notice_relay_current(new));
+        hub.update(g, &other(), arrival());
+        let zero = std::time::Duration::ZERO;
+        assert!(hub.wait_notice_plan_for(old, zero).is_none());
+        assert!(hub.wait_notice_plan_for(new, zero).is_some());
+    }
+
+    fn third() -> EndpointId {
+        interweave_test_support::endpoint_keys::endpoint_id("third")
+    }
+
+    /// A hub whose facade holds `me()`, `other()` and `third()`, `me()` in
+    /// front, with a view attached whose start messages are taken.
+    fn three_held() -> (Hub, u64, ViewLink) {
+        let hub = Hub::new();
+        let (commands, rx) = tokio::sync::mpsc::unbounded_channel();
+        std::mem::forget(rx);
+        let generation = hub.started(
+            commands,
+            Held {
+                held: vec![me(), other(), third()],
+                front: me(),
+            },
+        );
+        let mut view = hub.attach(Arc::new(|| {}));
+        let _ = view.take();
+        (hub, generation, view)
+    }
+
+    /// The roster moved its front itself (`me()` removed, `third()` in
+    /// front) while a switch to `other()` was accepted and not carried: the
+    /// hub's front stays the switch's target, the list is the roster's,
+    /// and a view attached meanwhile is named the target. Once the switch
+    /// is carried and the roster agrees, nothing more is told. Mutation:
+    /// `held_now` applying the roster's front while a switch is pending
+    /// tells `third()` and fails the first assert.
+    #[test]
+    fn a_roster_front_move_while_a_switch_waits_keeps_the_switch_target() {
+        let (hub, g, mut view) = three_held();
+        assert!(hub.cross(Crossing::Front(other())).is_ok());
+        hub.held_now(
+            g,
+            Held {
+                held: vec![other(), third()],
+                front: third(),
+            },
+        );
+        let told: Vec<_> = view.take().into_iter().filter_map(held_at).collect();
+        assert_eq!(
+            told,
+            vec![Held {
+                held: vec![other(), third()],
+                front: other()
+            }],
+            "the list is the roster's, the front the switch's"
+        );
+        let mut late = hub.attach(Arc::new(|| {}));
+        assert!(
+            matches!(&late.take()[0], ToView::Held(h) if h.front == other()),
+            "a view attached meanwhile is named the target"
+        );
+        let mut view = late;
+        hub.front_carried(
+            g,
+            Held {
+                held: vec![other(), third()],
+                front: other(),
+            },
+        );
+        assert!(view.take().is_empty(), "carried and agreed: nothing told");
+        assert_eq!(hub.front(), Some(other()));
+    }
+
+    /// The switch's target left the roster's list before the switch was
+    /// carried: the hub takes the roster's front at once, with the switch
+    /// still pending. Mutation: `held_now` keeping the hub's front when it
+    /// is not in the list (dropping `&& now.held.contains(&held.front)`)
+    /// tells `HeldAt` naming the dropped `other()` as the front, and the
+    /// `assert_eq!` on what was told fails on that content.
+    #[test]
+    fn a_switch_target_the_roster_dropped_is_replaced_at_once() {
+        let (hub, g, mut view) = three_held();
+        assert!(hub.cross(Crossing::Front(other())).is_ok());
+        hub.held_now(
+            g,
+            Held {
+                held: vec![third()],
+                front: third(),
+            },
+        );
+        let told: Vec<_> = view.take().into_iter().filter_map(held_at).collect();
+        assert_eq!(
+            told,
+            vec![Held {
+                held: vec![third()],
+                front: third()
+            }]
+        );
+        assert_eq!(hub.front(), Some(third()));
+    }
+
+    /// A switch the roster turned down (`Unchanged`) is taken back when
+    /// it is carried. Mutation: `front_carried` not applying the roster's
+    /// front (the `apply_roster` call under `switches_pending == 0`) leaves
+    /// the hub on `other()` and fails the first front assert after the
+    /// carry.
+    #[test]
+    fn a_switch_the_roster_turned_down_is_taken_back_when_carried() {
+        let (hub, g, mut view) = three_held();
+        assert!(hub.cross(Crossing::Front(other())).is_ok());
+        assert_eq!(hub.front(), Some(other()));
+        hub.front_carried(g, held_of(me()));
+        assert_eq!(hub.front(), Some(me()));
+        let told: Vec<_> = view.take().into_iter().filter_map(held_at).collect();
+        assert_eq!(told, vec![held_of(me())]);
+    }
+
+    fn held_of(front: EndpointId) -> Held {
+        Held {
+            held: vec![me(), other(), third()],
+            front,
+        }
+    }
+
+    /// Only the last of several pending switches reconciles: a carry with
+    /// another still waiting leaves the hub's front. Mutation:
+    /// `front_carried` applying at every carry fails the first assert.
+    #[test]
+    fn the_front_is_reconciled_when_the_last_pending_switch_is_carried() {
+        let (hub, g, _view) = three_held();
+        assert!(hub.cross(Crossing::Front(other())).is_ok());
+        assert!(hub.cross(Crossing::Front(third())).is_ok());
+        hub.front_carried(g, held_of(other()));
+        assert_eq!(hub.front(), Some(third()), "one still waits");
+        hub.front_carried(g, held_of(third()));
+        assert_eq!(hub.front(), Some(third()));
+    }
+
+    /// A switch handed back counts for nothing: with no facade taking it,
+    /// the roster's front is the hub's, whether the facade took its
+    /// commands away (`withdraw`, no sender) or dropped its receiver (a
+    /// sender whose `send` hands the command back). Mutation: counting the
+    /// switch just before `sender.send` in `cross_front`, not after it
+    /// succeeded, fails the "receiver dropped: sent back" assert; the
+    /// withdraw case, which returns before any count, does not reach it.
+    #[test]
+    fn a_switch_handed_back_is_not_pending() {
+        let (hub, g, _view) = three_held();
+        hub.withdraw(g);
+        assert!(hub.cross(Crossing::Front(other())).is_err());
+        hub.held_now(g, held_of(third()));
+        assert_eq!(hub.front(), Some(third()), "withdrawn: no sender");
+
+        let hub = Hub::new();
+        let (commands, rx) = tokio::sync::mpsc::unbounded_channel();
+        let g = hub.started(commands, held_of(me()));
+        drop(rx);
+        assert!(hub.cross(Crossing::Front(other())).is_err());
+        hub.held_now(g, held_of(third()));
+        assert_eq!(hub.front(), Some(third()), "receiver dropped: sent back");
+    }
+
+    /// A facade started with a switch of the one before still pending
+    /// (replaced with no retire between) starts from none pending: the
+    /// roster's front is the hub's, and a switch of the new facade is the
+    /// only one a carry counts down. The switch numbers go on across the
+    /// start. Mutations: removing `slot.switches_pending = 0` in
+    /// `say_running` fails the first front assert ("no switch of the new
+    /// one"); resetting `switch_seq` to 0 there fails the "numbers go on"
+    /// assert; `front_carried` not applying the roster's front fails the
+    /// last assert.
+    #[test]
+    fn a_new_facade_starts_with_no_switch_pending_and_the_numbers_go_on() {
+        let (hub, old, _view) = three_held();
+        let first = hub.cross(Crossing::Front(other())).expect("accepted");
+        let (commands, rx) = tokio::sync::mpsc::unbounded_channel();
+        std::mem::forget(rx);
+        let new = hub.started(commands, held_of(me()));
+        hub.held_now(new, held_of(third()));
+        assert_eq!(hub.front(), Some(third()), "no switch of the new one");
+        let second = hub.cross(Crossing::Front(other())).expect("accepted");
+        assert!(second > first, "numbers go on: {first} then {second}");
+        hub.front_carried(new, held_of(third()));
+        assert_eq!(hub.front(), Some(third()), "its one carried is the last");
+        let _ = old;
+    }
+
+    /// A facade retired between a switch's accept and its carry: its late
+    /// carry changes nothing, not the next facade's count. Mutation:
+    /// `front_carried` not asking `current` lets the late carry count down
+    /// the new facade's switch and the roster's front replaces its target:
+    /// the "the late carry is refused" assert fails.
+    #[test]
+    fn a_retired_facades_late_carry_changes_nothing() {
+        let (hub, old, _view) = three_held();
+        assert!(hub.cross(Crossing::Front(other())).is_ok());
+        hub.retire(old);
+        let (commands, rx) = tokio::sync::mpsc::unbounded_channel();
+        std::mem::forget(rx);
+        let new = hub.started(commands, held_of(me()));
+        assert!(hub.cross(Crossing::Front(other())).is_ok());
+        hub.front_carried(old, held_of(me()));
+        assert_eq!(hub.front(), Some(other()), "the late carry is refused");
+        hub.held_now(new, held_of(third()));
+        assert_eq!(hub.front(), Some(other()), "the new switch still waits");
+    }
+
+    /// An unknown front is not every identity's (restart's gap: no facade
+    /// holds identities): focus withdraws no notice. Mutation: `set_focused`
+    /// clearing every identity's count fails it.
+    #[test]
+    fn focus_with_no_front_known_withdraws_no_notice() {
+        let hub = Hub::new();
+        hub.update(0, &me(), arrival());
+        hub.update(0, &other(), arrival());
+        let _ = waiting(&hub);
+        hub.set_focused(true);
+        assert_eq!(hub.notices().wait_change(std::time::Duration::ZERO), None);
+        hub.set_focused(false);
+        hub.set_focused(true);
+        assert_eq!(hub.notices().wait_change(std::time::Duration::ZERO), None);
+    }
+
+    /// With no front known a focused window reads nobody's arrival.
+    /// Mutation: `is_none_or` restored in `update` fails it.
+    #[test]
+    fn an_arrival_with_no_front_known_is_counted() {
+        let hub = Hub::new();
+        hub.set_focused(true);
+        hub.update(0, &me(), arrival());
+        assert_eq!(waiting(&hub), vec![(me().as_str().to_owned(), 1)]);
+    }
+
+    /// A start under a focused window puts an identity in front of it: a
+    /// count made while no front was known is read there (identities §9).
+    /// Mutation: `set_held` without the focused clear fails it; `say_running`
+    /// writing `slot.held` directly, not through `set_held`, fails it too.
+    #[test]
+    fn a_start_under_focus_withdraws_the_new_fronts_notice() {
+        let hub = Hub::new();
+        hub.set_focused(true);
+        hub.update(0, &me(), arrival());
+        assert_eq!(waiting(&hub), vec![(me().as_str().to_owned(), 1)]);
+        let (commands, rx) = tokio::sync::mpsc::unbounded_channel();
+        std::mem::forget(rx);
+        let g = hub.started(commands, held());
+        assert_eq!(
+            hub.notices().wait_change(std::time::Duration::ZERO),
+            Some(Vec::new()),
+            "withdrawn by the start"
+        );
+        hub.update(g, &me(), arrival());
+        assert_eq!(hub.notices().wait_change(std::time::Duration::ZERO), None);
+    }
+
+    /// Notice counts follow the roster's held list: a Replace's old
+    /// identity is dropped from the list before `Replaced` is told, and its
+    /// count goes then, with no other variant needed, and is not posted in
+    /// the total; an identity a Remove left held (`UnfinishedRows`) keeps
+    /// its notice. Mutations: `set_held` not retaining the held list's
+    /// counts fails "the old one's count goes"; the `UnfinishedRows` ending
+    /// matching in `identity_told`'s clear fails "stays".
+    #[test]
+    fn a_replaced_identitys_count_goes_with_the_held_list() {
+        use interweave_human_ui_model::RemoveEnding;
+        let (hub, g) = two_held();
+        let now = std::time::Duration::ZERO;
+        hub.update(g, &me(), arrival());
+        hub.update(g, &other(), arrival());
+        let _ = waiting(&hub);
+        hub.identity_told(
+            g,
+            IdentityTold::RemoveEnded {
+                identity: me(),
+                ending: RemoveEnding::UnfinishedRows,
+            },
+        );
+        assert_eq!(hub.notices().wait_change(now), None, "stays");
+        hub.held_now(
+            g,
+            Held {
+                held: vec![me()],
+                front: me(),
+            },
+        );
+        assert_eq!(
+            waiting(&hub),
+            vec![(me().as_str().to_owned(), 1)],
+            "the old one's count goes"
+        );
+        hub.identity_told(
+            g,
+            IdentityTold::Replaced {
+                new: me(),
+                old: other(),
+            },
+        );
+        let plan = hub.wait_notice_plan(now);
+        assert_eq!(plan, None, "told after the list: nothing more to say");
+        hub.update(g, &me(), arrival());
+        let plan = hub.wait_notice_plan(now).expect("an arrival");
+        assert_eq!(plan.items.len(), 1);
+        assert_eq!(
+            plan.items[0].title,
+            crate::notice_plan::messages_title(2),
+            "no facade has told the rows: the total is the held identity's own"
+        );
+    }
+
+    fn named(identity: &EndpointId, name: &str) -> HeldIdentity {
+        HeldIdentity {
+            key: interweave_human_ui_model::IdentityKey::new(identity.as_str()),
+            card_name: Some(name.to_owned()),
+            alias: String::new(),
+            state: interweave_human_ui_model::IdentityState::Ready,
+            is_first: false,
+            is_default: false,
+            unread: 0,
+            not_sent: false,
+            key_problem: None,
+        }
+    }
+
+    /// The Service posts with no window: the plan is read from what the
+    /// facade told the hub, and a rename posts again. Mutation: no
+    /// `refresh` in `identities` fails the second half.
+    #[test]
+    fn the_plan_names_the_identities_the_facade_told() {
+        let (hub, g) = two_held();
+        let now = std::time::Duration::ZERO;
+        hub.identities(g, vec![named(&me(), "Ann"), named(&other(), "Bo")]);
+        hub.update(g, &other(), arrival());
+        let plan = hub.wait_notice_plan(now).expect("changed");
+        assert_eq!(plan.items.len(), 1);
+        assert_eq!(plan.items[0].subtext.as_deref(), Some("Bo"));
+        hub.identities(g, vec![named(&me(), "Ann"), named(&other(), "Bea")]);
+        let again = hub.wait_notice_plan(now).expect("posted again");
+        assert_eq!(again.items[0].subtext.as_deref(), Some("Bea"));
+    }
+
+    /// Identities §9: Remove of an identity removes its notification, and
+    /// the summary goes with the group's last one. An identity that left
+    /// does the same. Mutations: the `RemoveEnded` arm removed fails at
+    /// "its count left"; the `Left` arm removed fails at "the last left";
+    /// `RemoveEnded` matching any ending fails the `Refused` assert.
+    #[test]
+    fn a_removed_identitys_notice_goes_and_the_plan_changes_with_it() {
+        use interweave_human_ui_model::RemoveEnding;
+        let (hub, g) = two_held();
+        let now = std::time::Duration::ZERO;
+        hub.identities(g, vec![named(&me(), "Ann"), named(&other(), "Bo")]);
+        hub.update(g, &me(), arrival());
+        hub.update(g, &other(), arrival());
+        let both = hub.wait_notice_plan(now).expect("changed");
+        assert_eq!(both.items.len(), 2);
+
+        // A Remove that changed nothing leaves the notice.
+        hub.identity_told(
+            g,
+            IdentityTold::RemoveEnded {
+                identity: other(),
+                ending: RemoveEnding::Refused,
+            },
+        );
+        assert_eq!(hub.wait_notice_plan(now), None, "nothing was removed");
+
+        hub.identity_told(
+            g,
+            IdentityTold::RemoveEnded {
+                identity: other(),
+                ending: RemoveEnding::Done,
+            },
+        );
+        let one = hub.wait_notice_plan(now).expect("its count left");
+        assert_eq!(one.items.len(), 1);
+        assert_eq!(one.items[0].identity, me().as_str());
+        assert_eq!(
+            one.summary.map(|s| s.with_news),
+            Some(vec![me().as_str().to_owned()])
+        );
+
+        hub.identity_told(g, IdentityTold::Left(me()));
+        let none = hub.wait_notice_plan(now).expect("the last left");
+        assert_eq!(none, NoticePlan::default(), "the summary goes with it");
     }
 
     #[test]
@@ -2549,7 +3615,7 @@ mod tests {
         assert!(link.take().is_empty(), "a listed view hears nothing old");
         assert_eq!(
             hub.notices().wait_change(std::time::Duration::ZERO),
-            Some(1),
+            Some(vec![(me().as_str().to_owned(), 1)]),
             "the old facade's arrival is noticed"
         );
         hub.update(new, &me(), Update::Diagnostics(Diagnostics::default()));

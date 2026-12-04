@@ -77,10 +77,13 @@ impl AppClient for HubClient {
                 // Whose the updates are: the case's client holds one
                 // identity and sends as the one in front.
                 | ToView::Held(_)
+                | ToView::HeldAt(..)
                 // Nor an identity held later, nor what an add came to:
                 // the case sends no add act.
                 | ToView::HeldMore(_)
                 | ToView::Add(_)
+                // Nor what an identity act came to: none is sent.
+                | ToView::Identity(_)
                 // The identities' rows: nothing a case exchanges.
                 | ToView::Identities(_)
                 | ToView::NetworkAccess(true)

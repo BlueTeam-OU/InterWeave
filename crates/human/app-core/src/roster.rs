@@ -905,13 +905,14 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
     /// applying the rule "An identity that cannot come back leaves with
     /// nothing of it left" to what each list that answers says (ADR-0061
     /// decision 7, A 2026-11-24; identities §7), with the factory's
-    /// administrative binding and key paths. The desktop asks it;
-    /// Android does not, where nothing yet handles an identity leaving
-    /// (Q-N5), and a roster not asked reads no list and deletes nothing
+    /// administrative binding and key paths. The desktop and Android ask
+    /// it (ADR-0061 decision 7, A 2026-11-24 part 3; Q-N5, ruled yes for
+    /// Android), and a roster not asked reads no list and deletes nothing
     /// (`a_roster_not_told_to_clean_reads_no_list_and_deletes_nothing`).
     ///
     /// The moments: the first turn; an identity's session becoming ready,
-    /// which a reconnection to the daemon is; the list of identities
+    /// which a reconnection to the daemon is on the desktop and the
+    /// embedded session becoming ready is on Android; the list of identities
     /// opening ([`AddAct::ListOpened`]); the Remove dialog opening
     /// ([`IdentityAct::RemoveAsked`]); a Remove or a change of the default
     /// ending. One read runs at a time, polled at each turn and never

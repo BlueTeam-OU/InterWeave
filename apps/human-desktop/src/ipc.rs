@@ -153,7 +153,7 @@ pub fn facade_over_sides(
             // The desktop handles an identity leaving, so its roster reads the
             // endpoint list at its moments and applies the rule "An identity
             // that cannot come back leaves with nothing of it left" (ADR-0061
-            // decision 7); Android's does not yet (Q-N5).
+            // decision 7); Android's does too (Q-N5; android-platform's `service.rs`).
             .cleaning();
         // A file this build refuses is named on stderr by its kind, never
         // its content, and the identity's page says so and offers what it

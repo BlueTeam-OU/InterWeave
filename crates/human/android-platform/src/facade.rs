@@ -134,11 +134,15 @@ impl FacadeNote {
 /// switch brings `to` in front and answers nothing; a row it could not
 /// write is told to `note`, once per switch
 /// (`a_command_runs_as_the_identity_it_names_else_the_front`,
-/// `a_switch_answers_nothing_and_says_an_unwritten_row`).
+/// `a_switch_answers_nothing_and_says_an_unwritten_row`). An identity act
+/// is carried out by the roster as asked at the moment the hub stamped it,
+/// read on the loop's clock, which `start` is the zero of
+/// (`an_identity_act_is_carried_to_the_facade_stamped_on_the_loops_clock`).
 async fn carry<F: Facade>(
     facade: &mut F,
     message: ToFacade,
     now: u64,
+    start: Instant,
     note: &dyn Fn(FacadeNote),
 ) -> Routed {
     match message {
@@ -159,6 +163,54 @@ async fn carry<F: Facade>(
             facade.add(act, now);
             Vec::new()
         }
+        ToFacade::Identity { act, asked } => {
+            let asked_at =
+                u64::try_from(asked.saturating_duration_since(start).as_millis()).unwrap_or(0);
+            facade.change(act, asked_at, now).await;
+            Vec::new()
+        }
+    }
+}
+
+/// Tell the hub the held identities' rows when the facade says they
+/// changed since it last told them, then what came of the identity acts
+/// since last asked: after the list, so a Remove done, an identity that
+/// left and a default set land on the list as it now is
+/// (`ModelSide::change_told`;
+/// `what_came_of_an_identity_act_is_told_after_the_held_list`).
+///
+/// The held list and the front the roster has now follow, when they differ
+/// from what the facade last told: a Remove done of the front, a leaving
+/// under `.cleaning()` and a Replace move the front with no switch the
+/// view started, and the hub's copy and the view's replace what they hold
+/// with it (`Hub::held_now`;
+/// `a_front_the_roster_moved_is_told_to_the_hub_and_the_view`). The hub
+/// decides what becomes of the front, not this function's memory of what
+/// it last told: while a switch it accepted is not carried the hub keeps
+/// its front, the switch's target, and takes the roster's list alone; the
+/// loop reconciles the front once the switch is carried
+/// (`Hub::front_carried`;
+/// `two_switches_around_one_turn_leave_the_later_front`,
+/// `a_roster_front_move_while_a_switch_is_parked_is_told_once_it_is_carried`).
+fn tell_identities<F: Facade>(
+    facade: &mut F,
+    hub: &Hub,
+    generation: u64,
+    told: &mut crate::hub::Held,
+) {
+    let now = crate::hub::Held {
+        held: facade.held(),
+        front: facade.front(),
+    };
+    if now != *told {
+        hub.held_now(generation, now.clone());
+        *told = now;
+    }
+    if let Some(identities) = facade.held_identities() {
+        hub.identities(generation, identities);
+    }
+    for told in facade.take_change_told() {
+        hub.identity_told(generation, told);
     }
 }
 
@@ -338,13 +390,11 @@ impl FacadeLoop {
                 }
                 // Named before the hub says the facade runs, so a view
                 // hears whose updates follow before the first of them.
-                let generation = hub.started(
-                    commands,
-                    crate::hub::Held {
-                        held: facade.held(),
-                        front: facade.front(),
-                    },
-                );
+                let mut told_held = crate::hub::Held {
+                    held: facade.held(),
+                    front: facade.front(),
+                };
+                let generation = hub.started(commands, told_held.clone());
                 let mut held = Held {
                     side: facade,
                     _ends: Ends {
@@ -439,9 +489,7 @@ impl FacadeLoop {
                         // first wait, and then after each round of commands
                         // and its turn, either of which may change them
                         // (`the_view_is_told_the_identities_at_start_and_on_change_alone`).
-                        if let Some(identities) = facade.held_identities() {
-                            hub.identities(generation, identities);
-                        }
+                        tell_identities(facade, &hub, generation, &mut told_held);
                         // A close is taken first when both are ready: what
                         // was accepted before it is carried out by the
                         // close's own drain below, never dropped.
@@ -486,8 +534,22 @@ impl FacadeLoop {
                             if matches!(message, ToFacade::Command { .. }) {
                                 hub.before_command();
                             }
-                            let routed = carry(facade, message, now(), &note).await;
+                            let fronts = matches!(message, ToFacade::Front(_));
+                            let routed = carry(facade, message, now(), start, &note).await;
                             tell_held_more(facade, &hub, generation);
+                            if fronts {
+                                // Whatever came of the switch, the hub
+                                // counts it carried and, once no switch
+                                // waits, takes the roster's front over its
+                                // own (`Hub::front_carried`).
+                                hub.front_carried(
+                                    generation,
+                                    crate::hub::Held {
+                                        held: facade.held(),
+                                        front: facade.front(),
+                                    },
+                                );
+                            }
                             publish(routed);
                         }
                         if closing_now {
@@ -507,6 +569,9 @@ impl FacadeLoop {
                             publish(routed);
                         }
                     }
+                    // What the drain of a close carried out told rows and
+                    // answers the top of the loop was not reached for.
+                    tell_identities(facade, &hub, generation, &mut told_held);
                     facade.close().await;
                 });
                 hub.park_form(generation, facade.park_form());
@@ -577,13 +642,15 @@ mod closing_tests {
     use super::{FacadeLoop, FacadeNote, HeldState, carry, closing};
     use crate::hub::{Held, Hub, ToFacade};
     use interweave_human_app_core::{
-        AddAct, AddTold, Command, Facade, Routed, Start, SwitchOutcome, Update,
+        AddAct, AddTold, Command, Facade, IdentityAct, IdentityTold, Routed, Start, SwitchOutcome,
+        Update,
     };
     use interweave_human_store::StoreError;
     use interweave_human_ui_model::HeldIdentity;
     use interweave_transport_api::EndpointId;
     use std::cell::RefCell;
     use std::sync::{Arc, Mutex};
+    use std::time::{Duration, Instant};
 
     fn me() -> EndpointId {
         interweave_test_support::endpoint_keys::endpoint_id("human")
@@ -619,6 +686,9 @@ mod closing_tests {
         rows: Option<Vec<HeldIdentity>>,
         /// What a command changes the rows to.
         after_command: Option<Vec<HeldIdentity>>,
+        /// The list and front a command leaves, as a Remove done of the
+        /// front does.
+        moves_front: Option<(Vec<EndpointId>, EndpointId)>,
         /// An identity the next turn holds, as a settle does: it is held
         /// before the turn answers, which routes an update to it.
         holds_in_turn: Option<EndpointId>,
@@ -628,6 +698,11 @@ mod closing_tests {
         told: Vec<AddTold>,
         /// The add acts carried out.
         added: Vec<AddAct>,
+        /// The identity acts carried out, with when they were asked and
+        /// taken up.
+        changed: Vec<(IdentityAct, u64, u64)>,
+        /// What came of identity acts, since asked.
+        change_told: Vec<IdentityTold>,
         /// How many turns it took.
         turned: Arc<std::sync::atomic::AtomicUsize>,
         /// A command blocks the thread: it says so on the first and waits
@@ -643,6 +718,23 @@ mod closing_tests {
         /// first wait is not reached until the test lets it, so what the
         /// test sends before is taken in one batch.
         gate: Option<std::sync::mpsc::Receiver<()>>,
+        /// The first switch, once the front is moved, says so on the first
+        /// and waits on the second: another switch is accepted while it is
+        /// carried out.
+        parks_switch: Option<(
+            std::sync::mpsc::SyncSender<()>,
+            std::sync::mpsc::Receiver<()>,
+        )>,
+        /// The first turn says so on the first and waits on the second,
+        /// then leaves the list and front `moves_in_turn` names: the
+        /// roster moves its own front while a switch is accepted and not
+        /// yet carried.
+        parks_turn: Option<(
+            std::sync::mpsc::SyncSender<()>,
+            std::sync::mpsc::Receiver<()>,
+        )>,
+        /// What a parked turn leaves the roster holding.
+        moves_in_turn: Option<(Vec<EndpointId>, EndpointId)>,
     }
 
     impl Recorder {
@@ -656,14 +748,20 @@ mod closing_tests {
                 fronted: Vec::new(),
                 rows: None,
                 after_command: None,
+                moves_front: None,
                 holds_in_turn: None,
                 more: Vec::new(),
                 told: Vec::new(),
                 added: Vec::new(),
+                changed: Vec::new(),
+                change_told: Vec::new(),
                 turned: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
                 blocks: None,
                 events: Arc::new(Mutex::new(Vec::new())),
                 gate: None,
+                parks_switch: None,
+                parks_turn: None,
+                moves_in_turn: None,
             }
         }
     }
@@ -681,6 +779,14 @@ mod closing_tests {
         fn turn(&mut self, _now: u64) -> impl Future<Output = Routed> {
             self.turned
                 .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            if let Some((parked, release)) = self.parks_turn.take() {
+                let _ = parked.send(());
+                let _ = release.recv();
+                if let Some((held, front)) = self.moves_in_turn.take() {
+                    self.held = held;
+                    self.front = front;
+                }
+            }
             let Some(held) = self.holds_in_turn.take() else {
                 return std::future::ready(Vec::new());
             };
@@ -702,6 +808,18 @@ mod closing_tests {
         fn stop_serving(&mut self) {
             self.events.lock().expect("unpoisoned").push("stop_serving");
         }
+        fn change(
+            &mut self,
+            act: IdentityAct,
+            asked_at: u64,
+            now: u64,
+        ) -> impl Future<Output = ()> {
+            self.changed.push((act, asked_at, now));
+            std::future::ready(())
+        }
+        fn take_change_told(&mut self) -> Vec<IdentityTold> {
+            std::mem::take(&mut self.change_told)
+        }
         fn take_add_told(&mut self) -> Vec<AddTold> {
             std::mem::take(&mut self.told)
         }
@@ -717,6 +835,10 @@ mod closing_tests {
                 let _ = release.recv();
             }
             let answer = self.held.contains(identity).then(|| {
+                if let Some((held, front)) = self.moves_front.take() {
+                    self.held = held;
+                    self.front = front;
+                }
                 if let Some(rows) = self.after_command.take() {
                     self.rows = Some(rows);
                 }
@@ -731,6 +853,10 @@ mod closing_tests {
                 return SwitchOutcome::Unchanged;
             }
             self.front = to.clone();
+            if let Some((parked, release)) = self.parks_switch.take() {
+                let _ = parked.send(());
+                let _ = release.recv();
+            }
             SwitchOutcome::Switched {
                 remembered: if self.unwritable {
                     Err(StoreError::Degraded)
@@ -908,6 +1034,11 @@ mod closing_tests {
         let _ = facade.close(std::time::Duration::from_secs(5));
     }
 
+    /// The loop's clock zero, for the tests that read no stamp.
+    fn start() -> Instant {
+        Instant::now()
+    }
+
     fn run<T>(future: impl std::future::Future<Output = T>) -> T {
         tokio::runtime::Builder::new_current_thread()
             .build()
@@ -934,16 +1065,22 @@ mod closing_tests {
         let mut facade = Recorder::new(vec![me(), other()], other());
         let said = RefCell::new(Vec::new());
         let note = |n| said.borrow_mut().push(n);
-        let answered = run(carry(&mut facade, command(None), 0, &note));
+        let answered = run(carry(&mut facade, command(None), 0, start(), &note));
         assert_eq!(
             answered,
             vec![(other(), vec![Update::Done(Command::Reopen)])],
             "as the front"
         );
-        let answered = run(carry(&mut facade, command(Some(me())), 0, &note));
+        let answered = run(carry(&mut facade, command(Some(me())), 0, start(), &note));
         assert_eq!(answered, vec![(me(), vec![Update::Done(Command::Reopen)])]);
         let stranger = interweave_test_support::endpoint_keys::endpoint_id("stranger");
-        let answered = run(carry(&mut facade, command(Some(stranger)), 0, &note));
+        let answered = run(carry(
+            &mut facade,
+            command(Some(stranger)),
+            0,
+            start(),
+            &note,
+        ));
         assert!(answered.is_empty(), "not held: nothing answered");
         assert_eq!(
             facade.ran,
@@ -964,9 +1101,18 @@ mod closing_tests {
         facade.unwritable = true;
         let said = RefCell::new(Vec::new());
         let note = |n| said.borrow_mut().push(n);
-        assert!(run(carry(&mut facade, ToFacade::Front(me()), 0, &note)).is_empty());
+        assert!(run(carry(&mut facade, ToFacade::Front(me()), 0, start(), &note)).is_empty());
         assert!(said.borrow().is_empty(), "unchanged: nothing said");
-        assert!(run(carry(&mut facade, ToFacade::Front(other()), 0, &note)).is_empty());
+        assert!(
+            run(carry(
+                &mut facade,
+                ToFacade::Front(other()),
+                0,
+                start(),
+                &note
+            ))
+            .is_empty()
+        );
         assert_eq!(facade.fronted, vec![me(), other()]);
         assert_eq!(facade.front, other());
         assert_eq!(*said.borrow(), vec![FacadeNote::FrontUnremembered]);
@@ -985,10 +1131,358 @@ mod closing_tests {
             surname: None,
             photo: None,
         };
-        assert!(run(carry(&mut facade, ToFacade::Add(AddAct::Opened), 0, &note)).is_empty());
-        assert!(run(carry(&mut facade, ToFacade::Add(act.clone()), 0, &note)).is_empty());
+        let add = |facade: &mut Recorder, act| {
+            run(carry(facade, ToFacade::Add(act), 0, start(), &note)).is_empty()
+        };
+        assert!(add(&mut facade, AddAct::Opened));
+        assert!(add(&mut facade, act.clone()));
         assert_eq!(facade.added, vec![AddAct::Opened, act]);
         assert!(facade.ran.is_empty(), "an add act runs no command");
+    }
+
+    /// An identity act is carried to the facade as the act itself with the
+    /// moment the hub stamped it on the loop's clock -- not the moment the
+    /// loop takes it up -- and the clock it is taken up on, answering
+    /// nothing. Mutations: the arm dropping the act fails the `changed`
+    /// assert; `asked_at` read as `now` fails the stamp assert.
+    #[test]
+    fn an_identity_act_is_carried_to_the_facade_stamped_on_the_loops_clock() {
+        let mut facade = Recorder::new(vec![me()], me());
+        let note = |_| {};
+        let zero = Instant::now();
+        let asked = zero + Duration::from_millis(1_500);
+        let carried = run(carry(
+            &mut facade,
+            ToFacade::Identity {
+                act: IdentityAct::MakeDefault(me()),
+                asked,
+            },
+            4_000,
+            zero,
+            &note,
+        ));
+        assert!(carried.is_empty());
+        assert_eq!(
+            facade.changed,
+            vec![(IdentityAct::MakeDefault(me()), 1_500, 4_000)]
+        );
+        assert!(facade.ran.is_empty(), "an identity act runs no command");
+    }
+
+    /// What came of an identity act reaches the view after the held rows
+    /// of the same ask, never before them: the model lands a Remove done
+    /// on the list as it now is. Mutations: `tell_identities` draining the
+    /// tolds before the rows -- the order assert fails; never draining
+    /// them -- the told assert fails.
+    #[test]
+    fn what_came_of_an_identity_act_is_told_after_the_held_list() {
+        let executor = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .enable_time()
+            .build()
+            .expect("a runtime");
+        let hub = Arc::new(Hub::new());
+        let mut link = hub.attach(Arc::new(|| {}));
+        let counted = IdentityTold::RemoveCount {
+            identity: other(),
+            count: 3,
+        };
+        let sent = counted.clone();
+        let facade = FacadeLoop::spawn(
+            executor.handle().clone(),
+            move || {
+                let mut recorder = Recorder::new(vec![me(), other()], me());
+                recorder.rows = Some(rows(&["a", "b"]));
+                recorder.change_told = vec![sent];
+                Ok(recorder)
+            },
+            &hub,
+            |_| {},
+        )
+        .expect("spawned");
+        let mut order = Vec::new();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !order.contains(&"told") {
+            assert!(Instant::now() < deadline, "told within 10 s: {order:?}");
+            for message in link.take() {
+                match message {
+                    crate::hub::ToView::Identities(_) => order.push("rows"),
+                    crate::hub::ToView::Identity(told) => {
+                        assert_eq!(told, counted);
+                        order.push("told");
+                    }
+                    _ => {}
+                }
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(order, ["rows", "told"]);
+        let _ = facade.close(Duration::from_secs(5));
+    }
+
+    /// A front the roster moved with no switch the view started -- a
+    /// Remove done of the front -- reaches the hub's copy and the view,
+    /// which are told the roster's list and front. Mutations:
+    /// `tell_identities` not telling the held list -- the `Held` assert
+    /// fails; telling it from `held_identities`' rows alone -- the same,
+    /// the rows here being unchanged.
+    #[test]
+    fn a_front_the_roster_moved_is_told_to_the_hub_and_the_view() {
+        let executor = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .enable_time()
+            .build()
+            .expect("a runtime");
+        let hub = Arc::new(Hub::new());
+        let mut link = hub.attach(Arc::new(|| {}));
+        let facade = FacadeLoop::spawn(
+            executor.handle().clone(),
+            move || {
+                let mut recorder = Recorder::new(vec![me(), other()], me());
+                recorder.moves_front = Some((vec![other()], other()));
+                Ok(recorder)
+            },
+            &hub,
+            |_| {},
+        )
+        .expect("spawned");
+        hub.command(Some(me()), Command::Reopen).expect("sent");
+        let moved = Held {
+            held: vec![other()],
+            front: other(),
+        };
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let mut told = Vec::new();
+        while !told.contains(&moved) {
+            assert!(Instant::now() < deadline, "told within 10 s: {told:?}");
+            for message in link.take() {
+                if let crate::hub::ToView::HeldAt(held, _) = message {
+                    told.push(held);
+                }
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let mut late = hub.attach(Arc::new(|| {}));
+        assert!(
+            late.take()
+                .iter()
+                .any(|m| matches!(m, crate::hub::ToView::Held(h) if *h == moved)),
+            "a view attached after is named the roster's front"
+        );
+        let _ = facade.close(Duration::from_secs(5));
+    }
+
+    /// The roster moves its own front (the front removed, a turn's end) in
+    /// the turn a switch to `other()` is accepted in and not yet carried:
+    /// no `HeldAt` names the roster's front, a view attached meanwhile is
+    /// named the target, and once the facade carries the switch the hub, a
+    /// view attached after and the roster's list agree on it. With the
+    /// target gone from the roster's list the hub is told the roster's
+    /// front instead. Mutations: `held_now` applying the roster's front
+    /// while a switch waits fails the `!fronts.contains(&third())` assert
+    /// of the first case; keeping the hub's front for a target no longer
+    /// held (dropping `&& now.held.contains(&held.front)` in `held_now`)
+    /// fails the second case's `!fronts.contains(&other())` assert;
+    /// `front_carried` never reconciling fails
+    /// neither (the cases agree already) and is pinned by
+    /// `hub::tests::a_switch_the_roster_turned_down_is_taken_back_when_carried`.
+    #[test]
+    fn a_roster_front_move_while_a_switch_is_parked_is_told_once_it_is_carried() {
+        use crate::hub::ToView;
+        use interweave_human_app_core::Crossing;
+        fn third() -> EndpointId {
+            interweave_test_support::endpoint_keys::endpoint_id("third")
+        }
+        // (the roster's list and front after the turn, the front told last)
+        let cases = [
+            (vec![other(), third()], third(), other()),
+            (vec![third()], third(), third()),
+        ];
+        for (list, moved_to, settled) in cases {
+            let executor = tokio::runtime::Builder::new_multi_thread()
+                .worker_threads(1)
+                .enable_time()
+                .build()
+                .expect("a runtime");
+            let hub = Arc::new(Hub::new());
+            let (parked_tx, parked) = std::sync::mpsc::sync_channel(1);
+            let (release, release_rx) = std::sync::mpsc::channel();
+            let turned = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+            let turns = Arc::clone(&turned);
+            let moves = (list.clone(), moved_to.clone());
+            let facade = FacadeLoop::spawn(
+                executor.handle().clone(),
+                move || {
+                    let mut recorder = Recorder::new(vec![me(), other(), third()], me());
+                    recorder.parks_turn = Some((parked_tx, release_rx));
+                    recorder.moves_in_turn = Some(moves);
+                    recorder.turned = turns;
+                    Ok(recorder)
+                },
+                &hub,
+                |_| {},
+            )
+            .expect("spawned");
+            parked
+                .recv_timeout(Duration::from_secs(10))
+                .expect("a turn is under way");
+            hub.cross(Crossing::Front(other())).expect("accepted");
+            let mut view = hub.attach(Arc::new(|| {}));
+            let at_attach = view.take();
+            assert!(
+                at_attach
+                    .iter()
+                    .any(|m| matches!(m, ToView::Held(h) if h.front == other())),
+                "a view attached meanwhile is named the target"
+            );
+            release.send(()).expect("released");
+            let after = turned.load(std::sync::atomic::Ordering::SeqCst);
+            let deadline = Instant::now() + Duration::from_secs(10);
+            let mut told = Vec::new();
+            while turned.load(std::sync::atomic::Ordering::SeqCst) < after + 3 {
+                assert!(Instant::now() < deadline, "turns went on");
+                for message in view.take() {
+                    if let ToView::HeldAt(held, _) = message {
+                        told.push(held);
+                    }
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            for message in view.take() {
+                if let ToView::HeldAt(held, _) = message {
+                    told.push(held);
+                }
+            }
+            let fronts: Vec<_> = told.iter().map(|h| h.front.clone()).collect();
+            assert_eq!(fronts.last(), Some(&settled), "{list:?}: {fronts:?}");
+            if settled == other() {
+                assert!(!fronts.contains(&third()), "never the roster's: {fronts:?}");
+            } else {
+                assert!(
+                    !fronts.contains(&other()),
+                    "a target no longer held is never told: {fronts:?}"
+                );
+            }
+            let told_list = &told.last().expect("the list was told").held;
+            assert_eq!(told_list, &list, "the roster's list is applied");
+            let mut late = hub.attach(Arc::new(|| {}));
+            assert!(
+                late.take()
+                    .iter()
+                    .any(|m| matches!(m, ToView::Held(h) if h.front == settled && h.held == list)),
+                "a view attached after agrees: {settled:?}"
+            );
+            let _ = facade.close(Duration::from_secs(5));
+        }
+    }
+
+    /// Two switches accepted around one facade turn leave the later one:
+    /// the loop's poll for a front the roster moved reads the facade's
+    /// front after the first was carried out and the second accepted, and
+    /// must not tell the first back over the hub's and the view's.
+    /// Mutation: `front_carried` applying the roster's front at every
+    /// carry, not when none is pending -- the view is told a `HeldAt`
+    /// naming the first switch's front and the first assert fails.
+    #[test]
+    fn two_switches_around_one_turn_leave_the_later_front() {
+        use crate::hub::ToView;
+        use interweave_human_app_core::Crossing;
+        fn third() -> EndpointId {
+            interweave_test_support::endpoint_keys::endpoint_id("third")
+        }
+        let executor = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .enable_time()
+            .build()
+            .expect("a runtime");
+        let hub = Arc::new(Hub::new());
+        let mut link = hub.attach(Arc::new(|| {}));
+        let (parked_tx, parked) = std::sync::mpsc::sync_channel(1);
+        let (release, release_rx) = std::sync::mpsc::channel();
+        let turned = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let turns = Arc::clone(&turned);
+        let facade = FacadeLoop::spawn(
+            executor.handle().clone(),
+            move || {
+                let mut recorder = Recorder::new(vec![me(), other(), third()], me());
+                recorder.parks_switch = Some((parked_tx, release_rx));
+                recorder.turned = turns;
+                Ok(recorder)
+            },
+            &hub,
+            |_| {},
+        )
+        .expect("spawned");
+        let mut fronts = Vec::new();
+        let mut take = |link: &mut crate::hub::ViewLink| {
+            for message in link.take() {
+                if let ToView::HeldAt(held, _) = message {
+                    fronts.push(held.front);
+                }
+            }
+        };
+        hub.set_focused(true);
+        hub.cross(Crossing::Front(other())).expect("accepted");
+        parked
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the first switch is being carried out");
+        hub.cross(Crossing::Front(third())).expect("accepted");
+        release.send(()).expect("released");
+        // Turns after the second is carried out: the loop's top, where the
+        // front is read, has run between them.
+        let after = turned.load(std::sync::atomic::Ordering::SeqCst);
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while turned.load(std::sync::atomic::Ordering::SeqCst) < after + 3 {
+            assert!(Instant::now() < deadline, "turns went on");
+            take(&mut link);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        take(&mut link);
+        assert!(
+            !fronts.contains(&other()),
+            "the first switch's front is not told back: {fronts:?}"
+        );
+        let mut late = hub.attach(Arc::new(|| {}));
+        assert!(
+            late.take()
+                .iter()
+                .any(|m| matches!(m, ToView::Held(h) if h.front == third())),
+            "a view attached after is named the later front"
+        );
+        // An arrival for the later front, under focus, is read there.
+        hub.update(0, &third(), received());
+        assert_eq!(
+            hub.notices().wait_change(Duration::ZERO),
+            None,
+            "posts nothing"
+        );
+        let _ = facade.close(Duration::from_secs(5));
+    }
+
+    /// A received message, as an arrival.
+    fn received() -> Update {
+        use interweave_human_chat_protocol::{HumanChatV2, MessageKind};
+        use interweave_human_client_api::{Origin, Received};
+        let peer = interweave_profile_identity::ProfileIdentity::generate()
+            .transport_identity()
+            .expect("a peer id");
+        Update::Received(Received {
+            row: interweave_human_core::RowId::from_stored(1),
+            origin: Origin::Direct {
+                peer,
+                endpoint: interweave_test_support::endpoint_keys::endpoint_id("human"),
+            },
+            envelope: HumanChatV2 {
+                v: 2,
+                kind: MessageKind::Text,
+                app_message_id: format!("{:032x}", 1),
+                text: "hello".to_owned(),
+                reply_to: None,
+                sent_at_ms: None,
+                from_endpoint: None,
+            },
+            received_at: 1,
+        })
     }
 
     /// An identity the facade holds in a turn is named to the view before
