@@ -366,7 +366,6 @@ internal object Text {
     const val REACHABLE_TITLE = 1
     const val REACHABLE_BODY = 2
     const val MESSAGES_CHANNEL = 3
-    const val MESSAGES_WAITING = 4
     const val NETWORK_OFF_TITLE = 5
     const val NETWORK_OFF_BODY = 6
     const val PHRASE_PROMPT_TITLE = 7

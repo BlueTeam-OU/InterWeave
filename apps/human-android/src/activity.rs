@@ -802,7 +802,11 @@ impl Root {
         // The person's acts on the identities before the turn, as on the
         // desktop: a switch sends the old front's acts as its own ahead of
         // its crossing, and the turn below then asks as the new front.
-        if self.side.take_identity_acts(|crossing| hub.cross(crossing)) {
+        let now = u64::try_from(EPOCH.elapsed().as_millis()).unwrap_or(u64::MAX);
+        if self
+            .side
+            .take_identity_acts(now, |crossing| hub.cross(crossing))
+        {
             log("a command found no running network service");
         }
         self.open_notice();
@@ -812,7 +816,6 @@ impl Root {
         // holds: before that the one model is the front's, whichever it
         // is (android-platform's `ToFacade::Command`).
         let front = self.side.side().front().cloned();
-        let now = u64::try_from(EPOCH.elapsed().as_millis()).unwrap_or(u64::MAX);
         // The list's and the form's acts, in the person's order -- the
         // list's Add just taken among them -- before the turn, whose
         // render then shows what they did to the form.

@@ -31,6 +31,8 @@ internal class NoticePlan(
     val public: String,
     val items: List<NoticeItem>,
     val summary: NoticeSummary?,
+    /** True only for a plan that follows a message's arrival: only that one may alert. */
+    val alert: Boolean,
 ) {
     companion object {
         /** The empty string is the empty plan: every notice goes. */
@@ -38,10 +40,14 @@ internal class NoticePlan(
             var public = ""
             val items = ArrayList<NoticeItem>()
             var summary: NoticeSummary? = null
+            var alert = false
             for (line in encoded.split('\n')) {
                 val f = line.split('\t')
                 when (f[0]) {
-                    "P" -> public = f.getOrElse(1) { "" }
+                    "P" -> {
+                        public = f.getOrElse(1) { "" }
+                        alert = f.getOrElse(2) { "0" } == "1"
+                    }
                     "C" -> items.add(
                         NoticeItem(
                             identity = f.getOrElse(1) { "" },
@@ -57,7 +63,7 @@ internal class NoticePlan(
                     )
                 }
             }
-            return NoticePlan(public, items, summary)
+            return NoticePlan(public, items, summary, alert)
         }
     }
 }

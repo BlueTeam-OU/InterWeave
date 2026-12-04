@@ -14,7 +14,7 @@ use interweave_human_android_platform::facade::FacadeNote;
 use interweave_human_android_platform::{
     EmbeddedRefused, Ended, FirstRun, IdentityRefused, Link, NetworkReport, NoticeOpened, Resealed,
     ServiceHost, ServiceLaunch, StartRefused, Started, Told, Transports, UnlockStatus,
-    addresses_from_wire, locked_status, messages_title, start_resealed, start_resealed_expecting,
+    addresses_from_wire, locked_status, start_resealed, start_resealed_expecting,
 };
 use interweave_human_ui_model::{UiText, UncheckedRefused, fill, placeholder_en};
 use interweave_human_ui_slint::{TouchSettings, snackbar_ms};
@@ -913,11 +913,8 @@ extern "system" fn Java_org_interweave_human_Native_noticeOpened<'caller>(
 
 /// The text `Native.text(key, count)` answers, by `Text.kt`'s keys.
 fn text(key: jint, count: jint) -> String {
-    // The messages' count is the runtime's text (`NoticePlan`'s titles),
-    // so the one wording serves every notification.
-    if key == 4 {
-        return messages_title(u32::try_from(count).unwrap_or(0));
-    }
+    // The messages' count is no key of this: a notification's title
+    // comes from the runtime's plan (`NoticePlan`).
     let key = match key {
         0 => UiText::ReachableChannel,
         1 => UiText::ReachableTitle,
@@ -928,8 +925,8 @@ fn text(key: jint, count: jint) -> String {
         // The credential prompt's title, before Show my phrase (S1).
         7 => UiText::IdS1Title,
         8 => UiText::UnlockPromptTitle,
-        _ if count == 1 => UiText::NewMessage,
-        _ => UiText::NewMessages,
+        // A key no Kotlin caller holds.
+        _ => return String::new(),
     };
     fill(placeholder_en::text(key), &[("count", &count.to_string())])
 }

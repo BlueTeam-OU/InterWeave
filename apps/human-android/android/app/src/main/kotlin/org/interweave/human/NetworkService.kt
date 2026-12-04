@@ -543,7 +543,7 @@ class NetworkService : Service() {
         for (item in plan.items) {
             val tag = if (item.identity.isEmpty()) SOLO_TAG else item.identity
             now.add(tag)
-            manager.notify(tag, MESSAGES_ID, identityNotice(item))
+            manager.notify(tag, MESSAGES_ID, identityNotice(item, plan.alert))
         }
         plan.summary?.let { summary ->
             now.add(SUMMARY_TAG)
@@ -568,9 +568,10 @@ class NetworkService : Service() {
      * VISIBILITY_PUBLIC notification, is then the one lock-screen entry.
      * Nothing host-side can show what a lock screen draws.
      */
-    private fun identityNotice(item: NoticeItem): Notification {
+    private fun identityNotice(item: NoticeItem, alert: Boolean): Notification {
         val builder = Notification.Builder(this, MESSAGES_CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_interweave)
+            .setOnlyAlertOnce(!alert)
             .setContentTitle(item.title)
             .setContentIntent(noticing(item.identity.ifEmpty { null }, null))
             .setAutoCancel(true)
@@ -594,6 +595,7 @@ class NetworkService : Service() {
     private fun summaryNotice(plan: NoticePlan, summary: NoticeSummary): Notification =
         Notification.Builder(this, MESSAGES_CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_interweave)
+            .setOnlyAlertOnce(!plan.alert)
             .setContentTitle(plan.public)
             .setContentIntent(noticing(null, summary.withNews))
             .setAutoCancel(true)
