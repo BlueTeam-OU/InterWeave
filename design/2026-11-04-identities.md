@@ -1819,9 +1819,9 @@ changes only the notification: it makes no message read.
 Rejected: the window gaining focus clears every identity's
 notification. The person has seen the conversations of one identity
 only. Another identity's news would leave the notification shade
-before the person had read it or seen it. The switch's badge
-(`IdentityOthersUnread`) would still count that identity's unread
-messages. But the badge is shown only inside the app, and when the
+before the person had read it or seen it. The badge on the identity
+switch (`IdentityOthersUnread`) would still count that identity's
+unread messages. But the badge is shown only inside the app, and when the
 person has two or more other identities, the badge does not say which
 of them has the messages.
 
