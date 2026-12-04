@@ -856,8 +856,8 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
         self.tell_add();
     }
 
-    /// Whether this root carries out Remove and Make default: a root
-    /// whose facade is a roster with an add factory can
+    /// Whether this root carries out Remove, Make default, Turn off and
+    /// Turn on: a root whose facade is a roster with an add factory can
     /// ([`crate::Roster::change`]). Until it says so every model is told
     /// it cannot, so no page draws an item of them, and no act is taken
     /// (`a_remove_sends_one_act_naming_its_identity_and_no_crossing`).
@@ -870,8 +870,9 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
     }
 
     /// The identity act an outcome of the model asks of the facade side:
-    /// the Remove dialog's opening, its Remove, a change of the default.
-    /// The endpoint is a held identity's, or -- an Undo's route that is
+    /// the Remove dialog's opening, its Remove, a change of the default,
+    /// a Turn off or a Turn on. The endpoint is a held identity's, or --
+    /// an Undo's route that is
     /// no identity (Q-B3) -- the one its key names.
     fn change_act(&self, outcome: &FrontOutcome) -> Option<IdentityAct> {
         let endpoint = |key: &IdentityKey| {
@@ -882,6 +883,9 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
             FrontOutcome::RemoveAsked(key) => endpoint(key).map(IdentityAct::RemoveAsked),
             FrontOutcome::Removing(key) => endpoint(key).map(IdentityAct::Remove),
             FrontOutcome::SettingDefault(key) => endpoint(key).map(IdentityAct::MakeDefault),
+            FrontOutcome::SettingEnabled { key, on } => {
+                endpoint(key).map(|identity| IdentityAct::SetEnabled { identity, on: *on })
+            }
             FrontOutcome::ReplaceAsked(key) => endpoint(key).map(IdentityAct::ReplaceAsked),
             FrontOutcome::Replacing { key, told } => {
                 endpoint(key).map(|identity| IdentityAct::Replace {
@@ -948,6 +952,15 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
             }
             IdentityTold::DefaultEnded { to, ending } => {
                 self.model.identities_mut().default_ended(&key(&to), ending);
+            }
+            IdentityTold::EnabledEnded {
+                identity,
+                on,
+                ending,
+            } => {
+                self.model
+                    .identities_mut()
+                    .enabled_ended(&key(&identity), on, ending);
             }
             IdentityTold::Profile(facts) => {
                 let models = std::iter::once(&mut self.model)

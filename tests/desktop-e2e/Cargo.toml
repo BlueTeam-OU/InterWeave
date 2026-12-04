@@ -49,9 +49,10 @@ interweave-local-client-conformance-tests = { path = "../local-client-conformanc
 # daemon.rs: the profile-format marker's file and this build's format, as
 # the daemon writes and checks them.
 interweave-profile-config = { path = "../../crates/config/profile-config" }
-# The shared desktop harness (`e2e`: `tests/common` re-exports it) and the
-# silent peer.
-interweave-test-support = { path = "../support", features = ["e2e", "silent-peer"] }
+# The shared desktop harness (`e2e`: `tests/common` re-exports it), the
+# silent peer, and the profile of two identities human_app/turning_off.rs
+# starts the window over (`desktop-identities`).
+interweave-test-support = { path = "../support", features = ["e2e", "silent-peer", "desktop-identities"] }
 interweave-transport-api = { path = "../../crates/api/transport-api" }
 # relayed_path.rs and human_chat.rs: the relay's PeerIds, read back.
 libp2p = { workspace = true }

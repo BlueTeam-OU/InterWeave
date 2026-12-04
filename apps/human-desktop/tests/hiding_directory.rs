@@ -3,7 +3,7 @@
 //! Plan §30 exit gate (b)'s "a trusted peer's directory query lists no
 //! identity", with the desktop's own session code doing the leasing and
 //! the adding: a peer the home trusts asks the home's directory
-//! (`/interweave/endpoints/1.0.0`) over a real connection, and is
+//! (`/interweave/endpoints/2.0.0`) over a real connection, and is
 //! answered neither the desktop's first identity nor one it added, while
 //! the desktop holds a lease on each -- at the first lease, and at the
 //! re-lease after a restart of the runtime on the same home.

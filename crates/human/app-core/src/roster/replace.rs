@@ -294,7 +294,10 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
                 let _ = self.store.clear_share_again(&new);
                 self.tell_share_again(&new);
             }
-            IdentityAct::RemoveAsked(_) | IdentityAct::Remove(_) | IdentityAct::MakeDefault(_) => {}
+            IdentityAct::RemoveAsked(_)
+            | IdentityAct::Remove(_)
+            | IdentityAct::MakeDefault(_)
+            | IdentityAct::SetEnabled { .. } => {}
         }
         self.poll_replace(now).await;
     }

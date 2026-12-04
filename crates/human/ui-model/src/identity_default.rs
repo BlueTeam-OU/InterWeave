@@ -1,24 +1,27 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Andrea Benetton
-//! Make default and its Undo (design/2026-10-21-contact-cards.md §5.2:
-//! Make default, "A default that is no identity", "When the device
+//! Make default, Turn off, Turn on and the Undo of each
+//! (design/2026-10-21-contact-cards.md §5.2: Make default, "A default
+//! that is no identity", Turn off this identity, "When the device
 //! refuses", "While a change runs"; design/2026-11-04-identities.md §6.2
-//! and §11 F31): what a change of the default shows while it runs, the
-//! snackbar each of its ends shows, and the Undo that moves the default
-//! back. Presentation state, no I/O: [`crate::Identities`] starts a
-//! change, the root sets the default and tells how it ended
-//! ([`DefaultEnding`]).
+//! and §11 F31): what a change of an identity shows while it runs, the
+//! snackbar each of its ends shows, and the Undo that takes it back.
+//! Presentation state, no I/O: [`crate::Identities`] starts a change,
+//! the root makes it and tells how it ended ([`DefaultEnding`], the
+//! ending of every one of these changes).
 
 use crate::identities::{IdentityKey, Said};
 use crate::labels::UiText;
 
-/// How a change of the default ended, as the root tells it
-/// ([`crate::Identities::default_ended`]).
+/// How a change of an identity ended -- a change of the default, a Turn
+/// off or a Turn on -- as the root tells it
+/// ([`crate::Identities::default_ended`],
+/// [`crate::Identities::enabled_ended`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DefaultEnding {
     /// The device made it, or the list read back after a lost answer
-    /// shows it made. Told after the held list that shows the new
-    /// default.
+    /// shows it made. Told after the held list, or the endpoint list,
+    /// that shows it made.
     Done,
     /// The device refused it, or the list read back shows it not made:
     /// nothing was changed.
@@ -58,9 +61,15 @@ pub(crate) enum ChangeKind {
     /// The Undo of a Make default of the page's identity: `previous` is
     /// made the default again.
     Undo { previous: Previous },
+    /// Turn off of the page's identity, the first (cards §5.2).
+    TurnOff,
+    /// Turn on of the page's identity, chosen in its overflow.
+    TurnOn,
+    /// The Undo of a Turn off: the page's identity turned on again.
+    UndoOff,
 }
 
-/// A change of the default, from the moment it is chosen until the root
+/// A change of an identity, from the moment it is chosen until the root
 /// tells its end.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct RunningChange {
@@ -73,16 +82,31 @@ pub(crate) struct RunningChange {
 }
 
 impl RunningChange {
-    /// The endpoint the change makes the default.
-    pub(crate) const fn to(&self) -> &IdentityKey {
+    /// The endpoint a change of the default makes the default; `None`
+    /// for a Turn off or a Turn on, which change no default.
+    pub(crate) const fn to(&self) -> Option<&IdentityKey> {
         match &self.kind {
-            ChangeKind::Make { .. } => &self.page,
-            ChangeKind::Undo { previous } => &previous.key,
+            ChangeKind::Make { .. } => Some(&self.page),
+            ChangeKind::Undo { previous } => Some(&previous.key),
+            ChangeKind::TurnOff | ChangeKind::TurnOn | ChangeKind::UndoOff => None,
+        }
+    }
+
+    /// Whether a Turn off or a Turn on turns the page's identity on
+    /// (`Some(true)`) or off (`Some(false)`); `None` for a change of the
+    /// default.
+    pub(crate) const fn turns_on(&self) -> Option<bool> {
+        match &self.kind {
+            ChangeKind::TurnOff => Some(false),
+            ChangeKind::TurnOn | ChangeKind::UndoOff => Some(true),
+            ChangeKind::Make { .. } | ChangeKind::Undo { .. } => None,
         }
     }
 
     /// The overflow button's accessible name while it runs:
-    /// `IdentityChanging`, its one-identity form with one held.
+    /// `IdentityChanging`, its one-identity form with one held, which a
+    /// change of the default alone reaches: Turn off and Turn on are
+    /// offered with two or more held.
     pub(crate) fn changing(&self, one_held: bool) -> Said {
         if one_held {
             Said::of(UiText::IdentityChangingOne)
@@ -92,10 +116,24 @@ impl RunningChange {
     }
 
     /// The snackbar of how it ended: an Undo that is done shows none.
-    /// A refusal or an unknown end of an Undo names the identity it would
-    /// have made the default again (identities §6.2, F31), and a route
-    /// that is no identity by the form that names none.
+    /// A refusal or an unknown end of a default's Undo names the identity
+    /// it would have made the default again (identities §6.2, F31), and a
+    /// route that is no identity by the form that names none. A Turn off,
+    /// a Turn on and a Turn off's Undo name the page's identity in the
+    /// text of what was asked: a Turn off's Undo is a Turn on.
     pub(crate) fn end_said(&self, ending: DefaultEnding, one_held: bool) -> Option<Said> {
+        if let Some(on) = self.turns_on() {
+            let text = match (on, ending) {
+                (_, DefaultEnding::Done) if self.kind == ChangeKind::UndoOff => return None,
+                (false, DefaultEnding::Done) => UiText::ConfirmIdentityOff,
+                (false, DefaultEnding::Refused) => UiText::IdentityChangeFailedOff,
+                (false, DefaultEnding::Unknown) => UiText::IdentityChangeUnknownOff,
+                (true, DefaultEnding::Done) => UiText::ConfirmIdentityOn,
+                (true, DefaultEnding::Refused) => UiText::IdentityChangeFailedOn,
+                (true, DefaultEnding::Unknown) => UiText::IdentityChangeUnknownOn,
+            };
+            return Some(Said::of(text).with("identity", self.name.clone()));
+        }
         let (failed_one, failed, unknown_one, unknown) = (
             UiText::IdentityChangeFailedDefaultOne,
             UiText::IdentityChangeFailedDefault,
@@ -103,8 +141,8 @@ impl RunningChange {
             UiText::IdentityChangeUnknownDefault,
         );
         let named = match &self.kind {
-            ChangeKind::Make { .. } => Some(self.name.clone()),
             ChangeKind::Undo { previous } => previous.name.clone(),
+            _ => Some(self.name.clone()),
         }
         .filter(|_| !one_held);
         let said = |one: UiText, many: UiText| {
@@ -114,25 +152,45 @@ impl RunningChange {
             ))
         };
         match (ending, &self.kind) {
-            (DefaultEnding::Done, ChangeKind::Undo { .. }) => None,
             (DefaultEnding::Done, ChangeKind::Make { .. }) => {
                 said(UiText::ConfirmDefaultSetOne, UiText::ConfirmDefaultSet)
             }
+            (DefaultEnding::Done, _) => None,
             (DefaultEnding::Refused, _) => said(failed_one, failed),
             (DefaultEnding::Unknown, _) => said(unknown_one, unknown),
         }
     }
 }
 
-/// The Undo a done Make default offers, by its snackbar's id.
+/// What an Undo takes back.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Undoes {
+    /// A Make default: this is made the default again.
+    Default(Previous),
+    /// A Turn off: the page's identity is turned on again.
+    TurnOff,
+}
+
+/// The Undo a done Make default or Turn off offers, by its snackbar's id.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct UndoOffer {
     pub(crate) snackbar: u64,
-    /// The identity made the default, and its name, isolated.
+    /// The identity the change was made on, and its name, isolated.
     pub(crate) page: IdentityKey,
     pub(crate) name: String,
-    /// What the Undo makes the default again.
-    pub(crate) previous: Previous,
+    /// What the Undo takes back.
+    pub(crate) undoes: Undoes,
+}
+
+impl UndoOffer {
+    /// The endpoint a Make default's Undo makes the default again;
+    /// `None` for a Turn off's.
+    pub(crate) const fn previous(&self) -> Option<&Previous> {
+        match &self.undoes {
+            Undoes::Default(previous) => Some(previous),
+            Undoes::TurnOff => None,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -142,7 +200,7 @@ mod tests {
     use super::*;
     use crate::identities::{
         FrontOutcome, HeldIdentity, Identities, IdentityFocus, IdentityIntent, IdentityState,
-        OverflowItem, PageItem,
+        OverflowItem, PageItem, SendControl,
     };
     use crate::identity_profile::{ProfileEndpoint, ProfileFacts};
     use crate::labels::isolated;
@@ -253,7 +311,11 @@ mod tests {
             vec![PageItem::MakeDefault, PageItem::Remove]
         );
         assert_eq!(items(&mut m, "a"), vec![], "the default");
-        assert_eq!(items(&mut m, "c"), vec![PageItem::Remove], "off");
+        assert_eq!(
+            items(&mut m, "c"),
+            vec![PageItem::TurnOn, PageItem::Remove],
+            "off: Turn on in place of Make default"
+        );
         assert_eq!(items(&mut m, "d"), vec![PageItem::Remove], "partly removed");
         assert_eq!(
             m.act(IdentityIntent::MakeDefault(key("c")), false),
@@ -577,5 +639,429 @@ mod tests {
                     .to_owned()
             )
         );
+    }
+
+    /// What `tag`'s page offers, items alone.
+    fn offered(m: &mut Identities, tag: &str) -> Vec<PageItem> {
+        items(m, tag)
+    }
+
+    /// Turn off of `a` from its page, its end told after the endpoint
+    /// list that shows it off.
+    fn turn_off_done(m: &mut Identities, tags: &[&str], default: &str) {
+        open_page(m, "a");
+        assert_eq!(
+            m.act(IdentityIntent::TurnOff(key("a")), false),
+            FrontOutcome::SettingEnabled {
+                key: key("a"),
+                on: false
+            }
+        );
+        m.profile_told(facts(tags, &["a"], Some(default))).unwrap();
+        m.enabled_ended(&key("a"), false, DefaultEnding::Done);
+    }
+
+    /// Cards §5.2 and acceptance 25: Turn off stands in the overflow of
+    /// the first identity alone, with two or more held, only while it is
+    /// on, is not the default and another identity held is on; never on
+    /// an added identity, with one held, or on a root that changes no
+    /// identity; an act naming it where it is not offered does nothing.
+    /// Mutation: `can_turn_off` without the check that another is on --
+    /// offered on `a` while `b` and `c` are off; without `is_first` --
+    /// offered on `c`; without `!is_default` -- offered on `a` the
+    /// default.
+    #[test]
+    fn turn_off_is_offered_on_the_first_alone_while_another_is_on_and_not_on_the_default() {
+        let abc = ["a", "b", "c"];
+        let mut m = model(&abc, Some("b"));
+        m.profile_told(facts(&abc, &[], Some("b"))).unwrap();
+        assert_eq!(
+            offered(&mut m, "a"),
+            vec![PageItem::MakeDefault, PageItem::TurnOff]
+        );
+        assert_eq!(offered(&mut m, "b"), vec![], "the default, added");
+        assert_eq!(
+            offered(&mut m, "c"),
+            vec![PageItem::MakeDefault, PageItem::Remove],
+            "an added identity is never turned off here (§5.7.6, §11)"
+        );
+
+        // `a` the default: no Turn off.
+        let mut m = model(&abc, Some("a"));
+        m.profile_told(facts(&abc, &[], Some("a"))).unwrap();
+        assert_eq!(offered(&mut m, "a"), vec![]);
+        assert_eq!(
+            m.act(IdentityIntent::TurnOff(key("a")), false),
+            FrontOutcome::Unchanged
+        );
+
+        // No other identity on: no Turn off.
+        let mut held = holding(&abc, None);
+        held[1].state = IdentityState::PartlyRemoved;
+        let mut m = Identities::new();
+        m.set_changes(true);
+        m.held_changed(held).unwrap();
+        m.start(None);
+        m.profile_told(facts(&abc, &["c"], None)).unwrap();
+        assert!(!offered(&mut m, "a").contains(&PageItem::TurnOff));
+        assert_eq!(
+            m.act(IdentityIntent::TurnOff(key("a")), false),
+            FrontOutcome::Unchanged
+        );
+
+        // One held: none, whatever the default.
+        let mut one = model(&["a"], None);
+        assert!(!one.can_turn_off(&key("a")));
+        assert_eq!(
+            one.act(IdentityIntent::TurnOff(key("a")), false),
+            FrontOutcome::Unchanged
+        );
+
+        // A root that changes no identity: none.
+        let mut m = model(&["a", "b"], Some("b"));
+        m.set_changes(false);
+        assert_eq!(offered(&mut m, "a"), vec![]);
+    }
+
+    /// Cards §5.2: an identity held but not named by the newest endpoint
+    /// list is not listed off, so it is offered no Turn on, beside one
+    /// the same list names off. Mutation: `listed_off` true for an
+    /// identity the list does not name.
+    #[test]
+    fn an_identity_the_list_does_not_name_is_not_listed_off() {
+        let abc = ["a", "b", "c"];
+        let mut held = holding(&abc, Some("b"));
+        held[2].state = IdentityState::Unavailable;
+        let mut m = Identities::new();
+        m.set_changes(true);
+        m.held_changed(held).unwrap();
+        m.start(None);
+        m.profile_told(facts(&["a", "b"], &["a"], Some("b")))
+            .unwrap();
+        assert_eq!(
+            offered(&mut m, "a"),
+            vec![PageItem::TurnOn],
+            "the control: the list's off identity"
+        );
+        assert!(!offered(&mut m, "c").contains(&PageItem::TurnOn));
+    }
+
+    /// Cards §5.2: Turn on stands in the overflow of any identity the
+    /// newest endpoint list names off, with two or more held -- the first
+    /// alone, an added one beside Remove -- however it came to be off;
+    /// never before a list answered, nor on a partly removed one; and Make
+    /// default is not offered on one that is off. Mutation: `can_turn_on`
+    /// reading `is_on`, which counts a partly removed identity off --
+    /// Turn on offered on `d`.
+    #[test]
+    fn turn_on_is_offered_on_any_identity_that_is_off() {
+        let abcd = ["a", "b", "c", "d"];
+        let mut held = holding(&abcd, Some("b"));
+        held[3].state = IdentityState::PartlyRemoved;
+        let mut m = Identities::new();
+        m.set_changes(true);
+        m.held_changed(held).unwrap();
+        m.start(None);
+        assert!(
+            !offered(&mut m, "a").contains(&PageItem::TurnOn),
+            "before a list answered every identity is on"
+        );
+        m.profile_told(facts(&abcd, &["a", "c"], Some("b")))
+            .unwrap();
+        assert_eq!(offered(&mut m, "a"), vec![PageItem::TurnOn]);
+        assert_eq!(
+            offered(&mut m, "c"),
+            vec![PageItem::TurnOn, PageItem::Remove],
+            "an added one, off in the configuration"
+        );
+        assert_eq!(offered(&mut m, "d"), vec![PageItem::Remove]);
+        assert_eq!(
+            m.identity_page().unwrap().needs_on,
+            None,
+            "a partly removed page is Remove alone"
+        );
+        open_page(&mut m, "c");
+        assert_eq!(
+            m.identity_page().unwrap().needs_on,
+            Some(UiText::IdentityDefaultNeedsOn)
+        );
+        assert_eq!(
+            m.act(IdentityIntent::TurnOn(key("b")), false),
+            FrontOutcome::Unchanged,
+            "an act naming one that is on does nothing"
+        );
+        assert_eq!(
+            m.act(IdentityIntent::TurnOn(key("c")), false),
+            FrontOutcome::SettingEnabled {
+                key: key("c"),
+                on: true
+            }
+        );
+    }
+
+    /// Cards §5.2 and §5.7.6, and human-client-ui.md §13: a Turn off done
+    /// shows `ConfirmIdentityOff` with Undo, switches nothing, leaves focus
+    /// on the overflow button, which now holds Turn on and no Remove; the
+    /// identity is listed as off, `IdentityUnavailable` on its row and in
+    /// its switcher row, and its composer cannot send, its page still
+    /// shown. Mutation: `shown_state` returning the session's state -- the
+    /// row of an identity whose session is still leased says nothing.
+    #[test]
+    fn an_identity_that_is_off_is_listed_as_off_and_cannot_send() {
+        let ab = ["a", "b"];
+        let mut m = model(&ab, Some("b"));
+        m.start(Some(key("a")));
+        m.profile_told(facts(&ab, &[], Some("b"))).unwrap();
+        open_page(&mut m, "a");
+        let asked = m.focus_request();
+        m.act(IdentityIntent::TurnOff(key("a")), false);
+        m.profile_told(facts(&ab, &["a"], Some("b"))).unwrap();
+        m.enabled_ended(&key("a"), false, DefaultEnding::Done);
+        assert_eq!(
+            snackbar(&m),
+            Some(format!("The identity {} is now turned off", name("a")))
+        );
+        assert_eq!(
+            m.change_undo(),
+            Some(SnackbarUndo {
+                text: UiText::Undo,
+                enabled: true
+            })
+        );
+        assert_eq!(m.front(), Some(&key("a")), "it stays in front");
+        assert_eq!(m.switch_snackbar(), None);
+        assert_eq!(m.focus_request(), asked, "focus stays on the button");
+        let page = m.identity_page().unwrap();
+        assert_eq!(
+            page.overflow.iter().map(|i| i.item).collect::<Vec<_>>(),
+            vec![PageItem::TurnOn],
+            "Turn on, and no Remove"
+        );
+        assert_eq!(page.changing, None, "ended");
+
+        let off = Some(format!("{} cannot send or receive right now.", name("a")));
+        let rows = m.your_identities().unwrap().rows;
+        assert_eq!(rows[0].state.as_ref().map(Said::english), off, "listed");
+        assert_eq!(rows[1].state, None);
+        let switcher = m.switcher().unwrap();
+        assert_eq!(switcher.rows[0].state.as_ref().map(Said::english), off);
+        let composer = m.composer(&key("a")).unwrap();
+        assert_eq!(composer.line.as_ref().map(Said::english), off);
+        assert!(
+            matches!(&composer.send, SendControl::Disabled { reason: Some(r), .. } if Some(r.english()) == off),
+            "{composer:?}"
+        );
+        assert!(m.front_is_off());
+        assert!(
+            matches!(
+                m.composer(&key("b")).unwrap().send,
+                SendControl::Enabled { .. }
+            ),
+            "the other identity sends"
+        );
+
+        // Turned on again by the list: listed as on, sending.
+        m.profile_told(facts(&ab, &[], Some("b"))).unwrap();
+        assert_eq!(m.your_identities().unwrap().rows[0].state, None);
+        assert!(!m.front_is_off());
+    }
+
+    /// Cards §5.2: the Undo of a Turn off turns the identity on again,
+    /// closes the snackbar, asks focus for the overflow button and, done,
+    /// shows nothing; a Turn on done shows `ConfirmIdentityOn` and offers
+    /// no Undo. Mutation: a Turn on done offering Undo.
+    #[test]
+    fn a_turn_offs_undo_turns_it_on_and_a_turn_on_offers_no_undo() {
+        let ab = ["a", "b"];
+        let mut m = model(&ab, Some("b"));
+        m.profile_told(facts(&ab, &[], Some("b"))).unwrap();
+        turn_off_done(&mut m, &ab, "b");
+        let (id, _) = m.change_snackbar().unwrap();
+        assert_eq!(
+            m.act(IdentityIntent::UndoChange(id), false),
+            FrontOutcome::SettingEnabled {
+                key: key("a"),
+                on: true
+            }
+        );
+        assert_eq!(snackbar(&m), None, "the snackbar closes");
+        assert_eq!(focus(&m), Some(IdentityFocus::OverflowButton));
+        assert_eq!(m.changed_page(), Some(&key("a")));
+        m.enabled_ended(&key("a"), false, DefaultEnding::Done);
+        assert!(
+            m.identity_page().unwrap().changing.is_some(),
+            "an end of the other direction ends nothing"
+        );
+        m.profile_told(facts(&ab, &[], Some("b"))).unwrap();
+        m.enabled_ended(&key("a"), true, DefaultEnding::Done);
+        assert_eq!(snackbar(&m), None, "an Undo done says nothing");
+        assert_eq!(
+            m.identity_page()
+                .unwrap()
+                .overflow
+                .iter()
+                .map(|i| i.item)
+                .collect::<Vec<_>>(),
+            vec![PageItem::MakeDefault, PageItem::TurnOff]
+        );
+
+        turn_off_done(&mut m, &ab, "b");
+        assert_eq!(
+            m.act(IdentityIntent::TurnOn(key("a")), false),
+            FrontOutcome::SettingEnabled {
+                key: key("a"),
+                on: true
+            }
+        );
+        m.profile_told(facts(&ab, &[], Some("b"))).unwrap();
+        m.enabled_ended(&key("a"), true, DefaultEnding::Done);
+        assert_eq!(
+            snackbar(&m),
+            Some(format!("The identity {} is now turned on", name("a")))
+        );
+        assert_eq!(m.change_undo(), None);
+    }
+
+    /// Cards §5.2, "When the device refuses" and "While a change runs": a
+    /// refused Turn off or Turn on names its identity with the text for
+    /// what was asked, says nothing was changed and offers no Undo; one
+    /// whose end is not known says so; a Turn off's refused Undo is a Turn
+    /// on's refusal. Mutation: the Turn on forms written as the Turn off
+    /// ones.
+    #[test]
+    fn a_refused_or_unknown_turn_names_its_identity_and_its_direction() {
+        let ab = ["a", "b"];
+        let cases = [
+            (
+                false,
+                DefaultEnding::Refused,
+                "Could not turn off the identity {}. Nothing was changed.",
+            ),
+            (
+                false,
+                DefaultEnding::Unknown,
+                "Could not tell whether the identity {} is now turned off. This page shows the result once it is known.",
+            ),
+        ];
+        for (on, ending, text) in cases {
+            let mut m = model(&ab, Some("b"));
+            m.profile_told(facts(&ab, &[], Some("b"))).unwrap();
+            open_page(&mut m, "a");
+            m.act(IdentityIntent::TurnOff(key("a")), false);
+            m.enabled_ended(&key("a"), on, ending);
+            assert_eq!(snackbar(&m), Some(text.replace("{}", &name("a"))));
+            assert_eq!(m.change_undo(), None);
+            assert!(m.identity_page().unwrap().changing.is_none());
+        }
+        for (ending, text) in [
+            (
+                DefaultEnding::Refused,
+                "Could not turn on the identity {}. Nothing was changed.",
+            ),
+            (
+                DefaultEnding::Unknown,
+                "Could not tell whether the identity {} is now turned on. This page shows the result once it is known.",
+            ),
+        ] {
+            let mut m = model(&ab, Some("b"));
+            m.profile_told(facts(&ab, &["a"], Some("b"))).unwrap();
+            open_page(&mut m, "a");
+            m.act(IdentityIntent::TurnOn(key("a")), false);
+            m.enabled_ended(&key("a"), true, ending);
+            assert_eq!(snackbar(&m), Some(text.replace("{}", &name("a"))));
+
+            let mut m = model(&ab, Some("b"));
+            m.profile_told(facts(&ab, &[], Some("b"))).unwrap();
+            turn_off_done(&mut m, &ab, "b");
+            let (id, _) = m.change_snackbar().unwrap();
+            m.act(IdentityIntent::UndoChange(id), false);
+            m.enabled_ended(&key("a"), true, ending);
+            assert_eq!(
+                snackbar(&m),
+                Some(text.replace("{}", &name("a"))),
+                "the Undo's"
+            );
+        }
+    }
+
+    /// Cards §5.2, "While a change runs": while a Turn off runs its
+    /// page's button reads `IdentityChanging`, every identity's Make
+    /// default, Turn off, Turn on and Remove are disabled, and acts of
+    /// them send nothing. Mutation: Turn on left enabled while a change
+    /// runs. The shown Undo is
+    /// `while_a_turn_runs_a_make_defaults_shown_undo_is_disabled`'s.
+    #[test]
+    fn while_a_turn_runs_every_change_item_is_disabled() {
+        let abc = ["a", "b", "c"];
+        let mut m = model(&abc, Some("c"));
+        m.profile_told(facts(&abc, &["b"], Some("c"))).unwrap();
+        open_page(&mut m, "a");
+        m.act(IdentityIntent::TurnOff(key("a")), false);
+        let page = m.identity_page().unwrap();
+        assert_eq!(
+            page.changing.map(|s| s.english()),
+            Some(format!("Changing {}", name("a")))
+        );
+        assert!(page.overflow.iter().all(|i| i.disabled));
+        assert!(!page.overflow.is_empty(), "the menu still opens");
+        m.act(IdentityIntent::ClosePage, false);
+        m.act(IdentityIntent::OpenRow(key("b")), false);
+        let b = m.identity_page().unwrap();
+        assert_eq!(
+            b.overflow.iter().map(|i| i.item).collect::<Vec<_>>(),
+            vec![PageItem::TurnOn, PageItem::Remove]
+        );
+        assert!(b.overflow.iter().all(|i| i.disabled));
+        for act in [
+            IdentityIntent::TurnOn(key("b")),
+            IdentityIntent::MakeDefault(key("a")),
+            IdentityIntent::TurnOff(key("a")),
+            IdentityIntent::Remove(key("b")),
+        ] {
+            assert_eq!(m.act(act, false), FrontOutcome::Unchanged);
+        }
+    }
+
+    /// Cards §5.2, "While a change runs": the Undo of a Make default
+    /// still shown is disabled while a Turn off starts after it, and
+    /// enabled before. Mutation: the Undo's `enabled` read from anything
+    /// but a change running.
+    #[test]
+    fn while_a_turn_runs_a_make_defaults_shown_undo_is_disabled() {
+        let abc = ["a", "b", "c"];
+        let mut m = model(&abc, Some("a"));
+        m.profile_told(facts(&abc, &[], Some("a"))).unwrap();
+        make_default_done(&mut m, &abc, "c");
+        m.profile_told(facts(&abc, &[], Some("c"))).unwrap();
+        assert_eq!(
+            m.change_undo().map(|u| u.enabled),
+            Some(true),
+            "the premise: the Make default's Undo is shown"
+        );
+        m.act(IdentityIntent::ClosePage, false);
+        open_page(&mut m, "a");
+        m.act(IdentityIntent::TurnOff(key("a")), false);
+        assert!(m.identity_page().unwrap().changing.is_some(), "a Turn runs");
+        assert_eq!(m.change_undo().map(|u| u.enabled), Some(false));
+    }
+
+    /// Acceptance 25's sequence: Make default `b`, Turn off the first, then
+    /// Make default of the first is not offered (it is off) and Remove of
+    /// `b` is not offered (the default, and the one identity on): no
+    /// sequence leaves a default that is off or no identity on.
+    #[test]
+    fn no_sequence_leaves_a_default_that_is_off_or_no_identity_on() {
+        let ab = ["a", "b"];
+        let mut m = model(&ab, Some("a"));
+        m.profile_told(facts(&ab, &[], Some("a"))).unwrap();
+        make_default_done(&mut m, &ab, "b");
+        assert!(m.change_undo().is_some(), "Make default's Undo, to `a`");
+        m.profile_told(facts(&ab, &[], Some("b"))).unwrap();
+        turn_off_done(&mut m, &ab, "b");
+        assert!(m.change_undo().is_some(), "the Turn off's own Undo");
+        assert_eq!(offered(&mut m, "a"), vec![PageItem::TurnOn]);
+        assert!(!m.can_make_default(&key("a")));
+        assert_eq!(offered(&mut m, "b"), vec![], "nor Remove of `b`");
+        assert!(!m.can_remove(&key("b")));
     }
 }

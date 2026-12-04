@@ -372,6 +372,15 @@ pub enum IdentityAct {
     /// identity (cards §5.2, "A default that is no identity"). It ends
     /// with [`IdentityTold::DefaultEnded`], once.
     MakeDefault(EndpointId),
+    /// Turn this identity on (`on` true) or off: Turn off of the first
+    /// identity, Turn on of one that is off, or the Undo of a Turn off
+    /// (cards §5.2). It ends with [`IdentityTold::EnabledEnded`], once.
+    SetEnabled {
+        /// The identity.
+        identity: EndpointId,
+        /// Whether it is turned on.
+        on: bool,
+    },
     /// The Replace dialog opened on this identity
     /// (`design/2026-10-24-identity-key.md` §5.2): the conversations its
     /// share-again list would hold are counted
@@ -511,6 +520,18 @@ pub enum IdentityTold {
         /// How it ended.
         ending: interweave_human_ui_model::DefaultEnding,
     },
+    /// How turning `identity` on or off ended
+    /// ([`interweave_human_ui_model::Identities::enabled_ended`]); Done is
+    /// told after the endpoint list's facts that show it made
+    /// ([`Self::Profile`]).
+    EnabledEnded {
+        /// The identity.
+        identity: EndpointId,
+        /// Whether the change turned it on.
+        on: bool,
+        /// How it ended.
+        ending: interweave_human_ui_model::DefaultEnding,
+    },
     /// How many of `identity`'s conversations match the share-again
     /// list's predicate, and whether it holds own card rows not yet
     /// accepted, for the Replace dialog (§5.2, `KeyReplaceListOver` past
@@ -596,6 +617,14 @@ impl IdentityTold {
                 DefaultEnding::Done => "the default was set",
                 DefaultEnding::Refused => "the default's change refused, nothing changed",
                 DefaultEnding::Unknown => "the default's change not known",
+            },
+            Self::EnabledEnded { on, ending, .. } => match (on, ending) {
+                (false, DefaultEnding::Done) => "an identity was turned off",
+                (false, DefaultEnding::Refused) => "turning off refused, nothing changed",
+                (false, DefaultEnding::Unknown) => "turning off not known",
+                (true, DefaultEnding::Done) => "an identity was turned on",
+                (true, DefaultEnding::Refused) => "turning on refused, nothing changed",
+                (true, DefaultEnding::Unknown) => "turning on not known",
             },
             Self::ReplaceCount {
                 matching: Some(_), ..
@@ -1090,6 +1119,16 @@ mod tests {
             defaulted(interweave_human_ui_model::DefaultEnding::Done),
             defaulted(interweave_human_ui_model::DefaultEnding::Refused),
             defaulted(interweave_human_ui_model::DefaultEnding::Unknown),
+            IdentityTold::EnabledEnded {
+                identity: id.clone(),
+                on: false,
+                ending: interweave_human_ui_model::DefaultEnding::Done,
+            },
+            IdentityTold::EnabledEnded {
+                identity: id.clone(),
+                on: true,
+                ending: interweave_human_ui_model::DefaultEnding::Unknown,
+            },
             IdentityTold::ReplaceCount {
                 identity: id.clone(),
                 matching: Some(2),
