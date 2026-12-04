@@ -1438,6 +1438,45 @@ async fn a_degrade_returns_to_refused_and_never_leaves_closed() {
     assert_eq!(closed.session_state(), &SessionState::Closed);
 }
 
+/// A re-open asked while the store is degraded from `Refused` -- an
+/// identity turned on while its store was full -- is not lost: the
+/// recovery re-opens and leases, where without the ask it returns to
+/// `Refused` (`a_degrade_returns_to_refused_and_never_leaves_closed`, the
+/// control). Mutation: `reopen` doing nothing in `StorageDegraded`, as
+/// before (back to `Refused`).
+#[tokio::test]
+async fn a_reopen_while_degraded_from_refused_reopens_at_the_recovery() {
+    let (_a, b) = FakeNetwork::pair(node_config(), node_config());
+    let holder = raw(&b, Some(human())).await;
+    let dir = common::private_tempdir();
+    let mut c = client(&b, human(), store_with_room_for_one(dir.path()));
+    c.tick(0).await;
+    assert!(matches!(c.session_state(), SessionState::Refused { .. }));
+    let kept = c
+        .send(Destination::Broadcast(room()), &body("one"), 1)
+        .await
+        .expect("the first fits");
+    c.tick(1).await;
+    assert_eq!(
+        c.send(Destination::Broadcast(room()), &body("two"), 1)
+            .await,
+        Err(SendError::StorageUnavailable)
+    );
+    assert_eq!(c.session_state(), &SessionState::StorageDegraded);
+    // What refused it is gone, and the re-open is asked while degraded.
+    holder.close().await.expect("released");
+    c.reopen(2);
+    assert_eq!(c.session_state(), &SessionState::StorageDegraded);
+    c.cancel(kept).expect("frees its pages");
+    c.recheck(2);
+    assert!(
+        matches!(c.session_state(), SessionState::Reconnecting { .. }),
+        "re-opening, not back to Refused: {:?}",
+        c.session_state()
+    );
+    ready(&mut c, 3).await;
+}
+
 #[tokio::test]
 async fn the_transport_id_is_never_the_application_id_and_times_are_wall_clock() {
     let (a, b) = FakeNetwork::pair(node_config(), node_config());

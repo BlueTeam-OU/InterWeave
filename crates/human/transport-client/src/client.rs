@@ -1183,6 +1183,9 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
     /// identity turned on. Re-open at the next tick. Asked while an open
     /// or an assertion is on its way, a refusal it brings back re-opens
     /// once instead of standing: it was asked before what this answers.
+    /// Asked while the store is degraded from `Refused`, the refusal is
+    /// forgotten, so the store's recovery re-opens rather than returning
+    /// to it (`a_reopen_while_degraded_from_refused_reopens_at_the_recovery`).
     pub fn reopen(&mut self, now: u64) {
         if matches!(self.state, SessionState::Refused { .. }) {
             self.reopen_attempt = 0;
@@ -1190,6 +1193,8 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
                 attempt: 0,
                 next_at: now,
             });
+        } else if self.state == SessionState::StorageDegraded {
+            self.refused_before_degrade = None;
         } else if self.opening.is_some() || self.asserting.is_some() {
             self.reopen_owed = true;
         }
