@@ -225,12 +225,13 @@ fn open_dialog(view: &mut View, model: &mut UiModel, matching: Option<u64>) {
 /// §5.1, §8 and acceptance 21: an added identity whose key is missing
 /// shows `KeyNoNewKey` and Replace with a new identity after it, which Tab
 /// reaches from the block; the first identity's page in the same state
-/// shows `KeyNoNewKey` and nothing to press (ruling 6); "key folder not
-/// safe" offers no Replace; "temporarily unusable" offers Try again, then
-/// Replace as a text button, and no `KeyNoNewKey`. Mutations: Replace on
-/// the first identity; Replace drawn for "key folder not safe".
+/// does too (ADR-0067 decision 5, A 2026-12-03); "key folder not safe"
+/// offers no Replace; "temporarily unusable" offers Try again, then
+/// Replace as a text button, and no `KeyNoNewKey`. Mutations: the model's
+/// offer refusing the first identity; Replace drawn for "key folder not
+/// safe".
 #[test]
-fn replace_is_offered_on_an_added_identity_and_never_the_firsts() {
+fn replace_is_offered_on_an_added_identity_and_on_the_first() {
     let (view, _model) = lost_b(KeyProblem::Missing);
     assert!(shows(&view, en(UiText::KeyNoNewKey)));
     let replace = one(&view, en(UiText::KeyReplace));
@@ -253,7 +254,8 @@ fn replace_is_offered_on_an_added_identity_and_never_the_firsts() {
         "control: the model draws the first identity's block"
     );
     assert!(shows(&first, en(UiText::KeyNoNewKey)));
-    assert!(!shows(&first, en(UiText::KeyReplace)), "the first: none");
+    assert!(shows(&first, en(UiText::KeyReplace)), "the first: Replace");
+    tab_to(&first, "own-key-replace");
 
     let (unsafe_dir, _) = lost_b(KeyProblem::DirUnsafe {
         folder: "/home/ada/.local/state/interweave/default/endpoint-keys".to_owned(),
@@ -802,4 +804,64 @@ fn key_replaced_is_drawn_beside_a_key_problem() {
     assert_eq!(focus_id(&view), "own-key-try", "Tab goes on to Try again");
     let cut = common::ring_cut(view.window()).expect("a ring");
     assert!(cut.is_empty(), "{cut:#?}");
+}
+
+/// §5.4, §8 and acceptance 23: a replaced first identity's block, its
+/// record's second mark set, reads its kind's lines then `KeyReplacedBy`,
+/// which is text and no stop of its own, and offers no Replace and no
+/// Finish replacing: Tab from the title passes no line of the block and
+/// reaches no Replace. Mutations: `KeyReplacedBy` drawn as a stop -- Tab
+/// lands on it; the model offering Replace beside it -- Replace drawn.
+#[test]
+fn a_replaced_first_identitys_block_reads_replaced_by_and_offers_nothing() {
+    let (mut view, mut model) = paged(
+        "a",
+        OwnKey::Unusable(KeyProblem::Missing),
+        Some(&KeyProblem::Missing),
+    );
+    model
+        .identities_mut()
+        .replace_told(&key("a"), ReplaceStanding::ReplacedBy { new: key("b") });
+    turn(&mut view, &mut model);
+    let block = model
+        .identities()
+        .replace_block(&key("a"))
+        .expect("the block");
+    let line = block
+        .before
+        .iter()
+        .find(|l| l.said.text == UiText::KeyReplacedBy)
+        .expect("the model says KeyReplacedBy")
+        .said
+        .english();
+    assert!(shows(&view, &line), "the line drawn: {line}");
+    assert!(
+        shows(&view, en(UiText::KeyNoNewKey)),
+        "after its kind's line"
+    );
+    assert!(!shows(&view, en(UiText::KeyReplace)), "no Replace");
+    assert!(!shows(&view, en(UiText::KeyReplaceFinish)), "no Finish");
+
+    let window = view.window();
+    window.set_focus_target("cards-title".into());
+    window.set_focus_seq(window.get_focus_seq() + 1);
+    settle();
+    let mut passed = Vec::new();
+    for _ in 0..30 {
+        press(&view, Key::Tab);
+        slint::platform::update_timers_and_animations();
+        let on = focus_id(&view);
+        if passed.contains(&on) {
+            break;
+        }
+        passed.push(on);
+    }
+    assert!(
+        !passed.iter().any(|s| s.starts_with("own-key-before")),
+        "KeyReplacedBy is no stop: {passed:?}"
+    );
+    assert!(
+        !passed.iter().any(|s| s == "own-key-replace"),
+        "no Replace reached: {passed:?}"
+    );
 }

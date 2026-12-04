@@ -1956,8 +1956,9 @@ impl View {
         self.cards.key_owner.clone_from(&owner);
         // Design §3: every kind whose Try again cannot open the key says
         // no new key can be made for it, so the person does not look for
-        // one; the model says it, or `KeyReplaceNewRemove` in its place,
-        // where it knows the identity (section 5.3).
+        // one; the model says it, or the new identity's line of the record
+        // naming it (`KeyReplaceNewRemove`, `KeyReplaceNewUnknown`) in its
+        // place, where it knows the identity (section 5.3).
         let no_new_key = match &block {
             Some(b) => b
                 .no_new_key
@@ -2027,16 +2028,20 @@ impl View {
         let after = block.and_then(|b| b.after.as_ref());
         window.set_own_key_after(said(after.map(|l| &l.said)).into());
         window.set_own_key_after_error(after.is_some_and(|l| l.error));
-        // `KeyReplaceTrustFullRemove` is read in order after the line it
-        // follows and is no stop of its own; every other line is focused
-        // when its stop ends there (section 8).
+        // `KeyReplaceTrustFullRemove` and `KeyReplacedBy` are read in order
+        // after the line they follow and are no stop of their own; every
+        // other line is focused when its stop ends there (section 8;
+        // `a_replaced_first_identitys_block_reads_replaced_by_and_offers_nothing`).
         let before: Vec<crate::generated::KeyLineShown> = block
             .map(|b| {
                 b.before
                     .iter()
                     .map(|l| crate::generated::KeyLineShown {
                         text: l.said.english().into(),
-                        stop: l.said.text != UiText::KeyReplaceTrustFullRemove,
+                        stop: !matches!(
+                            l.said.text,
+                            UiText::KeyReplaceTrustFullRemove | UiText::KeyReplacedBy
+                        ),
                     })
                     .collect()
             })
