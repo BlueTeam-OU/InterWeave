@@ -185,8 +185,11 @@ async fn carry<F: Facade>(
 /// view started, and the hub's copy and the view's replace what they hold
 /// with it (`Hub::held_now`;
 /// `a_front_the_roster_moved_is_told_to_the_hub_and_the_view`). Only a
-/// change the roster itself made is told, so a switch the hub accepted and
-/// the facade has not carried out yet is never undone by a stale read.
+/// change the roster itself made is told: the loop moves `told`'s front to
+/// the roster's own after it carries a switch, so what the hub and the
+/// view took when they accepted it is not told back, and a second switch
+/// accepted while the first was carried is not undone by a read of the
+/// first (`two_switches_around_one_turn_leave_the_later_front`).
 fn tell_identities<F: Facade>(
     facade: &mut F,
     hub: &Hub,
@@ -529,7 +532,17 @@ impl FacadeLoop {
                             if matches!(message, ToFacade::Command { .. }) {
                                 hub.before_command();
                             }
+                            let fronts = matches!(message, ToFacade::Front(_));
                             let routed = carry(facade, message, now(), start, &note).await;
+                            if fronts {
+                                // The hub and the view took this switch
+                                // when it was accepted, and a later one
+                                // may be accepted before the next top of
+                                // the loop: what the loop carried is not
+                                // the roster's own move to tell
+                                // (`two_switches_around_one_turn_leave_the_later_front`).
+                                told_held.front = facade.front();
+                            }
                             tell_held_more(facade, &hub, generation);
                             publish(routed);
                         }
@@ -699,6 +712,13 @@ mod closing_tests {
         /// first wait is not reached until the test lets it, so what the
         /// test sends before is taken in one batch.
         gate: Option<std::sync::mpsc::Receiver<()>>,
+        /// The first switch, once the front is moved, says so on the first
+        /// and waits on the second: another switch is accepted while it is
+        /// carried out.
+        parks_switch: Option<(
+            std::sync::mpsc::SyncSender<()>,
+            std::sync::mpsc::Receiver<()>,
+        )>,
     }
 
     impl Recorder {
@@ -723,6 +743,7 @@ mod closing_tests {
                 blocks: None,
                 events: Arc::new(Mutex::new(Vec::new())),
                 gate: None,
+                parks_switch: None,
             }
         }
     }
@@ -806,6 +827,10 @@ mod closing_tests {
                 return SwitchOutcome::Unchanged;
             }
             self.front = to.clone();
+            if let Some((parked, release)) = self.parks_switch.take() {
+                let _ = parked.send(());
+                let _ = release.recv();
+            }
             SwitchOutcome::Switched {
                 remembered: if self.unwritable {
                     Err(StoreError::Degraded)
@@ -1219,6 +1244,115 @@ mod closing_tests {
             "a view attached after is named the roster's front"
         );
         let _ = facade.close(Duration::from_secs(5));
+    }
+
+    /// Two switches accepted around one facade turn leave the later one:
+    /// the loop's poll for a front the roster moved reads the facade's
+    /// front after the first was carried out and the second accepted, and
+    /// must not tell the first back over the hub's and the view's. Mutation:
+    /// `told_held.front` not moved after a carried switch -- the view is
+    /// told a `Held` naming the first switch's front and the first assert
+    /// fails.
+    #[test]
+    fn two_switches_around_one_turn_leave_the_later_front() {
+        use crate::hub::ToView;
+        use interweave_human_app_core::Crossing;
+        fn third() -> EndpointId {
+            interweave_test_support::endpoint_keys::endpoint_id("third")
+        }
+        let executor = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .enable_time()
+            .build()
+            .expect("a runtime");
+        let hub = Arc::new(Hub::new());
+        let mut link = hub.attach(Arc::new(|| {}));
+        let (parked_tx, parked) = std::sync::mpsc::sync_channel(1);
+        let (release, release_rx) = std::sync::mpsc::channel();
+        let turned = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let turns = Arc::clone(&turned);
+        let facade = FacadeLoop::spawn(
+            executor.handle().clone(),
+            move || {
+                let mut recorder = Recorder::new(vec![me(), other(), third()], me());
+                recorder.parks_switch = Some((parked_tx, release_rx));
+                recorder.turned = turns;
+                Ok(recorder)
+            },
+            &hub,
+            |_| {},
+        )
+        .expect("spawned");
+        let mut fronts = Vec::new();
+        let mut take = |link: &mut crate::hub::ViewLink| {
+            for message in link.take() {
+                if let ToView::Held(held) = message {
+                    fronts.push(held.front);
+                }
+            }
+        };
+        hub.set_focused(true);
+        hub.cross(Crossing::Front(other())).expect("accepted");
+        parked
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the first switch is being carried out");
+        hub.cross(Crossing::Front(third())).expect("accepted");
+        release.send(()).expect("released");
+        // Turns after the second is carried out: the loop's top, where the
+        // front is read, has run between them.
+        let after = turned.load(std::sync::atomic::Ordering::SeqCst);
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while turned.load(std::sync::atomic::Ordering::SeqCst) < after + 3 {
+            assert!(Instant::now() < deadline, "turns went on");
+            take(&mut link);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        take(&mut link);
+        assert!(
+            !fronts.contains(&other()),
+            "the first switch's front is not told back: {fronts:?}"
+        );
+        let mut late = hub.attach(Arc::new(|| {}));
+        assert!(
+            late.take()
+                .iter()
+                .any(|m| matches!(m, ToView::Held(h) if h.front == third())),
+            "a view attached after is named the later front"
+        );
+        // An arrival for the later front, under focus, is read there.
+        hub.update(0, &third(), received());
+        assert_eq!(
+            hub.notices().wait_change(Duration::ZERO),
+            None,
+            "posts nothing"
+        );
+        let _ = facade.close(Duration::from_secs(5));
+    }
+
+    /// A received message, as an arrival.
+    fn received() -> Update {
+        use interweave_human_chat_protocol::{HumanChatV2, MessageKind};
+        use interweave_human_client_api::{Origin, Received};
+        let peer = interweave_profile_identity::ProfileIdentity::generate()
+            .transport_identity()
+            .expect("a peer id");
+        Update::Received(Received {
+            row: interweave_human_core::RowId::from_stored(1),
+            origin: Origin::Direct {
+                peer,
+                endpoint: interweave_test_support::endpoint_keys::endpoint_id("human"),
+            },
+            envelope: HumanChatV2 {
+                v: 2,
+                kind: MessageKind::Text,
+                app_message_id: format!("{:032x}", 1),
+                text: "hello".to_owned(),
+                reply_to: None,
+                sent_at_ms: None,
+                from_endpoint: None,
+            },
+            received_at: 1,
+        })
     }
 
     /// An identity the facade holds in a turn is named to the view before

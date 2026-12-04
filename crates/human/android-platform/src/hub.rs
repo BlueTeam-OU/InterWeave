@@ -767,10 +767,31 @@ impl Hub {
     /// focus withdraws nothing: an unknown front is not every identity's
     /// (`focus_with_no_front_known_withdraws_no_notice`).
     pub fn set_focused(&self, focused: bool) {
+        // Under the slot, as every write of the front is: a front written
+        // meanwhile sees the focus, or this sees the front.
+        let slot = self.slot();
         self.focused.store(focused, Ordering::SeqCst);
-        if focused && let Some(front) = self.front() {
-            self.notices.clear_identity(front.as_str());
+        if focused && let Some(held) = slot.held.as_ref() {
+            self.notices.clear_identity(held.front.as_str());
         }
+    }
+
+    /// Write what the roster holds, the one place the hub's copy of the
+    /// held list and front is written. Whenever an identity is in front of
+    /// a focused window its notice clears (identities §9), however the
+    /// front came there: a switch, a roster's own move, a start under
+    /// focus (`a_start_under_focus_withdraws_the_new_fronts_notice`). The
+    /// notice counts follow the list: an identity not held keeps none
+    /// (`a_replaced_identitys_count_goes_with_the_held_list`).
+    fn set_held(&self, slot: &mut Slot, held: Option<Held>) {
+        if let Some(held) = &held {
+            self.notices
+                .retain_held(held.held.iter().map(EndpointId::as_str));
+            if self.focused() {
+                self.notices.clear_identity(held.front.as_str());
+            }
+        }
+        slot.held = held;
     }
 
     /// The identity in front, once a facade holds identities.
@@ -912,13 +933,12 @@ impl Hub {
                 }
             };
         }
-        if let Some(held) = self.slot().held.as_mut() {
+        let mut slot = self.slot();
+        if let Some(mut held) = slot.held.clone() {
             held.front.clone_from(&to);
+            self.set_held(&mut slot, Some(held));
         }
-        // A window with focus now shows `to`: what waited of it is read.
-        if self.focused() {
-            self.notices.clear_identity(to.as_str());
-        }
+        drop(slot);
         drop(commands);
         Ok(())
     }
@@ -1131,13 +1151,11 @@ impl Hub {
     fn say_running(&self, start: Option<(u64, Held)>) {
         let mut slot = self.slot();
         slot.running = start.is_some();
-        let start = start.map(|(start, held)| {
-            slot.start = start;
-            slot.held = Some(held.clone());
-            (start, held)
-        });
-        if start.is_none() {
-            slot.held = None;
+        if let Some((start, held)) = &start {
+            slot.start = *start;
+            self.set_held(&mut slot, Some(held.clone()));
+        } else {
+            self.set_held(&mut slot, None);
         }
         // A facade that starts tells its own; one that stopped holds none.
         slot.identities = None;
@@ -1193,16 +1211,7 @@ impl Hub {
         if slot.held.as_ref() == Some(&now) {
             return;
         }
-        let fronted = slot
-            .held
-            .as_ref()
-            .is_none_or(|held| held.front != now.front);
-        slot.held = Some(now.clone());
-        // A focused window shows the new front, which reads what waited
-        // of it, as a switch's does (`cross_front`).
-        if fronted && self.focused() {
-            self.notices.clear_identity(now.front.as_str());
-        }
+        self.set_held(&mut slot, Some(now.clone()));
         if let Some(viewer) = slot.viewer.as_ref()
             && !viewer.send(ToView::Held(now))
         {
@@ -1279,7 +1288,9 @@ impl Hub {
         // An identity's notice is cleared when it leaves the list
         // (identities §9): one that left, or whose Remove is done. A
         // Remove that ends `UnfinishedRows` keeps the identity held, so
-        // its notice stays.
+        // its notice stays. An identity a Replace dropped leaves with the
+        // held list the roster tells next, which `set_held` reconciles the
+        // counts with, not with a variant of this match.
         match &told {
             IdentityTold::Left(identity)
             | IdentityTold::RemoveEnded {
@@ -2706,8 +2717,8 @@ mod tests {
     }
 
     /// An unknown front is not every identity's (restart's gap: no facade
-    /// holds identities): focus withdraws no notice. Mutation: `None =>
-    /// clear_all` restored in `set_focused` fails it.
+    /// holds identities): focus withdraws no notice. Mutation: `set_focused`
+    /// clearing every identity's count fails it.
     #[test]
     fn focus_with_no_front_known_withdraws_no_notice() {
         let hub = Hub::new();
@@ -2729,6 +2740,82 @@ mod tests {
         hub.set_focused(true);
         hub.update(0, &me(), arrival());
         assert_eq!(waiting(&hub), vec![(me().as_str().to_owned(), 1)]);
+    }
+
+    /// A start under a focused window puts an identity in front of it: a
+    /// count made while no front was known is read there (identities §9).
+    /// Mutation: `set_held` without the focused clear fails it; `say_running`
+    /// writing `slot.held` directly, not through `set_held`, fails it too.
+    #[test]
+    fn a_start_under_focus_withdraws_the_new_fronts_notice() {
+        let hub = Hub::new();
+        hub.set_focused(true);
+        hub.update(0, &me(), arrival());
+        assert_eq!(waiting(&hub), vec![(me().as_str().to_owned(), 1)]);
+        let (commands, rx) = tokio::sync::mpsc::unbounded_channel();
+        std::mem::forget(rx);
+        let g = hub.started(commands, held());
+        assert_eq!(
+            hub.notices().wait_change(std::time::Duration::ZERO),
+            Some(Vec::new()),
+            "withdrawn by the start"
+        );
+        hub.update(g, &me(), arrival());
+        assert_eq!(hub.notices().wait_change(std::time::Duration::ZERO), None);
+    }
+
+    /// Notice counts follow the roster's held list: a Replace's old
+    /// identity is dropped from the list before `Replaced` is told, and its
+    /// count goes then, with no other variant needed, and is not posted in
+    /// the total; an identity a Remove left held (`UnfinishedRows`) keeps
+    /// its notice. Mutations: `set_held` not retaining the held list's
+    /// counts fails "the old one's count goes"; the `UnfinishedRows` ending
+    /// matching in `identity_told`'s clear fails "stays".
+    #[test]
+    fn a_replaced_identitys_count_goes_with_the_held_list() {
+        use interweave_human_ui_model::RemoveEnding;
+        let (hub, g) = two_held();
+        let now = std::time::Duration::ZERO;
+        hub.update(g, &me(), arrival());
+        hub.update(g, &other(), arrival());
+        let _ = waiting(&hub);
+        hub.identity_told(
+            g,
+            IdentityTold::RemoveEnded {
+                identity: me(),
+                ending: RemoveEnding::UnfinishedRows,
+            },
+        );
+        assert_eq!(hub.notices().wait_change(now), None, "stays");
+        hub.held_now(
+            g,
+            Held {
+                held: vec![me()],
+                front: me(),
+            },
+        );
+        assert_eq!(
+            waiting(&hub),
+            vec![(me().as_str().to_owned(), 1)],
+            "the old one's count goes"
+        );
+        hub.identity_told(
+            g,
+            IdentityTold::Replaced {
+                new: me(),
+                old: other(),
+            },
+        );
+        let plan = hub.wait_notice_plan(now);
+        assert_eq!(plan, None, "told after the list: nothing more to say");
+        hub.update(g, &me(), arrival());
+        let plan = hub.wait_notice_plan(now).expect("an arrival");
+        assert_eq!(plan.items.len(), 1);
+        assert_eq!(
+            plan.items[0].title,
+            crate::notice_plan::messages_title(2),
+            "no facade has told the rows: the total is the held identity's own"
+        );
     }
 
     fn named(identity: &EndpointId, name: &str) -> HeldIdentity {

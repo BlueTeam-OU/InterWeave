@@ -7,9 +7,10 @@
 //! notification MAY be posted; identities §9 for several identities).
 //!
 //! A count per identity, not a list: a notice carries no content, no
-//! sender and no conversation, so nothing the store deletes lives on in
-//! it -- a notification must not become a shadow archive. Previews, which
-//! a person may opt into, are a later step.
+//! sender and no conversation, so no message, sender or conversation
+//! lives on in it -- a notification must not become a shadow archive. A
+//! count stays until identities §9 clears it. Previews, which a person may
+//! opt into, are a later step.
 
 use std::sync::{Condvar, Mutex, PoisonError};
 use std::time::Duration;
@@ -118,12 +119,17 @@ impl Notices {
         }
     }
 
-    /// A window took the person's focus and no identity is known to be in
-    /// front: what waited is read there now, whichever it was.
-    pub fn clear_all(&self) {
+    /// The roster holds `held` now: the counts of any other identity are
+    /// dropped, since an identity that is not held has no notice to keep
+    /// (identities §9). The counts follow the held list, not the
+    /// variants of what the roster told of an act
+    /// (`counts_are_dropped_for_an_identity_not_held`).
+    pub fn retain_held<'a>(&self, held: impl IntoIterator<Item = &'a str>) {
+        let held: Vec<&str> = held.into_iter().collect();
         let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
-        if !state.counts.is_empty() {
-            state.counts.clear();
+        let before = state.counts.len();
+        state.counts.retain(|(key, _)| held.contains(&key.as_str()));
+        if state.counts.len() != before {
             state.changed = true;
             self.changed.notify_all();
         }
@@ -230,15 +236,23 @@ mod tests {
         assert_eq!(notices.wait_change(NOW), None, "nothing of a to withdraw");
     }
 
+    /// The counts follow the held list: an identity not in it loses its
+    /// count, the others keep theirs, and a list that drops none says
+    /// nothing. Mutations: `retain_held` keeping every count fails the
+    /// dropped assert; keeping none fails the kept one; setting `changed`
+    /// unconditionally fails "nothing to drop".
     #[test]
-    fn clearing_all_withdraws_every_notice_and_an_empty_clear_says_nothing() {
+    fn counts_are_dropped_for_an_identity_not_held() {
         let notices = Notices::default();
-        notices.clear_all();
-        assert_eq!(notices.wait_change(NOW), None, "nothing to withdraw");
+        notices.retain_held(["a"]);
+        assert_eq!(notices.wait_change(NOW), None, "nothing counted");
         notices.received("a");
         notices.received("b");
-        notices.clear_all();
-        assert_eq!(notices.wait_change(NOW), Some(Vec::new()), "withdraw");
+        let _ = notices.wait_change(NOW);
+        notices.retain_held(["a", "b"]);
+        assert_eq!(notices.wait_change(NOW), None, "nothing to drop");
+        notices.retain_held(["a"]);
+        assert_eq!(notices.wait_change(NOW), Some(counts(&[("a", 1)])));
     }
 
     /// Mutation: dropping the bound's `else` branch (pushing every new
@@ -269,8 +283,8 @@ mod tests {
     }
 
     /// Only a counted message is an arrival: a refresh, the clear of one
-    /// identity while another waits, and a clear of all say none, and an
-    /// arrival said is not said again. Mutation: `arrived` set in
+    /// identity while another waits, and a clear of the last say none, and
+    /// an arrival said is not said again. Mutation: `arrived` set in
     /// `refresh` or `clear_identity` fails the matching assert; never
     /// taken in the wait fails "said once".
     #[test]
@@ -296,7 +310,7 @@ mod tests {
         );
         notices.received("b");
         let _ = notices.wait_change_arrival(NOW);
-        notices.clear_all();
+        notices.clear_identity("b");
         assert_eq!(
             notices.wait_change_arrival(NOW),
             Some((Vec::new(), false)),
