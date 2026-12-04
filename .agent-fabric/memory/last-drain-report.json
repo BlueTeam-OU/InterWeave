@@ -589,35 +589,9 @@
   "merge_target_unresolved": [],
   "migrated": [],
   "obsolete_memories": [],
-  "oversized_by_origin": {
-    "language-culture-en": {
-      "claims": [
-        {
-          "budget": 1800,
-          "memory": "en-phrases-read-two-ways",
-          "slice": "language-culture/workflow:en-phrases-read-two-ways",
-          "source_file": "en-phrases-read-two-ways.md",
-          "tokens": 1884
-        }
-      ],
-      "split_request": "Your memories below were drained as one claim each, larger than the slice budget of 1800 tokens. A claim is atomic and cannot be split by the drain, so the slice is written whole and the prompts lint fails until you split each memory into smaller ones (one fact each, each with its own roles_class):\n- en-phrases-read-two-ways.md: ~1884 tokens against 1800 (slice language-culture/workflow:en-phrases-read-two-ways)"
-    }
-  },
-  "oversized_claim_details": [
-    {
-      "budget": 1800,
-      "memory": "en-phrases-read-two-ways",
-      "origins": [
-        "language-culture-en"
-      ],
-      "slice": "language-culture/workflow:en-phrases-read-two-ways",
-      "source_file": "en-phrases-read-two-ways.md",
-      "tokens": 1884
-    }
-  ],
-  "oversized_claims": [
-    "language-culture/workflow:en-phrases-read-two-ways: one claim is ~1884 tokens, over the 1800 budget; split the memory it came from"
-  ],
+  "oversized_by_origin": {},
+  "oversized_claim_details": [],
+  "oversized_claims": [],
   "project": "interweave",
   "redactions": [],
   "reharvested_replaced": [
