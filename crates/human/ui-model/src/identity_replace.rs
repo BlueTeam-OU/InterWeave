@@ -97,6 +97,17 @@ pub enum ReplaceStanding {
         /// The new identity.
         new: IdentityKey,
     },
+    /// The first identity's record with its second mark set, kept by a
+    /// settle that could not tell whether `new`, which the list lacked,
+    /// is still on the device (§5.4, "A finished replacement whose new
+    /// identity the list lacks"): the kind's lines, no `KeyReplacedBy`,
+    /// Replace offered, which settles the record again with no dialog,
+    /// and `KeyReplacedByUnknown` under the actions. The replacement is
+    /// finished: Turn on and a Turn off's Undo stay offered.
+    ReplacedByUnknown {
+        /// The new identity the kept record names.
+        new: IdentityKey,
+    },
 }
 
 impl ReplaceStanding {
@@ -111,7 +122,11 @@ impl ReplaceStanding {
             Self::Unknown { new } | Self::Unfinished { new, .. } | Self::NewKeyMissing { new } => {
                 Some(new)
             }
-            Self::Offered | Self::Running | Self::Failed | Self::ReplacedBy { .. } => None,
+            Self::Offered
+            | Self::Running
+            | Self::Failed
+            | Self::ReplacedBy { .. }
+            | Self::ReplacedByUnknown { .. } => None,
         }
     }
 
@@ -181,8 +196,8 @@ pub struct ReplaceBlockView {
     /// `KeyReplacing`, with its progress indicator, in place of every
     /// action of the block (Try again included).
     pub progress: Option<Said>,
-    /// The line under the actions: `KeyReplaceFailed` or
-    /// `KeyReplaceUnknown`.
+    /// The line under the actions: `KeyReplaceFailed`,
+    /// `KeyReplaceUnknown` or `KeyReplacedByUnknown`.
     pub after: Option<BlockLine>,
 }
 
@@ -507,6 +522,17 @@ pub(crate) fn block(
             });
         }
         ReplaceStanding::ReplacedBy { .. } => {}
+        // A finished replacement whose new identity could not be checked
+        // (§5.4): `KeyReplacedBy` is not shown, since the new identity
+        // may be gone, nor `KeyReplaceUnknown`, whose "has not changed"
+        // is false of a finished replacement.
+        ReplaceStanding::ReplacedByUnknown { new } => {
+            view.action = Some(replace);
+            view.after = Some(BlockLine {
+                said: Said::of(UiText::KeyReplacedByUnknown).with("new", name_of(new)),
+                error: false,
+            });
+        }
         ReplaceStanding::NewKeyMissing { new } => {
             let new_name = name_of(new);
             view.before.push(BlockLine {
@@ -536,7 +562,7 @@ pub(crate) fn block(
 /// The line of the block a change of standing focuses (§8): the progress
 /// line as a run starts; as one ends, the line it ends on -- the trust
 /// line where one shows, else `KeyReplaceUnfinished`; `KeyReplaceNewKeyMissing`;
-/// `KeyReplaceFailed`; `KeyReplaceUnknown` -- and nothing where it ends
+/// `KeyReplaceFailed`; `KeyReplaceUnknown`; `KeyReplacedByUnknown` -- and nothing where it ends
 /// offered again with no line.
 pub(crate) fn focus_on_change(
     was: Option<&ReplaceStanding>,
@@ -552,9 +578,9 @@ pub(crate) fn focus_on_change(
         ReplaceStanding::Running
         | ReplaceStanding::Offered
         | ReplaceStanding::ReplacedBy { .. } => None,
-        ReplaceStanding::Failed | ReplaceStanding::Unknown { .. } => {
-            Some(IdentityFocus::ReplaceAfter)
-        }
+        ReplaceStanding::Failed
+        | ReplaceStanding::Unknown { .. }
+        | ReplaceStanding::ReplacedByUnknown { .. } => Some(IdentityFocus::ReplaceAfter),
         ReplaceStanding::Unfinished { trust, .. } => {
             Some(IdentityFocus::ReplaceBefore(usize::from(trust.is_some())))
         }
@@ -877,6 +903,73 @@ mod tests {
         assert_eq!(new.action.unwrap().kind, ReplaceActionKind::Replace);
     }
 
+    /// §5.4 ("A finished replacement whose new identity the list lacks"),
+    /// §8 and acceptance 47 (b): a settle of the first identity's marked
+    /// record that ends with the record kept draws the kind's lines, no
+    /// `KeyReplacedBy` and no `KeyReplaceUnknown`, Replace among the
+    /// actions and `KeyReplacedByUnknown` naming the new identity as the
+    /// block's last line, under the actions and not in `error`, focused;
+    /// Replace pressed settles the record with no dialog. Off or on, the
+    /// identity keeps Turn on and `IdentityDefaultNeedsOn` (in
+    /// `an_unfinished_first_identity_is_offered_no_turn_on`) and a Turn
+    /// off's Undo (in `a_turn_off_of_an_unfinished_first_identity_has_no_undo`).
+    /// Mutations: the standing's arm drawing no action -- no Replace;
+    /// drawing `KeyReplacedBy` before -- `before` not empty; its focus
+    /// `None` -- not `ReplaceAfter`; the press's settle not matching it
+    /// -- the dialog is asked.
+    #[test]
+    fn replaced_by_unknown_offers_replace_that_settles_under_its_line() {
+        let b = name("b");
+        for off in [&["a"][..], &[]] {
+            let mut m = first_lost(KeyProblem::Missing, off);
+            m.replace_told(&key("a"), ReplaceStanding::ReplacedBy { new: key("b") });
+            m.replace_told(&key("a"), ReplaceStanding::Running);
+            m.replace_told(
+                &key("a"),
+                ReplaceStanding::ReplacedByUnknown { new: key("b") },
+            );
+            let block = m.replace_block(&key("a")).unwrap();
+            assert_eq!(block.no_new_key, Some(Said::of(UiText::KeyNoNewKey)));
+            assert_eq!(block.before, Vec::new(), "off {off:?}: no KeyReplacedBy");
+            assert_eq!(block.progress, None);
+            let action = block.action.unwrap();
+            assert_eq!(action.kind, ReplaceActionKind::Replace);
+            let after = block.after.unwrap();
+            assert!(!after.error, "nothing is known to have failed");
+            assert_eq!(
+                after.said,
+                Said::of(UiText::KeyReplacedByUnknown).with("new", b.clone())
+            );
+            assert_eq!(
+                after.said.english(),
+                format!(
+                    "{b} replaced this identity, but InterWeave could not check whether {b} is still on this device. Choose Replace with a new identity to check again. Checking again does not make a second new identity."
+                )
+            );
+            assert_eq!(focus(&m), Some(IdentityFocus::ReplaceAfter), "off {off:?}");
+            assert_eq!(m.replace_focus_page(), Some(&key("a")));
+            assert_eq!(
+                act(&mut m, IdentityIntent::ReplaceAction(key("a"))),
+                FrontOutcome::Replacing {
+                    key: key("a"),
+                    told: 0
+                },
+                "off {off:?}: a settle, no dialog"
+            );
+            assert_eq!(m.replace_dialog(), None);
+        }
+        // "temporarily unusable": no `KeyNoNewKey`, Replace a text button.
+        let mut m = first_lost(KeyProblem::NotNow, &["a"]);
+        m.replace_told(
+            &key("a"),
+            ReplaceStanding::ReplacedByUnknown { new: key("b") },
+        );
+        let block = m.replace_block(&key("a")).unwrap();
+        assert_eq!(block.no_new_key, None);
+        assert!(block.action.unwrap().text_button);
+        assert_eq!(block.after.unwrap().said.text, UiText::KeyReplacedByUnknown);
+    }
+
     /// §5.3 (rust-ui-dev-02's Q8) and acceptance 46 (g), (i): while a
     /// record names the first identity with its second mark unset -- the
     /// step running, not known, unfinished, its new key missing -- the
@@ -914,6 +1007,7 @@ mod tests {
             ReplaceStanding::Offered,
             ReplaceStanding::Failed,
             ReplaceStanding::ReplacedBy { new: key("b") },
+            ReplaceStanding::ReplacedByUnknown { new: key("b") },
         ] {
             let mut m = first_lost(KeyProblem::Missing, &["a"]);
             m.replace_told(&key("a"), standing.clone());
@@ -981,9 +1075,17 @@ mod tests {
             assert_eq!(focus(&m), Some(IdentityFocus::TitleIfOnOverflow));
             assert!(m.overflow(&key("a")).is_empty(), "{standing:?}");
         }
-        let m = turn_off(ReplaceStanding::ReplacedBy { new: key("b") });
-        assert!(m.change_undo().is_some(), "the mark set: Undo is back");
-        assert!(m.can_turn_on(&key("a")));
+        for standing in [
+            ReplaceStanding::ReplacedBy { new: key("b") },
+            ReplaceStanding::ReplacedByUnknown { new: key("b") },
+        ] {
+            let m = turn_off(standing.clone());
+            assert!(
+                m.change_undo().is_some(),
+                "{standing:?}: the mark set, Undo is back"
+            );
+            assert!(m.can_turn_on(&key("a")), "{standing:?}");
+        }
     }
 
     /// §5.3 (Q12) and acceptance 46 (j): a Turn off's Undo still up when
@@ -1558,8 +1660,11 @@ mod tests {
         assert_eq!(block.action, None);
     }
 
-    /// §5.3: Remove is not offered on the identity being replaced while the
-    /// step runs, and Make default is disabled while any runs.
+    /// §5.3 and acceptance 46 (j): Remove is not offered on the identity
+    /// being replaced while the step or a settle of its record runs, and
+    /// Make default is disabled while any runs. Mutations: `replaced_now`
+    /// false -- Remove offered while it runs; `replacing` dropped from
+    /// `running` -- Make default enabled.
     #[test]
     fn while_a_replacement_runs_remove_is_not_offered() {
         let mut m = model(&["a", "b", "c"], &[("b", KeyProblem::Missing)]);
@@ -1584,6 +1689,25 @@ mod tests {
             items(&m, "b"),
             [(PageItem::MakeDefault, false), (PageItem::Remove, false)]
         );
+
+        // Acceptance 46 (j), an added identity: the same while a settle
+        // of its record runs, Replace pressed with the record kept. Turn
+        // off is the first identity's alone (cards §5.2), so `b` has none
+        // to disable.
+        m.replace_told(&key("b"), ReplaceStanding::Unknown { new: key("n") });
+        assert_eq!(
+            items(&m, "b"),
+            [(PageItem::MakeDefault, false), (PageItem::Remove, false)]
+        );
+        assert_eq!(
+            act(&mut m, IdentityIntent::ReplaceAction(key("b"))),
+            FrontOutcome::Replacing {
+                key: key("b"),
+                told: 0
+            }
+        );
+        m.replace_told(&key("b"), ReplaceStanding::Running);
+        assert_eq!(items(&m, "b"), [(PageItem::MakeDefault, true)], "settling");
     }
 
     /// §5.4 and §8, "replaced": the new identity in front with no switch's

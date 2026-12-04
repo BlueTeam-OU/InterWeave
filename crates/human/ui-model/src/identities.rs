@@ -1757,8 +1757,9 @@ impl Identities {
     /// its add not known, unfinished, or its new key missing (identity-key
     /// §5.3, rust-ui-dev-02's Q8): no Turn on, no `IdentityDefaultNeedsOn`,
     /// and a Turn off with no Undo. Once the mark is set
-    /// ([`ReplaceStanding::ReplacedBy`]) or the record goes, none of this
-    /// holds.
+    /// ([`ReplaceStanding::ReplacedBy`], or
+    /// [`ReplaceStanding::ReplacedByUnknown`] after a settle that kept
+    /// the record) or the record goes, none of this holds.
     fn first_unfinished(&self, h: &HeldIdentity) -> bool {
         h.is_first
             && matches!(
@@ -2246,9 +2247,14 @@ impl Identities {
         self.change.replace_page = Some(key.clone());
         match action.kind {
             ReplaceActionKind::Replace => {
-                if matches!(self.standing(&key), Some(ReplaceStanding::Unknown { .. })) {
+                if matches!(
+                    self.standing(&key),
+                    Some(
+                        ReplaceStanding::Unknown { .. } | ReplaceStanding::ReplacedByUnknown { .. }
+                    )
+                ) {
                     // A record is kept: Replace settles it, no dialog and
-                    // no second key (§5.3).
+                    // no second key (§5.3, §5.4).
                     self.change.replace_asked = Some(key.clone());
                     return FrontOutcome::Replacing { key, told: 0 };
                 }

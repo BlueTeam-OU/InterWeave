@@ -1096,6 +1096,9 @@ ui_texts! {
     KeyReplaced => "{new} has replaced {old}. Your contacts get the card of {new} only when you share that card with them.",
     /// IDENTITY KEY (section 10): §5.4, the first identity's page after it was replaced, off or turned on again, while the record names it
     KeyReplacedBy => "{new} has replaced this identity.",
+    /// IDENTITY KEY (section 10): §5.4, a finished replacement of the first identity whose new identity the list lacks, the record kept after a settle, the block's last line under the actions; says the replacement happened, nothing failed and no second new identity is made. ux-designer's proposal; the wording waits on language-culture (REQUEST 01a24213)
+    // PLACEHOLDER (en)
+    KeyReplacedByUnknown => "{new} replaced this identity, but InterWeave could not check whether {new} is still on this device. Choose Replace with a new identity to check again. Checking again does not make a second new identity.",
     /// IDENTITY KEY (section 10): §5.4, step 1 failed and no record left; never while a record is kept
     KeyReplaceFailed => "InterWeave could not make the new identity. {identity} has not changed. Choose Replace with a new identity to try again.",
     /// IDENTITY KEY (section 10): §5.3, the old identity's page after a stop between steps 1 and 5
