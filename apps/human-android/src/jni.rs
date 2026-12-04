@@ -809,6 +809,34 @@ extern "system" fn Java_org_interweave_human_DebugHooks_holdNextStart<'caller>(
     .resolve::<ThrowRuntimeExAndDefault>();
 }
 
+/// `DebugHooks.holdIdentityAdds(mode)`, the debug build's hook for
+/// identities acceptance 10 and 11f, broadcast from adb (`HOLD_ADDS` 1,
+/// `REFUSE_ADDS` 2, `RELEASE_ADDS` 0): each identity add then waits
+/// before it is sent, or is answered as a refusal that created nothing,
+/// and says so in the log (android-platform's `add_hold`), so a kill or a
+/// stop of the service lands in a Create in flight by construction.
+/// Debug only, as [`Java_org_interweave_human_DebugHooks_refuseNextStoreOpen`].
+#[cfg(feature = "dev-stand-ins")]
+#[allow(
+    unsafe_code,
+    reason = "the JVM finds a native method by its unmangled name"
+)]
+#[unsafe(no_mangle)]
+extern "system" fn Java_org_interweave_human_DebugHooks_holdIdentityAdds<'caller>(
+    mut env: EnvUnowned<'caller>,
+    _class: JClass<'caller>,
+    mode: jint,
+) {
+    env.with_env(|_| -> Result<(), jni::errors::Error> {
+        use interweave_human_android_platform::add_hold::{Gate, Mode};
+        let mode = Mode::from_code(mode);
+        Gate::global().set(mode, log);
+        log(&format!("add hook: identity adds meet {mode:?}"));
+        Ok(())
+    })
+    .resolve::<ThrowRuntimeExAndDefault>();
+}
+
 /// `DebugHooks.holdNextStartReads(ms)`, the debug build's hook for
 /// add-a-peer §8 item 12: the next start's address and trust reads each
 /// answer `ms` after they were asked, once. Debug only, as

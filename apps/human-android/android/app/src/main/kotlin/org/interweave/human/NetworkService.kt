@@ -57,6 +57,12 @@ class NetworkService : Service() {
     // (design/2026-10-19-android-identity.md section 2): nothing here
     // starts it again until the window says the words are gone.
     @Volatile private var held = false
+    // The debug build's adb STOP holds the runtime stopped until its
+    // START (platformStop). Its own flag, apart from `held`: Show my
+    // phrase's offline() and online() act on `held`, and the hook acts
+    // on this flag, so neither undoes the other's hold. A start runs
+    // while neither is set.
+    @Volatile private var hookStopped = false
     private val networkOffPosted = AtomicBoolean(false)
     // Raised by the debug build's restart hook before its stop: the stop
     // wakes the end-waiter of the start before it as asked to stop, and
@@ -86,7 +92,7 @@ class NetworkService : Service() {
             // start's end-waiter stop the second runtime. `mode` leaves
             // NETWORK_DENIED here, before the restart is queued, and the
             // start writes its own answer.
-            if (!held && mode == Native.NETWORK_DENIED && networkGranted()) {
+            if (!held && !hookStopped && mode == Native.NETWORK_DENIED && networkGranted()) {
                 mode = UNANSWERED
                 Log.i(TAG, "network access granted: restarting with the runtime")
                 // The person's grant: a lock then prompts (unlock note
@@ -116,11 +122,12 @@ class NetworkService : Service() {
         /**
          * The store's screens asked: start the client again, as a launch
          * does -- after Try again, or a discard that recreates the store.
-         * Not while Show my phrase holds the service offline.
+         * Not while Show my phrase, or the debug build's STOP, holds the
+         * service stopped.
          */
         @Synchronized
         fun restart() {
-            if (held) return
+            if (held || hookStopped) return
             mode = UNANSWERED
             startClient()
         }
@@ -143,11 +150,16 @@ class NetworkService : Service() {
          */
         fun busy(): Boolean = mode == Native.REFUSED_LOCK_HELD
 
-        /** The words are gone: start again, as a launch does. */
+        /**
+         * The words are gone: start again, as a launch does -- unless the
+         * debug build's STOP still holds the service stopped, which its
+         * START ends.
+         */
         @Synchronized
         fun online() {
             if (!held) return
             held = false
+            if (hookStopped) return
             mode = UNANSWERED
             startClient()
         }
@@ -159,7 +171,7 @@ class NetworkService : Service() {
         channels()
         watchNetworks()
         startClient()
-        unhook = DebugHooks.register(this) { platformRestart() }
+        unhook = DebugHooks.register(this, { platformRestart() }, { platformStop() }, { platformStart() })
     }
 
     /**
@@ -169,18 +181,74 @@ class NetworkService : Service() {
      * debug build's adb hook runs it (DebugHooks, section 8: a refusal the
      * phone cannot produce on demand); the process's own state, a
      * declined prompt included, is kept, which a killed process would
-     * lose. Not while Show my phrase holds the service offline.
+     * lose. Not while Show my phrase, or the debug STOP, holds the
+     * service stopped.
      */
     private fun platformRestart() {
         synchronized(binder) {
-            if (held) {
-                Log.i(TAG, "restart hook: held offline, not restarting")
+            if (held || hookStopped) {
+                Log.i(TAG, "restart hook: held stopped, not restarting")
                 return
             }
             Log.i(TAG, "restart hook: restarting as the platform would")
             starts += 1
             mode = UNANSWERED
             lifecycle.execute { Native.stop() }
+            startClient()
+        }
+    }
+
+    /**
+     * The debug build's adb STOP: stop the runtime and keep it stopped
+     * until [platformStart], the Activity staying in front and bound,
+     * as Show my phrase's offline() holds it -- the service's stopped
+     * period, which [platformRestart]'s stop and start back to back
+     * cannot hold. The count is raised, as the restart hook raises it,
+     * so the end-waiter the stop wakes leaves the hook's start alone.
+     * Its hold is its own ([hookStopped]): while the words hold the
+     * service offline it is already stopped, so the hook records its
+     * own hold, and the words' end then starts nothing.
+     */
+    private fun platformStop() {
+        synchronized(binder) {
+            if (hookStopped) {
+                Log.i(TAG, "stop hook: stopped already")
+                return
+            }
+            hookStopped = true
+            starts += 1
+            if (held) {
+                Log.i(TAG, "stop hook: the words hold it offline, recorded")
+                return
+            }
+            Log.i(TAG, "stop hook: stopping, and staying stopped")
+            lifecycle.execute {
+                // Said once the runtime is down: what a device case waits
+                // for before it judges the form over a stopped service.
+                Log.i(TAG, "stop hook: stopped, answered ${Native.stop()}")
+                main.post { leaveForeground() }
+            }
+        }
+    }
+
+    /**
+     * The debug build's adb START: the start [platformStop] held back,
+     * unless Show my phrase holds the service offline, whose end starts it.
+     */
+    private fun platformStart() {
+        synchronized(binder) {
+            if (!hookStopped) {
+                Log.i(TAG, "start hook: not stopped by the hook, nothing to start")
+                return
+            }
+            hookStopped = false
+            if (held) {
+                Log.i(TAG, "start hook: the words hold it offline, not starting")
+                return
+            }
+            Log.i(TAG, "start hook: starting again")
+            starts += 1
+            mode = UNANSWERED
             startClient()
         }
     }
@@ -422,7 +490,7 @@ class NetworkService : Service() {
         // A stop for Show my phrase is offline()'s, and its restart
         // online()'s; a stop for the restart hook is followed by the
         // hook's start: this waiter neither stops nor restarts either.
-        if (!alive || held || start != starts) return
+        if (!alive || held || hookStopped || start != starts) return
         when (ended) {
             Native.ENDED_ASKED, Native.ENDED_RUNTIME -> {
                 // Asked to stop, or the runtime ended on its own (not a
@@ -441,7 +509,7 @@ class NetworkService : Service() {
                 // between this stop and this start would put the hook's
                 // start between them, and this one would carry its count.
                 synchronized(binder) {
-                    if (held || start != starts) return
+                    if (held || hookStopped || start != starts) return
                     Log.i(TAG, "the availability changed: restarting")
                     lifecycle.execute { Native.stop() }
                     startClient()

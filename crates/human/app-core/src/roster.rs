@@ -118,8 +118,8 @@ use interweave_human_store::identity_key::{self, KeyCipher};
 use interweave_human_store::{HumanStore, OwnCard, StorageHealth, StoreError};
 use interweave_human_transport_client::{
     AddOutcome, AssertingBinding, ClientConfig, DefaultChange, DefaultEnd, EndpointsRead,
-    FirstSeed, FormAdd, Local, NodePeer, Removal, RemoveEnd, SeedAsk, SessionBinding, Settle,
-    Settled, Stopped, TransportClient, begin_remove,
+    FirstSeed, FormAdd, FormParked, Local, NodePeer, Removal, RemoveEnd, SeedAsk, SessionBinding,
+    Settle, Settled, Stopped, TransportClient, begin_remove,
 };
 use interweave_human_ui_model::{
     DefaultEnding, HeldIdentity, IDENTITY_CAP, IdentityKey, IdentityState, ProfileEndpoint,
@@ -338,6 +338,243 @@ pub struct Roster<B: SessionBinding, A: AdminBinding> {
     replacing: replace::Replacing<A>,
 }
 
+/// What an open add form leaves for the roster that follows it
+/// ([`Roster::park_form`], [`Roster::adopt_form`]): the form's key and
+/// record, and the photo preparation under way, whose thread goes on and
+/// answers the roster that polls it next. A roster that ended while it
+/// still waited for an older facade ([`Roster::hold_form`]) parks no form
+/// and the acts it deferred, to be carried out after whatever that older
+/// facade parks ([`Roster::release_form`]); a roster the hub stopped
+/// serving ([`Roster::stop_serving`]) parks its form as it stands with the
+/// acts it deferred since. Never a Create among those acts: see
+/// [`CarriedActs`]. Holds no secret.
+pub struct ParkedForm {
+    form: Option<FormParked>,
+    photo: Option<(u64, std::sync::mpsc::Receiver<Option<Vec<u8>>>)>,
+    /// The acts the parking roster deferred, in the person's order: empty
+    /// from a roster that was neither held nor stopped.
+    acts: CarriedActs,
+    /// Parked by a roster still held: it has no form state of its own to
+    /// leave, so it replaces nothing an older facade parked.
+    held: bool,
+}
+
+/// The acts on the add form a held roster ([`Roster::hold_form`]) defers,
+/// collapsed as they are pushed so that no more than four are ever kept
+/// (`a_held_roster_keeps_at_most_four_acts_whatever_the_person_does`):
+/// a [`AddAct::Left`] clears everything before it and stays as one, an act
+/// on a form the person left being moot; a later [`AddAct::PreparePhoto`]
+/// replaces an earlier one and a later [`AddAct::Create`] an earlier one;
+/// a second [`AddAct::Opened`] after the last Left adds nothing. Carried
+/// out in the order Left, Opened, `PreparePhoto`, Create. The roster
+/// carries a Create out itself, at its own release, while its view still
+/// shows that Create running; it never hands one to the next facade
+/// ([`CarriedActs`]).
+#[derive(Default, Clone)]
+struct DeferredActs {
+    left: bool,
+    opened: bool,
+    photo: Option<AddAct>,
+    create: Option<AddAct>,
+}
+
+impl DeferredActs {
+    fn push(&mut self, act: AddAct) {
+        match act {
+            AddAct::Left => {
+                *self = Self {
+                    left: true,
+                    ..Self::default()
+                };
+            }
+            AddAct::Opened => self.opened = true,
+            AddAct::PreparePhoto { .. } => self.photo = Some(act),
+            AddAct::Create { .. } => self.create = Some(act),
+            // Marks a settle owed and nothing else: the hold defers the
+            // settle itself.
+            AddAct::ListOpened => {}
+        }
+    }
+
+    /// `later`'s acts, after these ones.
+    fn then(mut self, later: Self) -> Self {
+        for act in later.into_acts() {
+            self.push(act);
+        }
+        self
+    }
+
+    fn into_acts(self) -> Vec<AddAct> {
+        let mut acts = Vec::new();
+        if self.left {
+            acts.push(AddAct::Left);
+        }
+        if self.opened {
+            acts.push(AddAct::Opened);
+        }
+        acts.extend(self.photo);
+        acts.extend(self.create);
+        acts
+    }
+
+    /// What may cross to the next facade: a Create is dropped
+    /// ([`CarriedActs`]).
+    fn carried(self) -> CarriedActs {
+        CarriedActs {
+            left: self.left,
+            opened: self.opened,
+            photo: self.photo,
+        }
+    }
+}
+
+/// The acts a facade hands the next one in its [`ParkedForm`]: the
+/// [`DeferredActs`] with no Create, so that a carried Create cannot be
+/// represented. A Create never crosses from one facade to the next as an
+/// act, only the form's state does: the view ends every running Create as
+/// `Unknown` at each stop and each start, so one replayed by the next
+/// facade ends on a form the view no longer shows running, its `Ended`
+/// ignored and its Done lost
+/// (`a_deferred_create_is_not_carried_to_the_next_facade`). A photo
+/// preparation does cross: the view's photo stays `Preparing` and nothing
+/// sends it again.
+#[derive(Default, Clone)]
+struct CarriedActs {
+    left: bool,
+    opened: bool,
+    photo: Option<AddAct>,
+}
+
+impl CarriedActs {
+    fn into_acts(self) -> Vec<AddAct> {
+        let mut acts = Vec::new();
+        if self.left {
+            acts.push(AddAct::Left);
+        }
+        if self.opened {
+            acts.push(AddAct::Opened);
+        }
+        acts.extend(self.photo);
+        acts
+    }
+
+    /// `later`'s acts, after these ones, collapsed as a held roster
+    /// collapses its own.
+    fn then(self, later: Self) -> Self {
+        DeferredActs::from(self).then(later.into()).carried()
+    }
+
+    fn has_none(&self) -> bool {
+        !self.left && !self.opened && self.photo.is_none()
+    }
+}
+
+impl From<CarriedActs> for DeferredActs {
+    fn from(carried: CarriedActs) -> Self {
+        Self {
+            left: carried.left,
+            opened: carried.opened,
+            photo: carried.photo,
+            create: None,
+        }
+    }
+}
+
+impl ParkedForm {
+    /// Whether it was parked by a roster still held, which leaves no form
+    /// state and only the acts it deferred ([`Self::carried_acts`]).
+    #[must_use]
+    pub const fn is_held(&self) -> bool {
+        self.held
+    }
+
+    /// The acts the parking roster deferred, to be carried out after the
+    /// form an older facade parks, in the person's order. Never a Create.
+    #[must_use]
+    pub fn carried_acts(&self) -> Vec<AddAct> {
+        self.acts.clone().into_acts()
+    }
+
+    /// This form with `later`'s acts carried out after its own, collapsed
+    /// as a held roster collapses its own (the acts only: `later`'s form
+    /// state is not taken).
+    #[must_use]
+    pub fn then_acts(mut self, later: Self) -> Self {
+        self.acts = std::mem::take(&mut self.acts).then(later.acts);
+        self
+    }
+
+    /// A parked form that carries only the acts a held roster deferred,
+    /// for a test of whoever carries a parked form from one facade to the
+    /// next. TEST BUILDS ONLY.
+    #[cfg(feature = "test-hooks")]
+    #[must_use]
+    pub fn held_for_test(acts: Vec<AddAct>) -> Self {
+        let mut deferred = DeferredActs::default();
+        for act in acts {
+            deferred.push(act);
+        }
+        Self {
+            form: None,
+            photo: None,
+            acts: deferred.carried(),
+            held: true,
+        }
+    }
+
+    /// The id the form's key derives, once a Create made it.
+    #[must_use]
+    pub fn endpoint(&self) -> Option<&EndpointId> {
+        self.form.as_ref().map(FormParked::endpoint)
+    }
+
+    /// Whether a photo is being prepared, by the number of its choice.
+    #[must_use]
+    pub fn photo_choice(&self) -> Option<u64> {
+        self.photo.as_ref().map(|(seq, _)| *seq)
+    }
+
+    /// A form with no key whose photo preparation `seq` is under way,
+    /// and the sender that answers it, for a test of whoever carries a
+    /// parked form from one facade to the next. TEST BUILDS ONLY.
+    #[cfg(feature = "test-hooks")]
+    #[must_use]
+    pub fn photo_only_for_test(seq: u64) -> (Self, std::sync::mpsc::Sender<Option<Vec<u8>>>) {
+        let (answer, done) = std::sync::mpsc::channel();
+        (
+            Self {
+                form: None,
+                photo: Some((seq, done)),
+                acts: CarriedActs::default(),
+                held: false,
+            },
+            answer,
+        )
+    }
+}
+
+/// Whether a start waits for an older facade's form ([`Roster::hold_form`]).
+enum FormHold {
+    /// No older facade is waited for.
+    Free,
+    /// Waited for: the acts on the form that came meanwhile, deferred to
+    /// [`Roster::release_form`].
+    Held(DeferredActs),
+    /// The hub no longer serves this facade ([`Roster::stop_serving`]):
+    /// its view cannot hear what the form's add comes to, so it takes no
+    /// step on the form -- polls no add, settle or photo, starts no
+    /// Create -- and defers every act, parking the form as it stands at
+    /// its end for the next facade
+    /// (`a_roster_the_hub_stopped_serving_takes_no_step_on_the_form`).
+    Retired(DeferredActs),
+}
+
+impl FormHold {
+    const fn is_held(&self) -> bool {
+        matches!(self, Self::Held(_))
+    }
+}
+
 /// The add form open now, the settle running, and what is told of them
 /// ([`Roster::add`]).
 struct Adding<A> {
@@ -348,6 +585,15 @@ struct Adding<A> {
     owed: bool,
     /// The first turn ran: its settle moment is past.
     started: bool,
+    /// Whether an older facade of the process may still park its form
+    /// ([`Roster::hold_form`]): while held no settle starts and every act
+    /// on the form is deferred until [`Roster::release_form`], so a
+    /// record that form protects is not settled under it
+    /// (`a_start_held_for_an_older_facade_settles_nothing_and_adopts_its_late_form`).
+    form_hold: FormHold,
+    /// Whether the hub still serves this facade, shared with it
+    /// ([`Roster::serve_while`]); none until the facade loop hands it.
+    serving: Option<Arc<std::sync::atomic::AtomicBool>>,
     /// The identities a Create made or a settle found whose hold was
     /// refused after their record was deleted, with their alias: held
     /// at a later poll. At most [`IDENTITY_CAP`]: no more can be held.
@@ -366,6 +612,8 @@ impl<A> Adding<A> {
             settle: None,
             owed: false,
             started: false,
+            form_hold: FormHold::Free,
+            serving: None,
             unheld: Vec::new(),
             photo: None,
             told: Vec::new(),
@@ -1085,6 +1333,14 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
     ///   answered on another connection while the form waits is told
     ///   `Offered` once at the next poll
     ///   (`a_seed_answered_on_another_connection_offers_create_on_the_open_form`).
+    ///   While [`Self::hold_form`] holds the start it is deferred with
+    ///   every other act on the form and carried out at
+    ///   [`Self::release_form`]
+    ///   (`a_start_held_for_an_older_facade_settles_nothing_and_adopts_its_late_form`).
+    ///   A deferred Create is told nothing until then, so the view sees
+    ///   it running; one still deferred when this roster ends is dropped,
+    ///   not parked, for the view ends it `Unknown` at the stop
+    ///   (`a_deferred_create_is_not_carried_to_the_next_facade`).
     /// - [`AddAct::Create`] runs the form's add with the card held to a
     ///   card's bounds, never while Create is not offered. An identity it
     ///   makes is given its card -- one that cannot be written still ends
@@ -1121,9 +1377,33 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
     where
         A: AssertingBinding,
     {
+        if self.factory.is_none() {
+            return;
+        }
+        // A facade the hub stopped serving takes no step on the form, a
+        // list opening included: it defers what the person did, for the
+        // next facade, and polls nothing.
+        if self.stopped() {
+            if let FormHold::Retired(deferred) = &mut self.adding.form_hold
+                && !matches!(act, AddAct::ListOpened)
+            {
+                deferred.push(act);
+            }
+            return;
+        }
         let Some(factory) = self.factory.as_ref() else {
             return;
         };
+        // Every act on the form waits for the form an older facade may
+        // still park: carried out in the person's order at the release,
+        // after its adoption. ListOpened only owes a settle, which the
+        // hold defers on its own.
+        if let FormHold::Held(deferred) = &mut self.adding.form_hold
+            && !matches!(act, AddAct::ListOpened)
+        {
+            deferred.push(act);
+            return;
+        }
         match act {
             AddAct::Opened => {
                 let form = self.adding.form.get_or_insert_with(|| OpenForm {
@@ -1157,9 +1437,9 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
                 };
                 if !self.seed.answered() {
                     self.adding.told.push(if form.seed.is_some() {
-                        AddTold::WaitsSeed
+                        AddTold::CreateWaitsSeed
                     } else {
-                        AddTold::NoSeed
+                        AddTold::CreateNoSeed
                     });
                     return;
                 }
@@ -1227,6 +1507,211 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
         self.poll_list(now);
     }
 
+    /// The open add form's state, to give a roster made again when the
+    /// network service stops and starts under the form
+    /// ([`Self::adopt_form`]): its key, its record and what its adds came
+    /// to, and the photo being prepared. `None` when nothing of the form
+    /// outlives this roster -- no form open, or one with no key and no
+    /// photo, which the next [`AddAct::Opened`] makes again
+    /// (`a_parked_form_is_adopted_and_its_record_skipped_by_the_start_settle`).
+    ///
+    /// A roster still held ([`Self::hold_form`]) holds no form: it parks
+    /// the acts it deferred alone, flagged ([`ParkedForm::is_held`]),
+    /// whatever they are, even none, so that the hub never takes its
+    /// park for the end of a form an older facade left
+    /// (`a_held_roster_parks_its_deferred_acts_and_no_form`). A Create
+    /// among them is dropped, never parked
+    /// (`a_deferred_create_is_not_carried_to_the_next_facade`).
+    ///
+    /// A roster the hub stopped serving ([`Self::stop_serving`]) parks
+    /// the form as it stands, an add in flight counted unknown, and the
+    /// acts it deferred since, no Create among them
+    /// (`a_roster_the_hub_stopped_serving_takes_no_step_on_the_form`).
+    pub fn park_form(&mut self) -> Option<ParkedForm>
+    where
+        A: AssertingBinding,
+    {
+        let _ = self.stopped();
+        let carried = match &mut self.adding.form_hold {
+            FormHold::Held(deferred) => {
+                return Some(ParkedForm {
+                    form: None,
+                    photo: None,
+                    acts: std::mem::take(deferred).carried(),
+                    held: true,
+                });
+            }
+            FormHold::Retired(deferred) => std::mem::take(deferred).carried(),
+            FormHold::Free => CarriedActs::default(),
+        };
+        let (form, photo) = match self.adding.form.take() {
+            Some(open) => (open.add.park(), self.adding.photo.take()),
+            None => (None, None),
+        };
+        if form.is_none() && photo.is_none() {
+            // Acts alone, as a held roster leaves them: no form of this
+            // roster's replaces what an older facade parked.
+            return (!carried.has_none()).then_some(ParkedForm {
+                form: None,
+                photo: None,
+                acts: carried,
+                held: true,
+            });
+        }
+        Some(ParkedForm {
+            form,
+            photo,
+            acts: carried,
+            held: false,
+        })
+    }
+
+    /// Hand the roster whether the hub still serves its facade, which the
+    /// hub clears when it retires the facade
+    /// ([`Self::stop_serving`]): read at the top of every poll of the add
+    /// form, so that a turn already under way when the hub retires the
+    /// facade takes no further step on the form.
+    pub fn serve_while(&mut self, serving: Arc<std::sync::atomic::AtomicBool>) {
+        self.adding.serving = Some(serving);
+    }
+
+    /// The hub no longer serves this facade, whether or not its thread
+    /// has ended: every outcome the add form comes to from now on is told
+    /// to a view that cannot hear it (the hub refuses it), and an `Ended`
+    /// consumed there is lost to the next facade. So the roster takes no
+    /// step on the form -- no add, settle or photo polled, no Create
+    /// started -- defers every act on it as a held roster does, and parks
+    /// the form as it stands at its end ([`Self::park_form`]), the next
+    /// facade sending the same key
+    /// (`a_roster_the_hub_stopped_serving_takes_no_step_on_the_form`). A
+    /// roster still held already defers every act and parks no form, so
+    /// it stays held.
+    pub fn stop_serving(&mut self) {
+        if matches!(self.adding.form_hold, FormHold::Free) {
+            self.adding.form_hold = FormHold::Retired(DeferredActs::default());
+        }
+    }
+
+    /// Whether the roster is stopped: told so ([`Self::stop_serving`]) or
+    /// by the hub's flag ([`Self::serve_while`]), entering the state if the
+    /// flag says so.
+    ///
+    /// A limit stated, not closed: the flag is read here and the hub
+    /// refuses a told at its own lock later, with no await between, so a
+    /// retire landing between the two still has one step's tolds refused
+    /// and lost. Closing it would hand every refused told back to the
+    /// facade to park; that is not built, and the step it covers is one
+    /// poll's.
+    fn stopped(&mut self) -> bool {
+        if self
+            .adding
+            .serving
+            .as_ref()
+            .is_some_and(|s| !s.load(std::sync::atomic::Ordering::SeqCst))
+        {
+            self.stop_serving();
+        }
+        matches!(self.adding.form_hold, FormHold::Retired(_))
+    }
+
+    /// Take over the form a roster before this one parked: its record is
+    /// the open form's, so the settle at this roster's start skips it, and
+    /// the form's Create sends the same key once more. A form that made
+    /// its key holds a seed answered before it, so it asks none. A key
+    /// that cannot be read back leaves no keyed form, and its record to
+    /// the settle (`a_parked_form_whose_key_is_gone_is_not_adopted`); the
+    /// photo preparation under way goes on all the same, for it belongs to
+    /// the form the view shows and not to the key
+    /// (`a_parked_photo_goes_on_whatever_became_of_the_key`).
+    ///
+    pub fn adopt_form(&mut self, parked: ParkedForm)
+    where
+        A: AssertingBinding,
+    {
+        let Some(factory) = self.factory.as_ref() else {
+            return;
+        };
+        // The acts a held roster left carry no form: adopting them would
+        // make one the view did not open
+        // (`a_release_of_acts_alone_adopts_no_form`).
+        if parked.form.is_none() && parked.photo.is_none() {
+            return;
+        }
+        let keyed = parked.form.is_some();
+        let add = match parked.form {
+            Some(form) => FormAdd::resumed(
+                Arc::clone(&factory.admin),
+                vec![self.client_kind.clone()],
+                crate::alias::alias_for,
+                form,
+                &factory.paths,
+                &*factory.cipher,
+            ),
+            None => Some(FormAdd::new(
+                Arc::clone(&factory.admin),
+                vec![self.client_kind.clone()],
+                crate::alias::alias_for,
+            )),
+        };
+        // Before the key's fate is looked at: the photo is the form's, not
+        // the key's. A choice made on this roster since is the newer one.
+        if self.adding.photo.is_none() {
+            self.adding.photo = parked.photo;
+        }
+        let Some(add) = add else {
+            return;
+        };
+        if keyed {
+            self.seed.answer();
+        }
+        self.adding.form = Some(OpenForm {
+            add,
+            card: None,
+            seed: None,
+            offered: keyed,
+        });
+    }
+
+    /// An older facade of the process is alive and may still park its open
+    /// form (the service stopped it past its grace and started this
+    /// one): until [`Self::release_form`] no settle starts, since it would
+    /// settle the record that form protects, and every [`AddAct`] on the
+    /// form -- opened, left, create, photo -- is deferred, since each
+    /// would meet no form, or make one with a key of its own beside the
+    /// one the older facade parks. Called before the first turn.
+    pub fn hold_form(&mut self) {
+        self.adding.form_hold = FormHold::Held(DeferredActs::default());
+    }
+
+    /// Every older facade ended: `parked` is what the last of them left
+    /// ([`Self::adopt_form`]), or nothing. The settle held starts at the
+    /// next turn. Then the acts deferred are carried out, in the person's
+    /// order: first those a facade between left in `parked`
+    /// ([`ParkedForm::carried_acts`], a Create never among them), then
+    /// this roster's own, a Create included -- its view still shows that
+    /// Create running -- collapsed together
+    /// (`a_left_during_the_hold_leaves_the_form_the_release_adopts`).
+    pub fn release_form(&mut self, parked: Option<ParkedForm>, now: u64)
+    where
+        A: AssertingBinding,
+    {
+        // Taken out of a held roster alone, so a Free or Retired one is
+        // left as it is.
+        let FormHold::Held(own) = &mut self.adding.form_hold else {
+            return;
+        };
+        let own = std::mem::take(own);
+        self.adding.form_hold = FormHold::Free;
+        let mut deferred = DeferredActs::default();
+        if let Some(mut parked) = parked {
+            deferred = std::mem::take(&mut parked.acts).into();
+            self.adopt_form(parked);
+        }
+        for act in deferred.then(own).into_acts() {
+            self.add(act, now);
+        }
+    }
+
     /// What came of the add form's acts and of the settles since this
     /// was last asked, in order.
     pub fn take_add_told(&mut self) -> Vec<AddTold> {
@@ -1239,7 +1724,7 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
     where
         A: AssertingBinding,
     {
-        if self.factory.is_none() {
+        if self.factory.is_none() || self.stopped() {
             return;
         }
         self.adding.poll_photo();
@@ -1283,7 +1768,7 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
                 ended = Some((end.outcome, form.card.take()));
             }
         }
-        if self.adding.settle.is_none() && self.adding.owed {
+        if self.adding.settle.is_none() && self.adding.owed && !self.adding.form_hold.is_held() {
             self.adding.owed = false;
             let open: Vec<EndpointId> = self
                 .adding

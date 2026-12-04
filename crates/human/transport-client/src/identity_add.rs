@@ -251,6 +251,44 @@ enum Running<A> {
     Finishing(Call<Listing>),
 }
 
+/// What a form holds that outlives the connection it ran over: its key's
+/// id, its record, and what its adds came to ([`FormAdd::park`]). Holds
+/// no secret: the key is read back from its sealed file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "the form's own flags, copied as they stand"
+)]
+pub struct FormParked {
+    endpoint: EndpointId,
+    recorded: bool,
+    sealed: bool,
+    unknown_alias: Option<String>,
+    landed: bool,
+    finishing: bool,
+    refused: Vec<EndpointAlias>,
+}
+
+impl FormParked {
+    /// The id the form's key derives: what its record names.
+    #[must_use]
+    pub const fn endpoint(&self) -> &EndpointId {
+        &self.endpoint
+    }
+
+    /// The aliases the form was refused `alias_taken` for.
+    #[must_use]
+    pub fn refused_aliases(&self) -> &[EndpointAlias] {
+        &self.refused
+    }
+
+    /// The alias of an add of the key that ended unknown, if one did.
+    #[must_use]
+    pub fn unknown_alias(&self) -> Option<&str> {
+        self.unknown_alias.as_deref()
+    }
+}
+
 /// What one step of a Create leads to.
 enum Next<A> {
     /// Waiting on a call.
@@ -339,6 +377,65 @@ impl<A: AssertingBinding> FormAdd<A> {
         self.key.as_ref().map(IdentityKey::endpoint)
     }
 
+    /// What the form is, to carry it into a form made again over a new
+    /// connection of the same profile, when the network service stops
+    /// and starts under an open form (identities §6.2, "When the network
+    /// service stops or starts under the form"); `None` before a Create
+    /// made the key, and after Done. A Create whose add was sent and not
+    /// answered counts as an add that ended unknown, its alias the one
+    /// every later add sends, so the same key lands once
+    /// (`a_form_resumed_after_an_add_in_flight_sends_the_same_alias`).
+    #[must_use]
+    pub fn park(&self) -> Option<FormParked> {
+        let endpoint = self.endpoint()?.clone();
+        if self.done {
+            return None;
+        }
+        let mut unknown_alias = self.unknown_alias.clone();
+        if let Some(Running::Adding(_, alias)) = &self.running {
+            unknown_alias.get_or_insert_with(|| alias.clone());
+        }
+        Some(FormParked {
+            endpoint,
+            recorded: self.recorded,
+            sealed: self.sealed,
+            unknown_alias,
+            landed: self.landed,
+            finishing: self.finishing,
+            refused: self.refused.clone(),
+        })
+    }
+
+    /// A form made again from what [`Self::park`] gave, its key read back
+    /// from its sealed file. `None` when the key cannot be read -- never
+    /// sealed, gone, or refused -- so no form holds a key it does not
+    /// have; its record is then the settle's
+    /// (`a_form_whose_key_file_is_gone_is_not_resumed`).
+    #[must_use]
+    pub fn resumed(
+        binding: Arc<A>,
+        kinds: Vec<String>,
+        alias_rule: AliasRule,
+        parked: FormParked,
+        paths: &ProfilePaths,
+        cipher: &dyn KeyCipher,
+    ) -> Option<Self> {
+        if !parked.sealed {
+            return None;
+        }
+        let key = identity_key::open(paths, &parked.endpoint, cipher)
+            .ok()
+            .flatten()?;
+        let mut form = Self::new(binding, kinds, alias_rule);
+        form.key = Some(key);
+        form.recorded = parked.recorded;
+        form.sealed = true;
+        form.unknown_alias = parked.unknown_alias;
+        form.landed = parked.landed;
+        form.finishing = parked.finishing;
+        form.refused = parked.refused;
+        Some(form)
+    }
     /// Whether a Create is running: Back and Escape do nothing then.
     #[must_use]
     pub const fn is_running(&self) -> bool {

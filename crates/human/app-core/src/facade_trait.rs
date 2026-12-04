@@ -4,6 +4,9 @@
 //! or one facade side alone. Held here, not in a root, so another client
 //! can name the same seam; the desktop does today. No tokio and no platform code.
 
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+
 use interweave_human_store::StoreError;
 use interweave_human_transport_client::{AssertingBinding, SessionBinding};
 use interweave_human_ui_model::HeldIdentity;
@@ -12,7 +15,7 @@ use interweave_transport_api::EndpointId;
 
 use crate::facade::FacadeSide;
 use crate::protocol::{AddAct, AddTold, Command, IdentityAct, IdentityTold, Start};
-use crate::roster::{Roster, Routed, SwitchOutcome};
+use crate::roster::{ParkedForm, Roster, Routed, SwitchOutcome};
 
 /// What a root's facade thread drives: the roster a client composes
 /// (the desktop's `ipc.rs`), or one facade side alone, as a test builds one. Each
@@ -67,6 +70,37 @@ pub trait Facade {
     fn take_add_told(&mut self) -> Vec<AddTold> {
         Vec::new()
     }
+    /// The open add form's state, to give the facade that follows when
+    /// the network service stops and starts under the form
+    /// ([`Roster::park_form`]); none from a facade that holds no form.
+    fn park_form(&mut self) -> Option<ParkedForm> {
+        None
+    }
+    /// Take over the form the facade before this one parked, before its
+    /// first turn ([`Roster::adopt_form`]); nothing from a facade that
+    /// holds no form.
+    fn adopt_form(&mut self, parked: ParkedForm) {
+        let _ = parked;
+    }
+    /// An older facade may still park its form: hold the settle and defer
+    /// every act on the form until [`Facade::release_form`]
+    /// ([`Roster::hold_form`]).
+    fn hold_form(&mut self) {}
+    /// The older facades ended, the last leaving `parked`; the acts
+    /// deferred are carried out after it is adopted
+    /// ([`Roster::release_form`]).
+    fn release_form(&mut self, parked: Option<ParkedForm>, now: u64) {
+        let _ = (parked, now);
+    }
+    /// Whether the hub still serves this facade, as a flag the hub clears
+    /// when it retires the facade, read before each step on the add form
+    /// ([`Roster::serve_while`]). A facade that holds no form ignores it.
+    fn serve_while(&mut self, serving: Arc<AtomicBool>) {
+        let _ = serving;
+    }
+    /// The hub no longer serves this facade: it takes no step on the add
+    /// form and parks it as it stands ([`Roster::stop_serving`]).
+    fn stop_serving(&mut self) {}
     /// Carry out what the person did that changes an identity, asked at
     /// `asked_at` and taken up at `now`, on the caller's clock
     /// ([`Roster::change`]). A facade that changes no identity does
@@ -123,6 +157,24 @@ impl<B: SessionBinding, A: AssertingBinding> Facade for Roster<B, A> {
     }
     fn take_add_told(&mut self) -> Vec<AddTold> {
         Roster::take_add_told(self)
+    }
+    fn park_form(&mut self) -> Option<ParkedForm> {
+        Roster::park_form(self)
+    }
+    fn adopt_form(&mut self, parked: ParkedForm) {
+        Roster::adopt_form(self, parked);
+    }
+    fn hold_form(&mut self) {
+        Roster::hold_form(self);
+    }
+    fn release_form(&mut self, parked: Option<ParkedForm>, now: u64) {
+        Roster::release_form(self, parked, now);
+    }
+    fn serve_while(&mut self, serving: Arc<AtomicBool>) {
+        Roster::serve_while(self, serving);
+    }
+    fn stop_serving(&mut self) {
+        Roster::stop_serving(self);
     }
     async fn change(&mut self, act: IdentityAct, asked_at: u64, now: u64) {
         Roster::change(self, act, asked_at, now).await;
