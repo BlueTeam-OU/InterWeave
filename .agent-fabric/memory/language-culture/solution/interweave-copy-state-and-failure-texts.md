@@ -13,6 +13,7 @@ origin:
     working_copy: interweave
 derived_from:
   - 36cbfbf07951555c
+  - 694d85fd41919377
   - 6d0d2a02cce99b61
 ---
 
@@ -39,7 +40,7 @@ On 2026-12-04 (j506) its other sections moved, to fit the slice budget, to [[int
 
 In a failed save of an edit to something that already exists, the subject of the failure line is "Your changes", not the thing itself. "Your card was not saved" on a page titled "Your card" can be read to mean that the card is gone, but the card the person saved before still stands. In the cards spec j207 drafts (cards §10, commit 7da2981c7, 2026-11-28), CardNotSaved, CardNotSavedPhoto and CardNotSavedPhotoSlow all became "Your changes were not saved". The accessible name became "Saving your changes", which matches CardDiscardChanges ("your changes").
 A cold read also found "Your changes are still here" vague. "Still on this page" replaced it.
-Related: [[interweave-copy-state-and-failure-texts]], the section word-against-every-state in [[interweave-copy-words-against-states]]
+Related: the section word-against-every-state in [[interweave-copy-words-against-states]]
 
 ### nothing-saved-names-what
 
@@ -58,7 +59,7 @@ In person-facing InterWeave copy, a setting change that applies now "has taken e
 **Why:** "in force" is legal register and harder for a second-language reader.
 **How to apply:** use "taken effect" in any new string about a setting change, and keep "starts" with one meaning beside UnlockTriesAgain (a pending line says "opens"). See [[solution-carried-2026-10-10]].
 
-*References: interweave-copy-start-failures, interweave-copy-state-and-failure-texts, interweave-copy-words-against-states, solution-carried-2026-10-10*
+*References: interweave-copy-start-failures, interweave-copy-words-against-states, solution-carried-2026-10-10*
 
 *Anchors: `design/2026-10-21-contact-cards.md::CardNotSaved`, `crates/human/ui-model/src/labels.rs::UnlockApplied`*
 

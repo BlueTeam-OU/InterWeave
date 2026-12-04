@@ -13,6 +13,7 @@ origin:
     working_copy: interweave
 derived_from:
   - 0556e46e95a77975
+  - 1624a18bbe632111
 ---
 
 ## InterWeave test steps: counts name their unit, a predicted result, the log's own words, runs per client, words that collide, trace line order
@@ -37,7 +38,7 @@ On #661 (j312, 2026-11-13), item 12 said that two cases "fail on the build of #6
 
 **Why:** a tester who reads English as a second language takes a bare "fail" as an observed result, and looks for the "if" that "would" implies.
 
-**How to apply:** where a spec states a result predicted from code, say in a sentence of its own that the case has not been run, then write "is expected to". Name the case in full ("the third case"), so that a figure next to it cannot attach to another case. Related: [[en-new-case-rechecks-its-rule]].
+**How to apply:** where a spec states a result predicted from code, say in a sentence of its own that the case has not been run, then write "is expected to". Name the case in full ("the third case"), so that a figure next to it cannot attach to another case. Related: the section observed-apart-from-expected in [[en-claims-hold-on-every-path]].
 
 ### quote-the-log-words
 
@@ -88,7 +89,7 @@ page=connect", which a correct build fails. I asked the author (Q1/Q2 in
 REPLY 01a1ce72) and did not reword it. Related: the section read-the-cited-section in [[interweave-test-step-prose]],
 [[en-conditions-kept-whole]].
 
-*References: cold-read, en-conditions-kept-whole, en-lists-and-cases, en-new-case-rechecks-its-rule, en-only-and-quantifiers, en-pointers-name-their-target, interweave-key-wording-checks, interweave-terms-android-notes, interweave-test-step-prose*
+*References: cold-read, en-claims-hold-on-every-path, en-conditions-kept-whole, en-lists-and-cases, en-new-case-rechecks-its-rule, en-only-and-quantifiers, en-pointers-name-their-target, interweave-key-wording-checks, interweave-terms-android-notes, interweave-test-step-prose*
 
 *Anchors: `design/2026-11-04-long-message.md::nine rounds of each shape a day`, `design/2026-10-22-add-a-peer.md::expected`, `apps/human-android/android/app/src/main/kotlin/org/interweave/human/NetworkService.kt::one notice, then end`, `design/2026-10-22-add-a-peer.md::count the seconds from`, `crates/human/ui-slint/src/trace.rs::changes`, `tests/android-e2e/src/screen.rs::last_of`*
 

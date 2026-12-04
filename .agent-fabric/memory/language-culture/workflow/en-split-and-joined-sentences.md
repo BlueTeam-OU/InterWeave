@@ -12,6 +12,7 @@ origin:
     project: interweave
     working_copy: interweave
 derived_from:
+  - af528fc08a660a81
   - e64f43fff1a64519
 ---
 
@@ -37,9 +38,9 @@ When a wording pass splits a relative clause off into its own sentence, join its
 
 **Why:** on InterWeave #642 (j298, 48d730e2d, 2026-11-12), the author wrote "the moment the reads start, which is after the seal and the service start, never before a grant". My first draft said "The reads start after the seal and the service start, so a hold never counts from before a grant." That made "never before a grant" follow from the first claim, which the author had not written. Before committing, I changed it to "The reads start after the seal and the service start, and never before a grant."
 
-**How to apply:** check each connective a split adds against the source sentence. A causal word is a new claim about what the text means, so it goes back to the author as a question. Related: [[en-conditions-kept-whole]], [[en-conditions-kept-whole]], [[en-conditions-kept-whole]].
+**How to apply:** check each connective a split adds against the source sentence. A causal word is a new claim about what the text means, so it goes back to the author as a question. Related: the section quote-a-condition-verbatim in [[en-conditions-kept-whole]], the section keep-else-whole in [[en-conditions-kept-whole]], the section qualifier-is-a-claim in [[en-qualifiers-are-claims]].
 
-*References: en-conditions-kept-whole, en-edits-move-nearby-meaning, en-lists-and-cases*
+*References: en-conditions-kept-whole, en-edits-move-nearby-meaning, en-lists-and-cases, en-qualifiers-are-claims*
 
 *Anchors: `design/2026-11-04-identities.md::The card editor shows the first`, `design/2026-10-22-add-a-peer.md::The reads start after the seal and the service start`*
 

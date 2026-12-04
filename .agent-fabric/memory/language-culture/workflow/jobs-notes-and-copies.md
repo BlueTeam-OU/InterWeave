@@ -13,6 +13,7 @@ origin:
     working_copy: interweave
 derived_from:
   - 62cadc963b5fbca5
+  - 7171be6ab1534720
 ---
 
 ## jobs: read the notes before redoing a job, stand in the job's copy before work, a memory description must parse
@@ -31,9 +32,9 @@ Before working a job, grep the day's notes (`notes/YYYY-MM-DD.md`) for its id. O
 
 The same check applies to a request for work that I may already have delivered. On 2026-11-23, rust-ui-dev-01's REPLY 01a20574 asked for eleven android-identity §9 values. Its REPLY 01a20575 withdrew that a minute later, because j393 (REPLY 01a202b7) had already delivered them. Before queuing such a request, grep every day's notes for the keys. If they were delivered, say so, check that the spec has not moved since the base the values were written on (`git diff <base> origin/main -- <spec>`), and queue nothing.
 
-It worked as written on 2026-11-24, j434 (PR #753 r1 fix): the notes held the findings, the cold read, the commit message and `notes/j434-1bea8ca65.patch`. The caller's branch had not moved, so the fresh session ran `git apply --check`, applied it, ran the line-length and hunk checks of [[supply-branches-and-commits]], and committed 9627f692a with the saved message. No second pass and no second cold read were needed.
+It worked as written on 2026-11-24, j434 (PR #753 r1 fix): the notes held the findings, the cold read, the commit message and `notes/j434-1bea8ca65.patch`. The caller's branch had not moved, so the fresh session ran `git apply --check`, applied it, ran the line-length and hunk checks of the section rewrap-before-commit in [[commits-rewrap-trailers-replies]], and committed 9627f692a with the saved message. No second pass and no second cold read were needed.
 
-It was missed again on 2026-11-24, in j441. The session-start text said only "start on it", and its last note did not mention the patch. The session edited the paragraph and sent a cold read before it read the notes. The notes held `notes/j441-46683b043.patch`, so the session dropped its own edit, applied the patch and committed it as 65e521ee8. The grep is the first command after reading the job, before any edit or dispatch, whatever the job's last note says. Related: [[supply-branches-and-commits]], the section job-copy-before-work in this file.
+It was missed again on 2026-11-24, in j441. The session-start text said only "start on it", and its last note did not mention the patch. The session edited the paragraph and sent a cold read before it read the notes. The notes held `notes/j441-46683b043.patch`, so the session dropped its own edit, applied the patch and committed it as 65e521ee8. The grep is the first command after reading the job, before any edit or dispatch, whatever the job's last note says. Related: the section check-commit-before-reply in [[commits-rewrap-trailers-replies]], the section job-copy-before-work in this file.
 
 ### job-copy-before-work
 
@@ -78,7 +79,7 @@ The same day, j373 (fabric-coordinator REQUEST 01a1fb1e, PR #735 review F15): an
 
 On 2026-12-03 the drain held 7 of my merged topics and listed 8 more as oversized (j506). The drain counts the body after the frontmatter, and a "## section" is not a claim of its own. When a body passes about 6800 characters, split the memory by its sections: the first part keeps the name, and each "in this file" reference is repointed. An anchor value never holds quotes or backticks.
 
-*References: gzapp-english-holder, jobs-messages-and-memory, supply-branches-and-commits*
+*References: commits-rewrap-trailers-replies, gzapp-english-holder, jobs-messages-and-memory*
 
 *Anchors: `design/2026-10-22-add-a-peer.md::Onboarding's third step`, `agent-fabric:runtime/claude-code/hooks/job-copy-guard.py::outside J's working copy and worktree`, `agent-fabric:memory/README.md::description written as a retrieval cue`*
 

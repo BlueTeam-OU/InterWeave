@@ -5,13 +5,14 @@ topic: "holder-addenda-installed"
 description: "My English-holder charter and brief addenda (agent-fabric ADR-060) live in my store, not the shared charter; edit them through fabric-coordinator"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-12-03"
+distilled_at: "2026-12-04"
 origin:
   - agent: "language-culture-en"
     host: "develop-qzapp"
     project: interweave
     working_copy: interweave
 derived_from:
+  - 10c7a226b87af237
   - a3a389f7bf55bd52
   - d01b55e884ccab8f
   - f579e331191651db
@@ -32,8 +33,8 @@ English paragraph from the shared charter.
 addenda_check.validate_set and sent to fabric-coordinator, who installs
 a copy set aside by the coordinator, sha256-checked; never write
 settings/roles/ in my store myself.
-Related: [[en-conditions-kept-whole]], [[cold-read]]
+Related: the section keep-else-whole in [[en-conditions-kept-whole]], the section workflow-carried-2026-10-10 in [[cold-read]]
 
 *References: cold-read, en-conditions-kept-whole*
 
-*Observed 2026-12-02 (language-culture)*
+*Observed 2026-12-04 (language-culture)*

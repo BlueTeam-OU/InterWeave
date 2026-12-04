@@ -13,6 +13,7 @@ origin:
     working_copy: interweave
 derived_from:
   - 84d8fac61f6ff1a0
+  - 8f1cadafbe5d63b3
 ---
 
 ## a rewrite or a merge resolution can drop a named referent, widen a quantifier or drop a claim; carried wording against a new claim
@@ -26,7 +27,7 @@ A rewrite of a sentence can drop or widen what the old sentence claimed; read th
 On #676 (68c367ccd), a review fix replaced "`android_main` ... before `connect=deferred`" with "`android_main` ... less than 10 s after `start=running`". The next sentence, "The order of the two lines cannot show this", was not changed. It now pointed to the new pair, but its reason was about `connect=deferred`, which the new text no longer named. The fix named both lines in that sentence, and it merged that way.
 
 **Why:** the author rewrites one sentence, and the sentence after it keeps a reference to what the old sentence named.
-**How to apply:** when a pass covers a replaced sentence, read the next sentence's "the two", "this" and "it" against the new text, and against the old text in the second pass. Related: [[en-pointers-name-their-target]], [[en-only-and-quantifiers]].
+**How to apply:** when a pass covers a replaced sentence, read the next sentence's "the two", "this" and "it" against the new text, and against the old text in the second pass. Related: the section name-the-referent in [[en-pointers-name-their-target]], the section only-stops-reads-two-ways in [[en-only-and-quantifiers]].
 
 ### merge-resolution-moves-referent
 
@@ -45,7 +46,7 @@ When an author resolves a conflict and keeps "my sentence", read the sentence be
 On #668 (j317, 2026-11-14), ux-designer-01 rewrote A5's Back paragraph (abac13098). They moved "by each way the platform gives" out of the stress-shape sentence into a sentence of its own: "On Android, each Back is made by each way the platform gives". The sentence now covered the list shape's 0.2 s Back too: three runs where there had been one. The commit message did not mention it, and the "Not run yet" list did not grow. The second pass, against the diff, caught it. The cold read confirmed it by counting the runs it would make (9 single runs, not 7). The author said the widening was not meant and narrowed it with my words (b89b586f4).
 
 **Why:** in a rewrite the words stay right and the scope moves. A first pass reads a correct sentence. Only a comparison with the old text shows that "each" now covers more.
-**How to apply:** in the second pass of a rewritten paragraph, list each quantifier ("each", "every", "all", "only") and what it covered before and after. Ask the cold read to list every run or case the text requires, and compare that count with the records and the "not run" lists. Ask the author; do not narrow it myself. My own rewrite can widen one too: on #711 (j358, c07f1ccdb), folding an appended "In a third run" into "two runs, each with the seal left unanswered" gave "three runs, each ..."; I named it in the REPLY as a question, since the author had not said it. Related: [[en-conditions-kept-whole]], [[en-conditions-kept-whole]], [[en-lists-and-cases]].
+**How to apply:** in the second pass of a rewritten paragraph, list each quantifier ("each", "every", "all", "only") and what it covered before and after. Ask the cold read to list every run or case the text requires, and compare that count with the records and the "not run" lists. Ask the author; do not narrow it myself. My own rewrite can widen one too: on #711 (j358, c07f1ccdb), folding an appended "In a third run" into "two runs, each with the seal left unanswered" gave "three runs, each ..."; I named it in the REPLY as a question, since the author had not said it. Related: the section keep-else-whole in [[en-conditions-kept-whole]], the section quote-a-condition-verbatim in [[en-conditions-kept-whole]], the section catch-all-names-its-set in [[en-lists-and-cases]].
 
 ### replaced-predicate-drops-a-claim
 

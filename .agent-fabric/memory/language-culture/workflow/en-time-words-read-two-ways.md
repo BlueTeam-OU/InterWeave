@@ -12,6 +12,7 @@ origin:
     project: interweave
     working_copy: interweave
 derived_from:
+  - 2eecc96f23c221ea
   - c155663a75d9ac0b
 ---
 
@@ -28,7 +29,7 @@ Where positions are filled in an order that wraps around (R2's "next empty" wrap
 **Why:** "last" names both the order and the count, and a wrap-around separates the two.
 **How to apply:** in a spec with wrap-around or out-of-order filling, replace "last/first <thing>" with a count-based phrase ("only remaining", "none left"). Check the rule against every acceptance case.
 
-Related: [[interweave-copy-state-and-failure-texts]] [[interweave-spec-prose-wording]]
+Related: the section word-against-every-state in [[interweave-copy-words-against-states]], [[interweave-spec-prose-wording]]
 
 ### until-presupposes-an-end
 
@@ -92,7 +93,7 @@ On j479 (2026-11-27, rust-ui-dev-02's human-cli refusal for an identity still be
 
 **How to apply:** when a message names an outcome that happens with no act from the person, say so ("by itself", "on its own"). Ask the author whether the person is given a next step; do not add one yourself. See [[en-pointers-name-their-target]].
 
-*References: en-only-and-quantifiers, en-phrases-read-two-ways, en-pointers-name-their-target, interweave-copy-state-and-failure-texts, interweave-spec-prose-wording, interweave-terms-android-notes, jobs-messages-and-memory*
+*References: en-only-and-quantifiers, en-phrases-read-two-ways, en-pointers-name-their-target, interweave-copy-state-and-failure-texts, interweave-copy-words-against-states, interweave-spec-prose-wording, interweave-terms-android-notes, jobs-messages-and-memory*
 
 *Anchors: `design/2026-10-19-android-identity.md::only remaining empty position`, `design/2026-10-24-identity-key.md::KeyCannotShare`, `design/2026-10-19-android-identity.md::IdQLost`, `design/2026-10-19-android-identity.md::does not protect the read of the PeerId`*
 

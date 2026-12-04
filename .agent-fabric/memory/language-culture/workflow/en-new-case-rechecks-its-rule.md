@@ -12,6 +12,7 @@ origin:
     project: interweave
     working_copy: interweave
 derived_from:
+  - 52f3fa8b7ab438f3
   - c28483433f270bc4
   - dc9304842a124fc2
 ---
@@ -62,7 +63,7 @@ Also check the state the test reaches: "The conversation no longer shows the mes
 
 **Why:** a heading frames every bullet under it. A tester who reads "L1" expects a prompt that rises by itself, not a launch.
 
-**How to apply:** in a review where a case changes class, grep for the old class's label (L1, F11, A16 and so on) near the case. A step that checks what a screen shows must name a state in which that screen can show it. Related: [[interweave-key-wording-checks]], [[interweave-test-step-prose]].
+**How to apply:** in a review where a case changes class, grep for the old class's label (L1, F11, A16 and so on) near the case. A step that checks what a screen shows must name a state in which that screen can show it. Related: the section word-against-the-where-cell in [[interweave-key-wording-checks]], the section read-the-cited-section in [[interweave-test-step-prose]].
 
 ### row-trigger-covers-its-cases
 

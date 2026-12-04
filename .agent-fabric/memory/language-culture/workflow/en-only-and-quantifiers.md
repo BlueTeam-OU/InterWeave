@@ -2,7 +2,7 @@
 role: "language-culture"
 class: workflow
 topic: "en-only-and-quantifiers"
-description: "only and partial negation: only over two verbs, only stops, only to, only within a flow, a reason after only, not fully in a state text"
+description: "only and partial negation: only over two verbs, only stops, only to, only within a flow, a reason after only, only then with a second time, not fully in a state text"
 tier: 1
 knowledge_scope: full
 distilled_at: "2026-12-04"
@@ -13,9 +13,10 @@ origin:
     working_copy: interweave
 derived_from:
   - 73cece6f75c01575
+  - a427876a064635ec
 ---
 
-## only and partial negation: only over two verbs, only stops, only to, only within a flow, a reason after only, not fully in a state text
+## only and partial negation: only over two verbs, only stops, only to, only within a flow, a reason after only, only then with a second time, not fully in a state text
 
 Rules for words of scope and number that a second-language reader can read two ways. Merged from one-fact memories on 2026-12-03 (j494); each section keeps its old name and text.
 
@@ -38,7 +39,7 @@ On 2026-12-04 (j506) its other sections moved, to fit the slice budget, to [[en-
 In InterWeave's Android design notes, "a window that Home only stopped" can be read as "Home and nothing else stopped it". The meaning is that the window is stopped and not ended (`onStop` without the window ending, "Don't keep activities" off). Where "ends the window" stands in the same sentence ("so that Home only stops the window, ... so that Home ends the window", item 12), the contrast settles it. Where it does not, write "stops but does not end" (add-a-peer header and §5.1, commit bc7f2eeff on #676).
 
 **Why:** the cold read flagged it, and stop/end are near-synonyms for a second-language reader.
-**How to apply:** keep the stop/end pair for the window. Do not use "destroy" (an Android term the note does not use). Related: [[en-pointers-name-their-target]].
+**How to apply:** keep the stop/end pair for the window. Do not use "destroy" (an Android term the note does not use). Related: the section name-the-referent in [[en-pointers-name-their-target]].
 
 ### only-to-reads-no-one-else
 
@@ -93,7 +94,15 @@ happened, while the key and the rows were already gone.
 fully/completely/entirely and rewrite it with "only partly" or a list
 of what was done. Related: [[interweave-copy-state-and-failure-texts]].
 
-*References: en-conditions-kept-whole, en-counts-and-quantifiers, en-edits-move-nearby-meaning, en-lists-and-cases, en-pointers-name-their-target, interweave-copy-state-and-failure-texts*
+### only-then-names-every-time
+
+**A rule that says "X happens when A, and only then" is false when a bullet below adds a second time B; name both times in the rule**
+
+On PR #831 (j508, 2026-12-04, 06e8bfd3c), identities §9 said an identity's notification "is cleared when that identity is in front of a focused window, and only then". A bullet below cleared it also when the identity leaves the list. The fix names both: "when ..., or when the identity leaves the list (below), and at no other time". The author read it as keeping every condition. "the app clears" also put the person's own dismissal outside the rule.
+
+**How to apply:** for each "only then", "only when" or "never otherwise" in a rule, grep the rest of the section for the same verb ("cleared", "goes", "takes ... with it"). Add each other time to the rule, or ask the author. Related: the section only-within-its-flow in this file, [[en-claims-hold-on-every-path]].
+
+*References: en-claims-hold-on-every-path, en-conditions-kept-whole, en-counts-and-quantifiers, en-edits-move-nearby-meaning, en-lists-and-cases, en-pointers-name-their-target, interweave-copy-state-and-failure-texts*
 
 *Anchors: `design/2026-10-24-identity-key.md::no other user account can open`, `design/2026-10-22-add-a-peer.md::stops but does not end`, `design/2026-11-04-identities.md::IdentityDefaultHelp`, `design/2026-11-04-identities.md::IdentityRemoveNotFinished`*
 

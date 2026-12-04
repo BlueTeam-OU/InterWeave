@@ -12,6 +12,7 @@ origin:
     project: interweave
     working_copy: interweave
 derived_from:
+  - 845f5f445e5c2bef
   - caae9577c4744ce9
 ---
 
@@ -58,7 +59,7 @@ least-qualified sentence around it. A reader takes the unconditional sentence as
 whole paragraph, not only the changed lines. Mark each claim as observed, expected or
 unconditional. Fix the unconditional ones in the passed text, and name the rest to the
 author by line. A test "checks whether" something happens; it does not "check that" it
-does not. Related: [[en-conditions-kept-whole]], [[interweave-copy-state-and-failure-texts]].
+does not. Related: the section qualifier-is-a-claim in [[en-qualifiers-are-claims]], the section word-against-every-state in [[interweave-copy-words-against-states]].
 
 ### hold-claims-every-path
 
@@ -89,7 +90,7 @@ In the identities note (j450, commit 6b9515c0f), §6 (The hold) said that two ru
 
 **How to apply:** when a section says "runs X and Y check this rule", open each run and read what it says it checks. If they disagree, ask the author as a meaning question. Do not choose one reading. Related: [[interweave-copy-state-and-failure-texts]], [[interweave-test-step-prose]].
 
-*References: en-conditions-kept-whole, en-edits-move-nearby-meaning, en-lists-and-cases, en-new-case-rechecks-its-rule, interweave-copy-state-and-failure-texts, interweave-key-wording-checks, interweave-test-step-prose*
+*References: en-edits-move-nearby-meaning, en-lists-and-cases, en-new-case-rechecks-its-rule, en-qualifiers-are-claims, interweave-copy-state-and-failure-texts, interweave-copy-words-against-states, interweave-key-wording-checks, interweave-test-step-prose*
 
 *Anchors: `design/2026-10-24-identity-key.md::KeyReplaceTrustFullInherited`, `design/2026-10-24-identity-key.md::KeyReplaceTrustFullOutside`, `design/2026-10-19-android-identity.md::blocked until`, `design/2026-10-19-android-identity.md::acceptance 12's R2 recreation run`*
 

@@ -13,6 +13,7 @@ origin:
     working_copy: interweave
 derived_from:
   - 3c836098657f66b7
+  - b4c483bb8cef1e71
 ---
 
 ## or-pairs and colon frames: say or both, one moment per or, a trailing clause over a pair, a frame ends at its full stop and its line
@@ -37,7 +38,7 @@ In a list of changes shown before a control is pressed, each line is read on its
 
 **Why:** on #440 (j189, 2026-10-25) I withdrew this first-pass finding on the second pass, because the header seemed to govern the list. The cold read found it again with the header in view, so the withdrawal was wrong. Delivered to rust-ui-dev-02 in REPLY 01a1729f-62d2; the spec table line went to ux-designer-01 as OBSERVATION 01a1729f-6f95.
 
-**How to apply:** do not withdraw a first-pass tense finding because of a frame on another line. Parallel short lines are worth less than a status a reader takes for done. Related: [[cold-read]], [[interweave-key-wording-checks]].
+**How to apply:** do not withdraw a first-pass tense finding because of a frame on another line. Parallel short lines are worth less than a status a reader takes for done. Related: the section workflow-carried-2026-10-10 in [[cold-read]], the section word-against-the-where-cell in [[interweave-key-wording-checks]].
 
 ### inclusive-or-says-or-both
 

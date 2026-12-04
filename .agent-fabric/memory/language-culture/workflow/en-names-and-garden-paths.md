@@ -12,6 +12,7 @@ origin:
     project: interweave
     working_copy: interweave
 derived_from:
+  - 19444db427dd0cf0
   - 69aef1fd7c993ca4
 ---
 
@@ -46,7 +47,7 @@ In the Android identity spec, "held" is a defined state: a control that does not
 A lowercase mode name with a verb in it, placed after "had the mode", reads as "have X do Y": "That run had the availability mode stay reachable" (human-client-android.md, #659, 2026-11-13). Write "That run was in stay-reachable mode", as the document's own test list does. In the same pass, "the process that refused the restart" made the process the one who refused. The start was refused inside it, so the text became "the process in which the restart was refused".
 
 **Why:** a second-language reader takes the first parse the grammar offers.
-**How to apply:** where a mode or state name has a verb in it, read it in its place in the sentence; give a passive refusal its real agent, or none. Related: [[en-pointers-name-their-target]], [[interweave-terms-android-notes]].
+**How to apply:** where a mode or state name has a verb in it, read it in its place in the sentence; give a passive refusal its real agent, or none. Related: the section name-the-referent in [[en-pointers-name-their-target]], the section start-is-a-taken-word in [[interweave-terms-android-start-switch]].
 
 ### reduced-relative-garden-path
 
@@ -55,7 +56,7 @@ A lowercase mode name with a verb in it, placed after "had the mode", reads as "
 A relative clause with no "that", where the clause starts with a numbered name, makes one long noun: "in the thread step 2 names", "in the run step 4 names" (#659, 4e0d7f2aa, 2026-11-13). The reader takes "thread step 2" as one noun and then finds a verb with no subject. Add "that": "the thread that step 2 names". In the same steps, "the same is expected of both" also needed a change, because "expected of" can mean "demanded of". It became "both are expected to end the process as `pm revoke` did".
 
 **Why:** a second-language reader parses noun + label + number as one compound noun.
-**How to apply:** in spec prose, look for a noun followed straight away by "step N", "§N" or another name, then a verb; add "that". Related: the section mode-name-mid-sentence in this file, [[en-pointers-name-their-target]].
+**How to apply:** in spec prose, look for a noun followed straight away by "step N", "§N" or another name, then a verb; add "that". Related: the section mode-name-mid-sentence in this file, the section name-the-referent in [[en-pointers-name-their-target]].
 
 ### action-verb-then-name-needs-comma
 
@@ -76,7 +77,7 @@ PR 815 r21, §7.3 (j500, 374b7e548, 2026-12-03): "The id is not repeated there, 
 **Why:** "repeat" assumes an earlier showing in the same place, and a bare "there" can point to the line or to the conversation.
 **How to apply:** for "not repeated", "again" or "no longer", check that the earlier showing is in the same place. If it is somewhere else, say "unlike <place>" and use "is not shown". Related: [[en-pointers-name-their-target]].
 
-*References: en-phrases-read-two-ways, en-pointers-name-their-target, interweave-terms-android-notes, interweave-test-step-prose*
+*References: en-phrases-read-two-ways, en-pointers-name-their-target, interweave-terms-android-notes, interweave-terms-android-start-switch, interweave-test-step-prose*
 
 *Anchors: `design/2026-10-16-android-look.md::dark and light scheme`, `design/2026-10-19-android-identity.md::show all my words`, `architecture/docs/architecture/human-client-android.md::stay-reachable mode`, `architecture/docs/architecture/human-client-android.md::the run that step 4 names`, `design/2026-10-24-identity-key.md::after Replace`*
 

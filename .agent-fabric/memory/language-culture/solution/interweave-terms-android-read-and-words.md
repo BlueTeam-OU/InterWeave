@@ -12,6 +12,7 @@ origin:
     project: interweave
     working_copy: interweave
 derived_from:
+  - 0968cdf6712dca95
   - 234fa9639fcc4957
 ---
 
@@ -26,7 +27,7 @@ InterWeave Android spec terms that collide with an operation or a list: read bac
 In `design/2026-10-19-android-identity.md`, "read back" and "read-back" name an operation: after a refused write, the app reopens the record with `unlock` (§6 rows, `IdStorageUnknown`; after K1, a Try again is "a write or a read back"). On #693, r3 added "a user who waits can read the words back" to the same §8 bullet. It became "can move through the grid and read each word" (9e485315b, j334).
 
 **Why:** the cold read did not flag this. The collision showed up only on a check of the spec's own term against the new sentence.
-**How to apply:** for a person's reading in that spec, write "read each word" or "read the words". Grep `read back` before using it in a new sentence. Related: [[interweave-test-step-prose]], the section start-is-a-taken-word in [[interweave-terms-android-start-switch]].
+**How to apply:** for a person's reading in that spec, write "read each word" or "read the words". Grep `read back` before using it in a new sentence. Related: the section test-step-words-that-collide in [[interweave-test-step-results-and-logs]], the section start-is-a-taken-word in [[interweave-terms-android-start-switch]].
 
 ### words-means-phrase-words
 
@@ -41,7 +42,7 @@ keeps both halves, "shown or entered", when it argues the rule does not
 apply. Found on the add-a-peer §5.1 FLAG_SECURE sentence, commit 03c75cb18
 (PR #642, j294).
 
-Related: [[en-conditions-kept-whole]], [[en-pointers-name-their-target]].
+Related: the section qualifier-is-a-claim in [[en-qualifiers-are-claims]], the section bare-section-ref-names-its-spec in [[en-references-name-their-section]].
 
 ### below-list-collides
 
@@ -62,7 +63,7 @@ On 2026-11-24 (j440, 46683b043), identities note §6 said that a start without n
 **Why:** since Stage 22 a bare "identity" reads as a user identity ([[interweave-terms-taken-words]]), and a verb that does not fit its second object makes a reader doubt the first.
 **How to apply:** for the transport side, name the node's seed (ADR-0061 decision 1: "one PeerId and key, one recovery phrase"). Pair "unlock" with the seed and "derive" or "have" with the PeerId.
 
-*References: cold-read, en-conditions-kept-whole, en-pointers-name-their-target, interweave-terms-android-notes, interweave-terms-android-start-switch, interweave-terms-taken-words, interweave-test-step-prose*
+*References: cold-read, en-pointers-name-their-target, en-qualifiers-are-claims, en-references-name-their-section, interweave-terms-android-notes, interweave-terms-android-start-switch, interweave-terms-taken-words, interweave-test-step-results-and-logs*
 
 *Anchors: `design/2026-10-19-android-identity.md::move through the grid and read`, `design/2026-10-19-android-identity.md::for as long as words are shown or entered`, `design/2026-10-19-android-identity.md::as the focus rules below say`, `design/2026-10-19-android-identity.md::does not unlock the node's seed, so it has no PeerId to compare`*
 

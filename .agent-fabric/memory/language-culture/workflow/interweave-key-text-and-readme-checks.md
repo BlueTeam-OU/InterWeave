@@ -13,6 +13,7 @@ origin:
     working_copy: interweave
 derived_from:
   - 168ff50f2866ac63
+  - ffd571ffc2b74f24
 ---
 
 ## InterWeave keys: find stale rows by script, read one text in each place it shows, check a README claim against the script
@@ -39,7 +40,7 @@ When one generator writes the same text into several artifacts, I read it once i
 
 A second case on 2026-10-23, in a UI string rather than a file: IdR1NewKeys shows on R1 and on K1. I cut its positive half ("your words restore your PeerId") because IdR1Settings says that on R1. On K1 the line stands alone, so #396's review (F2) caught the missing half. The fix is one text with both halves, which costs one repeated clause on R1.
 
-**How to apply:** for a template or generated text, first ask the caller or the code where it ships. In the first pass, read it once per place. Give the cold read every place too: it caught "this release" only because the brief named both places. Related: [[cold-read]].
+**How to apply:** for a template or generated text, first ask the caller or the code where it ships. In the first pass, read it once per place. Give the cold read every place too: it caught "this release" only because the brief named both places. Related: the section workflow-carried-2026-10-10 in [[cold-read]].
 
 ### readme-claim-not-the-script
 

@@ -12,6 +12,7 @@ origin:
     project: interweave
     working_copy: interweave
 derived_from:
+  - 61f147edf8b32ad5
   - ae4f698212b20a58
 ---
 
@@ -27,7 +28,7 @@ In the Android design notes (add-a-peer §5.1, the identity note), "a start" / "
 
 **Why:** the author's "(b) counts again FROM THE START" and "(d) counts from the start" each read two ways beside "the service start succeeding"; (d) went back as a question.
 
-**How to apply:** in any pass on these notes, grep the passage for "start" and name which one each is; check a timer's origin against every screen it covers (on R4 the identity was committed at R3, so "10 s after the identity was committed" needed R4's press named apart). A pointer inside the text is never "the start of this item": write "the first paragraph of this item" (#681, j326, 2522bb45b). See [[en-pointers-name-their-target]], [[en-conditions-kept-whole]].
+**How to apply:** in any pass on these notes, grep the passage for "start" and name which one each is; check a timer's origin against every screen it covers (on R4 the identity was committed at R3, so "10 s after the identity was committed" needed R4's press named apart). A pointer inside the text is never "the start of this item": write "the first paragraph of this item" (#681, j326, 2522bb45b). See [[en-pointers-name-their-target]], the section qualifier-is-a-claim in [[en-qualifiers-are-claims]].
 
 ### refused-start-not-screen
 
@@ -56,9 +57,9 @@ In InterWeave's Android design notes (`design/2026-11-05-unlock-policy-pending.m
 
 **Why:** "the bind runs silently if the window has opened" reads as an app window opening, but it means the time window.
 
-**How to apply:** in any new text of these notes, write "the 60 s window" for the time sense. Check every bare "window" against the two senses. Related: [[cold-read]], [[en-pointers-name-their-target]].
+**How to apply:** in any new text of these notes, write "the 60 s window" for the time sense. Check every bare "window" against the two senses. Related: the section workflow-carried-2026-10-10 in [[cold-read]], the section name-the-referent in [[en-pointers-name-their-target]].
 
-*References: cold-read, en-conditions-kept-whole, en-pointers-name-their-target, interweave-spec-prose-wording, interweave-terms-android-notes, interweave-test-step-prose*
+*References: cold-read, en-pointers-name-their-target, en-qualifiers-are-claims, interweave-spec-prose-wording, interweave-terms-android-notes, interweave-test-step-prose*
 
 *Anchors: `design/2026-10-22-add-a-peer.md::starts again from zero`, `design/2026-10-19-android-identity.md::a start made while R is showing is refused again`, `design/2026-11-05-unlock-policy-pending.md::the 60 s window`, `design/2026-10-19-android-identity.md::switch access`*
 

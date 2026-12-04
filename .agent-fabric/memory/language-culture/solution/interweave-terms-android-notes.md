@@ -12,6 +12,7 @@ origin:
     project: interweave
     working_copy: interweave
 derived_from:
+  - 58dff615c7fd79f3
   - "8132734956831882"
 ---
 
@@ -69,7 +70,7 @@ input discarded.
 
 **How to apply:** when a spec names a period without input, check
 whether input is queued or dropped, and choose the verb to match.
-Related: [[en-pointers-name-their-target]], [[cold-read]].
+Related: the section name-the-referent in [[en-pointers-name-their-target]], the section workflow-carried-2026-10-10 in [[cold-read]].
 
 ### had-focus-not-held-focus
 
@@ -79,7 +80,7 @@ In design/2026-10-19-android-identity.md, "held" is a defined state: a control t
 
 **Why:** the cold read named it as the worst word-sense clash on that page.
 
-**How to apply:** when a text defines "held", "hold" or "holds" for a state, write focus as something a control "has". Also: a revision note that says what a rule replaced must first state the rule ("X. Before this revision, that fallback named only Y"). A bare "not only Y" in a spec's body contrasts with text its reader cannot see. Related: the section held-and-waits-read-as-queued in this file, [[interweave-copy-state-and-failure-texts]].
+**How to apply:** when a text defines "held", "hold" or "holds" for a state, write focus as something a control "has". Also: a revision note that says what a rule replaced must first state the rule ("X. Before this revision, that fallback named only Y"). A bare "not only Y" in a spec's body contrasts with text its reader cannot see. Related: the section held-and-waits-read-as-queued in this file, the section word-against-every-state in [[interweave-copy-words-against-states]].
 
 ### let-go-has-two-senses
 
@@ -91,7 +92,7 @@ In `design/2026-10-19-android-identity.md` §6 ("Foreground-only Home and a star
 
 **How to apply:** when a code trace enters a design note, grep the section for hold/held/let go/ends before keeping the developer's verbs; see the section hold-is-the-screen-hold in this file.
 
-*References: cold-read, en-phrases-read-two-ways, en-pointers-name-their-target, interweave-copy-state-and-failure-texts, interweave-terms-android-read-and-words, interweave-terms-android-start-switch*
+*References: cold-read, en-phrases-read-two-ways, en-pointers-name-their-target, interweave-copy-words-against-states, interweave-terms-android-read-and-words, interweave-terms-android-start-switch*
 
 *Anchors: `design/2026-10-19-android-identity.md::with the screen not held`, `design/2026-10-19-android-identity.md::custody takes for the reseal alone`, `design/2026-10-19-android-identity.md::does nothing until the result`, `design/2026-11-04-long-message.md::holds input and acts on none of it`, `design/2026-10-19-android-identity.md::focus stays on the control that had focus`, `design/2026-10-19-android-identity.md::Foreground-only Home and a start's answer`*
 

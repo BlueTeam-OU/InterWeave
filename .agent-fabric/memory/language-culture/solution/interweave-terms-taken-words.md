@@ -12,6 +12,7 @@ origin:
     project: interweave
     working_copy: interweave
 derived_from:
+  - 0a274b50c4f97c9d
   - 19e84f60adef842b
   - bdd5c5c0189c2a61
 ---
@@ -69,7 +70,7 @@ In the identity-key note, "under" means a place on the page ("KeyNotNowAgain und
 
 Since Stage 22 (ADR-0061), an "identity" on screen is a person's user identity: a display name and a photo, several on one phone. The PeerId sense of "identity" is the transport's word (human-client-ui.md section 9, the paragraph on what the phrase restores). So person-facing copy names the recovery phrase "an InterWeave recovery phrase", never "an InterWeave identity recovery phrase": IDENTITY-RECOVERY.md line 43 binds the label's meaning, not its words. Delivered for IdC1Point2 on 2026-11-22 (j393, REPLY 01a202b7). IdNotWalletSeed needs the same change when it is added.
 
-Also from j393: compare every design-table row with labels.rs by script before you name the stale keys ([[interweave-key-wording-checks]]). The list in REPLY 01a202b0 missed IdR1Body and IdR3NoPeerId.
+Also from j393: compare every design-table row with labels.rs by script before you name the stale keys (the section stale-rows-by-script in [[interweave-key-text-and-readme-checks]]). The list in REPLY 01a202b0 missed IdR1Body and IdR3NoPeerId.
 
 ### merge-names-its-direction
 
@@ -87,7 +88,7 @@ of MigratedCombined, commit 932457790, 2026-11-22).
 each side by its role in the sentence, never "the other". Related:
 the section kept-collides-in-one-dialog in this file, [[en-pointers-name-their-target]].
 
-*References: cold-read, en-conditions-kept-whole, en-lists-and-cases, en-pointers-name-their-target, interweave-key-wording-checks, interweave-terms-layout-words, solution-carried-2026-10-10*
+*References: cold-read, en-conditions-kept-whole, en-lists-and-cases, en-pointers-name-their-target, interweave-key-text-and-readme-checks, interweave-key-wording-checks, interweave-terms-layout-words, solution-carried-2026-10-10*
 
 *Anchors: `design/2026-11-19-stage22-migration-notice.md::MigratedKept`, `design/2026-11-04-long-message.md::the sending tool`, `design/2026-10-19-android-identity.md::the check itself performs the restore`, `design/2026-10-24-identity-key.md::The actions stay as they were`, `architecture/contracts/IDENTITY-RECOVERY.md::The meaning binds, not these words`, `crates/human/ui-model/src/labels.rs::IdC1Point2`*
 

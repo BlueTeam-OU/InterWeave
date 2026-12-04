@@ -12,6 +12,7 @@ origin:
     project: interweave
     working_copy: interweave
 derived_from:
+  - 069089dd2d5fbfd1
   - 90035145f9f52e76
 ---
 
@@ -68,7 +69,7 @@ In design/ test items, a pair of figures in brackets after two names ("distinct 
 In the same file, "the build" means the app as built ("The build measures and reports"). "Waits for the build to end", written about building the reader's first screen, collided with that meaning. Name the process instead ("until the first screen is built").
 
 **Why:** the cold read flagged the unpaired figures. Neither pass had caught them, because each pass read the figures in the author's order.
-**How to apply:** check every bracketed pair or list of figures that follows a list of names. Related: the section name-the-referent in [[en-pointers-name-their-target]], [[interweave-key-wording-checks]].
+**How to apply:** check every bracketed pair or list of figures that follows a list of names. Related: the section name-the-referent in [[en-pointers-name-their-target]], the section word-against-the-where-cell in [[interweave-key-wording-checks]].
 
 *References: en-edits-move-nearby-meaning, en-pointers-name-their-target, interweave-key-wording-checks, interweave-test-step-prose*
 

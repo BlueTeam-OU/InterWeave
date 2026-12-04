@@ -13,6 +13,7 @@ origin:
     working_copy: interweave
 derived_from:
   - 8343e2451153df0b
+  - ccacb2436b294259
 ---
 
 ## a bare section number, the check, an exception, a locator, a before: each reference names its spec, check, rule or text
@@ -37,7 +38,7 @@ In an acceptance item that lists several carried checks, a bare "the check" has 
 
 **Why:** a cold read does not catch this, because each candidate reads as fine. Only a reader who counts the checks in the item sees the ambiguity. My earlier wording had added one of the candidates.
 
-**How to apply:** when a text says "the check" or "the test", count the checks in the same item. If there is more than one, ask the author which they mean, and then write that check's name in the sentence. Write the name in full where "the check" stood, even when it repeats a phrase earlier in the same item. On #683 (e0b333127) the item reads "distinct headings past the first turn on a host that is not loaded, which is needed before distinct headings past the first turn on the desktop can be called passed". The cold read suggested "it" for the second phrase, and I withdrew that, because "it" brings back the ambiguity. Rename my own phrase to the record's term ("a frame-level test") so that it does not compete with the author's "the check". Related: the section name-the-referent in [[en-pointers-name-their-target]], [[interweave-test-step-prose]].
+**How to apply:** when a text says "the check" or "the test", count the checks in the same item. If there is more than one, ask the author which they mean, and then write that check's name in the sentence. Write the name in full where "the check" stood, even when it repeats a phrase earlier in the same item. On #683 (e0b333127) the item reads "distinct headings past the first turn on a host that is not loaded, which is needed before distinct headings past the first turn on the desktop can be called passed". The cold read suggested "it" for the second phrase, and I withdrew that, because "it" brings back the ambiguity. Rename my own phrase to the record's term ("a frame-level test") so that it does not compete with the author's "the check". Related: the section name-the-referent in [[en-pointers-name-their-target]], the section test-step-words-that-collide in [[interweave-test-step-results-and-logs]].
 
 ### exception-points-to-its-rule
 
@@ -67,7 +68,7 @@ In the identity note's revision notes (design/2026-10-19-android-identity.md), a
 **Why:** a test case is not a speaker, and "it ... it" in one clause gives two referents.
 **How to apply:** in a revision note's "Before," sentence, make the acceptance, row or section the subject, and name the run inside the clause. See the section name-the-referent in [[en-pointers-name-their-target]].
 
-*References: cold-read, en-conditions-kept-whole, en-pointers-name-their-target, interweave-test-step-prose, jobs-messages-and-memory, supply-branches-and-commits*
+*References: cold-read, en-conditions-kept-whole, en-pointers-name-their-target, interweave-test-step-results-and-logs, jobs-messages-and-memory, supply-branches-and-commits*
 
 *Anchors: `design/2026-10-21-contact-cards.md::message-swipe §4's release`, `design/2026-11-04-long-message.md::frame-level test that no frame shows`, `design/2026-11-04-identities.md::with one exception: the next`, `design/2026-10-19-android-identity.md::acceptance 15 said that the run was blocked until the comparison`*
 

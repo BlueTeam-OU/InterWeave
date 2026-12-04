@@ -12,6 +12,7 @@ origin:
     project: interweave
     working_copy: interweave
 derived_from:
+  - 1eb9a88dbcc790e5
   - 75acaa57c1100e9a
 ---
 
@@ -69,7 +70,7 @@ In spec prose, "X stands for Y" is read as "X represents Y", not as "X still app
 
 **How to apply:** grep each pass for "stands for" and "stand for". Where the meaning is "still applies", write "remains the rule for" or "still applies to".
 
-In the same pass, an author's locator ("acceptance 15's R2 recreation run") pointed to a run that was in item 12. Print where each item starts before you trust a locator ([[en-pointers-name-their-target]]).
+In the same pass, an author's locator ("acceptance 15's R2 recreation run") pointed to a run that was in item 12. Print where each item starts before you trust a locator (the section locator-from-the-item-start in [[en-references-name-their-section]]).
 
 ### finds-itself-reflexive
 
@@ -101,7 +102,7 @@ A fronted object ending "X the client finds itself" reads as the reflexive "find
 
 Related: [[that-is-and-only-once]] the section last-under-wraparound in [[en-time-words-read-two-ways]]
 
-*References: cold-read, en-names-and-garden-paths, en-pointers-name-their-target, en-time-words-read-two-ways, interweave-spec-prose-wording, interweave-terms-android-notes, interweave-terms-taken-words, interweave-test-step-prose, that-is-and-only-once*
+*References: cold-read, en-names-and-garden-paths, en-references-name-their-section, en-time-words-read-two-ways, interweave-spec-prose-wording, interweave-terms-android-notes, interweave-terms-taken-words, interweave-test-step-prose, that-is-and-only-once*
 
 *Anchors: `design/2026-10-19-android-identity.md::right after R4 opens`, `design/2026-10-24-identity-key.md::so the text also says that the folder must give no permissions`, `crates/human/ui-model/src/labels.rs::IdStorageUnknown`, `design/2026-10-19-android-identity.md::remains the rule for the`, `design/2026-10-24-identity-key.md::The client finds out for itself`, `crates/human/ui-model/src/labels.rs::ConfirmDefaultSetOne`, `design/2026-10-19-android-identity.md::typing does not remove`, `apps/human-cli/src/startup.rs::interweave-human`*
 

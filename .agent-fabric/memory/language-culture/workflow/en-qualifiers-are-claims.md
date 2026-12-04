@@ -12,6 +12,7 @@ origin:
     project: interweave
     working_copy: interweave
 derived_from:
+  - beb087cc84033042
   - e4f4cafbdda88cc3
 ---
 
@@ -37,7 +38,7 @@ A qualifier added to remove an ambiguity chooses one of the readings. If it choo
 
 **Why:** a cold read's "this could mean A or B" is a question, not an answer. Picking one side is a decision about meaning, which is the author's.
 
-**How to apply:** before adding a qualifier, find the fact in the text that settles it (here the figures, all different sizes in bytes). If nothing settles it, ask the author and change nothing. Related: the section keep-else-whole in [[en-conditions-kept-whole]], [[cold-read]].
+**How to apply:** before adding a qualifier, find the fact in the text that settles it (here the figures, all different sizes in bytes). If nothing settles it, ask the author and change nothing. Related: the section keep-else-whole in [[en-conditions-kept-whole]], the section workflow-carried-2026-10-10 in [[cold-read]].
 
 Applied the same day (j200): "before preparation" was added only after the text settled it (every prepared photo is 256 x 256), and "at 4:4:4" only after card_photo.rs said so (4df2fa26, line 13).
 

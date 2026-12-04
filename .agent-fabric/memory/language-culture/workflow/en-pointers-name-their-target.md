@@ -13,6 +13,7 @@ origin:
     working_copy: interweave
 derived_from:
   - 46c696dcff350542
+  - 7a6ce13eca84de19
 ---
 
 ## a this, that or it in my English is replaced by the name of what it points to: that X, that bullet, this bullet, X's run
@@ -34,7 +35,7 @@ On 2026-10-25, across three passes on #438, my own fix introduced the new pointi
 
 **Why:** a second-language reader, or a listener with no screen to look back at, resolves "that", "which" or "it" to the nearest thing, and that is often the wrong one. Tightening the length tempts you to bring the pronoun back.
 
-**How to apply:** in the first pass, circle every "that", "which", "it" and "this". Name the noun wherever two candidates precede it, or wherever the next text read aloud could be taken for it. When a length brief pushes back, keep the noun and state the length. Related: [[interweave-key-wording-checks]], [[cold-read]].
+**How to apply:** in the first pass, circle every "that", "which", "it" and "this". Name the noun wherever two candidates precede it, or wherever the next text read aloud could be taken for it. When a length brief pushes back, keep the noun and state the length. Related: the section one-text-read-in-each-place in [[interweave-key-text-and-readme-checks]], the section workflow-carried-2026-10-10 in [[cold-read]].
 
 2026-10-25, #443 (j190): again my own fixes brought new pointing words ("After it", "To undo it"), each with two candidates (Undo, Remove photo). Both caught on my reread before the push. Check every "it" a fix introduces before committing, not only the ones under review.
 
@@ -88,7 +89,7 @@ In design/ spec prose, "Acceptance N's run" with no other name reads as though a
 
 **How to apply:** when a sentence names "X's run" or "X's step", check whether X has more than one. If it does, use the name the text uses elsewhere (e.g. "R2 recreation run"). See [[en-new-case-rechecks-its-rule]] and the section name-the-referent in this file.
 
-*References: cold-read, en-new-case-rechecks-its-rule, en-ordinals-and-figures-name-targets, en-references-name-their-section, interweave-key-wording-checks*
+*References: cold-read, en-new-case-rechecks-its-rule, en-ordinals-and-figures-name-targets, en-references-name-their-section, interweave-key-text-and-readme-checks*
 
 *Anchors: `design/2026-10-19-android-identity.md::puts focus on the control that had it`, `design/2026-10-19-android-identity.md::as the end of`, `design/2026-11-04-identities.md::the next of the three moments`, `design/2026-10-19-android-identity.md::like the other R2 runs of`, `design/2026-10-19-android-identity.md::18. Below Android 13`, `design/2026-11-04-identities.md::1.5 s after the`, `interweave:tools/ci/release_notices.py::render`*
 

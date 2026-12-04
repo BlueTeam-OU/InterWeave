@@ -13,6 +13,7 @@ origin:
     working_copy: interweave
 derived_from:
   - 028a2aa097d029e1
+  - ad31be8a1dd2cb8b
 ---
 
 ## InterWeave labels.rs: a refusal says it did not start, a failed service start, go online, a start not owed, the refused-before-start family
@@ -35,7 +36,7 @@ The start-up refusal window opens under the heading "InterWeave could not start"
 
 In the Android identity flow, a person-facing string for a refused service start says "The app could not go online because this profile is in use. Wait a moment, then try again." (IdStartBusy, #720, e12a7139f, 2026-11-18). "The app could not start" reads as the app failing to open, and the desktop already uses "InterWeave could not start" (RefusalHeading) for that. "go online" pairs with IdBusy's "could not go offline", and the advice matches IdBusy's.
 
-**Why:** the author's draft used "start", which in these notes is the service session ([[interweave-terms-android-notes]]). In a person-facing string, though, it reads as the app's launch.
+**Why:** the author's draft used "start", which in these notes is the service session (the section start-is-a-taken-word in [[interweave-terms-android-start-switch]]). In a person-facing string, though, it reads as the app's launch.
 
 **How to apply:** a string about the service starting or stopping uses go online / go offline. The cold read raised "go online" as "no Wi-Fi". I kept it because the reason follows in the same sentence, and I named it to the author as theirs to judge. Never write "in use by ..." when no true agent can be named: the holder is the app's own host that has not finished stopping.
 
@@ -65,9 +66,9 @@ In design/2026-10-22-add-a-peer.md, §5.1 The decision says that when Connect is
 
 `KeyReplaceRefused` (design/2026-10-24-identity-key.md §10, made final 2026-12-03, j502, commit 9edfdecf1) keeps that shape: "Could not replace {identity}. Nothing was changed." and "Could not finish replacing {identity}. Nothing was changed." The cold read said "Could not" suggests an attempt. I withdrew that finding: the row forbids only saying that InterWeave tried to make a new identity, and labels.rs already uses these words for the same kind of refusal (`IdentityChangeFailedDefault`, `IdentityRemoveUnfinished`).
 
-**How to apply:** for a new refusal row, check the family in labels.rs first and keep its words. "Nothing was changed" is safe here only because the refusal comes before any write. Check that with the section above on "nothing was saved/changed".
+**How to apply:** for a new refusal row, check the family in labels.rs first and keep its words. "Nothing was changed" is safe here only because the refusal comes before any write. Check that with the section nothing-saved-names-what in [[interweave-copy-state-and-failure-texts]].
 
-*References: cold-read, en-conditions-kept-whole, en-pointers-name-their-target, interweave-copy-controls-snackbars, interweave-copy-state-and-failure-texts, interweave-terms-android-notes*
+*References: cold-read, en-conditions-kept-whole, en-pointers-name-their-target, interweave-copy-controls-snackbars, interweave-copy-state-and-failure-texts, interweave-terms-android-start-switch*
 
 *Anchors: `interweave:design/2026-10-22-add-a-peer.md`, `interweave:crates/human/ui-model/src/labels.rs::RefusalHeading`, `design/2026-10-19-android-identity.md::IdStartBusy`, `design/2026-10-19-android-identity.md::Choose Continue to go online`, `design/2026-10-22-add-a-peer.md::nothing waits on the reads`*
 
