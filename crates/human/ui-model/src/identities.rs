@@ -463,7 +463,9 @@ pub enum IdentityIntent {
     /// `CardDiscardChanges`, asked for a switch the model holds
     /// ([`Identities::discard_asked`]), answered Close without saving:
     /// the switch goes on, as [`Identities::discard_confirmed`] carries
-    /// it on.
+    /// it on. A notification's opening held the same way is carried on by
+    /// the model side, which has the time it starts at, not by
+    /// [`Identities::act`].
     DiscardChanges,
     /// That dialog answered Continue editing -- its button, Enter, Escape,
     /// Back or a press outside it: the held act is dropped, as
@@ -1540,8 +1542,11 @@ impl Identities {
             }
             // A held switch goes on; a held notification opening is left
             // held, since it starts its transition at a time this act does
-            // not carry: its root answers it with `discard_confirmed(now)`
-            // (`close_without_saving_carries_on_a_held_switch_and_leaves_a_held_opening`).
+            // not carry: the model side answers it with
+            // `discard_confirmed(now)` (app-core's `ModelSide::identity_act`;
+            // `close_without_saving_carries_on_a_held_notification_opening`
+            // there, and here
+            // `close_without_saving_carries_on_a_held_switch_and_leaves_a_held_opening`).
             IdentityIntent::DiscardChanges => match self.pending.take() {
                 Some(Pending::Switch(to)) => self.switch(&to, false),
                 held => {
