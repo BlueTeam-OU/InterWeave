@@ -8864,13 +8864,30 @@ read at `main` 2c0e5d9b4, where no program under `crates/human` or
   two identities held and 62 routes). Before a list answered the
   count is still the identities held
   (`before_a_list_answered_the_held_count_is_the_bound`), the
-  refusal covering that moment. Not on Android: the roster's facts
-  of a list reach a model through the desktop's facade thread and
-  through nothing in the Android crates, so a model there counts
-  the identities held; Android's Add is carried above, and the
-  count from the list is owed with it (rust-ui-dev-01's j353). The
-  first clause of the design's acceptance 9 is claimed on the
-  desktop by those tests, at the model and at the view. Its second
+  refusal covering that moment. On Android from 2026-12-04 (#836,
+  merge bf4a5a28b; this sentence restated that day): the network
+  service's roster is built cleaning, each list moment tells the
+  list's facts through the hub, and the view side hands them to the
+  model, which counts the endpoints of the newest list that
+  answered as the desktop's does (920641e78: over the real embedded
+  host, android-platform `tests/changing.rs`
+  `the_endpoint_list_names_an_added_identity_and_no_longer_a_removed_one`;
+  at the view side
+  `a_profile_told_makes_the_endpoint_list_the_bound`, two
+  identities held and 64 endpoints listed opening no Add, the held
+  count being the bound before a list is told). As the first clause
+  landed on the desktop, those facts reached a model through the
+  desktop's facade thread and through nothing in the Android
+  crates, and a model there counted the identities held; Android's
+  Add, carried above, landed with #811 (merge 2aa009187). Two
+  limits on Android, both #836's own record: the hub keeps no last
+  list told, so a window made again while the service runs counts
+  the identities held until the next list moment, the list's
+  opening being one; and nothing of #836 had run on a phone as it
+  merged. The first clause of the design's acceptance 9 is claimed
+  on the desktop by those tests, at the model and at the view, and
+  on Android at the model by the view-side test; no Android test
+  found draws the limit's line. Its second
   clause, `IdentityLimit` from the add's `bound` refusal on a list
   gone stale, is tested a layer at a time and not as the design
   states it: a scripted `bound` answer read as the limit
@@ -9072,11 +9089,25 @@ through its `human-client-ui.md` §13 bullet.
 - On Android: the Add screen, Remove, and the endpoint count from
   the list (#811 is step 3's pull request, open; what of these it
   holds is rust-ui-dev-01's to say).
+  (Overtaken 2026-12-04: the Add screen and the switch by #811, on
+  `main` at 2aa009187, its Create cases passed on both phones and
+  its switch case run on neither; Remove, Make default, the
+  roster's cleaning and the count from the list by #836, on `main`
+  at bf4a5a28b, built and tested on the host and run on no phone as
+  it merged. The note of 2026-11-28 above has the count's tests.)
 - A notification that names its identity, the lock screen's one
   entry, and the opening that switches or opens the switcher: the
   model has them (`ui-model/src/identities.rs`) and no program calls
   it. The desktop posts no notification; Android posts one count
   that names nothing and opens the app as it was.
+  (Overtaken on Android 2026-12-04 by #836, on `main` at bf4a5a28b:
+  a notification per identity with news, one public summary as the
+  lock screen's entry, and the opening that switches or opens the
+  switcher, to `design/2026-11-04-identities.md` §9 as ruled on
+  #831. By that pull request's own record none of it had run on a
+  phone as it merged and the notice relay in the Android program
+  has no host test, so acceptance 16 and 17 stand unproved on a
+  device.)
 - The command-line client: card set, card share, Accept, route
   delete and trust run as the first identity alone, `--endpoint`
   being taken by `send` and `listen`; no verb renames or moves; and
