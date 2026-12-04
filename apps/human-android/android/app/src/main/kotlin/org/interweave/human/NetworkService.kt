@@ -647,6 +647,13 @@ class NetworkService : Service() {
                 lockscreenVisibility = Notification.VISIBILITY_PUBLIC
             },
         )
+        // An app cannot change a channel's lock-screen setting once the
+        // channel exists, and the channel before this one was made
+        // private: kept, it would cap the summary to the system's
+        // redaction on every install that already has it. So the
+        // channel has a new id, and the old one is deleted; a sound or
+        // importance the person set on the old channel does not carry.
+        manager.deleteNotificationChannel(OLD_MESSAGES_CHANNEL)
     }
 
     private fun opening(): PendingIntent =
@@ -670,7 +677,8 @@ class NetworkService : Service() {
     companion object {
         private const val TAG = "interweave"
         private const val REACHABLE_CHANNEL = "reachable"
-        private const val MESSAGES_CHANNEL = "messages"
+        private const val MESSAGES_CHANNEL = "messages.locked-public"
+        private const val OLD_MESSAGES_CHANNEL = "messages"
         private const val ONGOING_ID = 1
         private const val MESSAGES_ID = 2
         private const val NETWORK_OFF_ID = 3
