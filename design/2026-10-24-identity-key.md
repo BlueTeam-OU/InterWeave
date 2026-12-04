@@ -1386,8 +1386,8 @@ shows:
   the old identity's trust to it again. That copy was made once, on
   the person's confirmation (ADR-0067 decision 5). In front, the new
   identity shows the notice that any identity trusting no one shows
-  (`human-client-ui.md`, the second form). Whether a settle should
-  copy the trust again is asked of architect-cto (§12).
+  (in the form `human-client-ui.md` decides). A settle copies no
+  trust, as architect-cto ruled (§12, Q-settle-trust).
 - `refused`: the record is discarded as §5.3 discards it, and the
   first identity's page shows its block with Replace again and no
   `KeyReplacedBy`, as after the new identity's Remove (item 34). No
@@ -2739,12 +2739,17 @@ by REQUEST 01a23fdc-1e8c:
   identity is the default.
 
 Asked of architect-cto by QUESTION 01a2420b-83c1 (2026-12-04), after
-review round 5 of #835 (F8), and open:
+review round 5 of #835 (F8), and answered by REPLY 01a2420d-c52b the
+same day, ruling (a):
 
 - **Q-settle-trust**: a finished replacement's record whose new
   identity was removed outside the app, settled `added`, gives back a
   new identity whose trusted set is empty. §5.4 and acceptance 47
   are written for the reading that nothing copies the old identity's
   trust again, since the person confirmed the copy once and the
-  removal outside the app undid it. Copying it again would be a rule
-  of ADR-0067's, not of this note.
+  removal outside the app undid it. Ruled so: a settle has no
+  confirmation, the old identity's set may have changed since the
+  one the person confirmed, and a silent act ends at less trust,
+  never more. architect-cto records it in `STATE.md` beside
+  A 2026-12-04. The ruling covers trust only, not the contacts copy
+  or the share-again list.
