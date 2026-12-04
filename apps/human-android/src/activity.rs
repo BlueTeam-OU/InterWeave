@@ -90,6 +90,12 @@ impl Surface for AndroidSurface {
         self.0.borrow_mut().front_changed(left)
     }
 
+    // A notification of the identity in front: its Chats, whatever page
+    // the person was on (`ModelSide::open_notification`).
+    fn show_chats(&mut self) {
+        self.0.borrow().show_chats();
+    }
+
     // The add form's presses, which the model side turns into the acts
     // of the roster's add (`ViewSide::take_add_acts`).
     fn take_add_intents(&mut self) -> Vec<AddIntent> {
