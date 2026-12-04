@@ -24,7 +24,7 @@ use unicode_segmentation::UnicodeSegmentation as _;
 
 use crate::identity_add::{AddForm, AddFrom, AddValues};
 use crate::identity_default::{
-    ChangeKind, DefaultEnding, Previous, RunningChange, SnackbarUndo, UndoOffer,
+    ChangeKind, DefaultEnding, Previous, RunningChange, SnackbarUndo, UndoOffer, Undoes,
 };
 use crate::identity_profile::ProfileFacts;
 use crate::identity_remove::{RemoveDialog, RemoveDialogView, RemoveEnding};
@@ -345,6 +345,15 @@ pub enum FrontOutcome {
     /// that is no identity, by its `EndpointId` -- and tells how it ended
     /// ([`Identities::default_ended`]). Nothing switches.
     SettingDefault(IdentityKey),
+    /// Turn off or Turn on, or the Undo of a Turn off, was chosen: the
+    /// root turns this identity's endpoint on or off and tells how it
+    /// ended ([`Identities::enabled_ended`]). Nothing switches.
+    SettingEnabled {
+        /// The identity turned on or off.
+        key: IdentityKey,
+        /// Whether it is turned on.
+        on: bool,
+    },
     /// Replace with a new identity was pressed on this identity and no
     /// record names it: the root asks the dialog's counts
     /// ([`Identities::replace_count`]), and the dialog is drawn once they
@@ -442,6 +451,13 @@ pub enum IdentityIntent {
     /// Make default, chosen in the overflow of that identity's page, or
     /// of the card editor while it is in front: it runs at once.
     MakeDefault(IdentityKey),
+    /// Turn off this identity, chosen in the overflow of the first
+    /// identity's page, or of the card editor while it is in front: it
+    /// runs at once (cards §5.2).
+    TurnOff(IdentityKey),
+    /// Turn on this identity, chosen in the overflow of the page of an
+    /// identity that is off: it runs at once.
+    TurnOn(IdentityKey),
     /// Undo on a change's snackbar, by the snackbar's id.
     UndoChange(u64),
     /// `CardDiscardChanges`, asked for a switch the model holds
@@ -739,6 +755,10 @@ pub struct AliasLine {
 pub enum PageItem {
     /// `MakeDefault`: [`IdentityIntent::MakeDefault`].
     MakeDefault,
+    /// `TurnOffIdentity`: [`IdentityIntent::TurnOff`].
+    TurnOff,
+    /// `TurnOnIdentity`: [`IdentityIntent::TurnOn`].
+    TurnOn,
     /// `RemoveIdentity`: [`IdentityIntent::Remove`].
     Remove,
 }
@@ -753,7 +773,7 @@ pub struct OverflowItem {
     /// Drawn disabled, opening nothing: Remove while the store cannot
     /// write (identities acceptance 11d;
     /// `remove_is_disabled_while_the_store_is_degraded_and_opens_no_dialog`),
-    /// and every item while a change of the default runs (cards §5.2,
+    /// and every item while a change of an identity runs (cards §5.2,
     /// "While a change runs";
     /// `while_a_change_runs_its_items_remove_everywhere_and_undo_are_disabled`).
     pub disabled: bool,
@@ -786,7 +806,7 @@ pub struct IdentityPageView {
     /// Its overflow's items, in their order; none draws no overflow
     /// button, unless a change runs on this page (`changing`).
     pub overflow: Vec<OverflowItem>,
-    /// While a change of the default chosen on this page runs: the
+    /// While a change of an identity chosen on this page runs: the
     /// overflow button's accessible name, `IdentityChanging`, the button
     /// drawn with a progress indicator in place of its icon (cards §5.2,
     /// "While a change runs").
@@ -1174,13 +1194,12 @@ impl Identities {
         }
         // An Undo that would make a removed identity the default again
         // is withdrawn (cards §5.2;
-        // `undo_is_withdrawn_when_the_previous_default_is_removed`).
-        if self
-            .change
-            .undo
-            .as_ref()
-            .is_some_and(|u| u.previous.name.is_some() && self.get(&u.previous.key).is_none())
-        {
+        // `undo_is_withdrawn_when_the_previous_default_is_removed`), and
+        // so is one that would turn on an identity no longer held.
+        if self.change.undo.as_ref().is_some_and(|u| match &u.undoes {
+            Undoes::Default(p) => p.name.is_some() && self.get(&p.key).is_none(),
+            Undoes::TurnOff => self.get(&u.page).is_none(),
+        }) {
             self.withdraw_undo();
         }
         Ok(change)
@@ -1376,6 +1395,8 @@ impl Identities {
                 FrontOutcome::Unchanged
             }
             IdentityIntent::MakeDefault(key) => self.make_default(key),
+            IdentityIntent::TurnOff(key) => self.turn(key, false),
+            IdentityIntent::TurnOn(key) => self.turn(key, true),
             IdentityIntent::UndoChange(id) => self.undo_change(id),
             IdentityIntent::Remove(key) => self.open_remove(key),
             IdentityIntent::RemoveCancel => {
@@ -1611,8 +1632,8 @@ impl Identities {
 
     /// Whether the card editor's `AddAnotherIdentity` is drawn disabled:
     /// while the store cannot write, as Your identities' Add (identities
-    /// §6.2, "With the store degraded"), and while a change of the
-    /// default runs, as every item of the menu it shares (cards §5.2,
+    /// §6.2, "With the store degraded"), and while a change of an
+    /// identity runs, as every item of the menu it shares (cards §5.2,
     /// "While a change runs"). It stays an item of
     /// [`Self::editor_overflow`], so the overflow button stays drawn
     /// (F28), and it gives no reason of its own: the app's
@@ -1623,9 +1644,9 @@ impl Identities {
         self.add_gate.store_degraded || self.change.running.is_some()
     }
 
-    /// The root says whether it changes identities -- Remove and Make
-    /// default here: until it does, no page offers an item of them and no
-    /// act of them does anything
+    /// The root says whether it changes identities -- Remove, Make
+    /// default, Turn off and Turn on here: until it does, no page offers
+    /// an item of them and no act of them does anything
     /// (`a_root_that_changes_no_identity_draws_no_overflow_item`).
     pub const fn set_changes(&mut self, changes: bool) {
         self.changes = changes;
@@ -1634,10 +1655,12 @@ impl Identities {
     /// The items of `key`'s overflow on a root that changes identities,
     /// in cards §5.2's order: Make default where it is offered
     /// ([`Self::can_make_default`]), with one identity held as with two;
-    /// Remove where it is offered ([`Self::can_remove`]), with two or more
-    /// held, disabled while the store cannot write. Every item is disabled
-    /// while a change of the default runs. A partly removed identity's is
-    /// Remove alone (identities §7).
+    /// Turn off or Turn on where each is offered ([`Self::can_turn_off`],
+    /// [`Self::can_turn_on`]), with two or more held; Remove where it is
+    /// offered ([`Self::can_remove`]), with two or more held, disabled
+    /// while the store cannot write. Every item is disabled while a
+    /// change of an identity runs. A partly removed identity's is Remove
+    /// alone (identities §7).
     #[must_use]
     pub fn overflow(&self, key: &IdentityKey) -> Vec<OverflowItem> {
         if !self.changes {
@@ -1654,6 +1677,20 @@ impl Identities {
             items.push(OverflowItem {
                 item: PageItem::MakeDefault,
                 text: UiText::MakeDefault,
+                disabled: running,
+            });
+        }
+        if self.can_turn_off(key) {
+            items.push(OverflowItem {
+                item: PageItem::TurnOff,
+                text: UiText::TurnOffIdentity,
+                disabled: running,
+            });
+        }
+        if self.can_turn_on(key) {
+            items.push(OverflowItem {
+                item: PageItem::TurnOn,
+                text: UiText::TurnOnIdentity,
                 disabled: running,
             });
         }
@@ -1675,6 +1712,67 @@ impl Identities {
     pub fn can_make_default(&self, key: &IdentityKey) -> bool {
         self.get(key)
             .is_some_and(|h| !h.is_default && self.is_on(h))
+    }
+
+    /// Whether Turn off is offered on `key` (cards §5.2; ADR-0061 d. 7):
+    /// only on the first identity, which is never removed, with two or
+    /// more held, while it is on, is not the default, and another identity
+    /// held is on -- so no Turn off leaves a default that is off or no
+    /// identity on
+    /// (`turn_off_is_offered_on_the_first_alone_while_another_is_on_and_not_on_the_default`).
+    #[must_use]
+    pub fn can_turn_off(&self, key: &IdentityKey) -> bool {
+        self.shows_identity()
+            && self.get(key).is_some_and(|h| {
+                h.is_first
+                    && !h.is_default
+                    && self.is_on(h)
+                    && self.held.iter().any(|o| o.key != h.key && self.is_on(o))
+            })
+    }
+
+    /// Whether Turn on is offered on `key`: on any identity held that the
+    /// newest endpoint list names off, with two or more held, however it
+    /// came to be off (cards §5.2); never on a partly removed one, whose
+    /// page is Remove alone (`turn_on_is_offered_on_any_identity_that_is_off`).
+    #[must_use]
+    pub fn can_turn_on(&self, key: &IdentityKey) -> bool {
+        self.shows_identity()
+            && self
+                .get(key)
+                .is_some_and(|h| h.state != IdentityState::PartlyRemoved && self.listed_off(h))
+    }
+
+    /// Turn off or Turn on chosen on `key`: it runs at once, with no
+    /// dialog, if it is offered and enabled. Focus stays on the overflow
+    /// button.
+    fn turn(&mut self, key: IdentityKey, on: bool) -> FrontOutcome {
+        let item = if on {
+            PageItem::TurnOn
+        } else {
+            PageItem::TurnOff
+        };
+        let offered = self
+            .overflow(&key)
+            .iter()
+            .any(|i| i.item == item && !i.disabled);
+        let Some(name) = self.get(&key).map(|h| isolated(&h.name())) else {
+            return FrontOutcome::Unchanged;
+        };
+        if !offered {
+            return FrontOutcome::Unchanged;
+        }
+        self.change.changed_page = Some(key.clone());
+        self.change.running = Some(RunningChange {
+            page: key.clone(),
+            name,
+            kind: if on {
+                ChangeKind::TurnOn
+            } else {
+                ChangeKind::TurnOff
+            },
+        });
+        FrontOutcome::SettingEnabled { key, on }
     }
 
     /// Make default chosen on `key`: it runs at once, with no dialog, if
@@ -1712,8 +1810,9 @@ impl Identities {
         FrontOutcome::SettingDefault(key)
     }
 
-    /// Undo on the change's snackbar `id`: the default moves back, the
-    /// snackbar closes, and focus goes to the page's overflow button (F31).
+    /// Undo on the change's snackbar `id`: the default moves back, or the
+    /// identity a Turn off turned off is turned on again; the snackbar
+    /// closes, and focus goes to the page's overflow button (F31).
     /// Nothing while a change runs or once the Undo was withdrawn.
     fn undo_change(&mut self, id: u64) -> FrontOutcome {
         let shown = self.change.snackbar.as_ref().map(|(s, _)| *s) == Some(id);
@@ -1724,17 +1823,30 @@ impl Identities {
             return FrontOutcome::Unchanged;
         };
         self.change.snackbar = None;
-        let to = undo.previous.key.clone();
         self.change.changed_page = Some(undo.page.clone());
+        let (kind, outcome) = match undo.undoes {
+            Undoes::Default(previous) => {
+                let to = previous.key.clone();
+                (
+                    ChangeKind::Undo { previous },
+                    FrontOutcome::SettingDefault(to),
+                )
+            }
+            Undoes::TurnOff => (
+                ChangeKind::UndoOff,
+                FrontOutcome::SettingEnabled {
+                    key: undo.page.clone(),
+                    on: true,
+                },
+            ),
+        };
         self.change.running = Some(RunningChange {
             page: undo.page,
             name: undo.name,
-            kind: ChangeKind::Undo {
-                previous: undo.previous,
-            },
+            kind,
         });
         self.ask_focus(IdentityFocus::OverflowButton);
-        FrontOutcome::SettingDefault(to)
+        outcome
     }
 
     /// How the running change that makes `to` the default ended. Done is
@@ -1742,23 +1854,54 @@ impl Identities {
     /// replaces whatever is up, naming the identity while two or more are
     /// held; a Make default done from a default offers Undo. When the end
     /// leaves the page's overflow with no item, focus is asked for the
-    /// page's title (F31), else it stays. An end of no change running for
-    /// `to` does nothing.
+    /// page's title (F31), else it stays. An end of no change of the
+    /// default running for `to` does nothing.
     pub fn default_ended(&mut self, to: &IdentityKey, ending: DefaultEnding) {
-        let Some(change) = self.change.running.take_if(|r| r.to() == to) else {
+        let Some(change) = self.change.running.take_if(|r| r.to() == Some(to)) else {
             return;
         };
+        self.change_ended(&change, ending);
+    }
+
+    /// How the running Turn off (`on` false) or Turn on (`on` true) of
+    /// `key`, or a Turn off's Undo, ended. Done is told after the
+    /// endpoint list that shows it made ([`Self::profile_told`]). Its
+    /// snackbar replaces whatever is up, naming the identity; a Turn off
+    /// done offers Undo, which turns it on again, and a Turn on, or an
+    /// Undo, done offers none (cards §5.2). Focus stays on the overflow
+    /// button while it is drawn (`change_ended` moves it to the
+    /// title when not; `an_identity_that_is_off_is_listed_as_off_and_cannot_send`).
+    /// An end of no such change running for `key` does nothing.
+    pub fn enabled_ended(&mut self, key: &IdentityKey, on: bool, ending: DefaultEnding) {
+        let Some(change) = self
+            .change
+            .running
+            .take_if(|r| &r.page == key && r.turns_on() == Some(on))
+        else {
+            return;
+        };
+        self.change_ended(&change, ending);
+    }
+
+    /// What every change's end shows: its snackbar and its Undo, and
+    /// focus on the page's title when its overflow is left empty.
+    fn change_ended(&mut self, change: &RunningChange, ending: DefaultEnding) {
         let one_held = self.held.len() == 1;
         if let Some(said) = change.end_said(ending, one_held) {
             self.show_change(said);
-            if let (DefaultEnding::Done, ChangeKind::Make { previous: Some(p) }) =
-                (ending, &change.kind)
-            {
+            let undoes = match (ending, &change.kind) {
+                (DefaultEnding::Done, ChangeKind::Make { previous: Some(p) }) => {
+                    Some(Undoes::Default(p.clone()))
+                }
+                (DefaultEnding::Done, ChangeKind::TurnOff) => Some(Undoes::TurnOff),
+                _ => None,
+            };
+            if let Some(undoes) = undoes {
                 self.change.undo = Some(UndoOffer {
                     snackbar: self.snackbar_seq,
                     page: change.page.clone(),
                     name: change.name.clone(),
-                    previous: p.clone(),
+                    undoes,
                 });
             }
         }
@@ -2313,10 +2456,12 @@ impl Identities {
         self.change.snackbar = Some((self.snackbar_seq, said));
     }
 
-    /// The snackbar of how a Remove or a change of the default ended, or
+    /// The snackbar of how a Remove or a change of an identity ended, or
     /// of the identity in front leaving, while it is up, by its id:
-    /// `SnackbarClosed` with that id closes it. Only a Make default done
-    /// has an action, [`Self::change_undo`].
+    /// `SnackbarClosed` with that id closes it. Only a Make default or a Turn off
+    /// done has an action, [`Self::change_undo`]
+    /// (`a_turn_offs_undo_turns_it_on_and_a_turn_on_offers_no_undo`,
+    /// `a_remove_done_lands_by_what_is_left`).
     #[must_use]
     pub fn change_snackbar(&self) -> Option<(u64, &Said)> {
         self.change.snackbar.as_ref().map(|(id, said)| (*id, said))
@@ -2378,7 +2523,7 @@ impl Identities {
                     in_front,
                     description: in_front.then_some(UiText::IdentityInFront),
                     state: self.state_line(h),
-                    try_again: try_again(h.state),
+                    try_again: try_again(self.shown_state(h)),
                     card_not_saved: self
                         .kept_values(&h.key)
                         .map(|_| UiText::IdentityCardNotSaved),
@@ -2739,7 +2884,7 @@ impl Identities {
                 }),
                 not_sent: h.not_sent.then_some(UiText::IdentityNotSent),
                 state: self.state_line(h),
-                try_again: try_again(h.state),
+                try_again: try_again(self.shown_state(h)),
                 chosen: self.front.as_ref() == Some(&h.key),
             })
             .collect();
@@ -2765,7 +2910,7 @@ impl Identities {
     /// for the number held.
     fn state_line(&self, h: &HeldIdentity) -> Option<Said> {
         let named = self.shows_identity();
-        match h.state {
+        match self.shown_state(h) {
             IdentityState::Starting { .. } if named => {
                 Some(Said::naming(UiText::IdentityStarting, h))
             }
@@ -2793,7 +2938,7 @@ impl Identities {
     pub fn composer(&self, conversation: &IdentityKey) -> Option<ComposerLine> {
         let h = self.get(conversation)?;
         let named = self.shows_identity();
-        Some(if h.state == IdentityState::Ready {
+        Some(if self.shown_state(h) == IdentityState::Ready {
             ComposerLine {
                 line: named.then(|| Said::naming(UiText::ComposerAs, h)),
                 send: SendControl::Enabled {
@@ -2809,7 +2954,7 @@ impl Identities {
                     reason: line.clone(),
                 },
                 line,
-                try_again: try_again(h.state),
+                try_again: try_again(self.shown_state(h)),
             }
         })
     }
@@ -2894,16 +3039,55 @@ impl Identities {
         // withdrawn: it would make a default that is off or gone (cards
         // §5.2; `undo_is_withdrawn_when_the_previous_default_is_removed`).
         let withdrawn = self.change.undo.as_ref().is_some_and(|u| {
-            !facts
-                .endpoints
-                .iter()
-                .any(|e| e.key == u.previous.key && e.on)
+            u.previous()
+                .is_some_and(|p| !facts.endpoints.iter().any(|e| e.key == p.key && e.on))
         });
         self.change.profile = Some(facts);
         if withdrawn {
             self.withdraw_undo();
         }
         Ok(())
+    }
+
+    /// Whether the newest endpoint list names `h` turned off: never before
+    /// a list answered (`turn_on_is_offered_on_any_identity_that_is_off`),
+    /// nor for an identity the list does not name
+    /// (`an_identity_the_list_does_not_name_is_not_listed_off`).
+    fn listed_off(&self, h: &HeldIdentity) -> bool {
+        self.change
+            .profile
+            .as_ref()
+            .is_some_and(|p| p.endpoints.iter().any(|e| e.key == h.key && !e.on))
+    }
+
+    /// What `h` is shown as: [`IdentityState::Unavailable`] while the
+    /// newest endpoint list names it off, whatever its session says, so
+    /// an identity turned off is listed as off and its composer says it
+    /// cannot send from the list's answer on, not from its session's
+    /// refusal later (cards §5.7.6;
+    /// `an_identity_that_is_off_is_listed_as_off_and_cannot_send`); a
+    /// partly removed one stays so.
+    fn shown_state(&self, h: &HeldIdentity) -> IdentityState {
+        if h.state != IdentityState::PartlyRemoved && self.listed_off(h) {
+            IdentityState::Unavailable
+        } else {
+            h.state
+        }
+    }
+
+    /// Whether the identity in front is one the newest endpoint list names
+    /// off, with two or more held: its session's refusal is then no
+    /// notice of its own, since its rows and its composer say it is off
+    /// and Try again cannot lease it (cards §5.7.6;
+    /// `an_identity_in_front_that_is_off_shows_no_session_refusal`). With
+    /// one identity held, which the app's acts never turn off, the
+    /// refusal is the start-up refusal ADR-0061 d. 7 asks for.
+    #[must_use]
+    pub fn front_is_off(&self) -> bool {
+        self.shows_identity()
+            && self
+                .front_held()
+                .is_some_and(|h| h.state != IdentityState::PartlyRemoved && self.listed_off(h))
     }
 
     /// Whether `h` is turned on: never a partly removed identity, which

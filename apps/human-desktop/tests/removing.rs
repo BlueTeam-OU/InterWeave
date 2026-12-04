@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Andrea Benetton
-//! The window carries Remove and Make default, headless
-//! (`design/2026-11-04-identities.md` §7 and its acceptance 13 and 13a;
-//! `design/2026-10-21-contact-cards.md` §5.2 and acceptance 25's Make
-//! default runs; ADR-0061 decision 7): the person's presses on an
-//! identity's page, by accessible name in the headless view, cross the
+//! The window carries Remove, Make default, Turn off and Turn on,
+//! headless (`design/2026-11-04-identities.md` §7 and its acceptance 13,
+//! 13a and 14; `design/2026-10-21-contact-cards.md` §5.2 and acceptance
+//! 25's Make default runs; ADR-0061 decision 7): the person's presses on
+//! an identity's page, by accessible name in the headless view, cross the
 //! model side and the real facade thread to the roster, and what it
 //! tells lands on the page, the dialog and the list; what the window logs
 //! of them is a class, never an id, an alias or a name; and a Remove
-//! writes no "session closed" line.
+//! writes no "session closed" line. A desk also starts with the first
+//! identity off and an added one on (`human-client-ui.md` §13).
 //!
 //! Over the fake network with a real store on disk, a real
 //! `endpoint-keys/` under a private directory and the real facade thread;
@@ -34,14 +35,16 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use interweave_human_app_core::{AddFactory, Opener, Roster, RosterConfig, Surface};
+use interweave_human_app_core::{
+    AddFactory, CHANGE_QUEUE_WAIT_MS, Opener, Roster, RosterConfig, Surface,
+};
 use interweave_human_desktop::app::{App, SlintSurface};
 use interweave_human_desktop::facade_thread::{FacadeFault, FacadeThread};
 use interweave_human_store::identity_key::{self, FilesystemCustody};
 use interweave_human_store::{HumanStore, OwnCard, StoreOptions};
 use interweave_human_ui_model::{
-    AddIntent, IdentityIntent, RuntimeHost, TrustInput, UiModel, UiText, ViewEvent, WindowEvent,
-    placeholder_en,
+    AddIntent, IdentityIntent, IdentityKey, IdentityState, RuntimeHost, TrustInput, UiModel,
+    UiText, ViewEvent, WindowEvent, placeholder_en,
 };
 use interweave_human_ui_slint::{CardsPage, View};
 use interweave_local_client_api::{
@@ -346,8 +349,33 @@ struct Desk {
     _dir: tempfile::TempDir,
 }
 
+/// How a desk starts: whether the first identity is on, and which
+/// identity is the default and which the store last had in front.
+#[derive(Debug, Clone, Copy)]
+struct Start {
+    /// The first identity is enabled on the device.
+    first_on: bool,
+    /// The other added identity is the default, not the first.
+    other_default: bool,
+    /// The store's last-front row names the first identity.
+    first_last_in_front: bool,
+}
+
+impl Start {
+    /// The first on, the default, no last-front row.
+    const PLAIN: Self = Self {
+        first_on: true,
+        other_default: false,
+        first_last_in_front: false,
+    };
+}
+
 impl Desk {
     fn open(prepare: impl FnOnce(&Admins)) -> Self {
+        Self::open_as(prepare, Start::PLAIN)
+    }
+
+    fn open_as(prepare: impl FnOnce(&Admins), start: Start) -> Self {
         // A case that opens a second desk reads that desk's lines.
         LINES.with(|lines| lines.borrow_mut().clear());
         let dir = common::private_tempdir();
@@ -369,7 +397,10 @@ impl Desk {
             StoreOptions::default(),
         )
         .expect("store");
-        let rows = store.handle_speaking_as(human());
+        let mut rows = store.handle_speaking_as(human());
+        if start.first_last_in_front {
+            rows.set_last_front(&human()).expect("the last-front row");
+        }
         let mut as_removed = store.handle_speaking_as(removed.clone());
         as_removed
             .set_own_card(
@@ -383,7 +414,15 @@ impl Desk {
             )
             .expect("its card");
         let held = [human(), removed.clone(), other.clone()];
-        let (a, b) = FakeNetwork::pair(node(&held), node(&[human()]));
+        let default = if start.other_default {
+            other.clone()
+        } else {
+            human()
+        };
+        let mut config = node(&held);
+        config.endpoints[0].enabled = start.first_on;
+        config.default_endpoint = Some(default.clone());
+        let (a, b) = FakeNetwork::pair(config, node(&[human()]));
         let admins = Admins::of(a.clone());
         prepare(&admins);
         let thread = FacadeThread::spawn(
@@ -391,8 +430,7 @@ impl Desk {
                 a.clone(),
                 admins.clone(),
                 store,
-                &removed,
-                &other,
+                (&removed, &other, default),
                 paths.clone(),
             ),
             || Ok(true),
@@ -411,8 +449,9 @@ impl Desk {
             _peer: b,
             _dir: dir,
         };
-        desk.until("the three identities leased and the list read", |d| {
-            d.data.open_sessions() == 3
+        let leased = if start.first_on { 3 } else { 2 };
+        desk.until("the identities on leased and the list read", |d| {
+            d.data.open_sessions() == leased
                 && d.held().len() == 3
                 && logged("identity: the endpoint list answered")
         });
@@ -496,6 +535,32 @@ impl Desk {
         });
     }
 
+    /// Your identities, then row `row`'s page, whether or not it is in
+    /// front.
+    fn open_any_page(&mut self, row: usize) {
+        if self.page() == CardsPage::OwnCard {
+            // An identity's page goes back to Your identities by its own
+            // back arrow.
+            self.press(text(UiText::BackToIdentities));
+        } else {
+            self.window().invoke_id_your_identities();
+        }
+        self.until("Your identities", |d| d.page() == CardsPage::Identities);
+        self.window()
+            .invoke_id_list_chosen(i32::try_from(row).expect("a row"));
+        self.until("the identity's page", |d| d.page() == CardsPage::OwnCard);
+    }
+
+    /// The identity in front, by its key.
+    fn front(&self) -> Option<String> {
+        self.app
+            .side()
+            .model()
+            .identities()
+            .front()
+            .map(|k| k.as_str().to_owned())
+    }
+
     /// `item` chosen in the open page's overflow.
     fn choose(&mut self, item: UiText) {
         self.press(text(UiText::IdentityOptions));
@@ -567,8 +632,7 @@ fn roster(
     data: FakeNode,
     admin: Admins,
     store: HumanStore,
-    removed: &EndpointId,
-    other: &EndpointId,
+    (removed, other, default): (&EndpointId, &EndpointId, EndpointId),
     paths: ProfilePaths,
 ) -> impl FnOnce() -> Result<Roster<FakeNode, Admins>, FacadeFault> + Send + 'static {
     let others = vec![removed.clone(), other.clone()];
@@ -587,7 +651,7 @@ fn roster(
                 channels: vec![],
                 max_payload_bytes: 49_152,
                 others,
-                default: Some(human()),
+                default: Some(default),
                 aliases,
             },
             store,
@@ -805,12 +869,15 @@ fn a_remove_applied_late_leaves_at_the_next_list_with_no_snackbar() {
 
 /// Acceptance 13a, through the window, and architect-cto's ruling of
 /// Q-B1 (b): a command held ahead of the Remove in the facade's queue --
-/// a trust read whose connection's opening holds the facade thread six
-/// seconds -- makes the
+/// a trust read whose connection's opening holds the facade thread
+/// `CHANGE_QUEUE_WAIT_MS` and five seconds more -- makes the
 /// roster take the Remove up past `CHANGE_QUEUE_WAIT_MS` from the press,
 /// so it takes nothing: `IdentityChangeFailed` (Remove's form), the key
 /// still at its path, the rows there, the session leased, no remove
-/// sent. About six seconds of real time. Mutation: the facade thread
+/// sent. The press comes after the hold starts, so the hold's excess
+/// over the bound is all the time the press may take: one second of it
+/// let a loaded run press late enough for the Remove to run (2026-12-03,
+/// a full workspace run). About ten seconds of real time. Mutation: the facade thread
 /// stamping the act when it takes it up instead of the window's press --
 /// the Remove runs and ends done.
 #[test]
@@ -819,7 +886,7 @@ fn a_remove_taken_up_past_its_bound_ends_failed_with_the_key_at_its_path() {
     let removed = desk.removed.clone();
     desk.open_page(1);
     desk.open_remove();
-    desk.admins.script().trust_hold = Some(Duration::from_secs(6));
+    desk.admins.script().trust_hold = Some(Duration::from_millis(CHANGE_QUEUE_WAIT_MS + 5_000));
     RAISED.with(|raised| {
         raised
             .borrow_mut()
@@ -982,6 +1049,108 @@ fn a_remove_writes_no_closed_line() {
     assert!(
         !lines.iter().any(|l| l.starts_with("session closed")),
         "{lines:?}"
+    );
+    desk.close();
+}
+
+/// `IdentityUnavailable`'s English after the name: an identity listed as
+/// off, or one whose session holds no lease (cards §5.7.6).
+const OFF: &str = "cannot send or receive right now.";
+
+/// Cards §5.2 and acceptance 25, through the window: an added identity
+/// made the default, then Turn off on the first identity's page -- offered
+/// once another identity is on and the first is not the default -- turns
+/// it off on the device, its lease revoked, `ConfirmIdentityOff` shown,
+/// focus on the overflow button, its row listed as off; Turn on, in the
+/// page's overflow in Turn off's place, leases it again with
+/// `ConfirmIdentityOn`. Mutation: the turn act not handed to the facade
+/// (`change_act` without `SettingEnabled`) -- nothing is asked and the
+/// lease stays.
+#[test]
+fn turn_off_and_turn_on_through_the_window() {
+    let mut desk = Desk::open(|_| {});
+    desk.open_page(2);
+    desk.choose(UiText::MakeDefault);
+    desk.until("the default set", |d| {
+        d.snack().ends_with("is now your default identity")
+    });
+    desk.open_any_page(0);
+    desk.choose(UiText::TurnOffIdentity);
+    desk.until("turned off", |d| d.snack().ends_with("turned off"));
+    desk.until("its lease revoked", |d| d.data.open_sessions() == 2);
+    assert_eq!(desk.focus(), "own-options", "focus stays on the button");
+    assert_eq!(desk.front().as_deref(), Some(human().as_str()), "no switch");
+    desk.press(text(UiText::BackToIdentities));
+    desk.until("listed as off", |d| {
+        d.page() == CardsPage::Identities && d.row_state(0).ends_with(OFF)
+    });
+    desk.window().invoke_id_list_chosen(0);
+    desk.until("the first's page", |d| d.page() == CardsPage::OwnCard);
+    desk.choose(UiText::TurnOnIdentity);
+    desk.until("turned on", |d| d.snack().ends_with("turned on"));
+    desk.until("leased again", |d| d.data.open_sessions() == 3);
+    desk.close();
+}
+
+/// human-client-ui.md §13 and ADR-0061 d. 7: a desktop starts with the
+/// first identity off and an added one on. The added one, the default,
+/// comes in front, leased; the first is held and listed as off, its page
+/// offering Turn on, and no refusal is the session's notice. With the
+/// store's last front the first, it stays in front, refused its lease,
+/// readable, its composer saying it cannot send and no session refusal
+/// shown. Mutation: `session_notice` without its `front_is_off` arm --
+/// the first's refusal is the notice of the second desk.
+#[test]
+fn a_desk_starts_with_the_first_identity_off_and_an_added_one_on() {
+    let start = Start {
+        first_on: false,
+        other_default: true,
+        first_last_in_front: false,
+    };
+    let mut desk = Desk::open_as(|_| {}, start);
+    let other = desk.other.clone();
+    assert_eq!(desk.front().as_deref(), Some(other.as_str()));
+    assert_eq!(desk.app.side().model().session_notice(), None);
+    desk.window().invoke_id_your_identities();
+    desk.until("the first listed as off", |d| {
+        d.page() == CardsPage::Identities && d.row_state(0).ends_with(OFF)
+    });
+    desk.window().invoke_id_list_chosen(0);
+    desk.until("the first's page", |d| d.page() == CardsPage::OwnCard);
+    desk.press(text(UiText::IdentityOptions));
+    desk.until("Turn on offered", |d| {
+        d.shows(text(UiText::TurnOnIdentity)) && !d.shows(text(UiText::RemoveIdentity))
+    });
+    desk.close();
+
+    let mut desk = Desk::open_as(
+        |_| {},
+        Start {
+            first_last_in_front: true,
+            ..start
+        },
+    );
+    assert_eq!(desk.front().as_deref(), Some(human().as_str()), "it stays");
+    desk.until("its lease refused, no notice", |d| {
+        d.app
+            .side()
+            .model()
+            .identities()
+            .held()
+            .first()
+            .is_some_and(|h| h.state == IdentityState::Unavailable)
+    });
+    assert_eq!(desk.app.side().model().session_notice(), None);
+    let composer = desk
+        .app
+        .side()
+        .model()
+        .identities()
+        .composer(&IdentityKey::new(human().as_str()))
+        .expect("held");
+    assert!(
+        composer.line.is_some_and(|l| l.english().ends_with(OFF)),
+        "its composer says it cannot send"
     );
     desk.close();
 }

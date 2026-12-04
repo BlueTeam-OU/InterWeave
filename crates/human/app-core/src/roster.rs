@@ -50,6 +50,12 @@
 //!   connection of their own, one at a time, never on a partly removed
 //!   identity, and a route that is no identity only as the newest list
 //!   names it ([`Roster::change`]'s `make_default` has their tests);
+//! - Turn off and Turn on change an identity's `enabled` the same way,
+//!   one change of either kind at a time, a Turn off of the first
+//!   identity alone and never of the default or where no other identity
+//!   would stay on, and a Turn on re-opens the identity's session
+//!   ([`Roster::change`]'s `set_enabled` and `poll_enabled` have their
+//!   tests, in `tests/turn_off.rs`);
 //! - on a roster a root asks to clean ([`Roster::cleaning`]; the
 //!   desktop's, not Android's), the endpoint list read at its moments
 //!   sets the default and the profile's facts, and the identity that
@@ -117,9 +123,9 @@ use interweave_human_client_api::{ClientEvent, SessionProblem, SessionState};
 use interweave_human_store::identity_key::{self, KeyCipher};
 use interweave_human_store::{HumanStore, OwnCard, StorageHealth, StoreError};
 use interweave_human_transport_client::{
-    AddOutcome, AssertingBinding, ClientConfig, DefaultChange, DefaultEnd, EndpointsRead,
-    FirstSeed, FormAdd, FormParked, Local, NodePeer, Removal, RemoveEnd, SeedAsk, SessionBinding,
-    Settle, Settled, Stopped, TransportClient, begin_remove,
+    AddOutcome, AssertingBinding, ClientConfig, DefaultChange, DefaultEnd, EnabledChange,
+    EndpointsRead, FirstSeed, FormAdd, FormParked, Local, NodePeer, Removal, RemoveEnd, SeedAsk,
+    SessionBinding, Settle, Settled, Stopped, TransportClient, begin_remove,
 };
 use interweave_human_ui_model::{
     DefaultEnding, HeldIdentity, IDENTITY_CAP, IdentityKey, IdentityState, ProfileEndpoint,
@@ -310,14 +316,33 @@ pub struct Roster<B: SessionBinding, A: AdminBinding> {
     /// The root asked for the endpoint list at its moments and the
     /// clean-up rule ([`Self::cleaning`]); false until it does.
     cleaning: bool,
-    /// The one list read running, with [`Self::default_ends`] as it was
-    /// when the read started.
-    list: Option<(EndpointsRead, u64)>,
+    /// The one list read running, with [`Self::default_ends`] and
+    /// [`Self::enabled_ends`] as they were when the read started.
+    list: Option<(EndpointsRead, u64, u64)>,
     /// A list moment came and no read started since.
     list_owed: bool,
     /// The endpoints the newest list that answered named: a route among
     /// them that is no identity may be made the default by an Undo.
     listed: Vec<EndpointId>,
+    /// The endpoints the newest list that answered named turned off, as a
+    /// Turn off or Turn on done since changed them: what a Turn off is
+    /// judged against (`no_identity_is_turned_off_where_none_would_stay_on`).
+    /// Empty before a list answered, when every identity is taken as on.
+    listed_off: BTreeSet<EndpointId>,
+    /// The facts last told ([`IdentityTold::Profile`]), which a Turn off
+    /// or Turn on done tells again with its endpoint changed.
+    facts: Option<ProfileFacts>,
+    /// The one Turn off or Turn on whose answer is waited for.
+    enabled_change: Option<EnabledChange<A>>,
+    /// How many Turn offs and Turn ons have ended in this run, and, for
+    /// each identity one of them made, the value it made and the count it
+    /// ended at: a list read started before it may have been answered
+    /// from the profile before it applied, so that identity's `enabled`
+    /// is taken from here and not from the list
+    /// (`a_list_read_before_a_turn_ended_keeps_the_turned_value`).
+    /// At most one entry an identity held: a Turn is asked of a held one.
+    enabled_ends: u64,
+    turned: BTreeMap<EndpointId, (bool, u64)>,
     /// The one change of the default whose answer is waited for.
     default_change: Option<DefaultChange<A>>,
     /// How many changes of the default have ended in this run: a list
@@ -843,6 +868,11 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
             list: None,
             list_owed: false,
             listed: Vec::new(),
+            listed_off: BTreeSet::new(),
+            facts: None,
+            enabled_change: None,
+            enabled_ends: 0,
+            turned: BTreeMap::new(),
             default_change: None,
             default_ends: 0,
             migrated_acknowledged: false,
@@ -931,21 +961,37 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
         };
         if self.list.is_none() && self.list_owed {
             self.list_owed = false;
-            self.list = Some((EndpointsRead::new(&factory.admin, now), self.default_ends));
+            self.list = Some((
+                EndpointsRead::new(&factory.admin, now),
+                self.default_ends,
+                self.enabled_ends,
+            ));
         }
-        let Some((read, started_at)) = self.list.as_mut() else {
+        let Some((read, started_at, enabled_at)) = self.list.as_mut() else {
             return;
         };
         let Some(answer) = read.poll(now) else {
             return;
         };
         let stale_default = *started_at != self.default_ends;
+        let enabled_at = *enabled_at;
         self.list = None;
         // A list that failed says nothing of the endpoints.
-        let Ok(views) = answer else {
+        let Ok(mut views) = answer else {
             return;
         };
-        self.listed(&views, stale_default);
+        // A Turn off or Turn on done after the read started may not be in
+        // its answer: the value it made stands until a later list.
+        for view in &mut views {
+            if let Some((on, _)) = self
+                .turned
+                .get(&view.endpoint)
+                .filter(|(_, at)| *at > enabled_at)
+            {
+                view.enabled = *on;
+            }
+        }
+        self.listed(&views, stale_default, now);
     }
 
     /// What a list that answered does: the default, the facts, the rule.
@@ -959,7 +1005,12 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
     /// The rest of the answer is taken as from any read: a change of the
     /// default changes no endpoint's presence, nor whether it is enabled,
     /// so the held list, the endpoints and the rule read the same.
-    fn listed(&mut self, views: &[EndpointAdminView], stale_default: bool)
+    ///
+    /// A held identity the last list named off and this one names on is
+    /// re-opened: its session was refused while it was off, and nothing
+    /// else would lease it -- a Turn on whose end is not known, or one
+    /// made by another client (`a_turn_on_whose_end_is_unknown_reopens_once_the_list_names_it_on`).
+    fn listed(&mut self, views: &[EndpointAdminView], stale_default: bool, now: u64)
     where
         A: AssertingBinding,
     {
@@ -967,8 +1018,22 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
             self.default = views.iter().find(|v| v.default).map(|v| v.endpoint.clone());
         }
         self.listed = views.iter().map(|v| v.endpoint.clone()).collect();
+        let was_off = std::mem::replace(
+            &mut self.listed_off,
+            views
+                .iter()
+                .filter(|v| !v.enabled)
+                .map(|v| v.endpoint.clone())
+                .collect(),
+        );
+        for identity in was_off {
+            let on_now = views.iter().any(|v| v.endpoint == identity && v.enabled);
+            if let (true, Some(i)) = (on_now, self.index(&identity)) {
+                self.held[i].side.reopen(now);
+            }
+        }
         self.stale = true;
-        self.change_told.push(IdentityTold::Profile(ProfileFacts {
+        let facts = ProfileFacts {
             endpoints: views
                 .iter()
                 .map(|v| ProfileEndpoint {
@@ -977,7 +1042,9 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
                 })
                 .collect(),
             default: self.default.as_ref().map(|e| IdentityKey::new(e.as_str())),
-        }));
+        };
+        self.facts = Some(facts.clone());
+        self.change_told.push(IdentityTold::Profile(facts));
         let Some(factory) = self.factory.as_ref() else {
             return;
         };
@@ -1313,6 +1380,7 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
         routed.extend(std::mem::take(&mut self.replacing.updates));
         self.poll_removal(now);
         self.poll_default(now);
+        self.poll_enabled(now);
         self.poll_list(now);
         routed
     }
@@ -2072,6 +2140,16 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
                 }
                 self.poll_default(now);
             }
+            IdentityAct::SetEnabled { identity, on } => {
+                if let Some(ending) = self.set_enabled(&identity, on, now) {
+                    self.change_told.push(IdentityTold::EnabledEnded {
+                        identity,
+                        on,
+                        ending,
+                    });
+                }
+                self.poll_enabled(now);
+            }
             act @ (IdentityAct::ReplaceAsked(_)
             | IdentityAct::Replace { .. }
             | IdentityAct::FinishReplacing { .. }
@@ -2089,11 +2167,12 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
     /// Refused with nothing asked of the device: an endpoint that is
     /// neither a held identity nor a route the newest list named, a
     /// partly removed identity -- its page offers Remove alone -- and a
-    /// change asked while one runs
+    /// change asked while one runs, a Turn off or Turn on included
     /// (`make_default_is_refused_on_an_identity_not_held_or_partly_removed`,
-    /// `a_second_change_while_one_runs_is_refused`). The change goes on a
-    /// connection of its own, polled at each turn and never awaited
-    /// (`the_change_holds_no_identitys_turn`).
+    /// `a_second_change_while_one_runs_is_refused`,
+    /// `one_change_at_a_time_across_make_default_and_turn`). The change
+    /// goes on a connection of its own, polled at each turn and never
+    /// awaited (`the_change_holds_no_identitys_turn`).
     fn make_default(&mut self, to: &EndpointId, now: u64) -> Option<DefaultEnding>
     where
         A: AssertingBinding,
@@ -2104,7 +2183,7 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
         } else {
             self.listed.contains(to)
         };
-        if !known || self.default_change.is_some() {
+        if !known || self.default_change.is_some() || self.enabled_change.is_some() {
             return Some(DefaultEnding::Refused);
         }
         let Some(factory) = self.factory.as_ref() else {
@@ -2149,6 +2228,125 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
         };
         self.change_told
             .push(IdentityTold::DefaultEnded { to, ending });
+    }
+
+    /// Whether `endpoint`, a held identity, is on by the newest list
+    /// (every identity before a list answered) and not partly removed.
+    fn identity_on(&self, endpoint: &EndpointId) -> bool {
+        !self.closed.contains(endpoint) && !self.listed_off.contains(endpoint)
+    }
+
+    /// Start turning `identity` on (`on` true) or off (cards §5.2, Turn
+    /// off this identity, Turn on, the Undo of a Turn off): how it ended
+    /// when it ended before anything was sent. Refused with nothing asked
+    /// of the device -- the last guard, below the pages that offer it:
+    /// an identity not held or partly removed; a Turn off of any but the
+    /// first identity, which is turned off and never removed (ADR-0061
+    /// d. 7; `remove_is_refused_on_the_first_the_default_and_a_degraded_store_with_nothing_touched`;
+    /// an added identity's Turn off is not designed, cards §11); a
+    /// Turn off of the default, or where no other identity held would
+    /// stay on, so that none leaves a default that is off or no identity
+    /// on (`no_identity_is_turned_off_where_none_would_stay_on`); and a
+    /// change asked while one runs, a change of the default included
+    /// (`one_change_at_a_time_across_make_default_and_turn`). The change
+    /// goes on a connection of its own, polled at each turn and never
+    /// awaited, as the default's does
+    /// (`a_list_read_before_a_turn_ended_keeps_the_turned_value`, whose
+    /// act returns while the change's answer is held).
+    fn set_enabled(&mut self, identity: &EndpointId, on: bool, now: u64) -> Option<DefaultEnding>
+    where
+        A: AssertingBinding,
+    {
+        let held = self.holds(identity) && !self.closed.contains(identity);
+        let allowed = on
+            || (identity == self.first()
+                && self.default.as_ref() != Some(identity)
+                && self
+                    .held
+                    .iter()
+                    .any(|h| &h.endpoint != identity && self.identity_on(&h.endpoint)));
+        if !held || !allowed || self.default_change.is_some() || self.enabled_change.is_some() {
+            return Some(DefaultEnding::Refused);
+        }
+        let Some(factory) = self.factory.as_ref() else {
+            return Some(DefaultEnding::Refused);
+        };
+        self.enabled_change = Some(EnabledChange::new(
+            Arc::clone(&factory.admin),
+            identity.clone(),
+            on,
+            now,
+        ));
+        None
+    }
+
+    /// The Turn off or Turn on, as far as it goes without waiting. Made,
+    /// the facts last told are told again with the identity's `on`
+    /// changed, before its end, so the page that shows the end shows it
+    /// made (`a_turn_off_is_told_off_before_its_end_and_a_turn_on_reopens_its_session`);
+    /// a Turn on made re-opens the identity's session, refused while it
+    /// was off, so its messages waiting to be sent are tried and it
+    /// receives again (cards §5.2;
+    /// `a_turn_off_is_told_off_before_its_end_and_a_turn_on_reopens_its_session`).
+    /// Refused or not known, nothing is told but its end. Either way its
+    /// end is a list moment.
+    fn poll_enabled(&mut self, now: u64)
+    where
+        A: AssertingBinding,
+    {
+        let Some(change) = self.enabled_change.as_mut() else {
+            return;
+        };
+        let Some(end) = change.poll(now) else {
+            return;
+        };
+        let identity = change.endpoint().clone();
+        let on = change.on();
+        self.enabled_change = None;
+        self.enabled_ends += 1;
+        self.stale = true;
+        self.list_moment();
+        let ending = match end {
+            DefaultEnd::Set => {
+                self.turned
+                    .insert(identity.clone(), (on, self.enabled_ends));
+                if on {
+                    self.listed_off.remove(&identity);
+                    if let Some(i) = self.index(&identity) {
+                        self.held[i].side.reopen(now);
+                    }
+                } else {
+                    self.listed_off.insert(identity.clone());
+                }
+                let key = IdentityKey::new(identity.as_str());
+                let mut facts = self.facts.clone().unwrap_or_else(|| ProfileFacts {
+                    endpoints: self
+                        .held
+                        .iter()
+                        .map(|h| ProfileEndpoint {
+                            key: IdentityKey::new(h.endpoint.as_str()),
+                            on: !self.listed_off.contains(&h.endpoint),
+                        })
+                        .collect(),
+                    default: self.default.as_ref().map(|e| IdentityKey::new(e.as_str())),
+                });
+                for endpoint in &mut facts.endpoints {
+                    if endpoint.key == key {
+                        endpoint.on = on;
+                    }
+                }
+                self.facts = Some(facts.clone());
+                self.change_told.push(IdentityTold::Profile(facts));
+                DefaultEnding::Done
+            }
+            DefaultEnd::Refused => DefaultEnding::Refused,
+            DefaultEnd::Unknown => DefaultEnding::Unknown,
+        };
+        self.change_told.push(IdentityTold::EnabledEnded {
+            identity,
+            on,
+            ending,
+        });
     }
 
     /// Remove's local steps, up to the remove sent: how it ended when it

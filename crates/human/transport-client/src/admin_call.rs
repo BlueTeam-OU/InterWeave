@@ -4,8 +4,8 @@
 //! make them: on a connection of its own, opened for that one call,
 //! polled with the caller's clock and not awaited, and dropped -- which
 //! closes its connection -- once [`ADD_WAIT_MS`] has passed with no
-//! answer. The endpoint list, the remove and the default's change hold
-//! `admin.endpoints` alone. The add and the settle (`identity_add.rs`),
+//! answer. The endpoint list, the remove, the default's change and an
+//! endpoint turned on or off hold `admin.endpoints` alone. The add and the settle (`identity_add.rs`),
 //! Remove (`identity_remove.rs`), the endpoint list and default's
 //! change (`endpoint_admin.rs`), and the settings acts
 //! (`settings_acts.rs`), whose stages all wait out one bound from the
@@ -126,6 +126,32 @@ pub(crate) fn set_default<A: AssertingBinding>(
                 .map_err(|_| SetFailure::NotSent)?;
             port.set_default_endpoint(Some(endpoint))
                 .await
+                .map_err(SetFailure::Error)
+        },
+        now,
+    )
+}
+
+/// `endpoint` turned on or off (`admin.endpoints.set_enabled`), on a
+/// connection of its own. The revoked lease's epoch it answers is not
+/// kept: the identity's own session is told of the revocation on its
+/// event stream.
+pub(crate) fn set_enabled<A: AssertingBinding>(
+    binding: &Arc<A>,
+    endpoint: EndpointId,
+    enabled: bool,
+    now: u64,
+) -> Call<Setting> {
+    let binding = Arc::clone(binding);
+    Call::start(
+        async move {
+            let port = binding
+                .admin(BTreeSet::from([AdminCapability::Endpoints]))
+                .await
+                .map_err(|_| SetFailure::NotSent)?;
+            port.set_endpoint_enabled(endpoint, enabled)
+                .await
+                .map(|_| ())
                 .map_err(SetFailure::Error)
         },
         now,

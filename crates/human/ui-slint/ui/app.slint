@@ -62,8 +62,8 @@ export enum CardsPage { none, contacts, contact, own-card, identities, add-ident
 // One item of the card editor's overflow, or of an identity's page's
 // (cards section 5.2), one a line in its menu: what it says, whether it
 // can be chosen -- a disabled item stays in the menu, dimmed -- and the
-// key its choice names ("add-another", "make-default", "remove"), which
-// is also its focus key after "own-".
+// key its choice names ("add-another", "make-default", "turn-off",
+// "turn-on", "remove"), which is also its focus key after "own-".
 export struct OverflowEntry {
     text: string,
     enabled: bool,

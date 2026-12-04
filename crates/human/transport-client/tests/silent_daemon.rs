@@ -532,3 +532,112 @@ async fn an_open_asked_long_ago_is_waited_for_only_what_is_left_of_its_bound() {
     assert_eq!(daemon.silence.opens_dropped.load(Ordering::SeqCst), 1);
     assert_eq!(client.session_state(), &SessionState::Closed);
 }
+
+async fn set_enabled(daemon: &Daemon, enabled: bool) {
+    daemon
+        .node
+        .admin(BTreeSet::from([AdminCapability::Endpoints]))
+        .await
+        .expect("admin")
+        .set_endpoint_enabled(human(), enabled)
+        .await
+        .expect("set");
+}
+
+/// A re-open asked while an open is on its way -- an identity turned on
+/// while the re-open sent when it was turned off has not answered -- is
+/// not lost: the open's refusal, asked before the identity was on,
+/// re-opens once instead of standing, and the next open leases. The
+/// control: the same late refusal with no re-open asked stands.
+/// Mutation: `reopen` doing nothing outside `Refused`, as before (the
+/// session stays `Refused` until a person's Try again).
+#[tokio::test]
+async fn a_reopen_asked_during_an_open_outlives_its_refusal() {
+    let daemon = daemon();
+    daemon.silence.open_late.store(true, Ordering::SeqCst);
+    set_enabled(&daemon, false).await;
+    let mut client = client(&daemon).without_status();
+
+    // Control: the open answers a poll late, and its refusal stands.
+    tick(&mut client, 0).await;
+    assert!(
+        matches!(
+            client.session_state(),
+            SessionState::Reconnecting { attempt: 0, .. }
+        ),
+        "control: the open is in flight: {:?}",
+        client.session_state()
+    );
+    tick(&mut client, 1).await;
+    assert!(
+        matches!(client.session_state(), SessionState::Refused { .. }),
+        "control: a late refusal with nothing asked stands: {:?}",
+        client.session_state()
+    );
+
+    // Try again while still off: the re-open is on its way when the
+    // identity is turned on and the re-open is asked again.
+    client.reopen(2);
+    tick(&mut client, 2).await;
+    assert_eq!(daemon.silence.opens.load(Ordering::SeqCst), 2);
+    assert!(
+        matches!(
+            client.session_state(),
+            SessionState::Reconnecting { attempt: 0, .. }
+        ),
+        "the second open is in flight: {:?}",
+        client.session_state()
+    );
+    set_enabled(&daemon, true).await;
+    client.reopen(3);
+    let mut now = 3;
+    while !matches!(client.session_state(), SessionState::Ready { .. }) {
+        tick(&mut client, now).await;
+        assert!(
+            !matches!(client.session_state(), SessionState::Refused { .. }),
+            "{now}: the refusal asked before the turn on stands"
+        );
+        now += 1;
+        assert!(now < 20, "leased: {:?}", client.session_state());
+    }
+    assert_eq!(
+        daemon.silence.opens.load(Ordering::SeqCst),
+        3,
+        "one more open"
+    );
+}
+
+/// The re-open owed to an open in flight is owed once: with the identity
+/// still off, the open it brings back is refused and that refusal
+/// stands. Mutation: the owed re-open not cleared by the state its
+/// attempt ends in (the session re-opens on every refusal, never
+/// `Refused`).
+#[tokio::test]
+async fn a_reopen_owed_to_an_open_re_opens_once() {
+    let daemon = daemon();
+    daemon.silence.open_late.store(true, Ordering::SeqCst);
+    set_enabled(&daemon, false).await;
+    let mut client = client(&daemon).without_status();
+    tick(&mut client, 0).await;
+    client.reopen(0);
+    let mut now = 1;
+    while !matches!(client.session_state(), SessionState::Refused { .. }) {
+        tick(&mut client, now).await;
+        now += 1;
+        assert!(now < 20, "refused: {:?}", client.session_state());
+    }
+    assert_eq!(
+        daemon.silence.opens.load(Ordering::SeqCst),
+        2,
+        "the first open and the one owed"
+    );
+    for later in now..now + 5 {
+        tick(&mut client, later).await;
+    }
+    assert!(
+        matches!(client.session_state(), SessionState::Refused { .. }),
+        "the second refusal stands: {:?}",
+        client.session_state()
+    );
+    assert_eq!(daemon.silence.opens.load(Ordering::SeqCst), 2, "no third");
+}
