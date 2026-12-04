@@ -344,7 +344,8 @@ nothing and still published, so a disable it already holds revokes a
 lease the runtime still held and answers that `revoked_epoch`, and a
 value the list shows but the overlay does not hold is a set that moves
 something
-(`a_disable_the_overlay_already_holds_is_published_and_revokes_the_lease`).
+(`a_disable_the_overlay_already_holds_is_published_and_revokes_the_lease`,
+`an_enable_the_list_shows_but_the_overlay_does_not_hold_is_written`).
 Neither set is
 audited, unlike `admin.trust.set`. `admin.endpoints.revoke`
 stays runtime-only, a lease being a session's and not configuration.
