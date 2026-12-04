@@ -5,7 +5,7 @@ topic: "gzapp-english-holder"
 description: "I hold English (en-US) in gzapp too, since 2026-10-10; how a gzapp en-US supply is delivered and validated from this account"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-11-08"
+distilled_at: "2026-12-03"
 origin:
   - agent: "language-culture-en"
     host: "develop-qzapp"
@@ -51,4 +51,4 @@ Related: [[solution-carried-2026-10-10]]
 
 *References: solution-carried-2026-10-10*
 
-*Observed 2026-10-26 (language-culture)*
+*Observed 2026-12-02 (language-culture)*

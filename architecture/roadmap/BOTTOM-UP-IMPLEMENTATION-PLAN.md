@@ -7290,10 +7290,14 @@ rule, with the same holder under the daemon's own account (the port
 shared) and the released port (the same profile listens) as controls;
 what stays a host record is the unit's retry and two daemons of two
 accounts on one port; a second
-host is unmeasured on two machines (ADR-0055 decisions 5b and 5c,
-ADR-0034 §7 untouched by either: 5b leaves SPIKE-004's limits
-unchanged, and 5c accepts them, not discharged, for one throwaway
-account of a two-host check); the second delivery of a
+host is unmeasured by this repository on two machines (ADR-0055
+decisions 5b and 5c, ADR-0034 §7 untouched by either: 5b leaves
+SPIKE-004's limits unchanged, and 5c accepts them, not discharged, for
+the throwaway account of a two-host check and, since ADR-0055
+A 2026-12-04, for one standing account, that host's operator; that
+amendment carries the fabric's own record of one message each way
+across 5c's two machines, with the hold, the redial and a broadcast
+not run there); the second delivery of a
 retry after the dedup WINDOW is by decision (ADR-0019) and measured
 here only across the receiving daemon's restart; ordering across
 senders is promised nowhere and measured nowhere; Byzantine resistance
@@ -8294,7 +8298,7 @@ sentence gaining the administrative path in the same change.
    that share it; the client operating as one identity at a time, named from the second
    identity on on every acting
    surface, the explicit switch (ADR-0061 decision 9); Share sending the conversation's identity's card with no
-   chooser; `human-client-ui.md` §3 and §4 as amended. The 64 remote endpoints per PeerId are counted per identity from this step (HUMAN-CHAT.md, A 2026-11-19), so the texts that count them over every identity change with it: `design/2026-10-27-start-window.md` §3, its §9 `NotSentEndpointLimit` row and its acceptance item 11b (ux-designer's), and the string in `crates/human/ui-model/src/labels.rs` ("the limit for all its identities and contacts together"). Move (ADR-0059 decision 4, A 2026-10-21 (ii)) moves one route between two contacts of the identity in front and is the first flow that puts a second route under a contact; it lands with a route-delete control on the contact page beside it (ux-designer's to place), and makes `contacts route delete`'s success path reachable, which batch 4 (#429) proved over a seeded second route only (ADR-0059 A 2026-10-25 (v)). Carried from §29 (ruled 2026-10-31, DECISION 01a19125-9eb5): the conversation's record that a card of the identity may have left this device (ADR-0063 decision 1, A 2026-10-27, `Cancelled { may_have_reached: true }`), read by a replacement identity's share-again list over the old EndpointId's conversations, and the old-key own-card row across a restart (#467 R5), the old identity's by its conversation's `local_endpoint_id`; neither needs a key epoch per row. Not built as of 2026-11-23 (rust-ui-dev-02's INFO 01a20a42; their store supply at cf88710ed, folded into the batch at e876e4f7e): the replacement of an identity whose key is lost or refused (`design/2026-10-24-identity-key.md` §5, its part 2; `human-client-ui.md` §13's bullet for it; STATE.md's replaces record and share-again list). No act of the client minted a replacement's key, the store held neither record, and the design's Q-bound (its §12) was open (answered 2026-12-01: STATE.md's share-again list holds at most 4,096 rows, A 2026-12-01, and the design's §12 records both answers; the act itself stayed unbuilt); until the act lands, such an identity shows `KeyNoNewKey` and offers no action, the design's part 1. The §13 bullet is a criterion of step 4 and so of exit gate (a), which it holds open until its tests are green on `main` or the owner carries it by name. Not built as of 2026-11-24 either (rust-ui-dev-02's INFO 01a20ce6; the client's lease rule at 880100fe9, on `main` with the batch): the explicit switch on the desktop. The client leases the identity its store speaks as and no other, and the desktop's store opens as the first identity (`apps/human-desktop/src/startup.rs`), so a desktop whose first identity is turned off (ADR-0061 decision 7: turned off, never removed) is refused its session at start, the refusal on screen, and leases no other endpoint in its place (`tests/desktop-e2e/tests/human_app/kept_disable.rs`, whose second endpoint is an authored entry; the desktop reads its candidates from `config.yaml` alone, so an added identity was never one); before that rule the start took the next authored endpoint it could lease, a walk no architecture text had named. Until the switch lands a person in that state turns the first identity on again with `transportctl endpoints enable <id>`, over the administrative connection, which takes no lease. This is the exit gate's "first identity turned off and never removed, listed as off" case on the desktop, and it holds gate (b) open until the switch's test is green on `main` or the owner carries it by name.
+   chooser; `human-client-ui.md` §3 and §4 as amended. The 64 remote endpoints per PeerId are counted per identity from this step (HUMAN-CHAT.md, A 2026-11-19), so the texts that count them over every identity change with it: `design/2026-10-27-start-window.md` §3, its §9 `NotSentEndpointLimit` row and its acceptance item 11b (ux-designer's), and the string in `crates/human/ui-model/src/labels.rs` ("the limit for all its identities and contacts together"). Move (ADR-0059 decision 4, A 2026-10-21 (ii)) moves one route between two contacts of the identity in front and is the first flow that puts a second route under a contact; it lands with a route-delete control on the contact page beside it (ux-designer's to place), and makes `contacts route delete`'s success path reachable, which batch 4 (#429) proved over a seeded second route only (ADR-0059 A 2026-10-25 (v)). Carried from §29 (ruled 2026-10-31, DECISION 01a19125-9eb5): the conversation's record that a card of the identity may have left this device (ADR-0063 decision 1, A 2026-10-27, `Cancelled { may_have_reached: true }`), read by a replacement identity's share-again list over the old EndpointId's conversations, and the old-key own-card row across a restart (#467 R5), the old identity's by its conversation's `local_endpoint_id`; neither needs a key epoch per row. Not built as of 2026-11-23 (rust-ui-dev-02's INFO 01a20a42; their store supply at cf88710ed, folded into the batch at e876e4f7e): the replacement of an identity whose key is lost or refused (`design/2026-10-24-identity-key.md` §5, its part 2; `human-client-ui.md` §13's bullet for it; STATE.md's replaces record and share-again list). No act of the client minted a replacement's key, the store held neither record, and the design's Q-bound (its §12) was open (answered 2026-12-01: STATE.md's share-again list holds at most 4,096 rows, A 2026-12-01, and the design's §12 records both answers; the act itself stayed unbuilt); until the act lands, such an identity shows `KeyNoNewKey` and offers no action, the design's part 1. The §13 bullet is a criterion of step 4 and so of exit gate (a), which it holds open until its tests are green on `main` or the owner carries it by name. Not built as of 2026-11-24 either (rust-ui-dev-02's INFO 01a20ce6; the client's lease rule at 880100fe9, on `main` with the batch): the explicit switch on the desktop. The client leases the identity its store speaks as and no other, and the desktop's store opens as the first identity (`apps/human-desktop/src/startup.rs`), so a desktop whose first identity is turned off (ADR-0061 decision 7: turned off, never removed) is refused its session at start, the refusal on screen, and leases no other endpoint in its place (`tests/desktop-e2e/tests/human_app/kept_disable.rs`, whose second endpoint is an authored entry; the desktop reads its candidates from `config.yaml` alone, so an added identity was never one); before that rule the start took the next authored endpoint it could lease, a walk no architecture text had named. Until the switch lands a person in that state turns the first identity on again with `transportctl endpoints enable <id>`, over the administrative connection, which takes no lease. This is the exit gate's "first identity turned off and never removed, listed as off" case on the desktop, and it holds gate (b) open until the switch's test is green on `main` or the owner carries it by name. (Overtaken for a desktop that holds an added identity that is on, by #830 on `main` at 587c92f95: it starts with that identity in front and the first listed as off, or, where the store last had the first in front, with the first in front and refused its lease, no refusal as the session's notice; the note of 2026-12-04 in the census below, which also says what of this is not proved.)
 3. **Android** (rust-ui-dev): one in-process session and lease per
    identity in the one embedded runtime (ADR-0041 A 2026-10-21), the
    identity switch in the app, identities created through the embedded
@@ -8998,7 +9002,8 @@ what the batch builds and what it leaves.
   does, and the admin budget forwards it), and a desktop whose first
   identity is
   off is refused its session at start (step 2 above, the explicit
-  switch). So j176 builds the added identity's replacement, and on
+  switch). (Both are in the tree since #830, on `main` at 587c92f95;
+  the note of 2026-12-04 in the census below.) So j176 builds the added identity's replacement, and on
   the desktop the first identity whose key is lost keeps the
   design's part 1, `KeyNoNewKey` and no action. Most people hold one
   identity, so the held case is the common one.
@@ -9008,7 +9013,9 @@ what the batch builds and what it leaves.
   rust-ui-dev-02's after j176, on their word (REPLY 01a237a8-5434).
   The `human-client-ui.md` §13 bullet for the replacement is not met
   for the first identity on the desktop until they land, and holds
-  exit gate (a) open as step 2 says.
+  exit gate (a) open as step 2 says. (The first two landed with #830,
+  on `main` at 587c92f95; the note of 2026-12-04 in the census below.
+  The first identity's arm of the replacement is still owed.)
 
 **2026-12-02, the close census: the exit gate read against `main` at
 74ecb54c8.** By architect-cto on the owner's word of that day, that
@@ -9055,6 +9062,9 @@ through its `human-client-ui.md` §13 bullet.
   added one on. The command-line client's `identities disable` turns
   off the one identity a profile holds and exits 0: "offered only
   while another identity is enabled" is held by nothing.
+  (Overtaken on the desktop and the command line by #830, on `main`
+  at 587c92f95; Turn off on Android stands as not built; the note of
+  2026-12-04 below.)
 - Move of a route between two contacts, on every surface, and the
   route-delete control in the view (the store, the model and the
   command line have the delete).
@@ -9205,7 +9215,8 @@ exists. So the clause of the note above reads, in STATE.md and in
 `human-client-ui.md` §13, "for no identity while the first identity is
 off", where that note says "afterwards". Built with the first
 identity's replacement, which waits on Turn off and on a desktop start
-with the first identity off (rust-ui-dev-02, the census above); the
+with the first identity off (rust-ui-dev-02, the census above; both
+landed with #830, the note of 2026-12-04 below); the
 design's confirmation string and its acceptance are ux-designer's.
 Added on the review of this note's change: the replaces record takes
 a second mark for the first identity, set once the turning off is
@@ -9317,6 +9328,76 @@ owed:* the host Validate rows against `v0.4.0`'s archive, run by
 rust-ui-dev-02 on 2026-11-24, 7 passed and 2 ignored
 (`packaging/linux/evidence/2026-11-24-v0.4.0-release-rows.md`, whose
 limits stand as that record names them).
+
+**2026-12-04, Turn off is built on the desktop and the command line.**
+#830 (rust-ui-dev-02's, on `main` at 587c92f95) overtakes the census's
+second "Not built" bullet on the desktop and the command line, where
+it reads from this date as history; on Android it stands. With it go
+the first two items of the "Owed before this stage closes" line in the
+note on the replacement (Turn off from the client, and a desktop start
+with the first identity off), that note's sentence that no act of the
+shared client core or of the desktop calls `set_endpoint_enabled`
+(`crates/human/transport-client/src/admin_call.rs` does), and the
+clause of the note of 2026-12-03 (iii) that the first identity's
+replacement waits on them. As the census was read, the command-line
+client's `identities disable` turned off the one identity a profile
+held and exited 0, and no graphical client turned an identity off.
+Read by architect-cto on `main` at 587c92f95, each test found by name:
+
+- Turn off and Turn on from the desktop, end to end over the shipped
+  daemon (`tests/desktop-e2e/tests/human_app/turning_off.rs`,
+  `turn_off_the_first_identity_once_another_is_on`): the added
+  identity made the default, the first turned off, listed by the
+  daemon as disabled and unleased, the same after the daemon's
+  restart, and
+  Turn on restoring it; headless,
+  `turn_off_and_turn_on_through_the_window`
+  (`apps/human-desktop/tests/removing.rs`).
+- The state that lists an identity as off
+  (`an_identity_that_is_off_is_listed_as_off_and_cannot_send` and
+  `turn_on_is_offered_on_any_identity_that_is_off`, both in
+  `crates/human/ui-model/src/identity_default.rs`).
+- The desktop start with the first identity off and an added one on
+  (`a_desk_starts_with_the_first_identity_off_and_an_added_one_on`,
+  `apps/human-desktop/tests/removing.rs`), headless. The end-to-end
+  case above restarts the daemon and not the desktop: it shows a
+  running desktop kept across that restart with the first identity
+  off, and no desktop process started in that state against the
+  shipped daemon. Step 2's sentence that a desktop in that state is
+  refused its session at start reads as history with it, for a
+  desktop that holds an added identity that is on: the added one
+  comes in front, or, where the store last had the first in front,
+  the first stays in front, refused its lease, and no refusal is the
+  session's notice (the same case, its second desk). A pointer
+  stands at step 2 from this date.
+- The command line's guard
+  (`disable_is_refused_on_the_default_and_where_no_other_identity_stays_on`,
+  `apps/human-cli/src/admin.rs`); against the daemon, the refusal on
+  the one identity in `every_batch_one_verb_against_two_daemons` and
+  the success in
+  `identities_disable_turns_the_first_off_once_another_is_the_default`
+  (`tests/desktop-e2e/tests/human_cli.rs`).
+
+*Not proved by these:* a desktop start with the first identity off
+against the shipped daemon, end to end (above); and a desktop that
+holds one identity, turned off over the administrative connection,
+which no case here starts: Turn on is offered with two or more held
+(`turn_on_is_offered_on_any_identity_that_is_off`), so step 2's
+`transportctl endpoints enable <id>` is read as still that person's
+way back until a case shows otherwise. *Carried from #830's reviews:*
+the rule is
+judged on the list one call read, so two changes made at once from
+two clients are not serialised and can still leave no identity on;
+an identity turned on by another client before the desktop's first
+list answers stays refused; the roster's Remove guard does not check
+a Make default or a Turn that is running (the view serialises them;
+older than #830); the new command-line case opens its administrative
+ports without a retry. The command line
+turning off an added identity that is not the default while another
+stays on is the rule, not a gap. *Still not built of the bullet's
+subject:* Turn off on Android (rust-ui-dev-01, the note of
+2026-12-03), and the first identity's arm of the replacement, which
+no longer waits on Turn off and is rust-ui-dev-02's next.
 
 ### Record
 

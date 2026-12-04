@@ -348,3 +348,93 @@ the log row; the digest entry and keyword row; the index row;
 sentence; the log rows of 2026-10-27 (ii) and (iii), which said in the
 present tense what decision 5 and the Revisit conditions no longer say
 and now read in the past tense and name this amendment.
+
+### Amendment 2026-12-04 — A standing account runs on the host of decision 5c
+
+Decision 5c said the owner's word covered "one throwaway account used
+for a two-host check and no standing agent", and the Revisit conditions
+named "A standing account on the host of decision 5c, which the owner's
+word of 2026-11-28 does not cover and which waits for the two-host
+check's figures". That condition was met. The owner extended the
+acceptance on 2026-12-02 to that host's operator, a standing agent:
+SPIKE-004's limits are known limits for it as for the throwaway, and any
+other agent moves there only on a further word (agent-fabric ADR-069,
+the second of its two amendments of 2026-12-02, the one on the waiver
+covering that host's operator; the first of that date is a change of
+operator). The same record has two amendments of 2026-11-28, and the
+one this record's note of that date cites as "A 2026-11-28" is the
+second, on SPIKE-004's limits. That host's
+operator reported on 2026-12-04 that an InterWeave daemon and client run
+there under its account, with wildcard listeners (QUESTION
+01a23f77-f46d); the report is the operator's reading of its own host,
+and this repository did not repeat it.
+
+What changed is the scope of the acceptance and nothing of the
+mechanism, so this is an amendment: the listener, the static entry and
+what stands at the port are as decision 5c states them. The condition
+of 2026-11-28 had the standing account wait for the two-host check's
+figures, and decision 5c said they "go into this record's history";
+none had been written here. Asked where they are, that host's operator
+named the fabric's own records (REPLY 01a23f8a-4f63; agent-fabric
+`operator/docs/live-checks/`, read on its main on 2026-12-04):
+`2026-11-29-two-host-read-back-data.md` and
+`2026-11-29-two-host-read-back-control.md`, with the forward and the
+firewall read back on 2026-11-27 and 2026-11-28. What they hold, run
+by the fabric's coordinator from the first host and not repeated by
+this repository, the first
+three on 2026-11-29 with the throwaway account as the second host's
+end, the fourth before that account existed:
+
+- one message of the fabric's protocol from the first host to the
+  second and one back, on 2026-11-29, each with its client's receipt,
+  the return delivered three seconds after it was sent (one sample);
+- the second host dialled nobody and could not reach the fabric's
+  relay, so the return rode the connection the first host
+  dialled at the public address: decision 5c's one-sided shape, the
+  two sends about a minute apart, which is no test of decision 2's
+  hold;
+- the fabric's control requests answered over the same path once a
+  defect of the fabric's own was fixed, the same day;
+- the forwarded port reached from an outside source by a plain TCP
+  connect, on 2026-11-27 and 2026-11-28, before any daemon ran there.
+
+What they do not hold, by the operator's answer of 2026-12-04 and with
+no list of those records naming any of the four: an interface change on
+the dialling side and the time of its redial, a connection held past
+the idle timeout, a broadcast, and a reading of unknown sources at the
+public listener. The data record's own "What was not verified" adds a
+fifth: a message between that host and any account of the first host
+but one. The operator calls the four SPIKE-004's subjects on that host
+and its own to run, and says the checks of 2026-11-29 name the
+throwaway account and not its own, which started later; the checks of
+2026-11-27 and 2026-11-28 reached the host as its operator login of
+that time, which the owner replaced by 2026-12-02 (agent-fabric
+ADR-069, the first of its two amendments of that date), so no record
+names the standing account. Decision 5c now states both lists
+and that the standing account runs on the acceptance. The Security
+paragraph's "not claimed" for 5c is unchanged: neither those records
+nor the operator's answer hold a reading of that listener under
+unsolicited traffic, the connections they record being the fabric's
+own. The Revisit conditions now name
+a further standing account there, and a measurement not yet run
+reaching this record as a condition of its own.
+
+The operator also read its host against decision 5c and found no
+disagreement: wildcard listeners, a static-bootstrap provider only, no
+relay, DCUtR, AutoNAT or Kademlia entry in its profile; the first
+host's configuration it did not read.
+
+Not established by this amendment: any measurement of this
+repository's own on that host, the running daemon's configuration
+beyond the operator's report, or that any limit is discharged for any
+account.
+`packaging/linux/DEPLOYING.md` said as this was written that the
+owner's word for decision 5c "covers one throwaway account for a
+two-host check, not a standing one"; its text is p2p-network-dev's and
+was asked of them.
+
+Propagation: decision 5c; the Revisit conditions; this note; the log
+row and the row of 2026-11-28, whose present-tense Revisit clause now
+reads in the past and names this amendment; the digest entry; the index
+row; `clients/automated/AUTOMATED-CLIENT.md` §5; plan §28's
+carried-limits sentence.
