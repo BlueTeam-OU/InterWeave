@@ -2,7 +2,7 @@
 role: "language-culture"
 class: workflow
 topic: "cold-read"
-description: how my English cold read is dispatched (Explore on a lighter model) and what it catches or misses when it has only the text and the rules
+description: how my English cold read is dispatched (Explore with model sonnet) and what it catches or misses when it has only the text and the rules
 tier: 1
 knowledge_scope: full
 distilled_at: "2026-12-04"
@@ -14,28 +14,28 @@ origin:
 derived_from:
   - 0409334ed2ce1783
   - 33fd6696a758e715
+  - 99b79e52cd5439ef
 ---
 
-## how my English cold read is dispatched (Explore on a lighter model) and what it catches or misses when it has only the text and the rules
+## how my English cold read is dispatched (Explore with model sonnet) and what it catches or misses when it has only the text and the rules
 
-The English holder's cold read: its dispatch and how to judge its findings. Merged from one-fact memories on 2026-12-03 (j494); each section keeps its old name and text, except that workflow-carried-2026-10-10 took the old slice's name on 2026-12-04 (j506) so that the drain retires that slice.
+The English holder's cold read: its dispatch and how to judge its findings. Merged from one-fact memories on 2026-12-03 (j494). Each section keeps its old name, except cold-read-dispatch (renamed 2026-12-04, j513). Two sections were rewritten after the merge: workflow-carried-2026-10-10 (j506) and cold-read-dispatch (j513).
 
-### cold-read-on-sonnet
+### cold-read-dispatch
 
-**Cold reads are Explore dispatches on a lighter model than the top tier (since 2026-10-10)**
+**Cold reads are Explore dispatches with `model: "sonnet"`, never the top tier (since 2026-10-10)**
 
 A cold read (a fresh reader with no context judging a finished text) is a
-read-only Explore dispatched on a lighter model, never the top tier. The
-locale-worker (other locales) stays on the top tier per agent-fabric ADR-027.
-This section keeps its old name so that the drain retires the old slice of
-that name; the model itself is not named here.
+read-only Explore dispatched with the harness alias `model: "sonnet"`,
+never the top tier. The locale-worker (other locales) stays on the top
+tier per agent-fabric ADR-027.
 
 **Why:** fabric-coordinator DECISION 01a125b7, on the owner's word
 ("2 ok", 2026-10-10 12:09Z): every top-tier Explore prompted the owner, both
 accounts were near 77% of the weekly allowance, and a cold read is
-comprehension and naturalness, which a lighter model does well.
+comprehension and naturalness, which a lighter model (sonnet) does well.
 
-**How to apply:** dispatch cold reads on the lighter model. If such a read
+**How to apply:** dispatch cold reads as Explore with `model: "sonnet"`. If such a read
 misses something a stronger read would have caught, report it to
 fabric-coordinator with the example; the rule changes on evidence.
 Reviews (code-review class) are unchanged: they run on the review class's

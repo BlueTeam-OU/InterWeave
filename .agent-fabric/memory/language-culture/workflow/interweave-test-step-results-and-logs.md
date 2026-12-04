@@ -15,6 +15,7 @@ derived_from:
   - 0556e46e95a77975
   - 1624a18bbe632111
   - 2fceb46196bc8ac3
+  - 3a0c34e7be96d8f5
   - d269dec1cabcbca2
 ---
 
@@ -89,7 +90,7 @@ first `connect=` line after a C4/R4 continue is `connect=owed`.
 On #633 (def7feafd, 2026-11-12) the spec said "connect=open followed by
 page=connect", which a correct build fails. I asked the author (Q1/Q2 in
 REPLY 01a1ce72) and did not reword it. Related: the section read-the-cited-section in [[interweave-test-step-prose]],
-[[en-conditions-kept-whole]].
+the section quote-a-condition-verbatim in [[en-conditions-kept-whole]].
 
 *References: cold-read, en-claims-hold-on-every-path, en-conditions-kept-whole, en-lists-and-cases, en-only-and-quantifiers, en-ordinals-and-figures-name-targets, interweave-key-wording-checks, interweave-terms-android-read-and-words, interweave-test-step-prose*
 

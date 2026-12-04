@@ -12,6 +12,7 @@ origin:
     project: interweave
     working_copy: interweave
 derived_from:
+  - 0dd9534434c40f53
   - 2eecc96f23c221ea
   - c155663a75d9ac0b
 ---
@@ -81,7 +82,7 @@ When a lock is described as covering or protecting a value ("the lock does not c
 
 **Why:** a lock guards operations, so a value as its object leaves open what is guarded. In that case the author's own commit message named the read.
 
-**How to apply:** where a spec or note gives a lock, hold or lease a noun as its object, replace the noun with the read or write it guards. Check that the operation you name matches the source, such as the commit message or the code. Related: [[interweave-terms-android-notes]], [[interweave-terms-android-notes]].
+**How to apply:** where a spec or note gives a lock, hold or lease a noun as its object, replace the noun with the read or write it guards. Check that the operation you name matches the source, such as the commit message or the code. Related: the section hold-is-the-screen-hold in [[interweave-terms-android-notes]].
 
 ### automatic-outcome-says-by-itself
 

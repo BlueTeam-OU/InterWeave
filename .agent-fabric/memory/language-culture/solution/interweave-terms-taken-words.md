@@ -15,6 +15,7 @@ derived_from:
   - 0a274b50c4f97c9d
   - 19e84f60adef842b
   - bdd5c5c0189c2a61
+  - f6852db99691597f
 ---
 
 ## InterWeave taken words: kept, sender, restore, under, identity, merged
@@ -52,7 +53,7 @@ In the identity note (design/2026-10-19-android-identity.md), "the restore" name
 A parenthetical list after "a check that restored nothing" reads as the whole set. The §6 table had other checks that write nothing (IdBusy, IdStorageFailed). I asked the author instead of adding "for example" (REPLY 01a20d19).
 
 **Why:** a noun that names a flow and one of its steps collides as soon as both senses stand in adjacent sentences.
-**How to apply:** grep "restore" in each changed paragraph. When a parenthetical lists cases of a predicate, compare it with the spec table's rows, and ask whether it is exhaustive. Related: [[en-lists-and-cases]], [[en-lists-and-cases]].
+**How to apply:** grep "restore" in each changed paragraph. When a parenthetical lists cases of a predicate, compare it with the spec table's rows, and ask whether it is exhaustive. Related: the sections catch-all-names-its-set and open-list-summary-says-examples in [[en-lists-and-cases]].
 
 ### under-place-and-kind
 

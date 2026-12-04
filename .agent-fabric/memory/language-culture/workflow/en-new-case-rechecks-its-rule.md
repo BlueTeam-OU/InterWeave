@@ -13,6 +13,7 @@ origin:
     working_copy: interweave
 derived_from:
   - 52f3fa8b7ab438f3
+  - b03de2debbea7f9c
   - c28483433f270bc4
   - dc9304842a124fc2
 ---
@@ -82,7 +83,7 @@ When an author changes one item in a list to "shows as §N says" and §N lets th
 
 **Why:** the frame still claimed "at once" for an item that no longer happens at once. Reading only the changed item does not show the conflict.
 
-**How to apply:** for each changed list item, check that the frame's "at once / all / each / together" is still true of it. Look also at a "there" or "those" in the sentence after the list, which may point to a different thing once a sentence is moved. Related: [[en-edits-move-nearby-meaning]], [[en-edits-move-nearby-meaning]].
+**How to apply:** for each changed list item, check that the frame's "at once / all / each / together" is still true of it. Look also at a "there" or "those" in the sentence after the list, which may point to a different thing once a sentence is moved. Related: the sections insertion-moves-next-sentence and moved-sentence-before-the-one-exception in [[en-edits-move-nearby-meaning]].
 
 *References: en-claims-hold-on-every-path, en-edits-move-nearby-meaning, en-lists-and-cases, en-only-and-quantifiers, interweave-copy-state-and-failure-texts, interweave-key-wording-checks, interweave-test-step-prose*
 

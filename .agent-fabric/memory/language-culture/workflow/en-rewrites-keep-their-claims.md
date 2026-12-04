@@ -12,6 +12,7 @@ origin:
     project: interweave
     working_copy: interweave
 derived_from:
+  - 742df08676df7526
   - 84d8fac61f6ff1a0
   - 8f1cadafbe5d63b3
 ---
@@ -74,7 +75,7 @@ fix range exists because the claims moved.
 
 **How to apply:** for each conflict, read the HEAD side's claims first and
 word them; take only the wording of my old side, never its facts. Related:
-[[supply-branches-and-commits]], [[supply-branches-and-commits]].
+the section supply-base-moves-merge in [[supply-branches-and-commits]].
 
 *References: en-conditions-kept-whole, en-edits-move-nearby-meaning, en-lists-and-cases, en-only-and-quantifiers, en-pointers-name-their-target, supply-branches-and-commits*
 

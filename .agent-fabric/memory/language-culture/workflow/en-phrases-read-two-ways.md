@@ -2,7 +2,7 @@
 role: "language-culture"
 class: workflow
 topic: "en-phrases-read-two-ways"
-description: "idioms and verbs a second-language reader misreads: at once, may, but as except, stands for, finds itself, for now, leaves them"
+description: "idioms and verbs a second-language reader misreads: at once, may, but as except, stands for, finds itself, for now, leaves them, goes"
 tier: 1
 knowledge_scope: full
 distilled_at: "2026-12-04"
@@ -13,10 +13,11 @@ origin:
     working_copy: interweave
 derived_from:
   - 1eb9a88dbcc790e5
+  - 7018b24207f669a6
   - 75acaa57c1100e9a
 ---
 
-## idioms and verbs a second-language reader misreads: at once, may, but as except, stands for, finds itself, for now, leaves them
+## idioms and verbs a second-language reader misreads: at once, may, but as except, stands for, finds itself, for now, leaves them, goes
 
 General English phrases that a second-language reader read wrongly in my or an author's text, each with the wording that replaced it. Merged from one-fact memories on 2026-12-03 (j494); each section keeps its old name and text.
 
@@ -66,7 +67,7 @@ In the design spec prose, "After all of these but `IdStorageUnknown`" uses "but"
 
 In spec prose, "X stands for Y" is read as "X represents Y", not as "X still applies to Y". On #738 (e78449f49) "§6's rule ... stands for the flow screens" was changed to "remains the rule for the flow screens" (084b6574a).
 
-**Why:** a second-language reader knows "stand for" as a fixed phrase that means "represent". Avoid "holds" too, because "hold" is a taken word in the identity note ([[interweave-terms-android-notes]], [[interweave-terms-android-notes]]).
+**Why:** a second-language reader knows "stand for" as a fixed phrase that means "represent". Avoid "holds" too, because "hold" is a taken word in the identity note (the sections hold-is-the-screen-hold and held-also-means-stayed-true in [[interweave-terms-android-notes]]).
 
 **How to apply:** grep each pass for "stands for" and "stand for". Where the meaning is "still applies", write "remains the rule for" or "still applies to".
 
@@ -100,7 +101,13 @@ A fronted object ending "X the client finds itself" reads as the reflexive "find
 **Why:** "leave" has a transitive "keep in place" sense that second-language readers often miss.
 **How to apply:** when a spec says what an input does to something on screen, use "removes" or "does not remove", never "leaves".
 
-Related: [[that-is-and-only-once]] the section last-under-wraparound in [[en-time-words-read-two-ways]]
+**"X goes" for a thing that disappears reads as "X moves"; write "X is gone"**
+
+In #831 identities §9 (3f5b1c01f), "When the last notification of the group goes, ... the summary goes with it" used "goes" for "is removed". A second-language reader can take "goes" as "moves somewhere". It became "is gone ... the summary is gone too, and with it the lock screen's entry" (5c1d5e953, 2026-12-04). "Removed" was not used, because Remove is one of the product's actions (§7).
+**Why:** "go" for "stop existing" is idiomatic; the literal sense is movement.
+**How to apply:** for a notification, entry or item that disappears, write "is gone" or name the act that clears it; check that the replacement verb is not the name of a product action.
+
+Related: [[that-is-and-only-once]], the section last-under-wraparound in [[en-time-words-read-two-ways]]
 
 *References: cold-read, en-names-and-garden-paths, en-references-name-their-section, en-time-words-read-two-ways, interweave-spec-prose-wording, interweave-terms-android-notes, interweave-terms-taken-words, interweave-test-step-prose, that-is-and-only-once*
 

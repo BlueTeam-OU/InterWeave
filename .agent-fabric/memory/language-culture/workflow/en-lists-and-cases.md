@@ -14,6 +14,7 @@ origin:
 derived_from:
   - 4c03e6fd692c961e
   - 767226f815702c9c
+  - e30a498b9327b638
 ---
 
 ## lists in my English: a frame in a mixed list, a catch-all names its set, pairs with their rows, an order colon, participle entries, open lists
@@ -26,7 +27,7 @@ On 2026-12-04 (j506) its other sections moved, to fit the slice budget, to [[en-
 
 **in a list where some items share a frame ("a tap on X, on Y, or on Z"), put the other items first; a trailing ", Back and Escape" read as taps (#645 j300)**
 
-In spec prose, a list that mixes items under a shared frame ("a tap on a disabled key, on text ..., or on no control at all") with items outside it (Back, Escape) is ordered so that the items outside the frame come first and the framed items come last. A sentence that follows ("Such a tap ...") then sits next to the framed items it refers to. On #645 (commit ea79c410c), "... or on no control at all, Back and Escape" made the cold read ask whether Back and Escape were things tapped. Reordering a list changes no behaviour, but check that the set of items stays the same ([[en-conditions-kept-whole]]).
+In spec prose, a list that mixes items under a shared frame ("a tap on a disabled key, on text ..., or on no control at all") with items outside it (Back, Escape) is ordered so that the items outside the frame come first and the framed items come last. A sentence that follows ("Such a tap ...") then sits next to the framed items it refers to. On #645 (commit ea79c410c), "... or on no control at all, Back and Escape" made the cold read ask whether Back and Escape were things tapped. Reordering a list changes no behaviour, but check that the set of items stays the same (the section keep-else-whole in [[en-conditions-kept-whole]]).
 
 **Why:** a reader who learned English as a second language extends the last frame over every item that follows it.
 
@@ -49,8 +50,8 @@ tester who counts the set wrong passes or fails the wrong outcome.
 list the N members in brackets at the catch-all. Write every pair whole ("A with B, and so
 is C with B"), never "A or C, with B". Then ask the cold reader to list every possible
 outcome as pass, fail or void. That question found an outcome the text did not decide
-(Q4: connect=open on a phone that had entries). Related: [[interweave-test-step-prose]],
-the section word-against-every-state in [[interweave-copy-words-against-states]], [[cold-read]].
+(Q4: connect=open on a phone that had entries). Related: the section every-value-a-step-reads in [[interweave-test-step-prose]],
+the section word-against-every-state in [[interweave-copy-words-against-states]], the section workflow-carried-2026-10-10 in [[cold-read]].
 
 ### pair-each-with-its-row
 
@@ -70,7 +71,7 @@ On j449 (cards §5.7.1, commit 3241b0b4c), an inserted "in §5.1's order" went i
 
 **Why:** a phrase inserted before a colon becomes the colon's head, so the list that follows seems to spell out the new phrase.
 
-**How to apply:** when a hunk inserts a phrase just before a colon, reread the list after the colon against the new head. See [[en-edits-move-nearby-meaning]] and [[en-edits-move-nearby-meaning]].
+**How to apply:** when a hunk inserts a phrase just before a colon, reread the list after the colon against the new head. See the sections inserted-item-moves-next-item and insertion-moves-next-sentence in [[en-edits-move-nearby-meaning]].
 
 ### participle-list-reads-as-entries
 

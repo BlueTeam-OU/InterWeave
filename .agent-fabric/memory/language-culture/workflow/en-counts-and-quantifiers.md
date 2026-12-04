@@ -13,6 +13,7 @@ origin:
     working_copy: interweave
 derived_from:
   - 8f8ebe1a96a1f2cb
+  - da8749ad2ed38dd5
 ---
 
 ## another read as one more, every as each, each made at two versions, twice as presses, at most beside uncounted time
@@ -58,7 +59,7 @@ On #705 (j348, 2026-11-17, commit 4faccf3e6), my own wording "for C4, from its t
 
 **Why:** in a bullet about Tab, Enter and Space, a bare count is read as a count of key presses.
 
-**How to apply:** in a test step about keys, count runs with "in two runs" or "in a second run", never with a bare "twice". Before writing the Supplier-Review trailer, count the edits taken apart from the questions raised. On j348 the trailer said "6 of 25", the edits were 5, and the reply had to say why. Related: [[interweave-test-step-prose]], [[interweave-test-step-prose]].
+**How to apply:** in a test step about keys, count runs with "in two runs" or "in a second run", never with a bare "twice". Before writing the Supplier-Review trailer, count the edits taken apart from the questions raised. On j348 the trailer said "6 of 25", the edits were 5, and the reply had to say why. Related: the section inner-runs-are-variants in [[interweave-test-step-prose]].
 
 ### at-most-plus-uncounted-time
 

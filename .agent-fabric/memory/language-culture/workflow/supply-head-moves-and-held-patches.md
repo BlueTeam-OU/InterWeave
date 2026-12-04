@@ -13,6 +13,7 @@ origin:
     working_copy: interweave
 derived_from:
   - 45e8f93495295b1e
+  - eaf8d5f5073e1f4f
 ---
 
 ## supply work: the head moved mid-pass, a held patch after the head moved, a change widened before its commit
@@ -43,7 +44,7 @@ This happened again on #715 j363 (2026-11-18). The cold read was running when j3
 
 **Why:** a patch against the old head would make the caller fold onto changed lines. Two commits would also pass the same paragraph twice.
 
-**How to apply:** before applying a held patch, compare its base with the caller's current head. If the head moved and the branch is not pushed, re-base by hand on the new head. Check every edit against the new text. Related: the section head-moved-mid-pass in this file, [[jobs-messages-and-memory]], [[jobs-messages-and-memory]].
+**How to apply:** before applying a held patch, compare its base with the caller's current head. If the head moved and the branch is not pushed, re-base by hand on the new head. Check every edit against the new text. Related: the section head-moved-mid-pass in this file, the sections next-job-fresh-session and widening-request-own-job in [[jobs-messages-and-memory]].
 
 ### widened-before-commit-redo
 

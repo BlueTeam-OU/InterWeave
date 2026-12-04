@@ -13,6 +13,7 @@ origin:
     working_copy: interweave
 derived_from:
   - 028a2aa097d029e1
+  - a1862af780f3743e
   - ad31be8a1dd2cb8b
 ---
 
@@ -58,7 +59,7 @@ In design/2026-10-22-add-a-peer.md, §5.1 The decision says that when Connect is
 
 **Why:** a wording pass that writes "the reads" for a newly added not-owed case copies the mismatch into new lines. Writing "when Connect is owed" without being asked narrows the rule.
 
-**How to apply:** when a case is added to those rows, check whether it is owed. Acceptance runs say "with Connect owed" for R4 and "the service start left unanswered" for IdRestoreOther. If the row text does not fit the case, ask the author. Related: [[en-conditions-kept-whole]], [[en-conditions-kept-whole]].
+**How to apply:** when a case is added to those rows, check whether it is owed. Acceptance runs say "with Connect owed" for R4 and "the service start left unanswered" for IdRestoreOther. If the row text does not fit the case, ask the author. Related: the sections keep-else-whole and quote-a-condition-verbatim in [[en-conditions-kept-whole]].
 
 ### refused-before-start-family
 

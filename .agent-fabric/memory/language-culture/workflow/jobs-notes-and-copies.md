@@ -14,6 +14,7 @@ origin:
 derived_from:
   - 62cadc963b5fbca5
   - 7171be6ab1534720
+  - b9644654d663936f
 ---
 
 ## jobs: read the notes before redoing a job, stand in the job's copy before work, a memory description must parse
@@ -34,7 +35,7 @@ The same check applies to a request for work that I may already have delivered. 
 
 It worked as written on 2026-11-24, j434 (PR #753 r1 fix): the notes held the findings, the cold read, the commit message and `notes/j434-1bea8ca65.patch`. The caller's branch had not moved, so the fresh session ran `git apply --check`, applied it, ran the line-length and hunk checks of the section rewrap-before-commit in [[commits-rewrap-trailers-replies]], and committed 9627f692a with the saved message. No second pass and no second cold read were needed.
 
-It was missed again on 2026-11-24, in j441. The session-start text said only "start on it", and its last note did not mention the patch. The session edited the paragraph and sent a cold read before it read the notes. The notes held `notes/j441-46683b043.patch`, so the session dropped its own edit, applied the patch and committed it as 65e521ee8. The grep is the first command after reading the job, before any edit or dispatch, whatever the job's last note says. Related: the section check-commit-before-reply in [[commits-rewrap-trailers-replies]], the section job-copy-before-work in this file.
+It was missed again on 2026-11-24, in j441. The session-start text said only "start on it", and its last note did not mention the patch. The session edited the paragraph and sent a cold read before it read the notes. The notes held `notes/j441-46683b043.patch`, so the session dropped its own edit, applied the patch and committed it as 65e521ee8. The grep is the first command after reading the job, before any edit or dispatch, whatever the job's last note says. Missed again in j511 (2026-12-04): the redo was pushed before the patch was found, and the patch held a finding the redo lacked. A pushed redo is compared with the patch, finding by finding; what it lacks is a new commit (581aef44d). Related: the section check-commit-before-reply in [[commits-rewrap-trailers-replies]], the section job-copy-before-work in this file.
 
 ### job-copy-before-work
 

@@ -12,6 +12,7 @@ origin:
     project: interweave
     working_copy: interweave
 derived_from:
+  - 43b021265fda660f
   - ee1c9eac2290d999
   - f806ea080440100f
 ---
@@ -80,7 +81,7 @@ behaviour: §5.1 is cited, Chats may show first, otherwise Chats stays.
 
 **How to apply:** ask the author, with each section's words quoted, and
 change nothing about the meaning until they answer. Then word their
-answer and quote the source condition exactly ([[en-conditions-kept-whole]],
+answer and quote the source condition exactly (the section quote-a-condition-verbatim in [[en-conditions-kept-whole]],
 the section bare-section-ref-names-its-spec in [[en-references-name-their-section]]).
 
 ### before-or-after-a-multipart-step

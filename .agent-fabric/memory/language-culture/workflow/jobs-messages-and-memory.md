@@ -13,6 +13,7 @@ origin:
     working_copy: interweave
 derived_from:
   - 7d3ce7747a563233
+  - c52f4fec5eb8f633
 ---
 
 ## jobs: the next job in a fresh session, a go-ahead or widening request is its own job, a hold mid-pass, a met request still answered
@@ -73,7 +74,7 @@ A requester who said "a review is running; I will name fix commits" may send a h
 
 **Why:** a background watch's notice can lag behind a delivery. A pass on a head that the review fixes then rewrite costs the requester a fold, a revert and my time twice.
 
-**How to apply:** when the request says a review is running, run `gzcoord-inbox` once, or check the watch's output, just before pushing and replying. Also compare the PR head with the head named in the request. Related: [[supply-branches-and-commits]], [[supply-branches-and-commits]].
+**How to apply:** when the request says a review is running, run `gzcoord-inbox` once, or check the watch's output, just before pushing and replying. Also compare the PR head with the head named in the request. Related: the section supply-base-moves-merge in [[supply-branches-and-commits]].
 
 It happened again with no hold and no watch delay, on 2026-12-03 (j499, #815). REQUEST 01a239a5 ("pass at c6c0733d8 instead") had been queued as j500 before the fresh session for j499 started. The session-start text named only j499. I passed at c23bac7d9, committed d63fdd094, and sent REPLY 01a239ab with a question that c6c0733d8 had already answered. A second REPLY (01a239ac) was needed: "do not fold". At the first turn, run `fabric-jobs list` and read each queued job from the same requester or thread before the first edit. A later job that names a new head replaces the active job's base.
 
