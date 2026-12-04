@@ -184,12 +184,14 @@ async fn carry<F: Facade>(
 /// under `.cleaning()` and a Replace move the front with no switch the
 /// view started, and the hub's copy and the view's replace what they hold
 /// with it (`Hub::held_now`;
-/// `a_front_the_roster_moved_is_told_to_the_hub_and_the_view`). Only a
-/// change the roster itself made is told: the loop moves `told`'s front to
-/// the roster's own after it carries a switch, so what the hub and the
-/// view took when they accepted it is not told back, and a second switch
-/// accepted while the first was carried is not undone by a read of the
-/// first (`two_switches_around_one_turn_leave_the_later_front`).
+/// `a_front_the_roster_moved_is_told_to_the_hub_and_the_view`). The hub
+/// decides what becomes of the front, not this function's memory of what
+/// it last told: while a switch it accepted is not carried the hub keeps
+/// its front, the switch's target, and takes the roster's list alone; the
+/// loop reconciles the front once the switch is carried
+/// (`Hub::front_carried`;
+/// `two_switches_around_one_turn_leave_the_later_front`,
+/// `a_roster_front_move_while_a_switch_is_parked_is_told_once_it_is_carried`).
 fn tell_identities<F: Facade>(
     facade: &mut F,
     hub: &Hub,
@@ -534,16 +536,20 @@ impl FacadeLoop {
                             }
                             let fronts = matches!(message, ToFacade::Front(_));
                             let routed = carry(facade, message, now(), start, &note).await;
-                            if fronts {
-                                // The hub and the view took this switch
-                                // when it was accepted, and a later one
-                                // may be accepted before the next top of
-                                // the loop: what the loop carried is not
-                                // the roster's own move to tell
-                                // (`two_switches_around_one_turn_leave_the_later_front`).
-                                told_held.front = facade.front();
-                            }
                             tell_held_more(facade, &hub, generation);
+                            if fronts {
+                                // Whatever came of the switch, the hub
+                                // counts it carried and, once no switch
+                                // waits, takes the roster's front over its
+                                // own (`Hub::front_carried`).
+                                hub.front_carried(
+                                    generation,
+                                    crate::hub::Held {
+                                        held: facade.held(),
+                                        front: facade.front(),
+                                    },
+                                );
+                            }
                             publish(routed);
                         }
                         if closing_now {
@@ -719,6 +725,16 @@ mod closing_tests {
             std::sync::mpsc::SyncSender<()>,
             std::sync::mpsc::Receiver<()>,
         )>,
+        /// The first turn says so on the first and waits on the second,
+        /// then leaves the list and front `moves_in_turn` names: the
+        /// roster moves its own front while a switch is accepted and not
+        /// yet carried.
+        parks_turn: Option<(
+            std::sync::mpsc::SyncSender<()>,
+            std::sync::mpsc::Receiver<()>,
+        )>,
+        /// What a parked turn leaves the roster holding.
+        moves_in_turn: Option<(Vec<EndpointId>, EndpointId)>,
     }
 
     impl Recorder {
@@ -744,6 +760,8 @@ mod closing_tests {
                 events: Arc::new(Mutex::new(Vec::new())),
                 gate: None,
                 parks_switch: None,
+                parks_turn: None,
+                moves_in_turn: None,
             }
         }
     }
@@ -761,6 +779,14 @@ mod closing_tests {
         fn turn(&mut self, _now: u64) -> impl Future<Output = Routed> {
             self.turned
                 .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            if let Some((parked, release)) = self.parks_turn.take() {
+                let _ = parked.send(());
+                let _ = release.recv();
+                if let Some((held, front)) = self.moves_in_turn.take() {
+                    self.held = held;
+                    self.front = front;
+                }
+            }
             let Some(held) = self.holds_in_turn.take() else {
                 return std::future::ready(Vec::new());
             };
@@ -1230,7 +1256,7 @@ mod closing_tests {
         while !told.contains(&moved) {
             assert!(Instant::now() < deadline, "told within 10 s: {told:?}");
             for message in link.take() {
-                if let crate::hub::ToView::Held(held) = message {
+                if let crate::hub::ToView::HeldAt(held, _) = message {
                     told.push(held);
                 }
             }
@@ -1246,13 +1272,110 @@ mod closing_tests {
         let _ = facade.close(Duration::from_secs(5));
     }
 
+    /// The roster moves its own front (the front removed, a turn's end) in
+    /// the turn a switch to `other()` is accepted in and not yet carried:
+    /// no `HeldAt` names the roster's front, a view attached meanwhile is
+    /// named the target, and once the facade carries the switch the hub, a
+    /// view attached after and the roster's list agree on it. With the
+    /// target gone from the roster's list the hub is told the roster's
+    /// front instead. Mutations: `held_now` applying the roster's front
+    /// while a switch waits fails the first assert of the first case;
+    /// keeping the hub's front for a target no longer held fails the
+    /// second case's told assert; `front_carried` never reconciling fails
+    /// neither (the cases agree already) and is pinned by
+    /// `hub::tests::a_switch_the_roster_turned_down_is_taken_back_when_carried`.
+    #[test]
+    fn a_roster_front_move_while_a_switch_is_parked_is_told_once_it_is_carried() {
+        use crate::hub::ToView;
+        use interweave_human_app_core::Crossing;
+        fn third() -> EndpointId {
+            interweave_test_support::endpoint_keys::endpoint_id("third")
+        }
+        // (the roster's list and front after the turn, the front told last)
+        let cases = [
+            (vec![other(), third()], third(), other()),
+            (vec![third()], third(), third()),
+        ];
+        for (list, moved_to, settled) in cases {
+            let executor = tokio::runtime::Builder::new_multi_thread()
+                .worker_threads(1)
+                .enable_time()
+                .build()
+                .expect("a runtime");
+            let hub = Arc::new(Hub::new());
+            let (parked_tx, parked) = std::sync::mpsc::sync_channel(1);
+            let (release, release_rx) = std::sync::mpsc::channel();
+            let turned = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+            let turns = Arc::clone(&turned);
+            let moves = (list.clone(), moved_to.clone());
+            let facade = FacadeLoop::spawn(
+                executor.handle().clone(),
+                move || {
+                    let mut recorder = Recorder::new(vec![me(), other(), third()], me());
+                    recorder.parks_turn = Some((parked_tx, release_rx));
+                    recorder.moves_in_turn = Some(moves);
+                    recorder.turned = turns;
+                    Ok(recorder)
+                },
+                &hub,
+                |_| {},
+            )
+            .expect("spawned");
+            parked
+                .recv_timeout(Duration::from_secs(10))
+                .expect("a turn is under way");
+            hub.cross(Crossing::Front(other())).expect("accepted");
+            let mut view = hub.attach(Arc::new(|| {}));
+            let at_attach = view.take();
+            assert!(
+                at_attach
+                    .iter()
+                    .any(|m| matches!(m, ToView::Held(h) if h.front == other())),
+                "a view attached meanwhile is named the target"
+            );
+            release.send(()).expect("released");
+            let after = turned.load(std::sync::atomic::Ordering::SeqCst);
+            let deadline = Instant::now() + Duration::from_secs(10);
+            let mut told = Vec::new();
+            while turned.load(std::sync::atomic::Ordering::SeqCst) < after + 3 {
+                assert!(Instant::now() < deadline, "turns went on");
+                for message in view.take() {
+                    if let ToView::HeldAt(held, _) = message {
+                        told.push(held);
+                    }
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            for message in view.take() {
+                if let ToView::HeldAt(held, _) = message {
+                    told.push(held);
+                }
+            }
+            let fronts: Vec<_> = told.iter().map(|h| h.front.clone()).collect();
+            assert_eq!(fronts.last(), Some(&settled), "{list:?}: {fronts:?}");
+            if settled == other() {
+                assert!(!fronts.contains(&third()), "never the roster's: {fronts:?}");
+            }
+            let told_list = &told.last().expect("the list was told").held;
+            assert_eq!(told_list, &list, "the roster's list is applied");
+            let mut late = hub.attach(Arc::new(|| {}));
+            assert!(
+                late.take()
+                    .iter()
+                    .any(|m| matches!(m, ToView::Held(h) if h.front == settled && h.held == list)),
+                "a view attached after agrees: {settled:?}"
+            );
+            let _ = facade.close(Duration::from_secs(5));
+        }
+    }
+
     /// Two switches accepted around one facade turn leave the later one:
     /// the loop's poll for a front the roster moved reads the facade's
     /// front after the first was carried out and the second accepted, and
-    /// must not tell the first back over the hub's and the view's. Mutation:
-    /// `told_held.front` not moved after a carried switch -- the view is
-    /// told a `Held` naming the first switch's front and the first assert
-    /// fails.
+    /// must not tell the first back over the hub's and the view's.
+    /// Mutation: `front_carried` applying the roster's front at every
+    /// carry, not when none is pending -- the view is told a `HeldAt`
+    /// naming the first switch's front and the first assert fails.
     #[test]
     fn two_switches_around_one_turn_leave_the_later_front() {
         use crate::hub::ToView;
@@ -1286,7 +1409,7 @@ mod closing_tests {
         let mut fronts = Vec::new();
         let mut take = |link: &mut crate::hub::ViewLink| {
             for message in link.take() {
-                if let ToView::Held(held) = message {
+                if let ToView::HeldAt(held, _) = message {
                     fronts.push(held.front);
                 }
             }

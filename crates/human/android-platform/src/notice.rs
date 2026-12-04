@@ -32,6 +32,9 @@ struct State {
     /// A message was counted since the platform last asked: the only
     /// change a person is to be alerted of.
     arrived: bool,
+    /// The number of the relay that is the platform's current one
+    /// ([`Notices::begin_relay`]); 0 before any.
+    relay: u64,
 }
 
 /// The notification a person opened, as the Activity hands it over
@@ -158,12 +161,61 @@ impl Notices {
     /// none (`only_an_arrival_is_said_to_have_arrived`).
     #[must_use]
     pub fn wait_change_arrival(&self, timeout: Duration) -> Option<(Counts, bool)> {
+        self.wait(None, timeout)
+    }
+
+    /// A relay starts, the platform's loop that posts what the counts
+    /// say: it is the current one from now, and one before it is not. The
+    /// answer is the number its waits carry ([`Self::wait_relay`]). The
+    /// change flags stay as they are, so a change not yet taken is the
+    /// new relay's first wait.
+    pub fn begin_relay(&self) -> u64 {
+        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        state.relay += 1;
+        // An older relay waiting wakes, finds itself superseded and leaves.
+        self.changed.notify_all();
+        state.relay
+    }
+
+    /// Whether `relay` is the one [`Self::begin_relay`] last started.
+    #[must_use]
+    pub fn relay_current(&self, relay: u64) -> bool {
+        self.state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .relay
+            == relay
+    }
+
+    /// The counts as they are now, whether or not they changed since the
+    /// platform last asked: what a relay's first answer is made of.
+    #[must_use]
+    pub fn counts_now(&self) -> Counts {
+        self.state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .counts
+            .clone()
+    }
+
+    /// As [`Self::wait_change_arrival`] for relay `relay`: a relay that
+    /// is no longer the current one takes no change, so what it would
+    /// have taken stays for the current relay
+    /// (`a_superseded_relay_takes_no_change`).
+    #[must_use]
+    pub fn wait_relay(&self, relay: u64, timeout: Duration) -> Option<(Counts, bool)> {
+        self.wait(Some(relay), timeout)
+    }
+
+    fn wait(&self, relay: Option<u64>, timeout: Duration) -> Option<(Counts, bool)> {
         let state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         let (mut state, _) = self
             .changed
-            .wait_timeout_while(state, timeout, |state| !state.changed)
+            .wait_timeout_while(state, timeout, |state| {
+                !state.changed && relay.is_none_or(|relay| relay == state.relay)
+            })
             .unwrap_or_else(PoisonError::into_inner);
-        if !state.changed {
+        if !state.changed || relay.is_some_and(|relay| relay != state.relay) {
             return None;
         }
         state.changed = false;
@@ -316,6 +368,43 @@ mod tests {
             Some((Vec::new(), false)),
             "arrival said once"
         );
+    }
+
+    /// A relay that has been superseded takes no change: it is left for
+    /// the current relay, however the old one wakes. Mutation: `wait`
+    /// ignoring the relay number lets the old relay take it and fails the
+    /// last assert; not waking the old relay in `begin_relay` fails the
+    /// timing of the old relay's answer.
+    #[test]
+    fn a_superseded_relay_takes_no_change() {
+        let notices = Notices::default();
+        let old = notices.begin_relay();
+        let new = notices.begin_relay();
+        assert!(!notices.relay_current(old));
+        assert!(notices.relay_current(new));
+        notices.received("a");
+        assert_eq!(notices.wait_relay(old, NOW), None, "the old one is refused");
+        assert_eq!(
+            notices.wait_relay(new, NOW),
+            Some((counts(&[("a", 1)]), true)),
+            "the change waits for the current relay"
+        );
+    }
+
+    /// The counts now are answered whether or not they changed since the
+    /// platform last asked, and asking changes nothing else. Mutation:
+    /// `counts_now` taking the change flag fails the last assert.
+    #[test]
+    fn the_counts_now_are_answered_with_no_change() {
+        let notices = Notices::default();
+        assert_eq!(notices.counts_now(), Vec::new(), "none counted");
+        notices.received("a");
+        let _ = notices.wait_change(NOW);
+        assert_eq!(notices.counts_now(), counts(&[("a", 1)]), "no change");
+        assert_eq!(notices.wait_change(NOW), None);
+        notices.received("b");
+        assert_eq!(notices.counts_now(), counts(&[("a", 1), ("b", 1)]));
+        assert!(notices.wait_change(NOW).is_some(), "the change is kept");
     }
 
     #[test]
