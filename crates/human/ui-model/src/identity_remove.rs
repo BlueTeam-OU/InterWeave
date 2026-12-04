@@ -331,7 +331,11 @@ mod tests {
             m.identity_page().unwrap()
         };
         let first = page(&mut m, "a");
-        assert_eq!(first.overflow, vec![MAKE], "the first: no Remove");
+        assert_eq!(
+            first.overflow.iter().map(|i| i.item).collect::<Vec<_>>(),
+            vec![PageItem::MakeDefault, PageItem::TurnOff],
+            "the first: no Remove, Turn off in its place (cards §5.2)"
+        );
         assert_eq!(first.remove_default, None, "and no line");
         let default = page(&mut m, "b");
         assert!(default.overflow.is_empty(), "the default: no Remove");
@@ -511,6 +515,7 @@ mod tests {
         assert_eq!(focus(&m), Some(IdentityFocus::Row));
         assert_eq!(m.focus_row(), Some(&key("c")), "the next row");
         assert_eq!(snackbar(&m), Some(format!("{} removed", name("b"))));
+        assert_eq!(m.change_undo(), None, "a Remove has no Undo");
         assert_eq!(m.switch_snackbar(), None);
 
         // The last row: the previous.

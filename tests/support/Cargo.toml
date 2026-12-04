@@ -55,10 +55,19 @@ rustix = { version = "1.1.5", default-features = false, features = ["std", "thre
 # has them (tools/checks/check_shipped_test_hooks.sh).
 interweave-ipc-server = { path = "../../crates/local/ipc-server", optional = true }
 interweave-transport-composition = { path = "../../crates/transport/composition", features = ["test-hooks"], optional = true }
+# `desktop-identities` only: the shipped desktop over a profile holding
+# two identities, a scripted peer on the human client's own facade, and
+# the desktop's store read back (`src/e2e/identities.rs`, plan s30). A
+# feature of its own, so a suite that needs only `e2e` does not build the
+# human crates and SQLCipher.
+interweave-human-chat-protocol = { path = "../../crates/human/chat-protocol", optional = true }
+interweave-human-store = { path = "../../crates/human/store", optional = true }
+interweave-human-transport-client = { path = "../../crates/human/transport-client", optional = true }
 
 [dev-dependencies]
-# This package's own tests of `served-runtime` (`tests/served_runtime.rs`).
-interweave-test-support = { path = ".", features = ["served-runtime"] }
+# This package's own tests of `served-runtime` (`tests/served_runtime.rs`)
+# and of `desktop-identities` (`tests/two_identities.rs`).
+interweave-test-support = { path = ".", features = ["served-runtime", "desktop-identities"] }
 # `e2e::tests`: a `close` frame for the stand-in server that answers
 # `Daemon::serving`'s probe. Already in the graph under the IPC client.
 interweave-ipc-protocol = { path = "../../crates/api/ipc-protocol" }
@@ -85,4 +94,10 @@ served-runtime = [
     "e2e",
     "dep:interweave-ipc-server",
     "dep:interweave-transport-composition",
+]
+desktop-identities = [
+    "e2e",
+    "dep:interweave-human-chat-protocol",
+    "dep:interweave-human-store",
+    "dep:interweave-human-transport-client",
 ]

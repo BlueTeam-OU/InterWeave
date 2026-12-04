@@ -738,6 +738,12 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
         &self.client
     }
 
+    /// Re-open a refused session, as Try again does: its identity was
+    /// turned on again ([`crate::Roster::change`]).
+    pub(crate) fn reopen(&mut self, now: u64) {
+        self.client.reopen(now);
+    }
+
     /// Every pending row's status as last reported, for a view that lists
     /// after the facade has run: applied after the listing.
     pub fn outbound_now(&self) -> impl Iterator<Item = Update> + '_ {

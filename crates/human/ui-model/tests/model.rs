@@ -466,6 +466,79 @@ fn add_is_disabled_while_this_session_says_the_store_is_degraded() {
     assert_eq!(disabled(&model), None);
 }
 
+/// Cards §5.7.6: an identity in front that is turned off, with two or
+/// more held, is readable and says it cannot send on its rows and in its
+/// composer; its session's refusal -- its lease refused because it is off
+/// -- shows no notice, whose Try again could not lease it. With one
+/// identity held the refusal shows, as the start-up refusal ADR-0061 d. 7
+/// asks for, and once the list names it on again it shows too. Mutation:
+/// the `front_is_off` arm dropped from `session_notice`.
+#[test]
+fn an_identity_in_front_that_is_off_shows_no_session_refusal() {
+    use interweave_human_ui_model::{
+        HeldIdentity, IdentityKey, IdentityState, ProfileEndpoint, ProfileFacts,
+    };
+    let held = |tag: &str, first: bool| HeldIdentity {
+        key: IdentityKey::new(endpoint(tag).as_str()),
+        card_name: Some(tag.to_owned()),
+        alias: tag.to_owned(),
+        state: IdentityState::Unavailable,
+        is_first: first,
+        is_default: !first,
+        unread: 0,
+        not_sent: false,
+        key_problem: None,
+    };
+    let facts = |a_on: bool| ProfileFacts {
+        endpoints: vec![
+            ProfileEndpoint {
+                key: IdentityKey::new(endpoint("a").as_str()),
+                on: a_on,
+            },
+            ProfileEndpoint {
+                key: IdentityKey::new(endpoint("b").as_str()),
+                on: true,
+            },
+        ],
+        default: Some(IdentityKey::new(endpoint("b").as_str())),
+    };
+    let refused = SessionState::Refused {
+        problem: SessionProblem::NotAvailableToThisClient,
+    };
+    let mut model = UiModel::new();
+    let identities = model.identities_mut();
+    identities
+        .held_changed(vec![held("a", true), held("b", false)])
+        .expect("held");
+    identities.start(Some(IdentityKey::new(endpoint("a").as_str())));
+    identities.profile_told(facts(false)).expect("told");
+    model.client_event(ClientEvent::Session(refused.clone()));
+    assert_eq!(model.session_notice(), None);
+
+    model
+        .identities_mut()
+        .profile_told(facts(true))
+        .expect("told");
+    assert!(
+        matches!(model.session_notice(), Some(SessionNotice::Refused(_))),
+        "on again: the refusal is the session's own"
+    );
+
+    let mut one = UiModel::new();
+    one.identities_mut()
+        .held_changed(vec![held("a", true)])
+        .expect("held");
+    one.identities_mut().start(None);
+    one.identities_mut()
+        .profile_told(facts(false))
+        .expect("told");
+    one.client_event(ClientEvent::Session(refused));
+    assert!(
+        matches!(one.session_notice(), Some(SessionNotice::Refused(_))),
+        "one held: the start-up refusal"
+    );
+}
+
 /// No daemon replaces "reconnecting" only: storage trouble is still said
 /// as it is, and a ready session shows no notice.
 #[test]

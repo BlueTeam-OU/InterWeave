@@ -76,6 +76,8 @@ pub(crate) enum Step {
     Added { endpoint: EndpointId, alias: String },
     /// `admin.trust.set` asked on the endpoint dimension.
     TrustSet(EndpointId, TransportIdentity),
+    /// `admin.endpoints.set_enabled` asked.
+    Enabled(EndpointId, bool),
 }
 
 /// One endpoint's own trusted set, as the scripted trust answers it.
@@ -121,6 +123,9 @@ pub(crate) struct Script {
     pub(crate) removes: VecDeque<Reply<Result<EndpointRemoveChange, TransportError>>>,
     /// The next default changes' answers; once empty, `Ok`.
     pub(crate) defaults: VecDeque<Reply<Result<(), TransportError>>>,
+    /// The next enabled changes' answers, given in place of the fake's;
+    /// once empty, the fake answers and applies them.
+    pub(crate) enables: VecDeque<Reply<Result<Option<Generation>, TransportError>>>,
     /// A handle of the roster's store, read as a session closes.
     pub(crate) probe: Option<HumanStore>,
     /// The next adds' answers; once empty, `added`.
@@ -458,7 +463,14 @@ impl AdminPort for Port {
         endpoint: EndpointId,
         enabled: bool,
     ) -> Result<Option<Generation>, TransportError> {
-        self.inner.set_endpoint_enabled(endpoint, enabled).await
+        let scripted = self.log.with(|s| {
+            s.steps.push(Step::Enabled(endpoint.clone(), enabled));
+            s.enables.pop_front()
+        });
+        match scripted {
+            Some(reply) => answer(reply).await,
+            None => self.inner.set_endpoint_enabled(endpoint, enabled).await,
+        }
     }
     async fn set_default_endpoint(
         &self,

@@ -1778,7 +1778,7 @@ impl UiModel {
 
     /// The session state a person can act on, if any.
     #[must_use]
-    pub const fn session_notice(&self) -> Option<SessionNotice> {
+    pub fn session_notice(&self) -> Option<SessionNotice> {
         // First: nothing runs at all until the person authenticates.
         if self.authentication_needed {
             return Some(SessionNotice::AuthenticationNeeded);
@@ -1806,6 +1806,11 @@ impl UiModel {
             }
             SessionState::Reconnecting { .. } => Some(SessionNotice::Reconnecting),
             SessionState::StorageDegraded => Some(SessionNotice::StorageDegraded),
+            // An identity in front that is turned off, with two or more
+            // held: its lease is refused because it is off, which its row
+            // and its composer say (cards §5.7.6), and Try again cannot
+            // lease it; Turn on in its overflow is the way back.
+            SessionState::Refused { .. } if self.identities.front_is_off() => None,
             SessionState::Refused { problem } => {
                 Some(SessionNotice::Refused(session_problem_class(*problem)))
             }

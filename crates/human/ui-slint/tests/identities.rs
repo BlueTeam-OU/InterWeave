@@ -2214,3 +2214,73 @@ fn the_switch_dialog_is_open_while_the_model_holds_the_switch() {
         "closed with the switch it asked about"
     );
 }
+
+/// The facts of `tags`, each on but those in `off`, `default` the
+/// default.
+fn facts_of(tags: &[&str], off: &[&str], default: &str) -> ProfileFacts {
+    ProfileFacts {
+        endpoints: tags
+            .iter()
+            .map(|t| ProfileEndpoint {
+                key: key(t),
+                on: !off.contains(t),
+            })
+            .collect(),
+        default: Some(key(default)),
+    }
+}
+
+/// Cards §5.2: on the first identity's page, with an added identity on
+/// and the default, the overflow draws Turn off this identity, which asks
+/// Turn off of that identity, focus staying on the button; done, the
+/// page's overflow draws Turn on this identity, which asks Turn on, and
+/// the snackbar `ConfirmIdentityOff` shows. Mutation: the `turn-off` key
+/// not mapped to its intent -- choosing it asks nothing.
+#[test]
+fn turn_off_and_turn_on_are_drawn_on_the_first_and_ask_their_acts() {
+    let (mut view, mut model) = paged(&["a", "b"], "a", 1000.0);
+    let mut identities = held(&["a", "b"]);
+    identities[0].is_default = false;
+    identities[1].is_default = true;
+    hold(&mut model, identities);
+    model
+        .identities_mut()
+        .profile_told(facts_of(&["a", "b"], &[], "b"))
+        .expect("told");
+    turn(&mut view, &mut model);
+    open_overflow(&view);
+    one(&view, en(UiText::TurnOffIdentity)).invoke_accessible_default_action();
+    assert_eq!(
+        turn(&mut view, &mut model),
+        [IdentityIntent::TurnOff(key("a"))]
+    );
+    settle_focus();
+    assert_eq!(focus_id(&view), "own-options", "focus stays on the button");
+    let changing = en(UiText::IdentityChanging).replace("{identity}", &name("a"));
+    assert_eq!(labelled(&view, &changing).len(), 1, "named while it runs");
+
+    model
+        .identities_mut()
+        .profile_told(facts_of(&["a", "b"], &["a"], "b"))
+        .expect("told");
+    model.identities_mut().enabled_ended(
+        &key("a"),
+        false,
+        interweave_human_ui_model::DefaultEnding::Done,
+    );
+    turn(&mut view, &mut model);
+    let off = en(UiText::ConfirmIdentityOff).replace("{identity}", &name("a"));
+    assert!(
+        labels(&view).iter().any(|l| l.contains(&off)),
+        "{:?}",
+        labels(&view)
+    );
+    open_overflow(&view);
+    assert!(labelled(&view, en(UiText::TurnOffIdentity)).is_empty());
+    assert!(labelled(&view, en(UiText::RemoveIdentity)).is_empty());
+    one(&view, en(UiText::TurnOnIdentity)).invoke_accessible_default_action();
+    assert_eq!(
+        turn(&mut view, &mut model),
+        [IdentityIntent::TurnOn(key("a"))]
+    );
+}
