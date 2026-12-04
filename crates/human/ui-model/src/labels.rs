@@ -1845,9 +1845,12 @@ ui_texts! {
     IdentityChangeUnknownDefaultOne => "Could not tell whether the default was set. This page shows the result once it is known.",
     /// The same, two or more identities held.
     IdentityChangeUnknownDefault => "Could not tell whether {identity} is now the default. This page shows the result once it is known.",
-    /// The first identity's overflow, with two or more held, while
-    /// another identity is on and it is not the default: turn it off
-    /// (cards §5.2).
+    /// TURN OFF AND TURN ON (cards §5.2; every value from here to
+    /// `IdentityChangeUnknownOn` language-culture-en's final English,
+    /// REPLY 01a23d9b of 2026-12-03, where cards §10's strings rows
+    /// carried proposals). The first identity's overflow, with two or
+    /// more held, while another identity is on and it is not the
+    /// default: turn it off.
     TurnOffIdentity => "Turn off this identity",
     /// The overflow of an identity that is off, two or more held: turn
     /// it on (cards §5.2).
