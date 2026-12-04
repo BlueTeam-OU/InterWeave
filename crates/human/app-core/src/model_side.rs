@@ -476,7 +476,7 @@ fn standing(state: crate::protocol::ReplaceState) -> interweave_human_ui_model::
         ReplaceState::Offered => ReplaceStanding::Offered,
         ReplaceState::Running => ReplaceStanding::Running,
         ReplaceState::Failed => ReplaceStanding::Failed,
-        ReplaceState::Unknown => ReplaceStanding::Unknown,
+        ReplaceState::Unknown { new } => ReplaceStanding::Unknown { new: key(&new) },
         ReplaceState::Unfinished { new, trust_line } => ReplaceStanding::Unfinished {
             new: key(&new),
             trust: trust_line.map(|line| match line {

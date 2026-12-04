@@ -654,7 +654,7 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
                 self.stop(&old, ReplaceState::NewKeyMissing { new })
             }
             ReplaceOutcome::Failed => self.stop(&old, ReplaceState::Failed),
-            ReplaceOutcome::Unknown { .. } => self.stop(&old, ReplaceState::Unknown),
+            ReplaceOutcome::Unknown { new } => self.stop(&old, ReplaceState::Unknown { new }),
         }
     }
 

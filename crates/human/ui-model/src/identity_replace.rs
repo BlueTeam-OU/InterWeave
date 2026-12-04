@@ -72,7 +72,10 @@ pub enum ReplaceStanding {
     Failed,
     /// A record kept whose add is not known: `KeyReplaceUnknown` under the
     /// actions, Replace offered, which settles it with no dialog.
-    Unknown,
+    Unknown {
+        /// The new identity the kept record names.
+        new: IdentityKey,
+    },
     /// `new` registered, steps 2 to 5 not all run: `KeyReplaceUnfinished`,
     /// the trust line if any, and Finish replacing.
     Unfinished {
@@ -93,7 +96,7 @@ impl ReplaceStanding {
     pub(crate) const fn new_identity(&self) -> Option<&IdentityKey> {
         match self {
             Self::Unfinished { new, .. } | Self::NewKeyMissing { new } => Some(new),
-            Self::Offered | Self::Running | Self::Failed | Self::Unknown => None,
+            Self::Offered | Self::Running | Self::Failed | Self::Unknown { .. } => None,
         }
     }
 }
@@ -403,7 +406,7 @@ pub(crate) fn block(
                 error: true,
             });
         }
-        ReplaceStanding::Unknown => {
+        ReplaceStanding::Unknown { .. } => {
             view.action = Some(replace);
             view.after = Some(BlockLine {
                 said: naming(UiText::KeyReplaceUnknown),
@@ -479,7 +482,9 @@ pub(crate) fn focus_on_change(
         ReplaceStanding::Running if !was_running => Some(IdentityFocus::ReplaceProgress),
         _ if !was_running => None,
         ReplaceStanding::Running | ReplaceStanding::Offered => None,
-        ReplaceStanding::Failed | ReplaceStanding::Unknown => Some(IdentityFocus::ReplaceAfter),
+        ReplaceStanding::Failed | ReplaceStanding::Unknown { .. } => {
+            Some(IdentityFocus::ReplaceAfter)
+        }
         ReplaceStanding::Unfinished { trust, .. } => {
             Some(IdentityFocus::ReplaceBefore(usize::from(trust.is_some())))
         }
@@ -856,7 +861,7 @@ mod tests {
         assert_eq!(focus(&m), Some(IdentityFocus::ReplaceAfter));
 
         m.replace_told(&key("b"), ReplaceStanding::Running);
-        m.replace_told(&key("b"), ReplaceStanding::Unknown);
+        m.replace_told(&key("b"), ReplaceStanding::Unknown { new: key("n") });
         let after = m.replace_block(&key("b")).unwrap().after.unwrap();
         assert!(!after.error, "nothing is known to have failed");
         assert_eq!(after.said.text, UiText::KeyReplaceUnknown);

@@ -433,7 +433,10 @@ pub enum ReplaceState {
     Failed,
     /// A record is kept whose add is not known: `KeyReplaceUnknown`,
     /// Replace offered, which settles it and opens no dialog.
-    Unknown,
+    Unknown {
+        /// The new identity the kept record names.
+        new: EndpointId,
+    },
     /// Step 1 registered `new` and steps 2 to 5 have not all run:
     /// `KeyReplaceUnfinished` and Finish replacing, with the line
     /// `trust_line` names under it where step 2 stopped at the trust
@@ -635,7 +638,7 @@ impl IdentityTold {
                 ReplaceState::Offered => "replace offered",
                 ReplaceState::Running => "replace running",
                 ReplaceState::Failed => "replace failed, no record left",
-                ReplaceState::Unknown => "replace not known, the record kept",
+                ReplaceState::Unknown { .. } => "replace not known, the record kept",
                 ReplaceState::Unfinished { .. } => "replace not finished",
                 ReplaceState::NewKeyMissing { .. } => "replace cannot finish, the new key missing",
             },
@@ -1146,7 +1149,7 @@ mod tests {
             replace(super::ReplaceState::Offered),
             replace(super::ReplaceState::Running),
             replace(super::ReplaceState::Failed),
-            replace(super::ReplaceState::Unknown),
+            replace(super::ReplaceState::Unknown { new: id.clone() }),
             replace(super::ReplaceState::Unfinished {
                 new: id.clone(),
                 trust_line: None,

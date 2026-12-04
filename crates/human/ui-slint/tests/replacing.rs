@@ -430,7 +430,7 @@ fn each_ending_draws_its_line_and_focuses_it() {
     press(&view, Key::Backtab);
     assert_eq!(focus_id(&view), "own-key-replace", "Shift+Tab: Replace");
 
-    let (view, _) = end(ReplaceStanding::Unknown);
+    let (view, _) = end(ReplaceStanding::Unknown { new: key("n") });
     assert_eq!(focus_id(&view), "own-key-after");
     assert!(!view.window().get_own_key_after_error(), "not in error");
 

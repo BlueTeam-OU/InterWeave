@@ -345,13 +345,17 @@ async fn an_add_not_known_is_unknown_and_replace_settles_it_with_no_second_key()
     let mut roster = device.roster(None);
     started(&mut roster).await;
     let told = act(&mut roster, replace(&a, 0), 10).await;
-    assert_eq!(
-        states(&told, &a),
-        [ReplaceState::Running, ReplaceState::Unknown]
-    );
     let kept = records(&device);
     assert_eq!(kept.len(), 1, "the record kept");
     let new = kept[0].1.clone();
+    assert_eq!(
+        states(&told, &a),
+        [
+            ReplaceState::Running,
+            ReplaceState::Unknown { new: new.clone() }
+        ],
+        "the not-known state names the record's new identity"
+    );
     assert!(device.key_file(&new), "its key kept");
     let keys = key_files(&device);
 

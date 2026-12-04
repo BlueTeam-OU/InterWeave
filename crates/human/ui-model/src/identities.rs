@@ -2210,7 +2210,7 @@ impl Identities {
         self.change.replace_page = Some(key.clone());
         match action.kind {
             ReplaceActionKind::Replace => {
-                if self.standing(&key) == Some(&ReplaceStanding::Unknown) {
+                if matches!(self.standing(&key), Some(ReplaceStanding::Unknown { .. })) {
                     // A record is kept: Replace settles it, no dialog and
                     // no second key (§5.3).
                     self.change.replace_asked = Some(key.clone());
