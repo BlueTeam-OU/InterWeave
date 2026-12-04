@@ -991,7 +991,7 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
                 view.enabled = *on;
             }
         }
-        self.listed(&views, stale_default);
+        self.listed(&views, stale_default, now);
     }
 
     /// What a list that answered does: the default, the facts, the rule.
@@ -1005,7 +1005,12 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
     /// The rest of the answer is taken as from any read: a change of the
     /// default changes no endpoint's presence, nor whether it is enabled,
     /// so the held list, the endpoints and the rule read the same.
-    fn listed(&mut self, views: &[EndpointAdminView], stale_default: bool)
+    ///
+    /// A held identity the last list named off and this one names on is
+    /// re-opened: its session was refused while it was off, and nothing
+    /// else would lease it -- a Turn on whose end is not known, or one
+    /// made by another client (`a_turn_on_whose_end_is_unknown_reopens_once_the_list_names_it_on`).
+    fn listed(&mut self, views: &[EndpointAdminView], stale_default: bool, now: u64)
     where
         A: AssertingBinding,
     {
@@ -1013,11 +1018,20 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
             self.default = views.iter().find(|v| v.default).map(|v| v.endpoint.clone());
         }
         self.listed = views.iter().map(|v| v.endpoint.clone()).collect();
-        self.listed_off = views
-            .iter()
-            .filter(|v| !v.enabled)
-            .map(|v| v.endpoint.clone())
-            .collect();
+        let was_off = std::mem::replace(
+            &mut self.listed_off,
+            views
+                .iter()
+                .filter(|v| !v.enabled)
+                .map(|v| v.endpoint.clone())
+                .collect(),
+        );
+        for identity in was_off {
+            let on_now = views.iter().any(|v| v.endpoint == identity && v.enabled);
+            if let (true, Some(i)) = (on_now, self.index(&identity)) {
+                self.held[i].side.reopen(now);
+            }
+        }
         self.stale = true;
         let facts = ProfileFacts {
             endpoints: views

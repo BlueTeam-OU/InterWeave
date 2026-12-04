@@ -356,3 +356,90 @@ async fn a_list_read_before_a_turn_ended_keeps_the_turned_value() {
         "the read's facts keep it off"
     );
 }
+
+/// Cards §5.2, "While a change runs": a Turn on the daemon made but
+/// whose answer was lost, the list read back lost too, ends Unknown and
+/// re-opens nothing; the next list that names the identity on re-opens
+/// its refused session, and it is leased again. The same list path
+/// serves an identity turned on by another client. Mutation: `listed`
+/// not re-opening an identity the list names on again -- never leased.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_turn_on_whose_end_is_unknown_reopens_once_the_list_names_it_on() {
+    use interweave_local_client_api::{AdminBinding as _, AdminCapability, AdminPort as _};
+    use interweave_transport_api::TransportError;
+
+    let device = Device::new(1);
+    let a = device.added(0);
+    let mut as_default = view(&a);
+    as_default.default = true;
+    let mut human_off = view(&human());
+    human_off.enabled = false;
+    device.script(|s| s.listed = vec![view(&human()), as_default.clone()]);
+    let mut roster = device.roster(Some(a.clone())).cleaning();
+    started(&mut roster).await;
+    // The daemon's list from the Turn off on names it off.
+    device.script(|s| s.listed = vec![human_off.clone(), as_default.clone()]);
+    set(&mut roster, &human(), false, 10).await;
+    let mut now = 11;
+    let mut seen = None;
+    for _ in 0..60 {
+        roster.turn(now).await;
+        now += 1_000;
+        if let Some(s) = state_of(&mut roster, &human()) {
+            seen = Some(s);
+        }
+        if seen == Some(IdentityState::Unavailable) {
+            break;
+        }
+    }
+    assert!(!device.leased(&human()).await, "the premise: off, refused");
+    let _ = roster.take_change_told();
+
+    // The daemon turns it on; its answer and the read back are lost --
+    // two lists lost, as the roster's own read may take the first.
+    device
+        .node
+        .admin(std::collections::BTreeSet::from([
+            AdminCapability::Endpoints,
+        ]))
+        .await
+        .expect("admin")
+        .set_endpoint_enabled(human(), true)
+        .await
+        .expect("enabled");
+    device.script(|s| {
+        s.enables
+            .push_back(Reply::Now(Err(TransportError::Internal)));
+        s.lists.push_back(Reply::Now(Err(TransportError::Internal)));
+        s.lists.push_back(Reply::Now(Err(TransportError::Internal)));
+    });
+    set(&mut roster, &human(), true, now).await;
+    let mut unknown =
+        turns(roster.take_change_told()).contains(&ended(&human(), true, DefaultEnding::Unknown));
+    for _ in 0..30 {
+        if unknown {
+            break;
+        }
+        roster.turn(now).await;
+        now += 1_000;
+        unknown = turns(roster.take_change_told()).contains(&ended(
+            &human(),
+            true,
+            DefaultEnding::Unknown,
+        ));
+    }
+    assert!(unknown, "the premise: the Turn on ended Unknown");
+    assert!(!device.leased(&human()).await, "Unknown re-opens nothing");
+
+    // The next list names it on.
+    device.script(|s| s.listed = vec![view(&human()), as_default.clone()]);
+    roster.add(AddAct::ListOpened, now);
+    for _ in 0..60 {
+        roster.turn(now).await;
+        now += 1_000;
+        if device.leased(&human()).await {
+            break;
+        }
+    }
+    assert!(device.leased(&human()).await, "leased once listed on");
+}
