@@ -92,6 +92,12 @@ pub trait Surface {
     fn take_add_intents(&mut self) -> Vec<AddIntent> {
         Vec::new()
     }
+    /// Show Chats of the identity in front with nothing open over it: no
+    /// conversation, reader or page, whatever the person was on. A
+    /// notification of the identity already in front asks it
+    /// ([`ModelSide::open_notification`]; identities §9). Nothing by
+    /// default: a surface that draws no pages has nothing to close.
+    fn show_chats(&mut self) {}
     /// Show the page of an identity behind the front, opened from its row
     /// of Your identities: `model` is THAT identity's, whose card the page
     /// edits ([`ModelSide::page_turn`]). Nothing by default: a surface
@@ -1499,8 +1505,9 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
     /// with the transition under way, so the old front's drain, the
     /// surface's call and the crossing are the switch's own; one with no
     /// one identity and news in two or more opens the switcher over the
-    /// identity in front, switching nothing; the rest leave the identity
-    /// in front as it is. False, and nothing done, while the model side
+    /// identity in front, switching nothing; the rest, and that one, show
+    /// the identity in front's Chats through [`Surface::show_chats`],
+    /// whatever page the person was on. False, and nothing done, while the model side
     /// has no identity named (the caller keeps the open until it has).
     ///
     /// The transition ends in [`Self::opening_turn`].
@@ -1537,6 +1544,12 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
             FrontOutcome::OpenSwitcher => {
                 decided.act(IdentityIntent::OpenSwitcher, false);
                 *self.model.identities_mut() = decided;
+                // The switcher is over Chats, whatever page was up.
+                self.surface.show_chats();
+            }
+            FrontOutcome::ShowChats => {
+                *self.model.identities_mut() = decided;
+                self.surface.show_chats();
             }
             _ => *self.model.identities_mut() = decided,
         }
@@ -3508,6 +3521,9 @@ mod tests {
         fn take_add_intents(&mut self) -> Vec<AddIntent> {
             std::mem::take(&mut self.add_intents)
         }
+        fn show_chats(&mut self) {
+            self.log.borrow_mut().push("show chats".to_owned());
+        }
     }
 
     fn key_name(k: &IdentityKey) -> &'static str {
@@ -3571,8 +3587,13 @@ mod tests {
             NotificationOpened::Identity(key_of(&first())),
             0
         ));
-        assert!(log.borrow().is_empty(), "the front's own: nothing crossed");
+        assert_eq!(
+            *log.borrow(),
+            ["show chats"],
+            "the front's own: its Chats, nothing crossed"
+        );
         assert!(!side.model().identities().is_opening(), "no transition");
+        log.borrow_mut().clear();
 
         assert!(open(
             &mut side,
@@ -3612,7 +3633,11 @@ mod tests {
             0
         ));
         assert!(side.model().identities().switcher_open(), "opened");
-        assert!(log.borrow().is_empty(), "nothing switched");
+        assert_eq!(
+            *log.borrow(),
+            ["show chats"],
+            "nothing switched; Chats under the switcher"
+        );
         assert_eq!(side.front(), Some(&first()));
 
         assert!(open(
@@ -3622,6 +3647,34 @@ mod tests {
         ));
         assert_eq!(side.front(), Some(&second()), "the one with news");
         assert!(side.model().identities().is_opening());
+    }
+
+    /// A notification that switches nothing -- the front's own, one of an
+    /// identity not held, one of no one identity with news in none --
+    /// asks the surface for Chats, which closes the page the person was
+    /// on; one that begins a transition does not, its Chats being what
+    /// the transition ends in. Mutations: the `ShowChats` arm dropping
+    /// `show_chats` -- the first two asserts fail; the `Opening` arm
+    /// calling it -- the last fails.
+    #[test]
+    fn a_notification_that_switches_nothing_shows_chats() {
+        let log: Log = std::rc::Rc::default();
+        let mut side = person_side(&log);
+        for opened in [
+            NotificationOpened::Identity(key_of(&first())),
+            NotificationOpened::Identity(IdentityKey::new("not-held")),
+            NotificationOpened::NoOneIdentity(Vec::new()),
+        ] {
+            assert!(open(&mut side, opened, 0));
+            assert_eq!(*log.borrow(), ["show chats"]);
+            log.borrow_mut().clear();
+        }
+        assert!(open(
+            &mut side,
+            NotificationOpened::Identity(key_of(&second())),
+            1
+        ));
+        assert!(!log.borrow().iter().any(|l| l == "show chats"));
     }
 
     /// Nothing is opened before the identities are named: the caller
