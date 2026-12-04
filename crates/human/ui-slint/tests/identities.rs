@@ -20,9 +20,9 @@ use interweave_human_chat_protocol::{HumanChatV2, MessageKind};
 use interweave_human_client_api::{Origin, Received};
 use interweave_human_core::RowId;
 use interweave_human_ui_model::{
-    ConversationKey, HeldIdentity, IDENTITY_CAP, IdentityIntent, IdentityKey, IdentityState,
-    Intent, KeyProblem, ProfileEndpoint, ProfileFacts, RuntimeHost, Said, UiModel, UiText, cluster,
-    isolated, placeholder_en,
+    ConversationKey, FrontOutcome, HeldIdentity, IDENTITY_CAP, IdentityIntent, IdentityKey,
+    IdentityState, Intent, KeyProblem, NotificationOpened, ProfileEndpoint, ProfileFacts,
+    RuntimeHost, SWITCHING_HOLD_MS, Said, UiModel, UiText, cluster, isolated, placeholder_en,
 };
 use interweave_human_ui_slint::{CardsPage, View, ViewEvent};
 use slint::Model as _;
@@ -2212,5 +2212,93 @@ fn the_switch_dialog_is_open_while_the_model_holds_the_switch() {
     assert!(
         !view.window().get_own_discard_open(),
         "closed with the switch it asked about"
+    );
+}
+
+// --- A notification of another identity opening (cards §5.7.5; identities
+// §9, §11 F18, §12) ---------------------------------------------------------
+
+/// Another identity's notification opens: the transition covers the window
+/// with that identity's name, announced once, and nothing of either
+/// identity's content is in the accessibility tree or reachable by Tab
+/// while it shows; Back is taken and leaves it as it is; when it ends,
+/// Chats shows and its title takes focus (F18). Rendered by the testing
+/// backend: what a screen reader reads is NOT proved here.
+///
+/// Mutations, each watched failing: the render not setting
+/// `id-transition` -- the assert on `shown`; `panes` left visible under
+/// it -- the labels assert, which lists the switch and the rest of Chats;
+/// `handle-back` not taking it -- the Back assert; the render announcing
+/// on every render -- the announcement slots change; the model not asking
+/// `ChatsTitle` at its end -- focus is not on Chats' title.
+#[test]
+fn a_notifications_transition_covers_everything_is_said_once_and_ends_on_chats() {
+    let (mut model, _) = model_with(&["a", "b"]);
+    let mut view = view(1000.0);
+    turn(&mut view, &mut model);
+    one(&view, &switch_label("a"));
+    assert!(!view.window().get_id_transition().shown, "none before");
+
+    let outcome =
+        model
+            .identities_mut()
+            .open_notification(NotificationOpened::Identity(key("b")), false, 0);
+    assert!(matches!(outcome, FrontOutcome::Opening(_)), "{outcome:?}");
+    turn(&mut view, &mut model);
+    settle_focus();
+    let said = format!("Switching to {}", name("b"));
+    assert!(view.window().get_id_transition().shown);
+    assert_eq!(view.window().get_id_transition().text, said.as_str());
+    assert_eq!(focus_id(&view), "id-transition");
+    let slots = |v: &View| {
+        (
+            v.window().get_announcement_a().to_string(),
+            v.window().get_announcement_b().to_string(),
+        )
+    };
+    let heard = slots(&view);
+    assert!(heard.0 == said || heard.1 == said, "announced: {heard:?}");
+
+    // Only the transition's words and the announcement of them exist.
+    let all = labels(&view);
+    assert!(
+        !all.is_empty() && all.iter().all(|l| *l == said),
+        "nothing else is in the tree: {all:?}"
+    );
+
+    // Said once: a later render is not another announcement.
+    // (Each announcement swaps the two slots, so every render is checked
+    // on its own: two would swap them back.)
+    for _ in 0..3 {
+        turn(&mut view, &mut model);
+        assert_eq!(slots(&view), heard, "not said again");
+    }
+
+    // Tab and Shift+Tab reach nothing; Back is taken and changes nothing.
+    for _ in 0..3 {
+        press(&view, Key::Tab);
+        assert_eq!(focus_id(&view), "id-transition");
+    }
+    press(&view, Key::Backtab);
+    assert_eq!(focus_id(&view), "id-transition");
+    assert!(view.window().invoke_handle_back(), "Back is taken");
+    turn(&mut view, &mut model);
+    assert!(view.window().get_id_transition().shown, "Back left it up");
+
+    // Held its second and ready: Chats, with focus on its title.
+    assert!(
+        model
+            .identities_mut()
+            .opening_ready(SWITCHING_HOLD_MS)
+            .is_some()
+    );
+    turn(&mut view, &mut model);
+    settle_focus();
+    assert!(!view.window().get_id_transition().shown, "gone");
+    one(&view, &switch_label("b"));
+    assert_eq!(
+        focus_id(&view),
+        "conversations-heading",
+        "Chats' title takes focus (F18)"
     );
 }

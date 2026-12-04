@@ -22,12 +22,12 @@ use std::time::Duration;
 
 use interweave_human_ui_model::{
     IdentityFocus, IdentityIntent, IdentityKey, PageItem, RuntimeHost, Said, SendControl,
-    TryAgainControl, UiModel, UiText, cluster, placeholder_en,
+    TryAgainControl, UiModel, UiText, cluster, fill, placeholder_en,
 };
 use slint::{Model as _, ModelRc, SharedString, VecModel};
 
 use crate::generated::{
-    AppWindow, IdComposer, IdListRow, IdListView, IdRow, IdSwitch, IdSwitcherView,
+    AppWindow, IdComposer, IdListRow, IdListView, IdRow, IdSwitch, IdSwitcherView, IdTransition,
     RemoveDialogShown, ReplaceDialogShown,
 };
 use crate::{Input, Shared, View, enqueue};
@@ -68,6 +68,10 @@ fn replace_focus_key(to: IdentityFocus) -> Option<String> {
         _ => return None,
     })
 }
+
+/// The transition's layer (app.slint's `focus-target` for it): it takes
+/// focus as it appears and keeps it until it leaves.
+const TRANSITION_FOCUS: &str = "id-transition";
 
 /// Chats' title (app.slint's `focus-target` for it).
 const CHATS_TITLE_FOCUS: &str = "heading";
@@ -146,6 +150,8 @@ pub(crate) struct IdentityViews {
     /// The identity snackbar drawn is a change's, whose action is Undo:
     /// what a press of the action asks.
     snack_is_change: Rc<Cell<bool>>,
+    /// The identity whose transition was last announced, while it shows.
+    transition_announced: Option<IdentityKey>,
 }
 
 /// What [`IdentityViews::render`] asks of the view: what to announce,
@@ -352,6 +358,7 @@ impl IdentityViews {
             list_set: false,
             overflow_key,
             snack_is_change,
+            transition_announced: None,
         }
     }
 
@@ -867,11 +874,41 @@ impl IdentityViews {
         }
         self.send_held = held;
 
-        let said = self.render_snack(window, model, shared);
+        let mut said = self.render_snack(window, model, shared);
+
+        // A notification of another identity opening: its transition over
+        // the window, said once as it appears (identities §12, WCAG
+        // 4.1.3), before anything else this render says.
+        let transition = ids.transition();
+        let drawn_text = transition.as_ref().map(|t| t.said.english());
+        window.set_id_transition(IdTransition {
+            shown: transition.is_some(),
+            said: drawn_text.as_deref().map(spoken).unwrap_or_default().into(),
+            text: drawn_text.clone().unwrap_or_default().into(),
+        });
+        let appeared = transition.as_ref().map(|t| &t.to);
+        if appeared != self.transition_announced.as_ref() {
+            self.transition_announced = appeared.cloned();
+            // The layer is made by this render and takes the focus.
+            if appeared.is_some() {
+                page_focus = Some(TRANSITION_FOCUS.to_owned());
+            }
+            if let Some(text) = drawn_text {
+                said = Some(said.map_or_else(
+                    || text.clone(),
+                    |snack| {
+                        fill(
+                            placeholder_en::text(UiText::AnnounceBoth),
+                            &[("first", &text), ("rest", &snack)],
+                        )
+                    },
+                ));
+            }
+        }
 
         // The model's focus request, once: the switcher's title takes focus
         // as it opens on its own (F1), so it is not asked here.
-        let mut appears = false;
+        let mut appears = page_focus.is_some();
         if let Some((seq, to)) = ids.focus_request()
             && self.focus_seen != Some(seq)
         {
