@@ -2228,14 +2228,17 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
     /// of the device -- the last guard, below the pages that offer it:
     /// an identity not held or partly removed; a Turn off of any but the
     /// first identity, which is turned off and never removed (ADR-0061
-    /// d. 7; an added identity's Turn off is not designed, cards §11); a
+    /// d. 7; `remove_is_refused_on_the_first_the_default_and_a_degraded_store_with_nothing_touched`;
+    /// an added identity's Turn off is not designed, cards §11); a
     /// Turn off of the default, or where no other identity held would
     /// stay on, so that none leaves a default that is off or no identity
     /// on (`no_identity_is_turned_off_where_none_would_stay_on`); and a
     /// change asked while one runs, a change of the default included
     /// (`one_change_at_a_time_across_make_default_and_turn`). The change
     /// goes on a connection of its own, polled at each turn and never
-    /// awaited, as the default's does.
+    /// awaited, as the default's does
+    /// (`a_list_read_before_a_turn_ended_keeps_the_turned_value`, whose
+    /// act returns while the change's answer is held).
     fn set_enabled(&mut self, identity: &EndpointId, on: bool, now: u64) -> Option<DefaultEnding>
     where
         A: AssertingBinding,
