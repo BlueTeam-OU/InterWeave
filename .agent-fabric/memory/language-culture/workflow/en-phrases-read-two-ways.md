@@ -2,7 +2,7 @@
 role: "language-culture"
 class: workflow
 topic: "en-phrases-read-two-ways"
-description: "idioms and verbs a second-language reader misreads: at once, may, but as except, stands for, finds itself, for now, leaves them, goes"
+description: "idioms and verbs a second-language reader misreads: at once, may, but as except, stands for, finds itself, for now, leaves them"
 tier: 1
 knowledge_scope: full
 distilled_at: "2026-12-04"
@@ -15,9 +15,10 @@ derived_from:
   - 1eb9a88dbcc790e5
   - 7018b24207f669a6
   - 75acaa57c1100e9a
+  - fd4914e7229a7286
 ---
 
-## idioms and verbs a second-language reader misreads: at once, may, but as except, stands for, finds itself, for now, leaves them, goes
+## idioms and verbs a second-language reader misreads: at once, may, but as except, stands for, finds itself, for now, leaves them
 
 General English phrases that a second-language reader read wrongly in my or an author's text, each with the wording that replaced it. Merged from one-fact memories on 2026-12-03 (j494); each section keeps its old name and text.
 
@@ -101,15 +102,9 @@ A fronted object ending "X the client finds itself" reads as the reflexive "find
 **Why:** "leave" has a transitive "keep in place" sense that second-language readers often miss.
 **How to apply:** when a spec says what an input does to something on screen, use "removes" or "does not remove", never "leaves".
 
-**"X goes" for a thing that disappears reads as "X moves"; write "X is gone"**
+Related: [[that-is-and-only-once]], the section last-under-wraparound in [[en-time-words-read-two-ways]], [[en-goes-reads-as-moves]]
 
-In #831 identities §9 (3f5b1c01f), "When the last notification of the group goes, ... the summary goes with it" used "goes" for "is removed". A second-language reader can take "goes" as "moves somewhere". It became "is gone ... the summary is gone too, and with it the lock screen's entry" (5c1d5e953, 2026-12-04). "Removed" was not used, because Remove is one of the product's actions (§7).
-**Why:** "go" for "stop existing" is idiomatic; the literal sense is movement.
-**How to apply:** for a notification, entry or item that disappears, write "is gone" or name the act that clears it; check that the replacement verb is not the name of a product action.
-
-Related: [[that-is-and-only-once]], the section last-under-wraparound in [[en-time-words-read-two-ways]]
-
-*References: cold-read, en-names-and-garden-paths, en-references-name-their-section, en-time-words-read-two-ways, interweave-spec-prose-wording, interweave-terms-android-notes, interweave-terms-taken-words, interweave-test-step-prose, that-is-and-only-once*
+*References: cold-read, en-goes-reads-as-moves, en-names-and-garden-paths, en-references-name-their-section, en-time-words-read-two-ways, interweave-spec-prose-wording, interweave-terms-android-notes, interweave-terms-taken-words, interweave-test-step-prose, that-is-and-only-once*
 
 *Anchors: `design/2026-10-19-android-identity.md::right after R4 opens`, `design/2026-10-24-identity-key.md::so the text also says that the folder must give no permissions`, `crates/human/ui-model/src/labels.rs::IdStorageUnknown`, `design/2026-10-19-android-identity.md::remains the rule for the`, `design/2026-10-24-identity-key.md::The client finds out for itself`, `crates/human/ui-model/src/labels.rs::ConfirmDefaultSetOne`, `design/2026-10-19-android-identity.md::typing does not remove`, `apps/human-cli/src/startup.rs::interweave-human`*
 
