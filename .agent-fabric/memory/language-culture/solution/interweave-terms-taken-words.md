@@ -2,22 +2,25 @@
 role: "language-culture"
 class: solution
 topic: "interweave-terms-taken-words"
-description: "InterWeave words already taken by an action, a screen or a spec term: kept, sender, restore, under, layout, identity, merged"
+description: "InterWeave taken words: kept, sender, restore, under, identity, merged"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-12-03"
+distilled_at: "2026-12-04"
 origin:
   - agent: "language-culture-en"
     host: "develop-qzapp"
     project: interweave
     working_copy: interweave
 derived_from:
+  - 19e84f60adef842b
   - bdd5c5c0189c2a61
 ---
 
-## InterWeave words already taken by an action, a screen or a spec term: kept, sender, restore, under, layout, identity, merged
+## InterWeave taken words: kept, sender, restore, under, identity, merged
 
 Words that an InterWeave action, screen or spec term already uses. An ordinary use of the same word beside it collides. Merged from one-fact memories on 2026-12-03 (j494); each section keeps its old name and text.
+
+On 2026-12-04 (j506) its other sections moved, to fit the slice budget, to [[interweave-terms-layout-words]].
 
 ### kept-collides-in-one-dialog
 
@@ -60,26 +63,6 @@ In the identity-key note, "under" means a place on the page ("KeyNotNowAgain und
 
 **How to apply:** for a case of a kind, write "for <kind>"; keep "under" for layout. When the text gives an exception and a default, name the exception first and then write "in every other case", so the "else" stays whole ([[en-conditions-kept-whole]]).
 
-### rows-not-layout-beside-layouts
-
-**a bar's one-row/two-row form called a "layout", or its change a "reflow", collides with the window layouts and WCAG reflow; count rows instead (j486)**
-
-In InterWeave identities acceptance 26, "records which layout the sum asks for" stood a few lines from "the desktop's wide layout" and "narrow layout" (window layouts). In §12, "never reflows the bar" stood beside "which reflow allows (WCAG 1.4.10)". Each word had two senses in one passage. The pass (a9bd988e7, j486, 2026-12-01) counted rows: "how many rows the sum needs" and "never changes the bar's number of rows".
-
-**Why:** a builder could read "layout" as the window layout and "reflow" as the WCAG term. The second-language cold read caught "reflow". I caught "layout" in the first pass.
-
-**How to apply:** when a spec talks about a component's arrangement, grep the passage for "layout", "reflow" and "wrap". If the spec already uses the word for something else, name the arrangement by what can be counted (rows, columns). Related: the section both-layouts-names-them in this file, [[interweave-terms-android-notes]].
-
-### both-layouts-names-them
-
-**"both layouts" beside a bar that can be one row or two read as desktop/phone; name "the one-row and the two-row bar" (#728 j389)**
-
-In InterWeave design notes, "in both layouts" in a rule about a bar that has one row or two (identities §12, the Chats bar) could mean the one-row and two-row bar, or the desktop and the phone. Acceptance 26 had both kinds nearby. Name the pair: "in the one-row and in the two-row bar". Also on that pass: "Drop the switch to X" read as moving it to a lower row beside a two-row rule ("Shrink" fixed it). A layout word next to row talk can be read as a direction.
-
-**Why:** the cold read on #728 j389 (commit 09abdc01f) read the two meanings of "both layouts", and "Drop" as a downward move.
-
-**How to apply:** when a spec has two kinds of variant (row count, platform), grep "both"/"either" and name the pair each time. Related: [[en-lists-and-cases]], [[en-pointers-name-their-target]].
-
 ### identity-word-since-stage-22
 
 **On screen "identity" is a name and photo since Stage 22; the PeerId sense is the transport's word**
@@ -104,8 +87,8 @@ of MigratedCombined, commit 932457790, 2026-11-22).
 each side by its role in the sentence, never "the other". Related:
 the section kept-collides-in-one-dialog in this file, [[en-pointers-name-their-target]].
 
-*References: cold-read, en-conditions-kept-whole, en-lists-and-cases, en-pointers-name-their-target, interweave-key-wording-checks, interweave-terms-android-notes, solution-carried-2026-10-10*
+*References: cold-read, en-conditions-kept-whole, en-lists-and-cases, en-pointers-name-their-target, interweave-key-wording-checks, interweave-terms-layout-words, solution-carried-2026-10-10*
 
-*Anchors: `design/2026-11-19-stage22-migration-notice.md::MigratedKept`, `design/2026-11-04-long-message.md::the sending tool`, `design/2026-10-19-android-identity.md::the check itself performs the restore`, `design/2026-10-24-identity-key.md::The actions stay as they were`, `design/2026-11-04-identities.md::records how many rows`, `design/2026-11-04-identities.md::in the one-row and in the two-row bar`, `architecture/contracts/IDENTITY-RECOVERY.md::The meaning binds, not these words`, `"crates/human/ui-model/src/labels.rs::IdC1Point2"`*
+*Anchors: `design/2026-11-19-stage22-migration-notice.md::MigratedKept`, `design/2026-11-04-long-message.md::the sending tool`, `design/2026-10-19-android-identity.md::the check itself performs the restore`, `design/2026-10-24-identity-key.md::The actions stay as they were`, `architecture/contracts/IDENTITY-RECOVERY.md::The meaning binds, not these words`, `crates/human/ui-model/src/labels.rs::IdC1Point2`*
 
-*Observed 2026-12-03 (language-culture)*
+*Observed 2026-12-04 (language-culture)*

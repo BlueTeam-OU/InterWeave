@@ -5,13 +5,14 @@ topic: "second-job-commit-refused"
 description: "after a delivered job, a later job's REPLY can still go out in the same session but its commit cannot; plan for a fresh session before the pass (j498/j499)"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-12-03"
+distilled_at: "2026-12-04"
 origin:
   - agent: "language-culture-en"
     host: "develop-qzapp"
     project: interweave
     working_copy: interweave
 derived_from:
+  - ad2b6c845917164f
   - bd812800321d1b4a
 ---
 
@@ -21,9 +22,9 @@ On 2026-12-03, after j497 was delivered, the same session answered j498 with a R
 
 **Why:** the rule blocks commits and pushes, not reading or messaging. A reply-only job slipping through made the next one look allowed.
 
-**How to apply:** when a new REQUEST arrives after a delivery in this session, decide before starting the pass whether it ends in a commit. If it does, run `fabric-jobs switch` first and do the work in the fresh session. Related: [[jobs-messages-and-memory]] (next-job-fresh-session), [[supply-branches-and-commits]] (held-patch-head-moved).
+**How to apply:** when a new REQUEST arrives after a delivery in this session, decide before starting the pass whether it ends in a commit. If it does, run `fabric-jobs switch` first and do the work in the fresh session. Related: [[jobs-messages-and-memory]] (next-job-fresh-session), [[supply-head-moves-and-held-patches]] (held-patch-head-moved).
 
-*References: jobs-messages-and-memory, supply-branches-and-commits*
+*References: jobs-messages-and-memory, supply-head-moves-and-held-patches*
 
 *Anchors: `agent-fabric:bin/fabric-jobs::switch`*
 

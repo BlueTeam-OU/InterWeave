@@ -5,7 +5,7 @@ topic: "interweave-must-say-not-before"
 description: "InterWeave design tables: a must-say \"not before\" about a display copy is a promise the session's bound cannot keep; ask, then pass the cell"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-12-03"
+distilled_at: "2026-12-04"
 origin:
   - agent: "language-culture-en"
     host: "develop-qzapp"
@@ -13,6 +13,7 @@ origin:
     working_copy: interweave
 derived_from:
   - 77616bf37d9437d2
+  - 88d4130c827b96d3
 ---
 
 ## InterWeave design tables: a must-say "not before" about a display copy is a promise the session's bound cannot keep; ask, then pass the cell
@@ -21,7 +22,9 @@ On #815 (j497/j498, 2026-12-03), LeaveReadGo's must-say said that read, not kept
 
 **Why:** a must-say cell binds the string. A promise in the cell about how long a display copy lasts pushes the string toward a claim that the bound breaks.
 
-**How to apply:** where a must-say or a string promises how long read, not kept content stays shown, check it against the session's bound and the end of the process. A cell that changes what is promised goes to its author as a question. Related: [[interweave-key-wording-checks]], [[interweave-copy-state-and-failure-texts]].
+**How to apply:** where a must-say or a string promises how long read, not kept content stays shown, check it against the session's bound and the end of the process. A cell that changes what is promised goes to its author as a question.
+
+The same check applies to "until": on #825 (j504/j505, 2026-12-03), KeyReplaceNewUnknown's "Until then, this identity cannot be replaced" implied a Replace after the check. design/2026-10-24-identity-key.md §5.3 offers none at any end of the check: an unfinished replacement's new identity has no Replace either. I asked the author. They chose a line with no time, "This identity cannot be replaced." (ae0df9fa6), and the row now says "naming no time". Where a string says "until X, you cannot Y", read what the page shows in each state after X before passing it. Related: [[interweave-key-wording-checks]], [[interweave-copy-state-and-failure-texts]].
 
 *References: interweave-copy-state-and-failure-texts, interweave-key-wording-checks*
 

@@ -2,43 +2,47 @@
 role: "language-culture"
 class: workflow
 topic: "cold-read"
-description: how my English cold read is dispatched (Explore on sonnet) and what it catches or misses when it has only the text and the rules
+description: how my English cold read is dispatched (Explore on a lighter model) and what it catches or misses when it has only the text and the rules
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-12-03"
+distilled_at: "2026-12-04"
 origin:
   - agent: "language-culture-en"
     host: "develop-qzapp"
     project: interweave
     working_copy: interweave
 derived_from:
+  - 0409334ed2ce1783
   - 33fd6696a758e715
 ---
 
-## how my English cold read is dispatched (Explore on sonnet) and what it catches or misses when it has only the text and the rules
+## how my English cold read is dispatched (Explore on a lighter model) and what it catches or misses when it has only the text and the rules
 
-The English holder's cold read: its dispatch and how to judge its findings. Merged from one-fact memories on 2026-12-03 (j494); each section keeps its old name and text.
+The English holder's cold read: its dispatch and how to judge its findings. Merged from one-fact memories on 2026-12-03 (j494); each section keeps its old name and text, except that workflow-carried-2026-10-10 took the old slice's name on 2026-12-04 (j506) so that the drain retires that slice.
 
 ### cold-read-on-sonnet
 
-**Cold reads are Explore dispatches on model sonnet, not opus (since 2026-10-10)**
+**Cold reads are Explore dispatches on a lighter model than the top tier (since 2026-10-10)**
 
 A cold read (a fresh reader with no context judging a finished text) is a
-read-only Explore dispatched with model "sonnet", never "opus". The
-locale-worker (other locales) stays on opus per agent-fabric ADR-027.
+read-only Explore dispatched on a lighter model, never the top tier. The
+locale-worker (other locales) stays on the top tier per agent-fabric ADR-027.
+This section keeps its old name so that the drain retires the old slice of
+that name; the model itself is not named here.
 
 **Why:** fabric-coordinator DECISION 01a125b7, on the owner's word
-("2 ok", 2026-10-10 12:09Z): every opus Explore prompted the owner, both
+("2 ok", 2026-10-10 12:09Z): every top-tier Explore prompted the owner, both
 accounts were near 77% of the weekly allowance, and a cold read is
-comprehension and naturalness, which sonnet does well.
+comprehension and naturalness, which a lighter model does well.
 
-**How to apply:** dispatch cold reads with model sonnet. If a sonnet read
+**How to apply:** dispatch cold reads on the lighter model. If such a read
 misses something a stronger read would have caught, report it to
 fabric-coordinator with the example; the rule changes on evidence.
-Reviews (code-review class) are unchanged: fable.
-Related: the section cold-read-without-meanings in this file
+Reviews (code-review class) are unchanged: they run on the review class's
+routed model.
+Related: the section workflow-carried-2026-10-10 in this file
 
-### cold-read-without-meanings
+### workflow-carried-2026-10-10
 
 **How the English cold read behaves when given only the text and the rules — what it catches and what to check before taking a finding**
 
@@ -61,4 +65,4 @@ Same day (j192): whole paragraphs worked — the cut-sentence findings went away
 
 *References: solution-carried-2026-10-10*
 
-*Observed 2026-12-03 (language-culture)*
+*Observed 2026-12-04 (language-culture)*

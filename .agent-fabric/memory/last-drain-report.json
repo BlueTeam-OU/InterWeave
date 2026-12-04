@@ -223,70 +223,132 @@
       "stamp": "2026-11-17"
     }
   ],
-  "assembled_without_hygiene": [],
+  "assembled_without_hygiene": [
+    "agent-fabric-gateway",
+    "blueteam-accounting",
+    "blueteam-fabric",
+    "blueteam.brand",
+    "blueteam.ee",
+    "gzapi.brand",
+    "gzapi.ge",
+    "gzapp",
+    "gzapp.decks",
+    "herdr",
+    "kutaisi-shop-transit",
+    "radicle-spike",
+    "settings-blueteam",
+    "settings-gzapi"
+  ],
   "clipped_descriptions": [],
   "collision_decisions": [
     {
       "agent": "language-culture-en",
       "decision": "supersede",
-      "key": "language-culture/workflow:holder-addenda-installed#My English-holder charter and brief addenda (agent-fabric ADR-060) live in my store, not the shared charter; edit them through fabric-coordinator",
-      "observed_at": "2026-12-02",
+      "key": "language-culture/workflow:cold-read#how my English cold read is dispatched (Explore on a lighter model) and what it catches or misses when it has only the text and the rules",
+      "observed_at": "2026-12-04",
       "rule": "same-agent"
     },
     {
       "agent": "language-culture-en",
       "decision": "supersede",
-      "key": "language-culture/solution:per-identity-trust-strings#InterWeave copy after ADR-0067 (trust per identity): every trust string has an As form naming the identity in front; how copy names identities (added, replaced)",
+      "key": "language-culture/workflow:en-new-case-rechecks-its-rule#a new or moved case: reread the catch-all, the label, the reason clause, the heading, the row trigger and an at-once frame",
+      "observed_at": "2026-12-04",
+      "rule": "same-agent"
+    },
+    {
+      "agent": "language-culture-en",
+      "decision": "supersede",
+      "key": "language-culture/solution:interweave-copy-controls-snackbars#InterWeave labels.rs: how copy names controls, retries, Undo snackbars, dialogs, paths, conditional marks and screen-reader-only keys",
+      "observed_at": "2026-12-04",
+      "rule": "same-agent"
+    },
+    {
+      "agent": "language-culture-en",
+      "decision": "supersede",
+      "key": "language-culture/solution:interweave-copy-state-and-failure-texts#InterWeave labels.rs: state and failure texts, hedges, still, this attempt, changes not saved, nothing saved, taken effect",
+      "observed_at": "2026-12-04",
+      "rule": "same-agent"
+    },
+    {
+      "agent": "language-culture-en",
+      "decision": "supersede",
+      "key": "language-culture/workflow:interweave-key-wording-checks#InterWeave keys: check a word against the Where cell, a new string with the same text as another, a key draft against the design table",
+      "observed_at": "2026-12-04",
+      "rule": "same-agent"
+    },
+    {
+      "agent": "language-culture-en",
+      "decision": "supersede",
+      "key": "language-culture/solution:interweave-must-say-not-before#InterWeave design tables: a must-say \"not before\" about a display copy is a promise the session's bound cannot keep; ask, then pass the cell",
       "observed_at": "2026-12-03",
       "rule": "same-agent"
     },
     {
       "agent": "language-culture-en",
       "decision": "supersede",
-      "key": "language-culture/solution:solution-carried-2026-10-10#The English conventions and glossary the InterWeave human client's copy holds (labels.rs), set at the first read 2026-10-09",
-      "observed_at": "2026-12-02",
+      "key": "language-culture/solution:interweave-terms-taken-words#InterWeave taken words: kept, sender, restore, under, identity, merged",
+      "observed_at": "2026-12-04",
+      "rule": "same-agent"
+    },
+    {
+      "agent": "language-culture-en",
+      "decision": "supersede",
+      "key": "language-culture/workflow:second-job-commit-refused#after a delivered job, a later job's REPLY can still go out in the same session but its commit cannot; plan for a fresh session before the pass (j498/j499)",
+      "observed_at": "2026-12-03",
       "rule": "same-agent"
     }
   ],
   "dropped_collisions": [],
   "files": [
-    ".agent-fabric/memory/architect-cto/INDEX.md",
-    ".agent-fabric/memory/devex-tooling/INDEX.md",
-    ".agent-fabric/memory/fabric-coordinator/INDEX.md",
-    "operator/memory/domains/language-culture/domain/that-is-and-only-once.md",
-    "operator/memory/domains/language-culture/domain/typed-names-not-joined.md",
-    ".agent-fabric/memory/language-culture/solution/blueteam-ee-copy-conventions.md",
-    ".agent-fabric/memory/language-culture/solution/cli-reads-without-daemon.md",
-    ".agent-fabric/memory/language-culture/solution/gzapi-brand-name.md",
-    ".agent-fabric/memory/language-culture/solution/interweave-glossary-placement.md",
+    ".agent-fabric/memory/language-culture/solution/interweave-copy-controls-snackbars.md",
+    ".agent-fabric/memory/language-culture/solution/interweave-copy-next-screen-and-steps.md",
+    ".agent-fabric/memory/language-culture/solution/interweave-copy-start-failures.md",
+    ".agent-fabric/memory/language-culture/solution/interweave-copy-state-and-failure-texts.md",
+    ".agent-fabric/memory/language-culture/solution/interweave-copy-words-against-states.md",
     ".agent-fabric/memory/language-culture/solution/interweave-must-say-not-before.md",
-    ".agent-fabric/memory/language-culture/solution/interweave-reason-after-lead.md",
-    ".agent-fabric/memory/language-culture/solution/interweave-spec-prose-wording.md",
+    ".agent-fabric/memory/language-culture/solution/interweave-terms-android-notes.md",
+    ".agent-fabric/memory/language-culture/solution/interweave-terms-android-read-and-words.md",
+    ".agent-fabric/memory/language-culture/solution/interweave-terms-android-start-switch.md",
+    ".agent-fabric/memory/language-culture/solution/interweave-terms-layout-words.md",
     ".agent-fabric/memory/language-culture/solution/interweave-terms-taken-words.md",
-    ".agent-fabric/memory/language-culture/solution/per-identity-trust-strings.md",
-    ".agent-fabric/memory/language-culture/solution/solution-carried-2026-10-10.md",
     ".agent-fabric/memory/language-culture/workflow/cold-read.md",
+    ".agent-fabric/memory/language-culture/workflow/commits-rewrap-trailers-replies.md",
+    ".agent-fabric/memory/language-culture/workflow/en-claims-hold-on-every-path.md",
+    ".agent-fabric/memory/language-culture/workflow/en-conditions-kept-whole.md",
+    ".agent-fabric/memory/language-culture/workflow/en-counts-and-quantifiers.md",
     ".agent-fabric/memory/language-culture/workflow/en-edits-move-nearby-meaning.md",
     ".agent-fabric/memory/language-culture/workflow/en-lists-and-cases.md",
+    ".agent-fabric/memory/language-culture/workflow/en-names-and-garden-paths.md",
     ".agent-fabric/memory/language-culture/workflow/en-new-case-rechecks-its-rule.md",
+    ".agent-fabric/memory/language-culture/workflow/en-one-case-and-sub-list-frames.md",
     ".agent-fabric/memory/language-culture/workflow/en-only-and-quantifiers.md",
-    ".agent-fabric/memory/language-culture/workflow/gzapp-english-holder.md",
-    ".agent-fabric/memory/language-culture/workflow/holder-addenda-installed.md",
+    ".agent-fabric/memory/language-culture/workflow/en-or-pairs-and-frames.md",
+    ".agent-fabric/memory/language-culture/workflow/en-ordinals-and-figures-name-targets.md",
+    ".agent-fabric/memory/language-culture/workflow/en-phrases-read-two-ways.md",
+    ".agent-fabric/memory/language-culture/workflow/en-pointers-name-their-target.md",
+    ".agent-fabric/memory/language-culture/workflow/en-qualifiers-are-claims.md",
+    ".agent-fabric/memory/language-culture/workflow/en-references-name-their-section.md",
+    ".agent-fabric/memory/language-culture/workflow/en-rewrites-keep-their-claims.md",
+    ".agent-fabric/memory/language-culture/workflow/en-split-and-joined-sentences.md",
+    ".agent-fabric/memory/language-culture/workflow/en-time-words-read-two-ways.md",
+    ".agent-fabric/memory/language-culture/workflow/en-turn-on-off-with-a-name.md",
+    ".agent-fabric/memory/language-culture/workflow/gzcoord-messages-and-watch.md",
+    ".agent-fabric/memory/language-culture/workflow/interweave-key-text-and-readme-checks.md",
     ".agent-fabric/memory/language-culture/workflow/interweave-key-wording-checks.md",
     ".agent-fabric/memory/language-culture/workflow/interweave-test-step-prose.md",
+    ".agent-fabric/memory/language-culture/workflow/interweave-test-step-results-and-logs.md",
+    ".agent-fabric/memory/language-culture/workflow/jobs-messages-and-memory.md",
+    ".agent-fabric/memory/language-culture/workflow/jobs-notes-and-copies.md",
     ".agent-fabric/memory/language-culture/workflow/second-job-commit-refused.md",
     ".agent-fabric/memory/language-culture/workflow/supply-branches-and-commits.md",
-    ".agent-fabric/memory/language-culture/INDEX.md",
-    ".agent-fabric/memory/p2p-network-dev/INDEX.md",
-    ".agent-fabric/memory/rust-services-dev/INDEX.md",
-    ".agent-fabric/memory/rust-ui-dev/INDEX.md",
-    ".agent-fabric/memory/ux-designer/INDEX.md"
+    ".agent-fabric/memory/language-culture/workflow/supply-head-moves-and-held-patches.md",
+    ".agent-fabric/memory/language-culture/INDEX.md"
   ],
-  "files_written": 31,
+  "files_written": 43,
   "harvest": {
     "host": "develop-qzapp",
-    "in_scope": 30,
-    "next_watermark": 1796277226674,
+    "in_scope": 54,
+    "next_watermark": 1796329997595,
     "provisional_agent": 0,
     "reflection": 0,
     "since_watermark": 0,
@@ -295,23 +357,15 @@
   "harvest_sources": {
     "language-culture-en@develop-qzapp": {
       "host": "develop-qzapp",
-      "in_scope": 30,
-      "next_watermark": 1796277226674,
+      "in_scope": 54,
+      "next_watermark": 1796329997595,
       "provisional_agent": 0,
       "reflection": 0,
       "since_watermark": 0,
       "skipped_no_roles_class": []
     }
   },
-  "held_back": [
-    "language-culture/solution:interweave-copy-controls-snackbars",
-    "language-culture/solution:interweave-copy-state-and-failure-texts",
-    "language-culture/solution:interweave-terms-android-notes",
-    "language-culture/workflow:en-conditions-kept-whole",
-    "language-culture/workflow:en-phrases-read-two-ways",
-    "language-culture/workflow:en-pointers-name-their-target",
-    "language-culture/workflow:jobs-messages-and-memory"
-  ],
+  "held_back": [],
   "hygiene_problems": [],
   "memory_helpful": {},
   "memory_marks": {},
@@ -320,168 +374,17 @@
   "merge_target_unresolved": [],
   "migrated": [],
   "obsolete_memories": [],
-  "oversized_by_origin": {
-    "language-culture-en": {
-      "claims": [
-        {
-          "budget": 1800,
-          "memory": "interweave-terms-taken-words",
-          "slice": "language-culture/solution:interweave-terms-taken-words",
-          "source_file": "interweave-terms-taken-words.md",
-          "tokens": 2017
-        },
-        {
-          "budget": 1800,
-          "memory": "en-edits-move-nearby-meaning",
-          "slice": "language-culture/workflow:en-edits-move-nearby-meaning",
-          "source_file": "en-edits-move-nearby-meaning.md",
-          "tokens": 3592
-        },
-        {
-          "budget": 1800,
-          "memory": "en-lists-and-cases",
-          "slice": "language-culture/workflow:en-lists-and-cases",
-          "source_file": "en-lists-and-cases.md",
-          "tokens": 2270
-        },
-        {
-          "budget": 1800,
-          "memory": "en-new-case-rechecks-its-rule",
-          "slice": "language-culture/workflow:en-new-case-rechecks-its-rule",
-          "source_file": "en-new-case-rechecks-its-rule.md",
-          "tokens": 3431
-        },
-        {
-          "budget": 1800,
-          "memory": "en-only-and-quantifiers",
-          "slice": "language-culture/workflow:en-only-and-quantifiers",
-          "source_file": "en-only-and-quantifiers.md",
-          "tokens": 2741
-        },
-        {
-          "budget": 1800,
-          "memory": "interweave-key-wording-checks",
-          "slice": "language-culture/workflow:interweave-key-wording-checks",
-          "source_file": "interweave-key-wording-checks.md",
-          "tokens": 2189
-        },
-        {
-          "budget": 1800,
-          "memory": "interweave-test-step-prose",
-          "slice": "language-culture/workflow:interweave-test-step-prose",
-          "source_file": "interweave-test-step-prose.md",
-          "tokens": 3232
-        },
-        {
-          "budget": 1800,
-          "memory": "supply-branches-and-commits",
-          "slice": "language-culture/workflow:supply-branches-and-commits",
-          "source_file": "supply-branches-and-commits.md",
-          "tokens": 3858
-        }
-      ],
-      "split_request": "Your memories below were drained as one claim each, larger than the slice budget of 1800 tokens. A claim is atomic and cannot be split by the drain, so the slice is written whole and the prompts lint fails until you split each memory into smaller ones (one fact each, each with its own roles_class):\n- interweave-terms-taken-words.md: ~2017 tokens against 1800 (slice language-culture/solution:interweave-terms-taken-words)\n- en-edits-move-nearby-meaning.md: ~3592 tokens against 1800 (slice language-culture/workflow:en-edits-move-nearby-meaning)\n- en-lists-and-cases.md: ~2270 tokens against 1800 (slice language-culture/workflow:en-lists-and-cases)\n- en-new-case-rechecks-its-rule.md: ~3431 tokens against 1800 (slice language-culture/workflow:en-new-case-rechecks-its-rule)\n- en-only-and-quantifiers.md: ~2741 tokens against 1800 (slice language-culture/workflow:en-only-and-quantifiers)\n- interweave-key-wording-checks.md: ~2189 tokens against 1800 (slice language-culture/workflow:interweave-key-wording-checks)\n- interweave-test-step-prose.md: ~3232 tokens against 1800 (slice language-culture/workflow:interweave-test-step-prose)\n- supply-branches-and-commits.md: ~3858 tokens against 1800 (slice language-culture/workflow:supply-branches-and-commits)"
-    }
-  },
-  "oversized_claim_details": [
-    {
-      "budget": 1800,
-      "memory": "interweave-terms-taken-words",
-      "origins": [
-        "language-culture-en"
-      ],
-      "slice": "language-culture/solution:interweave-terms-taken-words",
-      "source_file": "interweave-terms-taken-words.md",
-      "tokens": 2017
-    },
-    {
-      "budget": 1800,
-      "memory": "en-edits-move-nearby-meaning",
-      "origins": [
-        "language-culture-en"
-      ],
-      "slice": "language-culture/workflow:en-edits-move-nearby-meaning",
-      "source_file": "en-edits-move-nearby-meaning.md",
-      "tokens": 3592
-    },
-    {
-      "budget": 1800,
-      "memory": "en-lists-and-cases",
-      "origins": [
-        "language-culture-en"
-      ],
-      "slice": "language-culture/workflow:en-lists-and-cases",
-      "source_file": "en-lists-and-cases.md",
-      "tokens": 2270
-    },
-    {
-      "budget": 1800,
-      "memory": "en-new-case-rechecks-its-rule",
-      "origins": [
-        "language-culture-en"
-      ],
-      "slice": "language-culture/workflow:en-new-case-rechecks-its-rule",
-      "source_file": "en-new-case-rechecks-its-rule.md",
-      "tokens": 3431
-    },
-    {
-      "budget": 1800,
-      "memory": "en-only-and-quantifiers",
-      "origins": [
-        "language-culture-en"
-      ],
-      "slice": "language-culture/workflow:en-only-and-quantifiers",
-      "source_file": "en-only-and-quantifiers.md",
-      "tokens": 2741
-    },
-    {
-      "budget": 1800,
-      "memory": "interweave-key-wording-checks",
-      "origins": [
-        "language-culture-en"
-      ],
-      "slice": "language-culture/workflow:interweave-key-wording-checks",
-      "source_file": "interweave-key-wording-checks.md",
-      "tokens": 2189
-    },
-    {
-      "budget": 1800,
-      "memory": "interweave-test-step-prose",
-      "origins": [
-        "language-culture-en"
-      ],
-      "slice": "language-culture/workflow:interweave-test-step-prose",
-      "source_file": "interweave-test-step-prose.md",
-      "tokens": 3232
-    },
-    {
-      "budget": 1800,
-      "memory": "supply-branches-and-commits",
-      "origins": [
-        "language-culture-en"
-      ],
-      "slice": "language-culture/workflow:supply-branches-and-commits",
-      "source_file": "supply-branches-and-commits.md",
-      "tokens": 3858
-    }
-  ],
-  "oversized_claims": [
-    "language-culture/solution:interweave-terms-taken-words: one claim is ~2017 tokens, over the 1800 budget; split the memory it came from",
-    "language-culture/workflow:en-edits-move-nearby-meaning: one claim is ~3592 tokens, over the 1800 budget; split the memory it came from",
-    "language-culture/workflow:en-lists-and-cases: one claim is ~2270 tokens, over the 1800 budget; split the memory it came from",
-    "language-culture/workflow:en-new-case-rechecks-its-rule: one claim is ~3431 tokens, over the 1800 budget; split the memory it came from",
-    "language-culture/workflow:en-only-and-quantifiers: one claim is ~2741 tokens, over the 1800 budget; split the memory it came from",
-    "language-culture/workflow:interweave-key-wording-checks: one claim is ~2189 tokens, over the 1800 budget; split the memory it came from",
-    "language-culture/workflow:interweave-test-step-prose: one claim is ~3232 tokens, over the 1800 budget; split the memory it came from",
-    "language-culture/workflow:supply-branches-and-commits: one claim is ~3858 tokens, over the 1800 budget; split the memory it came from"
-  ],
+  "oversized_by_origin": {},
+  "oversized_claim_details": [],
+  "oversized_claims": [],
   "project": "interweave",
   "redactions": [],
   "reharvested_replaced": [
     "language-culture/solution:gzapi-brand-name#In decks for Georgian readers the product and company are \"Gzapi\"; \"Gzapp\" only abroad; gzapp.decks AGENTS.md is older than this: memory 'gzapi-brand-name' (language-culture-en@develop-qzapp) carries other text than the section 'In decks for Georgian readers the product and company are \"Gzapi\"; \"Gzapp\" only abroad; gzapp.decks AGENTS.md is older than this' a correction replaced (claim key 67f8797695b6fcb5, replaced 3e2a8150af742ed7); written",
     "language-culture/workflow:gzapp-english-holder#I hold English (en-US) in gzapp too, since 2026-10-10; how a gzapp en-US supply is delivered and validated from this account: memory 'gzapp-english-holder' (language-culture-en@develop-qzapp) carries other text than the section 'I hold English (en-US) in gzapp too, since 2026-10-10; how a gzapp en-US supply is delivered and validated from this account' a correction replaced (claim key 40a47b54d8575509, replaced 11e60ad6f70c1fd8); written",
+    "language-culture/workflow:holder-addenda-installed#My English-holder charter and brief addenda (agent-fabric ADR-060) live in my store, not the shared charter; edit them through fabric-coordinator: memory 'holder-addenda-installed' (language-culture-en@develop-qzapp) carries other text than the section 'My English-holder charter and brief addenda (agent-fabric ADR-060) live in my store, not the shared charter; edit them through fabric-coordinator' a correction replaced (claim key 1efef888790d5021, replaced 4acd69bceab082fa); written",
     "language-culture/solution:interweave-spec-prose-wording#InterWeave design/ specs: English conventions for the prose (dates, stale references, test steps, acceptance items, defined terms): memory 'interweave-spec-prose-wording' (language-culture-en@develop-qzapp) carries other text than the section 'InterWeave design/ specs: English conventions for the prose (dates, stale references, test steps, acceptance items, defined terms)' a correction replaced (claim key 05f05852d31acdb8, replaced 1de46d97d505f961); written",
-    "language-culture/solution:solution-carried-2026-10-10#The English conventions and glossary the InterWeave human client's copy holds (labels.rs), set at the first read 2026-10-09: memory 'interweave-copy-conventions' (language-culture-en@develop-qzapp) carries other text than the section \"The English conventions and glossary the InterWeave human client's copy holds (labels.rs), set at the first read 2026-10-09\" a correction replaced (claim key 17b36b26f9c80eef, replaced 50af5d33cee5a89a); written"
+    "language-culture/solution:solution-carried-2026-10-10#The English conventions and glossary the InterWeave human client's copy holds (labels.rs), set at the first read 2026-10-09: memory 'interweave-copy-conventions' (language-culture-en@develop-qzapp) carries other text than the section \"The English conventions and glossary the InterWeave human client's copy holds (labels.rs), set at the first read 2026-10-09\" a correction replaced (claim key 17b36b26f9c80eef, replaced 0ac3ab8f473fe920, 50af5d33cee5a89a); written"
   ],
   "rehomed": [],
   "rehomed_files": [],
@@ -1071,6 +974,16 @@
       "heading": "My English-holder charter and brief addenda (agent-fabric ADR-060) live in my store, not the shared charter; edit them through fabric-coordinator",
       "home": ".agent-fabric/memory/language-culture/workflow",
       "key": "4acd69bceab082fa"
+    },
+    {
+      "heading": "InterWeave design tables: a must-say \"not before\" about a display copy is a promise the session's bound cannot keep; ask, then pass the cell",
+      "home": ".agent-fabric/memory/language-culture/solution",
+      "key": "69f2e7cb963f7814"
+    },
+    {
+      "heading": "after a delivered job, a later job's REPLY can still go out in the same session but its commit cannot; plan for a fresh session before the pass (j498/j499)",
+      "home": ".agent-fabric/memory/language-culture/workflow",
+      "key": "e33da7ceab25d117"
     }
   ],
   "retired_copies": [],
@@ -1079,697 +992,812 @@
     {
       "agent": "language-culture-en",
       "decided_by": "same-agent",
-      "key": "language-culture/solution:per-identity-trust-strings#InterWeave copy after ADR-0067 (trust per identity): every trust string has an As form naming the identity in front; how copy names identities (added, replaced)",
-      "new_heading": "InterWeave copy after ADR-0067 (trust per identity): every trust string has an As form naming the identity in front; how copy names identities (added, replaced)",
-      "old_heading": "InterWeave copy after ADR-0067 (trust per identity): every trust string has an As form naming the identity in front; wording rules for it",
+      "key": "language-culture/workflow:cold-read#how my English cold read is dispatched (Explore on a lighter model) and what it catches or misses when it has only the text and the rules",
+      "new_heading": "how my English cold read is dispatched (Explore on a lighter model) and what it catches or misses when it has only the text and the rules",
+      "old_heading": "how my English cold read is dispatched (Explore on sonnet) and what it catches or misses when it has only the text and the rules",
       "project": "interweave",
-      "slice": ".agent-fabric/memory/language-culture/solution/per-identity-trust-strings.md"
+      "slice": ".agent-fabric/memory/language-culture/workflow/cold-read.md"
+    },
+    {
+      "agent": "language-culture-en",
+      "decided_by": "same-agent",
+      "key": "language-culture/workflow:en-new-case-rechecks-its-rule#a new or moved case: reread the catch-all, the label, the reason clause, the heading, the row trigger and an at-once frame",
+      "new_heading": "a new or moved case: reread the catch-all, the label, the reason clause, the heading, the row trigger and an at-once frame",
+      "old_heading": "a case added to or moved in a spec rule: reread the heading, the frame, the catch-all, the reason clause and every claim that must hold for it",
+      "project": "interweave",
+      "slice": ".agent-fabric/memory/language-culture/workflow/en-new-case-rechecks-its-rule.md"
+    },
+    {
+      "agent": "language-culture-en",
+      "decided_by": "same-agent",
+      "key": "language-culture/solution:interweave-copy-controls-snackbars#InterWeave labels.rs: how copy names controls, retries, Undo snackbars, dialogs, paths, conditional marks and screen-reader-only keys",
+      "new_heading": "InterWeave labels.rs: how copy names controls, retries, Undo snackbars, dialogs, paths, conditional marks and screen-reader-only keys",
+      "old_heading": "InterWeave labels.rs: how copy names controls, retries, Undo snackbars, dialogs, paths and screen-reader places",
+      "project": "interweave",
+      "slice": ".agent-fabric/memory/language-culture/solution/interweave-copy-controls-snackbars.md"
+    },
+    {
+      "agent": "language-culture-en",
+      "decided_by": "same-agent",
+      "key": "language-culture/solution:interweave-copy-state-and-failure-texts#InterWeave labels.rs: state and failure texts, hedges, still, this attempt, changes not saved, nothing saved, taken effect",
+      "new_heading": "InterWeave labels.rs: state and failure texts, hedges, still, this attempt, changes not saved, nothing saved, taken effect",
+      "old_heading": "InterWeave labels.rs: wording of state, refusal and failure texts — hedges, \"still\", \"this attempt\", direction-free and session-bound rows",
+      "project": "interweave",
+      "slice": ".agent-fabric/memory/language-culture/solution/interweave-copy-state-and-failure-texts.md"
+    },
+    {
+      "agent": "language-culture-en",
+      "decided_by": "same-agent",
+      "key": "language-culture/workflow:interweave-key-wording-checks#InterWeave keys: check a word against the Where cell, a new string with the same text as another, a key draft against the design table",
+      "new_heading": "InterWeave keys: check a word against the Where cell, a new string with the same text as another, a key draft against the design table",
+      "old_heading": "checks before wording an InterWeave strings key or a text one tool ships: every Where-cell case, same text under another key, the design table, the code",
+      "project": "interweave",
+      "slice": ".agent-fabric/memory/language-culture/workflow/interweave-key-wording-checks.md"
+    },
+    {
+      "agent": "language-culture-en",
+      "decided_by": "same-agent",
+      "key": "language-culture/solution:interweave-terms-taken-words#InterWeave taken words: kept, sender, restore, under, identity, merged",
+      "new_heading": "InterWeave taken words: kept, sender, restore, under, identity, merged",
+      "old_heading": "InterWeave words already taken by an action, a screen or a spec term: kept, sender, restore, under, layout, identity, merged",
+      "project": "interweave",
+      "slice": ".agent-fabric/memory/language-culture/solution/interweave-terms-taken-words.md"
     }
   ],
   "review_horizons": {
     "aged": [
       {
         "class": "solution",
-        "days": 45,
+        "days": 46,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/architect-cto/solution/android-no-store-no-play-services.md#The owner's Android distribution rule as of 2026-10-19 — no store (F-Droid dropped for now), the project's own release page, and NO GOOGLE PLAY SERVICES, kept on the owner's explicit word; ADR-0057 supersedes ADR-0056; the facts that forced the reversal",
         "observed": "2026-10-19"
       },
       {
         "class": "solution",
-        "days": 43,
+        "days": 44,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/architect-cto/solution/dev-profile-line-tables-build-size-2026-10-21.md#InterWeave dev builds at line tables only (j210, owner's ask via fabric-coordinator 2026-10-20): the measured target sizes, why a dependency-only override recovers little, what was checked about backtraces",
         "observed": "2026-10-21"
       },
       {
         "class": "solution",
-        "days": 38,
+        "days": 39,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/architect-cto/solution/empty-response-stream-is-peer-unreachable-2026-10-26.md#InterWeave direct v2 and endpoint directory — a response stream ending with zero bytes is PeerUnreachable (the remote never answered), a short field means at least one byte; ruled 2026-10-26 on #460 F3, supplied on a for/ branch",
         "observed": "2026-10-26"
       },
       {
         "class": "solution",
-        "days": 42,
+        "days": 43,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/architect-cto/solution/host-line-bound-measure-2026-10-22.md#Channel bridge host-line bound (320 KiB) — the measure decided 2026-10-22: larger of push line and pulled form, terminator/quotes out, per event; base64url of the recovered bytes by size; where the text and code live",
         "observed": "2026-10-22"
       },
       {
         "class": "solution",
-        "days": 41,
+        "days": 42,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/architect-cto/solution/reflection-a-captured-frame-test-proves-nothing-about-an-open-nested-member.md#In InterWeave a captured-frame test proves nothing about a nested member the envelope schema leaves open (frame.schema.json's response result is {} and event data is a bare object), so an exit gate saying every flipped schema has an instance test is met only by a test that validates against that schema by name",
         "observed": "2026-10-23"
       },
       {
         "class": "solution",
-        "days": 42,
+        "days": 43,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/architect-cto/solution/reflection-gzapp-migration-numbers-are-not-a-calendar.md#gzapp's MigrationRunner refuses a pending migration whose name sorts at or below the highest already applied, so a REQUEST never reserves a lower number for a later decision: a file takes the next free number when written, and each extra file lengthens the landing-order chain",
         "observed": "2026-10-22"
       },
       {
         "class": "solution",
-        "days": 45,
+        "days": 46,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/devex-tooling/solution/adr-digest-no-citation-convention.md#why validate_adr_index checks \"entry edited\" not \"amendment cited\" — the digest has no citation convention",
         "observed": "2026-10-19"
       },
       {
         "class": "solution",
-        "days": 42,
+        "days": 43,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/devex-tooling/solution/android-check-ranlib-and-target.md#android check fails in make (openssl-src) or with E0463 can't find core? RANLIB_<target>, and the aarch64 target on this account",
         "observed": "2026-10-22"
       },
       {
         "class": "solution",
-        "days": 56,
+        "days": 57,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/devex-tooling/solution/codeql-local-measurement.md#Reproducing an InterWeave CodeQL (Rust) alert locally, or testing a model pack — host has no rust-src, and the full tree times out",
         "observed": "2026-10-08"
       },
       {
         "class": "solution",
-        "days": 45,
+        "days": 46,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/devex-tooling/solution/host-rust-floats-rustup-via-fabric-tools.md#develop-qzapp's system rust floats with dnf (1.99.0 on 2026-10-19; pin 1.99.1 since InterWeave #422, 1.98.1 before); fabric-tools --install rustup gives an account the pin, but links only cargo/rustc/rustup",
         "observed": "2026-10-19"
       },
       {
         "class": "solution",
-        "days": 44,
+        "days": 45,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/devex-tooling/solution/hosted-runner-has-user-manager.md#CI needs systemctl --user or journalctl --user on a GitHub-hosted ubuntu runner? it lingers at boot; only the session vars are missing",
         "observed": "2026-10-20"
       },
       {
         "class": "solution",
-        "days": 43,
+        "days": 44,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/devex-tooling/solution/hosted-runner-sudo-nobody.md#need a second uid in an InterWeave CI job? sudo -n -u nobody works on ubuntu-latest, python3 included, TMPDIR=/tmp traversable",
         "observed": "2026-10-21"
       },
       {
         "class": "solution",
-        "days": 44,
+        "days": 45,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/devex-tooling/solution/ignored-row-ci-nextest-exact.md#wiring one #[ignore]d test into CI? use nextest -E 'test(=name)' --no-tests=fail, never cargo test -- --exact",
         "observed": "2026-10-20"
       },
       {
         "class": "solution",
-        "days": 42,
+        "days": 43,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/devex-tooling/solution/new-guard-needs-ci-and-xtask.md#wiring a new tools/checks guard? it needs a ci.yml step AND a Task in xtask tree_checks(), or the rust context goes red",
         "observed": "2026-10-22"
       },
       {
         "class": "solution",
-        "days": 44,
+        "days": 45,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/devex-tooling/solution/play-guard-followups.md#check_android_no_play_services.sh after #311: fixtures exempt, STRICT required, lock mode an allow-list; what a lockMode edit must keep",
         "observed": "2026-10-20"
       },
       {
         "class": "solution",
-        "days": 42,
+        "days": 43,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/devex-tooling/solution/release-body-limit.md#GitHub release body limit for release.yml's page — 125000 chars, unverified source, counted with CRLF as two",
         "observed": "2026-10-22"
       },
       {
         "class": "solution",
-        "days": 48,
+        "days": 49,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/devex-tooling/solution/rust-job-cache-and-nextest-measured.md#InterWeave rust CI job — cargo target cache sizes, nextest gains, and how a warm cache was measured before merge (PR #288, 2026-10-16)",
         "observed": "2026-10-16"
       },
       {
         "class": "solution",
-        "days": 40,
+        "days": 41,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/devex-tooling/solution/rustup-toolchain-install-self-updates.md#rustup toolchain install also self-updates rustup (1.29.1 → 1.29.2 at j214), drifting from the registry/android pins' RUSTUP_VERSION",
         "observed": "2026-10-24"
       },
       {
         "class": "solution",
-        "days": 43,
+        "days": 44,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/devex-tooling/solution/sdkmanager-failed-attempt-leftovers.md#retrying or cleaning up an sdkmanager install in CI? a failed attempt leaves only staging and <pkg>/.installer; never rm -rf a pinned package dir",
         "observed": "2026-10-21"
       },
       {
         "class": "solution",
-        "days": 39,
+        "days": 40,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/devex-tooling/solution/setup-dotnet-channel-aka-ms-409.md#gzapp CI .NET install failing with HTTP 409 from dotnetorigin.blob.core.windows.net; why '10.0.x' breaks and an exact version does not",
         "observed": "2026-10-25"
       },
       {
         "class": "solution",
-        "days": 60,
+        "days": 61,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/devex-tooling/solution/solution-carried-2026-10-05.md#How to measure a CI display/AT-SPI wrapper for real on develop-qzapp, which has no Xvfb or dbus-run-session",
         "observed": "2026-10-04"
       },
       {
         "class": "solution",
-        "days": 46,
+        "days": 47,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/devex-tooling/solution/wait-merged-pending-checks.md#fabric-pr wait-merged and pending checks — gh pr checks exits 8 with JSON on stdout; the tool reads it, test pins it (checked 2026-10-18)",
         "observed": "2026-10-18"
       },
       {
         "class": "solution",
-        "days": 40,
+        "days": 41,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/fabric-coordinator/solution/drain-merge-target-is-an-exact-heading.md#a merge_target that paraphrases or names a topic slug matches nothing and is filed as a new topic, silently except for merge_target_unresolved; counts.reflection needs origin exactly \"reflection\"",
         "observed": "2026-10-24"
       },
       {
         "class": "solution",
-        "days": 41,
+        "days": 42,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/fabric-coordinator/solution/solution-carried-2026-10-24.md#why interweave-human send/listen cannot carry GZCoord between agents, and what ADR-064 chose instead",
         "observed": "2026-10-23"
       },
       {
         "class": "solution",
-        "days": 44,
+        "days": 45,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/p2p-network-dev/solution/a-load-time-read-must-not-take-the-locks-refusal.md#Adding a state-dir file read to ProfileConfig::load (before the lock) — classify whose failure it is by lstat of the entry, or the read steals the lock's directory refusal and its exit code",
         "observed": "2026-10-20"
       },
       {
         "class": "solution",
-        "days": 36,
+        "days": 37,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/p2p-network-dev/solution/a-released-port-0-bind-is-not-a-dead-port.md#A dead-address fixture made by binding port 0 and releasing it races other tests' listeners (CI runs nextest, one process per test); use tests/support's free_port, which answers below the port-0 range under a claim",
         "observed": "2026-10-28"
       },
       {
         "class": "solution",
-        "days": 41,
+        "days": 42,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/p2p-network-dev/solution/admin-call-order-across-connections.md#whether an admin set whose answer was lost can land after a later read on another IPC connection",
         "observed": "2026-10-23"
       },
       {
         "class": "solution",
-        "days": 39,
+        "days": 40,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/p2p-network-dev/solution/adr0028-private-group-predicate.md#ADR-0028's private-group predicate as it landed (#228, #236, #239): name equality through NSS with the process's euid, no access ACL, reads bounded at 5 s with a waiting one-outstanding gate; ADR-0028 is the authority, this is where the code is",
         "observed": "2026-10-25"
       },
       {
         "class": "solution",
-        "days": 38,
+        "days": 39,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/p2p-network-dev/solution/contract-text-fold-needs-the-error-matrix.md#Folding contract prose that names an error code into a PR turns `rust` red: tests/transport-contract error_contract_matrix demands a row or PROSE entry per code occurrence in contracts/ENDPOINTS.md and transport/libp2p/DIRECT.md",
         "observed": "2026-10-26"
       },
       {
         "class": "solution",
-        "days": 77,
+        "days": 78,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/p2p-network-dev/solution/correction-autonat-pacing-is-not-the-crates-tick.md#CORRECTION to the solution slice stage-11-review-rounds.md (\"Pacing is the crate's with_probe_interval/with_max_candidates\") — since the owner's 2026-09-17 ruling (F4 on PR #84, landed by PR #88) only with_max_candidates is set from configuration; the tick stays at the crate's 5 s default and refresh_interval is the ReachabilityManager's retest cadence",
         "observed": "2026-09-17"
       },
       {
         "class": "solution",
-        "days": 69,
+        "days": 70,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/p2p-network-dev/solution/correction-stage-11-rounds-80-gate-history.md#Correction to solution/stage-11-review-rounds.md line 22: #80's subagent-only path after codex refusals was the 2026-09-09 procedure, superseded by #114; history stays",
         "observed": "2026-09-25"
       },
       {
         "class": "solution",
-        "days": 42,
+        "days": 43,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/p2p-network-dev/solution/derived-notice-rules-must-follow-the-record-literally.md#release_notices.py derivation (#374, merged 65c3e4c7): every lenient reading of ADR-0058 2.ii produced another review round; apply the record's text literally, compare whole licence bodies, never marker fragments",
         "observed": "2026-10-22"
       },
       {
         "class": "solution",
-        "days": 60,
+        "days": 61,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/p2p-network-dev/solution/discovery-relearn-holds-a-newly-allowed-peer.md#Composition discovery: a candidate offered to the book while untrusted is held back 5 min by the learned map, so a peer allowed at run time stays unreachable unless set_trust clears it",
         "observed": "2026-10-04"
       },
       {
         "class": "solution",
-        "days": 69,
+        "days": 70,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/p2p-network-dev/solution/dns-wrap-reshapes-every-dial-error.md#wrapping the base transport in libp2p-dns changes the error of EVERY dial, not only a name's — MultiaddrNotSupported stops arriving, so classify an undialable address by its own shape",
         "observed": "2026-09-25"
       },
       {
         "class": "solution",
-        "days": 39,
+        "days": 40,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/p2p-network-dev/solution/domain-android-ui-driving-needs-a-trace.md#driving the Android human client's screens from the host for a device row: no a11y tree, FLAG_SECURE, keys work, a debug trace is the done signal",
         "observed": "2026-10-25"
       },
       {
         "class": "solution",
-        "days": 69,
+        "days": 70,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/p2p-network-dev/solution/frozen-spike-pin-is-the-recording-commits-tree.md#a spike's first-party pin is the tree its last recorded RUN built against — the recording commit's parent — never a date",
         "observed": "2026-09-25"
       },
       {
         "class": "solution",
-        "days": 43,
+        "days": 31,
+        "horizon_days": 30,
+        "key": ".agent-fabric/memory/p2p-network-dev/solution/ipc-client-hello-write-failure-reads-the-close.md#ipc-client open(): a failed hello write reads the server's close before answering; test the window through greet() over a socket pair",
+        "observed": "2026-11-03"
+      },
+      {
+        "class": "solution",
+        "days": 44,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/p2p-network-dev/solution/j48-relay-hop-unreached-tight-loop.md#A circuit through a down relay was redialled each second by the composition's reconnect round; fixed by a route hold (ADR-0011 A 2026-10-21) on #329",
         "observed": "2026-10-21"
       },
       {
         "class": "solution",
-        "days": 37,
+        "days": 38,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/p2p-network-dev/solution/j79-dcutr-load-failures-state.md#j79 state — dcutr load failures were a test race; a reissued punch dial's failure is now the crate's; pairing.rs:183 is dev-01's j133",
         "observed": "2026-10-27"
       },
       {
         "class": "solution",
-        "days": 37,
+        "days": 38,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/p2p-network-dev/solution/j81-none-arm-unit-test-state.md#j81 done — None-arm unit test merged in #470 (d514608b, 2026-10-27); how a unit test sees what the dcutr crate was handed (tell_crate funnel)",
         "observed": "2026-10-27"
       },
       {
         "class": "solution",
-        "days": 37,
+        "days": 38,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/p2p-network-dev/solution/j82-rule-10-unviewed-private-state.md#j82 — rule 10 second case: a bound private IP no platform view names is off-local (runtime half); ruling, what is owed, branch; the Pixel failure behind it",
         "observed": "2026-10-27"
       },
       {
         "class": "solution",
-        "days": 37,
+        "days": 38,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/p2p-network-dev/solution/j83-late-failure-wait-state.md#j83 DONE: #481 merged 6d33a6af after #479 (2026-10-27). — dcutr.rs late-failure test flake was the wait missing a thread push; #481 open, waits on #479 merge and architect-cto-01's AUTHORIZES",
         "observed": "2026-10-27"
       },
       {
         "class": "solution",
-        "days": 37,
+        "days": 38,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/p2p-network-dev/solution/j84-shared-address-space-state.md#j84 — rule 10 for 100.64.0.0/10: a host listener in the shared address space is off-local with or without a view; merged #476 740ed001 (2026-10-27)",
         "observed": "2026-10-27"
       },
       {
         "class": "solution",
-        "days": 36,
+        "days": 37,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/p2p-network-dev/solution/j88-peer-list-last-seen-state.md#j88 peer-list 1.2.0 last_seen_ms (IPC 2.12) merged in #503 2c9a045e 2026-10-28; what it is, its known limit, who builds on it",
         "observed": "2026-10-28"
       },
       {
         "class": "solution",
-        "days": 44,
+        "days": 45,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/p2p-network-dev/solution/j95-profile-format-marker.md#Where the profile-format marker is checked and raised in InterWeave, why the raise sits after the runtime start, and what rust-ui-dev's release.rs rows must accept",
         "observed": "2026-10-20"
       },
       {
         "class": "solution",
-        "days": 69,
+        "days": 70,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/p2p-network-dev/solution/kademlia-routing-table-is-a-second-door.md#Identify listen_addrs reach TWO dialled stores — the address book and Kademlia's routing table — so a peer-address boundary on the book alone is half-closed; admits_offer is the routing table's funnel",
         "observed": "2026-09-25"
       },
       {
         "class": "solution",
-        "days": 40,
+        "days": 41,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/p2p-network-dev/solution/mdns-bounds-record-store-flakes.md#mdns_bounds record-store red was a test bug fixed by #386 (1056bae5), not noise; ingress global-bucket case red only under workspace load (2026-10-20)",
         "observed": "2026-10-24"
       },
       {
         "class": "solution",
-        "days": 44,
+        "days": 45,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/p2p-network-dev/solution/recheck-adr0019-dedup-key-2026-10-20.md#InterWeave's ADR-0019 dedup keys on the transport MessageId, not app_message_id; an application re-send under a fresh id escapes it",
         "observed": "2026-10-20"
       },
       {
         "class": "solution",
-        "days": 69,
+        "days": 70,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/p2p-network-dev/solution/reproduction-logs-commit-beside-the-pin.md#a spike reproduction run must COMMIT its log beside the pin — a run that leaves no artifact is testimony, not evidence",
         "observed": "2026-09-25"
       },
       {
         "class": "solution",
-        "days": 46,
+        "days": 47,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/p2p-network-dev/solution/rustsec-2026-0372-zvariant-derive-ignored.md#why deny.toml ignores RUSTSEC-2026-0372 (zvariant_derive unmaintained) and when to drop it; how a new unmaintained advisory turns every PR red",
         "observed": "2026-10-18"
       },
       {
         "class": "solution",
-        "days": 61,
+        "days": 62,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/p2p-network-dev/solution/slint-js-sys-conflict-vendoring.md#Why slint backend-winit does not resolve beside libp2p-swarm 0.48.0, and the measured vendoring options (2026-10-03)",
         "observed": "2026-10-03"
       },
       {
         "class": "solution",
-        "days": 68,
+        "days": 69,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/p2p-network-dev/solution/spike-004-phase-b-node-rows-part-2.md#SPIKE-004 phase B's five items as node rows on the podman NAT matrix (PR #127) — the four harness facts a row needs before it measures anything, and the six findings (2 of 2)",
         "observed": "2026-09-26"
       },
       {
         "class": "solution",
-        "days": 68,
+        "days": 69,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/p2p-network-dev/solution/spike-004-phase-b-node-rows.md#SPIKE-004 phase B's five items as node rows on the podman NAT matrix (PR #127) — the four harness facts a row needs before it measures anything, and the six findings (1 of 2; rest in spike-004-phase-b-node-rows-part-2)",
         "observed": "2026-09-26"
       },
       {
         "class": "solution",
-        "days": 75,
+        "days": 76,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/p2p-network-dev/solution/stage-11-step-10-network-change.md#Step 10 (network change) -- PR #104 MERGED 2026-09-19 on the owner's word after 3 rounds; Stage 11's list is complete (no step 11), the stage stays open on SPIKE-004 phase B; Stage 12 (composition root) awaits the owner's word; the last step of Stage 11's list -- the stage cannot close (SPIKE-004 phase B) and the next stage is the owner's to open",
         "observed": "2026-09-19"
       },
       {
         "class": "solution",
-        "days": 52,
+        "days": 53,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/p2p-network-dev/solution/stage-11-step-8-dcutr.md#Step 8 (DCUtR) -- PR #102 MERGED 2026-09-19 (head e6fc4ef) after four blind rounds (25 commits); the crate facts, ADR-0052's DCUtR instance (the boundary as a filter by deny-and-reissue), the P3s carried to step 9's first commit, what stays open",
         "observed": "2026-10-12"
       },
       {
         "class": "solution",
-        "days": 75,
+        "days": 76,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/p2p-network-dev/solution/stage-11-step-9-path-preference.md#Step 9 (path preference and stability) -- PR #103 queued 2026-09-19 at 593afe1 after 2 rounds (17 work commits); the retirement widened to any stable direct path; P3s carried to step 10's first commit",
         "observed": "2026-09-19"
       },
       {
         "class": "solution",
-        "days": 77,
+        "days": 78,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/p2p-network-dev/solution/stage6-ingress-burst-test-is-load-timed.md#two wall-clock-timed suites flake under a full workspace run on this host — tests/direct-v2 a_peer_cannot_mint_allowance_by_inventing_source_endpoints (burst + 1 vs a refilling bucket, got 34 against 33) and tests/pubsub stage7 an_actual_loss_outranks_the_zero_mesh_report (timed out waiting for the local overflow report, 2026-09-18) — rerun alone before suspecting the change; a follow-up PR each",
         "observed": "2026-09-17"
       },
       {
         "class": "solution",
-        "days": 37,
+        "days": 38,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/p2p-network-dev/solution/wildcard-listener-loopback-first-refuses-cache-route.md#A 0.0.0.0 listener answers listen() with 127.0.0.1 and reports the LAN address later; a private discovery route offered in between is refused by ADR-0052 rule 3 and the 5-min discovery memo kept it refused (j133)",
         "observed": "2026-10-27"
       },
       {
         "class": "solution",
-        "days": 42,
+        "days": 43,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/rust-services-dev/solution/bridge-pull-event-double-escaped.md#claude-channel pull mode escapes an event twice on the host line; any size bound on an event must measure both modes",
         "observed": "2026-10-22"
       },
       {
         "class": "solution",
-        "days": 41,
+        "days": 42,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/rust-services-dev/solution/channels-allowlist-gate.md#What registers a plugin channel in Claude Code 2.1.286: dev flag only; --channels needs Anthropic's ledger or an org allowedChannelPlugins",
         "observed": "2026-10-23"
       },
       {
         "class": "solution",
-        "days": 42,
+        "days": 43,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/rust-services-dev/solution/claude-plugin-runtime-facts.md#Claude Code 2.1.286 plugin runtime, measured CLI-only: userConfig defaults/--config reach argv; a directory marketplace runs in place; MCP stderr goes to ~/.cache/claude-cli-nodejs",
         "observed": "2026-10-22"
       },
       {
         "class": "solution",
-        "days": 41,
+        "days": 42,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/rust-services-dev/solution/plugin-version-from-workspace.md#How the Claude plugin and claude-channel carry the ADR-0065 release version: build.sh, release archive, --version stamp",
         "observed": "2026-10-23"
       },
       {
         "class": "solution",
-        "days": 42,
+        "days": 31,
+        "horizon_days": 30,
+        "key": ".agent-fabric/memory/rust-services-dev/solution/print-session-closed-stdin-ends-channel.md#Claude Code -p with stream-json: closing stdin with no turn running signals the MCP servers at once and exits; later events are lost",
+        "observed": "2026-11-03"
+      },
+      {
+        "class": "solution",
+        "days": 31,
+        "horizon_days": 30,
+        "key": ".agent-fabric/memory/rust-services-dev/solution/spike-001-disagreement-list-amended-marks.md#SPIKE-001 README's \"Where the architecture disagrees\" list keeps superseded bullets, each ending *Amended <date>*",
+        "observed": "2026-11-03"
+      },
+      {
+        "class": "solution",
+        "days": 43,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/rust-ui-dev/solution/accept-carries-shown-context.md#Why Command::AcceptCard carries the ProposalContext the person saw, and what the facade does when the store disagrees (ProposalChanged)",
         "observed": "2026-10-22"
       },
       {
         "class": "solution",
-        "days": 48,
+        "days": 31,
+        "horizon_days": 30,
+        "key": ".agent-fabric/memory/rust-ui-dev/solution/admin-peers-client-semantics.md#How the InterWeave client reads admin.peers outcomes (add/remove/list/own addresses): refusal is Ok, unknown vs not made, unreadable is never empty, when add_addresses may be sent",
+        "observed": "2026-11-03"
+      },
+      {
+        "class": "solution",
+        "days": 49,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/rust-ui-dev/solution/android-accesskit-bridge.md#Slint 1.18.1 Android has no AccessKit; what an app-side bridge can and cannot do, and the matching accesskit_android version",
         "observed": "2026-10-16"
       },
       {
         "class": "solution",
-        "days": 34,
+        "days": 35,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/rust-ui-dev/solution/android-e2e-device-run.md#running InterWeave's android-e2e --ignored cases on the Pixel over wireless adb -- the traps that cost a run on 2026-10-16",
         "observed": "2026-10-30"
       },
       {
         "class": "solution",
-        "days": 45,
+        "days": 46,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/rust-ui-dev/solution/android-module-host-build.md#A new module in apps/human-android must be cfg(target_os = \"android\") when it uses jni/keystore/ui-slint; per-crate test runs and the Android check miss a broken host build",
         "observed": "2026-10-19"
       },
       {
         "class": "solution",
-        "days": 55,
+        "days": 56,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/rust-ui-dev/solution/android-network-change-contract.md#§20 step 5 (j44): what the Android Service's network callback owes EmbeddedHost::network_changed, and the wildcard-listener rule",
         "observed": "2026-10-09"
       },
       {
         "class": "solution",
-        "days": 40,
+        "days": 41,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/rust-ui-dev/solution/android-no-identity-key.md#Android's identity key -- opened or made under the Keystore since #414 (2026-10-24); what is still missing there",
         "observed": "2026-10-24"
       },
       {
         "class": "solution",
-        "days": 45,
+        "days": 46,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/rust-ui-dev/solution/android-spike-device.md#The two Android test devices (Samsung A40 of SPIKE-008/009, Pixel 9a for API 34+) and the facts a device run depends on; toolchain provisioning is devex-tooling's",
         "observed": "2026-10-19"
       },
       {
         "class": "solution",
-        "days": 47,
+        "days": 48,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/rust-ui-dev/solution/android17-internet-runtime-permission.md#On the Pixel 9a (Android 17, API 37) INTERNET is a runtime permission; ungranted, EmbeddedHost::start fails with EPERM",
         "observed": "2026-10-17"
       },
       {
         "class": "solution",
-        "days": 42,
+        "days": 43,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/rust-ui-dev/solution/card-parser-grammar-rule.md#chat-protocol's card classify must decide card-ness by the JSON grammar, not by what serde_json can represent; how (#351)",
         "observed": "2026-10-22"
       },
       {
         "class": "solution",
-        "days": 45,
+        "days": 46,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/rust-ui-dev/solution/ci-fonts-dejavu-only.md#InterWeave CI's rust job has only fonts-dejavu-core; a ui-slint layout test can pass here and fail there; reproduce with a DejaVu-only fontconfig",
         "observed": "2026-10-19"
       },
       {
         "class": "solution",
-        "days": 33,
+        "days": 34,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/rust-ui-dev/solution/cli-session-step-drops-updates.md#In apps/human-cli a Session::step clears what the step before it reported; a verb that steps while a Walk is open must hand each step to Walk::take_arrivals",
         "observed": "2026-10-31"
       },
       {
         "class": "solution",
-        "days": 57,
+        "days": 58,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/rust-ui-dev/solution/desktop-e2e-load-flakes.md#j15 -- how to reproduce desktop-e2e timeouts under load, and the send-without-step defect found (Peer::deliver)",
         "observed": "2026-10-07"
       },
       {
         "class": "solution",
-        "days": 55,
+        "days": 56,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/rust-ui-dev/solution/embedded-host-seam.md#the agreed seam between p2p-network-dev's embedded runtime (§20 step 1) and my Android Service, the human store and the audit sink",
         "observed": "2026-10-09"
       },
       {
         "class": "solution",
-        "days": 53,
+        "days": 54,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/rust-ui-dev/solution/endpoint-walk-effective-state.md#How the human client picks its endpoint since #261's persisted endpoint overlay — facade walks config order past EndpointDisabled; no admin.endpoints read (j70)",
         "observed": "2026-10-11"
       },
       {
         "class": "solution",
-        "days": 34,
+        "days": 35,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/rust-ui-dev/solution/feature-gated-body-clippy.md#a method whose whole body is cfg(feature) fails clippy unused_self in the featureless build; --all-targets hides it because dev-deps turn the feature on",
         "observed": "2026-10-30"
       },
       {
         "class": "solution",
-        "days": 43,
+        "days": 44,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/rust-ui-dev/solution/human-store-realistic-size.md#InterWeave human store sizing: 500 kept messages is realistic, 2000 already large; unread and unsent are marginal; 20k is out of scope",
         "observed": "2026-10-21"
       },
       {
         "class": "solution",
-        "days": 40,
+        "days": 41,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/rust-ui-dev/solution/j153-superseded-address-state.md#j153 (2026-10-24/25): add-a-peer superseded read-back built from #425 s5.7; branch state, what it proves, what is left (acceptance 10 hook, j157)",
         "observed": "2026-10-24"
       },
       {
         "class": "solution",
-        "days": 37,
+        "days": 38,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/rust-ui-dev/solution/j157-unasked-read-focus.md#j157 (2026-10-27): focus and Done when an unasked trust read decides a step-2 block; ux answers 01a17cd6/01a17cdb, the view-side move by focus-id",
         "observed": "2026-10-27"
       },
       {
         "class": "solution",
-        "days": 53,
+        "days": 31,
+        "horizon_days": 30,
+        "key": ".agent-fabric/memory/rust-ui-dev/solution/j197-admin-port-polls.md#desktop-e2e polls of the daemon must hold one admin port; per-turn opens exhaust the 4 admin slots under load (j197, PR #540)",
+        "observed": "2026-11-03"
+      },
+      {
+        "class": "solution",
+        "days": 31,
+        "horizon_days": 30,
+        "key": ".agent-fabric/memory/rust-ui-dev/solution/j198-identity-trace-lines.md#ui-trace vocabulary for identity/locked state (connectivity=, notice=, identity=, prompt=); supplied on for/p2p-network-dev-02/identity-trace",
+        "observed": "2026-11-03"
+      },
+      {
+        "class": "solution",
+        "days": 31,
+        "horizon_days": 30,
+        "key": ".agent-fabric/memory/rust-ui-dev/solution/j201-c3-discard-dialog.md#j201 C3 Back asks the discard dialog, pushed 90cd9adb on feat/j201 stacked on j199 c3bbb1c5; rides j199's PR; ux 01a1a33f added acceptance-15 items (j203)",
+        "observed": "2026-11-03"
+      },
+      {
+        "class": "solution",
+        "days": 31,
+        "horizon_days": 30,
+        "key": ".agent-fabric/memory/rust-ui-dev/solution/j202-show-all-my-words.md#j202 R2 'Show all my words' over 130 % font, built and pushed 2fbf0388 on feat/j202 stacked on j201; rides j199's PR; spec at #543 bfe71023 (ux REPLY 01a1a34f); no device run",
+        "observed": "2026-11-03"
+      },
+      {
+        "class": "solution",
+        "days": 31,
+        "horizon_days": 30,
+        "key": ".agent-fabric/memory/rust-ui-dev/solution/j203-acceptance-15-focus.md#j203 identity acceptance-15 focus rules pushed 11dc8a51 on feat/j203 (stacked on j202 393bb85e); IdScreen on the page, arrow probe, typing gated on picker; IdBack dropped for AddClose (j206)",
+        "observed": "2026-11-03"
+      },
+      {
+        "class": "solution",
+        "days": 31,
+        "horizon_days": 30,
+        "key": ".agent-fabric/memory/rust-ui-dev/solution/j204-identity-app-bar-arrow.md#j204 identity app bar back arrow — back_arrow() screen list, segment 0 = arrow then banner (banner-idx), pushed d0ff179d on feat/j204 stacked on j203",
+        "observed": "2026-11-03"
+      },
+      {
+        "class": "solution",
+        "days": 54,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/rust-ui-dev/solution/j53-keystore-adapter.md#j53 (§20 step 6) Keystore SeedCipher built on batch-2 branch; design, what is unverified, open ruling on the user-presence window",
         "observed": "2026-10-11"
       },
       {
         "class": "solution",
-        "days": 53,
+        "days": 54,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/rust-ui-dev/solution/j71-fleetdeck-linux-only.md#j71 FleetDeck Debian/Fedora-only: part 1 (release manifest test) merged as #20; part 2 is removing macOS/Windows code, scripts and docs",
         "observed": "2026-10-11"
       },
       {
         "class": "solution",
-        "days": 48,
+        "days": 49,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/rust-ui-dev/solution/j85-snackbar-closing-rule.md#ui-slint: one rule in Shared::push takes the snackbar off screen when an input that will close it is queued (SnackUp::closed_by); InterWeave #292",
         "observed": "2026-10-16"
       },
       {
         "class": "solution",
-        "days": 48,
+        "days": 49,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/rust-ui-dev/solution/j91-focus-ring-snackbar-time.md#j91 (2026-10-17): focus ring on every focusable (N2), snackbar time re-read on settings change (N3), notice button ink; Slint placed-child sizing trick",
         "observed": "2026-10-16"
       },
       {
         "class": "solution",
-        "days": 47,
+        "days": 48,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/rust-ui-dev/solution/j93-swipe-focus-rules.md#j93 (2026-10-17): #286's later swipe rules built on the j93 branch stacked on j91/#292 — Keep/Unkeep focus, focus when the snackbar closes under its Undo (UndoClosed), late Cancel after leaving",
         "observed": "2026-10-17"
       },
       {
         "class": "solution",
-        "days": 54,
+        "days": 55,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/rust-ui-dev/solution/labels-platform-values.md#decided key shape for the eight labels.rs values naming the transport daemon (Android has none) — implement on the j51 app-shell branch",
         "observed": "2026-10-10"
       },
       {
         "class": "solution",
-        "days": 48,
+        "days": 49,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/rust-ui-dev/solution/model-only-take-rerender.md#app-core ModelSide::turn renders once then takes: an action the model does alone (Hide, Undo, snackbar close, trust input) needs a render after the take or nothing redraws",
         "observed": "2026-10-16"
       },
       {
         "class": "solution",
-        "days": 38,
+        "days": 39,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/rust-ui-dev/solution/pixel-debug-key-not-mine.md#rust-ui-dev-02 has no Android debug keystore; the Pixel's InterWeave app is signed by another account's key, so install -r from here would be refused or wipe data",
         "observed": "2026-10-26"
       },
       {
         "class": "solution",
-        "days": 38,
+        "days": 39,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/rust-ui-dev/solution/poll-loop-deadline-first.md#In a test's poll loop, assert the deadline at the top of the body, before work that can make the loop condition true",
         "observed": "2026-10-26"
       },
       {
         "class": "solution",
-        "days": 44,
+        "days": 45,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/rust-ui-dev/solution/previous-build-axis-exists.md#Before saying InterWeave has no \"previous build\" for upgrade/rollback, read testing.md §Compatibility fixtures — a real one is built in CI",
         "observed": "2026-10-20"
       },
       {
         "class": "solution",
-        "days": 41,
+        "days": 42,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/rust-ui-dev/solution/recovery-warning-placement.md#Where the Android identity flow's pre-phrase statements go (R1/K1, not R2) and who edits the matrix row that cites their tests",
         "observed": "2026-10-23"
       },
       {
         "class": "solution",
-        "days": 39,
+        "days": 40,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/rust-ui-dev/solution/render-after-every-intent-breaks-desktop.md#app-core ModelSide::turn must not render again after every intent; that broke the desktop app's conversation opening (4 human_app e2e cases)",
         "observed": "2026-10-25"
       },
       {
         "class": "solution",
-        "days": 40,
+        "days": 41,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/rust-ui-dev/solution/slint-focus-new-element.md#A Slint control created by the render that requests focus on it misses the first focus-seq change; the snackbar \"undo\" focus key is cleared by the view",
         "observed": "2026-10-24"
       },
       {
         "class": "solution",
-        "days": 60,
+        "days": 61,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/rust-ui-dev/solution/stage-15-b2-pr178.md#Stage 15 B2+B3 = PR #178 (branch develop-qzapp/rust-ui-dev-01/feat/stage-15-desktop): app start-up/running + store v7 read_pairs; review history and SQLite lessons",
         "observed": "2026-10-04"
       },
       {
         "class": "solution",
-        "days": 62,
+        "days": 63,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/rust-ui-dev/solution/stage-15-client-reading-notes.md#What the remit's reading list (ADR-0039/0040, clients/human/*, plan §17-§18) means for the desktop client work from Stage 15 — the non-obvious points",
         "observed": "2026-10-02"
       },
       {
         "class": "solution",
-        "days": 57,
+        "days": 58,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/rust-ui-dev/solution/stage17-spikes-merged.md#SPIKE-008/009 device halves merged (#210, #214) and the human store's RETENTION 8 fix -- what landed and what each did not establish",
         "observed": "2026-10-07"
       },
       {
         "class": "solution",
-        "days": 55,
+        "days": 56,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/rust-ui-dev/solution/ui-slint-body-cache-tests.md#A views.rs test that loops over sources with one View must give each a distinct row — the view caches drawn bodies by ItemKey",
         "observed": "2026-10-09"
       },
       {
         "class": "solution",
-        "days": 53,
+        "days": 54,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/rust-ui-dev/solution/ui-slint-embedded-image-decoder.md#An @image-url in InterWeave's app.slint needs i-slint-core image-decoders, which only backends turn on; workspace CI hides a featureless ui-slint build failure",
         "observed": "2026-10-11"
       },
       {
         "class": "solution",
-        "days": 48,
+        "days": 49,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/ux-designer/solution/solution-carried-2026-10-24.md#Which message kinds the InterWeave human client shows and which per-row actions each has — the base for any gesture/swipe design",
         "observed": "2026-10-16"
@@ -3290,25 +3318,35 @@
       "host": "develop-qzapp",
       "observed": "2026-11-10"
     },
-    ".agent-fabric/memory/language-culture/solution/conditional-mark-is-two-keys.md#A mark (ellipsis, suffix) a spec adds to a string only in some cases makes two keys, never an appended character": {
-      "agent": "language-culture-en",
-      "host": "develop-qzapp",
-      "observed": "2026-11-04"
-    },
     ".agent-fabric/memory/language-culture/solution/gzapi-brand-name.md#In decks for Georgian readers the product and company are \"Gzapi\"; \"Gzapp\" only abroad; gzapp.decks AGENTS.md is older than this": {
       "agent": "language-culture-en",
       "host": "develop-qzapp",
       "observed": "2026-12-02"
     },
-    ".agent-fabric/memory/language-culture/solution/interweave-copy-controls-snackbars.md#InterWeave labels.rs: how copy names controls, retries, Undo snackbars, dialogs, paths and screen-reader places": {
+    ".agent-fabric/memory/language-culture/solution/interweave-copy-controls-snackbars.md#InterWeave labels.rs: how copy names controls, retries, Undo snackbars, dialogs, paths, conditional marks and screen-reader-only keys": {
       "agent": "language-culture-en",
       "host": "develop-qzapp",
-      "observed": "2026-11-06"
+      "observed": "2026-12-04"
     },
-    ".agent-fabric/memory/language-culture/solution/interweave-copy-state-and-failure-texts.md#InterWeave labels.rs: wording of state, refusal and failure texts — hedges, \"still\", \"this attempt\", direction-free and session-bound rows": {
+    ".agent-fabric/memory/language-culture/solution/interweave-copy-next-screen-and-steps.md#InterWeave labels.rs: name the next screen by what it asks, the place a step deletes, a placeholder name against the shown name": {
       "agent": "language-culture-en",
       "host": "develop-qzapp",
-      "observed": "2026-11-03"
+      "observed": "2026-12-04"
+    },
+    ".agent-fabric/memory/language-culture/solution/interweave-copy-start-failures.md#InterWeave labels.rs: a refusal says it did not start, a failed service start, go online, a start not owed, the refused-before-start family": {
+      "agent": "language-culture-en",
+      "host": "develop-qzapp",
+      "observed": "2026-12-04"
+    },
+    ".agent-fabric/memory/language-culture/solution/interweave-copy-state-and-failure-texts.md#InterWeave labels.rs: state and failure texts, hedges, still, this attempt, changes not saved, nothing saved, taken effect": {
+      "agent": "language-culture-en",
+      "host": "develop-qzapp",
+      "observed": "2026-12-04"
+    },
+    ".agent-fabric/memory/language-culture/solution/interweave-copy-words-against-states.md#InterWeave labels.rs: a word checked against every state, open read as a list, succeeded is not answered": {
+      "agent": "language-culture-en",
+      "host": "develop-qzapp",
+      "observed": "2026-12-04"
     },
     ".agent-fabric/memory/language-culture/solution/interweave-glossary-placement.md#Where InterWeave's person-facing glossary lives, how it is shaped and committed, and the platform split for daemon texts": {
       "agent": "language-culture-en",
@@ -3330,85 +3368,165 @@
       "host": "develop-qzapp",
       "observed": "2026-11-13"
     },
-    ".agent-fabric/memory/language-culture/solution/interweave-terms-taken-words.md#InterWeave words already taken by an action, a screen or a spec term: kept, sender, restore, under, layout, identity, merged": {
+    ".agent-fabric/memory/language-culture/solution/interweave-terms-android-notes.md#InterWeave Android spec terms: hold and held, focus, let go, each a taken word or a word with two senses": {
       "agent": "language-culture-en",
       "host": "develop-qzapp",
-      "observed": "2026-12-03"
+      "observed": "2026-12-04"
+    },
+    ".agent-fabric/memory/language-culture/solution/interweave-terms-android-read-and-words.md#InterWeave Android spec terms: read back is an operation, words means phrase words, below collides with a list, a PeerId is derived": {
+      "agent": "language-culture-en",
+      "host": "develop-qzapp",
+      "observed": "2026-12-04"
+    },
+    ".agent-fabric/memory/language-culture/solution/interweave-terms-android-start-switch.md#InterWeave Android spec terms: start is taken, a refused start is not a screen, switch is Switch Access, window has two senses": {
+      "agent": "language-culture-en",
+      "host": "develop-qzapp",
+      "observed": "2026-12-04"
+    },
+    ".agent-fabric/memory/language-culture/solution/interweave-terms-layout-words.md#InterWeave layout words: say rows, not layout, beside the layouts, and name both layouts": {
+      "agent": "language-culture-en",
+      "host": "develop-qzapp",
+      "observed": "2026-12-04"
+    },
+    ".agent-fabric/memory/language-culture/solution/interweave-terms-taken-words.md#InterWeave taken words: kept, sender, restore, under, identity, merged": {
+      "agent": "language-culture-en",
+      "host": "develop-qzapp",
+      "observed": "2026-12-04"
     },
     ".agent-fabric/memory/language-culture/solution/per-identity-trust-strings.md#InterWeave copy after ADR-0067 (trust per identity): every trust string has an As form naming the identity in front; how copy names identities (added, replaced)": {
       "agent": "language-culture-en",
       "host": "develop-qzapp",
       "observed": "2026-12-03"
     },
-    ".agent-fabric/memory/language-culture/solution/read-back-is-an-operation.md#in the Android identity spec \"read back\" is the app reopening the record after a write; a person \"reads each word\", never \"reads the words back\"": {
-      "agent": "language-culture-en",
-      "host": "develop-qzapp",
-      "observed": "2026-11-16"
-    },
     ".agent-fabric/memory/language-culture/solution/solution-carried-2026-10-10.md#The English conventions and glossary the InterWeave human client's copy holds (labels.rs), set at the first read 2026-10-09": {
       "agent": "language-culture-en",
       "host": "develop-qzapp",
       "observed": "2026-12-02"
-    },
-    ".agent-fabric/memory/language-culture/solution/window-has-two-senses.md#In the Android design notes, \"the window\" is both the 60 s authentication window and the app window; name the time sense": {
-      "agent": "language-culture-en",
-      "host": "develop-qzapp",
-      "observed": "2026-11-05"
-    },
-    ".agent-fabric/memory/language-culture/solution/words-means-phrase-words.md#In the identity note \"words\" means the recovery phrase's words; quoted into another design note it must say \"the phrase's words\"": {
-      "agent": "language-culture-en",
-      "host": "develop-qzapp",
-      "observed": "2026-11-12"
-    },
-    ".agent-fabric/memory/language-culture/workflow/at-once-reads-as-together.md#In spec prose, \"an Enter pressed at once\" reads as \"at the same time\"; write \"right after X opens\" (#693 j336)": {
-      "agent": "language-culture-en",
-      "host": "develop-qzapp",
-      "observed": "2026-11-17"
-    },
-    ".agent-fabric/memory/language-culture/workflow/bare-section-ref-names-its-spec.md#in a design spec, a bare \"§N\" means the spec's own section; one that means another spec's must name it; check every new § against its target": {
-      "agent": "language-culture-en",
-      "host": "develop-qzapp",
-      "observed": "2026-10-25"
-    },
-    ".agent-fabric/memory/language-culture/workflow/below-list-collides.md#\"the list below\" in the Android identity note collides with \"the full list\" screen; say \"the focus rules below\"": {
-      "agent": "language-culture-en",
-      "host": "develop-qzapp",
-      "observed": "2026-11-12"
     },
     ".agent-fabric/memory/language-culture/workflow/cold-read-on-sonnet.md#Cold reads are Explore dispatches on model sonnet, not opus (since 2026-10-10)": {
       "agent": "language-culture-en",
       "host": "develop-qzapp",
       "observed": "2026-10-10"
     },
-    ".agent-fabric/memory/language-culture/workflow/cold-read.md#how my English cold read is dispatched (Explore on sonnet) and what it catches or misses when it has only the text and the rules": {
+    ".agent-fabric/memory/language-culture/workflow/cold-read.md#how my English cold read is dispatched (Explore on a lighter model) and what it catches or misses when it has only the text and the rules": {
       "agent": "language-culture-en",
       "host": "develop-qzapp",
-      "observed": "2026-12-03"
+      "observed": "2026-12-04"
+    },
+    ".agent-fabric/memory/language-culture/workflow/commits-rewrap-trailers-replies.md#commits: rewrap before commit, trailers in one paragraph, a review fix needs answers, check the commit before the reply": {
+      "agent": "language-culture-en",
+      "host": "develop-qzapp",
+      "observed": "2026-12-04"
+    },
+    ".agent-fabric/memory/language-culture/workflow/en-claims-hold-on-every-path.md#a claim holds on every path: a lifted blocker, observed apart from expected, a hold, a subset text, runs named in two places": {
+      "agent": "language-culture-en",
+      "host": "develop-qzapp",
+      "observed": "2026-12-04"
+    },
+    ".agent-fabric/memory/language-culture/workflow/en-conditions-kept-whole.md#a wording pass never narrows or widens a condition: else branches, quoted conditions, a condition over two rules, a hypothetical's if, a note's says": {
+      "agent": "language-culture-en",
+      "host": "develop-qzapp",
+      "observed": "2026-12-04"
+    },
+    ".agent-fabric/memory/language-culture/workflow/en-counts-and-quantifiers.md#another read as one more, every as each, each made at two versions, twice as presses, at most beside uncounted time": {
+      "agent": "language-culture-en",
+      "host": "develop-qzapp",
+      "observed": "2026-12-04"
     },
     ".agent-fabric/memory/language-culture/workflow/en-edits-move-nearby-meaning.md#an inserted, moved, replaced or merged sentence changes what the text around it means; reread the neighbours, quantifiers, brackets and claims": {
       "agent": "language-culture-en",
       "host": "develop-qzapp",
       "observed": "2026-12-03"
     },
+    ".agent-fabric/memory/language-culture/workflow/en-edits-move-nearby-meaning.md#an insertion or a moved sentence changes the sentences around it: the next item, the next sentence, so do, the one exception, a citation": {
+      "agent": "language-culture-en",
+      "host": "develop-qzapp",
+      "observed": "2026-12-04"
+    },
     ".agent-fabric/memory/language-culture/workflow/en-lists-and-cases.md#how a list of cases or items is written so each item reads alone: frames, catch-alls, pairs, open lists, one named example, neither/other than": {
       "agent": "language-culture-en",
       "host": "develop-qzapp",
       "observed": "2026-12-03"
     },
-    ".agent-fabric/memory/language-culture/workflow/en-new-case-rechecks-its-rule.md#a case added to or moved in a spec rule: reread the heading, the frame, the catch-all, the reason clause and every claim that must hold for it": {
+    ".agent-fabric/memory/language-culture/workflow/en-lists-and-cases.md#lists in my English: a frame in a mixed list, a catch-all names its set, pairs with their rows, an order colon, participle entries, open lists": {
       "agent": "language-culture-en",
       "host": "develop-qzapp",
-      "observed": "2026-12-03"
+      "observed": "2026-12-04"
+    },
+    ".agent-fabric/memory/language-culture/workflow/en-names-and-garden-paths.md#dark and light, bare held, a mode name mid-sentence, a reduced relative, an action verb before a name, not repeated: phrases that parse two ways": {
+      "agent": "language-culture-en",
+      "host": "develop-qzapp",
+      "observed": "2026-12-04"
+    },
+    ".agent-fabric/memory/language-culture/workflow/en-new-case-rechecks-its-rule.md#a new or moved case: reread the catch-all, the label, the reason clause, the heading, the row trigger and an at-once frame": {
+      "agent": "language-culture-en",
+      "host": "develop-qzapp",
+      "observed": "2026-12-04"
+    },
+    ".agent-fabric/memory/language-culture/workflow/en-one-case-and-sub-list-frames.md#one example read as the only case, neither naming its acts, an exclusion read as a contrast, a sub-list frame that must hold every item": {
+      "agent": "language-culture-en",
+      "host": "develop-qzapp",
+      "observed": "2026-12-04"
     },
     ".agent-fabric/memory/language-culture/workflow/en-only-and-quantifiers.md#\"only\", \"another\", \"every\", \"each\", \"twice\", \"at most\", \"not fully\": where each reads two ways, and the wording that reads one": {
       "agent": "language-culture-en",
       "host": "develop-qzapp",
       "observed": "2026-12-02"
     },
-    ".agent-fabric/memory/language-culture/workflow/frame-does-not-cross-lines.md#a conditional header (\"If you accept, ...\") does not set the tense of the lines listed under it; a bare participle there reads as done": {
+    ".agent-fabric/memory/language-culture/workflow/en-only-and-quantifiers.md#only and partial negation: only over two verbs, only stops, only to, only within a flow, a reason after only, not fully in a state text": {
       "agent": "language-culture-en",
       "host": "develop-qzapp",
-      "observed": "2026-10-25"
+      "observed": "2026-12-04"
+    },
+    ".agent-fabric/memory/language-culture/workflow/en-or-pairs-and-frames.md#or-pairs and colon frames: say or both, one moment per or, a trailing clause over a pair, a frame ends at its full stop and its line": {
+      "agent": "language-culture-en",
+      "host": "develop-qzapp",
+      "observed": "2026-12-04"
+    },
+    ".agent-fabric/memory/language-culture/workflow/en-ordinals-and-figures-name-targets.md#an ordinal names its branch and variant, a time names the switch it counts from, figures in brackets name their shapes": {
+      "agent": "language-culture-en",
+      "host": "develop-qzapp",
+      "observed": "2026-12-04"
+    },
+    ".agent-fabric/memory/language-culture/workflow/en-phrases-read-two-ways.md#idioms and verbs a second-language reader misreads: at once, may, but as except, stands for, finds itself, for now, leaves them": {
+      "agent": "language-culture-en",
+      "host": "develop-qzapp",
+      "observed": "2026-12-04"
+    },
+    ".agent-fabric/memory/language-culture/workflow/en-pointers-name-their-target.md#a this, that or it in my English is replaced by the name of what it points to: that X, that bullet, this bullet, X's run": {
+      "agent": "language-culture-en",
+      "host": "develop-qzapp",
+      "observed": "2026-12-04"
+    },
+    ".agent-fabric/memory/language-culture/workflow/en-qualifiers-are-claims.md#an appositive, a qualifier or a word a record ruled is a claim in a wording pass: keep it, or ask its author": {
+      "agent": "language-culture-en",
+      "host": "develop-qzapp",
+      "observed": "2026-12-04"
+    },
+    ".agent-fabric/memory/language-culture/workflow/en-references-name-their-section.md#a bare section number, the check, an exception, a locator, a before: each reference names its spec, check, rule or text": {
+      "agent": "language-culture-en",
+      "host": "develop-qzapp",
+      "observed": "2026-12-04"
+    },
+    ".agent-fabric/memory/language-culture/workflow/en-rewrites-keep-their-claims.md#a rewrite or a merge resolution can drop a named referent, widen a quantifier or drop a claim; carried wording against a new claim": {
+      "agent": "language-culture-en",
+      "host": "develop-qzapp",
+      "observed": "2026-12-04"
+    },
+    ".agent-fabric/memory/language-culture/workflow/en-split-and-joined-sentences.md#a full stop inside a semicolon list, and a split clause that must not start with so": {
+      "agent": "language-culture-en",
+      "host": "develop-qzapp",
+      "observed": "2026-12-04"
+    },
+    ".agent-fabric/memory/language-culture/workflow/en-time-words-read-two-ways.md#last under wraparound, until without an end, again with a new thing, since, a lock, an automatic outcome: time words read two ways": {
+      "agent": "language-culture-en",
+      "host": "develop-qzapp",
+      "observed": "2026-12-04"
+    },
+    ".agent-fabric/memory/language-culture/workflow/en-turn-on-off-with-a-name.md#turn on/off next to a person's display name reads as an idiom about the person; put the noun (the identity) between them": {
+      "agent": "language-culture-en",
+      "host": "develop-qzapp",
+      "observed": "2026-12-03"
     },
     ".agent-fabric/memory/language-culture/workflow/gzapp-english-holder.md#I hold English (en-US) in gzapp too, since 2026-10-10; how a gzapp en-US supply is delivered and validated from this account": {
       "agent": "language-culture-en",
@@ -3420,150 +3538,70 @@
       "host": "develop-qzapp",
       "observed": "2026-11-09"
     },
-    ".agent-fabric/memory/language-culture/workflow/had-focus-not-held-focus.md#beside \"held\" controls (identity §8), a control \"had focus\", never \"held focus\"; a fallback named only in history needs \"that fallback\" after it is stated": {
+    ".agent-fabric/memory/language-culture/workflow/gzcoord-messages-and-watch.md#GZCoord: read why the watch ended, the message's first line, write the message file with Write, no reports on others' PRs": {
       "agent": "language-culture-en",
       "host": "develop-qzapp",
-      "observed": "2026-11-16"
-    },
-    ".agent-fabric/memory/language-culture/workflow/held-and-waits-read-as-queued.md#\"Back waits\" and \"an input the check holds\" read as deferred or buffered; write \"does nothing until the result\"": {
-      "agent": "language-culture-en",
-      "host": "develop-qzapp",
-      "observed": "2026-11-16"
-    },
-    ".agent-fabric/memory/language-culture/workflow/held-input-not-no-input.md#spec prose on input during a blocking step: say \"holds input\", never \"takes no input\", beside \"never lost\"": {
-      "agent": "language-culture-en",
-      "host": "develop-qzapp",
-      "observed": "2026-11-12"
+      "observed": "2026-12-04"
     },
     ".agent-fabric/memory/language-culture/workflow/holder-addenda-installed.md#My English-holder charter and brief addenda (agent-fabric ADR-060) live in my store, not the shared charter; edit them through fabric-coordinator": {
       "agent": "language-culture-en",
       "host": "develop-qzapp",
       "observed": "2026-12-02"
     },
-    ".agent-fabric/memory/language-culture/workflow/inclusive-or-says-or-both.md#a condition meaning \"either or both\" is written \"X or Y, or both\"; a bare \"or\" reads as one only to a second-language reader": {
+    ".agent-fabric/memory/language-culture/workflow/interweave-key-text-and-readme-checks.md#InterWeave keys: find stale rows by script, read one text in each place it shows, check a README claim against the script": {
       "agent": "language-culture-en",
       "host": "develop-qzapp",
-      "observed": "2026-11-12"
+      "observed": "2026-12-04"
     },
-    ".agent-fabric/memory/language-culture/workflow/interweave-key-wording-checks.md#checks before wording an InterWeave strings key or a text one tool ships: every Where-cell case, same text under another key, the design table, the code": {
+    ".agent-fabric/memory/language-culture/workflow/interweave-key-wording-checks.md#InterWeave keys: check a word against the Where cell, a new string with the same text as another, a key draft against the design table": {
       "agent": "language-culture-en",
       "host": "develop-qzapp",
-      "observed": "2026-12-03"
+      "observed": "2026-12-04"
+    },
+    ".agent-fabric/memory/language-culture/workflow/interweave-test-step-prose.md#InterWeave test steps: a blocked check, checked beside the check, every value a step reads, inner runs, the cited section, a multipart step": {
+      "agent": "language-culture-en",
+      "host": "develop-qzapp",
+      "observed": "2026-12-04"
     },
     ".agent-fabric/memory/language-culture/workflow/interweave-test-step-prose.md#wording of test steps and run records in InterWeave design/ specs: checks, runs, counts, predicted results, log and trace lines, cited sections": {
       "agent": "language-culture-en",
       "host": "develop-qzapp",
       "observed": "2026-12-03"
     },
-    ".agent-fabric/memory/language-culture/workflow/job-copy-before-work.md#check a job's recorded working copy against its project before working it; a mismatch blocks the commit": {
+    ".agent-fabric/memory/language-culture/workflow/interweave-test-step-results-and-logs.md#InterWeave test steps: counts name their unit, a predicted result, the log's own words, runs per client, words that collide, trace line order": {
       "agent": "language-culture-en",
       "host": "develop-qzapp",
-      "observed": "2026-11-14"
+      "observed": "2026-12-04"
     },
-    ".agent-fabric/memory/language-culture/workflow/keep-else-whole.md#In a spec's English pass, never reword an \"else\" branch into a narrower named condition; that changes behaviour": {
+    ".agent-fabric/memory/language-culture/workflow/jobs-messages-and-memory.md#jobs: the next job in a fresh session, a go-ahead or widening request is its own job, a hold mid-pass, a met request still answered": {
       "agent": "language-culture-en",
       "host": "develop-qzapp",
-      "observed": "2026-10-25"
+      "observed": "2026-12-04"
     },
-    ".agent-fabric/memory/language-culture/workflow/last-under-wraparound.md#Where an order wraps around, \"last empty position\" reads as the highest-numbered one; write \"only remaining empty\"": {
+    ".agent-fabric/memory/language-culture/workflow/jobs-notes-and-copies.md#jobs: read the notes before redoing a job, stand in the job's copy before work, a memory description must parse": {
       "agent": "language-culture-en",
       "host": "develop-qzapp",
-      "observed": "2026-11-12"
-    },
-    ".agent-fabric/memory/language-culture/workflow/leaves-them-reads-two-ways.md#\"X leaves them\" reads as \"goes away from them\" or \"keeps them in place\"; write \"does not remove them\"": {
-      "agent": "language-culture-en",
-      "host": "develop-qzapp",
-      "observed": "2026-11-13"
-    },
-    ".agent-fabric/memory/language-culture/workflow/mode-name-mid-sentence.md#\"had the mode stay reachable\" parses as causative; write \"was in stay-reachable mode\"; a passive refusal is not the process's act": {
-      "agent": "language-culture-en",
-      "host": "develop-qzapp",
-      "observed": "2026-11-13"
-    },
-    ".agent-fabric/memory/language-culture/workflow/name-the-referent.md#a \"that\"/\"which\"/\"it\" after two clauses, or before text a screen reader reads next, is replaced by the noun it means": {
-      "agent": "language-culture-en",
-      "host": "develop-qzapp",
-      "observed": "2026-10-25"
-    },
-    ".agent-fabric/memory/language-culture/workflow/no-reports-on-others-prs.md#Do not report the status, counts or readiness of pull requests I do not own": {
-      "agent": "language-culture-en",
-      "host": "develop-qzapp",
-      "observed": "2026-11-17"
-    },
-    ".agent-fabric/memory/language-culture/workflow/notes-before-redoing-a-job.md#read the day's notes for a job before starting it; a held commit may be saved as a patch with a promised next step": {
-      "agent": "language-culture-en",
-      "host": "develop-qzapp",
-      "observed": "2026-11-12"
-    },
-    ".agent-fabric/memory/language-culture/workflow/pair-figures-name-their-shapes.md#\"(X s and Y s)\" after two named items: pair each figure with its name, checked against the record; \"the build\" is the app in design/ §10": {
-      "agent": "language-culture-en",
-      "host": "develop-qzapp",
-      "observed": "2026-11-14"
-    },
-    ".agent-fabric/memory/language-culture/workflow/qualifier-is-a-claim.md#adding a qualifier to a noun (\"the size\" -> \"the size in bytes\") picks one meaning; check it against the text's facts before adding it": {
-      "agent": "language-culture-en",
-      "host": "develop-qzapp",
-      "observed": "2026-11-14"
-    },
-    ".agent-fabric/memory/language-culture/workflow/quote-a-condition-verbatim.md#where a record restates a spec's condition, quote it word for word; a clarifying paraphrase narrows it": {
-      "agent": "language-culture-en",
-      "host": "develop-qzapp",
-      "observed": "2026-10-26"
-    },
-    ".agent-fabric/memory/language-culture/workflow/reduced-relative-garden-path.md#\"the thread step 2 names\" reads as a noun \"thread step 2\"; add \"that\" when a numbered name follows a noun": {
-      "agent": "language-culture-en",
-      "host": "develop-qzapp",
-      "observed": "2026-11-13"
-    },
-    ".agent-fabric/memory/language-culture/workflow/refused-start-not-screen.md#In InterWeave's Android notes, a start is refused and R (or K) stays; never \"R is refused\" or \"R's start\"": {
-      "agent": "language-culture-en",
-      "host": "develop-qzapp",
-      "observed": "2026-11-10"
+      "observed": "2026-12-04"
     },
     ".agent-fabric/memory/language-culture/workflow/second-job-commit-refused.md#after a delivered job, a later job's REPLY can still go out in the same session but its commit cannot; plan for a fresh session before the pass (j498/j499)": {
       "agent": "language-culture-en",
       "host": "develop-qzapp",
       "observed": "2026-12-03"
     },
-    ".agent-fabric/memory/language-culture/workflow/spoken-only-key.md#a key heard only by a screen reader, in the middle of text — lowercase, no brackets, and ask the build for a pause around it": {
-      "agent": "language-culture-en",
-      "host": "develop-qzapp",
-      "observed": "2026-11-07"
-    },
-    ".agent-fabric/memory/language-culture/workflow/start-is-a-taken-word.md#In InterWeave's Android notes \"start\" is the service session; say \"from zero\" for a restarted timer, \"service start\" for the process": {
-      "agent": "language-culture-en",
-      "host": "develop-qzapp",
-      "observed": "2026-11-15"
-    },
     ".agent-fabric/memory/language-culture/workflow/supply-branches-and-commits.md#how I base, redo, commit, push and sweep a for/ supply branch: moved heads, held patches, trailers, line width, remote sha, which branches to delete": {
       "agent": "language-culture-en",
       "host": "develop-qzapp",
       "observed": "2026-12-03"
     },
-    ".agent-fabric/memory/language-culture/workflow/taken-effect-not-in-force.md#InterWeave copy says a setting change \"has taken effect\", not \"is in force\"; design prose keeps \"in force\"": {
+    ".agent-fabric/memory/language-culture/workflow/supply-branches-and-commits.md#supply branches: for/ bases that move, the base commit, a folded or superseded branch, a stray main merge, a sweep loop": {
       "agent": "language-culture-en",
       "host": "develop-qzapp",
-      "observed": "2026-11-10"
+      "observed": "2026-12-04"
     },
-    ".agent-fabric/memory/language-culture/workflow/the-check-names-its-check.md#a bare \"the check\" in a spec's carry list, beside other checks, names which one; rename my own \"the check that ...\" first": {
+    ".agent-fabric/memory/language-culture/workflow/supply-head-moves-and-held-patches.md#supply work: the head moved mid-pass, a held patch after the head moved, a change widened before its commit": {
       "agent": "language-culture-en",
       "host": "develop-qzapp",
-      "observed": "2026-11-16"
-    },
-    ".agent-fabric/memory/language-culture/workflow/watch-ended-read-it.md#a completed inbox watch is a delivery to read at once; never report the watch as running without checking": {
-      "agent": "language-culture-en",
-      "host": "develop-qzapp",
-      "observed": "2026-11-17"
-    },
-    ".agent-fabric/memory/language-culture/workflow/word-against-every-state.md#a string shown or spoken beside a message status is read with every state of that status; no tense or verb may claim delivery": {
-      "agent": "language-culture-en",
-      "host": "develop-qzapp",
-      "observed": "2026-10-27"
-    },
-    ".agent-fabric/memory/language-culture/workflow/workflow-carried-2026-10-10.md#How the English cold read behaves when given only the text and the rules — what it catches and what to check before taking a finding": {
-      "agent": "language-culture-en",
-      "host": "develop-qzapp",
-      "observed": "2026-11-05"
+      "observed": "2026-12-04"
     },
     ".agent-fabric/memory/p2p-network-dev/solution/a-load-time-read-must-not-take-the-locks-refusal.md#Adding a state-dir file read to ProfileConfig::load (before the lock) — classify whose failure it is by lstat of the entry, or the read steals the lock's directory refusal and its exit code": {
       "agent": "p2p-network-dev-01",
@@ -7523,177 +7561,36 @@
   },
   "shared_slices": 0,
   "shared_topics": [],
-  "stamp": "2026-12-03",
+  "stamp": "2026-12-04",
   "superseded_harvests": [],
   "telemetry": {
     "language-culture": {
-      "admitted": 30,
-      "candidates": 30,
+      "admitted": 54,
+      "candidates": 54,
       "merged_into_existing": 0,
-      "observations_in": 30,
+      "observations_in": 54,
       "rejected": 0
     }
   },
   "telemetry_sources": {
     "language-culture-en@develop-qzapp": {
       "language-culture": {
-        "admitted": 30,
-        "candidates": 30,
+        "admitted": 54,
+        "candidates": 54,
         "merged_into_existing": 0,
-        "observations_in": 30,
+        "observations_in": 54,
         "rejected": 0
       }
     }
   },
   "title_collisions": [],
   "titles_one_lined": [],
-  "unresolved_links": [
-    {
-      "heading": "InterWeave words already taken by an action, a screen or a spec term: kept, sender, restore, under, layout, identity, merged",
-      "in": "link",
-      "slice": ".agent-fabric/memory/language-culture/solution/interweave-terms-taken-words.md",
-      "target": "en-conditions-kept-whole",
-      "why": "no such topic"
-    },
-    {
-      "heading": "InterWeave words already taken by an action, a screen or a spec term: kept, sender, restore, under, layout, identity, merged",
-      "in": "link",
-      "slice": ".agent-fabric/memory/language-culture/solution/interweave-terms-taken-words.md",
-      "target": "interweave-terms-android-notes",
-      "why": "no such topic"
-    },
-    {
-      "heading": "InterWeave words already taken by an action, a screen or a spec term: kept, sender, restore, under, layout, identity, merged",
-      "in": "link",
-      "slice": ".agent-fabric/memory/language-culture/solution/interweave-terms-taken-words.md",
-      "target": "en-pointers-name-their-target",
-      "why": "no such topic"
-    },
-    {
-      "heading": "an inserted, moved, replaced or merged sentence changes what the text around it means; reread the neighbours, quantifiers, brackets and claims",
-      "in": "link",
-      "slice": ".agent-fabric/memory/language-culture/workflow/en-edits-move-nearby-meaning.md",
-      "target": "en-pointers-name-their-target",
-      "why": "no such topic"
-    },
-    {
-      "heading": "an inserted, moved, replaced or merged sentence changes what the text around it means; reread the neighbours, quantifiers, brackets and claims",
-      "in": "link",
-      "slice": ".agent-fabric/memory/language-culture/workflow/en-edits-move-nearby-meaning.md",
-      "target": "en-conditions-kept-whole",
-      "why": "no such topic"
-    },
-    {
-      "heading": "how a list of cases or items is written so each item reads alone: frames, catch-alls, pairs, open lists, one named example, neither/other than",
-      "in": "link",
-      "slice": ".agent-fabric/memory/language-culture/workflow/en-lists-and-cases.md",
-      "target": "en-conditions-kept-whole",
-      "why": "no such topic"
-    },
-    {
-      "heading": "how a list of cases or items is written so each item reads alone: frames, catch-alls, pairs, open lists, one named example, neither/other than",
-      "in": "link",
-      "slice": ".agent-fabric/memory/language-culture/workflow/en-lists-and-cases.md",
-      "target": "en-pointers-name-their-target",
-      "why": "no such topic"
-    },
-    {
-      "heading": "a case added to or moved in a spec rule: reread the heading, the frame, the catch-all, the reason clause and every claim that must hold for it",
-      "in": "link",
-      "slice": ".agent-fabric/memory/language-culture/workflow/en-new-case-rechecks-its-rule.md",
-      "target": "en-conditions-kept-whole",
-      "why": "no such topic"
-    },
-    {
-      "heading": "\"only\", \"another\", \"every\", \"each\", \"twice\", \"at most\", \"not fully\": where each reads two ways, and the wording that reads one",
-      "in": "link",
-      "slice": ".agent-fabric/memory/language-culture/workflow/en-only-and-quantifiers.md",
-      "target": "en-pointers-name-their-target",
-      "why": "no such topic"
-    },
-    {
-      "heading": "\"only\", \"another\", \"every\", \"each\", \"twice\", \"at most\", \"not fully\": where each reads two ways, and the wording that reads one",
-      "in": "link",
-      "slice": ".agent-fabric/memory/language-culture/workflow/en-only-and-quantifiers.md",
-      "target": "en-phrases-read-two-ways",
-      "why": "no such topic"
-    },
-    {
-      "heading": "\"only\", \"another\", \"every\", \"each\", \"twice\", \"at most\", \"not fully\": where each reads two ways, and the wording that reads one",
-      "in": "link",
-      "slice": ".agent-fabric/memory/language-culture/workflow/en-only-and-quantifiers.md",
-      "target": "en-conditions-kept-whole",
-      "why": "no such topic"
-    },
-    {
-      "heading": "My English-holder charter and brief addenda (agent-fabric ADR-060) live in my store, not the shared charter; edit them through fabric-coordinator",
-      "in": "link",
-      "slice": ".agent-fabric/memory/language-culture/workflow/holder-addenda-installed.md",
-      "target": "en-conditions-kept-whole",
-      "why": "no such topic"
-    },
-    {
-      "heading": "checks before wording an InterWeave strings key or a text one tool ships: every Where-cell case, same text under another key, the design table, the code",
-      "in": "link",
-      "slice": ".agent-fabric/memory/language-culture/workflow/interweave-key-wording-checks.md",
-      "target": "en-pointers-name-their-target",
-      "why": "no such topic"
-    },
-    {
-      "heading": "wording of test steps and run records in InterWeave design/ specs: checks, runs, counts, predicted results, log and trace lines, cited sections",
-      "in": "link",
-      "slice": ".agent-fabric/memory/language-culture/workflow/interweave-test-step-prose.md",
-      "target": "en-pointers-name-their-target",
-      "why": "no such topic"
-    },
-    {
-      "heading": "wording of test steps and run records in InterWeave design/ specs: checks, runs, counts, predicted results, log and trace lines, cited sections",
-      "in": "link",
-      "slice": ".agent-fabric/memory/language-culture/workflow/interweave-test-step-prose.md",
-      "target": "en-conditions-kept-whole",
-      "why": "no such topic"
-    },
-    {
-      "heading": "wording of test steps and run records in InterWeave design/ specs: checks, runs, counts, predicted results, log and trace lines, cited sections",
-      "in": "link",
-      "slice": ".agent-fabric/memory/language-culture/workflow/interweave-test-step-prose.md",
-      "target": "interweave-terms-android-notes",
-      "why": "no such topic"
-    },
-    {
-      "heading": "after a delivered job, a later job's REPLY can still go out in the same session but its commit cannot; plan for a fresh session before the pass (j498/j499)",
-      "in": "link",
-      "slice": ".agent-fabric/memory/language-culture/workflow/second-job-commit-refused.md",
-      "target": "jobs-messages-and-memory",
-      "why": "no such topic"
-    },
-    {
-      "heading": "how I base, redo, commit, push and sweep a for/ supply branch: moved heads, held patches, trailers, line width, remote sha, which branches to delete",
-      "in": "link",
-      "slice": ".agent-fabric/memory/language-culture/workflow/supply-branches-and-commits.md",
-      "target": "jobs-messages-and-memory",
-      "why": "no such topic"
-    },
-    {
-      "heading": "two English phrases that read two ways in design/ prose — \"only once\" and \"X, that is Y\"",
-      "in": "link",
-      "slice": "operator/memory/domains/language-culture/domain/that-is-and-only-once.md",
-      "target": "interweave-spec-prose-wording",
-      "why": "other corpus"
-    },
-    {
-      "heading": "names a person types (contact names) are never joined into one list string; a name holding \"and\" or a comma reads as more people",
-      "in": "link",
-      "slice": "operator/memory/domains/language-culture/domain/typed-names-not-joined.md",
-      "target": "solution-carried-2026-10-10",
-      "why": "other corpus"
-    }
-  ],
+  "unresolved_links": [],
   "watermarks": {
     "architect-cto-01@develop-qzapp": 1794909703301,
     "develop-qzapp": 1789652045613,
     "devex-tooling@develop-qzapp": 1794806659259,
-    "language-culture-en@develop-qzapp": 1796248110999,
+    "language-culture-en@develop-qzapp": 1796329997595,
     "p2p-network-dev-01@develop-qzapp": 1794905716408,
     "p2p-network-dev-02@develop-qzapp": 1794852357752,
     "rust-services-dev-01@develop-qzapp": 1794850994964,
