@@ -2794,24 +2794,6 @@ impl Identities {
         self.named(key).map(|h| h.name().into_owned())
     }
 
-    /// The group summary's lines (identities §9), one an identity with
-    /// news, in the order given; none with one held.
-    #[must_use]
-    pub fn summary_lines(&self, news: &[(IdentityKey, u32)]) -> Vec<Said> {
-        news.iter()
-            .filter(|(_, count)| *count > 0)
-            .filter_map(|(key, count)| {
-                let h = self.named(key)?;
-                let text = by_count(
-                    u64::from(*count),
-                    UiText::NotificationIdentityLineOne,
-                    UiText::NotificationIdentityLine,
-                );
-                Some(Said::naming(text, h).with("count", count.to_string()))
-            })
-            .collect()
-    }
-
     /// `key`'s identity, when identities are named at all.
     fn named(&self, key: &IdentityKey) -> Option<&HeldIdentity> {
         if self.shows_identity() {
@@ -3330,7 +3312,6 @@ mod tests {
         assert_eq!(m.not_in_front_line(&a), None);
         assert_eq!(m.id_label(&a), None);
         assert_eq!(m.notification_subtext(&a), None);
-        assert!(m.summary_lines(&[(a.clone(), 3)]).is_empty());
         assert_eq!(
             m.composer(&a),
             Some(ComposerLine {
@@ -4053,25 +4034,8 @@ mod tests {
     }
 
     #[test]
-    fn the_summary_names_each_identity_with_its_count() {
+    fn a_notification_names_its_identity_as_sub_text() {
         let m = model(&["a", "b"]);
-        let lines: Vec<String> = m
-            .summary_lines(&[
-                (key("a"), 1),
-                (key("b"), 3),
-                (key("gone"), 2),
-                (key("b"), 0),
-            ])
-            .iter()
-            .map(Said::english)
-            .collect();
-        assert_eq!(
-            lines,
-            [
-                format!("{}: 1 new message", name("a")),
-                format!("{}: 3 new messages", name("b"))
-            ]
-        );
         assert_eq!(m.notification_subtext(&key("b")), Some("Name b".to_owned()));
     }
 
