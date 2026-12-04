@@ -8220,7 +8220,9 @@ not yet; it opened on the word of 2026-11-19, above. Since that day:
 makes a second identity from its add form, the second change of the
 add form's batch (2026-11-28; the note of 2026-11-27 below). The
 Android app still holds one identity: its Add, and the command-line
-client's create verb, are carried by name in that note.
+client's create verb, are carried by name in that note. (Both
+overtaken: the create verb by 569473587, Android's Add by #811, on
+`main` from 2026-12-03 at 2aa009187.)
 
 ### Objective
 
@@ -8756,7 +8758,8 @@ it").
   change (2026-11-28: the roster of the shared client core asks the
   seed for an open form, and the form's model, `ui-model`'s
   `identity_add.rs`, offers Create on its answer). No Android screen
-  sends a Create, so none reads the gate there. Not ruled: an added entry written by hand with no set in the
+  sends a Create, so none reads the gate there (from #811, on
+  `main` at 2aa009187, Android's add form does). Not ruled: an added entry written by hand with no set in the
   overlay. The first write's copy applies to it as to any endpoint;
   no client seeds it.
 
@@ -8874,17 +8877,19 @@ read at `main` 2c0e5d9b4, where no program under `crates/human` or
   `the_endpoint_list_names_an_added_identity_and_no_longer_a_removed_one`;
   at the view side
   `a_profile_told_makes_the_endpoint_list_the_bound`, two
-  identities held and 64 endpoints listed opening no Add, the held
-  count being the bound before a list is told). As the first clause
+  identities held and 64 endpoints listed opening no Add; before a
+  list is told it shows Add open with two held, the held count as
+  the bound being the model's own test above). As the first clause
   landed on the desktop, those facts reached a model through the
   desktop's facade thread and through nothing in the Android
   crates, and a model there counted the identities held; Android's
-  Add, carried above, landed with #811 (merge 2aa009187). Two
-  limits on Android, both #836's own record: the hub keeps no last
-  list told, so a window made again while the service runs counts
-  the identities held until the next list moment, the list's
-  opening being one; and nothing of #836 had run on a phone as it
-  merged. The first clause of the design's acceptance 9 is claimed
+  Add, carried above, landed with #811 (merge 2aa009187, on `main`
+  from 2026-12-03). Two limits on Android. The hub keeps a list
+  told while no window is attached, for the next window to attach,
+  and keeps no list a window took, so a window made again while
+  the service runs counts the identities held until the next list
+  moment, the list's opening being one. And by #836's own record
+  nothing of it had run on a phone as it merged. The first clause of the design's acceptance 9 is claimed
   on the desktop by those tests, at the model and at the view, and
   on Android at the model by the view-side test; no Android test
   found draws the limit's line. Its second
@@ -9089,18 +9094,20 @@ through its `human-client-ui.md` §13 bullet.
 - On Android: the Add screen, Remove, and the endpoint count from
   the list (#811 is step 3's pull request, open; what of these it
   holds is rust-ui-dev-01's to say).
-  (Overtaken 2026-12-04: the Add screen and the switch by #811, on
-  `main` at 2aa009187, its Create cases passed on both phones and
-  its switch case run on neither; Remove, Make default, the
-  roster's cleaning and the count from the list by #836, on `main`
-  at bf4a5a28b, built and tested on the host and run on no phone as
-  it merged. The note of 2026-11-28 above has the count's tests.)
+  (Overtaken: the Add screen and the switch by #811, on `main` from
+  2026-12-03 at 2aa009187, by its own record its Create cases
+  passed on both phones and its switch case ran on neither; Remove,
+  Make default, the roster's cleaning and the count from the list
+  by #836, on `main` from 2026-12-04 at bf4a5a28b, built and tested
+  on the host and by its own record run on no phone as it merged.
+  The note of 2026-11-28 above has the count's tests.)
 - A notification that names its identity, the lock screen's one
   entry, and the opening that switches or opens the switcher: the
   model has them (`ui-model/src/identities.rs`) and no program calls
   it. The desktop posts no notification; Android posts one count
   that names nothing and opens the app as it was.
-  (Overtaken on Android 2026-12-04 by #836, on `main` at bf4a5a28b:
+  (Overtaken on Android by #836, on `main` from 2026-12-04 at
+  bf4a5a28b:
   a notification per identity with news, one public summary as the
   lock screen's entry, and the opening that switches or opens the
   switcher, to `design/2026-11-04-identities.md` §9 as ruled on
@@ -9140,6 +9147,15 @@ through its `human-client-ui.md` §13 bullet.
   re-lease cases, and a lease read on the runtime's side during the
   hold (`tests/android-e2e/tests/advertise_assertion.rs` has the two
   first-lease cases); the delta on an existing profile.
+  (Overtaken by #836, which carried p2p-network-dev-01's fe17f143c
+  to `main`: that file holds seven cases, a publish not taken, a
+  publish held and a failed overlay write, each at the first lease
+  and at the re-lease after a restart, the held ones reading the
+  lease on the runtime's side during the hold, and
+  `the_delta_on_an_existing_profile_turns_human_off_in_the_overlay_and_leaves_config_yaml`.
+  They run on Linux against the real embedded host behind the
+  file's stand-in, with neither the Android Service nor a phone in
+  the path.)
 - On the desktop: the authored `human` unadvertised after
   provisioning; the bound's refusal through a client against a
   daemon (the note of 2026-11-28 says the same).
@@ -9147,6 +9163,11 @@ through its `human-client-ui.md` §13 bullet.
   counterparty that a pending message is attempted no further; the
   command line's confirmation does not say what counterparties keep.
 - No end-to-end case drives a switch, on either platform.
+  (On Android #811 added one,
+  `tests/android-e2e/tests/identity_add.rs`
+  `the_switch_to_the_added_identity_and_back_is_taken_on_every_acting_screen`,
+  a device case that by #811's own record ran on neither phone as
+  it merged; no desktop case is found still.)
 
 *The lanes' answers, the same day.* Each confirmed the reading for
 its surface (rust-ui-dev-01's REPLY 01a2381d-23ef, p2p-network-dev-02's
