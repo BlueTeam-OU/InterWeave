@@ -2565,11 +2565,15 @@ impl Identities {
             since: now,
             ready: false,
         });
-        let said = self.get(&to).map_or_else(
+        let said = self.transition_said(&to);
+        FrontOutcome::Opening(Transition { to, said })
+    }
+
+    fn transition_said(&self, to: &IdentityKey) -> Said {
+        self.get(to).map_or_else(
             || Said::of(UiText::SwitchingTo),
             |h| Said::naming(UiText::SwitchingTo, h),
-        );
-        FrontOutcome::Opening(Transition { to, said })
+        )
     }
 
     /// The opened identity's Chats is ready at `now` (ms): the transition
@@ -2592,7 +2596,26 @@ impl Identities {
         let opening = self.opening.take()?;
         let switched = self.switched(opening.to, opening.previous, false, true);
         self.shown(&switched);
+        // The transition's end: the new identity's Chats takes focus on its
+        // title (identities §11, F18), not the switch, which a notification
+        // never sends focus to
+        // (`the_transitions_end_asks_focus_on_chats_title`).
+        self.ask_focus(IdentityFocus::ChatsTitle);
         Some(switched)
+    }
+
+    /// The transition a notification's open shows, while it does: the
+    /// identity it opens as and what is said as it appears. `None` before
+    /// it begins and once it has left. Nothing of any identity's own
+    /// content is drawn while this is `Some`
+    /// (`the_transition_is_in_the_view_from_its_start_until_it_leaves`).
+    #[must_use]
+    pub fn transition(&self) -> Option<Transition> {
+        let opening = self.opening.as_ref()?;
+        Some(Transition {
+            to: opening.to.clone(),
+            said: self.transition_said(&opening.to),
+        })
     }
 
     /// When the transition's hold next ends, for the root's timer: `None`
@@ -4147,7 +4170,58 @@ mod tests {
         assert!(!m.switcher_open(), "not over the transition");
         assert!(m.opening_ready(SWITCHING_HOLD_MS).is_some());
         assert!(m.switch_snackbar().is_some());
-        assert_eq!(m.focus_request(), asked, "the Chats it opens takes focus");
+        assert_ne!(m.focus_request(), asked, "the Chats it opens takes focus");
+        assert_eq!(
+            m.focus_request().map(|(_, to)| to),
+            Some(IdentityFocus::ChatsTitle),
+            "on its title, not the switch"
+        );
+    }
+
+    /// Cards §5.7.5, identities §9: the view has the transition, naming
+    /// the identity opened as, from the open until it leaves, and not
+    /// after, and nothing before. Mutations: `transition` answering
+    /// `None` -- the first assert fails; answering the identity left --
+    /// the name assert fails; `tick` not taking `opening` -- the last
+    /// fails.
+    #[test]
+    fn the_transition_is_in_the_view_from_its_start_until_it_leaves() {
+        let mut m = model(&["a", "b"]);
+        assert_eq!(m.transition(), None, "before any open");
+        m.open_notification(NotificationOpened::Identity(key("a")), false, 0);
+        assert_eq!(m.transition(), None, "the front's own shows none");
+        m.open_notification(NotificationOpened::Identity(key("b")), false, 10);
+        let t = m.transition().expect("the transition shows");
+        assert_eq!(t.to, key("b"));
+        assert_eq!(t.said.english(), format!("Switching to {}", name("b")));
+        assert_eq!(m.tick(10 + SWITCHING_HOLD_MS), None, "held, not ready");
+        assert!(m.transition().is_some(), "still shown while not ready");
+        m.opening_ready(10 + SWITCHING_HOLD_MS - 1);
+        assert!(m.transition().is_some(), "still shown before its second");
+        assert!(m.tick(10 + SWITCHING_HOLD_MS).is_some());
+        assert_eq!(m.transition(), None, "gone once it leaves");
+    }
+
+    /// Identities §11, F18: the end of a notification's transition asks
+    /// focus on Chats' title, once, and the start of it asks none.
+    /// Mutations: dropping the `ask_focus` in `tick` -- the request stays
+    /// as the transition's start left it; asking `Switch` -- the variant
+    /// differs.
+    #[test]
+    fn the_transitions_end_asks_focus_on_chats_title() {
+        let mut m = model(&["a", "b"]);
+        let before = m.focus_request();
+        m.open_notification(NotificationOpened::Identity(key("b")), false, 0);
+        assert_eq!(m.focus_request(), before, "none asked as it begins");
+        m.opening_ready(SWITCHING_HOLD_MS).expect("left");
+        let (seq, to) = m.focus_request().expect("asked at its end");
+        assert_eq!(to, IdentityFocus::ChatsTitle);
+        assert_eq!(m.tick(SWITCHING_HOLD_MS + 1), None);
+        assert_eq!(
+            m.focus_request().map(|(s, _)| s),
+            Some(seq),
+            "once, not again"
+        );
     }
 
     #[test]
