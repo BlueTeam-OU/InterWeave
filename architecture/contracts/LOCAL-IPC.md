@@ -327,7 +327,16 @@ composed over `config.yaml`, would fail the profile's validation -- a
 rule reading the enabled set, such as `directory.max_advertised` -- is
 refused `InvalidArgument` with nothing written, as the next start would
 refuse it; `set_default` naming an endpoint that is not configured or is
-disabled is `EndpointUnknown` or `EndpointDisabled`. Neither set is
+disabled is `EndpointUnknown` or `EndpointDisabled`. A `set_enabled` of
+the value already in effect -- disabling an endpoint already off,
+enabling one already on, whether the configuration or the overlay holds
+that value -- is answered `ok` with nothing written, an endpoint already
+off with no `revoked_epoch`, and a client may rely on it, as on
+`set_advertise`'s. It still goes to
+the runtime, so while the runtime is stopping it is answered
+`BackendUnavailable` as a set that moves something is; a client sends it
+again (`a_set_of_the_value_in_effect_is_ok_with_nothing_written`,
+`a_set_of_the_value_in_effect_changes_nothing`). Neither set is
 audited, unlike `admin.trust.set`. `admin.endpoints.revoke`
 stays runtime-only, a lease being a session's and not configuration.
 `admin.endpoints.list` answers each endpoint's effective state, and on a
