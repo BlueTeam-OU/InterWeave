@@ -642,8 +642,11 @@ impl Root {
             // (`service.rs`, `Roster::adding`): every model made, at an
             // attach and at each change of the running state, can add
             // and carries the pages behind the front
-            // (`ViewSide::adding`).
-            .adding(),
+            // (`ViewSide::adding`), and Remove and Make default, which
+            // the same roster carries out (`Roster::change`,
+            // `ViewSide::changing`).
+            .adding()
+            .changing(),
             view,
             link,
             #[cfg(feature = "ui-trace")]
@@ -741,6 +744,11 @@ impl Root {
         for class in self.side.take_add_classes() {
             log(&format!("identity add: {class}"));
         }
+        // What an identity act came to, and one no facade took: the class
+        // alone, never the identity, its alias or its card's name.
+        for class in self.side.take_change_classes() {
+            log(&format!("identity change: {class}"));
+        }
         // Before a reattach can replace the side, whose stop record it
         // reads (j280 review round 1, risk 1).
         self.held_ended();
@@ -783,6 +791,13 @@ impl Root {
         if self.side.take_add_acts(|act| hub.add(act)) {
             log("an identity add found no running network service");
         }
+        // After the form's acts, as the desktop's pump takes them: what
+        // changes an identity (the Remove dialog, Remove, Make default),
+        // stamped by the hub with the press's moment. One no facade took
+        // is dropped, said below by class.
+        let _ = self
+            .side
+            .take_identity_change_acts(|act| hub.identity_act(act));
         let held = crate::onboard::held_start().is_some();
         let turned = rules().turn(&mut self.side, held, opened, now);
         if turned.started {
