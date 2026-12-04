@@ -153,7 +153,10 @@ async fn a_refused_set_writes_nothing() {
 /// enabling one already on are each answered `ok`, the off one with no
 /// revoked epoch, and the file and the rows are as they were. The
 /// control is a set that moves something under the same directory,
-/// answered `Internal`.
+/// answered `Internal`. It still goes to the runtime: with the publish
+/// failing as a stopping runtime's does, the disable of the endpoint
+/// already off is answered `BackendUnavailable`, nothing written, and
+/// the same set with no fault is `ok` again, the control.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_set_of_the_value_in_effect_is_ok_with_nothing_written() {
     use interweave_local_client_api::{AdminBinding as _, AdminCapability, AdminPort as _};
@@ -185,6 +188,31 @@ async fn a_set_of_the_value_in_effect_is_ok_with_nothing_written() {
         std::fs::read(&path).expect("read"),
         before,
         "nothing written"
+    );
+    assert_eq!(rows(&runtime).await, rows_before);
+
+    runtime.fail_publishes(1).await.expect("queued");
+    let stopping = runtime
+        .sessions()
+        .admin([AdminCapability::Endpoints].into())
+        .await
+        .expect("a port")
+        .set_endpoint_enabled(ep("agent"), false)
+        .await;
+    assert_eq!(
+        stopping,
+        Err(TransportError::BackendUnavailable),
+        "a set of the value in effect still goes to the runtime"
+    );
+    assert_eq!(
+        std::fs::read(&path).expect("read"),
+        before,
+        "nothing written"
+    );
+    assert_eq!(
+        set_enabled(&runtime, "agent", false).await,
+        Ok(()),
+        "the control: no fault, ok"
     );
     assert_eq!(rows(&runtime).await, rows_before);
     runtime.stop().await.expect("stops");
