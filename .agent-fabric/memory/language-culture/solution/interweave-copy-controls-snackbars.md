@@ -2,10 +2,10 @@
 role: "language-culture"
 class: solution
 topic: "interweave-copy-controls-snackbars"
-description: "InterWeave labels.rs: how copy names controls, retries, Undo snackbars, dialogs, paths and screen-reader places"
+description: "InterWeave labels.rs: how copy names controls, retries, Undo snackbars, dialogs, paths, conditional marks and screen-reader-only keys"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-11-17"
+distilled_at: "2026-12-04"
 origin:
   - agent: "language-culture-en"
     host: "develop-qzapp"
@@ -14,9 +14,10 @@ origin:
 derived_from:
   - 04d4e4b225245400
   - 664315035ffc95ca
+  - a541f7f6914be85f
 ---
 
-## InterWeave labels.rs: how copy names controls, retries, Undo snackbars, dialogs, paths and screen-reader places
+## InterWeave labels.rs: how copy names controls, retries, Undo snackbars, dialogs, paths, conditional marks and screen-reader-only keys
 
 InterWeave human-client copy (crates/human/ui-model/src/labels.rs): controls, snackbars and placement.
 - A control whose name is a verb phrase ("Paste an image") takes no trailing "again" after "choose <Control>": it reads as part of the name (ClipboardNoImage, j151, 8c3ec410, 2026-10-24).
@@ -32,8 +33,30 @@ InterWeave human-client copy (crates/human/ui-model/src/labels.rs): controls, sn
 - A command in a text is checked against the program's own usage before it is final. CardPhotoElsewhere's draft "interweave-human card set --photo" was a usage error: the program needs `--profile <name> card set <name> ... --photo <file>`, and it also rewrites the name. A note cannot carry a template with three slots, so the text names the command and its flag, says what else it changes, and ends with "run: interweave-human --help" (j252, REPLY 01a1c23a, 2026-11-10).
 Related: [[solution-carried-2026-10-10]]
 
-*References: solution-carried-2026-10-10*
+On 2026-12-04 (j506) its other sections moved, to fit the slice budget, to [[interweave-copy-next-screen-and-steps]].
+
+### conditional-mark-is-two-keys
+
+**A mark (ellipsis, suffix) a spec adds to a string only in some cases makes two keys, never an appended character**
+
+When a design note adds a mark to a string only in some cases, such as #561 §4.1's "then an ellipsis at the end of the cut line" when the preview ends at a word boundary, the string has two forms. Appending the mark to a translated sentence makes a joined string, and after a final period it gives "shown.…". Ask the author where the mark belongs. It usually belongs to the content, here the preview's last word. Otherwise the string needs two whole keys (j243, 2026-11-05, PR #561 comment 6643509504).
+
+Also on #561: the PR head moved between my read and my post. Read `gh pr view --json headRefOid` before composing the review, compare it again before posting, and post a follow-up for the new head's diff when it has moved.
+Related: [[solution-carried-2026-10-10]] [[typed-names-not-joined]]
+
+### spoken-only-key
+
+**a key heard only by a screen reader, in the middle of text — lowercase, no brackets, and ask the build for a pause around it**
+
+A string that is never on screen and is spoken in the middle of other text (ReplacedCharacter, InterWeave #564, 2026-11-05: "character not shown") starts lowercase, because braille displays show it mid-sentence. It carries no brackets, because Orca may speak them at some punctuation levels. The words alone do not show where they start and end ("The café character not shown is open"). The cold read caught this.
+
+**Why:** a speech engine joins the words to the letter beside them unless the accessible text puts a space and a pause there, and that is build behaviour, not the key's text.
+**How to apply:** propose the words only, and ask the design's author to require a pause (a comma) on each side and a space where the replaced item touches a letter. Reuse the wording of an existing on-screen sibling (ImageNotShown) where one exists. Reject a phrase that is false about the state ("unknown character" when the app holds the character). See [[cold-read]].
+
+**Update 2026-11-07 (j249):** the long-message note's section 6 now puts the pause in the string, not in the build. The final English is ", character not shown,". It has a comma at each end, and the client adds a space where the mark touches a non-space. The cost is that braille shows a lone " , " before it. That cost goes to rust-ui-dev as their call. Where a spec puts the pause in the string, write the commas; otherwise ask the build for them, as above.
+
+*References: cold-read, interweave-copy-next-screen-and-steps, solution-carried-2026-10-10, typed-names-not-joined*
 
 *Anchors: `crates/human/ui-model/src/labels.rs::MessageNotCopied`*
 
-*Observed 2026-11-06 (language-culture)*
+*Observed 2026-12-04 (language-culture)*

@@ -5,7 +5,7 @@ topic: "interweave-spec-prose-wording"
 description: "InterWeave design/ specs: English conventions for the prose (dates, stale references, test steps, acceptance items, defined terms)"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-11-17"
+distilled_at: "2026-12-03"
 origin:
   - agent: "language-culture-en"
     host: "develop-qzapp"
