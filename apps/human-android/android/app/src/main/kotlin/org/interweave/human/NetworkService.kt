@@ -526,7 +526,14 @@ class NetworkService : Service() {
      */
     private fun relayNotices() {
         val manager = getSystemService(NotificationManager::class.java)
-        var posted = emptySet<String>()
+        // What the shade shows is reconciled with the plan, not only with
+        // what this process posted: a process that died left its
+        // notifications (and their summary) in the shade, and the first
+        // plan cancels whichever of them it no longer holds.
+        var posted: Set<String> = manager.activeNotifications
+            .filter { it.id == MESSAGES_ID }
+            .mapNotNull { it.tag }
+            .toSet()
         while (alive) {
             val plan = Native.waitNotices(NOTICE_WAIT_MS) ?: continue
             posted = post(manager, NoticePlan.parse(plan), posted)
