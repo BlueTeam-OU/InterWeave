@@ -1068,8 +1068,8 @@ ui_texts! {
     KeyReplace => "Replace with a new identity",
     /// IDENTITY KEY (section 10): §5.2 title
     KeyReplaceTitle => "Replace {identity} with a new identity?",
-    /// IDENTITY KEY (section 10): §5.2, every case; never "key change", never that contacts cannot see the new identity before a share
-    KeyReplaceBody => "InterWeave makes a new identity with this card's name and photo. To your contacts, the new identity is a different identity from {identity}, and they get the new identity's card only when you share that card with them. Messages they send to {identity} will no longer reach you.",
+    /// IDENTITY KEY (section 10): §5.2, every case; never "key change", never that contacts cannot see the new identity before a share; nothing of messages sent to {identity}, which each case's own line says (a first identity turned on again receives them)
+    KeyReplaceBody => "InterWeave makes a new identity with this card's name and photo. To your contacts, the new identity is a different identity from {identity}, and they get the new identity's card only when you share that card with them.",
     /// IDENTITY KEY (section 10): §5.2, every case, after `KeyReplaceBody`
     KeyReplaceCarries => "The new identity trusts the people that {identity} trusts and gets a copy of the contacts of {identity}. Nothing is sent to these people.",
     /// IDENTITY KEY (section 10): §5.2, an added identity, before identities §7's Remove list
