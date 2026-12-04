@@ -190,7 +190,7 @@ fn three_held(carol_has_model: bool) -> Side {
 /// wakes the root again until nothing is left.
 fn pump(side: &mut Side) {
     for _ in 0..3 {
-        side.take_identity_acts(|_: Crossing| {});
+        side.take_identity_acts(0, |_: Crossing| {});
         let _ = side.take_add_acts();
         let _ = side.take_identity_change_acts();
         let _ = side.turn();
@@ -796,7 +796,7 @@ fn what_was_done_under_a_front_that_left_is_not_taken_as_the_next() {
     assert_eq!(side.front(), Some(&second()));
     let mut sent = Vec::new();
     for _ in 0..3 {
-        side.take_identity_acts(|_: Crossing| {});
+        side.take_identity_acts(0, |_: Crossing| {});
         sent.extend(side.turn());
         settle();
     }
