@@ -1433,7 +1433,7 @@ be used" (not on a partly removed identity's row, §4.2). §4.3's sheet: title, 
 | the dialog cancelled (Cancel, Back, Escape, scrim) | Replace with a new identity | keyboard |
 | Replace confirmed, while `KeyReplacing` shows | the block's progress line (the button that held focus is gone) | keyboard; screen reader announces `KeyReplacing` once |
 | replaced | after the switch to the new identity (§5.4, no transition), the `KeyReplaced` line on its card page, which is announced by being focused, not again | keyboard; screen reader |
-| Back from the new identity's page after Replace on the first identity held alone, from the page Your card opened (§5.4, Q9) | the new identity's row in Your identities, as Back from an identity's page that Your identities opened; the list's title is not focused first | keyboard |
+| Back from the new identity's page after Replace on the first identity held alone, from the page Your card opened (§5.4, Q9) | the new identity's row in Your identities, not the list's title that identities F4 gives when Your identities opens: the person comes back from the new identity's page, not from the menu, and the row is where they were | keyboard |
 | step 5 stopped after the old identity's rows were deleted (§5.3; under Replace or Finish replacing) | as "replaced": `KeyReplaced` on {new}'s card page, announced by being focused; the snackbar `IdentityRemoveUnfinishedRows` takes no focus and is announced once, after `KeyReplaced` | keyboard; screen reader reads `KeyReplaced`, then the snackbar, once each |
 | the replacement failed | `KeyReplaceFailed`, announced by being focused, not again | keyboard; screen reader |
 | Replace confirmed, Replace pressed while a record is kept, or Finish replacing pressed or confirmed, and refused before step 1 or a settle starts (§5.4, "Refused before step 1"), the first press or a later one | `KeyReplaceRefused`, announced by being focused, not again; it is placed under the actions, so Shift+Tab reaches the action pressed and Tab the next line or control; where the block draws no Replace or Finish replacing (§5.4), it is the block's last line, so Shift+Tab reaches the previous Tab stop and Tab the page's next control. That previous stop is an action the block still draws, such as Try again; where the block draws no action, it is the page's control before the block. The block's text lines are not stops of their own | keyboard; screen reader |
@@ -1799,12 +1799,17 @@ blocked.
     ends done.
     The default read when step 4 runs, not when Replace is confirmed
     (§5.3 step 4), in two more runs cut before the write of the list,
-    the old identity on and a third identity C held: with C the default
-    when Replace is confirmed, Make default chosen on the old identity
-    before Finish replacing, and the new identity is the default after
-    it; with the old identity the default when Replace is confirmed,
-    Make default chosen on C before Finish replacing, and C is still
-    the default after it.
+    on an added identity, the old identity on and a third identity C
+    held: with C the default when Replace is confirmed, Make default
+    chosen on the old identity before Finish replacing, and the new
+    identity is the default after it; with the old identity the
+    default when Replace is confirmed, Make default chosen on C before
+    Finish replacing, and C is still the default after it. And a third
+    run in one session, with no restart: on the first identity, itself
+    the default and on, C held, the step stopped before step 4 by item
+    35 (e)'s seam (a matching conversation added before the write);
+    Make default chosen on C, then Finish replacing confirmed: C is
+    still the default, and the first identity is off.
 32. The stored list holds remote routes and their order only: the
     store's row for it carries no title and no message text (read by
     the store's shape guard). A row's title is A's contact name; after
