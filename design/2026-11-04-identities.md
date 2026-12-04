@@ -1771,9 +1771,10 @@ identity.
 
 - one notification per identity that has new messages, its title the
   count as today, its sub-text (shown in the header) the identity's
-  name; all of them in one notification group whose summary names the
-  identities in its lines (`NotificationIdentityLine`, "{identity}: 3 new
-  messages"), one line each;
+  name; all of them in one notification group. The group's summary is
+  the lock screen's entry below and names no identity: each identity's
+  name and count are on that identity's own notification, and no line
+  of the summary names an identity;
 - opening an identity's notification switches to it visibly first
   (cards §5.7.5's transition, "Switching to {identity}"), then shows its
   Chats; opening the notification of the identity in front shows its
@@ -1788,28 +1789,92 @@ identity.
   (the lock screen's entry, a group's summary, the desktop's redacted
   form); the switcher names the identities with news.
 
-**On the lock screen**, whatever the person's preview setting
-(`human-client-ui.md` §10):
+**When an identity's notification is cleared** (asked by
+rust-ui-dev-01, 2026-12-04): the app clears an identity's notification
+when that identity is in front of a focused window, or when the
+identity leaves the list (below), and at no other time. Clearing
+changes only the notification: it makes no message read.
+
+- When the window gains focus, the app clears the notification of the
+  identity in front, and no other identity's. A switch while the window
+  is focused clears the notification of the identity that is now in
+  front. Every other identity's notification stays until that identity
+  is in front of a focused window or leaves the list, or until the
+  person dismisses the notification.
+- News for the identity in front while the window is focused raises no
+  notification. News for any other identity raises or updates that
+  identity's notification, whichever identity is in front.
+- An identity that leaves the list takes its notification with it,
+  whichever way it leaves:
+  - Remove (§7);
+  - §7's last item (after an unfinished Remove, outside the app, a
+    replacement's old identity, an id that a pending add left);
+  - the settle of a replaces record that discards the new identity;
+  - Replace's step 5, which removes the added identity that was
+    replaced (identity-key §5.3).
+- When the last notification of the group is gone, whether the app
+  cleared it or the person dismissed it, the summary is gone too, and
+  with it the lock screen's entry.
+- With one identity held, this is `main`'s rule: when the window gains
+  focus, the app clears the one notification.
+
+Rejected: the window gaining focus clears every identity's
+notification. The person has seen the conversations of one identity
+only. Another identity's news would leave the notification shade
+before the person had read it or seen it. The badge on the identity
+switch (`IdentityOthersUnread`) would still count that identity's
+unread messages. But the badge is shown only inside the app, and when the
+person has two or more other identities, the badge does not say which
+of them has the messages.
+
+**On the lock screen**, what follows holds whatever the person's
+preview settings are: the app's own (`human-client-ui.md` §10), and
+Android's setting that shows sensitive content on the lock screen or
+hides it, whatever an Android version calls that setting. §10 has the
+lock screen show only the redacted form on every client. When Android
+is set to show no notifications on the lock screen, the lock screen
+shows nothing, and that breaks none of the rules below. On the lock
+screen:
 
 - **one entry only**, the same whatever the number of identities, the
   identities that have news and their counts: the app's name and
   `MessagesWaitingLocked` ("New messages"), no count, no name;
 - opening it asks for the unlock, then does what opening the summary
-  does above. Only after the unlock is any identity shown.
+  after the unlock does (above). Only after the unlock is any identity
+  shown;
+- no identity's own notification is ever shown on the lock screen,
+  whether one identity is held or two or more. The reason: when
+  sensitive content is shown on the lock screen, Android shows in full
+  every notification that permits its private form, including the
+  count and the sub-text.
+
+Ruled on rust-ui-dev-01's question of 2026-12-04, with their option
+(b): every identity's notification is hidden on the lock screen. The
+one entry is a separate notification that is always public: the
+group's summary, which is there also when one identity is held.
+Rejected: option (a), which read "preview setting" as the app's own
+setting only. A person who chose to show sensitive content on the lock
+screen for every app did not choose to tell a viewer of the locked
+phone that a second identity exists, or what it is called. And §10
+makes no exception for Android's setting.
 
 **Alternative named:** one group per identity (cards §5.7.5 said so).
 Rejected: on the lock screen each group shows as its own redacted entry,
 so the number of entries tells someone holding the locked phone how many
 identities have news and which messages belong together. The identity's
 name is not the only thing a person may be hiding; that they have a
-second one can be. The mechanism (a group whose children are hidden on
-the lock screen and whose summary carries a public form) is
-rust-ui-dev's; what is checked is what the lock screen shows (§14).
+second one can be. The mechanism is rust-ui-dev's: a group whose
+identity notifications are hidden on the lock screen, and whose summary
+carries a public form that Android shows as one entry. What is checked
+is what the lock screen shows under each of Android's lock-screen
+settings (§14).
 
-**With one identity held**: one notification as today, naming no
-identity, and on the lock screen **the same entry as with two or
-more**: the app's own public form with `MessagesWaitingLocked`, in
-place of the system's redaction `main` gets today by giving none. With
+**With one identity held**: after the unlock, one notification as
+today, naming no identity. That notification is hidden on the lock
+screen, and the lock screen shows **the same entry as with two or
+more**: the group's summary, the app's own public form with
+`MessagesWaitingLocked`. It takes the place of the system's redaction,
+which `main` gets today because it gives no public form. With
 the system's redaction for one identity and the app's form for two,
 the entry itself would tell a viewer of the locked phone that a second
 identity exists.
@@ -2121,7 +2186,7 @@ front.
 | `IdentityPartlyRemoved` | {identity} was only partly removed. It cannot send or receive. | the identity's row in Your identities and in the switcher, and its composer line in place of `ComposerAs`, from the end of a Remove that did not finish after deleting its rows until the identity leaves or the app's process ends (§7) | new text, proposal; Remove of this identity was begun and did not end; it sends and receives nothing now; never "right now" or "try again later", since waiting does not end it; never that Remove again will finish it (`IdentityRemoveUnfinishedRows`'s reason) |
 | `IdentityRemoveOthersKeep` | People who saved {identity} as a contact still have its name and photo. Their messages to it reach no one. To them, an identity that you add later is a different one. | Remove dialog | others keep its name and photo, their messages reach no one, a new identity is a different one to them |
 | `MessagesWaitingLocked` | New messages | lock screen | new messages, no count, no name; the same text as `MessagesChannel`, so the key may be that one |
-| `NotificationIdentityLine` | {identity}: 1 new message / {identity}: {count} new messages | the group summary's lines (§9), one an identity; the first for a count of one, the second for any other | the identity and its count; plural forms language-culture's |
+| `NotificationIdentityLine` | — | not shown: since 2026-12-04 the group's summary names no identity (§9, the lock screen); the keys `NotificationIdentityLine` and `NotificationIdentityLineOne` are rust-ui-dev's to retire | — |
 | `RouteMenu` | Options for {title} | a route row's menu button | options for the route's title |
 | `RemoveRoute` | Remove from this contact | route menu | remove from this contact |
 | `ConfirmRouteRemoved` | Conversation removed from {contact} | snackbar, with Undo, when the route is not trusted | removed the route from {contact} |
@@ -2723,17 +2788,35 @@ are on `main` (§1), so no case waits on one.
     after the unlock, one notification per identity, each naming it in
     its header, in one group; opening B's from A's screens shows the
     transition naming B before any of B's content. On the lock screen,
-    with previews on and with them off: one entry, `MessagesWaitingLocked`,
+    both with Android's sensitive content shown on the lock screen and
+    with sensitive content hidden: one entry, `MessagesWaitingLocked`,
     no name and no count, and the same entry with news in one identity
-    or both. Opening it after the unlock: with news in B only, the
-    transition names B, then B's Chats; with news in both, the switcher
-    over A's Chats, naming the identities with news, nothing switched
-    (#553, §16 Q7 a). Device row (Pixel
+    or in both; with notifications not shown on the lock screen, no
+    entry. Opening the entry, then unlocking: with news in B only, the
+    transition names B, and then B's Chats open; with news in both, the
+    switcher opens over A's Chats, naming the identities with news, and
+    nothing is switched (#553, §16 Q7 a). Clearing, after the unlock,
+    with news in both: the window gaining focus with A in front clears
+    A's notification and leaves B's; more news to B while A is in front
+    of the focused window updates B's count, and the notification shade
+    still holds one notification for B; a switch to B while the window
+    is focused clears B's notification and the summary with it, and the
+    lock screen then shows no entry; news to B while B is in front of
+    the focused window raises no notification; with A in front again,
+    news to B raises B's notification. With A in front and B's
+    notification shown, Remove of B (§7) from Your identities clears
+    B's notification and the summary with it. With the app in the
+    background and news in A only, when the person dismisses A's
+    notification, the summary is gone too, and the lock screen then
+    shows no entry.
+    Device row (Pixel
     9a). *(`human-client-ui.md` §13 bullets 13, 16; exit gate.)*
 17. With one identity held, the notification after the unlock is as on
     `main`, and the lock-screen entry is the same `MessagesWaitingLocked`
-    entry as with two: compared side by side on the device, the two
-    lock screens look the same. Device row.
+    entry as with two: compared side by side on the device, the lock
+    screen with one identity and the lock screen with two look the same,
+    both with sensitive content shown on the lock screen and with
+    sensitive content hidden, and neither shows a count. Device row.
 18. Contact page: on a contact with two routes, each route's menu holds
     Move and Remove from this contact; on a contact with one route, the
     menu holds no Remove, and is absent when Move is not offered either.
