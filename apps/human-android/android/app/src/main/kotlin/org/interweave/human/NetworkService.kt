@@ -532,9 +532,9 @@ class NetworkService : Service() {
         // relay that took a change is still the current one through the
         // post that follows: a newer relay's start waits for the lock, and
         // the change is either this relay's, posted whole with its alert,
-        // or the newer relay's. Only the blocking wait is outside the
-        // lock, and it takes nothing ([Native.awaitNotices]), so a newer
-        // relay is not kept waiting on an older one's wait.
+        // or the newer relay's. The blocking wait is made outside the
+        // lock and takes nothing ([Native.awaitNotices]), so a newer
+        // relay's start does not wait on an older relay's wait.
         val relay = synchronized(noticeLock) {
             val relay = Native.beginNotices()
             // [noticesPosted] is what this process asked the system to
