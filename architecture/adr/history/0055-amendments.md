@@ -348,3 +348,47 @@ the log row; the digest entry and keyword row; the index row;
 sentence; the log rows of 2026-10-27 (ii) and (iii), which said in the
 present tense what decision 5 and the Revisit conditions no longer say
 and now read in the past tense and name this amendment.
+
+### Amendment 2026-12-04 — A standing account runs on the host of decision 5c
+
+Decision 5c said the owner's word covered "one throwaway account used
+for a two-host check and no standing agent", and the Revisit conditions
+named "A standing account on the host of decision 5c, which the owner's
+word of 2026-11-28 does not cover and which waits for the two-host
+check's figures". That condition was met. The owner extended the
+acceptance on 2026-12-02 to that host's operator, a standing agent:
+SPIKE-004's limits are known limits for it as for the throwaway, and any
+other agent moves there only on a further word (agent-fabric ADR-069,
+"Amendment 2026-12-02 — fabric-h2's waiver covers its operator; `op` is
+no agent", read on agent-fabric's main at ae5c4f83e). That host's
+operator reported on 2026-12-04 that an InterWeave daemon and client run
+there under its account, with wildcard listeners (QUESTION
+01a23f77-f46d); the report is the operator's reading of its own host,
+and this repository did not repeat it.
+
+What changed is the scope of the acceptance and nothing of the
+mechanism, so this is an amendment: the listener, the static entry and
+what stands at the port are as decision 5c states them. The standing
+account did not wait for the two-host check's figures, as the condition
+of 2026-11-28 had it; the owner's word came first, and the figures were
+not in this record as this was written, so decision 5c now says the
+account runs on the acceptance and on no measurement of that host. The
+Security paragraph's "not claimed" for 5c is unchanged for the same
+reason. The Revisit conditions now name a further standing account
+there, and the figures' arrival as a condition of its own, at which the
+unmeasured sentences are restated. The figures, and where they are
+recorded, were asked of that host's operator.
+
+Not established by this amendment: any measurement on that host, the
+running daemon's configuration beyond the operator's report, or that
+the limits are discharged for any account.
+`packaging/linux/DEPLOYING.md` said as this was written that the
+owner's word for decision 5c "covers one throwaway account for a
+two-host check, not a standing one"; its text is p2p-network-dev's and
+was asked of them.
+
+Propagation: decision 5c; the Revisit conditions; this note; the log
+row and the row of 2026-11-28, whose present-tense Revisit clause now
+reads in the past and names this amendment; the digest entry; the index
+row; `clients/automated/AUTOMATED-CLIENT.md` §5; plan §28's
+carried-limits sentence.
