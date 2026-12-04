@@ -89,11 +89,21 @@ internal object Native {
     @JvmStatic external fun stop(): Boolean
 
     /**
-     * Wait at most [timeoutMs] for the count of messages no window has
-     * read to change: the new count, 0 meaning withdraw the notice, or -1
-     * when it did not change. BLOCKS.
+     * Wait at most [timeoutMs] for the messages no window has read to
+     * change: what to post for them (`NoticePlan.parse` reads it; the
+     * empty string withdraws every notice), or null when they did not
+     * change. BLOCKS.
      */
-    @JvmStatic external fun waitNotice(timeoutMs: Long): Int
+    @JvmStatic external fun waitNotices(timeoutMs: Long): String?
+
+    /**
+     * A notification was opened (identities section 9): [identity] is its
+     * identity, empty for the summary or the lock screen's entry, whose
+     * [news] are the identities that had news when it was posted, joined
+     * by [NetworkService.NEWS_SEPARATOR]. The window applies it when its
+     * model is ready; only the latest is kept. Never waits.
+     */
+    @JvmStatic external fun noticeOpened(identity: String, news: String)
 
     /**
      * The Service's network callback was registered: no network is known

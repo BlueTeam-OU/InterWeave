@@ -12,9 +12,9 @@ use std::time::Duration;
 use interweave_human_android_platform::AvailabilityMode;
 use interweave_human_android_platform::facade::FacadeNote;
 use interweave_human_android_platform::{
-    EmbeddedRefused, Ended, FirstRun, IdentityRefused, Link, NetworkReport, Resealed, ServiceHost,
-    ServiceLaunch, StartRefused, Started, Told, Transports, UnlockStatus, addresses_from_wire,
-    locked_status, start_resealed, start_resealed_expecting,
+    EmbeddedRefused, Ended, FirstRun, IdentityRefused, Link, NetworkReport, NoticeOpened, Resealed,
+    ServiceHost, ServiceLaunch, StartRefused, Started, Told, Transports, UnlockStatus,
+    addresses_from_wire, locked_status, messages_title, start_resealed, start_resealed_expecting,
 };
 use interweave_human_ui_model::{UiText, UncheckedRefused, fill, placeholder_en};
 use interweave_human_ui_slint::{TouchSettings, snackbar_ms};
@@ -863,30 +863,61 @@ extern "system" fn Java_org_interweave_human_DebugHooks_holdNextStartReads<'call
     .resolve::<ThrowRuntimeExAndDefault>();
 }
 
-/// `Native.waitNotice(timeoutMs)`.
+/// `Native.waitNotices(timeoutMs)`: what to post for the notices
+/// (`NoticePlan::encode`), or null when they did not change.
 #[allow(
     unsafe_code,
     reason = "the JVM finds a native method by its unmangled name"
 )]
 #[unsafe(no_mangle)]
-extern "system" fn Java_org_interweave_human_Native_waitNotice<'caller>(
+extern "system" fn Java_org_interweave_human_Native_waitNotices<'caller>(
     mut env: EnvUnowned<'caller>,
     _class: JClass<'caller>,
     timeout_ms: jlong,
-) -> jint {
-    env.with_env(|_| -> Result<jint, jni::errors::Error> {
+) -> JString<'caller> {
+    env.with_env(|env| -> Result<JString<'caller>, jni::errors::Error> {
         let timeout = Duration::from_millis(u64::try_from(timeout_ms).unwrap_or(0));
-        Ok(ServiceHost::global()
-            .hub()
-            .notices()
-            .wait_change(timeout)
-            .map_or(-1, |count| jint::try_from(count).unwrap_or(jint::MAX)))
+        match ServiceHost::global().hub().wait_notice_plan(timeout) {
+            Some(plan) => JString::from_str(env, plan.encode()),
+            None => Ok(JString::null()),
+        }
     })
     .resolve::<ThrowRuntimeExAndDefault>()
 }
 
+/// `Native.noticeOpened(identity, news)`: a notification was opened; the
+/// window applies it once its model is ready (`take_notice_open`).
+#[allow(
+    unsafe_code,
+    reason = "the JVM finds a native method by its unmangled name"
+)]
+#[unsafe(no_mangle)]
+extern "system" fn Java_org_interweave_human_Native_noticeOpened<'caller>(
+    mut env: EnvUnowned<'caller>,
+    _class: JClass<'caller>,
+    identity: JString<'caller>,
+    news: JString<'caller>,
+) {
+    env.with_env(|env| -> Result<(), jni::errors::Error> {
+        let identity = identity.try_to_string(env)?;
+        let news = news.try_to_string(env)?;
+        ServiceHost::global()
+            .hub()
+            .notices()
+            .opened(NoticeOpened::from_wire(&identity, &news));
+        crate::activity::turn_soon();
+        Ok(())
+    })
+    .resolve::<ThrowRuntimeExAndDefault>();
+}
+
 /// The text `Native.text(key, count)` answers, by `Text.kt`'s keys.
 fn text(key: jint, count: jint) -> String {
+    // The messages' count is the runtime's text (`NoticePlan`'s titles),
+    // so the one wording serves every notification.
+    if key == 4 {
+        return messages_title(u32::try_from(count).unwrap_or(0));
+    }
     let key = match key {
         0 => UiText::ReachableChannel,
         1 => UiText::ReachableTitle,

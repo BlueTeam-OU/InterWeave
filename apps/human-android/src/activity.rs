@@ -724,6 +724,27 @@ impl Root {
         }
     }
 
+    /// A notification the person opened (identities §9), applied once
+    /// the model is made and the identities held are known -- an open
+    /// that came earlier waits in the hub, the latest of them
+    /// (`Notices::opened`) -- and the transition it began, timed. The
+    /// Activity's `onNewIntent` or `onCreate` hands it over after the
+    /// unlock: the lock screen's entry opens only past the keyguard.
+    fn open_notice(&mut self) {
+        let hub = ServiceHost::global().hub();
+        let now = u64::try_from(EPOCH.elapsed().as_millis()).unwrap_or(u64::MAX);
+        if hub.notices().open_waits()
+            && self.side.notice_open_ready()
+            && let Some(opened) = hub.notices().take_opened()
+        {
+            self.side
+                .open_notification(&opened, now, |crossing| hub.cross(crossing));
+        }
+        if let Some(ends) = self.side.opening_turn(now) {
+            after(Duration::from_millis(ends.saturating_sub(now)), turn);
+        }
+    }
+
     /// One turn: what the hub sent, applied; the person's commands, to
     /// the facade.
     fn pump(&mut self) {
@@ -778,6 +799,7 @@ impl Root {
         if self.side.take_identity_acts(|crossing| hub.cross(crossing)) {
             log("a command found no running network service");
         }
+        self.open_notice();
         #[cfg(feature = "ui-trace")]
         self.trace_front();
         // The front's commands, by name once the hub said what the facade

@@ -12,6 +12,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
+import android.net.Uri
 import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -518,18 +519,131 @@ class NetworkService : Service() {
         }
     }
 
-    /** Post or withdraw the count of messages no window has read. */
+    /**
+     * Post what the notices ask (identities section 9): the plan the
+     * runtime decided (android-platform's `NoticePlan`), which this only
+     * renders. Every word of it is the runtime's.
+     */
     private fun relayNotices() {
         val manager = getSystemService(NotificationManager::class.java)
+        var posted = emptySet<String>()
         while (alive) {
-            val count = Native.waitNotice(NOTICE_WAIT_MS)
-            when {
-                count < 0 -> Unit
-                count == 0 -> manager.cancel(MESSAGES_ID)
-                else -> manager.notify(MESSAGES_ID, messages(count))
-            }
+            val plan = Native.waitNotices(NOTICE_WAIT_MS) ?: continue
+            posted = post(manager, NoticePlan.parse(plan), posted)
         }
-        manager.cancel(MESSAGES_ID)
+        for (tag in posted) manager.cancel(tag, MESSAGES_ID)
+    }
+
+    /** Post [plan] and withdraw what [before] posted and it no longer holds. */
+    private fun post(manager: NotificationManager, plan: NoticePlan, before: Set<String>): Set<String> {
+        val now = HashSet<String>()
+        // Several identity notifications are hidden on a locked screen
+        // outright and the summary's public form is the one entry there;
+        // one is its own public form (NoticePlan.secret).
+        for (item in plan.items) {
+            val tag = if (item.identity.isEmpty()) SOLO_TAG else item.identity
+            now.add(tag)
+            manager.notify(tag, MESSAGES_ID, identityNotice(plan, item))
+        }
+        plan.summary?.let { summary ->
+            now.add(SUMMARY_TAG)
+            manager.notify(SUMMARY_TAG, MESSAGES_ID, summaryNotice(plan, summary))
+        }
+        for (tag in before - now) manager.cancel(tag, MESSAGES_ID)
+        return now
+    }
+
+    /**
+     * The form a locked screen shows, whatever the preview setting: the
+     * app's name, which the platform adds, and the runtime's one text
+     * (no count, no name), so one identity and several look the same
+     * there (acceptance 17). The platform shows it in place of a
+     * VISIBILITY_PRIVATE notification while it hides sensitive content;
+     * see [identityNotice] for what that is relied on for.
+     */
+    private fun publicForm(plan: NoticePlan, content: PendingIntent): Notification =
+        Notification.Builder(this, MESSAGES_CHANNEL)
+            .setSmallIcon(R.drawable.ic_stat_interweave)
+            .setContentTitle(plan.public)
+            .setContentIntent(content)
+            .setAutoCancel(true)
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .build()
+
+    /**
+     * One identity's notification: the count as its title and, with
+     * several identities held, its name as sub-text.
+     *
+     * Relied on, from the Notification documentation and unverified on a
+     * device until acceptance 16 and 17 run: VISIBILITY_SECRET "does not
+     * reveal any part of this notification on a secure lockscreen", so
+     * several hidden children leave the lock screen the summary's public
+     * form alone; and a lone notification (nothing grouped with it) is
+     * VISIBILITY_PRIVATE, whose public version replaces it while the
+     * system hides sensitive content. A person who turned the system's
+     * "show all notification content" on sees the notification itself on
+     * a locked screen: that is the system's setting, outside the app's.
+     */
+    private fun identityNotice(plan: NoticePlan, item: NoticeItem): Notification {
+        val content = noticing(item.identity.ifEmpty { null }, null)
+        val builder = Notification.Builder(this, MESSAGES_CHANNEL)
+            .setSmallIcon(R.drawable.ic_stat_interweave)
+            .setContentTitle(item.title)
+            .setContentIntent(content)
+            .setAutoCancel(true)
+        item.subtext?.let { builder.setSubText(it) }
+        if (item.secret) {
+            builder
+                .setGroup(MESSAGES_GROUP)
+                .setGroupAlertBehavior(Notification.GROUP_ALERT_SUMMARY)
+                .setVisibility(Notification.VISIBILITY_SECRET)
+        } else {
+            builder
+                .setVisibility(Notification.VISIBILITY_PRIVATE)
+                .setPublicVersion(publicForm(plan, content))
+        }
+        return builder.build()
+    }
+
+    /** The group's summary: one line per identity with news. */
+    private fun summaryNotice(plan: NoticePlan, summary: NoticeSummary): Notification {
+        val content = noticing(null, summary.withNews)
+        val lines = Notification.InboxStyle()
+        for (line in summary.lines) lines.addLine(line)
+        return Notification.Builder(this, MESSAGES_CHANNEL)
+            .setSmallIcon(R.drawable.ic_stat_interweave)
+            .setContentTitle(summary.title)
+            .setStyle(lines)
+            .setContentIntent(content)
+            .setAutoCancel(true)
+            .setGroup(MESSAGES_GROUP)
+            .setGroupSummary(true)
+            .setGroupAlertBehavior(Notification.GROUP_ALERT_SUMMARY)
+            .setVisibility(Notification.VISIBILITY_PRIVATE)
+            .setPublicVersion(publicForm(plan, content))
+            .build()
+    }
+
+    /**
+     * An intent that opens the app at a notification: [identity]'s, or
+     * the one of no identity (the summary) with the identities that had
+     * [news]. PendingIntents match on everything but extras, so each
+     * carries its own data and request code, and the latest extras
+     * replace the earlier ones of the same notification.
+     */
+    private fun noticing(identity: String?, news: List<String>?): PendingIntent {
+        val intent = Intent(this, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            .setData(Uri.fromParts("interweave-notice", identity ?: SUMMARY_TAG, null))
+            .putExtra(NOTICE_OPENED, true)
+            .putExtra(NOTICE_IDENTITY, identity)
+            .putExtra(NOTICE_NEWS, news?.joinToString(NEWS_SEPARATOR) ?: "")
+        return PendingIntent.getActivity(
+            this,
+            (identity ?: SUMMARY_TAG).hashCode(),
+            intent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
     }
 
     private fun channels() {
@@ -571,15 +685,6 @@ class NetworkService : Service() {
             .setOngoing(true)
             .build()
 
-    private fun messages(count: Int): Notification =
-        Notification.Builder(this, MESSAGES_CHANNEL)
-            .setSmallIcon(R.drawable.ic_stat_interweave)
-            .setContentTitle(Native.text(Text.MESSAGES_WAITING, count))
-            .setContentIntent(opening())
-            .setAutoCancel(true)
-            .setVisibility(Notification.VISIBILITY_PRIVATE)
-            .build()
-
     companion object {
         private const val TAG = "interweave"
         private const val REACHABLE_CHANNEL = "reachable"
@@ -588,6 +693,27 @@ class NetworkService : Service() {
         private const val MESSAGES_ID = 2
         private const val NETWORK_OFF_ID = 3
         private const val NOTICE_WAIT_MS = 1000L
+
+        /** The group every identity's notification and their summary share. */
+        private const val MESSAGES_GROUP = "org.interweave.human.MESSAGES"
+
+        /** The tag of the notification that names no identity. */
+        private const val SOLO_TAG = "messages"
+
+        /** The tag of the group's summary, and the data of its intent. */
+        private const val SUMMARY_TAG = "summary"
+
+        /** Set on the intent of a notification's open, whichever it was. */
+        const val NOTICE_OPENED = "org.interweave.human.NOTICE_OPENED"
+
+        /** The identity a notification was of; absent for the summary. */
+        const val NOTICE_IDENTITY = "org.interweave.human.NOTICE_IDENTITY"
+
+        /** The identities with news when it was posted, joined by [NEWS_SEPARATOR]. */
+        const val NOTICE_NEWS = "org.interweave.human.NOTICE_NEWS"
+
+        /** Unit separator: no key or name holds one (the runtime strips them). */
+        const val NEWS_SEPARATOR = "\u001f"
 
         /** `mode` before the start answers; never an answer. */
         private const val UNANSWERED = Int.MIN_VALUE
