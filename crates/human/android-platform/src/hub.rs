@@ -1237,6 +1237,17 @@ impl Hub {
             return;
         }
         let mut slot = self.slot();
+        // An identity that left, or whose Remove is done, takes its
+        // notice with it (identities §9): its messages are deleted, so a
+        // count of them would post a notification nobody can open.
+        match &told {
+            IdentityTold::Left(identity)
+            | IdentityTold::RemoveEnded {
+                identity,
+                ending: interweave_human_ui_model::RemoveEnding::Done,
+            } => self.notices.clear_identity(identity.as_str()),
+            _ => {}
+        }
         let kept = told.clone();
         if slot
             .viewer
@@ -2562,6 +2573,52 @@ mod tests {
         hub.identities(g, vec![named(&me(), "Ann"), named(&other(), "Bea")]);
         let again = hub.wait_notice_plan(now).expect("posted again");
         assert_eq!(again.items[0].subtext.as_deref(), Some("Bea"));
+    }
+
+    /// Identities §9: Remove of an identity removes its notification, and
+    /// the summary goes with the group's last one. An identity that left
+    /// does the same. Mutations: the `RemoveEnded` arm removed fails at
+    /// "its count left"; the `Left` arm removed fails at "the last left";
+    /// `RemoveEnded` matching any ending fails the `Refused` assert.
+    #[test]
+    fn a_removed_identitys_notice_goes_and_the_plan_changes_with_it() {
+        use interweave_human_ui_model::RemoveEnding;
+        let (hub, g) = two_held();
+        let now = std::time::Duration::ZERO;
+        hub.identities(g, vec![named(&me(), "Ann"), named(&other(), "Bo")]);
+        hub.update(g, &me(), arrival());
+        hub.update(g, &other(), arrival());
+        let both = hub.wait_notice_plan(now).expect("changed");
+        assert_eq!(both.items.len(), 2);
+
+        // A Remove that changed nothing leaves the notice.
+        hub.identity_told(
+            g,
+            IdentityTold::RemoveEnded {
+                identity: other(),
+                ending: RemoveEnding::Refused,
+            },
+        );
+        assert_eq!(hub.wait_notice_plan(now), None, "nothing was removed");
+
+        hub.identity_told(
+            g,
+            IdentityTold::RemoveEnded {
+                identity: other(),
+                ending: RemoveEnding::Done,
+            },
+        );
+        let one = hub.wait_notice_plan(now).expect("its count left");
+        assert_eq!(one.items.len(), 1);
+        assert_eq!(one.items[0].identity, me().as_str());
+        assert_eq!(
+            one.summary.map(|s| s.with_news),
+            Some(vec![me().as_str().to_owned()])
+        );
+
+        hub.identity_told(g, IdentityTold::Left(me()));
+        let none = hub.wait_notice_plan(now).expect("the last left");
+        assert_eq!(none, NoticePlan::default(), "the summary goes with it");
     }
 
     #[test]

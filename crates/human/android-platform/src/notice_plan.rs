@@ -2,8 +2,8 @@
 // Copyright 2026 Andrea Benetton
 //! What the platform posts for the notices (identities §9), decided here
 //! so a host test holds it and the Service only renders it: the
-//! notification of each identity with news, the group's summary, and the
-//! one public form the lock screen shows in place of all of them.
+//! notification of each identity with news, hidden on the lock screen,
+//! and the group's summary, the one public entry the lock screen shows.
 //!
 //! Every word is a ui-model label, filled by ui-model's own `fill`; the
 //! Service holds no English.
@@ -25,20 +25,22 @@ pub struct NoticeItem {
     pub title: String,
     /// Its sub-text, the identity's name: only with two or more held.
     pub subtext: Option<String>,
-    /// Whether it is hidden on a locked screen outright. Set with two or
-    /// more such notifications, which the summary's public form stands
-    /// for; a lone one shows the public form itself, so the lock screen
-    /// has its one entry in every case.
+    /// Whether it is hidden on a locked screen outright. True for every
+    /// notification of every plan
+    /// (`every_identity_notification_is_hidden_on_the_lock_screen`): the
+    /// summary is the lock screen's one entry, also with one identity
+    /// held, so no identity's count or name is ever shown there.
     pub secret: bool,
 }
 
-/// The group's summary, posted with two or more identity notifications.
+/// The group's summary, posted with every non-empty plan.
+///
+/// It carries no title, count or line of its own: its content is the
+/// plan's [`NoticePlan::public`] form, so the lock screen and the shade
+/// after the unlock both show the app's name and "New messages", naming
+/// no identity (`the_summary_names_no_identity_and_no_count`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NoticeSummary {
-    /// Its title: the count of every identity's messages.
-    pub title: String,
-    /// One line per identity with news (`NotificationIdentityLine`).
-    pub lines: Vec<String>,
     /// The identities with news, which opening the summary names.
     pub with_news: Vec<String>,
 }
@@ -46,13 +48,13 @@ pub struct NoticeSummary {
 /// Everything the platform posts for the notices.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct NoticePlan {
-    /// The lock screen's one entry: the app's name, which the platform
-    /// adds, and this text -- no count, no name (`LockedEntry`). Empty for
-    /// an empty plan.
+    /// The group summary's content, and so the lock screen's one entry:
+    /// the app's name, which the platform adds, and this text -- no
+    /// count, no name (`LockedEntry`). Empty for an empty plan.
     pub public: String,
     /// The notifications, in held order.
     pub items: Vec<NoticeItem>,
-    /// The group's summary, with two or more items.
+    /// The group's summary: present exactly when there are items.
     pub summary: Option<NoticeSummary>,
 }
 
@@ -88,9 +90,11 @@ impl NoticePlan {
                         identity: String::new(),
                         title: messages_title(total),
                         subtext: None,
-                        secret: false,
+                        secret: true,
                     }],
-                    summary: None,
+                    summary: Some(NoticeSummary {
+                        with_news: Vec::new(),
+                    }),
                 }
             };
         };
@@ -112,7 +116,6 @@ impl NoticePlan {
         if news.is_empty() {
             return Self::default();
         }
-        let several = news.len() >= 2;
         let items = news
             .iter()
             .map(|(key, count)| NoticeItem {
@@ -123,20 +126,11 @@ impl NoticePlan {
                 } else {
                     None
                 },
-                secret: several,
+                secret: true,
             })
             .collect();
-        let summary = (several && named).then(|| {
-            let total = news.iter().fold(0_u32, |t, (_, n)| t.saturating_add(*n));
-            NoticeSummary {
-                title: messages_title(total),
-                lines: identities
-                    .summary_lines(&news)
-                    .iter()
-                    .map(interweave_human_ui_model::Said::english)
-                    .collect(),
-                with_news: news.iter().map(|(k, _)| k.as_str().to_owned()).collect(),
-            }
+        let summary = Some(NoticeSummary {
+            with_news: news.iter().map(|(k, _)| k.as_str().to_owned()).collect(),
         });
         Self {
             public,
@@ -150,8 +144,8 @@ impl NoticePlan {
     /// space (`encoding_keeps_a_name_with_a_tab_or_a_newline_in_its_field`).
     ///
     /// `P<TAB>public`, then `C<TAB>identity<TAB>secret<TAB>title<TAB>subtext`
-    /// per item, then `S<TAB>title<TAB>with-news<TAB>line<TAB>line..`
-    /// for the summary, its keys joined by a unit separator. The empty plan
+    /// per item, then `S<TAB>with-news` for the summary, its keys joined
+    /// by a unit separator; its content is the `P` line's. The empty plan
     /// is the empty string.
     #[must_use]
     pub fn encode(&self) -> String {
@@ -178,9 +172,7 @@ impl NoticePlan {
         }
         if let Some(summary) = &self.summary {
             let keys: Vec<String> = summary.with_news.iter().map(|key| field(key)).collect();
-            let mut fields = vec!["S".to_owned(), field(&summary.title), keys.join("\u{1f}")];
-            fields.extend(summary.lines.iter().map(|line| field(line)));
-            lines.push(fields.join("\t"));
+            lines.push(format!("S\t{}", keys.join("\u{1f}")));
         }
         lines.join("\n")
     }
@@ -233,7 +225,8 @@ mod tests {
         }
     }
 
-    /// Mutation: `subtext` filled while one identity is held fails it.
+    /// Mutations: `subtext` filled while one identity is held fails it;
+    /// `secret` and the summary taken from `news.len() >= 2` fail it.
     #[test]
     fn one_identity_held_posts_one_notification_naming_no_identity() {
         let one = [held("a", "Ann")];
@@ -244,10 +237,42 @@ mod tests {
                 identity: "a".to_owned(),
                 title: "New messages: 3".to_owned(),
                 subtext: None,
-                secret: false,
+                secret: true,
             }]
         );
-        assert_eq!(plan.summary, None, "no group of one");
+        assert_eq!(
+            plan.summary,
+            Some(NoticeSummary {
+                with_news: vec!["a".to_owned()]
+            }),
+            "the public summary exists for one identity held"
+        );
+        assert_summary_is_public_only(&plan);
+    }
+
+    /// The summary's whole content is the plan's public form: encoded,
+    /// its line holds keys and nothing else, and no name, count or
+    /// notification line of an identity is anywhere in the public form.
+    fn assert_summary_is_public_only(plan: &NoticePlan) {
+        let summary = plan.summary.as_ref().expect("a summary");
+        assert_eq!(plan.public, LOCKED);
+        let encoded = plan.encode();
+        let line = encoded
+            .lines()
+            .find(|l| l.starts_with("S\t"))
+            .expect("an S line");
+        let fields: Vec<&str> = line.split('\t').collect();
+        assert_eq!(fields.len(), 2, "keys only: no title, no line");
+        assert_eq!(fields[1], summary.with_news.join("\u{1f}"));
+        for text in [&plan.public, line] {
+            for name in ["Ann", "Bo"] {
+                assert!(!text.contains(name), "{text:?} names {name}");
+            }
+            assert!(
+                !text.chars().any(|c| c.is_ascii_digit()),
+                "{text:?} carries a count"
+            );
+        }
     }
 
     /// Mutation: `secret` false for two items, or the summary dropped,
@@ -276,30 +301,62 @@ mod tests {
             ],
             "in held order, the name as sub-text"
         );
-        let summary = plan.summary.expect("a summary");
-        assert_eq!(summary.title, "New messages: 3");
         assert_eq!(
-            summary.lines,
-            vec![
-                "\u{2068}Ann\u{2069}: 2 new messages",
-                "\u{2068}Bo\u{2069}: 1 new message"
-            ]
+            plan.summary.as_ref().map(|s| s.with_news.clone()),
+            Some(vec!["a".to_owned(), "b".to_owned()])
         );
-        assert_eq!(summary.with_news, vec!["a", "b"]);
+        assert_summary_is_public_only(&plan);
     }
 
-    /// With news in one of two the lock screen still has its entry: the
-    /// lone notification shows the public form itself, not hidden.
-    /// Mutation: `several` taken from `held.len()` fails it.
+    /// With news in one of two the one notification is still hidden on
+    /// the lock screen and the public summary is still posted.
+    /// Mutation: `secret` taken from `news.len() >= 2` fails it; the
+    /// summary made `None` below two items fails it.
     #[test]
-    fn news_in_one_of_two_posts_that_one_shown_as_the_public_form() {
+    fn news_in_one_of_two_posts_that_one_hidden_and_the_public_summary() {
         let two = [held("a", "Ann"), held("b", "Bo")];
         let plan = NoticePlan::of(Some(&two), &counts(&[("b", 4)]));
         assert_eq!(plan.items.len(), 1);
         assert_eq!(plan.items[0].identity, "b");
         assert_eq!(plan.items[0].subtext.as_deref(), Some("Bo"));
-        assert!(!plan.items[0].secret);
+        assert!(plan.items[0].secret);
+        assert_eq!(
+            plan.summary.as_ref().map(|s| s.with_news.clone()),
+            Some(vec!["b".to_owned()])
+        );
+        assert_summary_is_public_only(&plan);
+    }
+
+    /// The lock screen shows no identity's own notification, whatever the
+    /// plan. Mutation: `secret: true` made `false` in either constructor
+    /// path of `of` fails it.
+    #[test]
+    fn every_identity_notification_is_hidden_on_the_lock_screen() {
+        let one = [held("a", "Ann")];
+        let two = [held("a", "Ann"), held("b", "Bo")];
+        let plans = [
+            NoticePlan::of(Some(&one), &counts(&[("a", 1)])),
+            NoticePlan::of(Some(&two), &counts(&[("a", 1)])),
+            NoticePlan::of(Some(&two), &counts(&[("a", 1), ("b", 5)])),
+            NoticePlan::of(None, &counts(&[("a", 1)])),
+        ];
+        for plan in &plans {
+            assert!(!plan.items.is_empty());
+            assert!(plan.items.iter().all(|i| i.secret), "{plan:?}");
+            assert!(plan.summary.is_some(), "{plan:?}");
+        }
+    }
+
+    /// No news, no notification and no summary: the group goes with its
+    /// last notification. Mutation: the summary built before the
+    /// `news.is_empty()` return fails it.
+    #[test]
+    fn no_news_posts_nothing_not_even_the_summary() {
+        let two = [held("a", "Ann"), held("b", "Bo")];
+        let plan = NoticePlan::of(Some(&two), &counts(&[("a", 0)]));
         assert_eq!(plan.summary, None);
+        assert!(plan.items.is_empty());
+        assert_eq!(plan.encode(), "");
     }
 
     #[test]
@@ -319,6 +376,13 @@ mod tests {
         assert_eq!(plan.items[0].title, "New messages: 3");
         assert_eq!(plan.items[0].identity, "");
         assert_eq!(plan.items[0].subtext, None);
+        assert!(plan.items[0].secret);
+        assert_eq!(
+            plan.summary,
+            Some(NoticeSummary {
+                with_news: Vec::new()
+            })
+        );
     }
 
     #[test]
@@ -331,9 +395,7 @@ mod tests {
         assert_eq!(lines[1], vec!["C", "a", "1", "New message", "An n x"]);
         assert_eq!(lines[2][0], "C");
         assert_eq!(lines[3][0], "S");
-        assert_eq!(lines[3][1], "New messages: 2");
-        assert_eq!(lines[3][2], "a\u{1f}b");
-        assert_eq!(lines[3].len(), 5, "the title, the keys and one line each");
+        assert_eq!(lines[3], vec!["S", "a\u{1f}b"]);
         assert_eq!(lines.len(), 4);
     }
 }
