@@ -503,6 +503,14 @@ pub struct TransportClient<B: DataSessionBinding, A: AdminBinding> {
     /// returns there rather than re-opening on a timer.
     refused_before_degrade: Option<SessionProblem>,
     reopen_attempt: u32,
+    /// A [`Self::reopen`] asked while an attempt was on its way, which
+    /// had nothing to leave yet: that attempt's refusal re-opens once
+    /// rather than standing, since it may answer what the person has
+    /// just changed (`a_reopen_asked_during_an_open_outlives_its_refusal`,
+    /// `tests/silent_daemon.rs`). Cleared by any state the attempt ends
+    /// in, so it is owed to that attempt alone
+    /// (`a_reopen_owed_to_an_open_re_opens_once`).
+    reopen_owed: bool,
     /// What the open or the assertion that put the session back on the
     /// re-open timer was answered: kept while the session is
     /// `Reconnecting` from it, cleared by the next change of state
@@ -650,6 +658,7 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
             },
             refused_before_degrade: None,
             reopen_attempt: 0,
+            reopen_owed: false,
             retry_cause: None,
             recheck_attempt: 0,
             next_recheck_at: now,
@@ -1170,8 +1179,10 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
             .collect()
     }
 
-    /// Leave [`SessionState::Refused`]: the person's "try again". Re-open
-    /// at the next tick.
+    /// Leave [`SessionState::Refused`]: the person's "try again", or an
+    /// identity turned on. Re-open at the next tick. Asked while an open
+    /// or an assertion is on its way, a refusal it brings back re-opens
+    /// once instead of standing: it was asked before what this answers.
     pub fn reopen(&mut self, now: u64) {
         if matches!(self.state, SessionState::Refused { .. }) {
             self.reopen_attempt = 0;
@@ -1179,6 +1190,8 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
                 attempt: 0,
                 next_at: now,
             });
+        } else if self.opening.is_some() || self.asserting.is_some() {
+            self.reopen_owed = true;
         }
     }
 
@@ -1745,6 +1758,13 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
 
     fn open_failed(&mut self, error: TransportError, failure: OpenFailure, now: u64) {
         match failure {
+            OpenFailure::Refused(_) if self.reopen_owed => {
+                self.reopen_attempt = 0;
+                self.set_state(SessionState::Reconnecting {
+                    attempt: 0,
+                    next_at: now,
+                });
+            }
             OpenFailure::Refused(problem) => {
                 self.set_state(SessionState::Refused { problem });
             }
@@ -2467,6 +2487,7 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
     }
 
     fn set_state(&mut self, state: SessionState) {
+        self.reopen_owed = false;
         if self.state != state {
             self.retry_cause = None;
             self.state = state.clone();
