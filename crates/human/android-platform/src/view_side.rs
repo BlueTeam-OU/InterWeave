@@ -1144,8 +1144,9 @@ mod tests {
     /// assert; dropping the old one's list altogether (an early return in
     /// the `HeldAt` arm, so neither the model side nor `self.held` takes
     /// it) fails "its list is"; recording no count at a switch fails
-    /// "older front is not taken". Only handing the list to the model
-    /// side while still keeping it in `self.held` fails nothing here: the
+    /// "older front is not taken". Dropping the `self.side.hold` call in
+    /// the `HeldAt` arm while still keeping the list in `self.held` fails
+    /// nothing here: the
     /// model side is already named by the first `Held`
     /// (`ModelSide::hold` returns early on a named side) and the
     /// `Running(true)` that follows makes the model again from
