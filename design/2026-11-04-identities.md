@@ -1799,7 +1799,7 @@ changes only the notification: it makes no message read.
   identity in front, and no other identity's. A switch while the window
   is focused clears the notification of the identity that is now in
   front. Every other identity's notification stays until that identity
-  is in front of a focused window, the identity leaves the list, or the
+  is in front of a focused window or leaves the list, or until the
   person dismisses the notification.
 - News for the identity in front while the window is focused raises no
   notification. News for any other identity raises or updates that
@@ -1812,9 +1812,9 @@ changes only the notification: it makes no message read.
   - the settle of a replaces record that discards the new identity;
   - Replace's step 5, which removes the added identity that was
     replaced (identity-key §5.3).
-- When the last notification of the group goes, whether the app
-  clears it or the person dismisses it, the summary goes with it, and
-  so the lock screen's entry is gone too.
+- When the last notification of the group is gone, whether the app
+  cleared it or the person dismissed it, the summary is gone too, and
+  with it the lock screen's entry.
 - With one identity held, this is `main`'s rule: when the window gains
   focus, the app clears the one notification.
 
@@ -2806,9 +2806,9 @@ are on `main` (§1), so no case waits on one.
     news to B raises B's notification. With A in front and B's
     notification shown, Remove of B (§7) from Your identities clears
     B's notification and the summary with it. With the app in the
-    background and news in A only, the person dismissing A's
-    notification leaves no summary, and the lock screen then shows no
-    entry.
+    background and news in A only, when the person dismisses A's
+    notification, the summary is gone too, and the lock screen then
+    shows no entry.
     Device row (Pixel
     9a). *(`human-client-ui.md` §13 bullets 13, 16; exit gate.)*
 17. With one identity held, the notification after the unlock is as on
