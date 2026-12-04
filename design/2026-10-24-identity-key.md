@@ -627,9 +627,15 @@ The step, in this order:
    withdrew is not announced and does not return the row, since the
    row is already gone. A refusal of a row the step left applies as
    message-swipe §8 says, its announcement also after the step's own.
-4. **The default.** The new identity becomes the default when the old
-   one was the default, and always when the old one is the first
-   identity (ADR-0067 decision 5).
+4. **The default.** The new identity becomes the default where the
+   old identity is the default when this step runs, and not otherwise,
+   whether the old one is an added identity or the first (ADR-0067
+   decision 5, A 2026-12-04). A default the person gave to another
+   identity, before the replacement or between a stopped replacement
+   and Finish replacing, stays where they put it. The default moves
+   only because step 5 removes or turns off the old identity, which an
+   identity that is the default cannot be; the new identity takes the
+   old one's place and no more than the old one held.
 5. **The old identity.** An added identity is removed, as identities
    §7's Remove removes one and in Remove's order (its key path, its
    platform key, its rows, then the device's remove), and the record
@@ -1081,9 +1087,9 @@ already knows**:
   Remove that did not finish after deleting its rows, and the
   replacement is shown as done. Everything the person confirmed for
   the new identity is then stored (its card, the list, the contacts,
-  the trusted set, the default), and the old identity can neither send
-  nor receive (identities §7: its session is closed once its rows are
-  deleted). So the session shows the result (§5.4, "Replaced"): the
+  the trusted set, the default where step 4 moved it), and the old
+  identity can neither send nor receive (identities §7: its session
+  is closed once its rows are deleted). So the session shows the result (§5.4, "Replaced"): the
   switch to {new}, `KeyReplaced` focused, and the share-again list.
   After it, the snackbar `IdentityRemoveUnfinishedRows` names the old
   identity by the name the step read from its card just before step 5
@@ -1335,9 +1341,10 @@ the person has the identity they had before it, without its Replace:
   no Finish replacing. No second replacement of the
   first identity is offered or made while the new identity exists,
   whether the first identity is on or off;
-- the new identity keeps the default, its trusted peers, its contacts
-  and the share-again list. Turn on changes none of them, and nothing
-  on the new identity's page changes;
+- the default stays where it is, with the new identity where step 4
+  moved it there, and the new identity keeps its trusted peers, its
+  contacts and the share-again list. Turn on changes none of them, and
+  nothing on the new identity's page changes;
 - Turn off, Make default and the rest of the first identity's overflow
   are as cards §5.2 offers them for the first identity; Turn off
   brings back the state after the replacement.
@@ -1663,11 +1670,16 @@ blocked.
     the old card's name and photo, a fingerprint different from any
     before and a new EndpointId; `KeyReplaced` is focused; the list
     shows A and B and no other; the old identity is in no list, and
-    its conversations and contacts are gone. On the first identity:
-    the same, and the first identity is listed as off, its
-    conversations readable, its page showing `KeyReplacedBy` and no
+    its conversations and contacts are gone. On the first identity,
+    itself the default: the same, and the first identity is listed as
+    off, its conversations readable, its page showing `KeyReplacedBy` and no
     Replace; the new identity is the default. After leaving the page,
     and after a restart, `KeyReplaced` is not shown and the list is.
+    The default after Replace, by where it was before (§5.3 step 4):
+    the added identity the default, the new identity is; another
+    identity C the default, of an added identity's replacement or of
+    the first identity's, C still is, the first identity is listed as
+    off all the same, and the new identity is not the default.
 24. Killed during `KeyReplacing`, at each point the step can be cut:
     before the record of step 1 is written, the next start shows the
     old identity in this state, unchanged (its card rows not
@@ -2587,3 +2599,17 @@ here by REQUEST 01a23a90:
   §5.2 (`KeyReplaceTurnsOff`, `KeyReplaceDesired`), §5.3 (step 5 and
   the unfinished state), §5.4, §8, acceptance 24, 43 and 46, §10 and
   §11 follow it.
+
+architect-cto amended ADR-0067 decision 5 on 2026-12-04 (A
+2026-12-04), after rust-ui-dev-02, building the first identity's
+replacement, found that step 4 took the default from a third identity
+the person had chosen (REPLY 01a23fd1-7f27, Q5), and brought it here
+by REQUEST 01a23fdc-1e8c:
+
+- **Q-default**: the new identity becomes the default where the old
+  identity is the default when step 4 runs, for an added identity and
+  the first alike; a default the person gave to another identity stays
+  where they put it. Step 4 had said "and always when the old one is
+  the first identity". §5.3 step 4, §5.4 and acceptance 23 follow it;
+  acceptance 46's run is item 23's first-identity run, whose first
+  identity is the default.
