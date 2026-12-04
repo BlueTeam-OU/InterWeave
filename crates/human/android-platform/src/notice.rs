@@ -253,6 +253,8 @@ impl Notices {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use super::*;
 
     const NOW: Duration = Duration::ZERO;
@@ -373,8 +375,8 @@ mod tests {
     /// A relay that has been superseded takes no change: it is left for
     /// the current relay, however the old one wakes. Mutation: `wait`
     /// ignoring the relay number lets the old relay take it and fails the
-    /// last assert; not waking the old relay in `begin_relay` fails the
-    /// timing of the old relay's answer.
+    /// third assert ("the old one is refused"). The wake in `begin_relay`
+    /// is pinned by `a_new_relay_wakes_the_old_one_at_once`.
     #[test]
     fn a_superseded_relay_takes_no_change() {
         let notices = Notices::default();
@@ -388,6 +390,39 @@ mod tests {
             notices.wait_relay(new, NOW),
             Some((counts(&[("a", 1)]), true)),
             "the change waits for the current relay"
+        );
+    }
+
+    /// A relay blocked in its wait is woken by the next relay's start and
+    /// leaves at once, not when its own timeout runs out. Mutation:
+    /// removing the `notify_all` in `begin_relay` fails the bound on the
+    /// wait's duration (the old relay answers only after its 10 s). The
+    /// bound is wall-clock and generous (5 s against 10 s): the wake is
+    /// immediate, the failure is a whole timeout.
+    #[test]
+    fn a_new_relay_wakes_the_old_one_at_once() {
+        let notices = Arc::new(Notices::default());
+        let old = notices.begin_relay();
+        let waiting = Arc::clone(&notices);
+        let (started_tx, started) = std::sync::mpsc::channel();
+        let thread = std::thread::spawn(move || {
+            started_tx.send(()).expect("told");
+            let from = std::time::Instant::now();
+            let answer = waiting.wait_relay(old, Duration::from_secs(10));
+            (answer, from.elapsed())
+        });
+        started.recv().expect("the waiter started");
+        // Let the waiter reach its wait; a begin_relay before it only makes
+        // the waiter return at once for a different reason (the predicate
+        // is false), which the missing wake cannot be told from -- the
+        // sleep makes the blocked case the common one.
+        std::thread::sleep(Duration::from_millis(300));
+        let _new = notices.begin_relay();
+        let (answer, took) = thread.join().expect("the waiter ended");
+        assert_eq!(answer, None, "the old relay takes nothing");
+        assert!(
+            took < Duration::from_secs(5),
+            "woken, not timed out: {took:?}"
         );
     }
 

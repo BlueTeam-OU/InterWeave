@@ -1140,9 +1140,13 @@ mod tests {
     /// A `HeldAt` counted before the view's own last switch names an older
     /// front than the one shown: its list is applied and its front is not;
     /// one counted at or after it is applied whole. Mutations: applying
-    /// the front whatever the count fails the first front assert; not
-    /// applying the list of an old one fails the list assert; recording no
-    /// count at a switch fails the first front assert.
+    /// the front whatever the count fails the "older front is not taken"
+    /// assert; dropping the old one's list altogether (an early return in
+    /// the `HeldAt` arm, so neither the model side nor `self.held` takes
+    /// it) fails "its list is"; recording no count at a switch fails
+    /// "older front is not taken". Only handing the list to the model
+    /// side while still keeping it in `self.held` fails nothing here: the
+    /// `Running(true)` that follows makes the model again from `self.held`.
     #[test]
     fn a_held_older_than_the_last_switch_keeps_the_front() {
         let third = || interweave_test_support::endpoint_keys::endpoint_id("third");

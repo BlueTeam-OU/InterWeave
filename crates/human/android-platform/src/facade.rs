@@ -1279,9 +1279,11 @@ mod closing_tests {
     /// view attached after and the roster's list agree on it. With the
     /// target gone from the roster's list the hub is told the roster's
     /// front instead. Mutations: `held_now` applying the roster's front
-    /// while a switch waits fails the first assert of the first case;
-    /// keeping the hub's front for a target no longer held fails the
-    /// second case's told assert; `front_carried` never reconciling fails
+    /// while a switch waits fails the `!fronts.contains(&third())` assert
+    /// of the first case; keeping the hub's front for a target no longer
+    /// held (dropping `&& now.held.contains(&held.front)` in `held_now`)
+    /// fails the second case's `!fronts.contains(&other())` assert;
+    /// `front_carried` never reconciling fails
     /// neither (the cases agree already) and is pinned by
     /// `hub::tests::a_switch_the_roster_turned_down_is_taken_back_when_carried`.
     #[test]
@@ -1355,6 +1357,11 @@ mod closing_tests {
             assert_eq!(fronts.last(), Some(&settled), "{list:?}: {fronts:?}");
             if settled == other() {
                 assert!(!fronts.contains(&third()), "never the roster's: {fronts:?}");
+            } else {
+                assert!(
+                    !fronts.contains(&other()),
+                    "a target no longer held is never told: {fronts:?}"
+                );
             }
             let told_list = &told.last().expect("the list was told").held;
             assert_eq!(told_list, &list, "the roster's list is applied");

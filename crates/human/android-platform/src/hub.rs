@@ -2840,9 +2840,10 @@ mod tests {
     /// a process left, counts waiting are posted again, and neither
     /// alerts nor takes the change a later wait answers. Mutations:
     /// `notice_plan_now` reading the plan only after a change (through
-    /// `wait_notice_plan`) fails the first assert; setting `alert` from the
-    /// arrival fails the alert asserts; taking the change flag fails
-    /// "kept for the wait".
+    /// `wait_notice_plan`, an empty plan when nothing changed) and setting
+    /// `alert` from the arrival (`plan_of(.., true)`) both fail the
+    /// "posted again, not alerted" assert; `counts_now` taking the change
+    /// flag fails "kept for the wait".
     #[test]
     fn the_plan_now_is_answered_unchanged_and_never_alerts() {
         let (hub, g) = two_held();
@@ -2947,7 +2948,9 @@ mod tests {
     /// The switch's target left the roster's list before the switch was
     /// carried: the hub takes the roster's front at once, with the switch
     /// still pending. Mutation: `held_now` keeping the hub's front when it
-    /// is not in the list tells nothing, and the assert fails.
+    /// is not in the list (dropping `&& now.held.contains(&held.front)`)
+    /// tells `HeldAt` naming the dropped `other()` as the front, and the
+    /// `assert_eq!` on what was told fails on that content.
     #[test]
     fn a_switch_target_the_roster_dropped_is_replaced_at_once() {
         let (hub, g, mut view) = three_held();
@@ -2972,7 +2975,9 @@ mod tests {
 
     /// A switch the roster turned down (`Unchanged`) is taken back when
     /// it is carried. Mutation: `front_carried` not applying the roster's
-    /// front leaves the hub on `other()` and fails both asserts.
+    /// front (the `apply_roster` call under `switches_pending == 0`) leaves
+    /// the hub on `other()` and fails the first front assert after the
+    /// carry.
     #[test]
     fn a_switch_the_roster_turned_down_is_taken_back_when_carried() {
         let (hub, g, mut view) = three_held();
@@ -3006,21 +3011,59 @@ mod tests {
     }
 
     /// A switch handed back counts for nothing: with no facade taking it,
-    /// the roster's front is the hub's. Mutation: counting before the send
-    /// succeeds keeps the front at `me()` and fails the assert.
+    /// the roster's front is the hub's, whether the facade took its
+    /// commands away (`withdraw`, no sender) or dropped its receiver (a
+    /// sender whose `send` hands the command back). Mutation: counting the
+    /// switch just before `sender.send` in `cross_front`, not after it
+    /// succeeded, fails the "receiver dropped: sent back" assert; the
+    /// withdraw case, which returns before any count, does not reach it.
     #[test]
     fn a_switch_handed_back_is_not_pending() {
         let (hub, g, _view) = three_held();
         hub.withdraw(g);
         assert!(hub.cross(Crossing::Front(other())).is_err());
         hub.held_now(g, held_of(third()));
-        assert_eq!(hub.front(), Some(third()));
+        assert_eq!(hub.front(), Some(third()), "withdrawn: no sender");
+
+        let hub = Hub::new();
+        let (commands, rx) = tokio::sync::mpsc::unbounded_channel();
+        let g = hub.started(commands, held_of(me()));
+        drop(rx);
+        assert!(hub.cross(Crossing::Front(other())).is_err());
+        hub.held_now(g, held_of(third()));
+        assert_eq!(hub.front(), Some(third()), "receiver dropped: sent back");
+    }
+
+    /// A facade started with a switch of the one before still pending
+    /// (replaced with no retire between) starts from none pending: the
+    /// roster's front is the hub's, and a switch of the new facade is the
+    /// only one a carry counts down. The switch numbers go on across the
+    /// start. Mutations: removing `slot.switches_pending = 0` in
+    /// `say_running` fails the first front assert ("no switch of the new
+    /// one"); resetting `switch_seq` to 0 there fails the "numbers go on"
+    /// assert; `front_carried` not applying the roster's front fails the
+    /// last assert.
+    #[test]
+    fn a_new_facade_starts_with_no_switch_pending_and_the_numbers_go_on() {
+        let (hub, old, _view) = three_held();
+        let first = hub.cross(Crossing::Front(other())).expect("accepted");
+        let (commands, rx) = tokio::sync::mpsc::unbounded_channel();
+        std::mem::forget(rx);
+        let new = hub.started(commands, held_of(me()));
+        hub.held_now(new, held_of(third()));
+        assert_eq!(hub.front(), Some(third()), "no switch of the new one");
+        let second = hub.cross(Crossing::Front(other())).expect("accepted");
+        assert!(second > first, "numbers go on: {first} then {second}");
+        hub.front_carried(new, held_of(third()));
+        assert_eq!(hub.front(), Some(third()), "its one carried is the last");
+        let _ = old;
     }
 
     /// A facade retired between a switch's accept and its carry: its late
     /// carry changes nothing, not the next facade's count. Mutation:
     /// `front_carried` not asking `current` lets the late carry count down
-    /// the new facade's switch and the roster's front replaces its target.
+    /// the new facade's switch and the roster's front replaces its target:
+    /// the "the late carry is refused" assert fails.
     #[test]
     fn a_retired_facades_late_carry_changes_nothing() {
         let (hub, old, _view) = three_held();
