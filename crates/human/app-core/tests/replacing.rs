@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Andrea Benetton
-//! The roster replaces an added identity with a new one
+//! The roster replaces an added identity, or the first one on a roster
+//! that replaces it, with a new one
 //! (`design/2026-10-24-identity-key.md` §5.3 and §5.4; ADR-0067 decision
 //! 5; ADR-0061 decision 7; `STATE.md`'s replacement paragraph;
-//! architect-cto's rulings Q1 to Q8 and j190 of 2026-12-02): over the
+//! architect-cto's rulings Q1 to Q8 and j190 of 2026-12-02, and those of
+//! 2026-12-03 and 2026-12-04 on the first identity's second mark): over the
 //! fake network for the sessions, an admin binding whose endpoint list,
 //! add, remove, default change and the endpoint dimension of
 //! `admin.trust` are scripted (`changes/mod.rs`), a real store on disk
@@ -12,8 +14,9 @@
 //! What this does NOT prove: the daemon's add, remove, trust overlay and
 //! its row bound (the scripted port answers as the contract says;
 //! `crates/transport/composition` proves the daemon's), a page, a dialog,
-//! a window, the desktop's facade thread, Android's Keystore, or a
-//! replacement of the first identity, which this build refuses (Q6).
+//! a window, the desktop's facade thread, Android's Keystore, or the
+//! daemon's `set_enabled` that step 5 sends for the first identity (the
+//! fake applies it, or a reply is scripted).
 //!
 //! Every key here is TEST-ONLY (`interweave_test_support::endpoint_keys`,
 //! or generated into a temporary directory).
@@ -25,6 +28,8 @@ mod common;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use changes::{Device, Reply, Sets, Step, WALL, human, started, view};
 use interweave_human_app_core::{
@@ -32,13 +37,14 @@ use interweave_human_app_core::{
 };
 use interweave_human_store::identity_key::{self, FilesystemCustody};
 use interweave_human_store::{AcceptedCard, OwnCard, SHARE_AGAIN_CAP, StoreOptions};
-use interweave_human_ui_model::{ConversationKey, RemoveEnding};
+use interweave_human_ui_model::{ConversationKey, DefaultEnding, RemoveEnding};
 use interweave_local_client_api::{
-    EndpointAddChange, EndpointAddRefusal, EndpointRemoveChange, EndpointRemoveRefusal,
+    EndpointAddChange, EndpointAddRefusal, EndpointAdminView, EndpointRemoveChange,
+    EndpointRemoveRefusal,
 };
 use interweave_profile_identity::ProfileIdentity;
 use interweave_test_support::endpoint_keys::endpoint_id;
-use interweave_transport_api::{EndpointId, TransportError, TransportIdentity};
+use interweave_transport_api::{ChannelId, EndpointId, TransportError, TransportIdentity};
 
 type Held = Roster<changes::Data, changes::Admins>;
 
@@ -618,7 +624,8 @@ async fn step_5_stopped_after_its_rows_tells_the_result_then_removes_state() {
     assert_eq!(roster.front(), &new);
 }
 
-/// Replace is refused with nothing touched on the first identity (Q6),
+/// Replace is refused with nothing touched on the first identity of a
+/// roster that does not replace it (Android's),
 /// on the new identity of a record, while a Remove runs, and while
 /// another replacement runs; a Remove pressed while a replacement runs
 /// is refused. Mutations: each guard dropped -- the first identity mints
@@ -1219,6 +1226,615 @@ async fn step_3_closes_a_card_rows_cancel_snackbar_with_no_row_left() {
     assert_eq!(model.model().snackbar(), None, "closed with its Undo");
 }
 
+/// The records with their second mark.
+fn marks(device: &Device) -> Vec<(EndpointId, EndpointId, bool)> {
+    device
+        .open(StoreOptions::default())
+        .replaces()
+        .expect("the record reads")
+        .into_iter()
+        .map(|r| (r.old, r.new, r.turned_off))
+        .collect()
+}
+
+/// A record naming the first identity toward a new identity whose key
+/// is sealed, its second mark set where `marked`.
+fn first_record(device: &Device, marked: bool) -> EndpointId {
+    let new = identity_key::create(&device.paths, &FilesystemCustody)
+        .expect("a key")
+        .endpoint()
+        .clone();
+    let mut store = device.open(StoreOptions::default());
+    store.write_replaces(&human(), &new).expect("a record");
+    if marked {
+        store.mark_turned_off(&human()).expect("marked");
+    }
+    new
+}
+
+/// An endpoint list naming the first identity on or off, then `rest` on.
+fn listed_first(on: bool, rest: &[EndpointId]) -> Vec<EndpointAdminView> {
+    let mut first = view(&human());
+    first.enabled = on;
+    std::iter::once(first)
+        .chain(rest.iter().map(view))
+        .collect()
+}
+
+/// How many times the first identity's turning off was sent.
+fn first_offs(device: &Device) -> usize {
+    device.log.count(|s| *s == Step::Enabled(human(), false))
+}
+
+fn turn(identity: &EndpointId, on: bool) -> IdentityAct {
+    IdentityAct::SetEnabled {
+        identity: identity.clone(),
+        on,
+    }
+}
+
+/// Turn `roster` from `from` for `n` turns: everything told.
+async fn turns(roster: &mut Held, from: u64, n: u64) -> Vec<IdentityTold> {
+    let mut told = roster.take_change_told();
+    for now in from..from + n {
+        roster.turn(now).await;
+        told.extend(roster.take_change_told());
+    }
+    told
+}
+
+/// Identity-key §5.3 step 5 for the first identity, the default, with
+/// contact Anna: step 4 makes the new identity the default and step 5
+/// sends `set_enabled(first, false)` after it; while that answer is held
+/// the record's second mark is unset and no result is told; answered,
+/// the mark is set, the record kept, the first identity's rows and its
+/// contact intact and never removed, the new identity in front and the
+/// next start's, `Replaced` told and then `ReplacedBy`, with no
+/// `EnabledEnded` of a Turn the person did not ask. Mutations: step 5's
+/// Remove arm chosen for the first -- Remove refuses it, unfinished; the
+/// mark written before the answer -- the held assertion fails.
+#[tokio::test]
+async fn replacing_the_first_turns_it_off_marks_and_keeps_the_record() {
+    let device = Device::new(1);
+    let a = device.added(0);
+    contact(&device, &human(), &peer(), &endpoint_id("anna"), "Anna");
+    let gate = Arc::new(AtomicBool::new(false));
+    device.script(|s| {
+        s.trust = trust_of(Vec::new());
+        s.enables
+            .push_back(Reply::Gated(Arc::clone(&gate), Ok(None)));
+    });
+    let mut roster = device.roster(Some(human())).replacing_first();
+    started(&mut roster).await;
+    roster.change(replace(&human(), 0), 10, 10).await;
+    let mut told = roster.take_change_told();
+    for now in 11..40 {
+        if first_offs(&device) == 1 {
+            break;
+        }
+        roster.turn(now).await;
+        told.extend(roster.take_change_told());
+    }
+    assert_eq!(first_offs(&device), 1, "{told:?}");
+    told.extend(turns(&mut roster, 40, 5).await);
+    let new = records(&device)[0].1.clone();
+    assert_eq!(
+        marks(&device),
+        [(human(), new.clone(), false)],
+        "no mark while the answer is held"
+    );
+    assert!(
+        !told
+            .iter()
+            .any(|t| matches!(t, IdentityTold::Replaced { .. })),
+        "{told:?}"
+    );
+
+    gate.store(true, Ordering::SeqCst);
+    told.extend(turns(&mut roster, 45, 5).await);
+    assert_eq!(
+        states(&told, &human()),
+        [
+            ReplaceState::Running,
+            ReplaceState::ReplacedBy { new: new.clone() }
+        ],
+        "{told:?}"
+    );
+    let replaced = told
+        .iter()
+        .position(|t| {
+            *t == IdentityTold::Replaced {
+                new: new.clone(),
+                old: human(),
+            }
+        })
+        .expect("the result");
+    let by = told
+        .iter()
+        .position(|t| {
+            matches!(
+                t,
+                IdentityTold::Replace {
+                    state: ReplaceState::ReplacedBy { .. },
+                    ..
+                }
+            )
+        })
+        .expect("replaced by");
+    assert!(replaced < by, "{told:?}");
+    assert!(
+        !told
+            .iter()
+            .any(|t| matches!(t, IdentityTold::EnabledEnded { .. })),
+        "no Turn the person asked"
+    );
+    assert_eq!(marks(&device), [(human(), new.clone(), true)]);
+    assert!(device.rows_of(&human()), "the first identity's rows kept");
+    assert_eq!(contacts_of(&device, &human()), ["Anna"]);
+    assert_eq!(contacts_of(&device, &new), ["Anna"]);
+    let steps = device.log.steps();
+    let at = |f: &dyn Fn(&Step) -> bool| steps.iter().position(f).expect("taken");
+    let defaulted = at(&|s| *s == Step::Default(Some(new.clone())));
+    let off = at(&|s| *s == Step::Enabled(human(), false));
+    assert!(defaulted < off, "{steps:?}");
+    assert_eq!(
+        device
+            .log
+            .count(|s| matches!(s, Step::Removed { endpoint, .. } if endpoint == &human())),
+        0,
+        "never removed"
+    );
+    assert_eq!(
+        roster.held().cloned().collect::<Vec<_>>(),
+        [human(), a, new.clone()]
+    );
+    assert_eq!(roster.front(), &new);
+    assert_eq!(
+        device
+            .open(StoreOptions::default())
+            .last_front()
+            .expect("read"),
+        Some(new)
+    );
+}
+
+/// ADR-0067 A 2026-12-04: a third identity C the default before Replace
+/// stays the default -- no change of the default is sent -- and the
+/// first identity is still turned off and marked. Mutation: step 4 run
+/// whatever the default -- a `set_default` is sent.
+#[tokio::test]
+async fn a_third_identity_stays_the_default_and_the_first_is_still_turned_off() {
+    let device = Device::new(1);
+    let c = device.added(0);
+    device.script(|s| s.trust = trust_of(Vec::new()));
+    let mut roster = device.roster(Some(c)).replacing_first();
+    started(&mut roster).await;
+    let told = act(&mut roster, replace(&human(), 0), 10).await;
+    let new = new_of(&told);
+    assert!(
+        states(&told, &human()).contains(&ReplaceState::ReplacedBy { new: new.clone() }),
+        "{told:?}"
+    );
+    assert_eq!(device.log.count(|s| matches!(s, Step::Default(_))), 0);
+    assert_eq!(first_offs(&device), 1);
+    assert_eq!(marks(&device), [(human(), new, true)]);
+}
+
+/// A turning off refused (`InvalidArgument`), or not known (another
+/// error, the list read back failing), leaves the replacement
+/// unfinished with the mark unset and no result. Mutation: the mark
+/// written on any end -- the mark reads set.
+#[tokio::test]
+async fn a_turning_off_refused_or_not_known_leaves_it_unfinished_and_unmarked() {
+    for known in [true, false] {
+        let device = Device::new(1);
+        device.script(|s| {
+            s.trust = trust_of(Vec::new());
+            if known {
+                s.enables
+                    .push_back(Reply::Now(Err(TransportError::InvalidArgument)));
+            } else {
+                s.enables
+                    .push_back(Reply::Now(Err(TransportError::Internal)));
+                s.lists.push_back(Reply::Now(Err(TransportError::Internal)));
+            }
+        });
+        let mut roster = device.roster(Some(human())).replacing_first();
+        started(&mut roster).await;
+        let told = act(&mut roster, replace(&human(), 0), 10).await;
+        let new = records(&device)[0].1.clone();
+        assert_eq!(first_offs(&device), 1, "known {known}");
+        assert_eq!(
+            states(&told, &human()).last(),
+            Some(&ReplaceState::Unfinished {
+                new: new.clone(),
+                trust_line: None
+            }),
+            "known {known}: {told:?}"
+        );
+        assert_eq!(marks(&device), [(human(), new, false)], "known {known}");
+        assert!(
+            !told
+                .iter()
+                .any(|t| matches!(t, IdentityTold::Replaced { .. })),
+            "known {known}"
+        );
+    }
+}
+
+/// Finish replacing of the first identity by its three cases (§5.3):
+/// found on with the mark set, a finished replacement -- refused, no
+/// `set_enabled` sent; on with the mark unset -- step 5 turns it off and
+/// marks; off with the mark unset -- `set_enabled(false)` is sent all
+/// the same and the mark set. Mutations: the marked record's refusal
+/// dropped -- the first case is not refused; the call skipped where the
+/// list shows the first off -- the third case sends none.
+#[tokio::test]
+async fn finish_of_the_first_by_its_three_cases() {
+    let device = Device::new(1);
+    let a = device.added(0);
+    let new = first_record(&device, true);
+    device.script(|s| {
+        s.trust = trust_of(Vec::new());
+        s.listed = listed_first(true, &[a.clone(), new.clone()]);
+    });
+    let mut roster = device.roster(Some(a)).replacing_first().cleaning();
+    started(&mut roster).await;
+    let _ = turns(&mut roster, 3, 3).await;
+    let told = act(&mut roster, finish(&human(), None), 10).await;
+    assert!(
+        told.contains(&IdentityTold::ReplaceRefused(human())),
+        "{told:?}"
+    );
+    assert_eq!(first_offs(&device), 0, "nothing sent");
+    assert_eq!(marks(&device), [(human(), new, true)]);
+
+    for on in [true, false] {
+        let device = Device::new(1);
+        let a = device.added(0);
+        let new = first_record(&device, false);
+        device.script(|s| {
+            s.trust = trust_of(Vec::new());
+            s.listed = listed_first(on, &[a.clone(), new.clone()]);
+        });
+        let mut roster = device.roster(Some(a)).replacing_first().cleaning();
+        started(&mut roster).await;
+        let told = turns(&mut roster, 3, 5).await;
+        assert_eq!(
+            states(&told, &human()).last(),
+            Some(&ReplaceState::Unfinished {
+                new: new.clone(),
+                trust_line: None
+            }),
+            "on {on}: {told:?}"
+        );
+        let told = act(&mut roster, finish(&human(), None), 10).await;
+        assert!(
+            told.contains(&IdentityTold::Replaced {
+                new: new.clone(),
+                old: human()
+            }),
+            "on {on}: {told:?}"
+        );
+        assert_eq!(first_offs(&device), 1, "on {on}");
+        assert_eq!(marks(&device), [(human(), new, true)], "on {on}");
+    }
+}
+
+/// No second replacement of the first identity while a marked record
+/// names it, on or off: Replace and Finish replacing are refused, no key
+/// is minted, the record is as it was. An unmarked one settles its record
+/// and mints none either. Mutation: the marked record's refusal dropped
+/// -- Replace settles, and the told state is not a refusal.
+#[tokio::test]
+async fn no_second_replacement_of_the_first_while_a_record_names_it() {
+    for on in [true, false] {
+        let device = Device::new(1);
+        let a = device.added(0);
+        let new = first_record(&device, true);
+        device.script(|s| {
+            s.trust = trust_of(Vec::new());
+            s.listed = listed_first(on, &[a.clone(), new.clone()]);
+        });
+        let mut roster = device.roster(Some(a)).replacing_first().cleaning();
+        started(&mut roster).await;
+        let _ = turns(&mut roster, 3, 3).await;
+        for asked in [replace(&human(), 0), finish(&human(), None)] {
+            let told = act(&mut roster, asked, 10).await;
+            assert!(
+                told.contains(&IdentityTold::ReplaceRefused(human())),
+                "on {on}: {told:?}"
+            );
+        }
+        assert_eq!(key_files(&device), 2, "on {on}: no key minted");
+        assert_eq!(marks(&device), [(human(), new, true)], "on {on}");
+        assert_eq!(
+            device.log.count(|s| matches!(s, Step::Added { .. })),
+            0,
+            "on {on}"
+        );
+    }
+
+    let device = Device::new(1);
+    let a = device.added(0);
+    let new = first_record(&device, false);
+    device.script(|s| s.trust = trust_of(Vec::new()));
+    let mut roster = device.roster(Some(a)).replacing_first();
+    started(&mut roster).await;
+    let _ = turns(&mut roster, 3, 3).await;
+    let _ = act(&mut roster, replace(&human(), 0), 10).await;
+    assert_eq!(key_files(&device), 2, "no second key");
+    assert_eq!(marks(&device), [(human(), new, false)]);
+}
+
+/// The record stays through the first identity's Turn on, which the mark
+/// allows and which writes nothing to the store, and goes with the new
+/// identity's Remove, after which the first identity is told `Offered`.
+/// Mutation: a Turn on refused whenever a record names the first -- not
+/// `Done`.
+#[tokio::test]
+async fn the_record_stays_through_turn_on_and_goes_with_the_new_identitys_remove() {
+    let device = Device::new(1);
+    let a = device.added(0);
+    device.script(|s| s.trust = trust_of(Vec::new()));
+    let mut roster = device.roster(Some(a)).replacing_first();
+    started(&mut roster).await;
+    let told = act(&mut roster, replace(&human(), 0), 10).await;
+    let new = new_of(&told);
+
+    roster.change(turn(&human(), true), 30, 30).await;
+    let told = turns(&mut roster, 31, 3).await;
+    assert!(
+        told.contains(&IdentityTold::EnabledEnded {
+            identity: human(),
+            on: true,
+            ending: DefaultEnding::Done
+        }),
+        "{told:?}"
+    );
+    assert_eq!(marks(&device), [(human(), new.clone(), true)]);
+
+    roster
+        .change(IdentityAct::Remove(new.clone()), 40, 40)
+        .await;
+    let told = turns(&mut roster, 41, 5).await;
+    assert!(
+        told.contains(&IdentityTold::RemoveEnded {
+            identity: new,
+            ending: RemoveEnding::Done
+        }),
+        "{told:?}"
+    );
+    assert!(marks(&device).is_empty(), "the record went with it");
+    assert_eq!(states(&told, &human()), [ReplaceState::Offered]);
+}
+
+/// No Turn on of the first identity while a record names it with the
+/// mark unset (`STATE.md`, A 2026-12-03): refused, nothing sent.
+/// Mutation: that guard dropped -- `set_enabled(first, true)` is sent.
+#[tokio::test]
+async fn no_turn_on_of_the_first_while_its_record_is_unmarked() {
+    let device = Device::new(1);
+    let a = device.added(0);
+    let new = first_record(&device, false);
+    device.script(|s| s.trust = trust_of(Vec::new()));
+    let mut roster = device.roster(Some(a)).replacing_first();
+    started(&mut roster).await;
+    let told = turns(&mut roster, 3, 3).await;
+    assert_eq!(
+        states(&told, &human()).last(),
+        Some(&ReplaceState::Unfinished {
+            new,
+            trust_line: None
+        }),
+        "the settle ended: {told:?}"
+    );
+    roster.change(turn(&human(), true), 10, 10).await;
+    assert!(
+        roster
+            .take_change_told()
+            .contains(&IdentityTold::EnabledEnded {
+                identity: human(),
+                on: true,
+                ending: DefaultEnding::Refused
+            })
+    );
+    assert_eq!(device.log.count(|s| *s == Step::Enabled(human(), true)), 0);
+}
+
+/// Replace and Finish replacing are refused while a Turn runs, of the
+/// first identity or of another. Mutation: the guard dropped -- the
+/// Replace of `a` mints a key.
+#[tokio::test]
+async fn replace_and_finish_are_refused_while_a_turn_runs() {
+    let device = Device::new(1);
+    let a = device.added(0);
+    device.script(|s| s.enables.push_back(Reply::Holds));
+    let mut roster = device.roster(Some(a.clone())).replacing_first();
+    started(&mut roster).await;
+    roster.change(turn(&human(), false), 10, 10).await;
+    let _ = roster.take_change_told();
+    assert_eq!(first_offs(&device), 1, "the Turn runs");
+    for (asked, of) in [
+        (replace(&human(), 0), human()),
+        (finish(&human(), None), human()),
+        (replace(&a, 0), a.clone()),
+    ] {
+        let told = act(&mut roster, asked, 11).await;
+        assert!(
+            told.contains(&IdentityTold::ReplaceRefused(of.clone())),
+            "{told:?}"
+        );
+    }
+    assert_eq!(key_files(&device), 1, "no key minted");
+    assert!(records(&device).is_empty());
+}
+
+/// While step 5 turns the first identity off, a Turn of another identity
+/// and a Make default are refused, one change at a time; while step 1
+/// runs, a Turn off of the first identity it names is refused. Mutations:
+/// the replacement's change not counted -- `a`'s Turn on is sent; the
+/// named identity not refused -- the first's Turn off is sent.
+#[tokio::test]
+async fn a_turn_or_make_default_is_refused_while_the_first_is_turned_off() {
+    let device = Device::new(1);
+    let a = device.added(0);
+    device.script(|s| {
+        s.trust = trust_of(Vec::new());
+        s.enables.push_back(Reply::Holds);
+    });
+    let mut roster = device.roster(Some(human())).replacing_first();
+    started(&mut roster).await;
+    roster.change(replace(&human(), 0), 10, 10).await;
+    for now in 11..40 {
+        if first_offs(&device) == 1 {
+            break;
+        }
+        roster.turn(now).await;
+    }
+    assert_eq!(first_offs(&device), 1, "step 5 runs");
+    let _ = roster.take_change_told();
+    roster.change(turn(&a, true), 50, 50).await;
+    roster
+        .change(IdentityAct::MakeDefault(a.clone()), 50, 50)
+        .await;
+    let told = roster.take_change_told();
+    assert!(
+        told.contains(&IdentityTold::EnabledEnded {
+            identity: a.clone(),
+            on: true,
+            ending: DefaultEnding::Refused
+        }),
+        "{told:?}"
+    );
+    assert!(
+        told.contains(&IdentityTold::DefaultEnded {
+            to: a.clone(),
+            ending: DefaultEnding::Refused
+        }),
+        "{told:?}"
+    );
+    assert_eq!(
+        device.log.count(|s| *s == Step::Enabled(a.clone(), true)),
+        0
+    );
+    assert_eq!(
+        device.log.count(|s| *s == Step::Default(Some(a.clone()))),
+        0
+    );
+
+    let device = Device::new(1);
+    let a = device.added(0);
+    device.script(|s| s.adds.push_back(Reply::Holds));
+    let mut roster = device.roster(Some(a)).replacing_first();
+    started(&mut roster).await;
+    roster.change(replace(&human(), 0), 10, 10).await;
+    let _ = turns(&mut roster, 11, 3).await;
+    roster.change(turn(&human(), false), 20, 20).await;
+    assert!(
+        roster
+            .take_change_told()
+            .contains(&IdentityTold::EnabledEnded {
+                identity: human(),
+                on: false,
+                ending: DefaultEnding::Refused
+            })
+    );
+    assert_eq!(first_offs(&device), 0);
+}
+
+/// A marked record is told `ReplacedBy` from the store at the first
+/// turn, with no call: no add, no list, no turning off. Mutation: the
+/// marked record owed a settle like any -- an add is sent.
+#[tokio::test]
+async fn a_marked_record_is_told_replaced_by_at_the_first_turn_with_no_call() {
+    let device = Device::new(0);
+    let new = first_record(&device, true);
+    let mut roster = device.roster(None).replacing_first();
+    let told = turns(&mut roster, 0, 5).await;
+    assert_eq!(
+        states(&told, &human()),
+        [ReplaceState::ReplacedBy { new }],
+        "{told:?}"
+    );
+    assert!(
+        device
+            .log
+            .steps()
+            .iter()
+            .all(|s| matches!(s, Step::Open(_) | Step::Close { .. })),
+        "{:?}",
+        device.log.steps()
+    );
+}
+
+/// A marked record whose new identity the list lacks and whose key is
+/// gone, removed outside the client, is settled as any record: its add
+/// refused, it is discarded, and the first identity is told `Offered`,
+/// never `Failed`; the settle runs no step 2 to 5 and restores no
+/// default. Mutation: the discard told as `Failed` (the added identity's
+/// state).
+#[tokio::test]
+async fn a_marked_record_whose_new_identity_is_gone_is_discarded_and_offered() {
+    let device = Device::new(0);
+    let new = endpoint_id("never-sealed");
+    let mut store = device.open(StoreOptions::default());
+    store.write_replaces(&human(), &new).expect("a record");
+    store.mark_turned_off(&human()).expect("marked");
+    drop(store);
+    device.script(|s| s.listed = listed_first(false, &[]));
+    let mut roster = device.roster(None).replacing_first().cleaning();
+    let told = turns(&mut roster, 0, 10).await;
+    assert_eq!(
+        states(&told, &human()),
+        [
+            ReplaceState::ReplacedBy { new: new.clone() },
+            ReplaceState::Running,
+            ReplaceState::Offered
+        ],
+        "{told:?}"
+    );
+    assert!(marks(&device).is_empty(), "discarded");
+    assert_eq!(
+        device
+            .log
+            .count(|s| matches!(s, Step::Added { endpoint, .. } if endpoint == &new)),
+        1
+    );
+    assert_eq!(device.log.count(|s| matches!(s, Step::Default(_))), 0);
+    assert_eq!(device.log.count(|s| matches!(s, Step::Enabled(..))), 0);
+}
+
+/// A roster that replaces the first identity tells the model side that
+/// the profile desires channels, where it does, for the first identity's
+/// dialog; one that does not replace it, or desires none, tells nothing.
+/// Mutation: told whatever the channels -- the second roster tells it.
+#[tokio::test]
+async fn a_roster_replacing_the_first_tells_the_desired_channels() {
+    let device = Device::new(0);
+    let room = ChannelId::parse("room").expect("valid");
+    let mut roster = device
+        .roster_desiring(None, vec![room.clone()])
+        .replacing_first();
+    assert!(
+        roster
+            .take_change_told()
+            .contains(&IdentityTold::DesiredChannels)
+    );
+    let mut roster = device.roster(None).replacing_first();
+    assert!(
+        !roster
+            .take_change_told()
+            .contains(&IdentityTold::DesiredChannels)
+    );
+    let mut roster = device.roster_desiring(None, vec![room]);
+    assert!(
+        !roster
+            .take_change_told()
+            .contains(&IdentityTold::DesiredChannels)
+    );
+}
+
 /// What a process started again over the files a cut left reads, for
 /// each point. The test runs itself in a child process per point, which
 /// ends at the point with the cut's status; the parent then starts a
@@ -1239,9 +1855,15 @@ async fn a_cut_after_each_point_leaves_what_the_next_start_reads() {
     if let Ok(root) = std::env::var(CHILD_ROOT) {
         let old = EndpointId::parse_derived(std::env::var(CHILD_OLD).expect("the old id"))
             .expect("an id");
-        let device = Device::reopen(PathBuf::from(root), vec![old.clone()]);
+        // The first identity, the default, on a roster that replaces it.
+        let first = old == human();
+        let added = if first { Vec::new() } else { vec![old.clone()] };
+        let device = Device::reopen(PathBuf::from(root), added);
         device.script(|s| s.trust = trust_of(vec![(old.clone(), Sets::own(&[peer(), peer()]))]));
         let mut roster = device.roster(Some(old.clone()));
+        if first {
+            roster = roster.replacing_first();
+        }
         started(&mut roster).await;
         let _ = act(&mut roster, replace(&old, 0), 10).await;
         panic!("the cut was not reached");
@@ -1327,5 +1949,82 @@ async fn a_cut_after_each_point_leaves_what_the_next_start_reads() {
                 assert_eq!(contacts_of(&device, &new), ["Anna"], "{point}");
             }
         }
+    }
+
+    // The first identity, cut after step 4 and after its turning off was
+    // answered, with the next start's list naming it on and off: the mark
+    // is unset at both, so the start tells `Unfinished`, Turn on is
+    // refused, and Finish replacing sends the turning off and sets the
+    // mark, with one new key. Mutation: `TurnedOff` reached after the
+    // mark's write -- the mark reads set at that cut.
+    for (point, on) in [
+        ("DefaultSet", true),
+        ("DefaultSet", false),
+        ("TurnedOff", true),
+        ("TurnedOff", false),
+    ] {
+        let device = Device::new(0);
+        contact(&device, &human(), &peer(), &endpoint_id("anna"), "Anna");
+        let status = std::process::Command::new(std::env::current_exe().expect("this test"))
+            .args([
+                "--exact",
+                "a_cut_after_each_point_leaves_what_the_next_start_reads",
+                "--test-threads=1",
+            ])
+            .env(CHILD_ROOT, &device.root)
+            .env(CHILD_OLD, human().as_str())
+            .env(REPLACE_CUT_VARIABLE, point)
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .expect("the child ran");
+        assert_eq!(status.code(), Some(REPLACE_CUT_STATUS), "first {point}");
+        let kept = marks(&device);
+        assert_eq!(kept.len(), 1, "first {point}");
+        let new = kept[0].1.clone();
+        assert!(!kept[0].2, "first {point} on {on}: the mark unset");
+
+        let after = Device::reopen(device.root.clone(), Vec::new());
+        after.script(|s| {
+            s.trust = trust_of(Vec::new());
+            s.listed = listed_first(on, std::slice::from_ref(&new));
+        });
+        let mut roster = after.roster(None).replacing_first().cleaning();
+        let told = turns(&mut roster, 0, 6).await;
+        assert_eq!(
+            states(&told, &human()).last(),
+            Some(&ReplaceState::Unfinished {
+                new: new.clone(),
+                trust_line: None
+            }),
+            "first {point} on {on}: {told:?}"
+        );
+        roster.change(turn(&human(), true), 10, 10).await;
+        assert!(
+            roster
+                .take_change_told()
+                .contains(&IdentityTold::EnabledEnded {
+                    identity: human(),
+                    on: true,
+                    ending: DefaultEnding::Refused
+                }),
+            "first {point} on {on}"
+        );
+        let told = act(&mut roster, finish(&human(), None), 20).await;
+        assert!(
+            told.contains(&IdentityTold::Replaced {
+                new: new.clone(),
+                old: human()
+            }),
+            "first {point} on {on}: {told:?}"
+        );
+        assert_eq!(first_offs(&after), 1, "first {point} on {on}");
+        assert_eq!(
+            marks(&device),
+            [(human(), new.clone(), true)],
+            "first {point} on {on}"
+        );
+        assert_eq!(key_files(&device), 1, "first {point}: one new key");
+        assert_eq!(contacts_of(&device, &new), ["Anna"], "first {point}");
     }
 }

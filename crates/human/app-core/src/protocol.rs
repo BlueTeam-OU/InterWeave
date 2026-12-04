@@ -453,6 +453,14 @@ pub enum ReplaceState {
         /// The new identity.
         new: EndpointId,
     },
+    /// The first identity's replacement is finished: the record naming it
+    /// has its second mark set, step 5 having turned it off (§5.4).
+    /// `KeyReplacedBy`, no Replace and no Finish replacing, whether it is
+    /// on or off; the record stays while `new` exists.
+    ReplacedBy {
+        /// The new identity.
+        new: EndpointId,
+    },
 }
 
 /// The line under `KeyReplaceUnfinished` where step 2 stopped at the
@@ -575,9 +583,10 @@ pub enum IdentityTold {
         state: ReplaceState,
     },
     /// A Replace pressed was not taken up, nothing changed: the first
-    /// identity (which this build does not replace), an identity not
-    /// held or partly removed, a Remove or another Replace running, or a
-    /// roster that changes no identity.
+    /// identity on a roster that does not replace it, or one a record
+    /// names as replaced, an identity not held or partly removed, a
+    /// Remove, another Replace or a Turn running, or a roster that
+    /// changes no identity.
     ReplaceRefused(EndpointId),
     /// The replacement is done (§5.4, `KeyReplaced`): the session's line,
     /// stored nowhere. Told after the held list without `old`, and the
@@ -595,6 +604,10 @@ pub enum IdentityTold {
         /// Its rows.
         rows: Vec<ShareAgainRow>,
     },
+    /// The profile's `channels.desired` names a channel: the first
+    /// identity's Replace dialog says `KeyReplaceDesired` (identity-key
+    /// §5.2). Told once, by a roster that replaces the first identity.
+    DesiredChannels,
 }
 
 impl IdentityTold {
@@ -641,10 +654,12 @@ impl IdentityTold {
                 ReplaceState::Unknown { .. } => "replace not known, the record kept",
                 ReplaceState::Unfinished { .. } => "replace not finished",
                 ReplaceState::NewKeyMissing { .. } => "replace cannot finish, the new key missing",
+                ReplaceState::ReplacedBy { .. } => "replaced, the first identity kept",
             },
             Self::ReplaceRefused(_) => "replace refused, nothing changed",
             Self::Replaced { .. } => "replaced",
             Self::ShareAgain { .. } => "the share-again list was read",
+            Self::DesiredChannels => "the profile desires channels",
         }
     }
 }
@@ -1155,6 +1170,7 @@ mod tests {
                 trust_line: None,
             }),
             replace(super::ReplaceState::NewKeyMissing { new: id.clone() }),
+            replace(super::ReplaceState::ReplacedBy { new: id.clone() }),
             IdentityTold::ReplaceRefused(id.clone()),
             IdentityTold::Replaced {
                 new: id.clone(),
@@ -1164,6 +1180,7 @@ mod tests {
                 new: id.clone(),
                 rows: Vec::new(),
             },
+            IdentityTold::DesiredChannels,
         ];
         let planted = [
             id.as_str().to_lowercase(),

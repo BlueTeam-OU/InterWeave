@@ -157,6 +157,11 @@ struct AddSide {
     /// no daemon (identities §6.2, "When the network service stops or
     /// starts under the form").
     stopped: bool,
+    /// The profile's `channels.desired` names a channel, as the roster
+    /// told it ([`IdentityTold::DesiredChannels`]): every model, one made
+    /// later included, says `KeyReplaceDesired` in the first identity's
+    /// Replace dialog (identity-key §5.2).
+    desired_channels: bool,
 }
 
 /// An open add form, taken from one model side to carry into the next
@@ -176,6 +181,7 @@ impl AddSide {
         let identities = model.identities_mut();
         identities.set_adds(self.adds);
         identities.set_changes(self.changes);
+        identities.set_desired_channels(self.desired_channels);
         identities.set_form(self.form.clone());
     }
 }
@@ -486,6 +492,7 @@ fn standing(state: crate::protocol::ReplaceState) -> interweave_human_ui_model::
             }),
         },
         ReplaceState::NewKeyMissing { new } => ReplaceStanding::NewKeyMissing { new: key(&new) },
+        ReplaceState::ReplacedBy { new } => ReplaceStanding::ReplacedBy { new: key(&new) },
     }
 }
 
@@ -1036,6 +1043,10 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
                     name,
                     rows_left: false,
                 });
+            }
+            IdentityTold::DesiredChannels => {
+                self.add.desired_channels = true;
+                self.tell_add();
             }
             IdentityTold::ShareAgain { new, rows } => {
                 let rows: Vec<interweave_human_ui_model::ShareAgainEntry> = rows
@@ -4920,6 +4931,116 @@ mod tests {
             side.take_identity_change_acts(),
             [IdentityAct::ShareAgainDone(third())]
         );
+    }
+
+    /// Identity-key §5.4: the first identity replaced -- `Replaced`, then
+    /// `ReplacedBy` as the roster tells them -- stands replaced in every
+    /// model: its block reads its line and offers no Replace, though the
+    /// result lets go of the run's standing. Mutation: `ReplacedBy` mapped
+    /// to `Offered` -- the block offers Replace again.
+    #[test]
+    fn the_first_replaced_stands_replaced_by_after_the_result() {
+        use crate::protocol::ReplaceState;
+        use interweave_human_ui_model::KeyProblem;
+        let log = Log::default();
+        let mut side = person_side(&log);
+        side.can_change(true);
+        assert!(side.hold_more(&[third()]));
+        let mut list = vec![
+            held(first().as_str(), true),
+            held(second().as_str(), false),
+            held(third().as_str(), false),
+        ];
+        list[0].key_problem = Some(KeyProblem::Missing);
+        list[0].card_name = Some("Ann".to_owned());
+        side.held_changed(&list).expect("three held");
+        let offered = model_of_key(&side, &first())
+            .identities()
+            .replace_block(&key_of(&first()))
+            .expect("its key lost");
+        assert!(offered.action.is_some(), "the premise: Replace offered");
+        side.change_told(IdentityTold::Replace {
+            identity: first(),
+            state: ReplaceState::Running,
+        });
+        side.change_told(IdentityTold::Replaced {
+            new: third(),
+            old: first(),
+        });
+        side.change_told(IdentityTold::Replace {
+            identity: first(),
+            state: ReplaceState::ReplacedBy { new: third() },
+        });
+        for e in [first(), second(), third()] {
+            let block = model_of_key(&side, &e)
+                .identities()
+                .replace_block(&key_of(&first()))
+                .expect("its key lost");
+            assert!(block.action.is_none(), "{e:?}: no Replace");
+            assert!(block.progress.is_none(), "{e:?}: not running");
+            assert_eq!(block.before.len(), 1, "{e:?}: its line");
+        }
+    }
+
+    /// Identity-key §5.2: the profile's desired channels, told by the
+    /// roster, reach every model, one held after the telling included, so
+    /// the first identity's Replace dialog says `KeyReplaceDesired`
+    /// whichever identity is in front. Mutations: the telling not passed
+    /// on to the models -- the front's dialog lacks the line; a model made
+    /// later not told -- the third's dialog lacks it.
+    #[test]
+    fn the_desired_channels_reach_every_model_one_held_later_included() {
+        use interweave_human_ui_model::{KeyProblem, Said, UiText};
+        let log = Log::default();
+        let mut side = person_side(&log);
+        side.can_change(true);
+        side.change_told(IdentityTold::DesiredChannels);
+        assert!(side.hold_more(&[third()]));
+        let mut list = vec![
+            held(first().as_str(), true),
+            held(second().as_str(), false),
+            held(third().as_str(), false),
+        ];
+        list[0].key_problem = Some(KeyProblem::Missing);
+        list[0].card_name = Some("Ann".to_owned());
+        side.held_changed(&list).expect("three held");
+        for front in [first(), third()] {
+            if front != first() {
+                assert!(side.switch(&front, |_| {}));
+            }
+            act(
+                &mut side,
+                vec![IdentityIntent::ReplaceAction(key_of(&first()))],
+            );
+            assert_eq!(
+                side.take_identity_change_acts(),
+                [IdentityAct::ReplaceAsked(first())],
+                "{front:?}"
+            );
+            side.change_told(IdentityTold::RemoveCount {
+                identity: first(),
+                count: 0,
+            });
+            side.change_told(IdentityTold::ReplaceCount {
+                identity: first(),
+                matching: Some(0),
+                pending: Some(false),
+            });
+            let dialog = side
+                .model()
+                .identities()
+                .replace_dialog()
+                .expect("the dialog open");
+            assert!(
+                dialog
+                    .lines
+                    .iter()
+                    .any(|l: &Said| l.text == UiText::KeyReplaceDesired),
+                "{front:?}: {:?}",
+                dialog.lines
+            );
+            act(&mut side, vec![IdentityIntent::ReplaceCancel]);
+        }
     }
 
     /// Identity-key §5.4 and §8 through the model side: a replacement told
