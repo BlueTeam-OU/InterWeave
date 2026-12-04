@@ -336,7 +336,16 @@ off with no `revoked_epoch`, and a client may rely on it, as on
 the runtime, so while the runtime is stopping it is answered
 `BackendUnavailable` as a set that moves something is; a client sends it
 again (`a_set_of_the_value_in_effect_is_ok_with_nothing_written`,
-`a_set_of_the_value_in_effect_changes_nothing`). Neither set is
+`a_set_of_the_value_in_effect_changes_nothing`). While the overlay is
+ahead of the runtime (ADR-0028: a set's write installed, nothing
+published, its restore failed), a `set_enabled` is judged by the
+overlay, as `set_advertise`'s is: a value the overlay holds is written
+nothing and still published, so a disable it already holds revokes a
+lease the runtime still held and answers that `revoked_epoch`, and a
+value the list shows but the overlay does not hold is a set that moves
+something
+(`a_disable_the_overlay_already_holds_is_published_and_revokes_the_lease`).
+Neither set is
 audited, unlike `admin.trust.set`. `admin.endpoints.revoke`
 stays runtime-only, a lease being a session's and not configuration.
 `admin.endpoints.list` answers each endpoint's effective state, and on a
