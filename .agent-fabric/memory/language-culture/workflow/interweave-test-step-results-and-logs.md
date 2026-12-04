@@ -15,6 +15,7 @@ derived_from:
   - 0556e46e95a77975
   - 1624a18bbe632111
   - 2fceb46196bc8ac3
+  - d269dec1cabcbca2
 ---
 
 ## InterWeave test steps: counts name their unit, a predicted result, the log's own words, runs per client, words that collide, trace line order
@@ -29,7 +30,7 @@ In a runs list that covers several test shapes, "three runs of three rounds each
 
 **Why:** a second-language reader takes "each" to belong to the nearest noun and "of M" to name a total. Then the later "nine rounds of nine" looks wrong.
 
-**How to apply:** for every count in a runs list, name the unit it counts, and phrase it as "N of the M <unit>". See [[en-pointers-name-their-target]] and the section every-value-a-step-reads in [[interweave-test-step-prose]].
+**How to apply:** for every count in a runs list, name the unit it counts, and phrase it as "N of the M <unit>". See the section pair-figures-name-their-shapes in [[en-ordinals-and-figures-name-targets]] and the section every-value-a-step-reads in [[interweave-test-step-prose]].
 
 ### predicted-result-expected-to
 
@@ -49,7 +50,7 @@ When spec prose paraphrases what a program logged, quote the log's own words in 
 
 **Why:** in a quoted log line, a reader takes each noun as the product's own name for a thing.
 
-**How to apply:** before wording a sentence about a log, a record or a trace, look up the exact string in the code. Quote the string, or name the thing by its glossary noun. See [[interweave-key-wording-checks]] and [[en-new-case-rechecks-its-rule]].
+**How to apply:** before wording a sentence about a log, a record or a trace, look up the exact string in the code. Quote the string, or name the thing by its glossary noun. See the section new-string-same-text-as-another in [[interweave-key-wording-checks]] and the section observed-apart-from-expected in [[en-claims-hold-on-every-path]].
 
 ### run-count-per-client
 
@@ -90,7 +91,7 @@ page=connect", which a correct build fails. I asked the author (Q1/Q2 in
 REPLY 01a1ce72) and did not reword it. Related: the section read-the-cited-section in [[interweave-test-step-prose]],
 [[en-conditions-kept-whole]].
 
-*References: cold-read, en-claims-hold-on-every-path, en-conditions-kept-whole, en-lists-and-cases, en-new-case-rechecks-its-rule, en-only-and-quantifiers, en-pointers-name-their-target, interweave-key-wording-checks, interweave-terms-android-read-and-words, interweave-test-step-prose*
+*References: cold-read, en-claims-hold-on-every-path, en-conditions-kept-whole, en-lists-and-cases, en-only-and-quantifiers, en-ordinals-and-figures-name-targets, interweave-key-wording-checks, interweave-terms-android-read-and-words, interweave-test-step-prose*
 
 *Anchors: `design/2026-11-04-long-message.md::nine rounds of each shape a day`, `design/2026-10-22-add-a-peer.md::expected`, `apps/human-android/android/app/src/main/kotlin/org/interweave/human/NetworkService.kt::one notice, then end`, `design/2026-10-22-add-a-peer.md::count the seconds from`, `crates/human/ui-slint/src/trace.rs::changes`, `tests/android-e2e/src/screen.rs::last_of`*
 

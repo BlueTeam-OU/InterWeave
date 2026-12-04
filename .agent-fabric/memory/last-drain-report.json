@@ -519,7 +519,7 @@
   "harvest": {
     "host": "develop-qzapp",
     "in_scope": 55,
-    "next_watermark": 1796359687032,
+    "next_watermark": 1796360524053,
     "provisional_agent": 0,
     "reflection": 0,
     "since_watermark": 0,
@@ -529,7 +529,7 @@
     "language-culture-en@develop-qzapp": {
       "host": "develop-qzapp",
       "in_scope": 55,
-      "next_watermark": 1796359687032,
+      "next_watermark": 1796360524053,
       "provisional_agent": 0,
       "reflection": 0,
       "since_watermark": 0,
@@ -583,7 +583,10 @@
     "language-culture/solution:interweave-terms-taken-words#InterWeave taken words: kept, sender, restore, under, identity, merged: memory 'interweave-terms-taken-words' (language-culture-en@develop-qzapp) carries other text than the section 'InterWeave taken words: kept, sender, restore, under, identity, merged' a correction replaced (claim key 324a794971856e03, replaced e85a1ce044cd1d80); written",
     "language-culture/workflow:interweave-test-step-results-and-logs#InterWeave test steps: counts name their unit, a predicted result, the log's own words, runs per client, words that collide, trace line order: memory 'interweave-test-step-results-and-logs' (language-culture-en@develop-qzapp) carries other text than the section \"InterWeave test steps: counts name their unit, a predicted result, the log's own words, runs per client, words that collide, trace line order\" a correction replaced (claim key 1ccaa85f4885927c, replaced 53b3477ed71c059a); written",
     "language-culture/workflow:jobs-notes-and-copies#jobs: read the notes before redoing a job, stand in the job's copy before work, a memory description must parse: memory 'jobs-notes-and-copies' (language-culture-en@develop-qzapp) carries other text than the section \"jobs: read the notes before redoing a job, stand in the job's copy before work, a memory description must parse\" a correction replaced (claim key 86b78671b114c0b5, replaced da693f2a998557d3); written",
-    "language-culture/solution:solution-carried-2026-10-10#The English conventions and glossary the InterWeave human client's copy holds (labels.rs), set at the first read 2026-10-09: memory 'interweave-copy-conventions' (language-culture-en@develop-qzapp) carries other text than the section \"The English conventions and glossary the InterWeave human client's copy holds (labels.rs), set at the first read 2026-10-09\" a correction replaced (claim key 01fa631a0ac4dbaa, replaced 0ac3ab8f473fe920, 17b36b26f9c80eef, 50af5d33cee5a89a); written"
+    "language-culture/solution:solution-carried-2026-10-10#The English conventions and glossary the InterWeave human client's copy holds (labels.rs), set at the first read 2026-10-09: memory 'interweave-copy-conventions' (language-culture-en@develop-qzapp) carries other text than the section \"The English conventions and glossary the InterWeave human client's copy holds (labels.rs), set at the first read 2026-10-09\" a correction replaced (claim key 01fa631a0ac4dbaa, replaced 0ac3ab8f473fe920, 17b36b26f9c80eef, 50af5d33cee5a89a); written",
+    "language-culture/workflow:en-lists-and-cases#lists in my English: a frame in a mixed list, a catch-all names its set, pairs with their rows, an order colon, participle entries, open lists: memory 'en-lists-and-cases' (language-culture-en@develop-qzapp) carries other text than the section 'lists in my English: a frame in a mixed list, a catch-all names its set, pairs with their rows, an order colon, participle entries, open lists' a correction replaced (claim key 3dfafadceaee4dc9, replaced 9ee51da1f93459b4); written",
+    "language-culture/workflow:interweave-test-step-prose#InterWeave test steps: a blocked check, checked beside the check, every value a step reads, inner runs, the cited section, a multipart step: memory 'interweave-test-step-prose' (language-culture-en@develop-qzapp) carries other text than the section 'InterWeave test steps: a blocked check, checked beside the check, every value a step reads, inner runs, the cited section, a multipart step' a correction replaced (claim key d8e64445e0c6df93, replaced 463edbf3721a0d88); written",
+    "language-culture/workflow:interweave-test-step-results-and-logs#InterWeave test steps: counts name their unit, a predicted result, the log's own words, runs per client, words that collide, trace line order: memory 'interweave-test-step-results-and-logs' (language-culture-en@develop-qzapp) carries other text than the section \"InterWeave test steps: counts name their unit, a predicted result, the log's own words, runs per client, words that collide, trace line order\" a correction replaced (claim key d3fd50fac4b4084b, replaced 53b3477ed71c059a, ccef5c030b894847); written"
   ],
   "rehomed": [],
   "rehomed_files": [],
@@ -1318,6 +1321,16 @@
       "heading": "InterWeave test steps: counts name their unit, a predicted result, the log's own words, runs per client, words that collide, trace line order",
       "home": ".agent-fabric/memory/language-culture/workflow",
       "key": "ccef5c030b894847"
+    },
+    {
+      "heading": "InterWeave test steps: counts name their unit, a predicted result, the log's own words, runs per client, words that collide, trace line order",
+      "home": ".agent-fabric/memory/language-culture/workflow",
+      "key": "1ccaa85f4885927c"
+    },
+    {
+      "heading": "after a merge or split of my memories, a bare `[[topic]]` link may mean a section that moved; recover the old name from an earlier drain's one-fact slices",
+      "home": ".agent-fabric/memory/language-culture/workflow",
+      "key": "a264a9125f759417"
     }
   ],
   "retired_copies": [],
@@ -7947,7 +7960,7 @@
     "architect-cto-01@develop-qzapp": 1794909703301,
     "develop-qzapp": 1789652045613,
     "devex-tooling@develop-qzapp": 1794806659259,
-    "language-culture-en@develop-qzapp": 1796359687032,
+    "language-culture-en@develop-qzapp": 1796360524053,
     "p2p-network-dev-01@develop-qzapp": 1794905716408,
     "p2p-network-dev-02@develop-qzapp": 1794852357752,
     "rust-services-dev-01@develop-qzapp": 1794850994964,
