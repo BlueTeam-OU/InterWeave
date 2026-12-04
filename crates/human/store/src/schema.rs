@@ -29,7 +29,7 @@ use rusqlite::{Connection, OptionalExtension as _, Transaction, params};
 use crate::StoreError;
 
 /// The schema version this build writes and expects.
-pub const SCHEMA_VERSION: i64 = 16;
+pub const SCHEMA_VERSION: i64 = 17;
 
 /// The three tables ADR-0044 lets hold content.
 const RETENTION_TABLES: &[&str] = &["pending_outbound", "unread_inbound", "kept_inbound"];
@@ -46,7 +46,8 @@ const RETENTION_TABLES: &[&str] = &["pending_outbound", "unread_inbound", "kept_
 /// record (STATE.md's pending-add paragraph), one `EndpointId` per row and
 /// nothing else, and since v16 a replacement's two records (STATE.md's
 /// replacement paragraph): the replaces record, two `EndpointId`s and a
-/// carried marker per row, and the share-again list, a remote route and its place per row.
+/// carried marker per row, since v17 with a second marker, and the
+/// share-again list, a remote route and its place per row.
 pub const REQUIRED_TABLES: &[&str] = &[
     "pending_outbound",
     "unread_inbound",
@@ -199,6 +200,9 @@ fn run_migrations(
     }
     if current < 16 {
         migration_16(&tx)?;
+    }
+    if current < 17 {
+        migration_17(&tx)?;
     }
     // The version bump rides the SAME transaction as the DDL above, which
     // is what makes a crashed migration a no-op rather than a schema the
@@ -931,6 +935,31 @@ fn migration_16(tx: &Transaction<'_>) -> Result<(), StoreError> {
             PRIMARY KEY (local_endpoint_id, position),
             UNIQUE (local_endpoint_id, peer_id, endpoint_id)
         );
+        ",
+    )
+    .map_err(migration_error)
+}
+
+/// v17 -- the replaces record's second mark (STATE.md's replacement
+/// paragraph, ADR-0067 decision 5, A 2026-12-03 and A 2026-12-04).
+///
+/// `turned_off`, 0 or 1 and nothing else, says that a replacement of the
+/// first identity turned it off in its last step: set once that turning
+/// off is answered, by [`crate::HumanStore::mark_turned_off`] and nothing
+/// else, so a first identity found on with it set is a finished
+/// replacement the person turned on again, and one found with it unset is
+/// a replacement to finish. The store does not know which identity is the
+/// first; the client's engine is the one caller.
+///
+/// Every row a v16 store holds is written unset: no v16 build wrote a row
+/// naming the first identity, whose replacement it refused (the
+/// architecture role's ruling Q6 of 2026-12-04;
+/// `a_v16_store_gains_the_second_mark_unset_and_keeps_its_records`).
+fn migration_17(tx: &Transaction<'_>) -> Result<(), StoreError> {
+    tx.execute_batch(
+        "
+        ALTER TABLE replaces
+          ADD COLUMN turned_off INTEGER NOT NULL DEFAULT 0 CHECK (turned_off IN (0, 1));
         ",
     )
     .map_err(migration_error)
@@ -2326,7 +2355,7 @@ const EXPECTED_SCHEMA: &[TableShape] = &[
         foreign_keys: &[],
     },
     TableShape {
-        // CONTENT-FREE BY SHAPE: the two ids and the carried marker, no
+        // CONTENT-FREE BY SHAPE: the two ids and the two markers, no
         // other column -- no alias, no client kinds
         // (`the_replacement_tables_hold_their_columns_and_nothing_else`).
         name: "replaces",
@@ -2334,6 +2363,7 @@ const EXPECTED_SCHEMA: &[TableShape] = &[
             ("old_endpoint_id", "TEXT", true, true),
             col("new_endpoint_id", "TEXT", true),
             col("carried", "INTEGER", true),
+            col("turned_off", "INTEGER", true),
         ],
         unique_keys: &[&["old_endpoint_id"], &["new_endpoint_id"]],
         generated: &[],
