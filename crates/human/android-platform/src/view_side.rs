@@ -40,6 +40,14 @@ use crate::hub::{Held, StoreAnswer, StoreGeneration, ToView, UnlockSaid};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ListingFailed;
 
+/// Whether the root draws the add form ([`ViewSide::adding`]); an enum so
+/// the struct holds no more flags than its lint allows.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Adds {
+    Not,
+    Yes,
+}
+
 /// How many add classes wait for [`ViewSide::take_add_classes`] at most;
 /// past it the oldest goes (`add_classes_name_no_id_alias_or_card`).
 const ADD_CLASS_CAP: usize = 32;
@@ -47,7 +55,7 @@ const ADD_CLASS_CAP: usize = 32;
 /// The model side a view attached to the hub drives.
 #[expect(
     clippy::struct_excessive_bools,
-    reason = "each flag is one fact the hub said, told to every model made"
+    reason = "each flag is one fact the hub or the platform last said, read apart"
 )]
 pub struct ViewSide<S: Surface, O: Opener> {
     side: ModelSide<S, O>,
@@ -94,8 +102,21 @@ pub struct ViewSide<S: Surface, O: Opener> {
     migrated_acknowledged: bool,
     /// What the add form's acts and the settles came to, as classes for
     /// the platform log, until the root takes them
-    /// ([`Self::take_add_classes`]): no screen shows them yet.
+    /// ([`Self::take_add_classes`]): the form shows what concerns it, and
+    /// the log is the only place a settle at the start, told with no form
+    /// open, is seen.
     add_classes: Vec<&'static str>,
+    /// Whether this root draws the add form and the pages of identities
+    /// behind the front ([`Self::adding`]): every model made here is told.
+    adds: Adds,
+    /// An [`AddAct::Left`] no facade took, the form having been left
+    /// while the service did not run: sent first at the next start.
+    left_owed: bool,
+    /// An [`AddAct::PreparePhoto`] no facade took, a photo chosen while
+    /// the service did not run: sent at the next start, if the form still
+    /// waits for that choice, so the form keeps its photo across the stop
+    /// (identities §6.2).
+    photo_owed: Option<AddAct>,
 }
 
 impl<S: Surface, O: Opener> ViewSide<S, O> {
@@ -120,7 +141,28 @@ impl<S: Surface, O: Opener> ViewSide<S, O> {
             refused: None,
             migrated_acknowledged: false,
             add_classes: Vec::new(),
+            adds: Adds::Not,
+            left_owed: false,
+            photo_owed: None,
         }
+    }
+
+    /// This root can add an identity and carries the pages of identities
+    /// behind the front, as the desktop's root does
+    /// (`ModelSide::can_add`, `ModelSide::carries_pages`): the model now
+    /// shown and every model made after it is told, so none draws an Add
+    /// it cannot carry out or lacks one it can
+    /// (`every_model_made_can_add_once_the_root_says_it_adds`).
+    #[must_use]
+    pub fn adding(mut self) -> Self {
+        self.adds = Adds::Yes;
+        Self::told_adds(&mut self.side);
+        self
+    }
+
+    fn told_adds(side: &mut ModelSide<S, O>) {
+        side.can_add(true);
+        side.carries_pages(true);
     }
 
     /// The last start's answer as the store saw it (ADR-0060 decision 6),
@@ -136,6 +178,9 @@ impl<S: Surface, O: Opener> ViewSide<S, O> {
     /// (`a_model_made_again_is_told_the_identities_again`).
     fn made(&mut self) -> ModelSide<S, O> {
         let mut side = (self.fresh)();
+        if self.adds == Adds::Yes {
+            Self::told_adds(&mut side);
+        }
         if let Some(held) = &self.held {
             side.hold(&held.held, &held.front);
         }
@@ -171,7 +216,15 @@ impl<S: Surface, O: Opener> ViewSide<S, O> {
                     self.identities = None;
                 }
                 let made = self.made();
-                let last = std::mem::replace(&mut self.side, made);
+                let mut last = std::mem::replace(&mut self.side, made);
+                // The add form open stays open across the change, as the
+                // drafts do: the person did not leave it, and the app did
+                // not end (identities §6.2, "When the network service
+                // stops or starts under the form").
+                self.side.add_service(running);
+                if let Some(carry) = last.take_add_carry() {
+                    self.side.carry_add(carry, running);
+                }
                 if running {
                     // The model set aside first, then the one shown since,
                     // whose edits are the later.
@@ -230,6 +283,8 @@ impl<S: Surface, O: Opener> ViewSide<S, O> {
                 // alias or its card (app-core's
                 // `every_told_class_names_no_id_alias_or_name`).
                 self.add_classes.push(told.class());
+                // The form and the list show it, as on the desktop.
+                self.side.add_told(told);
             }
             ToView::Identities(identities) => {
                 if let Err(problem) = self.side.held_changed(&identities) {
@@ -313,6 +368,66 @@ impl<S: Surface, O: Opener> ViewSide<S, O> {
         send(act).is_ok()
     }
 
+    /// What the person did on the add form and the list of identities,
+    /// taken as the desktop's pump takes it (`ModelSide::take_add_acts`)
+    /// and handed to `send` -- the hub's [`add`](crate::Hub::add) -- in
+    /// the person's order, before the model's turn. True when one was
+    /// handed back, and the rest not sent: no facade takes them. A root
+    /// that cannot add sends none
+    /// (`a_root_that_cannot_add_sends_no_add_act`).
+    ///
+    /// An act no facade took is not lost with the form still showing what
+    /// it was meant to change: a Left is sent first at the next start, a
+    /// photo's preparation is sent again then, and a Create, which no
+    /// add began, puts the form back to not running
+    /// (`a_photo_chosen_while_stopped_is_prepared_at_the_start`,
+    /// `a_create_handed_back_is_not_running_and_a_stop_ends_nothing`).
+    pub fn take_add_acts(&mut self, mut send: impl FnMut(AddAct) -> Result<(), AddAct>) -> bool {
+        let mut stopped = false;
+        let mut acts = self.side.take_add_acts();
+        // A form left while nothing ran was left at no roster: the one
+        // that took it over at the start is told, first, so it holds no
+        // form the person has left
+        // (`a_form_left_while_stopped_is_left_at_the_start`).
+        if self.left_owed && self.running {
+            acts.insert(0, AddAct::Left);
+            self.left_owed = false;
+        }
+        if self.running
+            && let Some(AddAct::PreparePhoto { chosen, seq }) = self.photo_owed.take()
+            && self.side.add_photo_waits(seq)
+        {
+            let at = usize::from(acts.first() == Some(&AddAct::Left));
+            acts.insert(at, AddAct::PreparePhoto { chosen, seq });
+        }
+        for act in acts {
+            let handed = if stopped {
+                act
+            } else {
+                match send(act) {
+                    Ok(()) => continue,
+                    Err(act) => act,
+                }
+            };
+            stopped = true;
+            match handed {
+                AddAct::Left => self.left_owed = true,
+                AddAct::PreparePhoto { .. } => self.photo_owed = Some(handed),
+                AddAct::Create { .. } => self.side.add_unsent(),
+                AddAct::Opened | AddAct::ListOpened => {}
+            }
+        }
+        stopped
+    }
+
+    /// The page of an identity behind the front, after the model's turn:
+    /// drawn from that identity's own model, what is done there crossed
+    /// as it (`ModelSide::page_turn`). True when a crossing was handed
+    /// back, the rest not sent and each command failed to its model.
+    pub fn page_turn(&mut self, cross: impl FnMut(Crossing) -> Result<(), Crossing>) -> bool {
+        self.carry(cross, |side, send| side.page_turn(send))
+    }
+
     /// The model the last stop set aside, shown again: the restart is
     /// refused for the person, and the list and an open conversation stay
     /// as they were (unlock note §11).
@@ -326,6 +441,10 @@ impl<S: Surface, O: Opener> ViewSide<S, O> {
                 kept.migrated_acknowledged();
             }
             kept.carry_held_drafts(self.side.held_drafts());
+            kept.add_service(self.running);
+            if let Some(carry) = self.side.take_add_carry() {
+                kept.carry_add(carry, self.running);
+            }
             kept.remade();
             self.side = kept;
             // Set aside before the facts a refused restart learnt: the
@@ -404,6 +523,15 @@ impl<S: Surface, O: Opener> ViewSide<S, O> {
     #[must_use]
     pub const fn start(&self) -> Option<u64> {
         if self.running { self.start } else { None }
+    }
+
+    /// The place in the held list of the identity the window shows in
+    /// front, for the debug trace's `front=` line; `None` until the hub
+    /// said what is held (`the_front_index_follows_a_switch`).
+    #[must_use]
+    pub fn front_index(&self) -> Option<usize> {
+        let front = self.side.front()?;
+        self.held.as_ref()?.held.iter().position(|e| e == front)
     }
 
     /// Bring `to` in front, as the desktop's window does: the model side
@@ -524,7 +652,9 @@ mod tests {
     use interweave_human_chat_protocol::{HumanChatV2, MessageKind};
     use interweave_human_client_api::{ClientEvent, Origin, Received, SessionState};
     use interweave_human_core::RowId;
-    use interweave_human_ui_model::{IdentityIntent, SessionNotice, StartBusy, UiModel, ViewEvent};
+    use interweave_human_ui_model::{
+        AddIntent, IdentityIntent, SessionNotice, StartBusy, UiModel, ViewEvent,
+    };
     use interweave_profile_identity::ProfileIdentity;
 
     use super::*;
@@ -814,6 +944,36 @@ mod tests {
         );
         three.apply(ToView::Running(false)).expect("applied");
         assert_eq!(three.side().front(), Some(&me()), "handed back: as it was");
+    }
+
+    /// The front's place in the held list is the one the window shows:
+    /// none before the hub said, then the start's, then a switch's, a
+    /// switch no facade took included, as the window shows it.
+    /// Mutations: `front_index` answering `Some(0)` fails the `Some(1)`
+    /// assert; answering the hub's last told front rather than the model
+    /// side's fails the handed-back assert.
+    #[test]
+    fn the_front_index_follows_a_switch() {
+        let mut side = ViewSide::new(|| ModelSide::new(Blank, Blank));
+        assert_eq!(side.front_index(), None, "nothing said yet");
+        side.apply(ToView::Held(Held {
+            held: vec![me(), other()],
+            front: other(),
+        }))
+        .expect("applied");
+        assert_eq!(side.front_index(), Some(1), "the start's front");
+        assert!(side.switch(&me(), |_| Ok(())));
+        assert_eq!(side.front_index(), Some(0), "after the switch");
+
+        let mut handed = ViewSide::new(|| ModelSide::new(Blank, Blank));
+        handed
+            .apply(ToView::Held(Held {
+                held: vec![me(), other()],
+                front: me(),
+            }))
+            .expect("applied");
+        assert!(handed.switch(&other(), Err));
+        assert_eq!(handed.front_index(), Some(1), "handed back: as shown");
     }
 
     #[test]
@@ -2117,6 +2277,620 @@ mod tests {
         );
     }
 
+    type Pressed = std::rc::Rc<std::cell::RefCell<(Vec<IdentityIntent>, Vec<AddIntent>)>>;
+
+    /// A view whose identity and add presses a test scripts, each taken
+    /// once.
+    struct Forming(Pressed);
+
+    impl Surface for Forming {
+        fn render(&mut self, _model: &UiModel) {}
+
+        fn take_events(&mut self, _model: &UiModel) -> Vec<ViewEvent> {
+            Vec::new()
+        }
+
+        fn take_identity_intents(&mut self) -> Vec<IdentityIntent> {
+            std::mem::take(&mut self.0.borrow_mut().0)
+        }
+
+        fn take_add_intents(&mut self) -> Vec<AddIntent> {
+            std::mem::take(&mut self.0.borrow_mut().1)
+        }
+    }
+
+    fn forming(adds: bool) -> (ViewSide<Forming, Blank>, Pressed) {
+        let pressed: Pressed = Pressed::default();
+        let made = std::rc::Rc::clone(&pressed);
+        let mut side =
+            ViewSide::new(move || ModelSide::new(Forming(std::rc::Rc::clone(&made)), Blank));
+        if adds {
+            side = side.adding();
+        }
+        let both = Held {
+            held: vec![me(), other()],
+            front: me(),
+        };
+        side.apply(ToView::Held(both)).expect("applied");
+        side.apply(ToView::Identities(rows(&[
+            (me(), "mine"),
+            (other(), "work"),
+        ])))
+        .expect("applied");
+        (side, pressed)
+    }
+
+    fn hub_holding_two(hub: &crate::Hub) -> tokio::sync::mpsc::UnboundedReceiver<crate::ToFacade> {
+        let (commands, rx) = tokio::sync::mpsc::unbounded_channel();
+        hub.started(
+            commands,
+            Held {
+                held: vec![me(), other()],
+                front: me(),
+            },
+        );
+        rx
+    }
+
+    /// The acts the presses came to, sent to a hub whose facade the test
+    /// reads.
+    fn sent_adds(
+        side: &mut ViewSide<Forming, Blank>,
+        hub: &crate::Hub,
+        rx: &mut tokio::sync::mpsc::UnboundedReceiver<crate::ToFacade>,
+    ) -> Vec<AddAct> {
+        assert!(
+            !side.take_add_acts(|act| hub.add(act)),
+            "a facade took them"
+        );
+        let mut sent = Vec::new();
+        while let Ok(crate::ToFacade::Add(act)) = rx.try_recv() {
+            sent.push(act);
+        }
+        sent
+    }
+
+    fn open_form(side: &mut ViewSide<Forming, Blank>, pressed: &Pressed) {
+        pressed
+            .borrow_mut()
+            .0
+            .extend([IdentityIntent::OpenIdentities, IdentityIntent::Add]);
+        side.take_identity_acts(|_| Ok(()));
+    }
+
+    fn anna() -> AddIntent {
+        AddIntent::Edited {
+            name: "Anna".to_owned(),
+            surname: String::new(),
+        }
+    }
+
+    /// A root that adds sends Your identities' opening and the form's
+    /// opening in the person's order, and Create only once the seed was
+    /// answered `Offered` in the run: before it Create sends nothing
+    /// (plan section 30, note of 2026-11-27); the answer reaches the form
+    /// through `ToView::Add`. Mutations: `apply` not handing the told to
+    /// the model -- the Create assert fails; `take_add_acts` dropping the
+    /// acts -- the first assert fails.
+    #[test]
+    fn a_root_that_adds_sends_the_forms_acts_in_order_and_create_only_once_offered() {
+        let hub = crate::Hub::new();
+        let mut rx = hub_holding_two(&hub);
+        let (mut side, pressed) = forming(true);
+        open_form(&mut side, &pressed);
+        assert_eq!(
+            sent_adds(&mut side, &hub, &mut rx),
+            [AddAct::ListOpened, AddAct::Opened],
+            "the list's opening, then the form's"
+        );
+        pressed.borrow_mut().1.extend([anna(), AddIntent::Create]);
+        assert!(
+            sent_adds(&mut side, &hub, &mut rx).is_empty(),
+            "no Create before the seed was answered"
+        );
+        side.apply(ToView::Add(AddTold::Offered)).expect("applied");
+        pressed.borrow_mut().1.push(AddIntent::Create);
+        let sent = sent_adds(&mut side, &hub, &mut rx);
+        assert!(
+            matches!(sent.as_slice(), [AddAct::Create { name, .. }] if name == "Anna"),
+            "{sent:?}"
+        );
+    }
+
+    /// A root that does not say it adds sends no add act, whatever was
+    /// pressed. Mutation: `new` turning `can_add` on -- the assert fails.
+    #[test]
+    fn a_root_that_cannot_add_sends_no_add_act() {
+        let hub = crate::Hub::new();
+        let mut rx = hub_holding_two(&hub);
+        let (mut side, pressed) = forming(false);
+        open_form(&mut side, &pressed);
+        pressed.borrow_mut().1.extend([anna(), AddIntent::Create]);
+        assert!(sent_adds(&mut side, &hub, &mut rx).is_empty());
+    }
+
+    /// Every model made -- at a start, a stop, a start again -- can add:
+    /// the form opens and sends its acts after each. Mutation: `made`
+    /// not telling the model it makes -- the later rounds send nothing.
+    #[test]
+    fn every_model_made_can_add_once_the_root_says_it_adds() {
+        let hub = crate::Hub::new();
+        let mut rx = hub_holding_two(&hub);
+        let (mut side, pressed) = forming(true);
+        for running in [true, false, true] {
+            side.apply(ToView::Running(running)).expect("applied");
+            side.apply(ToView::Identities(rows(&[
+                (me(), "mine"),
+                (other(), "work"),
+            ])))
+            .expect("applied");
+            open_form(&mut side, &pressed);
+            let sent = sent_adds(&mut side, &hub, &mut rx);
+            // Opened while the service runs; carried over a stop, the
+            // form asks its seed at the next start, not before.
+            assert_eq!(
+                sent.contains(&AddAct::Opened),
+                running,
+                "running {running}: {sent:?}"
+            );
+        }
+    }
+
+    /// The form as the front's model shows it.
+    fn shown(side: &ViewSide<Forming, Blank>) -> interweave_human_ui_model::AddFormView {
+        side.side()
+            .model()
+            .identities()
+            .add_form()
+            .expect("a form is open")
+            .view()
+    }
+
+    /// The service stopping and starting under an open form with no
+    /// Create chosen (identities §6.2): the form is the same one -- the
+    /// card typed stays -- with `IdentityAddWaitsSeed` at the stop and no
+    /// act sent, exactly one seed ask at the start, and Create back once
+    /// the seed is answered. Mutations run, each failing it: `apply`
+    /// not carrying the form -- the first `shown` panics; the form
+    /// carried and the start asking nothing -- the `Opened` assert
+    /// fails; the start asking at every pump -- the empty assert fails.
+    #[test]
+    fn a_stop_and_a_start_keep_the_open_form_and_ask_the_seed_once() {
+        use interweave_human_ui_model::UiText;
+        let hub = crate::Hub::new();
+        let mut rx = hub_holding_two(&hub);
+        let (mut side, pressed) = forming(true);
+        side.apply(ToView::Running(true)).expect("applied");
+        open_form(&mut side, &pressed);
+        sent_adds(&mut side, &hub, &mut rx);
+        side.apply(ToView::Add(AddTold::Offered)).expect("applied");
+        pressed.borrow_mut().1.push(anna());
+        assert!(sent_adds(&mut side, &hub, &mut rx).is_empty());
+
+        side.apply(ToView::Running(false)).expect("applied");
+        let view = shown(&side);
+        assert_eq!(view.create, None);
+        assert_eq!(
+            view.in_place.map(|p| p.said.text),
+            Some(UiText::IdentityAddWaitsSeed)
+        );
+        assert_eq!(
+            side.side()
+                .model()
+                .identities()
+                .add_form()
+                .map(|f| f.values().name.clone()),
+            Some("Anna".to_owned()),
+            "the card typed stays"
+        );
+        assert!(
+            sent_adds(&mut side, &hub, &mut rx).is_empty(),
+            "no act at a stop"
+        );
+
+        side.apply(ToView::Running(true)).expect("applied");
+        assert_eq!(
+            sent_adds(&mut side, &hub, &mut rx),
+            [AddAct::Opened],
+            "one ask"
+        );
+        assert!(sent_adds(&mut side, &hub, &mut rx).is_empty(), "once");
+        side.apply(ToView::Add(AddTold::Offered)).expect("applied");
+        assert!(shown(&side).create.is_some_and(|c| !c.inert), "Create back");
+    }
+
+    /// A Create running at the stop ends unknown; chosen while stopped,
+    /// it sends nothing and ends unknown again; the start shows no seed
+    /// line, and tells the roster the form is open. Mutations run, each
+    /// failing it: the model not told the service stopped -- the Create
+    /// is sent while stopped; the start's `Opened` left out for a keyed
+    /// form -- the `Opened` assert fails.
+    #[test]
+    fn a_create_running_at_a_stop_ends_unknown_and_the_start_asks_no_seed() {
+        use interweave_human_ui_model::UiText;
+        let hub = crate::Hub::new();
+        let mut rx = hub_holding_two(&hub);
+        let (mut side, pressed) = forming(true);
+        side.apply(ToView::Running(true)).expect("applied");
+        open_form(&mut side, &pressed);
+        sent_adds(&mut side, &hub, &mut rx);
+        side.apply(ToView::Add(AddTold::Offered)).expect("applied");
+        pressed.borrow_mut().1.extend([anna(), AddIntent::Create]);
+        assert!(matches!(
+            sent_adds(&mut side, &hub, &mut rx).as_slice(),
+            [AddAct::Create { .. }]
+        ));
+
+        side.apply(ToView::Running(false)).expect("applied");
+        assert_eq!(
+            shown(&side).line_above.map(|s| s.text),
+            Some(UiText::IdentityAddUnknown)
+        );
+        pressed.borrow_mut().1.push(AddIntent::Create);
+        assert!(
+            sent_adds(&mut side, &hub, &mut rx).is_empty(),
+            "no connection"
+        );
+        assert_eq!(
+            shown(&side).line_above.map(|s| s.text),
+            Some(UiText::IdentityAddUnknown),
+            "unknown again"
+        );
+
+        side.apply(ToView::Running(true)).expect("applied");
+        assert_eq!(
+            sent_adds(&mut side, &hub, &mut rx),
+            [AddAct::Opened],
+            "told open, so a roster that adopted no form makes one"
+        );
+        assert_eq!(shown(&side).in_place, None, "and no line of the seed");
+    }
+
+    /// A form opened while the service does not run waits: its seed is
+    /// not answered, nothing is sent, and the start asks it once.
+    /// Mutation: the model made at a stop not told the service stopped --
+    /// `Opened` is sent at once, into no facade.
+    #[test]
+    fn a_form_opened_while_the_service_does_not_run_asks_its_seed_at_the_start() {
+        use interweave_human_ui_model::UiText;
+        let hub = crate::Hub::new();
+        let mut rx = hub_holding_two(&hub);
+        let (mut side, pressed) = forming(true);
+        side.apply(ToView::Running(true)).expect("applied");
+        side.apply(ToView::Running(false)).expect("applied");
+        // The rows a stop drops, told again as a card editor's Add
+        // another identity has them with one identity held.
+        side.apply(ToView::Identities(rows(&[
+            (me(), "mine"),
+            (other(), "work"),
+        ])))
+        .expect("applied");
+        open_form(&mut side, &pressed);
+        assert_eq!(sent_adds(&mut side, &hub, &mut rx), [AddAct::ListOpened]);
+        assert_eq!(
+            shown(&side).in_place.map(|p| p.said.text),
+            Some(UiText::IdentityAddWaitsSeed)
+        );
+        side.apply(ToView::Running(true)).expect("applied");
+        assert_eq!(sent_adds(&mut side, &hub, &mut rx), [AddAct::Opened]);
+    }
+
+    /// A photo chosen while the service does not run is prepared once it
+    /// does (identities §6.2: the form keeps the photo): the preparation
+    /// the hub could not take is sent again at the start, with its
+    /// number, and Create is held until it is told prepared. One for a
+    /// choice since removed is not sent. Mutations: the handed-back
+    /// `PreparePhoto` dropped -- the start sends no preparation; the owed
+    /// one sent with no check of the form -- the removed photo's is sent.
+    #[test]
+    fn a_photo_chosen_while_stopped_is_prepared_at_the_start() {
+        let hub = crate::Hub::new();
+        let mut rx = hub_holding_two(&hub);
+        let nobody = crate::Hub::new();
+        let (mut side, pressed) = forming(true);
+        side.apply(ToView::Running(true)).expect("applied");
+        open_form(&mut side, &pressed);
+        sent_adds(&mut side, &hub, &mut rx);
+        side.apply(ToView::Add(AddTold::Offered)).expect("applied");
+        pressed.borrow_mut().1.push(anna());
+        sent_adds(&mut side, &hub, &mut rx);
+
+        side.apply(ToView::Running(false)).expect("applied");
+        pressed
+            .borrow_mut()
+            .1
+            .push(AddIntent::ChoosePhoto(vec![7, 7]));
+        assert!(
+            side.take_add_acts(|act| nobody.add(act)),
+            "handed back: nothing runs"
+        );
+        side.apply(ToView::Running(true)).expect("applied");
+        let sent = sent_adds(&mut side, &hub, &mut rx);
+        assert!(
+            sent.contains(&AddAct::Opened)
+                && sent.contains(&AddAct::PreparePhoto {
+                    chosen: vec![7, 7],
+                    seq: 1
+                }),
+            "{sent:?}"
+        );
+        assert!(sent_adds(&mut side, &hub, &mut rx).is_empty(), "once");
+        side.apply(ToView::Add(AddTold::Offered)).expect("applied");
+        assert!(
+            shown(&side).create.is_some_and(|c| c.inert),
+            "Create waits for the photo"
+        );
+        side.apply(ToView::Add(AddTold::PhotoPrepared {
+            seq: 1,
+            photo: None,
+        }))
+        .expect("applied");
+        assert!(
+            shown(&side).create.is_some_and(|c| !c.inert),
+            "Create offered once the photo is told"
+        );
+
+        // A choice removed before the start is not prepared at it.
+        side.apply(ToView::Running(false)).expect("applied");
+        pressed.borrow_mut().1.push(AddIntent::ChoosePhoto(vec![8]));
+        assert!(side.take_add_acts(|act| nobody.add(act)));
+        pressed.borrow_mut().1.push(AddIntent::RemovePhoto);
+        side.take_add_acts(|act| nobody.add(act));
+        side.apply(ToView::Running(true)).expect("applied");
+        assert_eq!(sent_adds(&mut side, &hub, &mut rx), [AddAct::Opened]);
+    }
+
+    /// A Create the hub handed back -- the facade closing while the view
+    /// still reads running -- was never sent: the form is not running, so
+    /// the stop that follows ends no add unknown, the start tells the
+    /// roster the form is open, and Create is offered again. Mutations:
+    /// the handed-back Create dropped with the form still running -- the
+    /// first assert fails; the stop then ends it unknown.
+    #[test]
+    fn a_create_handed_back_is_not_running_and_a_stop_ends_nothing() {
+        let hub = crate::Hub::new();
+        let mut rx = hub_holding_two(&hub);
+        let nobody = crate::Hub::new();
+        let (mut side, pressed) = forming(true);
+        side.apply(ToView::Running(true)).expect("applied");
+        open_form(&mut side, &pressed);
+        sent_adds(&mut side, &hub, &mut rx);
+        side.apply(ToView::Add(AddTold::Offered)).expect("applied");
+        pressed.borrow_mut().1.extend([anna(), AddIntent::Create]);
+        assert!(side.take_add_acts(|act| nobody.add(act)), "handed back");
+        assert!(
+            shown(&side).create.is_some_and(|c| !c.inert),
+            "not running: Create offered again"
+        );
+
+        side.apply(ToView::Running(false)).expect("applied");
+        assert_eq!(
+            shown(&side).line_above.map(|s| s.text),
+            None,
+            "a Create never sent ends no add unknown"
+        );
+        side.apply(ToView::Running(true)).expect("applied");
+        assert_eq!(sent_adds(&mut side, &hub, &mut rx), [AddAct::Opened]);
+    }
+
+    /// A Create that ended Failed before its add -- the form keyed, the
+    /// roster holding nothing for it -- is told open at the next start,
+    /// so the roster makes a form and the next Create is not refused as
+    /// not started. Mutation: the start sending no `Opened` for a keyed
+    /// form.
+    #[test]
+    fn a_keyed_form_that_failed_before_its_add_is_opened_at_the_start() {
+        let hub = crate::Hub::new();
+        let mut rx = hub_holding_two(&hub);
+        let (mut side, pressed) = forming(true);
+        side.apply(ToView::Running(true)).expect("applied");
+        open_form(&mut side, &pressed);
+        sent_adds(&mut side, &hub, &mut rx);
+        side.apply(ToView::Add(AddTold::Offered)).expect("applied");
+        pressed.borrow_mut().1.extend([anna(), AddIntent::Create]);
+        assert!(matches!(
+            sent_adds(&mut side, &hub, &mut rx).as_slice(),
+            [AddAct::Create { .. }]
+        ));
+        side.apply(ToView::Add(AddTold::NotStarted))
+            .expect("applied");
+        side.apply(ToView::Running(false)).expect("applied");
+        side.apply(ToView::Running(true)).expect("applied");
+        assert_eq!(sent_adds(&mut side, &hub, &mut rx), [AddAct::Opened]);
+    }
+
+    /// The start's one `Opened` for a keyed form the new roster may not
+    /// have adopted: Create is offered at once, and the roster's answer
+    /// to a Create that comes before its seed -- `CreateWaitsSeed`, or
+    /// `CreateNoSeed` once the ask ended -- ends nothing and sends
+    /// nothing: the form is not running (Create no longer reads
+    /// creating), Create waits, a stop that follows ends nothing unknown,
+    /// shows Try again and leaving is not inert. Mutation:
+    /// `ModelSide::add_told` ignoring `CreateWaitsSeed` / `CreateNoSeed`
+    /// for a running Create -- the creating assert fails.
+    #[test]
+    fn a_create_before_the_new_rosters_seed_answers_is_not_left_running() {
+        use interweave_human_ui_model::UiText;
+        for told in [AddTold::CreateWaitsSeed, AddTold::CreateNoSeed] {
+            let hub = crate::Hub::new();
+            let mut rx = hub_holding_two(&hub);
+            let (mut side, pressed) = forming(true);
+            side.apply(ToView::Running(true)).expect("applied");
+            open_form(&mut side, &pressed);
+            sent_adds(&mut side, &hub, &mut rx);
+            side.apply(ToView::Add(AddTold::Offered)).expect("applied");
+            pressed.borrow_mut().1.extend([anna(), AddIntent::Create]);
+            assert!(matches!(
+                sent_adds(&mut side, &hub, &mut rx).as_slice(),
+                [AddAct::Create { .. }]
+            ));
+            side.apply(ToView::Add(AddTold::NotStarted))
+                .expect("applied");
+            side.apply(ToView::Running(false)).expect("applied");
+            side.apply(ToView::Running(true)).expect("applied");
+            assert_eq!(sent_adds(&mut side, &hub, &mut rx), [AddAct::Opened]);
+            // The new roster's seed is not answered: a Create that waits.
+            pressed.borrow_mut().1.push(AddIntent::Create);
+            assert!(matches!(
+                sent_adds(&mut side, &hub, &mut rx).as_slice(),
+                [AddAct::Create { .. }]
+            ));
+            side.apply(ToView::Add(told.clone())).expect("applied");
+            let creating = shown(&side)
+                .create
+                .and_then(|c| c.name)
+                .map(|n| n.text == UiText::IdentityCreating);
+            assert_ne!(creating, Some(true), "not creating after {told:?}");
+            pressed.borrow_mut().1.push(AddIntent::Create);
+            assert!(
+                sent_adds(&mut side, &hub, &mut rx).is_empty(),
+                "Create waits for the seed after {told:?}"
+            );
+            side.apply(ToView::Running(false)).expect("applied");
+            assert_eq!(shown(&side).line_above, None, "nothing ended unknown");
+            assert!(
+                shown(&side).in_place.is_some_and(|p| p.try_again.is_some()),
+                "the stop shows Try again after {told:?}"
+            );
+        }
+    }
+
+    /// A `WaitsSeed` the start's `Opened` was answered, told after a
+    /// Create was sent, ends nothing: the seed is answered, the roster
+    /// starts the add and its end shows Done. Mutation: `ModelSide::add_told`
+    /// ending a running Create on `WaitsSeed` -- the form stays open and
+    /// the final assert fails.
+    #[test]
+    fn a_stale_opened_answer_does_not_end_the_create_sent_after_it() {
+        let hub = crate::Hub::new();
+        let mut rx = hub_holding_two(&hub);
+        let (mut side, pressed) = forming(true);
+        side.apply(ToView::Running(true)).expect("applied");
+        open_form(&mut side, &pressed);
+        sent_adds(&mut side, &hub, &mut rx);
+        side.apply(ToView::Add(AddTold::Offered)).expect("applied");
+        pressed.borrow_mut().1.extend([anna(), AddIntent::Create]);
+        assert!(matches!(
+            sent_adds(&mut side, &hub, &mut rx).as_slice(),
+            [AddAct::Create { .. }]
+        ));
+        side.apply(ToView::Add(AddTold::WaitsSeed))
+            .expect("applied");
+        side.apply(ToView::Add(AddTold::Offered)).expect("applied");
+        side.apply(ToView::Add(AddTold::Ended {
+            outcome: interweave_human_transport_client::AddOutcome::Created {
+                endpoint: other(),
+                alias: None,
+            },
+            card: None,
+        }))
+        .expect("applied");
+        assert!(
+            side.side().model().identities().add_form().is_none(),
+            "the add's end closed the form"
+        );
+    }
+
+    /// A Create told `CreateWaitsSeed` leaves the form not running, so leaving
+    /// it goes: `Left` reaches the facade. Mutation: as above -- Leave is
+    /// inert and nothing is sent.
+    #[test]
+    fn a_form_whose_create_waited_for_the_seed_can_be_left() {
+        let hub = crate::Hub::new();
+        let mut rx = hub_holding_two(&hub);
+        let (mut side, pressed) = forming(true);
+        side.apply(ToView::Running(true)).expect("applied");
+        open_form(&mut side, &pressed);
+        sent_adds(&mut side, &hub, &mut rx);
+        side.apply(ToView::Add(AddTold::Offered)).expect("applied");
+        pressed.borrow_mut().1.extend([anna(), AddIntent::Create]);
+        sent_adds(&mut side, &hub, &mut rx);
+        side.apply(ToView::Add(AddTold::CreateWaitsSeed))
+            .expect("applied");
+        pressed
+            .borrow_mut()
+            .1
+            .extend([AddIntent::Leave, AddIntent::Discard(true)]);
+        assert_eq!(sent_adds(&mut side, &hub, &mut rx), [AddAct::Left]);
+    }
+
+    /// A stop the lock follows shows the stopped model again, and the
+    /// form open under it with it: carried back from the model shown in
+    /// the meantime. Mutation: `show_kept` not carrying it back -- the
+    /// form is gone from the model shown again.
+    #[test]
+    fn a_stop_the_lock_follows_keeps_the_open_form() {
+        use interweave_human_ui_model::UiText;
+        let hub = crate::Hub::new();
+        let mut rx = hub_holding_two(&hub);
+        let (mut side, pressed) = forming(true);
+        side.apply(ToView::Running(true)).expect("applied");
+        open_form(&mut side, &pressed);
+        sent_adds(&mut side, &hub, &mut rx);
+        side.apply(ToView::Add(AddTold::Offered)).expect("applied");
+        pressed.borrow_mut().1.push(anna());
+        sent_adds(&mut side, &hub, &mut rx);
+        side.apply(ToView::Running(false)).expect("applied");
+        side.apply(ToView::AuthenticationNeeded(true))
+            .expect("applied");
+        assert_eq!(
+            shown(&side).in_place.map(|p| p.said.text),
+            Some(UiText::IdentityAddWaitsSeed)
+        );
+        assert_eq!(
+            side.side()
+                .model()
+                .identities()
+                .add_form()
+                .map(|f| f.values().name.clone()),
+            Some("Anna".to_owned())
+        );
+    }
+
+    /// A form left while the service did not run was left at no facade:
+    /// the one that starts next is told it first, so it holds no form the
+    /// person has left. Mutation: the owed `Left` not sent -- the assert
+    /// fails.
+    #[test]
+    fn a_form_left_while_stopped_is_left_at_the_start() {
+        let hub = crate::Hub::new();
+        let mut rx = hub_holding_two(&hub);
+        let nobody = crate::Hub::new();
+        let (mut side, pressed) = forming(true);
+        side.apply(ToView::Running(true)).expect("applied");
+        open_form(&mut side, &pressed);
+        sent_adds(&mut side, &hub, &mut rx);
+        side.apply(ToView::Running(false)).expect("applied");
+        pressed.borrow_mut().1.push(AddIntent::Leave);
+        assert!(
+            side.take_add_acts(|act| nobody.add(act)),
+            "handed back: nothing runs"
+        );
+        assert!(
+            side.side().model().identities().add_form().is_none(),
+            "left"
+        );
+
+        side.apply(ToView::Running(true)).expect("applied");
+        assert_eq!(sent_adds(&mut side, &hub, &mut rx), [AddAct::Left]);
+        assert!(sent_adds(&mut side, &hub, &mut rx).is_empty(), "once");
+    }
+
+    /// With no facade running the acts are handed back: said, and none is
+    /// sent past the first. Mutation: the result always false.
+    #[test]
+    fn an_add_act_handed_back_is_said_by_the_turn() {
+        let hub = crate::Hub::new();
+        let (mut side, pressed) = forming(true);
+        open_form(&mut side, &pressed);
+        let mut offered = 0;
+        assert!(side.take_add_acts(|act| {
+            offered += 1;
+            hub.add(act)
+        }));
+        assert_eq!(offered, 1, "none after the first handed back");
+    }
+
     /// A view whose events a test pushes, shared by every model made.
     struct Pushed(std::rc::Rc<std::cell::RefCell<Vec<ViewEvent>>>);
 
@@ -2189,7 +2963,7 @@ mod tests {
     /// Two identities held and their starts listed with the row's counts
     /// to a view attached now, which shows the banner: the hub, the
     /// facade's generation and command queue, the view and its OK.
-    fn shown() -> (
+    fn banner_shown() -> (
         crate::Hub,
         u64,
         tokio::sync::mpsc::UnboundedReceiver<crate::hub::ToFacade>,
@@ -2256,7 +3030,7 @@ mod tests {
     /// the restart.
     #[test]
     fn a_model_made_again_after_ok_shows_no_notice() {
-        let (hub, generation, mut rx, mut side, _link, ok) = shown();
+        let (hub, generation, mut rx, mut side, _link, ok) = banner_shown();
         press_ok(&hub, &mut side, &ok);
         assert!(
             matches!(
@@ -2316,7 +3090,7 @@ mod tests {
     /// fails the assertion.
     #[test]
     fn a_view_made_after_the_service_starts_again_shows_no_notice() {
-        let (hub, generation, _rx, mut side, _link, ok) = shown();
+        let (hub, generation, _rx, mut side, _link, ok) = banner_shown();
         press_ok(&hub, &mut side, &ok);
         hub.update(
             generation,
@@ -2365,7 +3139,7 @@ mod tests {
     #[test]
     fn a_kept_model_shown_again_after_ok_shows_no_notice() {
         let kept_after = |acknowledged: bool| {
-            let (hub, generation, _rx, mut side, mut link, _ok) = shown();
+            let (hub, generation, _rx, mut side, mut link, _ok) = banner_shown();
             hub.retire(generation);
             drain(&mut side, &mut link);
             assert!(
@@ -2391,7 +3165,7 @@ mod tests {
     /// here, not recording it in `Hub::command` -- fails it.
     #[test]
     fn a_view_attached_before_ok_is_carried_out_shows_no_notice() {
-        let (hub, generation, mut rx, mut side, _link, ok) = shown();
+        let (hub, generation, mut rx, mut side, _link, ok) = banner_shown();
         press_ok(&hub, &mut side, &ok);
         let again = made_again(&hub, generation, &[me(), other()]);
         assert!(

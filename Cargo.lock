@@ -4189,6 +4189,7 @@ dependencies = [
  "interweave-human-store",
  "interweave-human-transport-client",
  "interweave-ipc-client",
+ "interweave-ipc-protocol",
  "interweave-ipc-server",
  "interweave-local-client-api",
  "interweave-profile-config",

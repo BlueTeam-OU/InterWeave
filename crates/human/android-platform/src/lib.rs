@@ -13,6 +13,8 @@
 
 #![forbid(unsafe_code)]
 
+#[cfg(feature = "dev-stand-ins")]
+pub mod add_hold;
 #[cfg(feature = "e2e-cases")]
 pub mod e2e;
 pub mod facade;

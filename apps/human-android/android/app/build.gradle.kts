@@ -175,6 +175,10 @@ val verifyReleaseNative = tasks.register("verifyReleaseNative") {
                 "interweave_android_e2e_cases",
                 "ui-trace",
                 "Java_org_interweave_human_DebugHooks",
+                // The hold of the identity add (android-platform's add_hold)
+                // says this line; a library that could say it carries the gate.
+                "identity add: held by the debug hook",
+                "identity add: refused by the debug hook",
             )) {
             check(!bytes.contains(name)) { "the release native library carries $name" }
         }

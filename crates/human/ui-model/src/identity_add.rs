@@ -287,6 +287,10 @@ enum Shown {
 
 /// One add form, from its opening to Done or its leaving.
 #[derive(Debug, Clone)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag is one fact of the design's form, read apart"
+)]
 pub struct AddForm {
     from: AddFrom,
     seed: Seed,
@@ -306,6 +310,20 @@ pub struct AddForm {
     problems: (Option<UiText>, Option<UiText>),
     /// `CardDiscardChanges` is asked.
     asking: bool,
+    /// A Create was chosen on this form, so the root holds its key and the
+    /// seed was answered when it was made. A stop keeps a seed still
+    /// answered on such a form and ends one asked again since (a Create
+    /// the roster refused for the seed, [`Self::create_refused_for_seed`]),
+    /// so that Try again is there ([`Self::service_stopped`]).
+    keyed: bool,
+    /// What `keyed` was before the Create now running was chosen, so a
+    /// Create no facade took leaves the form as it was
+    /// ([`Self::create_unsent`]).
+    keyed_before: bool,
+    /// An add of the form's key ended unknown: a Create that cannot reach
+    /// the daemon ends unknown again, not refused
+    /// ([`Self::create_unreached`]).
+    unknown: bool,
 }
 
 impl AddForm {
@@ -334,6 +352,9 @@ impl AddForm {
             photo_seq: photo_after,
             problems: (None, None),
             asking: false,
+            keyed: false,
+            keyed_before: false,
+            unknown: false,
         };
         form.ask_focus(AddFocus::Name);
         form
@@ -572,7 +593,117 @@ impl AddForm {
             return false;
         }
         self.running = true;
+        self.keyed_before = self.keyed;
+        self.keyed = true;
         self.shown = None;
+        true
+    }
+
+    /// The Create that runs was never sent: the hub handed it back
+    /// because no facade took it. No add began, so none ended unknown and
+    /// the root holds no key for it: the form is not running and not
+    /// keyed by it, Create offered again as it was before the press, and
+    /// a stop that follows finds nothing to end
+    /// (`a_create_no_facade_took_is_not_running_and_ends_nothing`).
+    pub fn create_unsent(&mut self) {
+        if !self.running || self.closed {
+            return;
+        }
+        self.running = false;
+        self.keyed = self.keyed_before;
+    }
+
+    /// The running Create was answered that no add began because the
+    /// first identity's seed is not answered on the roster's side: the
+    /// form is not running and not keyed by it, as
+    /// [`Self::create_unsent`], and its seed state follows the roster's
+    /// -- asked again when `asked` (the roster's `CreateWaitsSeed`:
+    /// `Offered` or `NoSeed` follows), not answered otherwise (its
+    /// `CreateNoSeed`: Try again asks it).
+    /// A form not running is left as it was
+    /// (`a_create_told_the_seed_is_not_answered_is_not_running_and_waits_for_it`).
+    pub fn create_refused_for_seed(&mut self, asked: bool) {
+        if !self.running || self.closed {
+            return;
+        }
+        self.create_unsent();
+        self.seed = Seed::Asking { again: false };
+        if !asked {
+            self.seed_told(false);
+        }
+    }
+
+    /// Whether the photo being prepared is the choice numbered `seq`:
+    /// what a root that handed the preparation back asks before sending
+    /// it again once a facade runs.
+    #[must_use]
+    pub const fn photo_waits(&self, seq: u64) -> bool {
+        matches!(self.photo, FormPhoto::Preparing { seq: waits, .. } if waits == seq)
+    }
+
+    /// Whether a Create was chosen on this form: the root holds its key.
+    #[must_use]
+    pub const fn keyed(&self) -> bool {
+        self.keyed
+    }
+
+    /// The network service stopped under the open form (identities §6.2,
+    /// "When the network service stops or starts under the form"). No
+    /// Create chosen yet: the seed counts as not answered, so
+    /// `IdentityAddWaitsSeed` and Try again take Create's place, offered
+    /// or inert, and focus goes to the line when it was on Create (F25;
+    /// after a Try again that was being answered, it stays, F27). A
+    /// Create chosen: a seed answered is kept, the line stays, and a Create
+    /// that was running ends unknown, as when the daemon's connection
+    /// drops; a seed asked at the stop, on a form keyed by an earlier
+    /// Create whose later Create the roster refused for the seed, is not
+    /// answered by it, so the line and Try again show. Nothing else of the form changes.
+    pub fn service_stopped(&mut self) {
+        if self.closed {
+            return;
+        }
+        if self.running {
+            self.ended(AddEnding::Unknown);
+            return;
+        }
+        match self.seed {
+            Seed::Asking { .. } => {}
+            Seed::Answered if !self.keyed => {}
+            Seed::Answered | Seed::NotAnswered => return,
+        }
+        self.seed = Seed::NotAnswered;
+        if self.focus_at == AddFocus::Create {
+            self.ask_focus(AddFocus::InPlace);
+        }
+    }
+
+    /// The network service runs again under the open form: whether the
+    /// root asks the seed, once, as Try again does -- no Create chosen
+    /// and the line showing. Not a timer: once per start, since a seed
+    /// not answered leaves the line and nothing asks again
+    /// (`a_start_asks_the_seed_once_only_while_the_line_shows`). A form
+    /// keyed by a Create whose seed is answered at the stop keeps it and
+    /// asks none; one whose later Create the roster refused for the seed
+    /// shows the line and is asked
+    /// (`a_stop_ends_the_ask_a_refused_create_left_on_a_keyed_form`).
+    pub fn service_started(&mut self) -> bool {
+        self.try_again()
+    }
+
+    /// A Create chosen while the network service does not run: its
+    /// connection does not open, so it stops before its add and ends
+    /// "Refused, with nothing created" -- unknown again after an add that
+    /// ended unknown, as the form's own add ends it. Whether it ran.
+    pub fn create_unreached(&mut self) -> bool {
+        if !self.create_checked() {
+            return false;
+        }
+        let ending = if self.unknown {
+            AddEnding::Unknown
+        } else {
+            AddEnding::Failed
+        };
+        self.ended(ending);
         true
     }
 
@@ -584,6 +715,7 @@ impl AddForm {
             return None;
         }
         self.running = false;
+        self.unknown |= ending == AddEnding::Unknown;
         let (shown, focus) = match ending {
             AddEnding::Done { key, card_saved } => {
                 self.closed = true;
@@ -1372,5 +1504,245 @@ mod tests {
         assert_eq!(empty.ask_leave(), Leave::Go);
         assert_eq!(empty.view().discard, None);
         assert_eq!(empty.from(), AddFrom::Card);
+    }
+
+    /// §6.2, "When the network service stops or starts under the form",
+    /// no Create chosen: a stop is a seed not answered, from Create
+    /// offered or inert alike, focus moving to the line from Create only
+    /// (F25); the fields, the photo and the values stay. Mutations run,
+    /// each failing it: `service_stopped` ignoring an answered seed --
+    /// the in-place assert fails; the focus request made from any
+    /// control -- the Name-focus assert fails; the form dropped -- the
+    /// values assert fails.
+    #[test]
+    fn a_stop_with_no_create_chosen_is_a_seed_not_answered() {
+        for seeded in [true, false] {
+            let mut form = AddForm::open(AddFrom::Identities, seeded, 0);
+            assert!(form.edit(ada()));
+            form.focused(AddFocus::Create);
+            form.service_stopped();
+            let view = form.view();
+            assert_eq!(view.create, None, "seeded {seeded}");
+            assert_eq!(
+                view.in_place
+                    .map(|p| (p.said.text, p.try_again.map(|t| t.enabled))),
+                Some((UiText::IdentityAddWaitsSeed, Some(true))),
+                "seeded {seeded}"
+            );
+            assert_eq!(focus(&form), Some(AddFocus::InPlace), "seeded {seeded}");
+            assert_eq!(form.values(), &ada());
+        }
+        let mut elsewhere = AddForm::open(AddFrom::Identities, true, 0);
+        let before = seq(&elsewhere);
+        elsewhere.focused(AddFocus::Name);
+        elsewhere.service_stopped();
+        assert_eq!(seq(&elsewhere), before, "focus stays off Create");
+        assert!(elsewhere.view().in_place.is_some());
+    }
+
+    /// A Try again being answered when the service stops is the line
+    /// again with focus staying on Try again (F27). Mutation: focus asked
+    /// from Try again -- the seq assert fails.
+    #[test]
+    fn a_stop_during_try_again_leaves_focus_on_it() {
+        let mut form = unanswered();
+        form.focused(AddFocus::TryAgain);
+        assert!(form.try_again());
+        let before = seq(&form);
+        form.service_stopped();
+        assert_eq!(seq(&form), before);
+        assert!(
+            form.view()
+                .in_place
+                .is_some_and(|p| p.try_again.is_some_and(|t| t.enabled)),
+            "Try again is enabled again"
+        );
+    }
+
+    /// The start asks the seed once, only while the line shows, with Try
+    /// again inert and showing progress; a form keyed by a Create, whose
+    /// seed stays answered through the stop, shows no line and is not
+    /// asked. A seed answered puts Create back with focus (F25), one not
+    /// answered leaves the line and a second start-ask is not made
+    /// without another start. Mutations run, each failing it:
+    /// `service_stopped` dropping the answered seed of a keyed form (the
+    /// `Seed::Answered if !self.keyed` arm) -- the keyed assert fails;
+    /// asking while the seed is answered -- the first assert fails.
+    #[test]
+    fn a_start_asks_the_seed_once_only_while_the_line_shows() {
+        let mut offered = ready();
+        assert!(!offered.service_started(), "nothing shows the line");
+
+        let mut form = ready();
+        form.focused(AddFocus::Create);
+        form.service_stopped();
+        form.focused(AddFocus::TryAgain);
+        assert!(form.service_started(), "one ask");
+        assert!(!form.service_started(), "not twice for one start");
+        assert!(form.asks_seed());
+        let progress = form.view().in_place.and_then(|p| p.try_again);
+        assert_eq!(
+            progress.map(|t| (t.enabled, t.progress)),
+            Some((false, true))
+        );
+        form.seed_told(true);
+        assert_eq!(focus(&form), Some(AddFocus::Create));
+        assert!(form.view().create.is_some_and(|c| !c.inert));
+
+        let mut refused = ready();
+        refused.service_stopped();
+        assert!(refused.service_started());
+        refused.seed_told(false);
+        assert!(refused.view().in_place.is_some(), "the line is left");
+        assert!(!refused.asks_seed());
+
+        let mut keyed = ready();
+        assert!(keyed.create());
+        assert_eq!(keyed.ended(AddEnding::Failed), None);
+        keyed.service_stopped();
+        assert!(
+            !keyed.service_started(),
+            "a form holding a key asks no seed"
+        );
+        assert_eq!(keyed.view().in_place, None, "no line of the seed");
+        assert!(keyed.view().line_above.is_some(), "its line stays");
+    }
+
+    /// A Create running at the stop ends unknown; one chosen while
+    /// stopped ends refused with nothing created, and unknown again
+    /// after an add that ended unknown. Mutations run, each failing it:
+    /// `service_stopped` leaving the Create running -- the first assert
+    /// fails; `create_unreached` not reading `unknown` -- the last fails.
+    #[test]
+    fn a_create_at_a_stop_ends_unknown_and_one_while_stopped_is_refused() {
+        let mut form = ready();
+        assert!(form.create());
+        form.service_stopped();
+        assert!(!form.running());
+        assert_eq!(
+            form.view().line_above.map(|s| s.text),
+            Some(UiText::IdentityAddUnknown)
+        );
+
+        assert!(form.create_unreached(), "Create chosen while stopped");
+        assert_eq!(
+            form.view().line_above.map(|s| s.text),
+            Some(UiText::IdentityAddUnknown),
+            "unknown again"
+        );
+
+        let mut fresh = ready();
+        assert!(fresh.create_unreached());
+        assert_eq!(
+            fresh.view().line_above.map(|s| s.text),
+            Some(UiText::IdentityAddFailed)
+        );
+        assert!(fresh.keyed());
+        assert!(!fresh.running());
+    }
+
+    /// A Create no facade took ran no add: the form is not running, as
+    /// before the press -- keyed or not as it was -- so a stop ends
+    /// nothing unknown and Create is offered again; one that ran is
+    /// ended by the stop as before. Mutations: `create_unsent` leaving
+    /// the form running -- the first assert fails and the stop ends it
+    /// unknown; leaving it keyed -- the keyed assert fails.
+    #[test]
+    fn a_create_no_facade_took_is_not_running_and_ends_nothing() {
+        let mut form = ready();
+        assert!(form.create());
+        form.create_unsent();
+        assert!(!form.running());
+        assert!(!form.keyed(), "no key was made for it");
+        form.service_stopped();
+        assert_eq!(form.view().line_above, None, "no add ended unknown");
+        assert!(form.view().in_place.is_some(), "the seed is asked again");
+
+        // A form keyed by an earlier Create stays keyed.
+        let mut earlier = ready();
+        assert!(earlier.create());
+        assert_eq!(earlier.ended(AddEnding::Failed), None);
+        assert!(earlier.create());
+        earlier.create_unsent();
+        assert!(earlier.keyed());
+        assert!(!earlier.running());
+    }
+
+    /// A Create the roster refused for the seed began no add: the form is
+    /// not running, Create waits for the seed (inert until `Offered`) or
+    /// Try again takes its place, and leaving is not inert. Mutations:
+    /// `create_refused_for_seed` leaving the form running -- the first
+    /// `running` assert fails; leaving the seed answered -- `asks_seed`
+    /// fails first.
+    #[test]
+    fn a_create_told_the_seed_is_not_answered_is_not_running_and_waits_for_it() {
+        let mut waits = ready();
+        assert!(waits.create());
+        waits.create_refused_for_seed(true);
+        assert!(!waits.running());
+        assert!(waits.asks_seed());
+        assert!(waits.view().create.is_some_and(|c| c.inert));
+        assert!(!waits.create(), "inert until Offered");
+        assert_ne!(waits.leave(), Leave::Inert);
+        waits.seed_told(true);
+        assert!(waits.create(), "offered again");
+
+        let mut none = ready();
+        assert!(none.create());
+        none.create_refused_for_seed(false);
+        assert!(!none.running());
+        assert!(!none.keyed(), "no key was made for it");
+        assert!(none.view().create.is_none());
+        assert!(none.view().in_place.is_some_and(|p| p.try_again.is_some()));
+        assert!(none.try_again(), "Try again asks the seed");
+        none.seed_told(true);
+        assert!(none.create());
+
+        let mut keyed = ready();
+        assert!(keyed.create());
+        assert_eq!(keyed.ended(AddEnding::Failed), None);
+        assert!(keyed.create());
+        keyed.create_refused_for_seed(true);
+        assert!(keyed.keyed(), "keyed by the earlier Create as before");
+        let mut idle = ready();
+        idle.create_refused_for_seed(true);
+        assert!(!idle.asks_seed(), "nothing running: nothing changes");
+    }
+
+    /// A form keyed by an earlier Create whose next Create the roster
+    /// refused for the seed holds an ask the stop ends: the line and Try
+    /// again show, and a start asks the seed again. Mutation:
+    /// `service_stopped` returning early on `keyed` -- the `!asks_seed`
+    /// assert fails first.
+    #[test]
+    fn a_stop_ends_the_ask_a_refused_create_left_on_a_keyed_form() {
+        let mut form = ready();
+        assert!(form.create());
+        assert_eq!(form.ended(AddEnding::Failed), None);
+        assert!(form.create());
+        form.create_refused_for_seed(true);
+        assert!(form.keyed());
+        assert!(form.asks_seed());
+        form.service_stopped();
+        assert!(!form.asks_seed());
+        assert!(form.view().in_place.is_some_and(|p| p.try_again.is_some()));
+        assert!(form.view().create.is_none());
+        assert!(form.service_started(), "a start asks the seed again");
+    }
+
+    /// The photo being prepared is the one a choice numbered: a root
+    /// that handed its preparation back asks before it sends it again.
+    /// Mutation: `photo_waits` ignoring the number -- the replaced
+    /// choice's number answers true.
+    #[test]
+    fn photo_waits_names_the_choice_being_prepared() {
+        let mut form = ready();
+        assert!(!form.photo_waits(1), "no photo");
+        let first = form.photo_chosen().expect("chosen");
+        let second = form.photo_chosen().expect("chosen again");
+        assert!(!form.photo_waits(first), "replaced");
+        assert!(form.photo_waits(second));
+        form.photo_prepared(second, None);
+        assert!(!form.photo_waits(second), "no longer prepared");
     }
 }

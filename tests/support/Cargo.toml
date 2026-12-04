@@ -69,6 +69,9 @@ rusqlite = { workspace = true, optional = true }
 # This package's own tests of `served-runtime` (`tests/served_runtime.rs`)
 # and of `desktop-identities` (`tests/two_identities.rs`).
 interweave-test-support = { path = ".", features = ["served-runtime", "desktop-identities"] }
+# `e2e::tests`: a `close` frame for the stand-in server that answers
+# `Daemon::serving`'s probe. Already in the graph under the IPC client.
+interweave-ipc-protocol = { path = "../../crates/api/ipc-protocol" }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "time"] }
 
 [features]

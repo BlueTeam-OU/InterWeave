@@ -8,9 +8,9 @@
 //! Over the real embedded host -- its real administrative port, real
 //! `endpoint-keys/` and the real store -- in this process, and the real
 //! facade thread; the view is a hub link read directly. What this does
-//! NOT prove: a screen (Android offers no Add control yet), a device, or
-//! the Keystore: every key here is TEST-ONLY, sealed under the
-//! filesystem custody.
+//! NOT prove: a screen (the Activity-level `ViewSide` is host-tested in
+//! `view_side.rs`), a device, or the Keystore: every key here is TEST-ONLY,
+//! sealed under the filesystem custody.
 
 #![allow(clippy::expect_used, clippy::panic)]
 #![cfg(unix)]
@@ -343,6 +343,384 @@ fn left_by_an_earlier_run(app: &App) -> (EndpointId, EndpointId) {
     (first, found)
 }
 
+/// The key files under `endpoint-keys/` now.
+fn key_files(app: &App, first: &EndpointId) -> std::collections::BTreeSet<PathBuf> {
+    let path = identity_key::key_path(&paths(app), first);
+    let Some(dir) = path.parent() else {
+        panic!("a key path has a directory");
+    };
+    std::fs::read_dir(dir)
+        .map(|entries| {
+            entries
+                .filter_map(|e| e.ok().map(|e| e.path()))
+                .filter(|p| p.extension().is_some_and(|e| e == "key"))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// The service stopping and starting under an open add form whose key
+/// was made (identities §6.2, "When the network service stops or starts
+/// under the form"; acceptance 11f's second run, with the Create held
+/// where the key and its record are written and the add not yet sent): the
+/// record is the open form's, so the settle at the new start leaves it,
+/// no seed is asked again, and a Create after the start makes the one
+/// identity of the same key, no second. Over the real embedded host and
+/// the real facade thread twice. Mutations (run, each failing it):
+/// `FacadeLoop::spawn` not taking the parked form over -- the settle at
+/// the new start discards the key and the Create ends with no identity of
+/// it; the facade not parking its form at its end -- the same;
+/// `Roster::adopt_form` not answering the seed -- the second Create is
+/// told no seed and never ends.
+#[test]
+fn a_stop_and_a_start_leave_the_open_forms_key_and_record_and_its_create_lands_the_same_key() {
+    let app = app();
+    let (service, mut view, first) = offered(&app);
+    let before = key_files(&app, &first);
+    service.hub().hold_turns_for_test();
+    // A turn under way when the hold was set may still take the Create's
+    // steps: wait past two of the facade's polls.
+    std::thread::sleep(Duration::from_millis(250));
+    create(&service, "Work");
+    let deadline = Instant::now() + WAIT;
+    while key_files(&app, &first) == before {
+        assert!(Instant::now() < deadline, "the key was made");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let made: Vec<PathBuf> = key_files(&app, &first)
+        .difference(&before)
+        .cloned()
+        .collect();
+    assert_eq!(made.len(), 1, "one key: {made:?}");
+
+    let stopped = service.stop(GRACE).expect("it ran");
+    assert!(stopped.session_closed, "the facade closed in time");
+    service.hub().release_turns_for_test();
+    start(&app, &service).expect("the service starts again");
+    view.until("the start's rows", |v| {
+        v.said.iter().filter(|s| matches!(s, Said::Rows(_))).count() >= 2
+    });
+    let seeds_told = view
+        .said
+        .iter()
+        .filter(|s| **s == Said::Add(AddTold::Offered))
+        .count();
+    // Past the first turn's settle, which is owed at the first turn.
+    std::thread::sleep(Duration::from_millis(1_500));
+    assert_eq!(
+        key_files(&app, &first).difference(&before).count(),
+        1,
+        "the settle at the start left the open form's key"
+    );
+
+    create(&service, "Work");
+    view.until("the Create ends", |v| v.created().is_some());
+    let made_id = view.created().expect("created");
+    assert!(
+        identity_key::key_path(&paths(&app), &made_id) == made[0],
+        "the same key, not a second"
+    );
+    assert_eq!(key_files(&app, &first).difference(&before).count(), 1);
+    assert_eq!(
+        view.said
+            .iter()
+            .filter(|s| **s == Said::Add(AddTold::Offered))
+            .count(),
+        seeds_told,
+        "no seed asked at the start: {:?}",
+        view.said
+    );
+    let _ = service.stop(GRACE);
+}
+
+/// The stop and start of the test above with the old facade past its
+/// stop's grace -- a held command outlasts it -- so the new facade starts
+/// while the old thread is alive and parks its form later
+/// (`human-client-android.md`, a facade past its stop): the start settles
+/// nothing and makes no form of its own meanwhile, the key stays, and the
+/// form the old facade parks at its end is the new one's, so the Create
+/// that follows makes the one identity of the same key, no second.
+/// Mutations: `FacadeLoop::spawn` not holding for a facade alive (`take_form`
+/// answering `Done`) -- the key is removed by the start's settle, the
+/// first assert fails; `Hub::take_form` not waiting for the older
+/// facade's end -- the same.
+#[test]
+fn a_start_over_a_facade_past_its_stop_waits_for_its_form_and_creates_the_same_key() {
+    let app = app();
+    let (service, mut view, first) = offered(&app);
+    let before = key_files(&app, &first);
+    service.hub().hold_turns_for_test();
+    std::thread::sleep(Duration::from_millis(1_000));
+    create(&service, "Work");
+    let deadline = Instant::now() + WAIT;
+    while key_files(&app, &first) == before {
+        assert!(Instant::now() < deadline, "the key was made");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let made: Vec<PathBuf> = key_files(&app, &first)
+        .difference(&before)
+        .cloned()
+        .collect();
+    assert_eq!(made.len(), 1, "one key: {made:?}");
+
+    let release = service.hub().hold_commands_for_test();
+    let parked = service.hub().commands_parked_for_test();
+    assert!(
+        service
+            .hub()
+            .command(
+                None,
+                interweave_human_app_core::Command::MarkRead(
+                    interweave_human_ui_model::RowId::from_stored(4_242)
+                )
+            )
+            .is_ok()
+    );
+    parked.recv_timeout(WAIT).expect("the command parks");
+    let stopped = service.stop(GRACE).expect("it ran");
+    assert!(!stopped.session_closed, "the command outlasted the grace");
+    service.hub().release_turns_for_test();
+    start(&app, &service).expect("the service starts again");
+    // The view's carried form says it is open at the start.
+    assert_eq!(service.hub().add(AddAct::Opened), Ok(()));
+    // Past the first turn's settle, which is held.
+    std::thread::sleep(Duration::from_millis(1_500));
+    assert_eq!(
+        key_files(&app, &first).difference(&before).count(),
+        1,
+        "the start settled the record of a form the older facade may still park"
+    );
+    let offered_before = view
+        .said
+        .iter()
+        .filter(|s| **s == Said::Add(AddTold::Offered))
+        .count();
+    // Held again: the Create's add is not sent before the form is taken.
+    service.hub().hold_turns_for_test();
+    drop(release);
+    view.until("the form taken over and opened", |v| {
+        v.said
+            .iter()
+            .filter(|s| **s == Said::Add(AddTold::Offered))
+            .count()
+            > offered_before
+    });
+    service.hub().release_turns_for_test();
+    create(&service, "Work");
+    view.until("the Create ends", |v| v.created().is_some());
+    let made_id = view.created().expect("created");
+    assert!(
+        identity_key::key_path(&paths(&app), &made_id) == made[0],
+        "the same key, not a second"
+    );
+    assert_eq!(key_files(&app, &first).difference(&before).count(), 1);
+    let _ = service.stop(GRACE);
+}
+
+/// The start over a facade past its stop, as the test above, with the
+/// person leaving the form while the start still waits: the `Left` is
+/// deferred and carried out on the form the older facade parks, so its
+/// record goes to the settle at the next turn and no form stays open that
+/// no view shows. Mutation: `Roster::add` not deferring a `Left` while
+/// held -- at the deadline the key is still there and no identity holds it.
+#[test]
+fn a_form_left_while_the_start_waits_for_the_older_facade_is_settled() {
+    let app = app();
+    let (service, mut view, first) = offered(&app);
+    let before = key_files(&app, &first);
+    service.hub().hold_turns_for_test();
+    std::thread::sleep(Duration::from_millis(1_000));
+    create(&service, "Work");
+    let deadline = Instant::now() + WAIT;
+    while key_files(&app, &first) == before {
+        assert!(Instant::now() < deadline, "the key was made");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+
+    let release = service.hub().hold_commands_for_test();
+    let parked = service.hub().commands_parked_for_test();
+    assert!(
+        service
+            .hub()
+            .command(
+                None,
+                interweave_human_app_core::Command::MarkRead(
+                    interweave_human_ui_model::RowId::from_stored(4_242)
+                )
+            )
+            .is_ok()
+    );
+    parked.recv_timeout(WAIT).expect("the command parks");
+    let stopped = service.stop(GRACE).expect("it ran");
+    assert!(!stopped.session_closed, "the command outlasted the grace");
+    service.hub().release_turns_for_test();
+    start(&app, &service).expect("the service starts again");
+    assert_eq!(service.hub().add(AddAct::Opened), Ok(()));
+    assert_eq!(service.hub().add(AddAct::Left), Ok(()));
+    std::thread::sleep(Duration::from_millis(1_500));
+    assert_eq!(
+        key_files(&app, &first).difference(&before).count(),
+        1,
+        "no settle while the older facade may still park"
+    );
+    drop(release);
+    // The settle of the left form's record either takes its key or, when
+    // the add the Create had sent reached the daemon before the older
+    // session closed (a loaded host decides it), holds the id as an
+    // identity and keeps the key, as in the window-gone cases below. Met
+    // as 2 of 20 runs failing at a host load of about 30 while the case
+    // waited for the key alone. A form still kept open is settled neither
+    // way: every settle skips its record.
+    let deadline = Instant::now() + WAIT;
+    loop {
+        view.take();
+        let took = key_files(&app, &first).difference(&before).count() == 0;
+        let held = view.held.as_ref().is_some_and(|h| h.held.len() > 1)
+            || view.said.iter().any(|s| matches!(s, Said::HeldMore(_)));
+        if took || held {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the left form's record was never settled: its key stays and no identity holds it"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let _ = service.stop(GRACE);
+}
+
+/// Where the view that showed the open form stands when the network
+/// service stops and starts under it.
+#[derive(Clone, Copy)]
+enum ViewIs {
+    /// Dropped before the service stops: the window is gone while the
+    /// facade still runs.
+    GoneWhileRunning,
+    /// Dropped after the stop, before the start.
+    GoneWhileStopped,
+    /// Still held, and another attached after the stop: a window made
+    /// again shows no form.
+    ReplacedWhileStopped,
+    /// Still held, and another attached before the stop: a window made
+    /// again while the facade runs shows no form either (#811 review F21).
+    ReplacedWhileRunning,
+    /// As [`Self::ReplacedWhileRunning`], the new window opening the list
+    /// of identities before the stop: an add act, not one of the form
+    /// (#811 re-review of F21).
+    ReplacedAndListedWhileRunning,
+}
+
+/// The service stopping and starting under an open add form whose key
+/// was made (as the test above), with the view that showed it gone or
+/// replaced: the form is not open in any window, so the hub keeps none
+/// for the next facade and the settle at the new start takes the form's
+/// record and key, as the leaving of a form does. Over the real embedded
+/// host and the real facade thread twice.
+fn a_form_whose_window_is_gone_is_settled_at_the_next_start(view_is: ViewIs) {
+    let app = app();
+    let (service, view, first) = offered(&app);
+    let before = key_files(&app, &first);
+    service.hub().hold_turns_for_test();
+    // A turn under way when the hold was set may still take the Create's
+    // steps, and on a loaded host one runs long: past it, and the case
+    // says so if the Create landed anyway.
+    std::thread::sleep(Duration::from_millis(1_000));
+    create(&service, "Work");
+    let deadline = Instant::now() + WAIT;
+    while key_files(&app, &first) == before {
+        assert!(Instant::now() < deadline, "the key was made");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let mut view = Some(view);
+    view.as_mut().expect("held").take();
+    assert!(
+        view.as_ref().expect("held").created().is_none(),
+        "the Create landed before the stop: a turn ran after the hold"
+    );
+    let mut replacement = None;
+    match view_is {
+        ViewIs::GoneWhileRunning => drop(view.take()),
+        ViewIs::ReplacedWhileRunning => replacement = Some(View::attach(&service)),
+        ViewIs::ReplacedAndListedWhileRunning => {
+            replacement = Some(View::attach(&service));
+            assert_eq!(service.hub().add(AddAct::ListOpened), Ok(()));
+        }
+        ViewIs::GoneWhileStopped | ViewIs::ReplacedWhileStopped => {}
+    }
+    let stopped = service.stop(GRACE).expect("it ran");
+    assert!(stopped.session_closed, "the facade closed in time");
+    match view_is {
+        ViewIs::GoneWhileRunning
+        | ViewIs::ReplacedWhileRunning
+        | ViewIs::ReplacedAndListedWhileRunning => {}
+        ViewIs::GoneWhileStopped => drop(view.take()),
+        ViewIs::ReplacedWhileStopped => replacement = Some(View::attach(&service)),
+    }
+    service.hub().release_turns_for_test();
+    start(&app, &service).expect("the service starts again");
+    // The first turn's settle takes the key: waited for, not slept past,
+    // since a loaded host runs it late. The add the stopped Create had
+    // sent may have reached the daemon before the session closed, which a
+    // loaded host decides (the act sends the add, its answer waits for a
+    // turn): the settle then finds the id listed and holds it as an
+    // identity, keeping its key -- the settle has run on the form's record
+    // all the same. A probe window attached after the start hears the held
+    // list, so the case waits for either end. Met as 4 of 12 runs failing
+    // at a host load of 20, the settle's report reading `Identity` for
+    // the form's id and the key never removed.
+    let mut probe = replacement.take().unwrap_or_else(|| View::attach(&service));
+    let deadline = Instant::now() + WAIT;
+    loop {
+        probe.take();
+        let took = key_files(&app, &first).difference(&before).count() == 0;
+        let held = probe.held.as_ref().is_some_and(|h| h.held.len() > 1)
+            || probe.said.iter().any(|s| matches!(s, Said::HeldMore(_)));
+        if took || held {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the settle at the start neither took the key nor made an identity of a form no window shows"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let _ = service.stop(GRACE);
+    drop((view, probe));
+}
+
+/// Mutations (run, each failing the one it names): `park_form` keeping
+/// the form with no live viewer -- this one fails; `ViewLink`'s drop not
+/// clearing the slot -- the next fails; `attach` not clearing it -- the
+/// last fails.
+#[test]
+fn a_form_parked_for_a_view_that_is_gone_is_left_to_the_settle() {
+    a_form_whose_window_is_gone_is_settled_at_the_next_start(ViewIs::GoneWhileRunning);
+}
+
+#[test]
+fn a_form_parked_and_its_view_dropped_before_the_start_is_left_to_the_settle() {
+    a_form_whose_window_is_gone_is_settled_at_the_next_start(ViewIs::GoneWhileStopped);
+}
+
+#[test]
+fn a_form_parked_and_another_view_attached_before_the_start_is_left_to_the_settle() {
+    a_form_whose_window_is_gone_is_settled_at_the_next_start(ViewIs::ReplacedWhileStopped);
+}
+
+/// Mutation (run): `park_form` deciding by any live viewer, not by the one
+/// that last acted on the form -- this one fails.
+#[test]
+fn a_form_parked_after_another_view_attached_while_running_is_left_to_the_settle() {
+    a_form_whose_window_is_gone_is_settled_at_the_next_start(ViewIs::ReplacedWhileRunning);
+}
+
+/// Mutation (run): `Hub::add` recording the view for the list's opening
+/// too -- this one fails.
+#[test]
+fn a_form_parked_after_another_view_opened_the_list_is_left_to_the_settle() {
+    a_form_whose_window_is_gone_is_settled_at_the_next_start(ViewIs::ReplacedAndListedWhileRunning);
+}
+
 /// What the store of the profile names as pending adds, read once the
 /// service has stopped and nothing holds the store.
 fn pending_adds(app: &App, first: &EndpointId) -> Vec<EndpointId> {
@@ -515,7 +893,7 @@ fn over_the_offline_posture_a_settle_and_a_create_stop_at_their_first_call() {
         .collect();
     assert_eq!(
         tails,
-        [AddTold::WaitsSeed, AddTold::NoSeed, AddTold::NoSeed],
+        [AddTold::WaitsSeed, AddTold::NoSeed, AddTold::CreateNoSeed],
         "nothing made, ended or held"
     );
     assert!(

@@ -1780,3 +1780,91 @@ fn a_seed_refused_or_unanswered_in_the_wait_leaves_the_run_unseeded() {
     assert_eq!(device.log.steps().last(), Some(&Step::Closed), "dropped");
     assert!(!seed.answered());
 }
+
+/// A form parked while its add is in flight and made again over a new
+/// connection sends the add's alias again and lands the same key: one
+/// identity, the record deleted at Done, the key file read back from its
+/// seal. Mutations run, each failing it: `FormAdd::park` leaving
+/// `unknown_alias` as it was -- the parked alias assert fails;
+/// `FormAdd::resumed` dropping `unknown_alias` -- the second add sends a
+/// fresh alias, the alias assert fails; `FormAdd::resumed` dropping
+/// `recorded` -- Done leaves the record, the records assert fails.
+#[test]
+fn a_form_resumed_after_an_add_in_flight_sends_the_same_alias() {
+    let mut device = Device::new();
+    device.script(|s| s.adds.push_back(Reply::Holds));
+    let mut form = device.form();
+    assert!(form.create("Anna", &[]));
+    assert_eq!(device.poll(&mut form, 0), None, "the add is waited for");
+    let id = form.endpoint().cloned().expect("a key");
+    let Some(Step::Added { alias: first, .. }) = device.log.adds().first().cloned() else {
+        panic!("an add was sent");
+    };
+    let parked = form.park().expect("a keyed form parks");
+    assert_eq!(parked.endpoint(), &id);
+    assert_eq!(parked.unknown_alias(), Some(first.as_str()));
+    drop(form);
+
+    let mut again = FormAdd::resumed(
+        device.admins(),
+        vec!["human-client".to_owned()],
+        rule,
+        parked,
+        &device.paths,
+        &device.keys,
+    )
+    .expect("the key is read back");
+    assert_eq!(again.endpoint(), Some(&id), "the same key");
+    // An alias a fresh add would not send: another endpoint holds `anna`
+    // now, so a form that forgot its add's alias sends `anna-1`.
+    let other = endpoint_id("other");
+    device.script(|s| s.listed = vec![view(&other, &first)]);
+    assert!(again.create("Anna", &[]));
+    let outcome = device.poll(&mut again, 1).expect("the Create ends");
+    assert_eq!(
+        outcome,
+        AddOutcome::Created {
+            endpoint: id,
+            alias: Some(first.clone()),
+        }
+    );
+    let adds = device.log.adds();
+    assert!(
+        adds.iter()
+            .all(|s| matches!(s, Step::Added { alias, .. } if *alias == first)),
+        "{adds:?}"
+    );
+    assert!(device.records().is_empty(), "the record is deleted at Done");
+    assert_eq!(
+        device.log.count(|s| matches!(s, Step::Recorded(_))),
+        1,
+        "the record was written once, by the form that made the key"
+    );
+}
+
+/// A form with no key parks nothing, and one whose key file is gone is
+/// not resumed: no form holds a key it does not have. The key file is
+/// the only copy, so a resume that made a key of its own is the
+/// mutation the first test fails.
+#[test]
+fn a_form_whose_key_file_is_gone_is_not_resumed() {
+    let mut device = Device::new();
+    assert!(device.form().park().is_none(), "no key, nothing to park");
+    device.script(|s| s.adds.push_back(error(TransportError::Internal)));
+    let mut form = device.form();
+    assert_eq!(device.create(&mut form, "Anna", 0), AddOutcome::Unknown);
+    let id = form.endpoint().cloned().expect("a key");
+    let parked = form.park().expect("parks");
+    std::fs::remove_file(identity_key::key_path(&device.paths, &id)).expect("the file goes");
+    assert!(
+        FormAdd::resumed(
+            device.admins(),
+            vec![],
+            rule,
+            parked,
+            &device.paths,
+            &device.keys
+        )
+        .is_none()
+    );
+}
