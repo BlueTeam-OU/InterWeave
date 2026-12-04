@@ -15,7 +15,7 @@ internal class NoticeItem(
 
 /**
  * The group's summary: its content is [NoticePlan.public], and it holds
- * only the identities with news, which opening it names.
+ * the identities with news, which opening it names.
  */
 internal class NoticeSummary(
     val withNews: List<String>,
@@ -31,7 +31,10 @@ internal class NoticePlan(
     val public: String,
     val items: List<NoticeItem>,
     val summary: NoticeSummary?,
-    /** True only for a plan that follows a message's arrival: only that one may alert. */
+    /**
+     * True for a plan that follows a message's arrival: the runtime sets
+     * it (`only_an_arrival_is_said_to_have_arrived`), this reads it.
+     */
     val alert: Boolean,
 ) {
     companion object {

@@ -864,7 +864,7 @@ extern "system" fn Java_org_interweave_human_DebugHooks_holdNextStartReads<'call
 }
 
 /// `Native.beginNotices()`: the notice loop starts; the number its other
-/// calls carry. An older loop takes no change from now.
+/// calls carry. A take an older loop makes after this is refused.
 #[allow(
     unsafe_code,
     reason = "the JVM finds a native method by its unmangled name"
@@ -882,7 +882,8 @@ extern "system" fn Java_org_interweave_human_Native_beginNotices<'caller>(
 }
 
 /// `Native.noticesNow()`: what to post for the notices as they are now,
-/// changed or not (`NoticePlan::encode`); never an alert.
+/// changed or not (`NoticePlan::encode`); an answer with no alert
+/// (`the_plan_now_is_answered_unchanged_and_never_alerts`).
 #[allow(
     unsafe_code,
     reason = "the JVM finds a native method by its unmangled name"
@@ -918,9 +919,34 @@ extern "system" fn Java_org_interweave_human_Native_noticesCurrent<'caller>(
     .resolve::<ThrowRuntimeExAndDefault>()
 }
 
+/// `Native.awaitNotices(relay, timeoutMs)`: whether the notices changed
+/// for `relay`, which is still the current loop at the answer; the change
+/// is not taken (`waitNotices` takes it).
+#[allow(
+    unsafe_code,
+    reason = "the JVM finds a native method by its unmangled name"
+)]
+#[unsafe(no_mangle)]
+extern "system" fn Java_org_interweave_human_Native_awaitNotices<'caller>(
+    mut env: EnvUnowned<'caller>,
+    _class: JClass<'caller>,
+    relay: jlong,
+    timeout_ms: jlong,
+) -> jboolean {
+    env.with_env(|_| -> Result<jboolean, jni::errors::Error> {
+        let timeout = Duration::from_millis(u64::try_from(timeout_ms).unwrap_or(0));
+        let relay = u64::try_from(relay).unwrap_or(0);
+        Ok(ServiceHost::global()
+            .hub()
+            .await_notice_change(relay, timeout))
+    })
+    .resolve::<ThrowRuntimeExAndDefault>()
+}
+
 /// `Native.waitNotices(relay, timeoutMs)`: what to post for the notices
-/// (`NoticePlan::encode`), or null when they did not change or `relay` was
-/// superseded by a newer loop.
+/// (`NoticePlan::encode`), or null when they did not change or `relay` is
+/// not the current loop at the take (the change then stays for the
+/// current one).
 #[allow(
     unsafe_code,
     reason = "the JVM finds a native method by its unmangled name"

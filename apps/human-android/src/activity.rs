@@ -735,7 +735,8 @@ impl Root {
     /// that came earlier waits in the hub, the latest of them
     /// (`Notices::opened`) -- and the transition it began, timed. The
     /// Activity's `onNewIntent` or `onCreate` hands it over after the
-    /// unlock: the lock screen's entry opens only past the keyguard.
+    /// unlock: the lock screen's entry is handed over once the keyguard is
+    /// past (the Activity's own ordering, checked on a device).
     fn open_notice(&mut self) {
         let hub = ServiceHost::global().hub();
         let now = u64::try_from(EPOCH.elapsed().as_millis()).unwrap_or(u64::MAX);
