@@ -164,7 +164,9 @@ async fn turn_off_the_first_identity_once_another_is_on() {
     let before = trusted(&world.a, &first).await;
     assert!(
         before.iter().all(|set| !set.allowed.is_empty()),
-        "the premise: the first identity trusts B both ways: {before:?}"
+        "the premise: the first identity trusts B both ways; peers allowed, \
+         inbound then outbound: {:?}",
+        before.each_ref().map(|set| set.allowed.len())
     );
 
     // 3. The first identity's page: Turn off offered, Remove not.
