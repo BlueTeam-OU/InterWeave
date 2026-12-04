@@ -198,13 +198,33 @@ impl Notices {
             .clone()
     }
 
-    /// As [`Self::wait_change_arrival`] for relay `relay`: a relay that
-    /// is no longer the current one takes no change, so what it would
-    /// have taken stays for the current relay
-    /// (`a_superseded_relay_takes_no_change`).
+    /// As [`Self::wait_change_arrival`] for relay `relay`: the take is
+    /// refused to a relay that is not the current one at the moment of the
+    /// take, so a change taken stays with the relay that was current then
+    /// (`a_superseded_relay_takes_no_change`). A relay that waits first
+    /// ([`Self::wait_pending`]) and takes after is therefore refused, and
+    /// the change stays, if a newer relay began in between.
     #[must_use]
     pub fn wait_relay(&self, relay: u64, timeout: Duration) -> Option<(Counts, bool)> {
         self.wait(Some(relay), timeout)
+    }
+
+    /// Wait at most `timeout` until a change is pending for `relay`, and
+    /// say whether one is, without taking it: the answer is true while
+    /// `relay` is the current one and the counts changed. The change
+    /// stays for [`Self::wait_relay`], which the caller makes under the
+    /// exclusion that decides who the current relay is
+    /// (`a_pending_change_is_not_taken_by_waiting_for_it`).
+    #[must_use]
+    pub fn wait_pending(&self, relay: u64, timeout: Duration) -> bool {
+        let state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        let (state, _) = self
+            .changed
+            .wait_timeout_while(state, timeout, |state| {
+                !state.changed && relay == state.relay
+            })
+            .unwrap_or_else(PoisonError::into_inner);
+        state.changed && relay == state.relay
     }
 
     fn wait(&self, relay: Option<u64>, timeout: Duration) -> Option<(Counts, bool)> {
@@ -390,6 +410,32 @@ mod tests {
             notices.wait_relay(new, NOW),
             Some((counts(&[("a", 1)]), true)),
             "the change waits for the current relay"
+        );
+    }
+
+    /// Waiting for a change takes none, so a relay superseded between the
+    /// wait and the take leaves the arrival, alert and all, to the newer
+    /// relay. Mutations, both run: `wait_pending` clearing `changed` fails
+    /// "waiting took nothing"; clearing `arrived` fails the last assert
+    /// (the new relay is told of no arrival).
+    #[test]
+    fn a_pending_change_is_not_taken_by_waiting_for_it() {
+        let notices = Notices::default();
+        let old = notices.begin_relay();
+        assert!(!notices.wait_pending(old, NOW), "nothing is pending");
+        notices.received("a");
+        assert!(notices.wait_pending(old, NOW));
+        assert!(notices.wait_pending(old, NOW), "waiting took nothing");
+        let new = notices.begin_relay();
+        assert!(
+            !notices.wait_pending(old, NOW),
+            "not pending for a superseded relay"
+        );
+        assert_eq!(notices.wait_relay(old, NOW), None);
+        assert_eq!(
+            notices.wait_relay(new, NOW),
+            Some((counts(&[("a", 1)]), true)),
+            "the arrival and its alert are the new relay's"
         );
     }
 

@@ -1146,7 +1146,11 @@ mod tests {
     /// it) fails "its list is"; recording no count at a switch fails
     /// "older front is not taken". Only handing the list to the model
     /// side while still keeping it in `self.held` fails nothing here: the
-    /// `Running(true)` that follows makes the model again from `self.held`.
+    /// model side is already named by the first `Held`
+    /// (`ModelSide::hold` returns early on a named side) and the
+    /// `Running(true)` that follows makes the model again from
+    /// `self.held`; the call itself is pinned by
+    /// `the_first_held_message_names_the_model_side_at_once`.
     #[test]
     fn a_held_older_than_the_last_switch_keeps_the_front() {
         let third = || interweave_test_support::endpoint_keys::endpoint_id("third");
@@ -1176,6 +1180,25 @@ mod tests {
             Some(&me()),
             "one counted with it is taken"
         );
+    }
+
+    /// The first held list the view side is told names the model side's
+    /// front at once, with no `Running` between, whichever message
+    /// carried it. Mutations: deleting `self.side.hold` in the `Held` arm
+    /// fails the first assert; deleting it in the `HeldAt` arm fails the
+    /// second.
+    #[test]
+    fn the_first_held_message_names_the_model_side_at_once() {
+        let held = || Held {
+            held: vec![me(), other()],
+            front: other(),
+        };
+        let mut plain = ViewSide::new(|| ModelSide::new(Blank, Blank));
+        plain.apply(ToView::Held(held())).expect("applied");
+        assert_eq!(plain.side().front(), Some(&other()), "Held names it");
+        let mut at = ViewSide::new(|| ModelSide::new(Blank, Blank));
+        at.apply(ToView::HeldAt(held(), 0)).expect("applied");
+        assert_eq!(at.side().front(), Some(&other()), "HeldAt names it");
     }
 
     #[test]

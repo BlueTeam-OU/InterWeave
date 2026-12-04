@@ -840,7 +840,7 @@ impl Hub {
     }
 
     /// The platform's notice loop starts: the number its calls carry. An
-    /// older loop is superseded and takes no change from now.
+    /// older loop is superseded: a take it makes after this is refused.
     pub fn begin_notice_relay(&self) -> u64 {
         self.notices.begin_relay()
     }
@@ -861,8 +861,18 @@ impl Hub {
         self.plan_of(&self.notices.counts_now(), false)
     }
 
+    /// Wait at most `timeout` until the notices have a change for notice
+    /// loop `relay`, taking none ([`Notices::wait_pending`]): the loop
+    /// then takes it with [`Self::wait_notice_plan_for`] under the lock
+    /// that decides which loop is current.
+    #[must_use]
+    pub fn await_notice_change(&self, relay: u64, timeout: std::time::Duration) -> bool {
+        self.notices.wait_pending(relay, timeout)
+    }
+
     /// As [`Self::wait_notice_plan`] for notice loop `relay`: `None` too
-    /// when it was superseded, whose change is left for the current one.
+    /// when it is not the current loop at the take, whose change is then
+    /// left for the current one.
     #[must_use]
     pub fn wait_notice_plan_for(
         &self,
