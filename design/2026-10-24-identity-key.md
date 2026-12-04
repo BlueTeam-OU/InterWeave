@@ -507,7 +507,8 @@ place of its actions, for as long as it takes. It is not cancellable:
 a half-done replacement is the one outcome the step must not leave
 unsaid. The rest of the page stays usable, but while it runs every
 item the old identity's overflow holds is shown disabled, Make
-default and Turn off among them, as cards §5.2 shows the overflow's
+default among them, and Turn off where the overflow holds it (the
+first identity only, cards §5.2), as cards §5.2 shows the overflow's
 items while a change runs (rust-ui-dev-02's Q11, REPLY
 01a23fd1-8598): a Make default there could otherwise make the old
 identity the default after step 4 has read where the default is, and
@@ -1497,7 +1498,7 @@ be used" (not on a partly removed identity's row, §4.2). §4.3's sheet: title, 
 | Replace confirmed, Replace pressed while a record is kept, or Finish replacing pressed or confirmed, and refused before step 1 or a settle starts (§5.4, "Refused before step 1"), the first press or a later one | `KeyReplaceRefused`, announced by being focused, not again; it is placed under the actions, so Shift+Tab reaches the action pressed and Tab the next line or control; where the block draws no Replace or Finish replacing (§5.4), it is the block's last line, so Shift+Tab reaches the previous Tab stop and Tab the page's next control. That previous stop is an action the block still draws, such as Try again; where the block draws no action, it is the page's control before the block. The block's text lines are not stops of their own | keyboard; screen reader |
 | Replace pressed while a record names the old identity (§5.3, settling), and not refused before the settle starts (the row above) | the block's progress line, as while `KeyReplacing` shows; then as `added`/`unchanged` (the `KeyReplaceUnfinished` row below), `refused` (as "the replacement failed") or kept (the next row) | keyboard; screen reader announces `KeyReplacing` once |
 | a settle ended with the record kept | `KeyReplaceUnknown`, announced by being focused, not again; it is placed under the actions, so Shift+Tab reaches Replace and Tab the page's next control | keyboard; screen reader |
-| a settle of a finished first identity's record (second mark set, §5.4) ended with the record kept | `KeyReplacedByUnknown`, announced by being focused, not again; Shift+Tab reaches Replace and Tab the page's next control, as the row above; when the settle ends `added`, `unchanged` or `refused`, focus is as in the rows for a settle that ends while the page is open | keyboard; screen reader |
+| a settle of a finished first identity's record (second mark set, §5.4) ended with the record kept | `KeyReplacedByUnknown`, announced by being focused, not again; Shift+Tab reaches Replace and Tab the page's next control, as the row above; a settle started by Replace that ends `added` or `unchanged`: `KeyReplacedBy`, announced by being focused, not again, and not a Tab stop once focus leaves it; Shift+Tab reaches the previous Tab stop (Try again where the block draws it, else the page's control before the block) and Tab the page's next control; one that ends `refused`: Replace, which the block draws again, announced by its name only, with no line saying that anything failed (`STATE.md` A 2026-12-04: the person is not told one failed); a settle at the app's open: as the row for the page opened while such a settle runs | keyboard; screen reader |
 | the old identity's page opened while a settle at the app's open runs | the page title, as §4.1; the progress line is read in order and announced once when the settle ends, with the line it ends on | keyboard; screen reader |
 | the old identity's page with `KeyReplaceNewKeyMissing` opened, or Finish replacing pressed and ended in it | the page title when opened; after Finish replacing, `KeyReplaceNewKeyMissing`, announced by being focused, not again; Tab reaches Open {new} after it | keyboard; screen reader |
 | Open {new} pressed | the new identity's page title, as §4.1; `KeyReplaceNewRemove` read in order, then the page's controls; Back returns to the old identity's page, focus on Open {new} | keyboard |
@@ -2256,8 +2257,9 @@ blocked.
     the overflow offers no Turn on while the step runs. Again with an
     added identity A held, on and not the default, beside the first
     identity on: while Replace on A runs (the same seam), A's overflow
-    shows Make default and Turn off disabled and offers no Remove; the
-    same while a settle of A's record runs.
+    shows Make default disabled and offers no Remove (and no Turn off,
+    which an added identity never offers); the same while a settle of
+    A's record runs.
     (k) The first identity held alone: the page the menu's Your card
     opens offers Replace, and once replaced, the new identity's page
     is shown with `KeyReplaced`; Back leads to Your identities, listing
@@ -2286,7 +2288,10 @@ blocked.
     `ConfirmIdentityOn`, the page unchanged; Turn off chosen then:
     `ConfirmIdentityOff` with Undo. Replace pressed, the add now
     answering `added`: no dialog opens, no key is minted, and the page
-    shows `KeyReplacedBy` with no Replace;
+    shows `KeyReplacedBy` with no Replace, focus on `KeyReplacedBy`
+    (§8); again from (b)'s state, Replace pressed with the add now
+    refused: no `KeyReplaceFailed`, the block offers Replace with no
+    `KeyReplacedBy`, and focus is on Replace;
     (c) the add refused (the key file deleted before the start): no
     `KeyReplaceFailed`; the page shows the block with Replace and no
     `KeyReplacedBy`, and Replace then opens §5.2's dialog.
