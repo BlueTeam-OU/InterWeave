@@ -537,92 +537,71 @@ class NetworkService : Service() {
     /** Post [plan] and withdraw what [before] posted and it no longer holds. */
     private fun post(manager: NotificationManager, plan: NoticePlan, before: Set<String>): Set<String> {
         val now = HashSet<String>()
-        // Several identity notifications are hidden on a locked screen
-        // outright and the summary's public form is the one entry there;
-        // one is its own public form (NoticePlan.secret).
+        // Every identity notification is hidden on a locked screen
+        // outright (NoticePlan.secret) and the group's summary, public,
+        // is the one entry there, also with one identity held.
         for (item in plan.items) {
             val tag = if (item.identity.isEmpty()) SOLO_TAG else item.identity
             now.add(tag)
-            manager.notify(tag, MESSAGES_ID, identityNotice(plan, item))
+            manager.notify(tag, MESSAGES_ID, identityNotice(item))
         }
         plan.summary?.let { summary ->
             now.add(SUMMARY_TAG)
-            manager.notify(SUMMARY_TAG, MESSAGES_ID, summaryNotice(plan, summary))
-        }
+            manager.notify(SUMMARY_TAG, MESSAGES_ID, summaryNotice(plan, summary))        }
         for (tag in before - now) manager.cancel(tag, MESSAGES_ID)
         return now
     }
 
     /**
-     * The form a locked screen shows, whatever the preview setting: the
-     * app's name, which the platform adds, and the runtime's one text
-     * (no count, no name), so one identity and several look the same
-     * there (acceptance 17). The platform shows it in place of a
-     * VISIBILITY_PRIVATE notification while it hides sensitive content;
-     * see [identityNotice] for what that is relied on for.
-     */
-    private fun publicForm(plan: NoticePlan, content: PendingIntent): Notification =
-        Notification.Builder(this, MESSAGES_CHANNEL)
-            .setSmallIcon(R.drawable.ic_stat_interweave)
-            .setContentTitle(plan.public)
-            .setContentIntent(content)
-            .setAutoCancel(true)
-            .setVisibility(Notification.VISIBILITY_PUBLIC)
-            .build()
-
-    /**
      * One identity's notification: the count as its title and, with
-     * several identities held, its name as sub-text.
+     * several identities held, its name as sub-text. Every one is a child
+     * of the one group and hidden on a locked screen outright
+     * (NoticePlan.secret), for one identity held and for several.
      *
-     * Relied on, from the Notification documentation and unverified on a
-     * device until acceptance 16 and 17 run: VISIBILITY_SECRET "does not
-     * reveal any part of this notification on a secure lockscreen", so
-     * several hidden children leave the lock screen the summary's public
-     * form alone; and a lone notification (nothing grouped with it) is
-     * VISIBILITY_PRIVATE, whose public version replaces it while the
-     * system hides sensitive content. A person who turned the system's
-     * "show all notification content" on sees the notification itself on
-     * a locked screen: that is the system's setting, outside the app's.
+     * Relied on, from the Notification documentation, and proved only by
+     * the Pixel device check (identities acceptance 16 and 17), under each
+     * of Android's lock-screen settings: VISIBILITY_SECRET "does not
+     * reveal any part of this notification on a secure lockscreen", so no
+     * child is shown there, whatever Android's "sensitive content" switch
+     * says (a VISIBILITY_PRIVATE one would show its count and name when
+     * that switch is on); and the group's summary, a separate
+     * VISIBILITY_PUBLIC notification, is then the one lock-screen entry.
+     * Nothing host-side can show what a lock screen draws.
      */
-    private fun identityNotice(plan: NoticePlan, item: NoticeItem): Notification {
-        val content = noticing(item.identity.ifEmpty { null }, null)
+    private fun identityNotice(item: NoticeItem): Notification {
         val builder = Notification.Builder(this, MESSAGES_CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_interweave)
             .setContentTitle(item.title)
-            .setContentIntent(content)
+            .setContentIntent(noticing(item.identity.ifEmpty { null }, null))
             .setAutoCancel(true)
+            .setGroup(MESSAGES_GROUP)
+            .setGroupAlertBehavior(Notification.GROUP_ALERT_SUMMARY)
+            .setVisibility(
+                if (item.secret) Notification.VISIBILITY_SECRET else Notification.VISIBILITY_PRIVATE,
+            )
         item.subtext?.let { builder.setSubText(it) }
-        if (item.secret) {
-            builder
-                .setGroup(MESSAGES_GROUP)
-                .setGroupAlertBehavior(Notification.GROUP_ALERT_SUMMARY)
-                .setVisibility(Notification.VISIBILITY_SECRET)
-        } else {
-            builder
-                .setVisibility(Notification.VISIBILITY_PRIVATE)
-                .setPublicVersion(publicForm(plan, content))
-        }
         return builder.build()
     }
 
-    /** The group's summary: one line per identity with news. */
-    private fun summaryNotice(plan: NoticePlan, summary: NoticeSummary): Notification {
-        val content = noticing(null, summary.withNews)
-        val lines = Notification.InboxStyle()
-        for (line in summary.lines) lines.addLine(line)
-        return Notification.Builder(this, MESSAGES_CHANNEL)
+    /**
+     * The group's summary, the lock screen's one entry: always public,
+     * its content the runtime's public form itself (the app's name,
+     * which the platform adds, and one text -- no count, no name), so one
+     * identity and several look the same there (acceptance 17) and the
+     * summary names nothing after the unlock either. It is posted while
+     * any identity has news and cancelled with the last child.
+     */
+    private fun summaryNotice(plan: NoticePlan, summary: NoticeSummary): Notification =
+        Notification.Builder(this, MESSAGES_CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_interweave)
-            .setContentTitle(summary.title)
-            .setStyle(lines)
-            .setContentIntent(content)
+            .setContentTitle(plan.public)
+            .setContentIntent(noticing(null, summary.withNews))
             .setAutoCancel(true)
             .setGroup(MESSAGES_GROUP)
             .setGroupSummary(true)
             .setGroupAlertBehavior(Notification.GROUP_ALERT_SUMMARY)
-            .setVisibility(Notification.VISIBILITY_PRIVATE)
-            .setPublicVersion(publicForm(plan, content))
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
             .build()
-    }
 
     /**
      * An intent that opens the app at a notification: [identity]'s, or
@@ -661,8 +640,11 @@ class NetworkService : Service() {
                 Native.text(Text.MESSAGES_CHANNEL, 0),
                 NotificationManager.IMPORTANCE_DEFAULT,
             ).apply {
-                // A count, never content; private on a locked screen.
-                lockscreenVisibility = Notification.VISIBILITY_PRIVATE
+                // The channel's setting caps each notification's own: the
+                // public summary needs it public. Each identity's
+                // notification is VISIBILITY_SECRET itself, so this
+                // shows nothing but the summary's public form.
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
             },
         )
     }

@@ -6,18 +6,19 @@ package org.interweave.human
 internal class NoticeItem(
     /** The identity's key; empty when the notification names none. */
     val identity: String,
-    /** Hidden on a locked screen outright (several notifications). */
+    /** Hidden on a locked screen outright; the runtime says so of every one. */
     val secret: Boolean,
     val title: String,
     /** The identity's name, with several held. */
     val subtext: String?,
 )
 
-/** The group's summary. */
+/**
+ * The group's summary: its content is [NoticePlan.public], and it holds
+ * only the identities with news, which opening it names.
+ */
 internal class NoticeSummary(
-    val title: String,
     val withNews: List<String>,
-    val lines: List<String>,
 )
 
 /**
@@ -26,7 +27,7 @@ internal class NoticeSummary(
  * its tests); this reads it and holds no word of its own.
  */
 internal class NoticePlan(
-    /** The lock screen's one text. */
+    /** The summary's one text, the lock screen's entry. */
     val public: String,
     val items: List<NoticeItem>,
     val summary: NoticeSummary?,
@@ -50,11 +51,9 @@ internal class NoticePlan(
                         ),
                     )
                     "S" -> summary = NoticeSummary(
-                        title = f.getOrElse(1) { "" },
-                        withNews = f.getOrElse(2) { "" }
+                        withNews = f.getOrElse(1) { "" }
                             .split(NetworkService.NEWS_SEPARATOR)
                             .filter { it.isNotEmpty() },
-                        lines = f.drop(3),
                     )
                 }
             }
