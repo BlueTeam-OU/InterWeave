@@ -78,15 +78,13 @@ pub(crate) async fn two_daemons_joining(channel: Option<&ChannelId>) -> World {
     // its static route finds A listening and the connection it makes
     // serves both ways. Without that, either start-up dial can land on a
     // daemon not yet listening and hold that peer off for the retry
-    // base, 30 s (p2p-network-dev, 01a10db9-0be3): `serving()` sees the
-    // IPC sockets, bound before the runtime starts, while the "serving"
-    // line is logged after it.
+    // base, 30 s (p2p-network-dev, 01a10db9-0be3). `serving()` waits for
+    // the server's answer, and its doc says why that follows the
+    // runtime's start.
     let mut a_daemon = a.start(&[]);
     a_daemon.serving(&a).await;
-    runtime_up(&mut a_daemon).await;
     let mut b_daemon = b.start(&[]);
     b_daemon.serving(&b).await;
-    runtime_up(&mut b_daemon).await;
     World {
         a,
         a_daemon,
@@ -94,26 +92,6 @@ pub(crate) async fn two_daemons_joining(channel: Option<&ChannelId>) -> World {
         b,
         b_daemon,
         b_peer,
-    }
-}
-
-/// Until `daemon` has logged that it serves, which it does once its
-/// runtime has started; a daemon that exited instead fails at once.
-async fn runtime_up(daemon: &mut Daemon) {
-    let deadline = Instant::now() + PATIENCE;
-    while !daemon.log().contains("serving") {
-        if let Some(status) = daemon.child.try_wait().expect("a status") {
-            panic!(
-                "the daemon exited ({status}) before its runtime came up:\n{}",
-                daemon.log()
-            );
-        }
-        assert!(
-            Instant::now() < deadline,
-            "the runtime never came up:\n{}",
-            daemon.log()
-        );
-        tokio::time::sleep(Duration::from_millis(50)).await;
     }
 }
 

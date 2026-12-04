@@ -398,9 +398,11 @@ impl Daemon {
     /// or the daemon exits, which fails the test with its log.
     ///
     /// An answer, not a connect. The daemon binds both sockets before its
-    /// runtime starts (`lifecycle.md` steps 4 then 5) and spawns the server
-    /// only once that start has returned, which is once every listen
-    /// address is bound (`ComposedRuntime::start`). A connect is taken by
+    /// runtime starts (`lifecycle.md` steps 4 then 5), and its server is
+    /// built from `runtime.sessions()`, which exists once
+    /// `ComposedRuntime::start` has returned with every listen address
+    /// bound (transport-daemon `daemon.rs`; no test pins that order, the
+    /// data dependency is what holds it). A connect is taken by
     /// the kernel's backlog all that while, so a wait on the connect alone
     /// returned while the runtime was still starting, and a peer that
     /// dialled this daemon at once met no listener and a 30 s backoff
