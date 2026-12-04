@@ -7,7 +7,11 @@
 //! model side and the real facade thread to the roster; the dialog opens
 //! with its counts, Replace runs the step, and its end switches the
 //! window to the new identity, its page showing `KeyReplaced` focused;
-//! what the window logs of it is a class.
+//! what the window logs of it is a class. The first identity, held alone,
+//! is replaced from the page Your card opens, its step 5 a turning off
+//! (ADR-0067 decision 5, A 2026-12-03), and a desk opened again over the
+//! same files shows `KeyReplacedBy` and offers Turn on (acceptance 23 and
+//! 46 (d) and (k)).
 //!
 //! Over app-core's scripted device (its `tests/changes`, the one the
 //! roster's own replacement tests use): the fake network for the
@@ -15,9 +19,13 @@
 //! change and trust are scripted, a real store on disk and a real
 //! `endpoint-keys/` under a private directory; the real facade thread.
 //!
-//! What this does NOT prove: the daemon's add, remove and trust overlay
-//! (`crates/transport/composition`'s), a real window, a screen reader,
-//! and the switch's transition, which the desktop does not draw.
+//! What this does NOT prove: the daemon's add, remove, turning off and
+//! trust overlay (`crates/transport/composition`'s; the shipped pair's
+//! turning off of the first identity is
+//! `tests/desktop-e2e/tests/human_app/replacing_first.rs`), the desktop's
+//! own `ipc.rs` (these desks build its roster as it does), a real window,
+//! a screen reader, and the switch's transition, which the desktop does
+//! not draw.
 //!
 //! Every key here is TEST-ONLY (generated into a temporary directory).
 
@@ -29,18 +37,21 @@ mod changes;
 mod common;
 
 use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use changes::{Device, human};
+use changes::{Device, Step, WALL, human, view};
 use interweave_human_app_core::Opener;
 use interweave_human_desktop::app::{App, SlintSurface};
 use interweave_human_desktop::facade_thread::FacadeThread;
 use interweave_human_store::identity_key;
-use interweave_human_ui_model::{RuntimeHost, UiText, isolated, placeholder_en};
+use interweave_human_store::{OwnCard, StoreOptions};
+use interweave_human_ui_model::{IdentityState, RuntimeHost, UiText, isolated, placeholder_en};
 use interweave_human_ui_slint::{CardsPage, View};
 use interweave_transport_api::EndpointId;
 use slint::ComponentHandle as _;
+use slint::Model as _;
 
 struct NoLinks;
 
@@ -72,6 +83,7 @@ fn text(t: UiText) -> &'static str {
 }
 
 type Window = App<SlintSurface, NoLinks>;
+type Held = interweave_human_app_core::Roster<changes::Data, changes::Admins>;
 
 /// The first identity in front and the default; one added identity, its
 /// card "Added 0", its key file gone -- "missing", which offers Replace.
@@ -89,10 +101,16 @@ impl Desk {
         // The trust dimension answered, every identity an empty own set:
         // unset, it answers as the trait's default, and the copy stops.
         device.script(|s| s.trust = Some(std::collections::BTreeMap::new()));
-        let mut roster = device.roster(Some(human()));
-        // Each identity's own key, as the desktop's `ipc.rs` sets it: the
-        // added one's reads "missing".
-        for endpoint in [human(), old.clone()] {
+        let roster = device.roster(Some(human()));
+        Self::over(device, roster, old, 2)
+    }
+
+    /// The window over `roster`, built on `device`, once it holds `held`
+    /// identities: each one's own key source set as the desktop's
+    /// `ipc.rs` sets it, so an identity with no key file reads "missing".
+    fn over(device: Device, mut roster: Held, old: EndpointId, held: usize) -> Self {
+        let endpoints: Vec<EndpointId> = roster.held().cloned().collect();
+        for endpoint in endpoints {
             if let Some(side) = roster.side_mut(&endpoint) {
                 side.set_key_source(interweave_human_app_core::KeySource::new(
                     device.paths.clone(),
@@ -101,6 +119,8 @@ impl Desk {
                 ));
             }
         }
+        // A case that opens a second desk reads that desk's lines.
+        LINES.with(|lines| lines.borrow_mut().clear());
         let thread = FacadeThread::spawn(move || Ok(roster), || Ok(true), Arc::new(|| {}), |_| {})
             .expect("the facade thread");
         thread_local! {
@@ -115,7 +135,7 @@ impl Desk {
             .set_size(slint::LogicalSize::new(1000.0, 2000.0));
         let app = App::new(SlintSurface(view), NoLinks, thread).with_log(record);
         let mut desk = Self { app, device, old };
-        desk.until("both identities held", |d| d.held().len() == 2);
+        desk.until("every identity held", |d| d.held().len() == held);
         desk
     }
 
@@ -236,5 +256,228 @@ fn replace_through_the_window_switches_to_the_new_identity() {
             "{l:?}"
         );
     }
+    assert!(desk.app.close(Duration::from_secs(10)));
+}
+
+/// The first identity's card name.
+const FIRST_NAME: &str = "Ada";
+
+/// The first identity held alone, the default, its card "Ada", its key
+/// file absent -- "missing", which offers Replace (identity-key §5.1);
+/// the roster built as the desktop's `ipc.rs` builds it, cleaning and
+/// replacing the first identity.
+fn first_alone() -> Desk {
+    let device = Device::new(0);
+    device
+        .open(StoreOptions::default())
+        .set_own_card(
+            &OwnCard {
+                endpoint: human(),
+                name: FIRST_NAME.to_owned(),
+                surname: None,
+                photo: None,
+            },
+            WALL,
+        )
+        .expect("its card");
+    device.script(|s| {
+        s.trust = Some(BTreeMap::new());
+        let mut first = view(&human());
+        first.default = true;
+        s.listed = vec![first];
+    });
+    let roster = device.roster(Some(human())).cleaning().replacing_first();
+    Desk::over(device, roster, human(), 1)
+}
+
+impl Desk {
+    fn state_of(&self, endpoint: &EndpointId) -> Option<IdentityState> {
+        self.app
+            .side()
+            .model()
+            .identities()
+            .held()
+            .iter()
+            .find(|h| h.key.as_str() == endpoint.as_str())
+            .map(|h| h.state)
+    }
+
+    /// The text of the key block's lines read before its action.
+    fn before(&self) -> Vec<String> {
+        self.window()
+            .get_own_key_before()
+            .iter()
+            .map(|l| l.text.to_string())
+            .collect()
+    }
+
+    /// The records with their second mark.
+    fn marks(&self) -> Vec<(EndpointId, EndpointId, bool)> {
+        self.device
+            .open(StoreOptions::default())
+            .replaces()
+            .expect("the record reads")
+            .into_iter()
+            .map(|r| (r.old, r.new, r.turned_off))
+            .collect()
+    }
+
+    fn sent(&self, step: &Step) -> usize {
+        self.device.log.count(|s| s == step)
+    }
+}
+
+/// The words of `t` after its `{identity}`, which the dialog fills.
+fn after_identity(t: UiText) -> &'static str {
+    text(t)
+        .split("{identity}")
+        .nth(1)
+        .expect("names the identity")
+}
+
+/// Replace on the first identity held alone, from the page Your card
+/// opens, confirmed: the new identity it ends in front.
+fn replace_the_first_alone(desk: &mut Desk) -> EndpointId {
+    desk.press(text(UiText::AppOptions));
+    desk.until("the app's menu", |d| d.shows(text(UiText::OwnCardTitle)));
+    desk.press(text(UiText::OwnCardTitle));
+    desk.until("the first identity's page, its block", |d| {
+        d.window().get_cards_page() == CardsPage::OwnCard && d.shows(text(UiText::KeyReplace))
+    });
+    assert!(desk.shows(text(UiText::KeyMissing)));
+    desk.press(text(UiText::KeyReplace));
+    desk.until("the dialog", |d| d.window().get_id_replace().open);
+    let said: Vec<String> = desk
+        .window()
+        .get_id_replace()
+        .lines
+        .iter()
+        .map(|l| l.to_string())
+        .collect();
+    assert!(
+        said.iter()
+            .any(|l| l.contains(after_identity(UiText::KeyReplaceTurnsOff))),
+        "KeyReplaceTurnsOff: {said:?}"
+    );
+    assert_eq!(desk.window().get_focus_id(), "id-replace-cancel");
+    desk.press(text(UiText::KeyReplaceConfirm));
+    desk.until("the new identity in front, its line focused", |d| {
+        d.app.side().front().is_some_and(|f| *f != human())
+            && d.window().get_focus_id() == "own-key-replaced"
+    });
+    desk.app.side().front().cloned().expect("a front")
+}
+
+/// ADR-0067 decision 5 (A 2026-12-03), identity-key §5.1 to §5.4 and
+/// acceptance 22 and 46 (k), through the window: the first identity held
+/// alone is offered Replace on the page Your card opens; its dialog says
+/// it is then turned off; Replace sends `set_enabled(first, false)` and
+/// no remove, sets the record's second mark, and switches the window to
+/// the new identity, in front, whose page shows `KeyReplaced` naming the
+/// first, focused. The first identity is kept, reads off, and the log
+/// names classes, never an id or the card's name. Mutation: the roster
+/// built without `replacing_first` (Android's) -- the confirm is refused,
+/// nothing is sent and the front never changes.
+#[test]
+fn replacing_the_first_identity_alone_turns_it_off_and_switches_to_the_new_one() {
+    let mut desk = first_alone();
+    let new = replace_the_first_alone(&mut desk);
+    desk.until("the first reads off", |d| {
+        d.state_of(&human()) == Some(IdentityState::Unavailable)
+    });
+    assert_eq!(desk.held(), [human().as_str(), new.as_str()]);
+    assert_eq!(desk.window().get_cards_page(), CardsPage::OwnCard);
+    let line = desk.window().get_own_key_replaced().to_string();
+    assert!(line.contains(&isolated(FIRST_NAME)), "{line:?}");
+    assert!(desk.device.key_file(&new), "the new key sealed");
+    assert_eq!(desk.sent(&Step::Enabled(human(), false)), 1);
+    assert_eq!(
+        desk.device
+            .log
+            .count(|s| matches!(s, Step::Removed { endpoint, .. } if *endpoint == human())),
+        0,
+        "never removed"
+    );
+    assert_eq!(desk.marks(), [(human(), new.clone(), true)]);
+    for class in [
+        "identity: replaced",
+        "identity: replaced, the first identity kept",
+    ] {
+        assert!(
+            lines().iter().any(|l| l == class),
+            "{class:?}: {:?}",
+            lines()
+        );
+    }
+    for l in lines() {
+        assert!(
+            !l.contains(human().as_str()) && !l.contains(new.as_str()) && !l.contains(FIRST_NAME),
+            "{l:?}"
+        );
+    }
+    assert!(desk.app.close(Duration::from_secs(10)));
+}
+
+/// Acceptance 23 and 46 (d), the next start: a desk opened again over the
+/// same files, the record marked and the first identity off on the
+/// device, shows `KeyReplacedBy` on the first identity's page with no
+/// Replace and no Finish replacing, and its overflow offers Turn on,
+/// which turns it on with the record kept. Mutation: ui-model's block
+/// offering Replace beside `KeyReplacedBy` -- Replace is drawn. (The
+/// reopened roster built without `replacing_first` passes: a marked
+/// record is read and told `ReplacedBy` whatever the roster replaces.)
+#[test]
+fn a_desk_opened_after_it_shows_replaced_by_and_offers_turn_on() {
+    let mut desk = first_alone();
+    let new = replace_the_first_alone(&mut desk);
+    desk.until("the first reads off", |d| {
+        d.state_of(&human()) == Some(IdentityState::Unavailable)
+    });
+    assert!(desk.app.close(Duration::from_secs(10)));
+    let Desk { mut device, .. } = desk;
+
+    // As the next start finds it: the new identity held after the first,
+    // the default; the first off on the device (the fake applied the
+    // turning off) and in the list.
+    device.added.push(new.clone());
+    device.script(|s| {
+        s.steps.clear();
+        let mut first = view(&human());
+        first.enabled = false;
+        let mut next = view(&new);
+        next.default = true;
+        s.listed = vec![first, next];
+    });
+    let roster = device
+        .roster(Some(new.clone()))
+        .cleaning()
+        .replacing_first();
+    let mut desk = Desk::over(device, roster, human(), 2);
+    desk.window().invoke_id_your_identities();
+    desk.until("Your identities", |d| {
+        d.window().get_cards_page() == CardsPage::Identities
+    });
+    desk.window().invoke_id_list_chosen(0);
+    let by = text(UiText::KeyReplacedBy)
+        .split("{new}")
+        .nth(1)
+        .expect("names the new identity");
+    desk.until("the first identity's page reads KeyReplacedBy", |d| {
+        d.window().get_cards_page() == CardsPage::OwnCard
+            && d.before().iter().any(|l| l.contains(by))
+    });
+    assert!(desk.shows(text(UiText::KeyMissing)));
+    assert!(!desk.shows(text(UiText::KeyReplace)), "no Replace");
+    assert!(!desk.shows(text(UiText::KeyReplaceFinish)), "no Finish");
+    assert_eq!(desk.state_of(&human()), Some(IdentityState::Unavailable));
+    desk.press(text(UiText::IdentityOptions));
+    desk.until("Turn on offered", |d| d.shows(text(UiText::TurnOnIdentity)));
+    desk.press(text(UiText::TurnOnIdentity));
+    desk.until("turned on", |_| {
+        logged("identity: an identity was turned on")
+    });
+    assert_eq!(desk.sent(&Step::Enabled(human(), true)), 1);
+    assert_eq!(desk.sent(&Step::Enabled(human(), false)), 0);
+    assert_eq!(desk.marks(), [(human(), new, true)], "the record kept");
     assert!(desk.app.close(Duration::from_secs(10)));
 }
