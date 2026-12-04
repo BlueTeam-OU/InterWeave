@@ -534,11 +534,20 @@ class NetworkService : Service() {
             .filter { it.id == MESSAGES_ID }
             .mapNotNull { it.tag }
             .toSet()
-        while (alive) {
-            val plan = Native.waitNotices(NOTICE_WAIT_MS) ?: continue
+        val relay = Native.beginNotices()
+        // The first answer is the plan as it is now, not the next change:
+        // in a new process nothing changes until an arrival, and what a
+        // dead one left would stay while its identity is read in a
+        // focused window.
+        posted = post(manager, NoticePlan.parse(Native.noticesNow()), posted)
+        while (alive && Native.noticesCurrent(relay)) {
+            // A newer loop (a Service made again) makes this one's wait
+            // answer null without taking the change it would have.
+            val plan = Native.waitNotices(relay, NOTICE_WAIT_MS) ?: continue
             posted = post(manager, NoticePlan.parse(plan), posted)
         }
-        for (tag in posted) manager.cancel(tag, MESSAGES_ID)
+        // A superseded loop withdraws nothing: the tags are the newer one's.
+        if (Native.noticesCurrent(relay)) for (tag in posted) manager.cancel(tag, MESSAGES_ID)
     }
 
     /** Post [plan] and withdraw what [before] posted and it no longer holds. */

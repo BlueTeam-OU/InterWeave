@@ -94,7 +94,23 @@ internal object Native {
      * empty string withdraws every notice), or null when they did not
      * change. BLOCKS.
      */
-    @JvmStatic external fun waitNotices(timeoutMs: Long): String?
+    @JvmStatic external fun waitNotices(relay: Long, timeoutMs: Long): String?
+
+    /**
+     * The notice loop starts: the number [waitNotices] and
+     * [noticesCurrent] carry. An older loop takes no change from now.
+     */
+    @JvmStatic external fun beginNotices(): Long
+
+    /**
+     * What to post for the notices as they are now, changed or not (the
+     * loop's first answer; the empty string withdraws every notice, and it
+     * never alerts).
+     */
+    @JvmStatic external fun noticesNow(): String
+
+    /** Whether [relay] is still the loop [beginNotices] last started. */
+    @JvmStatic external fun noticesCurrent(relay: Long): Boolean
 
     /**
      * A notification was opened (identities section 9): [identity] is its

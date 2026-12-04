@@ -863,8 +863,64 @@ extern "system" fn Java_org_interweave_human_DebugHooks_holdNextStartReads<'call
     .resolve::<ThrowRuntimeExAndDefault>();
 }
 
-/// `Native.waitNotices(timeoutMs)`: what to post for the notices
-/// (`NoticePlan::encode`), or null when they did not change.
+/// `Native.beginNotices()`: the notice loop starts; the number its other
+/// calls carry. An older loop takes no change from now.
+#[allow(
+    unsafe_code,
+    reason = "the JVM finds a native method by its unmangled name"
+)]
+#[unsafe(no_mangle)]
+extern "system" fn Java_org_interweave_human_Native_beginNotices<'caller>(
+    mut env: EnvUnowned<'caller>,
+    _class: JClass<'caller>,
+) -> jlong {
+    env.with_env(|_| -> Result<jlong, jni::errors::Error> {
+        let relay = ServiceHost::global().hub().begin_notice_relay();
+        Ok(jlong::try_from(relay).unwrap_or(jlong::MAX))
+    })
+    .resolve::<ThrowRuntimeExAndDefault>()
+}
+
+/// `Native.noticesNow()`: what to post for the notices as they are now,
+/// changed or not (`NoticePlan::encode`); never an alert.
+#[allow(
+    unsafe_code,
+    reason = "the JVM finds a native method by its unmangled name"
+)]
+#[unsafe(no_mangle)]
+extern "system" fn Java_org_interweave_human_Native_noticesNow<'caller>(
+    mut env: EnvUnowned<'caller>,
+    _class: JClass<'caller>,
+) -> JString<'caller> {
+    env.with_env(|env| -> Result<JString<'caller>, jni::errors::Error> {
+        JString::from_str(env, ServiceHost::global().hub().notice_plan_now().encode())
+    })
+    .resolve::<ThrowRuntimeExAndDefault>()
+}
+
+/// `Native.noticesCurrent(relay)`: whether `relay` is still the notice
+/// loop `beginNotices` last started.
+#[allow(
+    unsafe_code,
+    reason = "the JVM finds a native method by its unmangled name"
+)]
+#[unsafe(no_mangle)]
+extern "system" fn Java_org_interweave_human_Native_noticesCurrent<'caller>(
+    mut env: EnvUnowned<'caller>,
+    _class: JClass<'caller>,
+    relay: jlong,
+) -> jboolean {
+    env.with_env(|_| -> Result<jboolean, jni::errors::Error> {
+        Ok(ServiceHost::global()
+            .hub()
+            .notice_relay_current(u64::try_from(relay).unwrap_or(0)))
+    })
+    .resolve::<ThrowRuntimeExAndDefault>()
+}
+
+/// `Native.waitNotices(relay, timeoutMs)`: what to post for the notices
+/// (`NoticePlan::encode`), or null when they did not change or `relay` was
+/// superseded by a newer loop.
 #[allow(
     unsafe_code,
     reason = "the JVM finds a native method by its unmangled name"
@@ -873,11 +929,16 @@ extern "system" fn Java_org_interweave_human_DebugHooks_holdNextStartReads<'call
 extern "system" fn Java_org_interweave_human_Native_waitNotices<'caller>(
     mut env: EnvUnowned<'caller>,
     _class: JClass<'caller>,
+    relay: jlong,
     timeout_ms: jlong,
 ) -> JString<'caller> {
     env.with_env(|env| -> Result<JString<'caller>, jni::errors::Error> {
         let timeout = Duration::from_millis(u64::try_from(timeout_ms).unwrap_or(0));
-        match ServiceHost::global().hub().wait_notice_plan(timeout) {
+        let relay = u64::try_from(relay).unwrap_or(0);
+        match ServiceHost::global()
+            .hub()
+            .wait_notice_plan_for(relay, timeout)
+        {
             Some(plan) => JString::from_str(env, plan.encode()),
             None => Ok(JString::null()),
         }
