@@ -9335,8 +9335,8 @@ shared client core or of the desktop calls `set_endpoint_enabled`
 clause of the note of 2026-12-03 (iii) that the first identity's
 replacement waits on them. As the census was read, the command-line
 client's `identities disable` turned off the one identity a profile
-held and exited 0, and no graphical client turned an identity off. Read by architect-cto on
-`main` at 587c92f95, each test found by name:
+held and exited 0, and no graphical client turned an identity off.
+Read by architect-cto on `main` at 587c92f95, each test found by name:
 
 - Turn off and Turn on from the desktop, end to end over the shipped
   daemon (`tests/desktop-e2e/tests/human_app/turning_off.rs`,
