@@ -2778,11 +2778,15 @@ are on `main` (§1), so no case waits on one.
     Chats; with news in both, the switcher over A's Chats, naming the
     identities with news, nothing switched (#553, §16 Q7 a). Clearing,
     after the unlock with news in both: the window focused with A in
-    front clears A's notification and leaves B's; news to B while A is
-    in front and focused raises B's; a switch to B while focused clears
+    front clears A's notification and leaves B's; more news to B while
+    A is in front and focused updates B's count, and the shade still
+    holds one notification for B; a switch to B while focused clears
     B's, and the summary goes with it, and the locked screen then shows
-    no entry; news to B while B is in front and focused raises none.
-    With news in B, Remove of B (§7) takes B's notification with it.
+    no entry; news to B while B is in front and focused raises none;
+    with A in front again, news to B raises B's notification. With A in
+    front and B's notification shown, Remove of B (§7) from Your
+    identities takes B's notification with it, and the summary goes
+    with it.
     Device row (Pixel
     9a). *(`human-client-ui.md` §13 bullets 13, 16; exit gate.)*
 17. With one identity held, the notification after the unlock is as on
