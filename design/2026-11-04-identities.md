@@ -1819,8 +1819,10 @@ changes only the notification: it makes no message read.
 Rejected: the window gaining focus clears every identity's
 notification. The person has seen the conversations of one identity
 only. Another identity's news would leave the notification shade
-before the person had read it or seen it, and nothing else in the app
-says that identity has news until a switch.
+before the person had read it or seen it. The switch's badge
+(`IdentityOthersUnread`) would still count that identity's unread
+messages, but only inside the app, and with two or more other
+identities it does not say which one has them.
 
 **On the lock screen**, what follows holds whatever the person's
 preview settings are: the app's own (`human-client-ui.md` §10), and
