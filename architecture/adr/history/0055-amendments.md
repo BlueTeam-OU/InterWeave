@@ -380,7 +380,8 @@ named the fabric's own records (REPLY 01a23f8a-4f63; agent-fabric
 `2026-11-29-two-host-read-back-data.md` and
 `2026-11-29-two-host-read-back-control.md`, with the forward and the
 firewall read back on 2026-11-27 and 2026-11-28. What they hold, run
-by the fabric's operator and not repeated by this repository, the first
+by the fabric's coordinator from the first host and not repeated by
+this repository, the first
 three on 2026-11-29 with the throwaway account as the second host's
 end, the fourth before that account existed:
 
@@ -404,8 +405,12 @@ the idle timeout, a broadcast, and a reading of unknown sources at the
 public listener. The data record's own "What was not verified" adds a
 fifth: a message between that host and any account of the first host
 but one. The operator calls the four SPIKE-004's subjects on that host
-and its own to run, and says the checks name the throwaway account and
-not its own, which started later. Decision 5c now states both lists
+and its own to run, and says the checks of 2026-11-29 name the
+throwaway account and not its own, which started later; the checks of
+2026-11-27 and 2026-11-28 reached the host as its operator login of
+that time, which the owner replaced by 2026-12-02 (agent-fabric
+ADR-069, the first of its two amendments of that date), so no record
+names the standing account. Decision 5c now states both lists
 and that the standing account runs on the acceptance. The Security
 paragraph's "not claimed" for 5c is unchanged: neither those records
 nor the operator's answer hold a reading of that listener under
