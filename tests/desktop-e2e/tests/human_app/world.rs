@@ -78,9 +78,9 @@ pub(crate) async fn two_daemons_joining(channel: Option<&ChannelId>) -> World {
     // its static route finds A listening and the connection it makes
     // serves both ways. Without that, either start-up dial can land on a
     // daemon not yet listening and hold that peer off for the retry
-    // base, 30 s (p2p-network-dev, 01a10db9-0be3). `serving()` returns
-    // once the daemon answers a hello, which its server does only after
-    // the runtime has started.
+    // base, 30 s (p2p-network-dev, 01a10db9-0be3). `serving()` waits for
+    // the server's answer, and its doc says why that follows the
+    // runtime's start.
     let mut a_daemon = a.start(&[]);
     a_daemon.serving(&a).await;
     let mut b_daemon = b.start(&[]);

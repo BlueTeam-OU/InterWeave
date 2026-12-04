@@ -99,8 +99,8 @@ impl TwoIdentities {
         // B starts once A's runtime is up, so B's start-up dial of its
         // static route finds A listening and the one connection serves
         // both ways; otherwise either dial can hold the other off for the
-        // retry base, 30 s. `serving()` returns once the daemon answers a
-        // hello, which its server does only after the runtime has started.
+        // retry base, 30 s. `serving()` waits for the server's answer, and
+        // its doc says why that follows the runtime's start.
         let mut a_daemon = a.start(&[]);
         a_daemon.serving(&a).await;
         let added = add_identity(&a, &a_daemon).await;
