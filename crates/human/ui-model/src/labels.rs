@@ -1076,6 +1076,8 @@ ui_texts! {
     KeyReplaceRemoves => "{identity} is then removed:",
     /// IDENTITY KEY (section 10): §5.2, an added identity, after the Remove list
     KeyReplaceKeepsList => "Only one thing of {identity} stays: a list of the conversations where you shared its card or tried to share it, so that you can share the new card with the same people. The list holds no messages.",
+    /// IDENTITY KEY (section 10): §5.2, the first identity, in place of the Remove list; says what stays (to read) and that sending and receiving stop while it is off; names nothing as lost for good, and does not name Turn on
+    KeyReplaceTurnsOff => "{identity} is then turned off. You can still read its conversations and contacts. While {identity} is off, it cannot send or receive messages.",
     /// IDENTITY KEY (section 10): §5.2 and §5.3's Finish dialog, only past the list's bound, `{left}` 1
     KeyReplaceListOverOne => "InterWeave then shows a list of the conversations in which to share the new card. The list can show at most {limit} conversations. It shows the {limit} conversations where you most recently shared or tried to share the card of {identity}, and not the other {left} conversation.",
     /// IDENTITY KEY (section 10): the same, `{left}` any other count
@@ -1086,10 +1088,14 @@ ui_texts! {
     KeyReplacePending => "In some conversations, this identity's card has not reached the contact yet. If InterWeave has not sent the card yet, replacing the identity cancels it. If InterWeave has already sent the card, it cannot be canceled, and the contact may still receive it.",
     /// IDENTITY KEY (section 10): §5.2 confirm
     KeyReplaceConfirm => "Replace",
+    /// IDENTITY KEY (section 10): §5.2, the first identity only, with `channels.desired` naming a channel; the settings join them for no identity while it is off, an identity holds one only by its own Join; names no channel
+    KeyReplaceDesired => "This device's settings automatically join some channels as this identity. After the replacement, while this identity is off, the settings do not join these channels as any of your identities. You can join them yourself as the new identity.",
     /// IDENTITY KEY (section 10): §5.3, the block while the step or a settle runs
     KeyReplacing => "Replacing {identity}…",
     /// IDENTITY KEY (section 10): §5.4, the new identity's page, that session only
     KeyReplaced => "{new} has replaced {old}. Your contacts get the card of {new} only when you share that card with them.",
+    /// IDENTITY KEY (section 10): §5.4, the first identity's page after it was replaced, off or turned on again, while the record names it
+    KeyReplacedBy => "{new} has replaced this identity.",
     /// IDENTITY KEY (section 10): §5.4, step 1 failed and no record left; never while a record is kept
     KeyReplaceFailed => "InterWeave could not make the new identity. {identity} has not changed. Choose Replace with a new identity to try again.",
     /// IDENTITY KEY (section 10): §5.3, the old identity's page after a stop between steps 1 and 5

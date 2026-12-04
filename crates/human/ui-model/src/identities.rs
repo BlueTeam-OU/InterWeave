@@ -954,6 +954,10 @@ struct ChangeState {
     replace: Vec<(IdentityKey, ReplaceStanding)>,
     /// The Replace or Finish dialog, from its asking until it closes.
     replace_dialog: Option<ReplaceDialog>,
+    /// The profile's `channels.desired` names at least one channel, as
+    /// the root last told it: the first identity's Replace dialog then
+    /// says `KeyReplaceDesired`.
+    desired_channels: bool,
     /// The page a replacement's focus request is about.
     replace_page: Option<IdentityKey>,
     /// A Replace or Finish replacing asked of the root -- confirmed in its
@@ -1734,13 +1738,38 @@ impl Identities {
     /// Whether Turn on is offered on `key`: on any identity held that the
     /// newest endpoint list names off, with two or more held, however it
     /// came to be off (cards §5.2); never on a partly removed one, whose
-    /// page is Remove alone (`turn_on_is_offered_on_any_identity_that_is_off`).
+    /// page is Remove alone (`turn_on_is_offered_on_any_identity_that_is_off`),
+    /// nor on a first identity whose replacement is unfinished, which
+    /// Finish replacing would turn off again (identity-key §5.3;
+    /// `an_unfinished_first_identity_is_offered_no_turn_on`).
     #[must_use]
     pub fn can_turn_on(&self, key: &IdentityKey) -> bool {
         self.shows_identity()
-            && self
-                .get(key)
-                .is_some_and(|h| h.state != IdentityState::PartlyRemoved && self.listed_off(h))
+            && self.get(key).is_some_and(|h| {
+                h.state != IdentityState::PartlyRemoved
+                    && self.listed_off(h)
+                    && !self.first_unfinished(h)
+            })
+    }
+
+    /// Whether `h` is the first identity and a record names it as the old
+    /// one with its second mark unset -- the step or a settle running,
+    /// its add not known, unfinished, or its new key missing (identity-key
+    /// §5.3, rust-ui-dev-02's Q8): no Turn on, no `IdentityDefaultNeedsOn`,
+    /// and a Turn off with no Undo. Once the mark is set
+    /// ([`ReplaceStanding::ReplacedBy`]) or the record goes, none of this
+    /// holds.
+    fn first_unfinished(&self, h: &HeldIdentity) -> bool {
+        h.is_first
+            && matches!(
+                self.standing(&h.key),
+                Some(
+                    ReplaceStanding::Running
+                        | ReplaceStanding::Unknown { .. }
+                        | ReplaceStanding::Unfinished { .. }
+                        | ReplaceStanding::NewKeyMissing { .. }
+                )
+            )
     }
 
     /// Turn off or Turn on chosen on `key`: it runs at once, with no
@@ -1889,11 +1918,18 @@ impl Identities {
         let one_held = self.held.len() == 1;
         if let Some(said) = change.end_said(ending, one_held) {
             self.show_change(said);
+            // A Turn off's Undo is a Turn on, which an unfinished first
+            // identity is not offered (identity-key §5.3): its snackbar
+            // carries none
+            // (`a_turn_off_of_an_unfinished_first_identity_has_no_undo`).
+            let unfinished = self
+                .get(&change.page)
+                .is_some_and(|h| self.first_unfinished(h));
             let undoes = match (ending, &change.kind) {
                 (DefaultEnding::Done, ChangeKind::Make { previous: Some(p) }) => {
                     Some(Undoes::Default(p.clone()))
                 }
-                (DefaultEnding::Done, ChangeKind::TurnOff) => Some(Undoes::TurnOff),
+                (DefaultEnding::Done, ChangeKind::TurnOff) if !unfinished => Some(Undoes::TurnOff),
                 _ => None,
             };
             if let Some(undoes) = undoes {
@@ -2145,15 +2181,14 @@ impl Identities {
     }
 
     /// Whether Replace with a new identity is offered on `h` by what it
-    /// is (identity-key §5.1): on a root that changes identities, an
-    /// added identity -- never the first, which this build does not
-    /// replace (ruling 6; `the_first_identity_is_offered_no_replace`) --
+    /// is (identity-key §5.1): on a root that changes identities, any
+    /// identity -- the first among them, also held alone, its page then
+    /// the one Your card opens
+    /// (`the_first_identity_is_offered_replace_alone_or_among_others`) --
     /// whose key cannot be used, that has a card's name for the new card
     /// and the new alias to take, and is not partly removed.
     fn offers_replace(&self, h: &HeldIdentity) -> bool {
         self.changes
-            && self.shows_identity()
-            && !h.is_first
             && h.state != IdentityState::PartlyRemoved
             && h.key_problem.is_some()
             && h.card_name.as_deref().is_some_and(|n| !n.is_empty())
@@ -2220,8 +2255,10 @@ impl Identities {
                 let newer = self
                     .get(&key)
                     .is_some_and(|h| matches!(h.key_problem, Some(KeyProblem::NewerVersion)));
+                let first = self.get(&key).is_some_and(|h| h.is_first);
                 let name = self.isolated_name(&key);
-                self.change.replace_dialog = Some(ReplaceDialog::replace(key.clone(), name, newer));
+                self.change.replace_dialog =
+                    Some(ReplaceDialog::replace(key.clone(), name, newer, first));
                 FrontOutcome::ReplaceAsked(key)
             }
             ReplaceActionKind::Finish => {
@@ -2243,7 +2280,10 @@ impl Identities {
     /// The Replace or Finish dialog, once its count is told.
     #[must_use]
     pub fn replace_dialog(&self) -> Option<ReplaceDialogView> {
-        self.change.replace_dialog.as_ref()?.view()
+        self.change
+            .replace_dialog
+            .as_ref()?
+            .view(self.change.desired_channels)
     }
 
     /// The Replace dialog's counts for `key`, as the root read them:
@@ -2309,6 +2349,30 @@ impl Identities {
             (None, ReplaceStanding::Offered) => {}
             (None, standing) => self.change.replace.push((key.clone(), standing)),
         }
+        // A Turn off's Undo still up is a Turn on, which the first
+        // identity is not offered while a record names it with its mark
+        // unset: it is withdrawn with its snackbar as the step starts, the
+        // Turn off stands, and focus, which was never in the snackbar,
+        // does not move (identity-key §5.3, Q12;
+        // `a_turn_offs_undo_is_withdrawn_when_the_replacement_starts`).
+        let unfinished = self.get(key).is_some_and(|h| self.first_unfinished(h));
+        if unfinished
+            && self
+                .change
+                .undo
+                .as_ref()
+                .is_some_and(|u| &u.page == key && matches!(u.undoes, Undoes::TurnOff))
+        {
+            self.withdraw_undo();
+        }
+    }
+
+    /// Whether the profile's `channels.desired` names at least one
+    /// channel, as the root reads it: the first identity's Replace dialog
+    /// then says `KeyReplaceDesired` (identity-key §5.2;
+    /// `the_first_identitys_dialog_says_desired_only_with_channels`).
+    pub const fn set_desired_channels(&mut self, any: bool) {
+        self.change.desired_channels = any;
     }
 
     /// A Replace pressed on `key` was not taken up: nothing changed, and
@@ -3142,13 +3206,17 @@ impl Identities {
 
     /// `IdentityDefaultNeedsOn` on the page of an identity that is turned
     /// off, on a root that changes identities: never a partly removed
-    /// one's, whose page is Remove alone.
+    /// one's, whose page is Remove alone, nor an unfinished first
+    /// identity's, whose "turn it on first" would point to a Turn on the
+    /// page does not offer (identity-key §5.3;
+    /// `an_unfinished_first_identity_is_offered_no_turn_on`).
     fn needs_on_line(&self, h: &HeldIdentity) -> Option<UiText> {
         (self.changes
             && self.shows_identity()
             && h.state != IdentityState::PartlyRemoved
             && !h.is_default
-            && !self.is_on(h))
+            && !self.is_on(h)
+            && !self.first_unfinished(h))
         .then_some(UiText::IdentityDefaultNeedsOn)
     }
 }
