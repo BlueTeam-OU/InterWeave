@@ -1282,9 +1282,10 @@ action is not offered on this page), the line is the block's last
 line. It takes focus, and Tab and Shift+Tab move from it as §8
 says. `KeyReplacing` is not shown, and the actions stay as they
 were. The block's other lines stay too: `KeyReplaceUnfinished`,
-`KeyReplaceTrustFull` and its kin, and `KeyReplaceUnknown` are still
-true, since nothing was written. The new line is placed before
-`KeyReplaceUnknown`. The new line takes the place of one line only,
+`KeyReplaceTrustFull` and its kin, `KeyReplaceUnknown` and
+`KeyReplacedByUnknown` are still true, since nothing was written. The
+new line is placed before `KeyReplaceUnknown` or
+`KeyReplacedByUnknown`. The new line takes the place of one line only,
 `KeyReplaceFailed`: both answer Replace, and the new line answers the
 later press. The line gives no cause and no next step. The degraded
 store is named by the app's
@@ -1378,7 +1379,15 @@ takes away Turn on. Its end decides what the first identity's page
 shows:
 
 - `added` or `unchanged`: the page as before the new identity went,
-  with `KeyReplacedBy`.
+  with `KeyReplacedBy`. After `added` the new identity is listed
+  again trusting no one: the removal outside the app deleted its
+  trusted set, and the add writes the set empty (`LOCAL-IPC.md`,
+  `admin.endpoints.remove` and `admin.endpoints.add`). Nothing copies
+  the old identity's trust to it again. That copy was made once, on
+  the person's confirmation (ADR-0067 decision 5). In front, the new
+  identity shows the notice that any identity trusting no one shows
+  (`human-client-ui.md`, the second form). Whether a settle should
+  copy the trust again is asked of architect-cto (§12).
 - `refused`: the record is discarded as §5.3 discards it, and the
   first identity's page shows its block with Replace again and no
   `KeyReplacedBy`, as after the new identity's Remove (item 34). No
@@ -1386,13 +1395,14 @@ shows:
   and the line would tell them that a replacement they did not just
   ask for had failed. This is also the end where the new identity's
   key file is missing, since the add is then refused `key_missing`.
-- any other answer, or a list that failed: the record is kept, and in
-  place of `KeyReplacedBy` the block shows `KeyReplacedByUnknown`
+- any other answer, or a list that failed: the record is kept,
+  `KeyReplacedBy` is not shown, and the block's last line, under the
+  actions as `KeyReplaceUnknown` is, is `KeyReplacedByUnknown`
   ("{new} replaced this identity, but InterWeave could not check
   whether {new} is still on this device. Choose Replace with a new
   identity to check again. Checking again does not make a second new
-  identity."), as text and not in `error`, with Replace offered under
-  the actions. `KeyReplaceUnknown` is not shown, since its
+  identity."), as text and not in `error`, with Replace offered among
+  the actions above it. `KeyReplaceUnknown` is not shown, since its
   "{identity} has not changed" and its promise of a Finish replacing
   are false of a finished replacement. Replace, pressed, settles the
   record again and mints no key (§5.3: while a record names the old
@@ -2241,7 +2251,11 @@ blocked.
     the record kept, item 44's seam holding that settle's add). Again, with Turn
     off chosen on it first and Replace confirmed while that Turn off's
     snackbar shows: the snackbar is gone when `KeyReplacing` shows, and
-    the overflow offers no Turn on while the step runs.
+    the overflow offers no Turn on while the step runs. Again with an
+    added identity A held, on and not the default, beside the first
+    identity on: while Replace on A runs (the same seam), A's overflow
+    shows Make default and Turn off disabled and offers no Remove; the
+    same while a settle of A's record runs.
     (k) The first identity held alone: the page the menu's Your card
     opens offers Replace, and once replaced, the new identity's page
     is shown with `KeyReplaced`; Back leads to Your identities, listing
@@ -2249,17 +2263,22 @@ blocked.
     identity's row (§8).
     Waits for the first identity's replacement (§9's preamble).
 47. A finished replacement of the first identity whose new identity
-    the list lacks (§5.4; rust-ui-dev-02's QUESTION 01a241f4-a68f), on
-    each platform that offers Replace on the first identity. Setup:
-    item 23's first-identity run done (the second mark set), then the
-    new identity's endpoint removed outside the app with the app
-    closed, its key file left in place. At the next start, with item
+    the list lacks (§5.4; rust-ui-dev-02's QUESTION 01a241f4-a68f).
+    Desktop only, since this note names no way on Android to remove an
+    identity outside the app (as 46(f)). Setup: a third identity C
+    held and on; item 23's first-identity run done (the second mark
+    set); C made the default; then, with the app closed, the new
+    identity's endpoint removed outside the app, its key file left in
+    place. The removal is refused while the new identity is the
+    default, and the start needs an identity on, so C is both. At the next start, with item
     36's seam on the settle's add:
     (a) the add answered `added`: the first identity's page shows
     `KeyReplacedBy`, Turn on offered, and no Replace, Finish
-    replacing or `KeyReplaceUnfinished`; the new identity is listed;
+    replacing or `KeyReplaceUnfinished`; the new identity is listed,
+    and its Trust page shows no one trusted;
     (b) the add's answer lost: the page shows `KeyReplacedByUnknown`
-    in `KeyReplacedBy`'s place, not `KeyReplaceUnknown`, with Replace
+    as the block's last line, under the actions, and no `KeyReplacedBy`
+    or `KeyReplaceUnknown`, with Replace
     offered, Turn on offered, and no Finish replacing; Turn on chosen:
     `ConfirmIdentityOn`, the page unchanged; Turn off chosen then:
     `ConfirmIdentityOff` with Undo. Replace pressed, the add now
@@ -2718,3 +2737,14 @@ by REQUEST 01a23fdc-1e8c:
   the first identity". §5.3 step 4, §5.4 and acceptance 23 follow it;
   acceptance 46's run is item 23's first-identity run, whose first
   identity is the default.
+
+Asked of architect-cto by QUESTION 01a2420b-83c1 (2026-12-04), after
+review round 5 of #835 (F8), and open:
+
+- **Q-settle-trust**: a finished replacement's record whose new
+  identity was removed outside the app, settled `added`, gives back a
+  new identity whose trusted set is empty. §5.4 and acceptance 47
+  are written for the reading that nothing copies the old identity's
+  trust again, since the person confirmed the copy once and the
+  removal outside the app undid it. Copying it again would be a rule
+  of ADR-0067's, not of this note.
