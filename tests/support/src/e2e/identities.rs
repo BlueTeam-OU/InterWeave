@@ -99,11 +99,10 @@ impl TwoIdentities {
         // B starts once A's runtime is up, so B's start-up dial of its
         // static route finds A listening and the one connection serves
         // both ways; otherwise either dial can hold the other off for the
-        // retry base, 30 s. `serving()` sees the IPC sockets, bound before
-        // the runtime starts; the "serving" line follows it.
+        // retry base, 30 s. `serving()` returns once the daemon answers a
+        // hello, which its server does only after the runtime has started.
         let mut a_daemon = a.start(&[]);
         a_daemon.serving(&a).await;
-        runtime_up(&mut a_daemon).await;
         let added = add_identity(&a, &a_daemon).await;
         trust(&a, &added, &b_peer, &a_daemon).await;
         for id in [&first, &added] {
@@ -112,7 +111,6 @@ impl TwoIdentities {
 
         let mut b_daemon = b.start(&[]);
         b_daemon.serving(&b).await;
-        runtime_up(&mut b_daemon).await;
         Self {
             a,
             a_daemon,
@@ -306,26 +304,6 @@ async fn admin_port(binding: &IpcBinding, capability: AdminCapability) -> IpcAdm
             }
             Err(e) => panic!("an admin port: {e:?}"),
         }
-    }
-}
-
-/// Until `daemon` has logged that it serves, which it does once its
-/// runtime has started; a daemon that exited instead fails at once.
-async fn runtime_up(daemon: &mut Daemon) {
-    let deadline = Instant::now() + PATIENCE;
-    while !daemon.log().contains("serving") {
-        if let Some(status) = daemon.child.try_wait().expect("a status") {
-            panic!(
-                "the daemon exited ({status}) before its runtime came up:\n{}",
-                daemon.log()
-            );
-        }
-        assert!(
-            Instant::now() < deadline,
-            "the runtime never came up:\n{}",
-            daemon.log()
-        );
-        tokio::time::sleep(Duration::from_millis(50)).await;
     }
 }
 
