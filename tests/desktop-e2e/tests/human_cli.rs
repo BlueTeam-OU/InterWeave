@@ -215,18 +215,6 @@ impl Drop for Listener {
     }
 }
 
-/// Until `daemon` has logged that its runtime serves.
-async fn runtime_up(daemon: &mut Daemon) {
-    let deadline = Instant::now() + PATIENCE;
-    while !daemon.log().contains("serving") {
-        if let Some(status) = daemon.child.try_wait().expect("a status") {
-            panic!("the daemon exited ({status}):\n{}", daemon.log());
-        }
-        assert!(Instant::now() < deadline, "no runtime:\n{}", daemon.log());
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
-}
-
 /// Two daemons from the shipped desktop example, each with a static
 /// route to the other; B started once A's runtime is up, so B's start-up
 /// dial finds it listening.
@@ -305,10 +293,8 @@ async fn two_daemons_keyed(
     ));
     let mut a_daemon = a.start(&[]);
     a_daemon.serving(&a).await;
-    runtime_up(&mut a_daemon).await;
     let mut b_daemon = b.start(&[]);
     b_daemon.serving(&b).await;
-    runtime_up(&mut b_daemon).await;
     (a, a_daemon, a_peer, b, b_daemon, b_peer, a_human)
 }
 
@@ -1280,7 +1266,6 @@ async fn a_store_without_its_key_is_discarded_only_on_its_confirmed_scope() {
     ));
     let mut a_daemon = a.start(&[]);
     a_daemon.serving(&a).await;
-    runtime_up(&mut a_daemon).await;
 
     // `--wait` also bounds the session's opening (cli.rs), and a debug
     // build's opening under a loaded host can pass 500 ms: the send then
@@ -1995,7 +1980,6 @@ async fn listen_with_endpoint_leases_the_one_named() {
     a.write_config(&config.replacen(&claude, &format!("{}{claude}", human_entry("control")), 1));
     let mut a_daemon = a.start(&[]);
     a_daemon.serving(&a).await;
-    runtime_up(&mut a_daemon).await;
     let added = add_identity(&a, "zelinda").await;
 
     let to = format!("{}/{}", other.as_str(), human_id());
@@ -2086,7 +2070,6 @@ async fn added_with_its_record() -> (Home, Daemon, EndpointId) {
     ));
     let mut daemon = home.start(&[]);
     daemon.serving(&home).await;
-    runtime_up(&mut daemon).await;
 
     let added = add_identity(&home, "zelinda").await;
     let mut store = interweave_human_store::HumanStore::open_profile(
@@ -2238,7 +2221,6 @@ async fn an_identity_is_created_listed_refused_while_default_and_removed() {
 
     let mut daemon = home.start(&[]);
     daemon.serving(&home).await;
-    runtime_up(&mut daemon).await;
 
     let out = human(
         &home,
