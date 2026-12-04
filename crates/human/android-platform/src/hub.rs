@@ -28,6 +28,7 @@ use interweave_human_ui_model::{HeldIdentity, StartBusy, UnlockFacts};
 use interweave_transport_api::EndpointId;
 
 use crate::notice::Notices;
+use crate::notice_plan::NoticePlan;
 
 /// How many messages wait for the view at most. A view that falls that
 /// far behind is detached rather than waited for: the facade then keeps
@@ -753,12 +754,35 @@ impl Hub {
     }
 
     /// The view's window gained or lost the person's focus: while it has
-    /// it, an arrival is read there and asks no notice.
+    /// it, an arrival of the identity in front is read there and asks no
+    /// notice, and what waited of that identity is read now; the other
+    /// identities' notices stay until they are in front and read
+    /// (`focus_withdraws_the_front_identitys_notice_alone`). With no
+    /// identity known in front, focus withdraws every notice.
     pub fn set_focused(&self, focused: bool) {
         self.focused.store(focused, Ordering::SeqCst);
         if focused {
-            self.notices.clear();
+            match self.front() {
+                Some(front) => self.notices.clear_identity(front.as_str()),
+                None => self.notices.clear_all(),
+            }
         }
+    }
+
+    /// The identity in front, once a facade holds identities.
+    fn front(&self) -> Option<EndpointId> {
+        self.slot().held.as_ref().map(|held| held.front.clone())
+    }
+
+    /// Wait at most `timeout` for the notices to change, and answer what
+    /// the platform posts for them: the identities' notifications, their
+    /// summary and the lock screen's one form ([`NoticePlan`]); an empty
+    /// plan withdraws every notice. `None` when nothing changed.
+    #[must_use]
+    pub fn wait_notice_plan(&self, timeout: std::time::Duration) -> Option<NoticePlan> {
+        let counts = self.notices.wait_change(timeout)?;
+        let slot = self.slot();
+        Some(NoticePlan::of(slot.identities.as_deref(), &counts))
     }
 
     /// Whether a view's window has the person's focus now.
@@ -882,7 +906,11 @@ impl Hub {
             };
         }
         if let Some(held) = self.slot().held.as_mut() {
-            held.front = to;
+            held.front.clone_from(&to);
+        }
+        // A window with focus now shows `to`: what waited of it is read.
+        if self.focused() {
+            self.notices.clear_identity(to.as_str());
         }
         drop(commands);
         Ok(())
@@ -1134,6 +1162,8 @@ impl Hub {
         }
         let mut slot = self.slot();
         slot.identities = Some(identities.clone());
+        // A notice posted names identities: a changed name is posted again.
+        self.notices.refresh();
         if let Some(viewer) = slot.viewer.as_ref()
             && !viewer.send(ToView::Identities(identities))
         {
@@ -1477,8 +1507,14 @@ impl Hub {
     pub(crate) fn update(&self, generation: u64, identity: &EndpointId, update: Update) {
         #[cfg(feature = "dev-stand-ins")]
         std::thread::sleep(self.read_held(&update));
-        if matches!(update, Update::Received(_)) && !self.focused() {
-            self.notices.received();
+        if matches!(update, Update::Received(_)) {
+            // Read in the window only while it has focus AND shows this
+            // identity; an arrival for another identity, or with no
+            // window focused, is a notice.
+            let read_here = self.focused() && self.front().is_none_or(|f| f == *identity);
+            if !read_here {
+                self.notices.received(identity.as_str());
+            }
         }
         let commands = self.commands();
         if !commands.current(generation) {
@@ -2402,14 +2438,14 @@ mod tests {
         hub.update(0, &me(), arrival());
         assert_eq!(
             hub.notices().wait_change(now),
-            Some(1),
+            Some(vec![(me().as_str().to_owned(), 1)]),
             "unfocused: noticed"
         );
 
         hub.set_focused(true);
         assert_eq!(
             hub.notices().wait_change(now),
-            Some(0),
+            Some(Vec::new()),
             "focus withdraws it"
         );
         hub.update(0, &me(), arrival());
@@ -2422,6 +2458,110 @@ mod tests {
             None,
             "the control: an update that is no arrival asks nothing"
         );
+    }
+
+    fn other() -> EndpointId {
+        interweave_test_support::endpoint_keys::endpoint_id("second")
+    }
+
+    /// A hub whose facade holds `me()` in front and `other()` behind.
+    fn two_held() -> (Hub, u64) {
+        let hub = Hub::new();
+        let (commands, rx) = tokio::sync::mpsc::unbounded_channel();
+        // The facade's receiving end stays open for the hub's life.
+        std::mem::forget(rx);
+        let generation = hub.started(
+            commands,
+            Held {
+                held: vec![me(), other()],
+                front: me(),
+            },
+        );
+        (hub, generation)
+    }
+
+    fn waiting(hub: &Hub) -> Vec<(String, u32)> {
+        hub.notices()
+            .wait_change(std::time::Duration::ZERO)
+            .unwrap_or_default()
+    }
+
+    /// Identities §9: one notification per identity with news. A window
+    /// with focus reads the identity in front and no other: its notice
+    /// goes and the others stay. Mutation: `set_focused` clearing every
+    /// identity fails it.
+    #[test]
+    fn focus_withdraws_the_front_identitys_notice_alone() {
+        let (hub, g) = two_held();
+        hub.update(g, &me(), arrival());
+        hub.update(g, &other(), arrival());
+        hub.update(g, &other(), arrival());
+        let _ = waiting(&hub);
+        hub.set_focused(true);
+        assert_eq!(waiting(&hub), vec![(other().as_str().to_owned(), 2)]);
+    }
+
+    /// A focused window shows the identity in front, so an arrival for
+    /// another is not read there. Mutation: `read_here` without the
+    /// front test fails it.
+    #[test]
+    fn an_arrival_for_another_identity_is_noticed_while_the_window_has_focus() {
+        let (hub, g) = two_held();
+        hub.set_focused(true);
+        hub.update(g, &me(), arrival());
+        assert_eq!(hub.notices().wait_change(std::time::Duration::ZERO), None);
+        hub.update(g, &other(), arrival());
+        assert_eq!(waiting(&hub), vec![(other().as_str().to_owned(), 1)]);
+    }
+
+    /// Switching, with the window focused, reads the new front's waiting
+    /// messages there. Mutation: the clear in `cross_front` removed
+    /// fails it.
+    #[test]
+    fn a_switch_under_focus_withdraws_the_new_fronts_notice() {
+        let (hub, g) = two_held();
+        hub.set_focused(true);
+        hub.update(g, &other(), arrival());
+        let _ = waiting(&hub);
+        assert!(hub.cross(Crossing::Front(other())).is_ok());
+        assert_eq!(waiting(&hub), Vec::new(), "withdrawn");
+        hub.update(g, &me(), arrival());
+        assert_eq!(
+            waiting(&hub),
+            vec![(me().as_str().to_owned(), 1)],
+            "the old front is now another identity"
+        );
+    }
+
+    fn named(identity: &EndpointId, name: &str) -> HeldIdentity {
+        HeldIdentity {
+            key: interweave_human_ui_model::IdentityKey::new(identity.as_str()),
+            card_name: Some(name.to_owned()),
+            alias: String::new(),
+            state: interweave_human_ui_model::IdentityState::Ready,
+            is_first: false,
+            is_default: false,
+            unread: 0,
+            not_sent: false,
+            key_problem: None,
+        }
+    }
+
+    /// The Service posts with no window: the plan is read from what the
+    /// facade told the hub, and a rename posts again. Mutation: no
+    /// `refresh` in `identities` fails the second half.
+    #[test]
+    fn the_plan_names_the_identities_the_facade_told() {
+        let (hub, g) = two_held();
+        let now = std::time::Duration::ZERO;
+        hub.identities(g, vec![named(&me(), "Ann"), named(&other(), "Bo")]);
+        hub.update(g, &other(), arrival());
+        let plan = hub.wait_notice_plan(now).expect("changed");
+        assert_eq!(plan.items.len(), 1);
+        assert_eq!(plan.items[0].subtext.as_deref(), Some("Bo"));
+        hub.identities(g, vec![named(&me(), "Ann"), named(&other(), "Bea")]);
+        let again = hub.wait_notice_plan(now).expect("posted again");
+        assert_eq!(again.items[0].subtext.as_deref(), Some("Bea"));
     }
 
     #[test]
@@ -2771,7 +2911,7 @@ mod tests {
         assert!(link.take().is_empty(), "a listed view hears nothing old");
         assert_eq!(
             hub.notices().wait_change(std::time::Duration::ZERO),
-            Some(1),
+            Some(vec![(me().as_str().to_owned(), 1)]),
             "the old facade's arrival is noticed"
         );
         hub.update(new, &me(), Update::Diagnostics(Diagnostics::default()));

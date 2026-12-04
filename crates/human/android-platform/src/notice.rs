@@ -1,57 +1,145 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Andrea Benetton
 //! What the platform is asked to tell a person while no window of the
-//! app has their focus: that messages arrived, how many, and never what
-//! they say (human-client-android.md, "Notifications": a message is
-//! committed unread first, then a local notification MAY be posted).
+//! app has their focus: that messages arrived, how many for each
+//! identity, and never what they say (human-client-android.md,
+//! "Notifications": a message is committed unread first, then a local
+//! notification MAY be posted; identities §9 for several identities).
 //!
-//! A count, not a list: a notice carries no content, no sender and no
-//! conversation, so nothing the store deletes lives on in it -- a
-//! notification must not become a shadow archive. Previews, which a
-//! person may opt into, are a later step.
+//! A count per identity, not a list: a notice carries no content, no
+//! sender and no conversation, so nothing the store deletes lives on in
+//! it -- a notification must not become a shadow archive. Previews, which
+//! a person may opt into, are a later step.
 
 use std::sync::{Condvar, Mutex, PoisonError};
 use std::time::Duration;
 
+use interweave_human_ui_model::{IDENTITY_CAP, IdentityKey, NotificationOpened};
+
+/// The identities with a count, as the platform reads them: the identity's
+/// key as the hub holds it, and the messages no window has read.
+pub type Counts = Vec<(String, u32)>;
+
 #[derive(Debug, Default)]
 struct State {
-    waiting: u32,
-    /// The count changed since the platform last asked.
+    /// In the order of the first arrival; never more than
+    /// [`IDENTITY_CAP`] entries, the most identities a roster holds
+    /// (`counts_are_bounded_by_the_identity_cap`).
+    counts: Counts,
+    /// The counts changed since the platform last asked.
     changed: bool,
 }
 
-/// The messages waiting for a person's notice.
+/// The notification a person opened, as the Activity hands it over
+/// (identities §9): one identity's, or one that names no one identity,
+/// with the identities that had news when it was posted.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NoticeOpened {
+    /// The identity the notification was of; `None` for a group's summary
+    /// or the lock screen's entry.
+    pub identity: Option<String>,
+    /// The identities with news when it was posted, at most
+    /// [`IDENTITY_CAP`].
+    pub with_news: Vec<String>,
+}
+
+impl NoticeOpened {
+    /// What the Activity said of an open: an empty `identity` is the
+    /// summary's or the lock screen's entry, and `news` the keys the
+    /// Service joined with a unit separator (`NoticePlan::encode`).
+    #[must_use]
+    pub fn from_wire(identity: &str, news: &str) -> Self {
+        Self {
+            identity: (!identity.is_empty()).then(|| identity.to_owned()),
+            with_news: news
+                .split('\u{1f}')
+                .filter(|key| !key.is_empty())
+                .map(str::to_owned)
+                .collect(),
+        }
+    }
+
+    /// What the model is asked to open: one identity's notification, or
+    /// the one that names no one identity with the identities that had
+    /// news.
+    #[must_use]
+    pub fn to_model(&self) -> NotificationOpened {
+        match &self.identity {
+            Some(identity) => NotificationOpened::Identity(IdentityKey::new(identity.as_str())),
+            None => NotificationOpened::NoOneIdentity(
+                self.with_news
+                    .iter()
+                    .map(|key| IdentityKey::new(key.as_str()))
+                    .collect(),
+            ),
+        }
+    }
+}
+
+/// The messages waiting for a person's notice, by identity, and the
+/// notification the person opened last, until the window takes it.
 #[derive(Debug, Default)]
 pub struct Notices {
     state: Mutex<State>,
     changed: Condvar,
+    opened: Mutex<Option<NoticeOpened>>,
 }
 
 impl Notices {
-    /// A message was committed unread while no window had focus.
-    pub fn received(&self) {
+    /// A message of `identity` was committed unread, and no window reads
+    /// it. An identity past [`IDENTITY_CAP`] is not counted: a roster
+    /// holds no more.
+    pub fn received(&self, identity: &str) {
         let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
-        state.waiting = state.waiting.saturating_add(1);
+        if let Some((_, count)) = state.counts.iter_mut().find(|(key, _)| key == identity) {
+            *count = count.saturating_add(1);
+        } else if state.counts.len() < IDENTITY_CAP {
+            state.counts.push((identity.to_owned(), 1));
+        } else {
+            return;
+        }
         state.changed = true;
         self.changed.notify_all();
     }
 
-    /// A window took the person's focus: what waited is read there now,
-    /// and the platform withdraws the notice.
-    pub fn clear(&self) {
+    /// `identity`'s waiting messages are read in a window now, and the
+    /// platform withdraws its notice; the others' stay.
+    pub fn clear_identity(&self, identity: &str) {
         let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
-        if state.waiting != 0 {
-            state.waiting = 0;
+        let before = state.counts.len();
+        state.counts.retain(|(key, _)| key != identity);
+        if state.counts.len() != before {
             state.changed = true;
             self.changed.notify_all();
         }
     }
 
-    /// Wait at most `timeout` for the count to change, and answer it --
-    /// zero meaning "withdraw the notice" -- or `None` when it did not.
-    /// Several changes in between are one answer, the latest.
+    /// A window took the person's focus and no identity is known to be in
+    /// front: what waited is read there now, whichever it was.
+    pub fn clear_all(&self) {
+        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        if !state.counts.is_empty() {
+            state.counts.clear();
+            state.changed = true;
+            self.changed.notify_all();
+        }
+    }
+
+    /// What the notices say changed without a count (the identities'
+    /// names): asks the platform again while anything waits.
+    pub fn refresh(&self) {
+        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        if !state.counts.is_empty() {
+            state.changed = true;
+            self.changed.notify_all();
+        }
+    }
+
+    /// Wait at most `timeout` for the counts to change, and answer them --
+    /// none meaning "withdraw every notice" -- or `None` when they did
+    /// not. Several changes in between are one answer, the latest.
     #[must_use]
-    pub fn wait_change(&self, timeout: Duration) -> Option<u32> {
+    pub fn wait_change(&self, timeout: Duration) -> Option<Counts> {
         let state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         let (mut state, _) = self
             .changed
@@ -61,7 +149,34 @@ impl Notices {
             return None;
         }
         state.changed = false;
-        Some(state.waiting)
+        Some(state.counts.clone())
+    }
+
+    /// A notification was opened. Only the latest open matters: one still
+    /// waiting for the window is replaced
+    /// (`only_the_latest_open_is_kept_until_it_is_taken`).
+    pub fn opened(&self, mut opened: NoticeOpened) {
+        opened.with_news.truncate(IDENTITY_CAP);
+        *self.opened.lock().unwrap_or_else(PoisonError::into_inner) = Some(opened);
+    }
+
+    /// The open the window has not yet applied, once
+    /// (`an_open_is_taken_once`).
+    #[must_use]
+    pub fn take_opened(&self) -> Option<NoticeOpened> {
+        self.opened
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+    }
+
+    /// Whether an open waits for the window.
+    #[must_use]
+    pub fn open_waits(&self) -> bool {
+        self.opened
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .is_some()
     }
 }
 
@@ -71,24 +186,84 @@ mod tests {
 
     const NOW: Duration = Duration::ZERO;
 
-    #[test]
-    fn arrivals_are_counted_and_answered_once_as_the_latest() {
-        let notices = Notices::default();
-        assert_eq!(notices.wait_change(NOW), None, "nothing changed yet");
-        notices.received();
-        notices.received();
-        assert_eq!(notices.wait_change(NOW), Some(2));
-        assert_eq!(notices.wait_change(NOW), None, "answered");
+    fn counts(of: &[(&str, u32)]) -> Counts {
+        of.iter().map(|(k, n)| ((*k).to_owned(), *n)).collect()
     }
 
     #[test]
-    fn focus_withdraws_the_notice_and_an_empty_clear_says_nothing() {
+    fn arrivals_are_counted_by_identity_and_answered_once_as_the_latest() {
         let notices = Notices::default();
-        notices.clear();
+        assert_eq!(notices.wait_change(NOW), None, "nothing changed yet");
+        notices.received("a");
+        notices.received("b");
+        notices.received("a");
+        assert_eq!(
+            notices.wait_change(NOW),
+            Some(counts(&[("a", 2), ("b", 1)]))
+        );
+        assert_eq!(notices.wait_change(NOW), None, "answered");
+    }
+
+    /// Mutation: `clear_identity` clearing every identity fails it.
+    #[test]
+    fn clearing_one_identity_leaves_the_others_waiting() {
+        let notices = Notices::default();
+        notices.received("a");
+        notices.received("b");
+        let _ = notices.wait_change(NOW);
+        notices.clear_identity("a");
+        assert_eq!(notices.wait_change(NOW), Some(counts(&[("b", 1)])));
+        notices.clear_identity("a");
+        assert_eq!(notices.wait_change(NOW), None, "nothing of a to withdraw");
+    }
+
+    #[test]
+    fn clearing_all_withdraws_every_notice_and_an_empty_clear_says_nothing() {
+        let notices = Notices::default();
+        notices.clear_all();
         assert_eq!(notices.wait_change(NOW), None, "nothing to withdraw");
-        notices.received();
-        notices.clear();
-        assert_eq!(notices.wait_change(NOW), Some(0), "withdraw");
+        notices.received("a");
+        notices.received("b");
+        notices.clear_all();
+        assert_eq!(notices.wait_change(NOW), Some(Vec::new()), "withdraw");
+    }
+
+    /// Mutation: dropping the bound's `else` branch (pushing every new
+    /// identity) fails it.
+    #[test]
+    fn counts_are_bounded_by_the_identity_cap() {
+        let notices = Notices::default();
+        for n in 0..IDENTITY_CAP + 5 {
+            notices.received(&format!("identity-{n}"));
+        }
+        notices.received("identity-0");
+        let held = notices.wait_change(NOW).expect("changed");
+        assert_eq!(
+            held.len(),
+            IDENTITY_CAP,
+            "no more identities than a roster holds"
+        );
+        assert_eq!(
+            held[0],
+            ("identity-0".to_owned(), 2),
+            "a counted one still counts"
+        );
+        assert!(
+            !held
+                .iter()
+                .any(|(k, _)| k == &format!("identity-{IDENTITY_CAP}"))
+        );
+    }
+
+    #[test]
+    fn a_refresh_asks_again_only_while_something_waits() {
+        let notices = Notices::default();
+        notices.refresh();
+        assert_eq!(notices.wait_change(NOW), None, "nothing waits");
+        notices.received("a");
+        let _ = notices.wait_change(NOW);
+        notices.refresh();
+        assert_eq!(notices.wait_change(NOW), Some(counts(&[("a", 1)])));
     }
 
     #[test]
@@ -97,9 +272,65 @@ mod tests {
         let other = std::sync::Arc::clone(&notices);
         let arrival = std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(50));
-            other.received();
+            other.received("a");
         });
-        assert_eq!(notices.wait_change(Duration::from_secs(10)), Some(1));
+        assert_eq!(
+            notices.wait_change(Duration::from_secs(10)),
+            Some(counts(&[("a", 1)]))
+        );
         arrival.join().expect("joined");
+    }
+
+    fn opened(identity: Option<&str>, news: &[&str]) -> NoticeOpened {
+        NoticeOpened {
+            identity: identity.map(str::to_owned),
+            with_news: news.iter().map(|k| (*k).to_owned()).collect(),
+        }
+    }
+
+    /// The wire form the Service's intent carries. Mutation: splitting
+    /// on a comma fails it; an empty identity read as `Some("")` fails
+    /// the first assert.
+    #[test]
+    fn an_open_is_read_from_the_wire_form() {
+        assert_eq!(
+            NoticeOpened::from_wire("", "a\u{1f}b"),
+            opened(None, &["a", "b"])
+        );
+        assert_eq!(NoticeOpened::from_wire("b", ""), opened(Some("b"), &[]));
+    }
+
+    /// Mutation: `take_opened` cloning instead of taking fails it.
+    #[test]
+    fn an_open_is_taken_once() {
+        let notices = Notices::default();
+        assert!(!notices.open_waits());
+        notices.opened(opened(Some("b"), &["b"]));
+        assert!(notices.open_waits());
+        assert_eq!(notices.take_opened(), Some(opened(Some("b"), &["b"])));
+        assert_eq!(notices.take_opened(), None, "applied once");
+        assert!(!notices.open_waits());
+    }
+
+    /// Mutation: `opened` keeping the first open fails it.
+    #[test]
+    fn only_the_latest_open_is_kept_until_it_is_taken() {
+        let notices = Notices::default();
+        notices.opened(opened(Some("a"), &["a"]));
+        notices.opened(opened(None, &["a", "b"]));
+        assert_eq!(notices.take_opened(), Some(opened(None, &["a", "b"])));
+    }
+
+    /// Mutation: removing the truncate fails it.
+    #[test]
+    fn an_opens_news_are_bounded_by_the_identity_cap() {
+        let notices = Notices::default();
+        let many: Vec<String> = (0..IDENTITY_CAP * 2).map(|n| n.to_string()).collect();
+        notices.opened(NoticeOpened {
+            identity: None,
+            with_news: many,
+        });
+        let taken = notices.take_opened().expect("kept");
+        assert_eq!(taken.with_news.len(), IDENTITY_CAP);
     }
 }

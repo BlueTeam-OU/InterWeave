@@ -34,6 +34,7 @@ use interweave_human_ui_model::{ConnectPhase, HeldIdentity, HeldProblem, StartBu
 use interweave_transport_api::EndpointId;
 
 use crate::hub::{Held, StoreAnswer, StoreGeneration, ToView, UnlockSaid};
+use crate::notice::NoticeOpened;
 
 /// The store could not be listed for this view: what it holds stays
 /// unshown until the view attaches again. A class, never content.
@@ -636,6 +637,37 @@ impl<S: Surface, O: Opener> ViewSide<S, O> {
         let mut switched = false;
         self.carry(cross, |side, send| switched = side.switch(to, send));
         switched
+    }
+
+    /// Whether a notification can be opened now: the model side is named
+    /// and its identities' rows are told, so the notification's identity
+    /// is found (`an_open_waits_until_the_identities_are_told`).
+    #[must_use]
+    pub fn notice_open_ready(&self) -> bool {
+        self.side.front().is_some() && !self.side.model().identities().held().is_empty()
+    }
+
+    /// Open `opened` as the model decides it
+    /// ([`ModelSide::open_notification`]), each crossing handed to `cross`
+    /// as a switch's are ([`Self::switch`]). True when it was taken.
+    pub fn open_notification(
+        &mut self,
+        opened: &NoticeOpened,
+        now: u64,
+        cross: impl FnMut(Crossing) -> Result<(), Crossing>,
+    ) -> bool {
+        let opened = opened.to_model();
+        let mut taken = false;
+        self.carry(cross, |side, send| {
+            taken = side.open_notification(opened, now, send);
+        });
+        taken
+    }
+
+    /// The transition's time passed to `now` (ms): when it next ends, if
+    /// one is under way ([`ModelSide::opening_turn`]).
+    pub fn opening_turn(&mut self, now: u64) -> Option<u64> {
+        self.side.opening_turn(now)
     }
 
     /// The identity in front is `to`: a model made again is named with it
@@ -3405,5 +3437,40 @@ mod tests {
             ),
             "control: the command was still queued"
         );
+    }
+
+    /// Identities §9: a notification opened before the identities' rows
+    /// are told cannot find its identity, so none is applied until they
+    /// are; then it switches as a switch does, crossing to the facade,
+    /// with the transition under way. Mutations: `notice_open_ready`
+    /// true as soon as the model side is named fails the first assert;
+    /// `open_notification` not handing the crossings on fails the
+    /// `ToFacade::Front` assert.
+    #[test]
+    fn an_open_waits_until_the_identities_are_told() {
+        let hub = crate::Hub::new();
+        let (commands, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let _ = hub.started(commands, held());
+        let mut side = ViewSide::new(|| ModelSide::new(Blank, Blank));
+        side.apply(ToView::Held(Held {
+            held: vec![me(), other()],
+            front: me(),
+        }))
+        .expect("applied");
+        assert!(!side.notice_open_ready(), "named, rows not told");
+        side.apply(ToView::Identities(rows(&[(me(), "Ann"), (other(), "Bo")])))
+            .expect("applied");
+        assert!(side.notice_open_ready());
+
+        let opened = NoticeOpened {
+            identity: Some(other().as_str().to_owned()),
+            with_news: vec![other().as_str().to_owned()],
+        };
+        assert!(side.open_notification(&opened, 0, |c| hub.cross(c)));
+        assert_eq!(rx.try_recv().ok(), Some(crate::ToFacade::Front(other())));
+        assert_eq!(side.side().front(), Some(&other()));
+        let ends = side.opening_turn(1).expect("the transition is held");
+        assert!(ends > 1);
+        assert_eq!(side.opening_turn(ends), None, "left once held its time");
     }
 }

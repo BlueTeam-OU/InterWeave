@@ -23,6 +23,7 @@ pub mod hub;
 pub mod identity;
 pub mod network;
 pub mod notice;
+pub mod notice_plan;
 pub mod offline;
 pub mod onboarding;
 mod profile;
@@ -48,7 +49,8 @@ pub use interweave_profile_config::runtime::KeyUnlockPolicy;
 pub use interweave_transport_embedded::custody;
 pub use interweave_transport_embedded::{EmbeddedRefused, StayReachable, log_admits};
 pub use network::{Link, NetworkReport, Told, Transports, addresses_from_wire};
-pub use notice::Notices;
+pub use notice::{Counts, NoticeOpened, Notices};
+pub use notice_plan::{NoticeItem, NoticePlan, NoticeSummary, messages_title};
 pub use profile::provision_profile;
 #[cfg(feature = "test-hooks")]
 pub use service::StopStage;
