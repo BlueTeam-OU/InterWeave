@@ -11,7 +11,7 @@ use interweave_human_client_api::{ClientEvent, SessionState};
 use interweave_human_transport_client::AddOutcome;
 use interweave_human_ui_model::{
     AddDone, AddEnding, AddForm, AddIntent, AddValues, ConnectGate, ConversationKey, FrontOutcome,
-    HeldChange, HeldIdentity, HeldProblem, IdentityIntent, IdentityKey, Intent, Leave,
+    HeldChange, HeldIdentity, HeldProblem, Identities, IdentityIntent, IdentityKey, Intent, Leave,
     MigratedNotice, NotificationOpened, RemoveEnding, StartBusy, TrustInput, UiModel, UnlockFacts,
     ViewEvent, WindowEvent, WindowInput,
 };
@@ -673,7 +673,12 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
     /// switcher closed, the switch's snackbar naming the new identity, the
     /// focus asked for the switch -- goes in front with it
     /// (`a_choice_in_the_switcher_brings_the_identity_in_front_in_the_switchs_order`).
-    pub fn take_identity_acts(&mut self, mut send: impl FnMut(Crossing)) {
+    ///
+    /// `now` (ms) is the moment the acts are taken: a notification's
+    /// opening held behind `CardDiscardChanges` goes on at it when the
+    /// person answers Close without saving
+    /// (`close_without_saving_carries_on_a_held_notification_opening`).
+    pub fn take_identity_acts(&mut self, now: u64, mut send: impl FnMut(Crossing)) {
         // A replacement told done since the last take switches first: what
         // the person does next is the new identity's.
         self.replaced_now(&mut send);
@@ -687,7 +692,7 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
                 }
                 continue;
             }
-            self.identity_act(intent, &mut send);
+            self.identity_act(intent, now, &mut send);
         }
     }
 
@@ -709,7 +714,7 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
     /// copy is then the new front's: its snackbar and focus counts carry
     /// on from the ones the view last drew, so the view announces the new
     /// snackbar and moves focus once.
-    fn identity_act(&mut self, intent: IdentityIntent, send: &mut impl FnMut(Crossing)) {
+    fn identity_act(&mut self, intent: IdentityIntent, now: u64, send: &mut impl FnMut(Crossing)) {
         if let IdentityIntent::OpenRow(key) = &intent
             && !self.pages
             && self.identity.as_ref().map(EndpointId::as_str) != Some(key.as_str())
@@ -722,7 +727,26 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
         // asked first; the surface's answer comes back as an act, and
         // Close without saving switches here as any choice does. The add
         // form's leaving asks in the form ([`Self::take_add_acts`]).
-        let outcome = decided.act(intent, self.surface.unsaved_edit());
+        // A notification's opening is held the same way, and goes on at
+        // `now`, which the act itself does not carry: Close without
+        // saving is answered by `discard_confirmed`, which carries
+        // whichever act the model holds.
+        let discarding = matches!(intent, IdentityIntent::DiscardChanges);
+        let outcome = if discarding {
+            decided.discard_confirmed(now)
+        } else {
+            decided.act(intent, self.surface.unsaved_edit())
+        };
+        if discarding
+            && matches!(
+                outcome,
+                FrontOutcome::Opening(_) | FrontOutcome::ShowChats | FrontOutcome::OpenSwitcher
+            )
+            && let Some(old) = self.identity.clone()
+        {
+            self.carry_opening(outcome, decided, &old, send);
+            return;
+        }
         // The list's opening is a settle moment, once per opening, and
         // only on a root that can add
         // (`opening_the_list_sends_one_settle_moment_per_opening`).
@@ -1535,19 +1559,36 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
         };
         let mut decided = self.model.identities().clone();
         let outcome = decided.open_notification(opened, self.surface.unsaved_edit(), now);
+        self.carry_opening(outcome, decided, &old, &mut send);
+        true
+    }
+
+    /// Carry out what the model decided of a notification's opening, on
+    /// `decided`, the copy it was decided on, and `old`, the identity in
+    /// front when it was asked: at the open itself
+    /// ([`Self::open_notification`]) or, held behind
+    /// `CardDiscardChanges`, when Close without saving answers it
+    /// ([`Self::identity_act`]).
+    fn carry_opening(
+        &mut self,
+        outcome: FrontOutcome,
+        mut decided: Identities,
+        old: &EndpointId,
+        send: &mut impl FnMut(Crossing),
+    ) {
         match outcome {
             FrontOutcome::Opening(transition) => {
                 self.model.identities_mut().discard_cancelled();
                 let switched_in = self
                     .held_endpoint(&transition.to)
-                    .is_some_and(|to| self.switch(&to, &mut send));
+                    .is_some_and(|to| self.switch(&to, &mut *send));
                 if !switched_in {
                     // Held by the list and with no model here: as a
                     // choice of such a row, nothing switches.
-                    return true;
+                    return;
                 }
                 *self.model.identities_mut() = decided;
-                if let Some((_, behind)) = self.behind.iter_mut().find(|(e, _)| *e == old) {
+                if let Some((_, behind)) = self.behind.iter_mut().find(|(e, _)| e == old) {
                     behind
                         .model
                         .identities_mut()
@@ -1566,7 +1607,6 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
             }
             _ => *self.model.identities_mut() = decided,
         }
-        true
     }
 
     /// Time passed to `now` (ms) for a notification's transition: the
@@ -3296,7 +3336,7 @@ mod tests {
         );
         side.hold(&[first(), second()], &first());
         let mut sent = Vec::new();
-        side.take_identity_acts(|c| sent.push(c));
+        side.take_identity_acts(0, |c| sent.push(c));
         assert_eq!(
             sent,
             [Crossing::Command {
@@ -3304,7 +3344,7 @@ mod tests {
                 command: Command::Reopen,
             }]
         );
-        side.take_identity_acts(|c| sent.push(c));
+        side.take_identity_acts(0, |c| sent.push(c));
         assert_eq!(sent.len(), 1, "taken once");
     }
 
@@ -3704,9 +3744,14 @@ mod tests {
 
     /// Act `intents` as the person, every crossing into the log.
     fn act(side: &mut ModelSide<Person, Nothing>, intents: Vec<IdentityIntent>) {
+        act_at(side, 0, intents);
+    }
+
+    /// As [`act`], at `now` (ms).
+    fn act_at(side: &mut ModelSide<Person, Nothing>, now: u64, intents: Vec<IdentityIntent>) {
         side.surface_mut().intents = intents;
         let log = side.surface().log.clone();
-        side.take_identity_acts(|c| {
+        side.take_identity_acts(now, |c| {
             let line = match c {
                 Crossing::Command { identity, command } => {
                     format!("command {} {command:?}", name(&identity))
@@ -3876,6 +3921,55 @@ mod tests {
         act(&mut side, vec![IdentityIntent::DiscardChanges]);
         assert_eq!(side.front(), Some(&first()), "no model: nothing switched");
         assert!(!side.model().identities().discard_asked(), "nothing held");
+    }
+
+    /// A notification of another identity opened over an unsaved card
+    /// edit is held behind the discard dialog; Close without saving, as
+    /// the surface answers it, carries the opening on as the open itself
+    /// does -- the switch in the switch's order, the transition under way
+    /// from the answer's moment -- and the dialog is gone; Keep editing
+    /// switches nothing and drops it. Mutations: `identity_act` taking
+    /// Close without saving as `act` -- no `front second`, the dialog
+    /// held; `carry_opening` not switching -- the same; the answer's `now`
+    /// replaced by 0 -- the transition's end is wrong.
+    #[test]
+    fn close_without_saving_carries_on_a_held_notification_opening() {
+        let log: Log = std::rc::Rc::default();
+        let mut side = person_side(&log);
+        side.surface_mut().unsaved = true;
+        assert!(open(
+            &mut side,
+            NotificationOpened::Identity(key_of(&second())),
+            5
+        ));
+        assert!(side.model().identities().discard_asked(), "asked");
+        assert!(log.borrow().iter().all(|l| !l.starts_with("front")));
+        assert_eq!(side.front(), Some(&first()), "held");
+
+        act_at(&mut side, 1_000, vec![IdentityIntent::DiscardChanges]);
+        assert_eq!(side.front(), Some(&second()), "carried on");
+        assert!(
+            log.borrow().iter().any(|l| l == "front second"),
+            "crossed: {:?}",
+            log.borrow()
+        );
+        assert!(!side.model().identities().discard_asked(), "dialog gone");
+        assert!(side.model().identities().is_opening(), "transition begun");
+        let ends = side.opening_turn(1_000).expect("it ends");
+        assert!(ends > 1_000, "begun at the answer's moment, not before");
+
+        let log2: Log = std::rc::Rc::default();
+        let mut kept = person_side(&log2);
+        kept.surface_mut().unsaved = true;
+        assert!(open(
+            &mut kept,
+            NotificationOpened::Identity(key_of(&second())),
+            5
+        ));
+        act_at(&mut kept, 1_000, vec![IdentityIntent::KeepEditing]);
+        assert_eq!(kept.front(), Some(&first()), "no switch");
+        assert!(!kept.model().identities().discard_asked(), "dialog gone");
+        assert!(log2.borrow().iter().all(|l| !l.starts_with("front")));
     }
 
     /// The acts that switch nothing change what the front's model shows
@@ -4679,7 +4773,7 @@ mod tests {
             IdentityIntent::OpenIdentities,
             IdentityIntent::OpenRow(key_of(page)),
         ];
-        side.take_identity_acts(|_| {});
+        side.take_identity_acts(0, |_| {});
         side
     }
 
@@ -4699,7 +4793,7 @@ mod tests {
                 IdentityIntent::OpenIdentities,
                 IdentityIntent::OpenRow(key_of(key)),
             ];
-            side.take_identity_acts(|_| {});
+            side.take_identity_acts(0, |_| {});
             side.model().identities().identity_page().map(|p| p.key)
         };
         assert_eq!(open(&mut side, &second()), None, "none behind");
@@ -4707,7 +4801,7 @@ mod tests {
         assert!(side.surface().drawn.is_empty(), "no page drawn");
         assert_eq!(open(&mut side, &first()), Some(key_of(&first())), "its own");
         side.surface_mut().intents = vec![IdentityIntent::ClosePage];
-        side.take_identity_acts(|_| {});
+        side.take_identity_acts(0, |_| {});
         side.carries_pages(true);
         assert_eq!(open(&mut side, &second()), Some(key_of(&second())));
     }
