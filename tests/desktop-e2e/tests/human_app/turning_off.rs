@@ -41,7 +41,7 @@ const OFF: &str = "cannot send or receive right now.";
 
 /// The daemon's endpoint list, read on one admin port the wait holds,
 /// reopened when its daemon went away, until `done` holds.
-async fn until_views(
+pub(crate) async fn until_views(
     home: &Home,
     what: &str,
     done: impl Fn(&[EndpointAdminView]) -> bool,
@@ -78,7 +78,7 @@ async fn until_views(
 }
 
 /// `id`'s row in `views`.
-fn view<'v>(views: &'v [EndpointAdminView], id: &EndpointId) -> &'v EndpointAdminView {
+pub(crate) fn view<'v>(views: &'v [EndpointAdminView], id: &EndpointId) -> &'v EndpointAdminView {
     views
         .iter()
         .find(|v| &v.endpoint == id)
