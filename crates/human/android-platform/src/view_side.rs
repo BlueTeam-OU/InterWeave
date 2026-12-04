@@ -28,7 +28,7 @@
 //! none (`an_update_reaches_the_model_of_the_identity_it_names`).
 
 use interweave_human_app_core::{
-    AddAct, Command, Crossing, Failure, ModelSide, Opener, Surface, Update,
+    AddAct, Command, Crossing, Failure, IdentityAct, ModelSide, Opener, Surface, Update,
 };
 use interweave_human_ui_model::{ConnectPhase, HeldIdentity, HeldProblem, StartBusy};
 use interweave_transport_api::EndpointId;
@@ -44,6 +44,14 @@ pub struct ListingFailed;
 /// the struct holds no more flags than its lint allows.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Adds {
+    Not,
+    Yes,
+}
+
+/// Whether the root carries out Remove and Make default
+/// ([`ViewSide::changing`]).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Changes {
     Not,
     Yes,
 }
@@ -109,6 +117,13 @@ pub struct ViewSide<S: Surface, O: Opener> {
     /// Whether this root draws the add form and the pages of identities
     /// behind the front ([`Self::adding`]): every model made here is told.
     adds: Adds,
+    /// Whether this root carries out Remove and Make default
+    /// ([`Self::changing`]): every model made here is told.
+    changes: Changes,
+    /// What the identity acts came to, as classes for the platform log,
+    /// until the root takes them ([`Self::take_change_classes`]); at most
+    /// [`ADD_CLASS_CAP`], the oldest going.
+    change_classes: Vec<&'static str>,
     /// An [`AddAct::Left`] no facade took, the form having been left
     /// while the service did not run: sent first at the next start.
     left_owed: bool,
@@ -142,6 +157,8 @@ impl<S: Surface, O: Opener> ViewSide<S, O> {
             migrated_acknowledged: false,
             add_classes: Vec::new(),
             adds: Adds::Not,
+            changes: Changes::Not,
+            change_classes: Vec::new(),
             left_owed: false,
             photo_owed: None,
         }
@@ -157,6 +174,19 @@ impl<S: Surface, O: Opener> ViewSide<S, O> {
     pub fn adding(mut self) -> Self {
         self.adds = Adds::Yes;
         Self::told_adds(&mut self.side);
+        self
+    }
+
+    /// This root carries out Remove and Make default, as the desktop's
+    /// does (`ModelSide::can_change`): the roster behind the hub is given
+    /// its add factory, which `Roster::change` needs. The model now shown
+    /// and every model made after it is told, so none draws an item it
+    /// cannot carry out
+    /// (`every_model_made_can_change_once_the_root_says_it_changes`).
+    #[must_use]
+    pub fn changing(mut self) -> Self {
+        self.changes = Changes::Yes;
+        self.side.can_change(true);
         self
     }
 
@@ -180,6 +210,9 @@ impl<S: Surface, O: Opener> ViewSide<S, O> {
         let mut side = (self.fresh)();
         if self.adds == Adds::Yes {
             Self::told_adds(&mut side);
+        }
+        if self.changes == Changes::Yes {
+            side.can_change(true);
         }
         if let Some(held) = &self.held {
             side.hold(&held.held, &held.front);
@@ -286,6 +319,19 @@ impl<S: Surface, O: Opener> ViewSide<S, O> {
                 // The form and the list show it, as on the desktop.
                 self.side.add_told(told);
             }
+            ToView::Identity(told) => {
+                if self.change_classes.len() == ADD_CLASS_CAP {
+                    self.change_classes.remove(0);
+                }
+                // The class alone, never the identity, its alias or the
+                // card's name (app-core's
+                // `every_identity_told_class_names_no_id_alias_or_name`).
+                self.change_classes.push(told.class());
+                // After the held list it lands on, in the order told: a
+                // Remove done, a leaving and the profile's facts reach
+                // the models as on the desktop.
+                self.side.change_told(told);
+            }
             ToView::Identities(identities) => {
                 if let Err(problem) = self.side.held_changed(&identities) {
                     self.held_refused = Some(problem);
@@ -357,6 +403,45 @@ impl<S: Surface, O: Opener> ViewSide<S, O> {
     /// since the last call, in order, for the platform log.
     pub fn take_add_classes(&mut self) -> Vec<&'static str> {
         std::mem::take(&mut self.add_classes)
+    }
+
+    /// The classes of what the identity acts came to since the last
+    /// call, in order, for the platform log; also an act no facade took.
+    pub fn take_change_classes(&mut self) -> Vec<&'static str> {
+        std::mem::take(&mut self.change_classes)
+    }
+
+    /// What the person did that changes an identity -- the Remove
+    /// dialog's opening, its Remove, Make default and their Undo --
+    /// taken as the desktop's pump takes it
+    /// (`ModelSide::take_identity_change_acts`) and handed to `send` --
+    /// the hub's [`identity_act`](crate::Hub::identity_act) -- in the
+    /// person's order. True when one was handed back, and the rest not
+    /// sent: no facade takes them. A root that does not change sends
+    /// none (`a_root_that_cannot_change_sends_no_identity_act`).
+    ///
+    /// An act no facade took is dropped, not owed to the next facade: a
+    /// Remove the person pressed when nothing ran is not one they would
+    /// have pressed at the start that follows, and the model it was
+    /// pressed on is made again at that start. The drop is logged by
+    /// class ([`Self::take_change_classes`];
+    /// `an_identity_act_no_facade_took_is_dropped_and_not_owed_to_the_next`).
+    pub fn take_identity_change_acts(
+        &mut self,
+        mut send: impl FnMut(IdentityAct) -> Result<(), IdentityAct>,
+    ) -> bool {
+        let mut stopped = false;
+        for act in self.side.take_identity_change_acts() {
+            if !stopped && send(act).is_err() {
+                stopped = true;
+                if self.change_classes.len() == ADD_CLASS_CAP {
+                    self.change_classes.remove(0);
+                }
+                self.change_classes
+                    .push("an identity act found no running network service");
+            }
+        }
+        stopped
     }
 
     /// Hand what the person did with the add form or the list of
@@ -648,7 +733,7 @@ impl<S: Surface, O: Opener> ViewSide<S, O> {
 
 #[cfg(test)]
 mod tests {
-    use interweave_human_app_core::{AddTold, Update};
+    use interweave_human_app_core::{AddTold, IdentityTold, Update};
     use interweave_human_chat_protocol::{HumanChatV2, MessageKind};
     use interweave_human_client_api::{ClientEvent, Origin, Received, SessionState};
     use interweave_human_core::RowId;
@@ -2300,12 +2385,19 @@ mod tests {
     }
 
     fn forming(adds: bool) -> (ViewSide<Forming, Blank>, Pressed) {
+        forming_with(adds, false)
+    }
+
+    fn forming_with(adds: bool, changes: bool) -> (ViewSide<Forming, Blank>, Pressed) {
         let pressed: Pressed = Pressed::default();
         let made = std::rc::Rc::clone(&pressed);
         let mut side =
             ViewSide::new(move || ModelSide::new(Forming(std::rc::Rc::clone(&made)), Blank));
         if adds {
             side = side.adding();
+        }
+        if changes {
+            side = side.changing();
         }
         let both = Held {
             held: vec![me(), other()],
@@ -2434,6 +2526,137 @@ mod tests {
                 "running {running}: {sent:?}"
             );
         }
+    }
+
+    /// The Remove dialog opened on the other identity and Remove pressed.
+    fn press_remove(pressed: &Pressed) {
+        let key = interweave_human_ui_model::IdentityKey::new(other().as_str());
+        pressed
+            .borrow_mut()
+            .0
+            .extend([IdentityIntent::Remove(key), IdentityIntent::RemoveConfirm]);
+    }
+
+    /// The identity acts the presses came to, as the hub carried them to
+    /// the facade whose queue the test reads.
+    fn sent_changes(
+        side: &mut ViewSide<Forming, Blank>,
+        hub: &crate::Hub,
+        rx: &mut tokio::sync::mpsc::UnboundedReceiver<crate::ToFacade>,
+    ) -> Vec<IdentityAct> {
+        side.take_identity_acts(|_| Ok(()));
+        assert!(
+            !side.take_identity_change_acts(|act| hub.identity_act(act)),
+            "a facade took them"
+        );
+        let mut sent = Vec::new();
+        while let Ok(message) = rx.try_recv() {
+            if let crate::ToFacade::Identity { act, .. } = message {
+                sent.push(act);
+            }
+        }
+        sent
+    }
+
+    /// A root that does not say it changes identities sends no identity
+    /// act, whatever was pressed. Mutation: `new` turning `can_change`
+    /// on -- the assert fails.
+    #[test]
+    fn a_root_that_cannot_change_sends_no_identity_act() {
+        let hub = crate::Hub::new();
+        let mut rx = hub_holding_two(&hub);
+        let (mut side, pressed) = forming_with(true, false);
+        press_remove(&pressed);
+        assert!(sent_changes(&mut side, &hub, &mut rx).is_empty());
+    }
+
+    /// Every model made -- at a start, a stop, a start again -- can change
+    /// identities once the root says so: Remove sends the dialog's opening
+    /// and the Remove, in the person's order, after each. Mutation: `made`
+    /// not telling the model it makes -- the later rounds send nothing.
+    #[test]
+    fn every_model_made_can_change_once_the_root_says_it_changes() {
+        let hub = crate::Hub::new();
+        let mut rx = hub_holding_two(&hub);
+        let (mut side, pressed) = forming_with(true, true);
+        for running in [true, false, true] {
+            side.apply(ToView::Running(running)).expect("applied");
+            side.apply(ToView::Identities(rows(&[
+                (me(), "mine"),
+                (other(), "work"),
+            ])))
+            .expect("applied");
+            press_remove(&pressed);
+            assert_eq!(
+                sent_changes(&mut side, &hub, &mut rx),
+                [
+                    IdentityAct::RemoveAsked(other()),
+                    IdentityAct::Remove(other())
+                ],
+                "running {running}"
+            );
+        }
+    }
+
+    /// An identity act no facade took is dropped, the rest of its batch
+    /// not sent, and none is owed to a facade that starts later; the drop
+    /// is logged by class. Mutation (as run): `take_identity_change_acts`
+    /// going on after a handed-back act -- the count assert fails.
+    #[test]
+    fn an_identity_act_no_facade_took_is_dropped_and_not_owed_to_the_next() {
+        let nobody = crate::Hub::new();
+        let (mut side, pressed) = forming_with(true, true);
+        press_remove(&pressed);
+        side.take_identity_acts(|_| Ok(()));
+        let mut offered = 0;
+        let handed_back = side.take_identity_change_acts(|act| {
+            offered += 1;
+            nobody.identity_act(act)
+        });
+        assert!(handed_back, "handed back");
+        assert_eq!(offered, 1, "the rest of the batch not sent");
+        assert_eq!(
+            side.take_change_classes(),
+            ["an identity act found no running network service"]
+        );
+
+        let mut rx = hub_holding_two(&nobody);
+        assert!(sent_changes(&mut side, &nobody, &mut rx).is_empty());
+        assert!(rx.try_recv().is_err(), "nothing carried into the next");
+    }
+
+    /// The profile's facts a facade tells reach the model, so the bound on
+    /// adding is counted from the endpoint list, not from the identities
+    /// held: two held and a list of 64 endpoints open no Add; before any
+    /// list the held count is the bound. Mutation: `apply` not handing the
+    /// told to the model -- the second assert fails.
+    #[test]
+    fn a_profile_told_makes_the_endpoint_list_the_bound() {
+        use interweave_human_ui_model::{IDENTITY_CAP, IdentityKey, ProfileEndpoint, ProfileFacts};
+        let (mut side, _pressed) = forming_with(true, true);
+        assert!(
+            side.side().model().identities().can_add(),
+            "no list: held count"
+        );
+        let endpoints = (0..IDENTITY_CAP)
+            .map(|n| ProfileEndpoint {
+                key: IdentityKey::new(format!("route-{n}")),
+                on: true,
+            })
+            .collect();
+        side.apply(ToView::Identity(IdentityTold::Profile(ProfileFacts {
+            endpoints,
+            default: None,
+        })))
+        .expect("applied");
+        assert!(
+            !side.side().model().identities().can_add(),
+            "64 endpoints listed, two held"
+        );
+        assert_eq!(
+            side.take_change_classes(),
+            [IdentityTold::Profile(ProfileFacts::default()).class()]
+        );
     }
 
     /// The form as the front's model shows it.

@@ -21,7 +21,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, SyncSender, TrySendError};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use interweave_human_app_core::{AddAct, AddTold, Command, Crossing, ParkedForm, Update};
+use interweave_human_app_core::{
+    AddAct, AddTold, Command, Crossing, IdentityAct, IdentityTold, ParkedForm, Update,
+};
 use interweave_human_ui_model::{HeldIdentity, StartBusy, UnlockFacts};
 use interweave_transport_api::EndpointId;
 
@@ -67,6 +69,18 @@ pub enum ToFacade {
     /// carried out in the order it was sent among the commands and
     /// switches (`Facade::add`).
     Add(AddAct),
+    /// What the person did that changes an identity -- the Remove
+    /// dialog's opening, its Remove, Make default or its Undo -- and when
+    /// the hub took it from the view, which is the press's moment: the
+    /// roster judges how long the act waited in this queue from it
+    /// (`Roster::change`), so it is stamped here and never when the
+    /// facade takes it up.
+    Identity {
+        /// The act.
+        act: IdentityAct,
+        /// When the hub took it.
+        asked: std::time::Instant,
+    },
 }
 
 /// What a view is sent.
@@ -92,6 +106,11 @@ pub enum ToView {
     /// What came of the add form's acts and of the settles
     /// ([`AddTold`]), in the order the facade told it.
     Add(AddTold),
+    /// What came of the identity acts ([`IdentityTold`]: a Remove's
+    /// count and end, a default set, an identity that left, the profile's
+    /// facts), in the order the facade told it, after the held list of
+    /// the same turn ([`ToView::Identities`]).
+    Identity(IdentityTold),
     /// The held identities as their rows read now -- name, alias, state,
     /// unread -- told by the facade at its start and after a turn that
     /// changed them (app-core's `Facade::held_identities`), and to a view
@@ -287,6 +306,11 @@ struct Slot {
     /// viewer. At most [`ADD_TOLD_CAP`]; past it the oldest goes
     /// (`add_told_kept_with_no_viewer_is_handed_to_the_next_view_once`).
     adds: Vec<AddTold>,
+    /// The same for what the facade told of an identity act while no view
+    /// took it, kept and cleared as `adds` is, at most
+    /// [`IDENTITY_TOLD_CAP`]
+    /// (`identity_told_kept_with_no_viewer_is_handed_to_the_next_view_once`).
+    identity_tolds: Vec<IdentityTold>,
     /// How many views have attached in this process: the attached one's
     /// number, while one is.
     attaches: u64,
@@ -301,6 +325,9 @@ struct Slot {
 
 /// How many add tolds the hub keeps for a view not attached yet.
 const ADD_TOLD_CAP: usize = 32;
+
+/// How many identity tolds the hub keeps for a view not attached yet.
+const IDENTITY_TOLD_CAP: usize = 32;
 
 impl Default for Slot {
     fn default() -> Self {
@@ -319,6 +346,7 @@ impl Default for Slot {
             refused: None,
             migrated_acknowledged: false,
             adds: Vec::new(),
+            identity_tolds: Vec::new(),
             attaches: 0,
             form_view: 0,
         }
@@ -686,6 +714,9 @@ impl Hub {
         for told in std::mem::take(&mut slot.adds) {
             viewer.send(ToView::Add(told));
         }
+        for told in std::mem::take(&mut slot.identity_tolds) {
+            viewer.send(ToView::Identity(told));
+        }
         viewer.send(ToView::NetworkAccess(slot.network));
         viewer.send(ToView::AuthenticationNeeded(slot.authentication));
         if let Some(answer) = slot.store {
@@ -770,7 +801,7 @@ impl Hub {
         match self.to_facade(ToFacade::Command { identity, command }) {
             Ok(()) => Ok(()),
             Err(ToFacade::Command { command, .. }) => Err(command),
-            Err(ToFacade::Front(_) | ToFacade::Add(_)) => {
+            Err(ToFacade::Front(_) | ToFacade::Add(_) | ToFacade::Identity { .. }) => {
                 unreachable!("handed back as it was sent")
             }
         }
@@ -792,6 +823,28 @@ impl Hub {
         match self.to_facade(ToFacade::Add(act)) {
             Ok(()) => Ok(()),
             Err(ToFacade::Add(act)) => Err(act),
+            Err(_) => unreachable!("handed back as it was sent"),
+        }
+    }
+
+    /// Hand an identity act -- Remove, Make default, their dialogs and
+    /// Undo -- to the facade that takes commands, in the order sent among
+    /// the commands, switches and add acts, stamped with the moment it is
+    /// taken (the press's, [`ToFacade::Identity`]).
+    ///
+    /// Handed back, never kept, when no facade takes it: an act is for
+    /// the facade serving when it was sent, as a Create is
+    /// (`an_identity_act_with_no_facade_is_handed_back_and_not_carried_into_a_later_one`).
+    ///
+    /// # Errors
+    /// The act, when no facade takes it.
+    pub fn identity_act(&self, act: IdentityAct) -> Result<(), IdentityAct> {
+        match self.to_facade(ToFacade::Identity {
+            act,
+            asked: std::time::Instant::now(),
+        }) {
+            Ok(()) => Ok(()),
+            Err(ToFacade::Identity { act, .. }) => Err(act),
             Err(_) => unreachable!("handed back as it was sent"),
         }
     }
@@ -823,7 +876,7 @@ impl Hub {
         if let Err(back) = sender.send(ToFacade::Front(to.clone())) {
             return match back.0 {
                 ToFacade::Front(to) => Err(Crossing::Front(to)),
-                ToFacade::Command { .. } | ToFacade::Add(_) => {
+                ToFacade::Command { .. } | ToFacade::Add(_) | ToFacade::Identity { .. } => {
                     unreachable!("handed back as it was sent")
                 }
             };
@@ -1055,6 +1108,7 @@ impl Hub {
         slot.identities = None;
         // Likewise: a retired facade's tolds are not the next one's.
         slot.adds.clear();
+        slot.identity_tolds.clear();
         if let Some(viewer) = slot.viewer.as_mut() {
             // Listed again from the new facade's first turn: rows the
             // last one showed may have changed while none ran.
@@ -1142,6 +1196,30 @@ impl Hub {
             slot.adds.remove(0);
         }
         slot.adds.push(kept);
+    }
+
+    /// Facade `generation` tells what came of an identity act: to the
+    /// attached view, or kept for the next to attach when none takes it;
+    /// refused unless it is the hub's current facade.
+    pub(crate) fn identity_told(&self, generation: u64, told: IdentityTold) {
+        let commands = self.commands();
+        if !commands.current(generation) {
+            return;
+        }
+        let mut slot = self.slot();
+        let kept = told.clone();
+        if slot
+            .viewer
+            .as_ref()
+            .is_some_and(|v| v.send(ToView::Identity(told)))
+        {
+            return;
+        }
+        slot.viewer = None;
+        if slot.identity_tolds.len() == IDENTITY_TOLD_CAP {
+            slot.identity_tolds.remove(0);
+        }
+        slot.identity_tolds.push(kept);
     }
 
     /// Facade `generation` could not list the store for an identity it
@@ -1940,6 +2018,150 @@ mod tests {
         assert!(
             adds_in(&after.take()).is_empty(),
             "a retired facade's told is not the next one's"
+        );
+    }
+
+    fn identity_tolds_in(taken: &[ToView]) -> Vec<IdentityTold> {
+        taken
+            .iter()
+            .filter_map(|t| match t {
+                ToView::Identity(told) => Some(told.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn counted(count: u64) -> IdentityTold {
+        IdentityTold::RemoveCount {
+            identity: me(),
+            count,
+        }
+    }
+
+    /// An identity act crosses in the order sent among commands, switches
+    /// and add acts, carrying the act it was given, and is handed back
+    /// whole once no facade takes it; one handed back is not carried into
+    /// a facade that starts later, as a Create is not. Mutation (as
+    /// run): `Hub::identity_act` answering `Ok` for an act no facade took
+    /// -- the first assert fails.
+    #[test]
+    fn an_identity_act_with_no_facade_is_handed_back_and_not_carried_into_a_later_one() {
+        let hub = Hub::new();
+        assert_eq!(
+            hub.identity_act(IdentityAct::Remove(me())),
+            Err(IdentityAct::Remove(me())),
+            "no facade runs"
+        );
+        let (commands, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let g = hub.started(commands, held());
+        assert_eq!(hub.command(None, Command::Reopen), Ok(()));
+        assert_eq!(hub.identity_act(IdentityAct::RemoveAsked(me())), Ok(()));
+        assert_eq!(hub.add(AddAct::Opened), Ok(()));
+        assert_eq!(hub.identity_act(IdentityAct::MakeDefault(me())), Ok(()));
+        // The stamp is the clock's, so the order is read without it.
+        let mut shape = Vec::new();
+        while let Ok(message) = rx.try_recv() {
+            shape.push(match message {
+                ToFacade::Command { .. } => "command".to_owned(),
+                ToFacade::Add(_) => "add".to_owned(),
+                ToFacade::Front(_) => "front".to_owned(),
+                ToFacade::Identity { act, .. } => format!("{act:?}"),
+            });
+        }
+        assert_eq!(
+            shape,
+            [
+                "command".to_owned(),
+                format!("{:?}", IdentityAct::RemoveAsked(me())),
+                "add".to_owned(),
+                format!("{:?}", IdentityAct::MakeDefault(me())),
+            ]
+        );
+        hub.retire(g);
+        assert_eq!(
+            hub.identity_act(IdentityAct::Remove(me())),
+            Err(IdentityAct::Remove(me())),
+            "the facade is retired"
+        );
+        let (later, mut later_rx) = tokio::sync::mpsc::unbounded_channel();
+        hub.started(later, held());
+        assert!(
+            later_rx.try_recv().is_err(),
+            "an act handed back is not carried into the next facade"
+        );
+    }
+
+    /// An identity told while no view is attached is handed to the view
+    /// that attaches next, in the order told, once; one told to an
+    /// attached view is not kept; what waits is bounded, the oldest going;
+    /// a retired facade's is not the next one's, and a facade no longer
+    /// the hub's tells nothing. Mutations (as run): no bound -- the
+    /// "bounded" assert fails; `say_running` not clearing them -- the
+    /// retired-facade assert fails; `identity_told` not asking the
+    /// generation -- the retired-facade assert fails.
+    #[test]
+    fn identity_told_kept_with_no_viewer_is_handed_to_the_next_view_once() {
+        let hub = Hub::new();
+        let (commands, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let g = hub.started(commands, held());
+        hub.identity_told(g, counted(1));
+        hub.identity_told(g, counted(2));
+        let mut first = hub.attach(Arc::new(|| {}));
+        assert_eq!(
+            identity_tolds_in(&first.take()),
+            [counted(1), counted(2)],
+            "told once, in order"
+        );
+        let mut second = hub.attach(Arc::new(|| {}));
+        assert!(
+            identity_tolds_in(&second.take()).is_empty(),
+            "not told again"
+        );
+        hub.identity_told(g, counted(3));
+        assert_eq!(
+            identity_tolds_in(&second.take()),
+            [counted(3)],
+            "told live, in order with the rest"
+        );
+        let mut third = hub.attach(Arc::new(|| {}));
+        assert!(
+            identity_tolds_in(&third.take()).is_empty(),
+            "a live told is not kept"
+        );
+
+        drop(third);
+        for count in 0..=u64::try_from(IDENTITY_TOLD_CAP).expect("small") {
+            hub.identity_told(g, counted(count));
+        }
+        let mut late = hub.attach(Arc::new(|| {}));
+        let kept = identity_tolds_in(&late.take());
+        assert_eq!(kept.len(), IDENTITY_TOLD_CAP, "bounded");
+        assert_eq!(kept[0], counted(1), "the oldest went");
+        assert_eq!(
+            kept.last(),
+            Some(&counted(u64::try_from(IDENTITY_TOLD_CAP).expect("small"))),
+            "the newest stayed"
+        );
+
+        drop(late);
+        hub.identity_told(g, counted(7));
+        hub.retire(g);
+        let (commands, _rx2) = tokio::sync::mpsc::unbounded_channel();
+        let next = hub.started(commands, held());
+        hub.identity_told(g, counted(8));
+        let mut after = hub.attach(Arc::new(|| {}));
+        assert!(
+            identity_tolds_in(&after.take()).is_empty(),
+            "a retired facade's told is not the next one's"
+        );
+        drop(after);
+        hub.identity_told(next, counted(9));
+        hub.identity_told(g, counted(10));
+        let mut last = hub.attach(Arc::new(|| {}));
+        assert_eq!(
+            identity_tolds_in(&last.take()),
+            [counted(9)],
+            "only the current generation's"
         );
     }
 

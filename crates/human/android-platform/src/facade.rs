@@ -134,11 +134,15 @@ impl FacadeNote {
 /// switch brings `to` in front and answers nothing; a row it could not
 /// write is told to `note`, once per switch
 /// (`a_command_runs_as_the_identity_it_names_else_the_front`,
-/// `a_switch_answers_nothing_and_says_an_unwritten_row`).
+/// `a_switch_answers_nothing_and_says_an_unwritten_row`). An identity act
+/// is carried out by the roster as asked at the moment the hub stamped it,
+/// read on the loop's clock, which `start` is the zero of
+/// (`an_identity_act_is_carried_to_the_facade_stamped_on_the_loops_clock`).
 async fn carry<F: Facade>(
     facade: &mut F,
     message: ToFacade,
     now: u64,
+    start: Instant,
     note: &dyn Fn(FacadeNote),
 ) -> Routed {
     match message {
@@ -159,6 +163,27 @@ async fn carry<F: Facade>(
             facade.add(act, now);
             Vec::new()
         }
+        ToFacade::Identity { act, asked } => {
+            let asked_at =
+                u64::try_from(asked.saturating_duration_since(start).as_millis()).unwrap_or(0);
+            facade.change(act, asked_at, now).await;
+            Vec::new()
+        }
+    }
+}
+
+/// Tell the hub the held identities' rows when the facade says they
+/// changed since it last told them, then what came of the identity acts
+/// since last asked: after the list, so a Remove done, an identity that
+/// left and a default set land on the list as it now is
+/// (`ModelSide::change_told`;
+/// `what_came_of_an_identity_act_is_told_after_the_held_list`).
+fn tell_identities<F: Facade>(facade: &mut F, hub: &Hub, generation: u64) {
+    if let Some(identities) = facade.held_identities() {
+        hub.identities(generation, identities);
+    }
+    for told in facade.take_change_told() {
+        hub.identity_told(generation, told);
     }
 }
 
@@ -439,9 +464,7 @@ impl FacadeLoop {
                         // first wait, and then after each round of commands
                         // and its turn, either of which may change them
                         // (`the_view_is_told_the_identities_at_start_and_on_change_alone`).
-                        if let Some(identities) = facade.held_identities() {
-                            hub.identities(generation, identities);
-                        }
+                        tell_identities(facade, &hub, generation);
                         // A close is taken first when both are ready: what
                         // was accepted before it is carried out by the
                         // close's own drain below, never dropped.
@@ -486,7 +509,7 @@ impl FacadeLoop {
                             if matches!(message, ToFacade::Command { .. }) {
                                 hub.before_command();
                             }
-                            let routed = carry(facade, message, now(), &note).await;
+                            let routed = carry(facade, message, now(), start, &note).await;
                             tell_held_more(facade, &hub, generation);
                             publish(routed);
                         }
@@ -507,6 +530,9 @@ impl FacadeLoop {
                             publish(routed);
                         }
                     }
+                    // What the drain of a close carried out told rows and
+                    // answers the top of the loop was not reached for.
+                    tell_identities(facade, &hub, generation);
                     facade.close().await;
                 });
                 hub.park_form(generation, facade.park_form());
@@ -577,13 +603,15 @@ mod closing_tests {
     use super::{FacadeLoop, FacadeNote, HeldState, carry, closing};
     use crate::hub::{Held, Hub, ToFacade};
     use interweave_human_app_core::{
-        AddAct, AddTold, Command, Facade, Routed, Start, SwitchOutcome, Update,
+        AddAct, AddTold, Command, Facade, IdentityAct, IdentityTold, Routed, Start, SwitchOutcome,
+        Update,
     };
     use interweave_human_store::StoreError;
     use interweave_human_ui_model::HeldIdentity;
     use interweave_transport_api::EndpointId;
     use std::cell::RefCell;
     use std::sync::{Arc, Mutex};
+    use std::time::{Duration, Instant};
 
     fn me() -> EndpointId {
         interweave_test_support::endpoint_keys::endpoint_id("human")
@@ -628,6 +656,11 @@ mod closing_tests {
         told: Vec<AddTold>,
         /// The add acts carried out.
         added: Vec<AddAct>,
+        /// The identity acts carried out, with when they were asked and
+        /// taken up.
+        changed: Vec<(IdentityAct, u64, u64)>,
+        /// What came of identity acts, since asked.
+        change_told: Vec<IdentityTold>,
         /// How many turns it took.
         turned: Arc<std::sync::atomic::AtomicUsize>,
         /// A command blocks the thread: it says so on the first and waits
@@ -660,6 +693,8 @@ mod closing_tests {
                 more: Vec::new(),
                 told: Vec::new(),
                 added: Vec::new(),
+                changed: Vec::new(),
+                change_told: Vec::new(),
                 turned: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
                 blocks: None,
                 events: Arc::new(Mutex::new(Vec::new())),
@@ -701,6 +736,18 @@ mod closing_tests {
         }
         fn stop_serving(&mut self) {
             self.events.lock().expect("unpoisoned").push("stop_serving");
+        }
+        fn change(
+            &mut self,
+            act: IdentityAct,
+            asked_at: u64,
+            now: u64,
+        ) -> impl Future<Output = ()> {
+            self.changed.push((act, asked_at, now));
+            std::future::ready(())
+        }
+        fn take_change_told(&mut self) -> Vec<IdentityTold> {
+            std::mem::take(&mut self.change_told)
         }
         fn take_add_told(&mut self) -> Vec<AddTold> {
             std::mem::take(&mut self.told)
@@ -908,6 +955,11 @@ mod closing_tests {
         let _ = facade.close(std::time::Duration::from_secs(5));
     }
 
+    /// The loop's clock zero, for the tests that read no stamp.
+    fn start() -> Instant {
+        Instant::now()
+    }
+
     fn run<T>(future: impl std::future::Future<Output = T>) -> T {
         tokio::runtime::Builder::new_current_thread()
             .build()
@@ -934,16 +986,22 @@ mod closing_tests {
         let mut facade = Recorder::new(vec![me(), other()], other());
         let said = RefCell::new(Vec::new());
         let note = |n| said.borrow_mut().push(n);
-        let answered = run(carry(&mut facade, command(None), 0, &note));
+        let answered = run(carry(&mut facade, command(None), 0, start(), &note));
         assert_eq!(
             answered,
             vec![(other(), vec![Update::Done(Command::Reopen)])],
             "as the front"
         );
-        let answered = run(carry(&mut facade, command(Some(me())), 0, &note));
+        let answered = run(carry(&mut facade, command(Some(me())), 0, start(), &note));
         assert_eq!(answered, vec![(me(), vec![Update::Done(Command::Reopen)])]);
         let stranger = interweave_test_support::endpoint_keys::endpoint_id("stranger");
-        let answered = run(carry(&mut facade, command(Some(stranger)), 0, &note));
+        let answered = run(carry(
+            &mut facade,
+            command(Some(stranger)),
+            0,
+            start(),
+            &note,
+        ));
         assert!(answered.is_empty(), "not held: nothing answered");
         assert_eq!(
             facade.ran,
@@ -964,9 +1022,18 @@ mod closing_tests {
         facade.unwritable = true;
         let said = RefCell::new(Vec::new());
         let note = |n| said.borrow_mut().push(n);
-        assert!(run(carry(&mut facade, ToFacade::Front(me()), 0, &note)).is_empty());
+        assert!(run(carry(&mut facade, ToFacade::Front(me()), 0, start(), &note)).is_empty());
         assert!(said.borrow().is_empty(), "unchanged: nothing said");
-        assert!(run(carry(&mut facade, ToFacade::Front(other()), 0, &note)).is_empty());
+        assert!(
+            run(carry(
+                &mut facade,
+                ToFacade::Front(other()),
+                0,
+                start(),
+                &note
+            ))
+            .is_empty()
+        );
         assert_eq!(facade.fronted, vec![me(), other()]);
         assert_eq!(facade.front, other());
         assert_eq!(*said.borrow(), vec![FacadeNote::FrontUnremembered]);
@@ -985,10 +1052,93 @@ mod closing_tests {
             surname: None,
             photo: None,
         };
-        assert!(run(carry(&mut facade, ToFacade::Add(AddAct::Opened), 0, &note)).is_empty());
-        assert!(run(carry(&mut facade, ToFacade::Add(act.clone()), 0, &note)).is_empty());
+        let add = |facade: &mut Recorder, act| {
+            run(carry(facade, ToFacade::Add(act), 0, start(), &note)).is_empty()
+        };
+        assert!(add(&mut facade, AddAct::Opened));
+        assert!(add(&mut facade, act.clone()));
         assert_eq!(facade.added, vec![AddAct::Opened, act]);
         assert!(facade.ran.is_empty(), "an add act runs no command");
+    }
+
+    /// An identity act is carried to the facade as the act itself with the
+    /// moment the hub stamped it on the loop's clock -- not the moment the
+    /// loop takes it up -- and the clock it is taken up on, answering
+    /// nothing. Mutations: the arm dropping the act fails the `changed`
+    /// assert; `asked_at` read as `now` fails the stamp assert.
+    #[test]
+    fn an_identity_act_is_carried_to_the_facade_stamped_on_the_loops_clock() {
+        let mut facade = Recorder::new(vec![me()], me());
+        let note = |_| {};
+        let zero = Instant::now();
+        let asked = zero + Duration::from_millis(1_500);
+        let carried = run(carry(
+            &mut facade,
+            ToFacade::Identity {
+                act: IdentityAct::MakeDefault(me()),
+                asked,
+            },
+            4_000,
+            zero,
+            &note,
+        ));
+        assert!(carried.is_empty());
+        assert_eq!(
+            facade.changed,
+            vec![(IdentityAct::MakeDefault(me()), 1_500, 4_000)]
+        );
+        assert!(facade.ran.is_empty(), "an identity act runs no command");
+    }
+
+    /// What came of an identity act reaches the view after the held rows
+    /// of the same ask, never before them: the model lands a Remove done
+    /// on the list as it now is. Mutations: `tell_identities` draining the
+    /// tolds before the rows -- the order assert fails; never draining
+    /// them -- the told assert fails.
+    #[test]
+    fn what_came_of_an_identity_act_is_told_after_the_held_list() {
+        let executor = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .enable_time()
+            .build()
+            .expect("a runtime");
+        let hub = Arc::new(Hub::new());
+        let mut link = hub.attach(Arc::new(|| {}));
+        let counted = IdentityTold::RemoveCount {
+            identity: other(),
+            count: 3,
+        };
+        let sent = counted.clone();
+        let facade = FacadeLoop::spawn(
+            executor.handle().clone(),
+            move || {
+                let mut recorder = Recorder::new(vec![me(), other()], me());
+                recorder.rows = Some(rows(&["a", "b"]));
+                recorder.change_told = vec![sent];
+                Ok(recorder)
+            },
+            &hub,
+            |_| {},
+        )
+        .expect("spawned");
+        let mut order = Vec::new();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !order.contains(&"told") {
+            assert!(Instant::now() < deadline, "told within 10 s: {order:?}");
+            for message in link.take() {
+                match message {
+                    crate::hub::ToView::Identities(_) => order.push("rows"),
+                    crate::hub::ToView::Identity(told) => {
+                        assert_eq!(told, counted);
+                        order.push("told");
+                    }
+                    _ => {}
+                }
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(order, ["rows", "told"]);
+        let _ = facade.close(Duration::from_secs(5));
     }
 
     /// An identity the facade holds in a turn is named to the view before

@@ -81,6 +81,8 @@ impl AppClient for HubClient {
                 // the case sends no add act.
                 | ToView::HeldMore(_)
                 | ToView::Add(_)
+                // Nor what an identity act came to: none is sent.
+                | ToView::Identity(_)
                 // The identities' rows: nothing a case exchanges.
                 | ToView::Identities(_)
                 | ToView::NetworkAccess(true)
