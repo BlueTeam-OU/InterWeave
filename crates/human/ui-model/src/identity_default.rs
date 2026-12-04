@@ -723,12 +723,6 @@ mod tests {
         assert_eq!(offered(&mut m, "a"), vec![]);
     }
 
-    /// Cards §5.2: Turn on stands in the overflow of any identity the
-    /// newest endpoint list names off, with two or more held -- the first
-    /// alone, an added one beside Remove -- however it came to be off;
-    /// never before a list answered, nor on a partly removed one; and Make
-    /// default is not offered on one that is off. Mutation: `can_turn_on`
-    /// reading `is_on`, which counts a partly removed identity off --
     /// Cards §5.2: an identity held but not named by the newest endpoint
     /// list is not listed off, so it is offered no Turn on, beside one
     /// the same list names off. Mutation: `listed_off` true for an
@@ -752,6 +746,12 @@ mod tests {
         assert!(!offered(&mut m, "c").contains(&PageItem::TurnOn));
     }
 
+    /// Cards §5.2: Turn on stands in the overflow of any identity the
+    /// newest endpoint list names off, with two or more held -- the first
+    /// alone, an added one beside Remove -- however it came to be off;
+    /// never before a list answered, nor on a partly removed one; and Make
+    /// default is not offered on one that is off. Mutation: `can_turn_on`
+    /// reading `is_on`, which counts a partly removed identity off --
     /// Turn on offered on `d`.
     #[test]
     fn turn_on_is_offered_on_any_identity_that_is_off() {
