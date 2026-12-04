@@ -2166,13 +2166,14 @@ impl Identities {
             .map_or_else(|| isolated(&key.short()), |h| isolated(&h.name()))
     }
 
-    /// The old identity whose record names `key` as its new one, if any.
-    fn replaced_by_record(&self, key: &IdentityKey) -> Option<&IdentityKey> {
+    /// The old identity whose record names `key` as its new one, if any,
+    /// with where that record stands.
+    fn replaced_by_record(&self, key: &IdentityKey) -> Option<(&IdentityKey, &ReplaceStanding)> {
         self.change
             .replace
             .iter()
             .find(|(_, s)| s.new_identity() == Some(key))
-            .map(|(old, _)| old)
+            .map(|(old, s)| (old, s))
     }
 
     /// What a replacement adds to `key`'s key block, while its key cannot
@@ -2184,14 +2185,14 @@ impl Identities {
         let problem = h.key_problem.as_ref()?;
         let new_of = self
             .replaced_by_record(key)
-            .map(|old| self.isolated_name(old));
+            .map(|(old, s)| (self.isolated_name(old), s.new_page_line()));
         Some(crate::identity_replace::block(
             problem,
             &isolated(&h.name()),
             self.offers_replace(h),
             self.replace_held_off(),
             self.standing(key),
-            new_of.as_deref(),
+            new_of.as_ref().map(|(old, line)| (old.as_str(), *line)),
             &|k| self.isolated_name(k),
         ))
     }

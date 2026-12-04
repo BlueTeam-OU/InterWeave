@@ -1114,6 +1114,8 @@ ui_texts! {
     KeyReplaceOpenNew => "Open {new}",
     /// IDENTITY KEY (section 10): §5.3, the new identity's page in that case, in place of `KeyNoNewKey`
     KeyReplaceNewRemove => "This identity was made to replace {old}, but the key of this identity is missing, so the replacement cannot finish. Remove this identity, then replace {old} again.",
+    /// IDENTITY KEY (section 10): §5.3, the new identity's page while a record that names it is kept with `KeyReplaceUnknown` on {old}'s page, in place of `KeyNoNewKey` (for "temporarily unusable", before Try again); says nothing failed, points to Replace on {old}, never to this identity's Remove, and names no time
+    KeyReplaceNewUnknown => "This identity is meant to replace {old}, but InterWeave could not check whether this identity was made. To check again, open {old} and choose Replace with a new identity. This identity cannot be replaced.",
     /// IDENTITY KEY (section 10): §5.4 list heading; says the card to share is the new identity's
     KeyShareAgainTitle => "Share your new card in these conversations",
     /// IDENTITY KEY (section 10): §5.4, closes the share-again list

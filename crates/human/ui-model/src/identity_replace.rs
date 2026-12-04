@@ -92,11 +92,28 @@ pub enum ReplaceStanding {
 }
 
 impl ReplaceStanding {
-    /// The new identity a record names, where the standing says one.
+    /// The new identity a record names, where the standing says one: its
+    /// page offers no Replace, which would make a third identity and
+    /// leave the old one unreplaced (§5.3).
     pub(crate) const fn new_identity(&self) -> Option<&IdentityKey> {
         match self {
-            Self::Unfinished { new, .. } | Self::NewKeyMissing { new } => Some(new),
-            Self::Offered | Self::Running | Self::Failed | Self::Unknown { .. } => None,
+            Self::Unknown { new } | Self::Unfinished { new, .. } | Self::NewKeyMissing { new } => {
+                Some(new)
+            }
+            Self::Offered | Self::Running | Self::Failed => None,
+        }
+    }
+
+    /// The line the new identity's page shows in `KeyNoNewKey`'s place
+    /// while its key cannot be used: `KeyReplaceNewUnknown` while the
+    /// record is kept with its add not known -- only a settle on the old
+    /// identity answers it, so the line points there and not to a Remove
+    /// (§5.3) -- else `KeyReplaceNewRemove`
+    /// (`the_new_identity_of_a_not_known_record_says_so_and_offers_no_replace`).
+    pub(crate) const fn new_page_line(&self) -> UiText {
+        match self {
+            Self::Unknown { .. } => UiText::KeyReplaceNewUnknown,
+            _ => UiText::KeyReplaceNewRemove,
         }
     }
 }
@@ -139,8 +156,10 @@ pub struct BlockLine {
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ReplaceBlockView {
     /// `KeyNoNewKey`, or on a new identity a record names whose key
-    /// cannot be used, `KeyReplaceNewRemove` in its place; none for
-    /// "temporarily unusable" and "key folder not safe".
+    /// cannot be used, `KeyReplaceNewRemove` -- `KeyReplaceNewUnknown`
+    /// while the record's add is not known -- in its place; none for "key
+    /// folder not safe", and for "temporarily unusable" none but the
+    /// record's line.
     pub no_new_key: Option<Said>,
     /// Lines read before the action: `KeyReplaceUnfinished` and the trust
     /// lines, or `KeyReplaceNewKeyMissing`.
@@ -372,7 +391,7 @@ pub(crate) fn block(
     offers: bool,
     held_off: bool,
     standing: Option<&ReplaceStanding>,
-    new_of: Option<&str>,
+    new_of: Option<(&str, UiText)>,
     name_of: &dyn Fn(&IdentityKey) -> String,
 ) -> ReplaceBlockView {
     let naming = |text| Said::of(text).with("identity", name.to_owned());
@@ -380,8 +399,10 @@ pub(crate) fn block(
     let no_new_key = match (problem, new_of) {
         (KeyProblem::DirUnsafe { .. }, _) | (KeyProblem::NotNow, None) => None,
         // Replacing a new identity would make a third and leave the old
-        // one unreplaced (§5.3): Remove it, then replace the old one.
-        (_, Some(old)) => Some(Said::of(UiText::KeyReplaceNewRemove).with("old", old.to_owned())),
+        // one unreplaced (§5.3): the record's own line, in `KeyNoNewKey`'s
+        // place, and for "temporarily unusable" in the same place, before
+        // Try again.
+        (_, Some((old, line))) => Some(Said::of(line).with("old", old.to_owned())),
         _ => Some(Said::of(UiText::KeyNoNewKey)),
     };
     let mut view = ReplaceBlockView {
@@ -1053,6 +1074,91 @@ mod tests {
         );
         assert_eq!(m.identity_page().unwrap().key, key("b"));
         assert_eq!(focus(&m), Some(IdentityFocus::ReplaceAction));
+    }
+
+    /// §5.3, "The new identity's page while the record is kept this way",
+    /// acceptance 45: while a record naming `c` is kept with its add not
+    /// known, `c`'s page -- its card name saved, so nothing else withholds
+    /// Replace -- shows `KeyReplaceNewUnknown` naming the old identity in
+    /// `KeyNoNewKey`'s place, for "temporarily unusable" in the same
+    /// place, and no Replace, for every kind of key problem; "key folder
+    /// not safe" keeps §4.1's block. The line follows the record:
+    /// discarded, the plain block and Replace; registered, the unfinished
+    /// replacement's new identity's line. Mutations: `new_identity` None
+    /// for `Unknown` -- `KeyNoNewKey` and Replace; `new_page_line` giving
+    /// `KeyReplaceNewRemove` for `Unknown`; giving `KeyReplaceNewUnknown`
+    /// for every standing -- the registered case.
+    #[test]
+    fn the_new_identity_of_a_not_known_record_says_so_and_offers_no_replace() {
+        let not_known = |kind: KeyProblem| {
+            let mut m = model(&["a", "b", "c"], &[("b", KeyProblem::Missing), ("c", kind)]);
+            m.replace_told(&key("b"), ReplaceStanding::Running);
+            m.replace_told(&key("b"), ReplaceStanding::Unknown { new: key("c") });
+            m
+        };
+        let unknown_line = Said::of(UiText::KeyReplaceNewUnknown).with("old", name("b"));
+        let kinds = [
+            KeyProblem::LostOnDevice,
+            KeyProblem::BelowDevice,
+            KeyProblem::OtherDevice,
+            KeyProblem::NewerVersion,
+            KeyProblem::Damaged,
+            KeyProblem::Exposed,
+            KeyProblem::Missing,
+            KeyProblem::NotNow,
+        ];
+        for kind in kinds {
+            let block = not_known(kind.clone()).replace_block(&key("c")).unwrap();
+            assert_eq!(block.no_new_key.as_ref(), Some(&unknown_line), "{kind:?}");
+            assert_eq!(block.action, None, "{kind:?}: no Replace");
+            assert_eq!(
+                (block.before.len(), block.after, block.progress),
+                (0, None, None)
+            );
+        }
+        assert_eq!(
+            unknown_line.english(),
+            format!(
+                "This identity is meant to replace {b}, but InterWeave could not check whether this identity was made. To check again, open {b} and choose Replace with a new identity. This identity cannot be replaced.",
+                b = name("b")
+            )
+        );
+        let unsafe_dir = not_known(KeyProblem::DirUnsafe {
+            folder: "/x".to_owned(),
+        })
+        .replace_block(&key("c"))
+        .unwrap();
+        assert_eq!(unsafe_dir, ReplaceBlockView::default(), "§4.1's block");
+        // The old identity's own block is unchanged by it: Replace, which
+        // settles, and `KeyReplaceUnknown`.
+        let m = not_known(KeyProblem::Missing);
+        let old = m.replace_block(&key("b")).unwrap();
+        assert_eq!(old.action.unwrap().kind, ReplaceActionKind::Replace);
+        assert_eq!(old.after.unwrap().said.text, UiText::KeyReplaceUnknown);
+
+        // Discarded: the record goes, and with it the line.
+        let mut m = not_known(KeyProblem::Missing);
+        m.replace_told(&key("b"), ReplaceStanding::Running);
+        m.replace_told(&key("b"), ReplaceStanding::Failed);
+        let block = m.replace_block(&key("c")).unwrap();
+        assert_eq!(block.no_new_key, Some(Said::of(UiText::KeyNoNewKey)));
+        assert_eq!(block.action.unwrap().kind, ReplaceActionKind::Replace);
+        // Registered: the unfinished replacement's new identity's line.
+        let mut m = not_known(KeyProblem::Missing);
+        m.replace_told(&key("b"), ReplaceStanding::Running);
+        m.replace_told(
+            &key("b"),
+            ReplaceStanding::Unfinished {
+                new: key("c"),
+                trust: None,
+            },
+        );
+        let block = m.replace_block(&key("c")).unwrap();
+        assert_eq!(
+            block.no_new_key,
+            Some(Said::of(UiText::KeyReplaceNewRemove).with("old", name("b")))
+        );
+        assert_eq!(block.action, None);
     }
 
     /// §5.3: Remove is not offered on the identity being replaced while the
