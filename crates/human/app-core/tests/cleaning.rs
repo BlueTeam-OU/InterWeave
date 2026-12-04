@@ -259,8 +259,8 @@ async fn a_list_that_names_another_default_moves_the_rosters() {
     );
 }
 
-/// A roster not told to clean -- Android's (Q-N5) -- reads no list at
-/// any moment and deletes nothing. Mutation: cleaning on by default -- a
+/// A roster not told to clean -- a bare `Roster::new`, which neither the
+/// desktop's nor Android's is -- reads no list at any moment and deletes nothing. Mutation: cleaning on by default -- a
 /// list is read.
 #[tokio::test]
 async fn a_roster_not_told_to_clean_reads_no_list_and_deletes_nothing() {
