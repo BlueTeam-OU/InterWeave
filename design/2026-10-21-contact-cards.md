@@ -659,9 +659,9 @@ beside Remove on an added one, so no state leaves the person without it
 and `IdentityDefaultNeedsOn` always has a control to follow. The one
 exception is a first identity that a replacement's record names with
 its second mark unset (identity-key §5.3): one whose replacement is
-unfinished, whose page offers Finish replacing, and one whose record
-is not known or whose new identity's key is missing, whose page offers
-Replace or Open {new} as the way on. Its page offers no Turn on, since
+unfinished, with Finish replacing on its page, and one whose
+replacement's result is not known or whose new identity's key is
+missing, with Replace or Open {new} on its page as the way on. Its page offers no Turn on, since
 finishing the replacement turns it off (ADR-0067 decision 5, A
 2026-12-03), and so does not show `IdentityDefaultNeedsOn` either, whose "turn it on
 first" would point to an action the page does not offer; for the

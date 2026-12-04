@@ -340,7 +340,7 @@ replacement, deleted its rows before the device removed it
 says that it was being removed or had been replaced; Remove is its way
 on. It
 also has none when its card was never written (identities §6.2). The same holds for the first identity
-while it has no card to take a name from, its card never saved
+while it has no card to take a name from, because its card was never saved
 (rust-ui-dev-02's Q10, REPLY 01a23fd1-8598). Such
 a page shows the block with `KeyNoNewKey` and no action, as part 1
 does. Once the person saves a card on it, which the page allows
@@ -511,10 +511,10 @@ default and Turn off among them, as cards §5.2 shows the overflow's
 items while a change runs (rust-ui-dev-02's Q11, REPLY
 01a23fd1-8598): a Make default there could otherwise make the old
 identity the default after step 4 has read where the default is, and
-step 5 would then remove or turn off the default. Remove alone is not
-offered at all, since step 5 is itself the old identity's removal. A snackbar of a Turn off of this identity that is
-still showing when Replace is confirmed is withdrawn as the step
-starts, its Undo with it: that Undo is a Turn on, which the first
+step 5 would then remove or turn off the default. Remove, unlike the other items,
+is not offered at all, since step 5 is itself the old identity's removal. If the snackbar of a Turn off of this identity is
+still showing when Replace is confirmed, the snackbar and its Undo are
+withdrawn when the step starts: that Undo is a Turn on, which the first
 identity is not offered while a record names it with its second mark
 unset (below). The Turn off stands; nothing held focus
 in the snackbar, so focus does not move (Q12).
@@ -631,14 +631,14 @@ The step, in this order:
    withdrew is not announced and does not return the row, since the
    row is already gone. A refusal of a row the step left applies as
    message-swipe §8 says, its announcement also after the step's own.
-4. **The default.** The new identity becomes the default where the
+4. **The default.** The new identity becomes the default if the
    old identity is the default when this step runs, and not otherwise,
    whether the old one is an added identity or the first (ADR-0067
    decision 5, A 2026-12-04). A default the person gave to another
    identity, before the replacement or between a stopped replacement
    and Finish replacing, stays where they put it. The default moves
-   only because step 5 removes or turns off the old identity, which an
-   identity that is the default cannot be; the new identity takes the
+   only because step 5 removes or turns off the old identity, and an
+   identity that is the default cannot be removed or turned off; the new identity takes the
    old one's place and no more than the old one held.
 5. **The old identity.** An added identity is removed, as identities
    §7's Remove removes one and in Remove's order (its key path, its
@@ -732,7 +732,7 @@ already knows**:
   Replace opens no dialog and mints no second key. While the client
   settles the record, the old identity's block shows `KeyReplacing`
   with its progress line in place of its actions, and its overflow is
-  as while the step runs: every item shown disabled, Remove not
+  as it is while the step runs: every item shown disabled, Remove not
   offered. The add's answer
   decides:
   - `added` or `unchanged`: the new identity is registered, and the
@@ -847,15 +847,15 @@ already knows**:
   The same holds in every other state in which a record names the
   first identity as the old one with its second mark unset: "not
   known" (`KeyReplaceUnknown`, §5.4) and the new identity's key
-  missing (`KeyReplaceNewKeyMissing`, below). Its overflow offers no
-  Turn on, its page no `IdentityDefaultNeedsOn`, and a Turn off there
+  missing (`KeyReplaceNewKeyMissing`, below). In each of these states, the first
+  identity's overflow offers no Turn on, its page no `IdentityDefaultNeedsOn`, and a Turn off there
   carries no Undo, since a settle that finds the add, or a key that
   opens again, leads to `KeyReplaceUnfinished`, whose Finish replacing
   turns the first identity off. A first identity the person had turned off before pressing
   Replace is therefore not offered Turn on until the record is
   resolved: a settle that discards it, Remove of {new}, which deletes
-  it (`STATE.md`), or a finish that sets the mark. Each of those
-  states names the way on (Replace to check again, Open {new} to
+  the record (`STATE.md`), or a finish that sets the mark. Each state
+  without Turn on names the way on (Replace to check again, Open {new} to
   remove it), so the page is no dead end (rust-ui-dev-02's Q8, REPLY
   01a23fd1-8598).
   A refusal anywhere in steps 2 to 5 before step 5 deletes the old
@@ -1164,10 +1164,10 @@ snackbar is not shown there either: the person confirmed an act on the
 old identity's page, `KeyReplaced` says where they now are, and the
 identity they were in before is one choice away in the switch on Chats
 (cards §5.7.1). With one result, whichever identity was in front,
-Replace always ends in the same place. Where the first identity was
+Replace always ends in the same place. When the first identity was
 held alone and Replace was pressed on the page Your card opened, the
-client now holds two identities: the new identity's page is shown as
-Your identities opens it, and Back from it leads to Your identities,
+client now holds two identities: the new identity's page is shown in the
+same way as when it is opened from Your identities, and Back from it leads to Your identities,
 where the first identity is listed as off (Q9). (A hypothesis: falsified if, in
 a test, people right after a replacement say they are still in the
 identity they were in before — the old one, or the one in front when
@@ -1346,8 +1346,8 @@ the person has the identity they had before it, without its Replace:
   no Finish replacing. No second replacement of the
   first identity is offered or made while the new identity exists,
   whether the first identity is on or off;
-- the default stays where it is, with the new identity where step 4
-  moved it there, and the new identity keeps its trusted peers, its
+- the default stays where it is (on the new identity if step 4
+  moved it there), and the new identity keeps its trusted peers, its
   contacts and the share-again list. Turn on changes none of them, and
   nothing on the new identity's page changes;
 - Turn off, Make default and the rest of the first identity's overflow
@@ -1433,7 +1433,7 @@ be used" (not on a partly removed identity's row, §4.2). §4.3's sheet: title, 
 | the dialog cancelled (Cancel, Back, Escape, scrim) | Replace with a new identity | keyboard |
 | Replace confirmed, while `KeyReplacing` shows | the block's progress line (the button that held focus is gone) | keyboard; screen reader announces `KeyReplacing` once |
 | replaced | after the switch to the new identity (§5.4, no transition), the `KeyReplaced` line on its card page, which is announced by being focused, not again | keyboard; screen reader |
-| Back from the new identity's page after Replace on the first identity held alone, from the page Your card opened (§5.4, Q9) | the new identity's row in Your identities, not the list's title that identities F4 gives when Your identities opens: the person comes back from the new identity's page, not from the menu, and the row is where they were | keyboard |
+| Back from the new identity's page after Replace on the first identity held alone, from the page Your card opened (§5.4, Q9) | the new identity's row in Your identities, not the list's title that identities F4 gives when Your identities opens: the person comes back from the new identity's page, not from the menu, and the row opens the page the person came from | keyboard |
 | step 5 stopped after the old identity's rows were deleted (§5.3; under Replace or Finish replacing) | as "replaced": `KeyReplaced` on {new}'s card page, announced by being focused; the snackbar `IdentityRemoveUnfinishedRows` takes no focus and is announced once, after `KeyReplaced` | keyboard; screen reader reads `KeyReplaced`, then the snackbar, once each |
 | the replacement failed | `KeyReplaceFailed`, announced by being focused, not again | keyboard; screen reader |
 | Replace confirmed, Replace pressed while a record is kept, or Finish replacing pressed or confirmed, and refused before step 1 or a settle starts (§5.4, "Refused before step 1"), the first press or a later one | `KeyReplaceRefused`, announced by being focused, not again; it is placed under the actions, so Shift+Tab reaches the action pressed and Tab the next line or control; where the block draws no Replace or Finish replacing (§5.4), it is the block's last line, so Shift+Tab reaches the previous Tab stop and Tab the page's next control. That previous stop is an action the block still draws, such as Try again; where the block draws no action, it is the page's control before the block. The block's text lines are not stops of their own | keyboard; screen reader |
@@ -1446,7 +1446,7 @@ be used" (not on a partly removed identity's row, §4.2). §4.3's sheet: title, 
 | a settle ends while that page is open (a list moment's settle, identities §7's clean-up rule) | stays where it was, and the page shows what the settle left (§5.3); where the record was discarded and the identity leaves Your identities, identities F22 | keyboard |
 | the new identity removed from its page while the replacement was unfinished | as identities §7's Remove done; on returning to the old identity's page, Replace with a new identity, in the block | keyboard |
 | the old identity's page with `KeyReplaceUnfinished` opened | the page title, as §4.1; Tab reaches Finish replacing after `KeyReplaceUnfinished` | keyboard |
-| Turn off chosen on a first identity that a record names with its second mark unset (`KeyReplaceUnfinished`, `KeyReplaceUnknown` or `KeyReplaceNewKeyMissing`, §5.3), the identity on | the overflow then holds no item (no Turn on while the mark is unset, no Make default on an identity that is off, no Remove on the first identity), so the button goes and focus goes to the page title, as cards' row for a change that leaves no button (identities F31; rust-ui-dev-02's Q7, REPLY 01a23fd1-8598); `ConfirmIdentityOff` has no Undo, so nothing in the snackbar takes focus; the page's block is unchanged | keyboard |
+| Turn off chosen on a first identity that a record names with its second mark unset (`KeyReplaceUnfinished`, `KeyReplaceUnknown` or `KeyReplaceNewKeyMissing`, §5.3), the identity on | the overflow then holds no item (no Turn on while the mark is unset, no Make default on an identity that is off, no Remove on the first identity), so the overflow button is removed and focus moves to the page title, as cards' row for a change that leaves no button (identities F31; rust-ui-dev-02's Q7, REPLY 01a23fd1-8598); `ConfirmIdentityOff` has no Undo, so nothing in the snackbar takes focus; the page's block is unchanged | keyboard |
 | a replaced first identity's page opened, the record's second mark set, the identity off or turned on again (§5.4) | the page title, as §4.1; `KeyReplacedBy` is text, read in order after `KeyNoNewKey` where §3 shows it, else after `KeyCannotShare`, not a stop of its own; Tab from the block goes to Try again where §3 keeps it, else to the page's next control, never to a Replace or a Finish replacing | keyboard; desktop screen reader reads it once |
 | Turn on or Turn off chosen on that page, and the Undo of Turn off | stays on the overflow button, as cards §9 item 1's focus table; the block is unchanged, so nothing in it takes focus | keyboard |
 | Finish replacing pressed, and not refused before the settle starts (§5.4, "Refused before step 1") | the progress line, then as "replaced", or as one of the four stops below | keyboard; screen reader |
@@ -1684,11 +1684,12 @@ blocked.
     off, its conversations readable, its page showing `KeyReplacedBy` and no
     Replace; the new identity is the default. After leaving the page,
     and after a restart, `KeyReplaced` is not shown and the list is.
-    The default after Replace, by where it was before (§5.3 step 4):
-    the added identity the default, the new identity is; another
-    identity C the default, of an added identity's replacement or of
-    the first identity's, C still is, the first identity is listed as
-    off all the same, and the new identity is not the default.
+    The default after Replace depends on where it was before (§5.3
+    step 4): if the added identity was the default, the new identity
+    is; if another identity C was the default, in an added identity's
+    replacement or in the first identity's, C is still the default and
+    the new identity is not, and in the first identity's
+    replacement the first identity is listed as off in this case too.
 24. Killed during `KeyReplacing`, at each point the step can be cut:
     before the record of step 1 is written, the next start shows the
     old identity in this state, unchanged (its card rows not
@@ -1797,14 +1798,15 @@ blocked.
     identity listed with `IdentityPartlyRemoved`, its page offering
     Remove and no Replace; and Remove there, with the seam lifted,
     ends done.
-    The default read when step 4 runs, not when Replace is confirmed
-    (§5.3 step 4), in two more runs cut before the write of the list,
-    on an added identity, the old identity on and a third identity C
-    held: with C the default when Replace is confirmed, Make default
-    chosen on the old identity before Finish replacing, and the new
-    identity is the default after it; with the old identity the
-    default when Replace is confirmed, Make default chosen on C before
-    Finish replacing, and C is still the default after it. And a third
+    The default is read when step 4 runs, not when Replace is
+    confirmed (§5.3 step 4). Two more runs test this, cut before the
+    write of the list, on an added identity, with the old identity on
+    and a third identity C held: with C the default when Replace is
+    confirmed and Make default chosen on the old identity before
+    Finish replacing, the new identity is the default after it; with
+    the old identity the default when Replace is confirmed and Make
+    default chosen on C before Finish replacing, C is still the
+    default after it. And a third
     run in one session, with no restart: on the first identity, itself
     the default and on, C held, the step stopped before step 4 by item
     35 (e)'s seam (a matching conversation added before the write);
@@ -2638,7 +2640,7 @@ replacement, found that step 4 took the default from a third identity
 the person had chosen (REPLY 01a23fd1-7f27, Q5), and brought it here
 by REQUEST 01a23fdc-1e8c:
 
-- **Q-default**: the new identity becomes the default where the old
+- **Q-default**: the new identity becomes the default if the old
   identity is the default when step 4 runs, for an added identity and
   the first alike; a default the person gave to another identity stays
   where they put it. Step 4 had said "and always when the old one is
