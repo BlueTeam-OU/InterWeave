@@ -1789,8 +1789,9 @@ identity.
   form); the switcher names the identities with news.
 
 **When an identity's notification goes** (asked by rust-ui-dev-01,
-2026-12-04): an identity's news is read when that identity is in front
-of a focused window, and only then.
+2026-12-04): an identity's notification is cleared when that identity
+is in front of a focused window, and only then. This is the
+notification's alone: no message becomes read by it.
 
 - The window gaining focus clears the notification of the identity in
   front and no other; a switch while the window is focused clears the
@@ -1799,8 +1800,11 @@ of a focused window, and only then.
 - News for the identity in front while the window is focused raises no
   notification; news for any other identity raises or updates that
   identity's, whatever is in front.
-- Remove of an identity (§7) removes its notification with its
-  messages.
+- An identity that leaves the list takes its notification with it,
+  however it leaves: Remove (§7), §7's last item (after an unfinished
+  Remove, outside the app, a replacement's old identity, an id a
+  pending add left), a replaces record's settle that discards the new
+  identity, and an added identity replaced, at Replace's step 5 (identity-key §5.3).
 - The summary goes with the last notification of the group; the lock
   screen's entry goes with it.
 - With one identity held this is `main`'s rule: focus clears the one
@@ -2767,8 +2771,7 @@ are on `main` (§1), so no case waits on one.
     its header, in one group; opening B's from A's screens shows the
     transition naming B before any of B's content. On the lock screen,
     with Android's sensitive content shown on the lock screen and with
-    it hidden, each with the app's own preview setting on and
-    off: one entry, `MessagesWaitingLocked`, no name and no count, and
+    it hidden: one entry, `MessagesWaitingLocked`, no name and no count, and
     the same entry with news in one identity or both; with notifications
     not shown on the lock screen, no entry. Opening it after the
     unlock: with news in B only, the transition names B, then B's
@@ -2777,7 +2780,10 @@ are on `main` (§1), so no case waits on one.
     after the unlock with news in both: the window focused with A in
     front clears A's notification and leaves B's; news to B while A is
     in front and focused raises B's; a switch to B while focused clears
-    B's, and the summary goes with it. Device row (Pixel
+    B's, and the summary goes with it, and the locked screen then shows
+    no entry; news to B while B is in front and focused raises none.
+    With news in B, Remove of B (§7) takes B's notification with it.
+    Device row (Pixel
     9a). *(`human-client-ui.md` §13 bullets 13, 16; exit gate.)*
 17. With one identity held, the notification after the unlock is as on
     `main`, and the lock-screen entry is the same `MessagesWaitingLocked`
