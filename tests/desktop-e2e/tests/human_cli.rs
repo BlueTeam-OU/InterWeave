@@ -26,6 +26,7 @@ use std::process::{Child, Command, Output, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
+use interweave_test_support::e2e::identities::TwoIdentities;
 use interweave_transport_api::{EndpointId, TransportIdentity};
 use serde_json::Value;
 
@@ -489,6 +490,93 @@ async fn every_batch_one_verb_against_two_daemons() {
     assert_eq!(code(&out), Some(3), "{}", said(&out));
     let _ = a_peer;
     b_daemon.terminate().await;
+}
+
+/// `home`'s daemon's endpoint list, `admin.endpoints.list`, read once on
+/// an admin port of its own.
+async fn endpoint_views(home: &Home) -> Vec<interweave_local_client_api::EndpointAdminView> {
+    use interweave_local_client_api::{AdminBinding as _, AdminCapability, AdminPort as _};
+    let admin = home
+        .binding()
+        .admin([AdminCapability::Endpoints].into())
+        .await
+        .expect("an admin port");
+    let views = admin.leases().await.expect("admin.endpoints.list");
+    let _ = admin.close().await;
+    views
+}
+
+/// `id`'s row in `views`.
+fn view<'v>(
+    views: &'v [interweave_local_client_api::EndpointAdminView],
+    id: &EndpointId,
+) -> &'v interweave_local_client_api::EndpointAdminView {
+    views
+        .iter()
+        .find(|v| &v.endpoint == id)
+        .unwrap_or_else(|| panic!("{} listed: {views:?}", id.as_str()))
+}
+
+/// The command-line client performing turn the first identity off
+/// (human-client-ui.md §13: allowed only once another identity is
+/// enabled) against the shipped daemon, over `e2e::identities`' profile
+/// of two: the first identity and one added. The added one is made the
+/// default by this client's own `identities default`, and a `listen
+/// --endpoint` holds the first's lease. `identities disable` of the
+/// first is then exit 0 and says `disabled <id>, its lease revoked`;
+/// the daemon lists the first disabled and unleased, the added one
+/// enabled and the default. The control that the list is read live:
+/// `identities enable` of the first is exit 0 and the daemon lists it
+/// enabled again. Mutation seen to fail it: `admin::may_disable`
+/// refusing every call -- the disable is exit 1, "that identity is the
+/// default".
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn identities_disable_turns_the_first_off_once_another_is_the_default() {
+    let mut world = TwoIdentities::start().await;
+    let (a, first, added) = (&world.a, world.first.clone(), world.added.clone());
+
+    let out = human(a, &["identities", "default", added.as_str()], "");
+    assert_eq!(code(&out), Some(0), "{}", said(&out));
+    let listener = Listener::with(a, &["listen", "--json", "--endpoint", first.as_str()]).0;
+    listener.until("the session ready", |l| {
+        l["event"] == "session" && l["session"] == "ready"
+    });
+    let views = endpoint_views(a).await;
+    let (on, other) = (view(&views, &first), view(&views, &added));
+    assert!(
+        on.enabled && on.lease.is_some() && other.enabled && other.default,
+        "the premise: the first on and leased, the added one on and the default: {views:?}"
+    );
+
+    let out = human(a, &["identities", "disable", first.as_str()], "");
+    assert_eq!(code(&out), Some(0), "{}", said(&out));
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout),
+        format!("disabled {}, its lease revoked\n", first.as_str()),
+        "{}",
+        said(&out)
+    );
+    let views = endpoint_views(a).await;
+    let (off, other) = (view(&views, &first), view(&views, &added));
+    assert!(!off.enabled && off.lease.is_none(), "{views:?}");
+    assert!(other.enabled && other.default, "{views:?}");
+    drop(listener);
+
+    let out = human(a, &["identities", "enable", first.as_str()], "");
+    assert_eq!(code(&out), Some(0), "{}", said(&out));
+    let views = endpoint_views(a).await;
+    assert!(view(&views, &first).enabled, "enabled again: {views:?}");
+
+    assert!(
+        world.a_daemon.terminate().await.success(),
+        "{}",
+        world.a_daemon.log()
+    );
+    assert!(
+        world.b_daemon.terminate().await.success(),
+        "{}",
+        world.b_daemon.log()
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
