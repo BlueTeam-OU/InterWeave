@@ -461,6 +461,16 @@ pub enum ReplaceState {
         /// The new identity.
         new: EndpointId,
     },
+    /// The first identity's replacement is finished, and a settle of its
+    /// record -- the list lacking `new` -- could not tell whether `new`
+    /// is still on the device, so the record is kept (§5.4, "A finished
+    /// replacement whose new identity the list lacks"):
+    /// `KeyReplacedByUnknown`, Replace offered, which settles the record
+    /// again with no dialog and no key. The mark stays set.
+    ReplacedByUnknown {
+        /// The new identity the kept record names.
+        new: EndpointId,
+    },
 }
 
 /// The line under `KeyReplaceUnfinished` where step 2 stopped at the
@@ -655,6 +665,9 @@ impl IdentityTold {
                 ReplaceState::Unfinished { .. } => "replace not finished",
                 ReplaceState::NewKeyMissing { .. } => "replace cannot finish, the new key missing",
                 ReplaceState::ReplacedBy { .. } => "replaced, the first identity kept",
+                ReplaceState::ReplacedByUnknown { .. } => {
+                    "replaced, the new identity not known, the record kept"
+                }
             },
             Self::ReplaceRefused(_) => "replace refused, nothing changed",
             Self::Replaced { .. } => "replaced",
@@ -1171,6 +1184,7 @@ mod tests {
             }),
             replace(super::ReplaceState::NewKeyMissing { new: id.clone() }),
             replace(super::ReplaceState::ReplacedBy { new: id.clone() }),
+            replace(super::ReplaceState::ReplacedByUnknown { new: id.clone() }),
             IdentityTold::ReplaceRefused(id.clone()),
             IdentityTold::Replaced {
                 new: id.clone(),

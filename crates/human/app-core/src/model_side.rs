@@ -493,6 +493,9 @@ fn standing(state: crate::protocol::ReplaceState) -> interweave_human_ui_model::
         },
         ReplaceState::NewKeyMissing { new } => ReplaceStanding::NewKeyMissing { new: key(&new) },
         ReplaceState::ReplacedBy { new } => ReplaceStanding::ReplacedBy { new: key(&new) },
+        ReplaceState::ReplacedByUnknown { new } => {
+            ReplaceStanding::ReplacedByUnknown { new: key(&new) }
+        }
     }
 }
 
@@ -4936,8 +4939,10 @@ mod tests {
     /// Identity-key §5.4: the first identity replaced -- `Replaced`, then
     /// `ReplacedBy` as the roster tells them -- stands replaced in every
     /// model: its block reads its line and offers no Replace, though the
-    /// result lets go of the run's standing. Mutation: `ReplacedBy` mapped
-    /// to `Offered` -- the block offers Replace again.
+    /// result lets go of the run's standing; a later settle that keeps the
+    /// record reads `KeyReplacedByUnknown`. Mutations: `ReplacedBy` mapped
+    /// to `Offered` -- the block offers Replace again;
+    /// `ReplacedByUnknown` mapped to `ReplacedBy` -- no line under it.
     #[test]
     fn the_first_replaced_stands_replaced_by_after_the_result() {
         use crate::protocol::ReplaceState;
@@ -4980,6 +4985,25 @@ mod tests {
             assert!(block.progress.is_none(), "{e:?}: not running");
             assert_eq!(block.before.len(), 1, "{e:?}: its line");
         }
+        // A settle of the marked record kept it, the new identity not
+        // known (§5.4): `KeyReplacedByUnknown` under Replace.
+        side.change_told(IdentityTold::Replace {
+            identity: first(),
+            state: ReplaceState::Running,
+        });
+        side.change_told(IdentityTold::Replace {
+            identity: first(),
+            state: ReplaceState::ReplacedByUnknown { new: third() },
+        });
+        let block = model_of_key(&side, &first())
+            .identities()
+            .replace_block(&key_of(&first()))
+            .expect("its key lost");
+        assert!(block.action.is_some(), "Replace, which settles");
+        assert_eq!(
+            block.after.map(|l| l.said.text),
+            Some(interweave_human_ui_model::UiText::KeyReplacedByUnknown)
+        );
     }
 
     /// Identity-key §5.2: the profile's desired channels, told by the

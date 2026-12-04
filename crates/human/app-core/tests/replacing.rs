@@ -1805,6 +1805,158 @@ async fn a_marked_record_whose_new_identity_is_gone_is_discarded_and_offered() {
     assert_eq!(device.log.count(|s| matches!(s, Step::Enabled(..))), 0);
 }
 
+/// A marked record, the first identity trusting P, whose new identity
+/// the list lacks, its key sealed: the record and the list as acceptance
+/// 47 sets them, with the first turn's settle's add answered as `adds`
+/// script it. The roster after the first turns, and what they told.
+async fn marked_settle(
+    adds: Vec<Result<EndpointAddChange, TransportError>>,
+) -> (
+    Device,
+    Held,
+    EndpointId,
+    TransportIdentity,
+    Vec<IdentityTold>,
+) {
+    let device = Device::new(1);
+    let c = device.added(0);
+    let p = peer();
+    let new = first_record(&device, true);
+    device.script(|s| {
+        s.trust = trust_of(vec![(human(), Sets::own(std::slice::from_ref(&p)))]);
+        s.listed = listed_first(false, std::slice::from_ref(&c));
+        s.adds.extend(adds.into_iter().map(Reply::Now));
+    });
+    let mut roster = device.roster(Some(c)).replacing_first().cleaning();
+    let told = turns(&mut roster, 0, 10).await;
+    (device, roster, new, p, told)
+}
+
+/// Identity-key §5.4 ("A finished replacement whose new identity the
+/// list lacks") and acceptance 47 (b): the settle of a marked record
+/// whose add is not known keeps the record, `ReplacedByUnknown`, the mark
+/// set. Finish replacing is still refused; Replace settles the record
+/// with no key minted and no turning off: the add answered `added`, it
+/// is `ReplacedBy` and the new identity is held with its trusted set
+/// empty, nothing of the first identity's trust copied to it
+/// (Q-settle-trust); the add refused, the record is discarded and
+/// `Offered` is told, never `Failed`. Control: an unmarked record's
+/// Finish replacing copies P. Mutations: `Unknown` told `ReplacedBy` in
+/// `settled_marked` -- the first state fails; the `settles` exception
+/// dropped from `replace_refused` -- Replace refused; it not limited to
+/// Replace -- Finish replacing is not refused; the settle going on to
+/// steps 2 to 5 -- P trusted by the new identity.
+#[tokio::test]
+async fn a_marked_settle_not_known_is_replaced_by_unknown_and_replace_settles_it() {
+    let (device, mut roster, new, p, told) =
+        marked_settle(vec![Err(TransportError::Internal)]).await;
+    assert_eq!(
+        states(&told, &human()),
+        [
+            ReplaceState::ReplacedBy { new: new.clone() },
+            ReplaceState::Running,
+            ReplaceState::ReplacedByUnknown { new: new.clone() },
+        ],
+        "{told:?}"
+    );
+    assert_eq!(marks(&device), [(human(), new.clone(), true)], "kept");
+    let keys = key_files(&device);
+
+    let told = act(&mut roster, finish(&human(), None), 20).await;
+    assert!(
+        told.contains(&IdentityTold::ReplaceRefused(human())),
+        "no Finish replacing: {told:?}"
+    );
+
+    let told = act(&mut roster, replace(&human(), 0), 30).await;
+    assert_eq!(
+        states(&told, &human()),
+        [
+            ReplaceState::Running,
+            ReplaceState::ReplacedBy { new: new.clone() }
+        ],
+        "{told:?}"
+    );
+    assert_eq!(key_files(&device), keys, "no key minted");
+    assert_eq!(
+        device
+            .log
+            .count(|s| matches!(s, Step::Added { endpoint, .. } if endpoint == &new)),
+        2,
+        "the record's own add, again"
+    );
+    assert!(roster.held().any(|e| e == &new), "the new identity held");
+    assert_eq!(trusted(&device, &new), Vec::new(), "trusting no one");
+    assert_eq!(trusted(&device, &human()), [p], "the first's set as it was");
+    assert_eq!(trust_writes(&device), 0, "no trust written");
+    assert_eq!(marks(&device), [(human(), new.clone(), true)]);
+    assert_eq!(first_offs(&device), 0, "no turning off");
+    assert_eq!(device.log.count(|s| matches!(s, Step::Default(_))), 0);
+
+    // The add refused: discarded, `Offered`, no `Failed`, still no key.
+    let (device, mut roster, new, _, _) = marked_settle(vec![
+        Err(TransportError::Internal),
+        Ok(EndpointAddChange::Refused {
+            reason: EndpointAddRefusal::KeyMissing,
+            detail: String::new(),
+        }),
+    ])
+    .await;
+    let keys = key_files(&device);
+    let told = act(&mut roster, replace(&human(), 0), 30).await;
+    assert_eq!(
+        states(&told, &human()),
+        [ReplaceState::Running, ReplaceState::Offered],
+        "{told:?}"
+    );
+    assert!(marks(&device).is_empty(), "discarded");
+    assert_eq!(
+        key_files(&device),
+        keys - 1,
+        "the new key path emptied, no key minted"
+    );
+    assert!(!device.key_file(&new));
+
+    // Control: an unmarked record's settle, then Finish replacing, copies
+    // the first identity's trust.
+    let device = Device::new(1);
+    let c = device.added(0);
+    let p2 = peer();
+    let new = first_record(&device, false);
+    device.script(|s| {
+        s.trust = trust_of(vec![(human(), Sets::own(std::slice::from_ref(&p2)))]);
+        s.listed = listed_first(true, std::slice::from_ref(&c));
+        s.adds.push_back(Reply::Now(Err(TransportError::Internal)));
+    });
+    let mut roster = device.roster(Some(c)).replacing_first().cleaning();
+    // The settle's add not known, then -- the list still lacking the new
+    // identity -- settled again by the next list moment, which registers.
+    let told = turns(&mut roster, 0, 10).await;
+    let settled = states(&told, &human());
+    assert!(
+        settled.contains(&ReplaceState::Unknown { new: new.clone() }),
+        "{told:?}"
+    );
+    assert_eq!(
+        settled.last(),
+        Some(&ReplaceState::Unfinished {
+            new: new.clone(),
+            trust_line: None
+        }),
+        "{told:?}"
+    );
+    assert_eq!(trust_writes(&device), 0, "no copy before Finish replacing");
+    let told = act(&mut roster, finish(&human(), None), 40).await;
+    assert!(
+        told.contains(&IdentityTold::Replaced {
+            new: new.clone(),
+            old: human()
+        }),
+        "{told:?}"
+    );
+    assert_eq!(trusted(&device, &new), [p2], "the copy made");
+}
+
 /// A roster that replaces the first identity tells the model side that
 /// the profile desires channels, where it does, for the first identity's
 /// dialog; one that does not replace it, or desires none, tells nothing.

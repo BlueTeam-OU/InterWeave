@@ -38,7 +38,9 @@
 //! is done once the mark is set: the result, then `ReplacedBy`, which a
 //! marked record is told from the store at the first turn with no call;
 //! a marked record whose settle discards it tells `Offered`, never
-//! `Failed`, the person having seen that replacement finish.
+//! `Failed`, the person having seen that replacement finish, and one
+//! whose settle's add is not known `ReplacedByUnknown`, whose Replace
+//! settles it again.
 //!
 //! [`FacadeSide::withdraw_own_cards`]: crate::FacadeSide
 
@@ -128,7 +130,8 @@ enum Phase<A> {
         fresh: bool,
         /// The settle of a first identity's record whose second mark is
         /// set: a finished replacement, told `ReplacedBy` while its record
-        /// stays and `Offered` once it is discarded.
+        /// stays -- `ReplacedByUnknown` where the add is not known -- and
+        /// `Offered` once it is discarded.
         marked: bool,
     },
     /// Step 2's trust copy.
@@ -289,7 +292,7 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
         match act {
             IdentityAct::ReplaceAsked(identity) => self.replace_asked(identity),
             IdentityAct::Replace { identity, told } => {
-                if self.replace_refused(&identity) {
+                if self.replace_refused(&identity, false) {
                     self.change_told
                         .push(IdentityTold::ReplaceRefused(identity));
                     return;
@@ -307,7 +310,7 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
                 }
             }
             IdentityAct::FinishReplacing { identity, told } => {
-                if self.replace_refused(&identity) {
+                if self.replace_refused(&identity, true) {
                     self.change_told
                         .push(IdentityTold::ReplaceRefused(identity));
                     return;
@@ -379,11 +382,20 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
     /// records (A 2026-12-04): an old identity whose record has its
     /// second mark set, its replacement finished, which is neither
     /// replaced again nor finished, on or off
-    /// (`no_second_replacement_of_the_first_while_a_record_names_it`);
+    /// (`no_second_replacement_of_the_first_while_a_record_names_it`),
+    /// except a Replace (never a Finish replacing, `finishing`) while it
+    /// stands `ReplacedByUnknown`, which settles the record and mints
+    /// nothing (§5.4;
+    /// `a_marked_settle_not_known_is_replaced_by_unknown_and_replace_settles_it`);
     /// and the new identity of an unmarked record, while the record names
     /// it. The new identity of a marked record is an added identity and
     /// may be replaced, a replacement being a lost key's one way out.
-    fn replace_refused(&self, identity: &EndpointId) -> bool {
+    fn replace_refused(&self, identity: &EndpointId, finishing: bool) -> bool {
+        let settles = !finishing
+            && matches!(
+                self.replacing.states.get(identity),
+                Some(ReplaceState::ReplacedByUnknown { .. })
+            );
         self.factory.is_none()
             || self
                 .index(identity)
@@ -395,7 +407,8 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
             || self.store.health() == StorageHealth::Degraded
             || self.store.replaces().map_or(true, |records| {
                 records.iter().any(|r| {
-                    (&r.old == identity && r.turned_off) || (&r.new == identity && !r.turned_off)
+                    (&r.old == identity && r.turned_off && !settles)
+                        || (&r.new == identity && !r.turned_off)
                 })
             })
     }
@@ -757,11 +770,17 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
         Went::Ended
     }
 
-    /// The settle of a marked record ended: its replacement is finished,
-    /// so the record kept is `ReplacedBy` whatever the add answered, and a
-    /// record discarded -- the add refused, the new identity's key gone --
-    /// is `Offered`, never `Failed` (A 2026-12-04). Nothing goes on to
-    /// steps 2 to 5 and no default is restored.
+    /// The settle of a marked record ended: its replacement is finished.
+    /// Registered, or the new identity listed with its key missing, the
+    /// record kept is `ReplacedBy`; an add not known keeps it as
+    /// `ReplacedByUnknown`, whose Replace settles it again
+    /// ([`Roster::replace_refused`]); a record discarded -- the add
+    /// refused, the new identity's key gone -- is `Offered`, never
+    /// `Failed` (A 2026-12-04, §5.4). Nothing goes on to steps 2 to 5, no
+    /// default is restored, and no trust is copied to a new identity the
+    /// add gives back with its set empty: a settle copies no trust
+    /// (`STATE.md`, architect-cto's Q-settle-trust;
+    /// `a_marked_settle_not_known_is_replaced_by_unknown_and_replace_settles_it`).
     fn settled_marked(&mut self, old: &EndpointId, outcome: ReplaceOutcome) -> Went<A>
     where
         A: AssertingBinding,
@@ -771,8 +790,11 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
                 self.hold_told(new.clone(), alias);
                 self.stop(old, ReplaceState::ReplacedBy { new })
             }
-            ReplaceOutcome::NewKeyMissing { new } | ReplaceOutcome::Unknown { new } => {
+            ReplaceOutcome::NewKeyMissing { new } => {
                 self.stop(old, ReplaceState::ReplacedBy { new })
+            }
+            ReplaceOutcome::Unknown { new } => {
+                self.stop(old, ReplaceState::ReplacedByUnknown { new })
             }
             ReplaceOutcome::Failed => self.stop(old, ReplaceState::Offered),
         }
