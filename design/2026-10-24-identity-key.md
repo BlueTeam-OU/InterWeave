@@ -42,7 +42,7 @@ What part 2 adds and changes (§10): added `KeyReplace`,
 `KeyReplaceCarries`, `KeyReplaceKeepsList`, `KeyReplaceTurnsOff`,
 `KeyReplaceListOver`, `KeyReplaceOldNewer`, `KeyReplacePending`,
 `KeyReplaceChannels`, `KeyReplaceDesired`, `KeyReplaceConfirm`,
-`KeyReplacing`, `KeyReplaced`, `KeyReplacedBy`, `KeyReplaceFailed`,
+`KeyReplacing`, `KeyReplaced`, `KeyReplacedBy`, `KeyReplacedByUnknown`, `KeyReplaceFailed`,
 `KeyReplaceUnfinished`, `KeyReplaceTrustFull`, `KeyReplaceTrustFullRemove`,
 `KeyReplaceTrustFullOutside`, `KeyReplaceTrustFullInherited`, `KeyReplaceFinish`,
 `KeyReplaceFinishTitle`, `KeyReplaceUnknown`, `KeyReplaceNewKeyMissing`, `KeyReplaceOpenNew`,
@@ -1321,6 +1321,9 @@ The old identity, after a replacement:
   kept while both exist. If the new identity is later removed, the
   record goes with it, and the first identity's page shows this
   state's block with Replace again and no `KeyReplacedBy`, on or off.
+  Where the new identity leaves the list outside the app, the page
+  follows the settle of the record instead (below, "A finished
+  replacement whose new identity the list lacks").
 
 **The first identity turned on again** (ADR-0067 decision 5,
 A 2026-12-03; `human-client-ui.md` §13). Once the record's second
@@ -1343,7 +1346,8 @@ the person has the identity they had before it, without its Replace:
   names it: §4.1's block for its kind (the reason line,
   `KeyCannotShare`, then `KeyNoNewKey` where §3 shows it), then
   `KeyReplacedBy`, then Try again where §3 keeps it, and no Replace and
-  no Finish replacing. No second replacement of the
+  no Finish replacing, except while a settle has left the record kept
+  (below). No second replacement of the
   first identity is offered or made while the new identity exists,
   whether the first identity is on or off;
 - the default stays where it is (on the new identity if step 4
@@ -1361,6 +1365,48 @@ this same state, and its page is the same. Where its key opens later
 and no block, as any identity whose key opens; `KeyReplacedBy` is a
 line of the block and goes with it. That case is left as §4.1 and §6
 make it (§11).
+
+**A finished replacement whose new identity the list lacks** (the
+record's second mark set, the new identity removed outside the app;
+`STATE.md`, A 2026-12-04; rust-ui-dev-02's QUESTION 01a241f4-a68f).
+The record is settled as §5.3 settles any record whose new identity
+the list lacks, at the app's next open and whenever Replace is pressed
+on the first identity, and while it settles the first identity's
+block and overflow are as §5.3 says for a settle. The settle never
+changes the second mark, so it never brings back Finish replacing or
+takes away Turn on. Its end decides what the first identity's page
+shows:
+
+- `added` or `unchanged`: the page as before the new identity went,
+  with `KeyReplacedBy`.
+- `refused`: the record is discarded as §5.3 discards it, and the
+  first identity's page shows its block with Replace again and no
+  `KeyReplacedBy`, as after the new identity's Remove (item 34). No
+  `KeyReplaceFailed` is shown: the person saw this replacement finish,
+  and the line would tell them that a replacement they did not just
+  ask for had failed. This is also the end where the new identity's
+  key file is missing, since the add is then refused `key_missing`.
+- any other answer, or a list that failed: the record is kept, and in
+  place of `KeyReplacedBy` the block shows `KeyReplacedByUnknown`
+  ("{new} replaced this identity, but InterWeave could not check
+  whether {new} is still on this device. Choose Replace with a new
+  identity to check again. Checking again does not make a second new
+  identity."), as text and not in `error`, with Replace offered under
+  the actions. `KeyReplaceUnknown` is not shown, since its
+  "{identity} has not changed" and its promise of a Finish replacing
+  are false of a finished replacement. Replace, pressed, settles the
+  record again and mints no key (§5.3: while a record names the old
+  identity, Replace opens no dialog). Turn on stays offered where the
+  identity is off, and Turn off keeps its Undo, as §5.4 offers them
+  once the mark is set: neither depends on the new identity.
+
+A new identity the list holds again with its key file missing (an add
+applied late) is not this case: no settle runs, the replacement is
+finished, and the first identity's page shows `KeyReplacedBy`, not
+`KeyReplaceNewKeyMissing` or Open {new}, whose "the replacement cannot
+finish" is false once the mark is set. The new identity's page shows
+the missing key as §4.1 does, without `KeyReplaceNewRemove`, which is
+for an unfinished replacement.
 
 ## 6. Try again ("temporarily unusable", "key folder not safe")
 
@@ -1439,6 +1485,7 @@ be used" (not on a partly removed identity's row, §4.2). §4.3's sheet: title, 
 | Replace confirmed, Replace pressed while a record is kept, or Finish replacing pressed or confirmed, and refused before step 1 or a settle starts (§5.4, "Refused before step 1"), the first press or a later one | `KeyReplaceRefused`, announced by being focused, not again; it is placed under the actions, so Shift+Tab reaches the action pressed and Tab the next line or control; where the block draws no Replace or Finish replacing (§5.4), it is the block's last line, so Shift+Tab reaches the previous Tab stop and Tab the page's next control. That previous stop is an action the block still draws, such as Try again; where the block draws no action, it is the page's control before the block. The block's text lines are not stops of their own | keyboard; screen reader |
 | Replace pressed while a record names the old identity (§5.3, settling), and not refused before the settle starts (the row above) | the block's progress line, as while `KeyReplacing` shows; then as `added`/`unchanged` (the `KeyReplaceUnfinished` row below), `refused` (as "the replacement failed") or kept (the next row) | keyboard; screen reader announces `KeyReplacing` once |
 | a settle ended with the record kept | `KeyReplaceUnknown`, announced by being focused, not again; it is placed under the actions, so Shift+Tab reaches Replace and Tab the page's next control | keyboard; screen reader |
+| a settle of a finished first identity's record (second mark set, §5.4) ended with the record kept | `KeyReplacedByUnknown`, announced by being focused, not again; Shift+Tab reaches Replace and Tab the page's next control, as the row above; ended `added`, `unchanged` or `refused`, focus as the rows for a settle that ends while the page is open | keyboard; screen reader |
 | the old identity's page opened while a settle at the app's open runs | the page title, as §4.1; the progress line is read in order and announced once when the settle ends, with the line it ends on | keyboard; screen reader |
 | the old identity's page with `KeyReplaceNewKeyMissing` opened, or Finish replacing pressed and ended in it | the page title when opened; after Finish replacing, `KeyReplaceNewKeyMissing`, announced by being focused, not again; Tab reaches Open {new} after it | keyboard; screen reader |
 | Open {new} pressed | the new identity's page title, as §4.1; `KeyReplaceNewRemove` read in order, then the page's controls; Back returns to the old identity's page, focus on Open {new} | keyboard |
@@ -2201,6 +2248,29 @@ blocked.
     the new identity and the first identity as off, focus on the new
     identity's row (§8).
     Waits for the first identity's replacement (§9's preamble).
+47. A finished replacement of the first identity whose new identity
+    the list lacks (§5.4; rust-ui-dev-02's QUESTION 01a241f4-a68f), on
+    each platform that offers Replace on the first identity. Setup:
+    item 23's first-identity run done (the second mark set), then the
+    new identity's endpoint removed outside the app with the app
+    closed, its key file left in place. At the next start, with item
+    36's seam on the settle's add:
+    (a) the add answered `added`: the first identity's page shows
+    `KeyReplacedBy`, Turn on offered, and no Replace, Finish
+    replacing or `KeyReplaceUnfinished`; the new identity is listed;
+    (b) the add's answer lost: the page shows `KeyReplacedByUnknown`
+    in `KeyReplacedBy`'s place, not `KeyReplaceUnknown`, with Replace
+    offered, Turn on offered, and no Finish replacing; Turn on chosen:
+    `ConfirmIdentityOn`, the page unchanged; Turn off chosen then:
+    `ConfirmIdentityOff` with Undo. Replace pressed, the add now
+    answering `added`: no dialog opens, no key is minted, and the page
+    shows `KeyReplacedBy` with no Replace;
+    (c) the add refused (the key file deleted before the start): no
+    `KeyReplaceFailed`; the page shows the block with Replace and no
+    `KeyReplacedBy`, and Replace then opens §5.2's dialog.
+    In no run is the second mark changed, and a restart after each
+    leaves the page as the run ended. Waits for the first identity's
+    replacement (§9's preamble).
 
 ## 10. Strings
 
@@ -2274,6 +2344,7 @@ count.
 | `KeyReplacing` | *proposed:* Replacing {identity}… | §5.3 |
 | `KeyReplaced` | {new} has replaced {old}. Your contacts get the card of {new} only when you share that card with them. | §5.4, the new identity's page, that session only; must name both identities and that contacts get the new card only after a share; as `KeyReplaceBody`, never that they cannot see the identity before it |
 | `KeyReplacedBy` | {new} has replaced this identity. | §5.4, the first identity's page after it was replaced, off or turned on again, while the record names it |
+| `KeyReplacedByUnknown` | *proposed:* {new} replaced this identity, but InterWeave could not check whether {new} is still on this device. Choose Replace with a new identity to check again. Checking again does not make a second new identity. | §5.4, a finished replacement of the first identity whose new identity the list lacks, the record kept after a settle; must say the replacement happened, must not say anything failed or that {identity} has not changed, and must say that no second new identity is made |
 | `KeyReplaceFailed` | *proposed:* InterWeave could not make the new identity. {identity} has not changed. Choose Replace with a new identity to try again. | §5.4, step 1 failed and no record left; true only because nothing of the old identity is touched before step 1 (§5.3) and because it is never shown while a record is kept |
 | `KeyReplaceUnfinished` | {new} was made to replace this identity, but the replacement did not finish. | §5.3, the old identity's page after a stop between steps 1 and 5 |
 | `KeyReplaceTrustFull` | InterWeave stopped before {new} trusted all the people that this identity trusts, because this device cannot hold more trusted people. To make room, choose one of your other identities, not {new}, and stop trusting someone as that identity. Then choose Finish replacing. | §5.3, under `KeyReplaceUnfinished` when step 2 stopped at the trust overlay's row bound, only where an identity of this client other than this one and {new}, holding its own set (`set: own`, ruling R1), trusts at least one peer, in both its lists as its Trust page shows it ("Which line shows"; else `KeyReplaceTrustFullOutside`, `KeyReplaceTrustFullInherited` or `KeyReplaceUnfinished` alone); must say what did not finish and why; then (Q-bound (b), 2026-12-01) the act that makes room, stopping trusting someone under an identity other than this one and {new}, and Finish replacing after it; the removal is `KeyReplaceTrustFullRemove`'s; no figure, since the bound counts rows (two for one person trusted both ways) over every endpoint, which no screen shows; must not point to the first identity's removal (refused) or to Turn off (frees nothing); a stated limit: naming no identity, its "one of your other identities" can lead the person to the first identity where that identity is not this one and has no own set, and its Remove trust is then refused at the bound or frees no row (§5.3) |
