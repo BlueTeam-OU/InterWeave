@@ -12,8 +12,8 @@ use interweave_human_transport_client::AddOutcome;
 use interweave_human_ui_model::{
     AddDone, AddEnding, AddForm, AddIntent, AddValues, ConnectGate, ConversationKey, FrontOutcome,
     HeldChange, HeldIdentity, HeldProblem, IdentityIntent, IdentityKey, Intent, Leave,
-    MigratedNotice, RemoveEnding, StartBusy, TrustInput, UiModel, UnlockFacts, ViewEvent,
-    WindowEvent, WindowInput,
+    MigratedNotice, NotificationOpened, RemoveEnding, StartBusy, TrustInput, UiModel, UnlockFacts,
+    ViewEvent, WindowEvent, WindowInput,
 };
 use interweave_transport_api::EndpointId;
 
@@ -1488,6 +1488,75 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
         self.identity = Some(to.clone());
         send(Crossing::Front(to.clone()));
         true
+    }
+
+    /// A notification was opened after the unlock, at `now` (ms)
+    /// (identities §9): the model decides what it is
+    /// ([`interweave_human_ui_model::Identities::open_notification`]) on
+    /// a copy of the front's identities, as an act on the switch is
+    /// decided, and this carries it out. The notification of another
+    /// identity brings that identity in front through [`Self::switch`]
+    /// with the transition under way, so the old front's drain, the
+    /// surface's call and the crossing are the switch's own; one with no
+    /// one identity and news in two or more opens the switcher over the
+    /// identity in front, switching nothing; the rest leave the identity
+    /// in front as it is. False, and nothing done, while the model side
+    /// has no identity named (the caller keeps the open until it has).
+    ///
+    /// The transition ends in [`Self::opening_turn`].
+    pub fn open_notification(
+        &mut self,
+        opened: NotificationOpened,
+        now: u64,
+        mut send: impl FnMut(Crossing),
+    ) -> bool {
+        let Some(old) = self.identity.clone() else {
+            return false;
+        };
+        let mut decided = self.model.identities().clone();
+        let outcome = decided.open_notification(opened, self.surface.unsaved_edit(), now);
+        match outcome {
+            FrontOutcome::Opening(transition) => {
+                self.model.identities_mut().discard_cancelled();
+                let switched_in = self
+                    .held_endpoint(&transition.to)
+                    .is_some_and(|to| self.switch(&to, &mut send));
+                if !switched_in {
+                    // Held by the list and with no model here: as a
+                    // choice of such a row, nothing switches.
+                    return true;
+                }
+                *self.model.identities_mut() = decided;
+                if let Some((_, behind)) = self.behind.iter_mut().find(|(e, _)| *e == old) {
+                    behind
+                        .model
+                        .identities_mut()
+                        .start(Some(IdentityKey::new(old.as_str())));
+                }
+            }
+            FrontOutcome::OpenSwitcher => {
+                decided.act(IdentityIntent::OpenSwitcher, false);
+                *self.model.identities_mut() = decided;
+            }
+            _ => *self.model.identities_mut() = decided,
+        }
+        true
+    }
+
+    /// Time passed to `now` (ms) for a notification's transition: the
+    /// new front's Chats is its model, ready as the switch is made, so
+    /// the transition leaves once it has been held its time. Answers when
+    /// it next ends, for the root's timer, or `None` with no transition
+    /// ([`interweave_human_ui_model::Identities::next_change`]).
+    pub fn opening_turn(&mut self, now: u64) -> Option<u64> {
+        let ids = self.model.identities_mut();
+        if !ids.is_opening() {
+            return None;
+        }
+        // The switch is complete in `ids` once it leaves; what it says
+        // of it (`Switched`) the switch itself already did here.
+        let _ = ids.opening_ready(now);
+        ids.next_change(now)
     }
 
     /// Onboarding's Connect is owed (add-a-peer §5.1): a new or restored
@@ -3469,6 +3538,102 @@ mod tests {
         side.held_changed(&[held(first().as_str(), true), held(second().as_str(), false)])
             .expect("two held");
         side
+    }
+
+    /// Open `opened` at `now`, every crossing into the log.
+    fn open(side: &mut ModelSide<Person, Nothing>, opened: NotificationOpened, now: u64) -> bool {
+        let log = side.surface().log.clone();
+        side.open_notification(opened, now, |c| {
+            let line = match c {
+                Crossing::Command { identity, command } => {
+                    format!("command {} {command:?}", name(&identity))
+                }
+                Crossing::Front(to) => format!("front {}", name(&to)),
+            };
+            log.borrow_mut().push(line);
+        })
+    }
+
+    /// Identities §9: the notification of another identity switches to
+    /// it as a switch is made -- the same order of crossings -- with the
+    /// transition under way, which leaves once held its time; the
+    /// notification of the identity in front switches and shows nothing
+    /// more. Mutations: `Opening` not switching the model side -- the
+    /// log has no `front second`; `opening_turn` not marking the
+    /// Chats ready -- the transition never leaves; the front's own
+    /// notification starting a transition.
+    #[test]
+    fn opening_another_identitys_notification_switches_with_the_transition() {
+        let log: Log = std::rc::Rc::default();
+        let mut side = person_side(&log);
+        assert!(open(
+            &mut side,
+            NotificationOpened::Identity(key_of(&first())),
+            0
+        ));
+        assert!(log.borrow().is_empty(), "the front's own: nothing crossed");
+        assert!(!side.model().identities().is_opening(), "no transition");
+
+        assert!(open(
+            &mut side,
+            NotificationOpened::Identity(key_of(&second())),
+            10
+        ));
+        assert_eq!(
+            *log.borrow(),
+            [
+                "drawn human switcher=false",
+                "told human second",
+                "front second"
+            ],
+            "a switch's own order"
+        );
+        assert_eq!(side.front(), Some(&second()));
+        assert!(side.model().identities().is_opening(), "the transition");
+        assert_eq!(side.model().identities().front(), Some(&key_of(&second())));
+        let ends = side.opening_turn(20).expect("held for its time");
+        assert!(ends > 20);
+        assert_eq!(side.opening_turn(ends), None, "left once held its time");
+        assert!(!side.model().identities().is_opening());
+    }
+
+    /// A notification of no one identity: with news in one identity it is
+    /// that identity's; in two or more it opens the switcher over the
+    /// identity in front and switches nothing (§16 Q7 a). Mutation: the
+    /// `OpenSwitcher` arm leaving the switcher closed fails the second
+    /// half.
+    #[test]
+    fn a_notification_of_no_one_identity_follows_the_news() {
+        let log: Log = std::rc::Rc::default();
+        let mut side = person_side(&log);
+        assert!(open(
+            &mut side,
+            NotificationOpened::NoOneIdentity(vec![key_of(&first()), key_of(&second())]),
+            0
+        ));
+        assert!(side.model().identities().switcher_open(), "opened");
+        assert!(log.borrow().is_empty(), "nothing switched");
+        assert_eq!(side.front(), Some(&first()));
+
+        assert!(open(
+            &mut side,
+            NotificationOpened::NoOneIdentity(vec![key_of(&second())]),
+            5
+        ));
+        assert_eq!(side.front(), Some(&second()), "the one with news");
+        assert!(side.model().identities().is_opening());
+    }
+
+    /// Nothing is opened before the identities are named: the caller
+    /// keeps the open. Mutation: dropping the `identity` guard fails it.
+    #[test]
+    fn a_notification_opened_before_the_identities_are_named_is_not_taken() {
+        let mut side = ModelSide::new(Nothing, Nothing);
+        assert!(!side.open_notification(
+            NotificationOpened::Identity(key_of(&second())),
+            0,
+            |_| panic!("nothing crosses")
+        ));
     }
 
     /// Act `intents` as the person, every crossing into the log.
