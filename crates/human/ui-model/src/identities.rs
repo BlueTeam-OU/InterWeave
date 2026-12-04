@@ -2459,7 +2459,9 @@ impl Identities {
     /// The snackbar of how a Remove or a change of an identity ended, or
     /// of the identity in front leaving, while it is up, by its id:
     /// `SnackbarClosed` with that id closes it. Only a Make default or a Turn off
-    /// done has an action, [`Self::change_undo`].
+    /// done has an action, [`Self::change_undo`]
+    /// (`a_turn_offs_undo_turns_it_on_and_a_turn_on_offers_no_undo`,
+    /// `a_remove_done_lands_by_what_is_left`).
     #[must_use]
     pub fn change_snackbar(&self) -> Option<(u64, &Said)> {
         self.change.snackbar.as_ref().map(|(id, said)| (*id, said))

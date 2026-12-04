@@ -515,6 +515,7 @@ mod tests {
         assert_eq!(focus(&m), Some(IdentityFocus::Row));
         assert_eq!(m.focus_row(), Some(&key("c")), "the next row");
         assert_eq!(snackbar(&m), Some(format!("{} removed", name("b"))));
+        assert_eq!(m.change_undo(), None, "a Remove has no Undo");
         assert_eq!(m.switch_snackbar(), None);
 
         // The last row: the previous.
