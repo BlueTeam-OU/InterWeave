@@ -13,13 +13,15 @@
 
 mod common;
 
+use std::path::{Path, PathBuf};
+
 use interweave_human_store::{
-    AppMessageId, CHANNEL_JOIN_CAP, ChannelJoin, HumanStore, InboundKind, InboundOrigin,
-    JoinWritten, NewInbound, NewOutbound, OutboundDestination, SCHEMA_VERSION, StoreError,
-    StoreOptions,
+    AppMessageId, CHANNEL_JOIN_CAP, ChannelJoin, ConversationKept, HumanStore, InboundKind,
+    InboundOrigin, JoinWritten, LeaveCounts, Left, NewInbound, NewOutbound, OutboundDestination,
+    RowId, SCHEMA_VERSION, StoreConversation, StoreError, StoreOptions,
 };
 use interweave_test_support::endpoint_keys::endpoint_id;
-use interweave_transport_api::{ChannelId, MessageId, TransportIdentity};
+use interweave_transport_api::{ChannelId, DirectDestination, MessageId, TransportIdentity};
 
 const PEER: &str = "12D3KooWDpJ7As7BWAwRMfu1VU2WCqNjvq387JEYKDBj4kx6nXTN";
 
@@ -72,31 +74,54 @@ fn join(name: &str, at: u64) -> ChannelJoin {
     }
 }
 
-fn channel_post(n: u32, name: &str) -> NewOutbound {
+fn peer() -> TransportIdentity {
+    TransportIdentity::parse(PEER).expect("canonical peer")
+}
+
+fn outbound(n: u32, destination: OutboundDestination, payload: &[u8]) -> NewOutbound {
     NewOutbound {
         app_message_id: AppMessageId::parse(format!("{n:032x}")).expect("canonical id"),
         transport_message_id: MessageId::parse_hex(&format!("{:032x}", u128::from(n) << 64))
             .expect("a transport id"),
-        destination: OutboundDestination::Broadcast(channel(name)),
+        destination,
         media_type: None,
-        payload: b"a post".to_vec(),
+        payload: payload.to_vec(),
         created_at: 1_000 + u64::from(n),
     }
 }
 
-fn channel_inbound(n: u32, name: &str) -> NewInbound {
+fn channel_post(n: u32, name: &str) -> NewOutbound {
+    outbound(n, OutboundDestination::Broadcast(channel(name)), b"a post")
+}
+
+fn direct_post(n: u32) -> NewOutbound {
+    outbound(
+        n,
+        OutboundDestination::Direct(DirectDestination::to_endpoint(
+            peer(),
+            endpoint_id("remote"),
+        )),
+        b"a direct post",
+    )
+}
+
+fn inbound(n: u32, channel_name: Option<&str>, kind: InboundKind) -> NewInbound {
     NewInbound {
         app_message_id: AppMessageId::parse(format!("{n:032x}")).expect("canonical id"),
         origin: InboundOrigin {
-            peer: TransportIdentity::parse(PEER).expect("canonical peer"),
-            endpoint: None,
-            channel: Some(channel(name)),
+            peer: peer(),
+            endpoint: channel_name.is_none().then(|| endpoint_id("remote")),
+            channel: channel_name.map(channel),
         },
         media_type: None,
         payload: b"a post".to_vec(),
         received_at: 2_000 + u64::from(n),
-        kind: InboundKind::Text,
+        kind,
     }
+}
+
+fn channel_inbound(n: u32, name: &str) -> NewInbound {
+    inbound(n, Some(name), InboundKind::Text)
 }
 
 // ----- schema v18 -----
@@ -346,4 +371,353 @@ fn a_join_row_that_is_no_channel_is_corrupt() {
         open(&path).channel_joins(),
         Err(StoreError::Corrupt(_))
     ));
+}
+
+// ----- Leave -----
+
+/// An unread row of `inbound`, read and kept: a kept row.
+fn keep(store: &mut HumanStore, inbound: &NewInbound) {
+    let row = store.commit_unread_inbound(inbound).expect("unread");
+    let held = store.mark_read(row, 3_000).expect("read");
+    store.keep(&held, 3_001).expect("kept");
+}
+
+fn pending_rows(store: &HumanStore) -> Vec<RowId> {
+    store
+        .pending_outbound()
+        .expect("read")
+        .into_iter()
+        .map(|p| p.row_id)
+        .collect()
+}
+
+/// The Leave takes the row and the identity's pending posts to the
+/// channel, and nothing else: another channel's row and posts and a direct
+/// post stay. Mutation: the pending posts' delete dropped -- they stay.
+#[test]
+fn leave_deletes_the_row_and_the_pending_posts_to_the_channel_together() {
+    let mut store = memory();
+    store.add_channel_join(&channel("team"), 1).expect("joined");
+    store
+        .add_channel_join(&channel("other"), 2)
+        .expect("joined");
+    let a = store
+        .commit_pending_outbound(&channel_post(1, "team"))
+        .expect("pending");
+    let b = store
+        .commit_pending_outbound(&channel_post(2, "team"))
+        .expect("pending");
+    let c = store
+        .commit_pending_outbound(&channel_post(3, "other"))
+        .expect("pending");
+    let d = store
+        .commit_pending_outbound(&direct_post(4))
+        .expect("pending");
+    assert_eq!(
+        store.leave_channel(&channel("team"), 2).expect("left"),
+        Left::Done {
+            cancelled: vec![a, b]
+        }
+    );
+    assert_eq!(store.channel_joins().expect("read"), [join("other", 2)]);
+    assert_eq!(pending_rows(&store), [c, d], "the others' posts stay");
+}
+
+/// The Leave is ONE transaction: refused at its last statement (a trigger
+/// planted on the row's delete), it keeps the row and every pending post.
+/// Mutation: the pending posts' delete committed in a transaction of its
+/// own before the row's -- the posts are gone.
+#[test]
+fn a_leave_refused_at_its_last_statement_keeps_the_row_and_every_pending_post() {
+    let dir = common::private_tempdir();
+    let path = path_in(&dir);
+    let mut store = open(&path);
+    store.add_channel_join(&channel("team"), 1).expect("joined");
+    let posts = [
+        store
+            .commit_pending_outbound(&channel_post(1, "team"))
+            .expect("pending"),
+        store
+            .commit_pending_outbound(&channel_post(2, "team"))
+            .expect("pending"),
+    ];
+    rusqlite::Connection::open(&path)
+        .expect("a second connection")
+        .execute_batch(
+            "CREATE TRIGGER planted_refusal BEFORE DELETE ON channel_joins
+             BEGIN SELECT RAISE(ABORT, 'planted'); END;",
+        )
+        .expect("planted");
+    let refused = store.leave_channel(&channel("team"), 2);
+    assert!(refused.is_err(), "the refusal is said: {refused:?}");
+    assert_eq!(store.channel_joins().expect("read"), [join("team", 1)]);
+    assert_eq!(pending_rows(&store), posts, "every pending post kept");
+}
+
+/// What the identity holds unread and kept of the channel stays after its
+/// Leave, and still counts. Mutation: the Leave deleting the channel's
+/// unread rows with its pending ones -- the unread rows are gone.
+#[test]
+fn leave_keeps_the_unread_and_kept_rows_of_the_channel() {
+    let mut store = memory();
+    store.add_channel_join(&channel("team"), 1).expect("joined");
+    store
+        .commit_unread_inbound(&channel_inbound(1, "team"))
+        .expect("unread");
+    keep(&mut store, &channel_inbound(2, "team"));
+    let unread = store.unread_inbound().expect("read");
+    let kept = store.kept_inbound().expect("read");
+    assert_eq!(
+        store.leave_channel(&channel("team"), 0).expect("left"),
+        Left::Done { cancelled: vec![] }
+    );
+    assert_eq!(store.unread_inbound().expect("read"), unread);
+    assert_eq!(store.kept_inbound().expect("read"), kept);
+    assert_eq!(
+        store.leave_counts(&channel("team")).expect("counts"),
+        LeaveCounts {
+            unread: 1,
+            kept: 1,
+            pending: 0
+        }
+    );
+}
+
+/// A Leave under one identity deletes its row and posts alone: the other
+/// identity's row and pending posts of the same channel stay. Mutation:
+/// the identity dropped from the pending delete's condition -- the other's
+/// posts go.
+#[test]
+fn leave_under_one_identity_keeps_the_other_identitys_row_and_pending_posts() {
+    let mut first = memory();
+    let mut second = first.handle_speaking_as(endpoint_id("second"));
+    for store in [&mut first, &mut second] {
+        store.add_channel_join(&channel("team"), 1).expect("joined");
+    }
+    first
+        .commit_pending_outbound(&channel_post(1, "team"))
+        .expect("pending");
+    let theirs = second
+        .commit_pending_outbound(&channel_post(2, "team"))
+        .expect("pending");
+    assert!(matches!(
+        first.leave_channel(&channel("team"), 1).expect("left"),
+        Left::Done { .. }
+    ));
+    assert_eq!(first.channel_joins().expect("read"), Vec::new());
+    assert_eq!(second.channel_joins().expect("read"), [join("team", 1)]);
+    assert_eq!(pending_rows(&second), [theirs]);
+}
+
+/// Without a row of the channel the Leave deletes nothing, not even a
+/// pending post to it. Mutation: the row's check dropped -- the post is
+/// cancelled.
+#[test]
+fn leave_of_a_channel_with_no_row_deletes_nothing() {
+    let mut store = memory();
+    let post = store
+        .commit_pending_outbound(&channel_post(1, "team"))
+        .expect("pending");
+    assert_eq!(
+        store.leave_channel(&channel("team"), 5).expect("answered"),
+        Left::NotJoined
+    );
+    assert_eq!(pending_rows(&store), [post]);
+}
+
+/// More pending posts than the person was told of: nothing is deleted and
+/// the answer says how many stand; as many as told, or fewer, is no
+/// refusal. Mutations: the comparison dropped -- the Leave told of 2 of 3
+/// is done; `>=` for `>` -- the Leave told of all 3 is refused.
+#[test]
+fn leave_with_more_pending_than_told_deletes_nothing_and_says_how_many() {
+    let mut store = memory();
+    store.add_channel_join(&channel("team"), 1).expect("joined");
+    let posts: Vec<RowId> = (1..=3)
+        .map(|n| {
+            store
+                .commit_pending_outbound(&channel_post(n, "team"))
+                .expect("pending")
+        })
+        .collect();
+    assert_eq!(
+        store.leave_channel(&channel("team"), 2).expect("answered"),
+        Left::MorePending { pending: 3 }
+    );
+    assert_eq!(store.channel_joins().expect("read"), [join("team", 1)]);
+    assert_eq!(pending_rows(&store), posts, "nothing deleted");
+    assert_eq!(
+        store.leave_channel(&channel("team"), 3).expect("left"),
+        Left::Done {
+            cancelled: posts.clone()
+        },
+        "as many as told"
+    );
+
+    store.add_channel_join(&channel("team"), 2).expect("again");
+    let one = store
+        .commit_pending_outbound(&channel_post(4, "team"))
+        .expect("pending");
+    assert_eq!(
+        store.leave_channel(&channel("team"), 9).expect("left"),
+        Left::Done {
+            cancelled: vec![one]
+        },
+        "fewer than told is no refusal"
+    );
+}
+
+fn wal(path: &Path) -> PathBuf {
+    let mut p = path.as_os_str().to_owned();
+    p.push("-wal");
+    PathBuf::from(p)
+}
+
+/// Whether `needle` is in the database file and in its WAL.
+fn in_files(path: &Path, needle: &[u8]) -> (bool, bool) {
+    let holds = |p: &Path| {
+        std::fs::read(p).is_ok_and(|bytes| bytes.windows(needle.len()).any(|w| w == needle))
+    };
+    (holds(path), holds(&wal(path)))
+}
+
+/// TEST-ONLY markers: long and unique, so no other byte run matches.
+const CANCELLED: &[u8] = b"CHANNEL-LEAVE-CANCELLED-CONTENT-5d1f3b7a9c0e2a4c6e8b0d2f";
+const STAYS: &[u8] = b"CHANNEL-LEAVE-STAYING-CONTENT-8a0c2e4b6d8f1a3c5e7b9d1f";
+
+/// Read as `tests/released_content.rs` reads: a byte search of both files
+/// for a TEST-ONLY marker, another channel's post the control. Mutation:
+/// no truncate after the commit -- the database file still holds the
+/// cancelled post's page.
+#[test]
+fn a_leaves_cancelled_posts_are_in_neither_file_when_it_returns() {
+    let dir = common::private_tempdir();
+    let path = path_in(&dir);
+    let mut store = open(&path);
+    store.add_channel_join(&channel("team"), 1).expect("joined");
+    store
+        .commit_pending_outbound(&outbound(
+            1,
+            OutboundDestination::Broadcast(channel("team")),
+            CANCELLED,
+        ))
+        .expect("pending");
+    store
+        .commit_pending_outbound(&outbound(
+            2,
+            OutboundDestination::Broadcast(channel("other")),
+            STAYS,
+        ))
+        .expect("pending");
+    drop(store);
+    assert!(
+        in_files(&path, CANCELLED).0,
+        "the premise: the post reached the database file"
+    );
+    let mut store = open(&path);
+    assert!(matches!(
+        store.leave_channel(&channel("team"), 1).expect("left"),
+        Left::Done { .. }
+    ));
+    assert_eq!(
+        in_files(&path, CANCELLED),
+        (false, false),
+        "the cancelled post is in neither file while the store is open"
+    );
+    assert!(
+        in_files(&path, STAYS).0,
+        "the control: the search sees the other channel's post"
+    );
+}
+
+/// The counts are of the channel and the identity alone, the inbound two
+/// of the kinds this build shows. Mutations: the kind condition dropped --
+/// the hidden row is counted; the channel condition dropped from the
+/// pending count -- the other channel's post is counted; the identity's
+/// -- the second identity's rows are counted.
+#[test]
+fn the_leave_counts_are_the_channels_and_the_identitys() {
+    let mut store = memory();
+    let mut second = store.handle_speaking_as(endpoint_id("second"));
+    for n in 1..=2 {
+        store
+            .commit_unread_inbound(&channel_inbound(n, "team"))
+            .expect("unread");
+    }
+    store
+        .commit_unread_inbound(&inbound(3, Some("team"), InboundKind::Other))
+        .expect("a hidden unread row");
+    keep(&mut store, &channel_inbound(4, "team"));
+    store
+        .commit_pending_outbound(&channel_post(5, "team"))
+        .expect("pending");
+    // Another channel's, a direct conversation's, another identity's.
+    store
+        .commit_unread_inbound(&channel_inbound(6, "other"))
+        .expect("unread");
+    keep(&mut store, &inbound(7, None, InboundKind::Text));
+    store
+        .commit_pending_outbound(&channel_post(8, "other"))
+        .expect("pending");
+    store
+        .commit_pending_outbound(&direct_post(9))
+        .expect("pending");
+    second
+        .commit_unread_inbound(&channel_inbound(10, "team"))
+        .expect("unread");
+    keep(&mut second, &channel_inbound(11, "team"));
+    second
+        .commit_pending_outbound(&channel_post(12, "team"))
+        .expect("pending");
+
+    assert_eq!(
+        store.leave_counts(&channel("team")).expect("counts"),
+        LeaveCounts {
+            unread: 2,
+            kept: 1,
+            pending: 1
+        }
+    );
+    assert_eq!(
+        store.leave_counts(&channel("none")).expect("counts"),
+        LeaveCounts::default()
+    );
+}
+
+/// Each conversation holding a kept row this build shows is named with its
+/// count, a direct one and a channel; an unread-only conversation, a
+/// hidden kept row and another identity's kept row are not. Mutations:
+/// `kept_counts` reading the unread table -- the unread-only conversation
+/// is named; the identity's condition dropped -- the second identity's
+/// channel is named.
+#[test]
+fn the_kept_counts_name_each_conversation_holding_a_kept_row() {
+    let mut store = memory();
+    let mut second = store.handle_speaking_as(endpoint_id("second"));
+    keep(&mut store, &channel_inbound(1, "team"));
+    keep(&mut store, &channel_inbound(2, "team"));
+    keep(&mut store, &inbound(3, None, InboundKind::Text));
+    keep(&mut store, &inbound(4, Some("hidden"), InboundKind::Other));
+    store
+        .commit_unread_inbound(&channel_inbound(5, "unread-only"))
+        .expect("unread");
+    keep(&mut second, &channel_inbound(6, "theirs"));
+
+    let mut counts = store.kept_counts().expect("counts");
+    counts.sort_by(|a, b| a.conversation.cmp(&b.conversation));
+    let mut expected = vec![
+        ConversationKept {
+            conversation: StoreConversation::Channel(channel("team")),
+            kept: 2,
+        },
+        ConversationKept {
+            conversation: StoreConversation::Direct {
+                peer: peer(),
+                endpoint: endpoint_id("remote"),
+            },
+            kept: 1,
+        },
+    ];
+    expected.sort_by(|a, b| a.conversation.cmp(&b.conversation));
+    assert_eq!(counts, expected);
 }

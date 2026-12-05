@@ -12,13 +12,62 @@
 //! (`a_join_row_is_its_identitys_and_another_handle_reads_none_of_it`).
 //! The rows are one of [`super::identity_rows`]' tables, so Remove takes
 //! them and a replacement's new identity holds none of the old one's.
+//!
+//! A Leave ([`HumanStore::leave_channel`]) deletes the row and cancels the
+//! identity's pending posts to the channel in the row's transaction
+//! (RETENTION.md's edge for a cancel by the person, which the Leave is once
+//! its confirmation said how many there are), and keeps nothing of
+//! itself: no tombstone, no unread or kept row changed.
 
-use rusqlite::params;
+use rusqlite::{TransactionBehavior, params};
 
 use interweave_transport_api::ChannelId;
 
 use super::{Core, HumanStore, sql_timestamp};
 use crate::StoreError;
+use crate::records::RowId;
+
+/// What a Leave's confirmation counts for one channel of the handle's
+/// identity ([`HumanStore::leave_counts`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct LeaveCounts {
+    /// Unread rows of the channel, of a kind this build shows: what
+    /// [`HumanStore::unread_counts`] counts for it.
+    pub unread: u64,
+    /// Kept rows of the channel, of a kind this build shows.
+    pub kept: u64,
+    /// Pending outbound posts to the channel: what the Leave cancels.
+    pub pending: u64,
+}
+
+/// What [`HumanStore::leave_channel`] did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Left {
+    /// The row and the pending posts are deleted, in one transaction:
+    /// `cancelled` names the pending rows deleted, in row order.
+    Done {
+        /// The pending outbound rows the Leave cancelled.
+        cancelled: Vec<RowId>,
+    },
+    /// The identity holds no row of the channel: nothing was deleted.
+    NotJoined,
+    /// More pending posts stand than the person was told of: nothing was
+    /// deleted, and `pending` is how many stand now.
+    MorePending {
+        /// The pending posts to the channel at the Leave's transaction.
+        pending: u64,
+    },
+}
+
+/// The three counts of [`LeaveCounts`], the identity `?1` and the channel
+/// `?2`; the inbound two from the `_by_kind` indexes, as the badge's are.
+const LEAVE_COUNTS: &str =
+    "SELECT (SELECT COUNT(*) FROM unread_inbound INDEXED BY unread_inbound_by_kind
+              WHERE local_endpoint_id = ?1 AND kind IN ('text', 'card') AND channel_id = ?2),
+            (SELECT COUNT(*) FROM kept_inbound INDEXED BY kept_inbound_by_kind
+              WHERE local_endpoint_id = ?1 AND kind IN ('text', 'card') AND channel_id = ?2),
+            (SELECT COUNT(*) FROM pending_outbound
+              WHERE local_endpoint_id = ?1 AND channel_id = ?2)";
 
 /// At most this many join rows under one identity (STATE.md's paragraph on
 /// an identity's joined channels): the 65th Join is refused, and a row is
@@ -77,6 +126,44 @@ impl HumanStore {
     /// this build writes.
     pub fn channel_joins(&self) -> Result<Vec<ChannelJoin>, StoreError> {
         self.lock().channel_joins()
+    }
+
+    /// The counts a Leave of `channel` says to the person, for this
+    /// handle's identity alone (`the_leave_counts_are_the_channels_and_the_identitys`).
+    ///
+    /// # Errors
+    /// A storage error.
+    pub fn leave_counts(&self, channel: &ChannelId) -> Result<LeaveCounts, StoreError> {
+        self.lock().leave_counts(channel)
+    }
+
+    /// Leave `channel`: delete this identity's row of it and its pending
+    /// posts to it, in ONE immediate transaction that counts the pending
+    /// posts again
+    /// (`a_leave_refused_at_its_last_statement_keeps_the_row_and_every_pending_post`).
+    /// `told_pending` is how many pending posts the person's confirmation
+    /// said; where more stand now the Leave deletes nothing and answers
+    /// [`Left::MorePending`], and fewer is no refusal
+    /// (`leave_with_more_pending_than_told_deletes_nothing_and_says_how_many`).
+    /// Without a row it deletes nothing and answers [`Left::NotJoined`]
+    /// (`leave_of_a_channel_with_no_row_deletes_nothing`). No unread or
+    /// kept row changes (`leave_keeps_the_unread_and_kept_rows_of_the_channel`),
+    /// and another identity's row and posts stay
+    /// (`leave_under_one_identity_keeps_the_other_identitys_row_and_pending_posts`).
+    ///
+    /// After the commit the write-ahead log is truncated as a release's
+    /// is, so the cancelled posts are in neither file when the call
+    /// returns (`a_leaves_cancelled_posts_are_in_neither_file_when_it_returns`);
+    /// a truncate that fails does not undo the committed Leave.
+    ///
+    /// # Errors
+    /// A storage error, with nothing deleted.
+    pub fn leave_channel(
+        &mut self,
+        channel: &ChannelId,
+        told_pending: u64,
+    ) -> Result<Left, StoreError> {
+        self.lock().leave_channel(channel, told_pending)
     }
 }
 
@@ -137,5 +224,78 @@ impl Core {
             })
         })
         .collect()
+    }
+
+    pub(crate) fn leave_counts(&self, channel: &ChannelId) -> Result<LeaveCounts, StoreError> {
+        let (unread, kept, pending): (i64, i64, i64) = self.conn.query_row(
+            LEAVE_COUNTS,
+            params![self.identity.as_str(), channel.as_str()],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )?;
+        Ok(LeaveCounts {
+            unread: u64::try_from(unread).unwrap_or(0),
+            kept: u64::try_from(kept).unwrap_or(0),
+            pending: u64::try_from(pending).unwrap_or(0),
+        })
+    }
+
+    pub(crate) fn leave_channel(
+        &mut self,
+        channel: &ChannelId,
+        told_pending: u64,
+    ) -> Result<Left, StoreError> {
+        let local = self.identity.as_str();
+        let left = (|| -> rusqlite::Result<Left> {
+            // Immediate, so the pending posts counted here are the ones
+            // deleted: no other writer lands between the count and the
+            // delete. Every early return drops `tx`, which rolls back.
+            let tx = self
+                .conn
+                .transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let joined: bool = tx.query_row(
+                "SELECT EXISTS (SELECT 1 FROM channel_joins
+                                 WHERE local_endpoint_id = ?1 AND channel_id = ?2)",
+                params![local, channel.as_str()],
+                |r| r.get(0),
+            )?;
+            if !joined {
+                return Ok(Left::NotJoined);
+            }
+            let cancelled: Vec<RowId> = {
+                let mut stmt = tx.prepare(
+                    "SELECT row_id FROM pending_outbound
+                      WHERE local_endpoint_id = ?1 AND channel_id = ?2
+                      ORDER BY row_id",
+                )?;
+                stmt.query_map(params![local, channel.as_str()], |r| {
+                    r.get::<_, i64>(0).map(RowId::from_stored)
+                })?
+                .collect::<Result<_, _>>()?
+            };
+            let pending = u64::try_from(cancelled.len()).unwrap_or(u64::MAX);
+            if pending > told_pending {
+                return Ok(Left::MorePending { pending });
+            }
+            tx.execute(
+                "DELETE FROM pending_outbound WHERE local_endpoint_id = ?1 AND channel_id = ?2",
+                params![local, channel.as_str()],
+            )?;
+            // The row last, where the one-transaction test plants its
+            // refusal.
+            tx.execute(
+                "DELETE FROM channel_joins WHERE local_endpoint_id = ?1 AND channel_id = ?2",
+                params![local, channel.as_str()],
+            )?;
+            tx.commit()?;
+            Ok(Left::Done { cancelled })
+        })();
+        match left {
+            Ok(done @ Left::Done { .. }) => {
+                self.release_done();
+                Ok(done)
+            }
+            Ok(other) => Ok(other),
+            Err(e) => Err(self.note_failure(e)),
+        }
     }
 }
