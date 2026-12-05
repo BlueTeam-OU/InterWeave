@@ -9568,7 +9568,15 @@ by name and none run by this note's writer.
   Make default and a Turn on or off are refused for every identity,
   one change at a time; a Turn of an identity the running replacement
   names is refused at every step. This is new behaviour of the added
-  identity's replacement, which #838 did not otherwise change. A
+  identity's replacement. #838 changed two more things of it: the
+  confirmation's first line no longer says that messages sent to the
+  old identity stop reaching the person (a first identity turned on
+  again receives them; each case's own line says it, the Remove list
+  for an added identity and the turning off for the first), and the
+  new identity of a record kept with its add not known says so on its
+  page and is offered no Replace
+  (`the_new_identity_of_a_not_known_record_says_so_and_offers_no_replace`,
+  `crates/human/ui-model/src/identity_replace.rs`). A
   Replace is not refused because a Turn runs: the first identity's
   then ends unfinished at step 5
   (`a_turn_or_make_default_is_refused_while_the_first_is_turned_off`,
