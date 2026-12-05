@@ -959,7 +959,11 @@ impl ServiceHost {
                     wall_ms,
                     0,
                 )?
-                .adding(factory))
+                .adding(factory)
+                // Android handles an identity leaving (Q-N5): the roster
+                // reads the embedded host's endpoint list at its moments
+                // (`tests/changing.rs`).
+                .cleaning())
             },
             sources,
         );
@@ -1067,7 +1071,11 @@ impl ServiceHost {
                     wall_ms,
                     0,
                 )?
-                .adding(factory))
+                .adding(factory)
+                // The offline admin answers BackendUnavailable, so the
+                // list read fails and `cleaning` removes nothing here; it
+                // is kept so the roster is built the same on both paths.
+                .cleaning())
             },
             sources,
         );

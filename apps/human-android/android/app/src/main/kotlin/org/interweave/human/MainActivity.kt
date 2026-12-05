@@ -109,6 +109,9 @@ class MainActivity : NativeActivity() {
             DebugHooks.fromLaunch(intent)
         }
         super.onCreate(savedInstanceState)
+        // Opened from a notification into a fresh instance; a recreation
+        // holds the intent it was first made with, already handed over.
+        if (savedInstanceState == null) noticeOpened(intent)
         // Scan a code is offered only on a phone with a camera; the app
         // installs without one (add-a-peer 5.5, the camera not required).
         Native.cameraAvailable(packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY))
@@ -134,6 +137,27 @@ class MainActivity : NativeActivity() {
      */
     private fun reportLock() {
         Native.deviceLocked(getSystemService(KeyguardManager::class.java)?.isDeviceLocked ?: false)
+    }
+
+    /** The window is in front already (singleTask): a notification's open arrives here. */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        noticeOpened(intent)
+    }
+
+    /**
+     * Hand a notification's open to the runtime (identities section 9),
+     * once: the extras are removed as they are read, so a recreation of
+     * this instance does not open it again. The runtime keeps it until
+     * the window's model is made and the identities held are known.
+     */
+    private fun noticeOpened(intent: Intent?) {
+        if (intent?.getBooleanExtra(NetworkService.NOTICE_OPENED, false) != true) return
+        val identity = intent.getStringExtra(NetworkService.NOTICE_IDENTITY) ?: ""
+        val news = intent.getStringExtra(NetworkService.NOTICE_NEWS) ?: ""
+        intent.removeExtra(NetworkService.NOTICE_OPENED)
+        Native.noticeOpened(identity, news)
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {

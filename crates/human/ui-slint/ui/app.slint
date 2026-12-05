@@ -16,6 +16,7 @@
 
 import { Palette as Style } from "std-widgets.slint";
 import { IdLook, IdSwitch, IdSwitcherView, IdComposer, IdListView, IdentitySwitch, IdentitySwitcher, ComposerAs, YourIdentities } from "identities.slint";
+import { IdTransition, IdentityTransition } from "identities.slint";
 
 // What a row's swipe does in one direction (design/2026-10-16-message-
 // swipe.md section 3): `none` when it does nothing that way, and then the
@@ -5227,6 +5228,8 @@ export component AppWindow inherits Window {
     // switch, the switcher, the switch's snackbar and the line above
     // Send, each left empty by Rust with fewer than two held.
     in property <IdSwitch> id-switch;
+    // Another identity's notification opening: its transition.
+    in property <IdTransition> id-transition;
     in property <IdSwitcherView> id-switcher;
     in property <IdComposer> id-composer;
     // Send held back by the identity's state (identities section 5.2).
@@ -6369,6 +6372,12 @@ export component AppWindow inherits Window {
     // handler never sees. True when a screen took it; false means there
     // is no way back here, and the platform leaves the app.
     public function handle-back() -> bool {
+        // The transition of a notification's open holds a second and has
+        // nothing to go back to: Back is taken, never leaving the app
+        // under it (cards section 5.7.5).
+        if (root.id-transition.shown) {
+            return true;
+        }
         // The migration dialog is over everything: Back closes it and
         // changes nothing (migration notice section 4).
         if (root.migrated-open) {
@@ -6545,7 +6554,7 @@ export component AppWindow inherits Window {
         panes := HorizontalLayout {
             // Hidden under Connect: a screen reader's walk would otherwise
             // reach Chats behind it.
-            visible: !root.connect-shown;
+            visible: !root.connect-shown && !root.id-transition.shown;
             x: 0;
             y: 0;
             width: root.width;
@@ -12774,6 +12783,23 @@ export component AppWindow inherits Window {
             stop <=> root.identity-stop;
             kept <=> root.identity-kept;
             init => { self.focus(); }
+        }
+        // Another identity's notification opening (cards section 5.7.5):
+        // over everything, the panes hidden under it, until Chats is ready.
+        if root.id-transition.shown: IdentityTransition {
+            x: 0;
+            y: 0;
+            width: root.width;
+            height: root.height;
+            look: root.id-look;
+            view: root.id-transition;
+            focus-seq: root.focus-seq;
+            focus-wanted: root.focus-target == "id-transition";
+            inset-top: root.safe-area-insets.top;
+            inset-bottom: root.safe-area-insets.bottom;
+            inset-left: root.safe-area-insets.left;
+            inset-right: root.safe-area-insets.right;
+            focused(k) => { root.focus-id = k; }
         }
     }
 }

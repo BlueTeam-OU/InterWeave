@@ -170,6 +170,70 @@ component IdAvatar inherits Rectangle {
     border-color: root.look.outline;
 }
 
+// The transition before another identity's notification opens (cards
+// section 5.7.5, identities sections 9 and 11, F18).
+export struct IdTransition {
+    shown: bool,
+    // `SwitchingTo` with the identity's name: drawn.
+    text: string,
+    // The same in its spoken form: the text's accessible name. It is
+    // announced once, by Rust through the window's live region, and
+    // never by a live region of its own here, so it is heard once.
+    said: string,
+}
+
+// Over the whole window while a notification's transition shows: the
+// identity's 96 px avatar and `SwitchingTo`, centred. Nothing moves in it,
+// so the platform's reduced motion changes nothing and the duration is
+// kept (cards section 5.7.5). It takes focus as it appears and has no
+// other stop, and app.slint hides the panes while it shows, so Tab has
+// nowhere to go and nothing behind it is in the accessibility tree
+// (`a_notifications_transition_covers_everything_is_said_once_and_ends_on_chats`).
+export component IdentityTransition inherits FocusScope {
+    in property <IdLook> look;
+    in property <IdTransition> view;
+    in property <length> inset-top;
+    in property <length> inset-bottom;
+    in property <length> inset-left;
+    in property <length> inset-right;
+    in property <int> focus-seq;
+    in property <bool> focus-wanted;
+    callback focused(string);
+    focus-on-click: false;
+    changed focus-seq => {
+        if (root.focus-wanted) { root.focus(); }
+    }
+    changed has-focus => {
+        if (self.has-focus) { root.focused("id-transition"); }
+    }
+    Rectangle {
+        background: root.look.surface;
+    }
+    // A press on it reaches nothing behind it.
+    TouchArea { }
+    VerticalLayout {
+        padding-top: root.inset-top;
+        padding-bottom: root.inset-bottom;
+        padding-left: root.inset-left + 16px;
+        padding-right: root.inset-right + 16px;
+        spacing: 24px;
+        alignment: center;
+        HorizontalLayout {
+            alignment: center;
+            IdAvatar { look: root.look; size: 96px; }
+        }
+        Text {
+            text: root.view.text;
+            font-size: root.look.title-large;
+            color: root.look.on-surface;
+            wrap: word-wrap;
+            horizontal-alignment: center;
+            accessible-role: text;
+            accessible-label: root.view.said;
+        }
+    }
+}
+
 component IdProgress inherits Rectangle {
     in property <brush> ink;
     accessible-role: none;

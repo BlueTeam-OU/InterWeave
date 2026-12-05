@@ -59,10 +59,14 @@ use serde_json::Value;
 /// Where an `embedded-android` profile listens: a wildcard only.
 const WILDCARD: &str = "/ip4/0.0.0.0/tcp/0";
 
-/// The app's notice of waiting messages: `NetworkService.kt`'s
-/// `MESSAGES_ID` on its `MESSAGES_CHANNEL`.
+/// The app's notices of waiting messages: `NetworkService.kt`'s
+/// `MESSAGES_ID` on its `MESSAGES_CHANNEL`. One post is two records under
+/// that id, told apart by their tag: a child for each identity with news
+/// (its tag the identity's key) and the group's summary, tagged
+/// `SUMMARY_TAG`.
 const NOTICE_ID: &str = "id=2 ";
 const NOTICE_CHANNEL: &str = "channel=messages";
+const SUMMARY_TAG: &str = "summary";
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "needs a device with the app's androidTest build: ANDROID_SERIAL and INTERWEAVE_ANDROID_INSTRUMENTATION (src/adb.rs); one phone, so --test-threads 1"]
@@ -77,22 +81,38 @@ async fn an_arrival_while_no_window_has_focus_posts_a_count_notice() {
     let text = chat_text(1, "D", false);
     side.send(&phone.peer(), 1, &text).await;
     side.until_accepted(&log, 1).await;
-    let posted = until_some(&log, "the notice posted", notice);
+    let posted = until_some(&log, "the identity's notice posted", child_notice);
+    let summary = until_some(&log, "the group's summary posted", summary_notice);
     assert!(
         posted.contains(NOTICE_CHANNEL),
         "the messages channel: {posted}"
     );
-    // The dump carries the notice's words, so their absence below is
+    // The dump carries the notices' words, so their absence below is
     // read, not assumed.
     let title = placeholder_en::text(UiText::NewMessage);
     assert!(
         posted.contains(&format!("android.title=String ({title})")),
-        "the count's title, {title:?}, in the dump: {posted}"
+        "the child's count title, {title:?}, in the dump: {posted}"
+    );
+    // The summary is the lock screen's one entry: the public text, with
+    // no count and no identity's name.
+    let public = placeholder_en::text(UiText::MessagesChannel);
+    assert!(
+        summary.contains(&format!("android.title=String ({public})")),
+        "the summary's public text, {public:?}, in the dump: {summary}"
     );
     assert!(
-        !posted.contains(&text) && !posted.contains("from **D**"),
-        "a count, never the text: {posted}"
+        !summary.contains(&format!("android.title=String ({title})"))
+            && !summary.contains("android.title=String (New messages:")
+            && !summary.contains("android.subText=String ("),
+        "the summary carries no count and no name: {summary}"
     );
+    for record in [&posted, &summary] {
+        assert!(
+            !record.contains(&text) && !record.contains("from **D**"),
+            "a count, never the text: {record}"
+        );
+    }
 
     // The window back in front: what waited is read there, and the
     // notice goes.
@@ -371,17 +391,42 @@ fn app_focused() -> bool {
         .any(|l| l.contains("mCurrentFocus") && l.contains(&format!("{PACKAGE}/")))
 }
 
-/// The app's posted notice of waiting messages, as `dumpsys
-/// notification --noredact` prints its record: from its own
-/// `NotificationRecord(` line to the next one. `None` is read off the
-/// whole dump only: a cut one panics in [`dump`], since "no notice" is
-/// both a control and a wait here.
-fn notice() -> Option<String> {
+/// The app's posted notices of waiting messages, as `dumpsys
+/// notification --noredact` prints each record: from its own
+/// `NotificationRecord(` line to the next one, selected by its id and
+/// then its tag, since one post is a child per identity and a summary
+/// under the same id. An empty list is read off the whole dump only: a cut
+/// one panics in [`dump`], since "no notice" is both a control and a wait
+/// here.
+fn notice_records() -> Vec<String> {
     let dump = dump(&["notification", "--noredact"]);
-    let mut records = dump.split("NotificationRecord(").skip(1);
-    records
-        .find(|r| r.contains(&format!("pkg={PACKAGE} ")) && r.contains(NOTICE_ID))
+    dump.split("NotificationRecord(")
+        .skip(1)
+        .filter(|r| r.contains(&format!("pkg={PACKAGE} ")) && r.contains(NOTICE_ID))
         .map(str::to_owned)
+        .collect()
+}
+
+/// Whether `record` carries the group summary's tag.
+fn is_summary(record: &str) -> bool {
+    record.contains(&format!("tag={SUMMARY_TAG} "))
+}
+
+/// Any of the app's notices of waiting messages: none means the shade
+/// shows nothing of them.
+fn notice() -> Option<String> {
+    notice_records().into_iter().next()
+}
+
+/// An identity's notification, the child of the group: id 2, a tag that
+/// is not the summary's.
+fn child_notice() -> Option<String> {
+    notice_records().into_iter().find(|r| !is_summary(r))
+}
+
+/// The group's summary: id 2, tag `summary`.
+fn summary_notice() -> Option<String> {
+    notice_records().into_iter().find(|r| is_summary(r))
 }
 
 /// A scratch directory the store accepts: owner-only at creation,

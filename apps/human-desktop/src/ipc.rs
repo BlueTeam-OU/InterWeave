@@ -155,7 +155,7 @@ pub fn facade_over_sides(
             // The desktop handles an identity leaving, so its roster reads the
             // endpoint list at its moments and applies the rule "An identity
             // that cannot come back leaves with nothing of it left" (ADR-0061
-            // decision 7); Android's does not yet (Q-N5).
+            // decision 7); Android's does too (Q-N5; android-platform's `service.rs`).
             .cleaning()
             // The desktop replaces the first identity too, its step 5 a
             // turning off (ADR-0067 decision 5, A 2026-12-03); Android's

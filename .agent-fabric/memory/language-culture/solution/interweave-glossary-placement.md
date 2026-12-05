@@ -5,7 +5,7 @@ topic: "interweave-glossary-placement"
 description: "Where InterWeave's person-facing glossary lives, how it is shaped and committed, and the platform split for daemon texts"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-11-08"
+distilled_at: "2026-12-03"
 origin:
   - agent: "language-culture-en"
     host: "develop-qzapp"
@@ -34,4 +34,4 @@ Related: [[solution-carried-2026-10-10]]
 
 *References: solution-carried-2026-10-10*
 
-*Observed 2026-10-10 (language-culture)*
+*Observed 2026-12-02 (language-culture)*

@@ -19,8 +19,8 @@ use std::time::{Duration, Instant};
 use interweave_transport_api::TransportIdentity;
 use serde_json::Value;
 
+use super::Listener;
 use super::common::{Daemon, Home, PATIENCE, free_port};
-use super::{Listener, runtime_up};
 
 /// The fleet's human endpoint's alias, the one every control child leases.
 const CONTROL: &str = "fabric-control";
@@ -96,7 +96,6 @@ observability: {{ log_level: debug }}
     async fn start(&mut self) {
         let mut daemon = self.home.start(&[]);
         daemon.serving(&self.home).await;
-        runtime_up(&mut daemon).await;
         self.daemon = Some(daemon);
     }
 
