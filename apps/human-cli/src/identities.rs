@@ -872,8 +872,9 @@ pub(crate) fn run_remove(
 // ---- identities rename ----------------------------------------------------
 //
 // PLACEHOLDER TEXT: every sentence this section prints or refuses with is
-// a placeholder the architect has yet to word (the CLI keeps no register
-// of placeholders; this banner is it). The tokens (`renamed`, `unchanged`,
+// a placeholder: its English is ux-designer's to place and
+// language-culture's to read (architect-cto's REPLY 01a24522; the CLI
+// keeps no register of placeholders, so this banner is it). The tokens (`renamed`, `unchanged`,
 // `authored`, `alias_taken`, ...) are the contract's own.
 
 use std::fmt::Write as _;
@@ -1082,7 +1083,8 @@ pub(crate) fn rename_outcome(ending: &RenameEnding, endpoint: &EndpointId, json:
             "whether identity {id}'s alias was renamed is not known, and its card was not \
              written; run identities rename again: an alias already renamed answers unchanged"
         ))),
-        // `rename` never stops on these two.
+        // Not an ending `rename` stops on; told as a refusal if one is
+        // passed here all the same.
         RenameEnding::AliasStopped(AliasEnding::Renamed | AliasEnding::Unchanged) => {
             Err(Failure::Refused("the rename did not finish".to_owned()))
         }
