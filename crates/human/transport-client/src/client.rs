@@ -369,8 +369,9 @@ pub struct ClientConfig {
     /// decides it from configuration: a disabled one is the session's
     /// refusal.
     pub endpoints: Vec<EndpointId>,
-    /// The channels to join while the session is ready: the only ones a
-    /// broadcast may go to.
+    /// The channels to join while the session is ready, beside the
+    /// identity's rows ([`TransportClient::joining`]): a broadcast may go
+    /// to one of these or to a row, and to no other channel.
     pub channels: Vec<ChannelId>,
     /// The transport's effective payload limit for an outbound message.
     pub max_payload_bytes: usize,
@@ -1635,7 +1636,8 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
     ///
     /// # Errors
     /// [`LeaveError::Configured`] for a channel the configuration names,
-    /// [`LeaveError::NotHeld`] for one no row holds.
+    /// [`LeaveError::NotHeld`] for one no row holds, a Join on its way
+    /// included.
     pub fn leave(&mut self, channel: &ChannelId, now: u64) -> Result<(), LeaveError> {
         self.channels.remove_row(channel)?;
         self.ask_leave(channel.clone(), now);

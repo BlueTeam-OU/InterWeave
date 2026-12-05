@@ -85,7 +85,12 @@ pub enum JoinRefusal {
 pub enum LeaveError {
     /// The configuration names the channel: no Leave is offered for it.
     Configured,
-    /// Neither a row nor a Join holds the channel.
+    /// No row holds the channel. A Join on its way does not count: its
+    /// row is not the facade's until
+    /// [`TransportClient::join_committed`](crate::TransportClient::join_committed),
+    /// and one that does not commit is settled by
+    /// [`TransportClient::join_not_committed`](crate::TransportClient::join_not_committed)
+    /// (`a_leave_of_a_channel_only_a_join_holds_is_not_held`).
     NotHeld,
 }
 

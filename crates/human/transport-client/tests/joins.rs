@@ -667,3 +667,23 @@ async fn a_try_again_joined_after_its_leave_is_lost_and_left() {
     assert!(c.drain_inbound(16, 4).await.is_empty());
     assert_eq!(c.dropped_not_joined(), 0, "the node holds no join of it");
 }
+
+/// A Leave of a channel only a person's Join on its way holds is
+/// `NotHeld`; once its row is committed, the Leave is answered (the
+/// control).
+#[tokio::test]
+async fn a_leave_of_a_channel_only_a_join_holds_is_not_held() {
+    let (mut c, _, _, _) = setup(&[], &[], Script::default()).await;
+    ready(&mut c, 0).await;
+    assert_eq!(c.join(ch("news"), 0), Ok(JoinStarted::Asked));
+    assert_eq!(c.leave(&ch("news"), 0), Err(LeaveError::NotHeld));
+    c.tick(1).await;
+    assert_eq!(c.take_join_answers(), vec![(ch("news"), Ok(()))]);
+    assert_eq!(
+        c.leave(&ch("news"), 1),
+        Err(LeaveError::NotHeld),
+        "answered, not committed"
+    );
+    c.join_committed(&ch("news"));
+    assert_eq!(c.leave(&ch("news"), 2), Ok(()));
+}
