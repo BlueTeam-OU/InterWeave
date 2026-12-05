@@ -9615,8 +9615,11 @@ Remove are built in the Android app, which they are since #811 and
 #836, and on the first identity once Turn off and a start with the
 first identity off are built there too). The first identity is
 offered none there, by the switch above. *An added identity's Replace
-reaches a person on Android, and nothing on Android tests it,* as
-Turn off did in the note of 2026-12-04: read, not run, by
+reaches a person on Android, and no test on Android drives one,* as
+Turn off did in the note of 2026-12-04 (one case there takes a
+replacement's result as told and drives no act:
+`a_replaced_identitys_count_goes_with_the_held_list`,
+`crates/human/android-platform/src/hub.rs`, the notice counts): read, not run, by
 rust-ui-dev-01 (REPLY 01a2451d-f364) and by this note's writer on
 `main` at 3e37e22e3. The model offers Replace on an added identity
 whose key cannot be used wherever identity changes are on
