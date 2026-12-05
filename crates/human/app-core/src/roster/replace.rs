@@ -44,7 +44,7 @@
 //!
 //! [`FacadeSide::withdraw_own_cards`]: crate::FacadeSide
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
 
 use interweave_human_store::{
@@ -188,6 +188,13 @@ pub(super) struct Replacing<A> {
     owed: VecDeque<EndpointId>,
     /// The first turn's settle moment is past.
     started: bool,
+    /// Old identities a settle of whose record ended in this run with
+    /// the record kept (its add not known). A list that lacks the new
+    /// identity owes the first identity's record no further settle in
+    /// this run: only a Replace pressed and the app's next open settle it
+    /// (architect-cto's ruling on #838's review risk 2, 2026-12-05;
+    /// `a_kept_settle_of_the_first_is_not_owed_again_by_a_list_this_run`).
+    kept: BTreeSet<EndpointId>,
     /// Each old identity's state as last told; `Offered` is not kept.
     states: BTreeMap<EndpointId, ReplaceState>,
     /// What step 3's withdrawals told the old identity's model, routed at
@@ -201,6 +208,7 @@ impl<A> Replacing<A> {
             run: None,
             owed: VecDeque::new(),
             started: false,
+            kept: BTreeSet::new(),
             states: BTreeMap::new(),
             updates: Vec::new(),
         }
@@ -229,6 +237,12 @@ impl<A> Replacing<A> {
         if !self.owed.contains(&old) {
             self.owed.push_back(old);
         }
+    }
+
+    /// Whether a settle of `old`'s record ended in this run with the
+    /// record kept.
+    pub(super) fn kept(&self, old: &EndpointId) -> bool {
+        self.kept.contains(old)
     }
 
     /// Forget what was told of `old`, which left.
@@ -656,6 +670,9 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
                 };
                 if fresh && matches!(outcome, ReplaceOutcome::Registered { .. }) {
                     reached(ReplacePoint::Added);
+                }
+                if !fresh && matches!(outcome, ReplaceOutcome::Unknown { .. }) {
+                    self.replacing.kept.insert(old.clone());
                 }
                 if marked {
                     return self.settled_marked(&old, outcome);

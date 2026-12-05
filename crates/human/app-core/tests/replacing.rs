@@ -1862,6 +1862,42 @@ async fn marked_settle(
     (device, roster, new, p, told)
 }
 
+/// architect-cto's ruling on #838's review risk 2 (2026-12-05): once a
+/// settle of the first identity's record has ended in this run with the
+/// record kept, a list that still lacks the new identity owes it no
+/// further settle -- no add is sent again with nothing pressed -- while a
+/// Replace pressed still settles it. Here the list moment is a Turn on's
+/// end. Mutation: the list moment's `kept` check dropped -- a second add
+/// is sent and the first identity is told `Running` again.
+#[tokio::test]
+async fn a_kept_settle_of_the_first_is_not_owed_again_by_a_list_this_run() {
+    let (device, mut roster, new, _, _) = marked_settle(vec![Err(TransportError::Internal)]).await;
+    let adds = |device: &Device| {
+        device
+            .log
+            .count(|s| matches!(s, Step::Added { endpoint, .. } if endpoint == &new))
+    };
+    assert_eq!(adds(&device), 1, "the settle at the open");
+    let mut told = act(&mut roster, turn(&human(), true), 20).await;
+    told.extend(turns(&mut roster, 60, 20).await);
+    assert!(
+        told.iter()
+            .any(|t| matches!(t, IdentityTold::EnabledEnded { .. })),
+        "the Turn ended: {told:?}"
+    );
+    assert_eq!(adds(&device), 1, "no add sent again by a list");
+    assert!(
+        !states(&told, &human()).contains(&ReplaceState::Running),
+        "{told:?}"
+    );
+    let told = act(&mut roster, replace(&human(), 0), 100).await;
+    assert_eq!(
+        states(&told, &human()).first(),
+        Some(&ReplaceState::Running)
+    );
+    assert_eq!(adds(&device), 2, "a press settles it");
+}
+
 /// Identity-key §5.4 ("A finished replacement whose new identity the
 /// list lacks") and acceptance 47 (b): the settle of a marked record
 /// whose add is not known keeps the record, `ReplacedByUnknown`, the mark
@@ -1959,14 +1995,17 @@ async fn a_marked_settle_not_known_is_replaced_by_unknown_and_replace_settles_it
         s.adds.push_back(Reply::Now(Err(TransportError::Internal)));
     });
     let mut roster = device.roster(Some(c)).replacing_first().cleaning();
-    // The settle's add not known, then -- the list still lacking the new
-    // identity -- settled again by the next list moment, which registers.
+    // The settle's add not known -- no list settles it again this run
+    // (`a_kept_settle_of_the_first_is_not_owed_again_by_a_list_this_run`)
+    // -- then Replace pressed settles it, and it registers.
     let told = turns(&mut roster, 0, 10).await;
-    let settled = states(&told, &human());
-    assert!(
-        settled.contains(&ReplaceState::Unknown { new: new.clone() }),
+    assert_eq!(
+        states(&told, &human()).last(),
+        Some(&ReplaceState::Unknown { new: new.clone() }),
         "{told:?}"
     );
+    let told = act(&mut roster, replace(&human(), 0), 20).await;
+    let settled = states(&told, &human());
     assert_eq!(
         settled.last(),
         Some(&ReplaceState::Unfinished {

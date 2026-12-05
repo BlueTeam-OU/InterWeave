@@ -1136,9 +1136,13 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
         // lacks is owed its settle here, marked or not (A 2026-12-04;
         // `a_marked_record_whose_new_identity_is_gone_is_discarded_and_offered`),
         // unless the act running is its own, whose new identity is
-        // added by its own step 1.
+        // added by its own step 1, or a settle of it already ended in this
+        // run with the record kept: then a Replace pressed and the next
+        // open settle it, and no list sends its add again
+        // (`a_kept_settle_of_the_first_is_not_owed_again_by_a_list_this_run`).
         if records.iter().any(|r| r.old == first && !listed(&r.new))
             && !self.replacing.names(&first)
+            && !self.replacing.kept(&first)
         {
             owed.push(first.clone());
         }
