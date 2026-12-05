@@ -13,9 +13,12 @@ use std::collections::{BTreeMap, BTreeSet};
 use interweave_transport_api::ChannelId;
 use unicode_segmentation::UnicodeSegmentation;
 
+use interweave_human_core::RowId;
+
 use crate::identities::Said;
-use crate::labels::{UiText, visible_destination};
-use crate::model::ConversationKey;
+use crate::identity_remove::DialogCancel;
+use crate::labels::{UiText, by_count, visible_destination};
+use crate::model::{ConversationKey, ItemKey};
 
 /// Why what was typed is not a channel ID, the first fault in the
 /// design's order (§5.1, steps 2 and 3). A position counts grapheme
@@ -148,6 +151,13 @@ const fn allowed(b: u8) -> bool {
 /// (`at_64_joins_the_page_opens_with_the_limit_in_joins_place`).
 pub const JOIN_CAP: usize = 64;
 
+/// How many channels left in this run the model remembers as left, the
+/// oldest Leave forgotten first. A channel forgotten so is drawn as one
+/// not joined, which is what a restart draws it as anyway (STATE.md, A
+/// 2026-12-05: nothing of a Leave is kept), so the memory is bounded
+/// (`the_channels_remembered_as_left_are_bounded`).
+pub const LEFT_CAP: usize = 256;
+
 /// Where a channel stands for the identity whose model this is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ChannelStanding {
@@ -237,6 +247,52 @@ pub enum JoinOutcome {
     Failed,
 }
 
+/// What the Leave dialog says, counted from the store as it opens
+/// (§7.2); the model counts the read posts it shows itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct LeaveCounts {
+    /// The channel's unread posts, which stay.
+    pub unread: u64,
+    /// Its kept posts, which stay.
+    pub kept: u64,
+    /// The identity's posts waiting to be sent to it, which the Leave
+    /// cancels: the count the confirm carries ([`ChannelAct::Leave`]).
+    pub pending: u64,
+    /// Of `pending`, those an attempt of which may have reached the
+    /// channel: never said to be unsent (STATE.md, A 2026-12-05;
+    /// `each_count_line_shows_only_when_not_zero`).
+    pub may_have_reached: u64,
+}
+
+/// A post waiting to be sent that a Leave cancelled.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CancelledPost {
+    /// Its pending row.
+    pub row: RowId,
+    /// Whether an attempt of it may have reached the channel. With none,
+    /// it is gone from the conversation at once; with one, it stays shown
+    /// as a single Cancel's is, `CancelledMayHaveBeenReceived`, while the
+    /// Leave's snackbar is up, as a Cancel's stays while its snackbar is
+    /// (`leave_done_drops_the_pending_posts_and_shows_the_left_line`).
+    pub may_have_reached: bool,
+}
+
+/// How a Leave ended, as the root tells it
+/// ([`crate::UiModel::leave_ended`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LeaveEnding {
+    /// The stored join and the pending posts were deleted in one
+    /// transaction; the session's leave follows and holds nothing here.
+    Done {
+        /// The posts it cancelled.
+        cancelled: Vec<CancelledPost>,
+    },
+    /// Nothing was changed: the store refused, the act was taken up past
+    /// its bound, or more posts were pending than the person was told
+    /// of. `LeaveFailed`, with Try again.
+    Failed,
+}
+
 /// What the person did on the Join page, a channel's line or a channel
 /// snackbar: the root passes it to [`crate::UiModel::channels_input`] and
 /// carries out the acts it returns.
@@ -254,8 +310,17 @@ pub enum ChannelsInput {
     /// The button at the end of a channel's line: Join again, Join, or a
     /// refused stored join's Try again.
     LineAction(ChannelId),
-    /// The channel snackbar with this id closed: its timeout, a swipe
-    /// away, leaving the conversation.
+    /// Leave channel, the last item of the channel's overflow.
+    OpenLeave(ChannelId),
+    /// The Leave dialog's Cancel, Escape, Back or a tap outside.
+    CancelLeave,
+    /// The Leave dialog's Leave.
+    ConfirmLeave,
+    /// The Try again of the channel snackbar with this id: `LeaveFailed`'s.
+    SnackbarTryAgain(u64),
+    /// The channel snackbar with this id closed with its action not
+    /// taken: its timeout, a swipe away, leaving the conversation -- as an
+    /// Undo snackbar closes.
     SnackbarClosed(u64),
 }
 
@@ -270,6 +335,20 @@ pub enum ChannelAct {
     /// again): no row is written. Told back by
     /// [`crate::UiModel::join_ended`].
     JoinAgain(ChannelId),
+    /// Count what the Leave dialog says ([`LeaveCounts`]), told back by
+    /// [`crate::UiModel::leave_counted`]: no dialog opens before.
+    CountLeave(ChannelId),
+    /// Leave: delete the stored join and the pending posts in one
+    /// transaction, then end the session's join. Told back by
+    /// [`crate::UiModel::leave_ended`].
+    Leave {
+        /// The channel.
+        channel: ChannelId,
+        /// The pending posts the person was told of: a recount above it
+        /// refuses the Leave with nothing changed (STATE.md, A
+        /// 2026-12-05).
+        told_pending: u64,
+    },
 }
 
 /// Join on the Join page.
@@ -340,6 +419,43 @@ pub struct ChannelSnackbar {
     pub said: Said,
     /// The conversation it shows in.
     pub conversation: ConversationKey,
+    /// `TryAgain` as its action, `LeaveFailed`'s
+    /// ([`ChannelsInput::SnackbarTryAgain`]); it closes and times out as
+    /// an Undo snackbar does (the ux proposal as built).
+    pub try_again: bool,
+}
+
+/// The Leave dialog's Leave, filled, in the `error` role.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LeaveControl {
+    /// `LeaveAction`.
+    pub text: UiText,
+    /// Its accessible name while it runs, `Leaving`; `None` for its
+    /// label.
+    pub running_name: Option<Said>,
+    /// The progress indicator in it, inert, while it runs (F12: focus
+    /// stays on it).
+    pub progress: bool,
+}
+
+/// The Leave dialog, top to bottom (§7.2).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LeaveDialogView {
+    /// The channel it leaves.
+    pub channel: ChannelId,
+    /// `LeaveTitle`.
+    pub title: Said,
+    /// The body, in §7.2's order: `LeaveBody`, the unread and kept posts
+    /// that stay, what goes of the read ones, the pending posts it
+    /// cancels, `LeaveOthers`.
+    pub lines: Vec<Said>,
+    /// Cancel, the first focus; disabled and out of the tab order while
+    /// Leave runs (F12).
+    pub cancel: DialogCancel,
+    /// Leave.
+    pub leave: LeaveControl,
+    /// Escape, Back and a tap outside close it: not while Leave runs.
+    pub closes: bool,
 }
 
 /// Where focus goes (the design's §10 focus table, F1-F14). F3 and F12
@@ -353,10 +469,15 @@ pub enum ChannelFocus {
     PageTitle,
     /// The conversation's composer field (F4, F8).
     Composer(ConversationKey),
-    /// The button at the end of the conversation's line (F9, F14).
+    /// The button at the end of the conversation's line (F7, F9, F10,
+    /// F14).
     LineButton(ConversationKey),
     /// The Chats menu's button, `AppOptions` (F11).
     AppOptions,
+    /// The Leave dialog's Cancel (F6).
+    LeaveCancel,
+    /// The conversation's overflow button (F6 on Cancel, F13).
+    Overflow(ConversationKey),
 }
 
 /// A focus request, acted on once by its id.
@@ -427,6 +548,16 @@ struct Page {
     refusal: Option<JoinRefusalView>,
 }
 
+/// The Leave dialog's own state.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Dialog {
+    channel: ChannelId,
+    counts: LeaveCounts,
+    /// The conversation showed read, not kept posts as it opened.
+    read_shown: bool,
+    running: bool,
+}
+
 /// The channels of one identity, and the Join and Leave in hand.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Channels {
@@ -439,9 +570,25 @@ pub(crate) struct Channels {
     configured: BTreeSet<ChannelId>,
     /// The stored joins the session does not hold now.
     refused: BTreeSet<ChannelId>,
-    /// The channels left in this run, by the order of their Leave.
+    /// The channels left in this run, by the order of their Leave, at
+    /// most [`LEFT_CAP`].
     left: BTreeMap<ChannelId, u64>,
+    left_seq: u64,
     page: Option<Page>,
+    dialog: Option<Dialog>,
+    /// The Leave whose counts are asked.
+    counting: Option<ChannelId>,
+    /// The Leave being carried out, with the pending count it carries.
+    leaving: Option<(ChannelId, u64)>,
+    /// `LeaveFailed`'s Try again: the channel, and the pending count the
+    /// person was told, `None` where no dialog opened, so that Try again
+    /// counts again.
+    snack_retry: Option<(ChannelId, Option<u64>)>,
+    /// The posts a Leave cancelled that may have reached the channel,
+    /// shown while its snackbar is up.
+    snack_holds: Vec<ItemKey>,
+    /// What a closed snackbar held, for the model to let go of.
+    let_go: Vec<ItemKey>,
     /// One Join at a time, from the page or a line.
     running: Option<Running>,
     /// A line's Join refused, shown in that line after `JoinRefusedLead`.
@@ -618,11 +765,13 @@ impl Channels {
     }
 
     pub(crate) fn show_snackbar(&mut self, said: Said, channel: &ChannelId) {
+        self.close_snack();
         let id = self.next();
         self.snack = Some(ChannelSnackbar {
             id,
             said,
             conversation: ConversationKey::Channel(channel.clone()),
+            try_again: false,
         });
         self.snack_opened = true;
     }
@@ -638,9 +787,17 @@ impl Channels {
         std::mem::replace(&mut self.snack_opened, false)
     }
 
-    /// Another snackbar opened: this one closes.
+    /// The snackbar closed, by the view or for another: what it held is
+    /// let go of.
     pub(crate) fn close_snack(&mut self) {
         self.snack = None;
+        self.snack_retry = None;
+        self.let_go.append(&mut self.snack_holds);
+    }
+
+    /// What closed snackbars held, for the model to drop.
+    pub(crate) fn take_let_go(&mut self) -> Vec<ItemKey> {
+        std::mem::take(&mut self.let_go)
     }
 
     pub(crate) const fn snack(&self) -> Option<&ChannelSnackbar> {
@@ -729,6 +886,52 @@ impl Channels {
             }
             ChannelsInput::Join => return self.page_join(ctx),
             ChannelsInput::LineAction(channel) => return self.line_join(ctx, channel),
+            ChannelsInput::OpenLeave(channel) => {
+                if self.leave_offered(ctx, &channel) && !self.leave_in_hand() {
+                    self.counting = Some(channel.clone());
+                    return vec![ChannelAct::CountLeave(channel)];
+                }
+            }
+            ChannelsInput::CancelLeave => {
+                if let Some(d) = self.dialog.take_if(|d| !d.running) {
+                    self.ask_focus(
+                        ChannelFocus::Overflow(ConversationKey::Channel(d.channel)),
+                        None,
+                    );
+                }
+            }
+            ChannelsInput::ConfirmLeave => {
+                if let Some(d) = self.dialog.as_mut().filter(|d| !d.running) {
+                    // F12: focus stays on Leave, so none is asked.
+                    d.running = true;
+                    let (channel, told_pending) = (d.channel.clone(), d.counts.pending);
+                    self.leaving = Some((channel.clone(), told_pending));
+                    return vec![ChannelAct::Leave {
+                        channel,
+                        told_pending,
+                    }];
+                }
+            }
+            ChannelsInput::SnackbarTryAgain(id) => {
+                if self.snack.as_ref().is_some_and(|s| s.id == id)
+                    && !self.leave_in_hand()
+                    && let Some((channel, told)) = self.snack_retry.take()
+                {
+                    self.close_snack();
+                    // Leave again with no second dialog, carrying the
+                    // count the person was told; where no dialog could
+                    // open, the counts are asked again.
+                    if let Some(told_pending) = told {
+                        self.leaving = Some((channel.clone(), told_pending));
+                        return vec![ChannelAct::Leave {
+                            channel,
+                            told_pending,
+                        }];
+                    }
+                    self.counting = Some(channel.clone());
+                    return vec![ChannelAct::CountLeave(channel)];
+                }
+            }
             ChannelsInput::SnackbarClosed(id) => {
                 if self.snack.as_ref().is_some_and(|s| s.id == id) {
                     self.close_snack();
@@ -920,6 +1123,171 @@ impl Channels {
             Some(reason)
         };
         self.ask_focus(ChannelFocus::LineButton(conversation), announce);
+    }
+
+    /// A Leave is counted, shown or carried out: one at a time.
+    const fn leave_in_hand(&self) -> bool {
+        self.dialog.is_some() || self.counting.is_some() || self.leaving.is_some()
+    }
+
+    pub(crate) fn dialog(&self, ctx: &Ctx) -> Option<LeaveDialogView> {
+        let d = self.dialog.as_ref()?;
+        let channel = drawn_channel(&d.channel);
+        let counted = |n: u64, one: UiText, other: UiText| {
+            (n > 0).then(|| Said::of(by_count(n, one, other)).with("n", n.to_string()))
+        };
+        let c = d.counts;
+        let mut lines = vec![said_as(ctx, UiText::LeaveBody, UiText::LeaveBodyAs)];
+        lines.extend(counted(
+            c.unread,
+            UiText::LeaveKeepsUnreadOne,
+            UiText::LeaveKeepsUnreadOther,
+        ));
+        lines.extend(counted(
+            c.kept,
+            UiText::LeaveKeepsKeptOne,
+            UiText::LeaveKeepsKeptOther,
+        ));
+        // One of the two, never both (`read_go_and_read_go_later_are_never_both`).
+        if d.read_shown {
+            lines.push(Said::of(if c.unread == 0 && c.kept == 0 {
+                UiText::LeaveReadGo
+            } else {
+                UiText::LeaveReadGoLater
+            }));
+        }
+        // A post whose attempt may have reached the channel is never said
+        // to be unsent: it has its own line (STATE.md, A 2026-12-05;
+        // `each_count_line_shows_only_when_not_zero`).
+        let maybe = c.may_have_reached.min(c.pending);
+        lines.extend(counted(
+            c.pending - maybe,
+            UiText::LeavePendingOne,
+            UiText::LeavePendingOther,
+        ));
+        lines.extend(counted(
+            maybe,
+            UiText::LeavePendingMayHaveReachedOne,
+            UiText::LeavePendingMayHaveReachedOther,
+        ));
+        if ctx.name.is_some() {
+            lines.push(Said::of(UiText::LeaveOthers));
+        }
+        Some(LeaveDialogView {
+            channel: d.channel.clone(),
+            title: Said::of(UiText::LeaveTitle).with("channel", channel.clone()),
+            lines,
+            cancel: DialogCancel {
+                text: UiText::Cancel,
+                enabled: !d.running,
+                in_tab_order: !d.running,
+            },
+            leave: LeaveControl {
+                text: UiText::LeaveAction,
+                running_name: d
+                    .running
+                    .then(|| Said::of(UiText::Leaving).with("channel", channel)),
+                progress: d.running,
+            },
+            closes: !d.running,
+        })
+    }
+
+    /// The counts of `channel`'s Leave were read, or could not be
+    /// (`None`): with them the dialog opens, Cancel focused (F6); without,
+    /// no dialog opens that cannot say how many posts it cancels, and the
+    /// Leave is refused with nothing changed (STATE.md, A 2026-12-05).
+    pub(crate) fn counted(
+        &mut self,
+        channel: &ChannelId,
+        counts: Option<LeaveCounts>,
+        read_shown: bool,
+    ) {
+        if self.counting.as_ref() != Some(channel) {
+            return;
+        }
+        self.counting = None;
+        match counts {
+            None => self.leave_failed(channel, None),
+            Some(counts) => {
+                self.dialog = Some(Dialog {
+                    channel: channel.clone(),
+                    counts,
+                    read_shown,
+                    running: false,
+                });
+                self.ask_focus(ChannelFocus::LeaveCancel, None);
+            }
+        }
+    }
+
+    /// `LeaveFailed`, with Try again; focus on the overflow button (F13).
+    fn leave_failed(&mut self, channel: &ChannelId, told: Option<u64>) {
+        self.dialog = None;
+        self.show_snackbar(
+            Said::of(UiText::LeaveFailed).with("channel", drawn_channel(channel)),
+            channel,
+        );
+        if let Some(snack) = self.snack.as_mut() {
+            snack.try_again = true;
+        }
+        self.snack_retry = Some((channel.clone(), told));
+        self.ask_focus(
+            ChannelFocus::Overflow(ConversationKey::Channel(channel.clone())),
+            None,
+        );
+    }
+
+    /// How the Leave of `channel` ended. Done: the channel is left in this
+    /// run, `ConfirmLeft` shows, holding `shown` -- the cancelled posts
+    /// that may have reached it -- while it is up, and focus goes to Join
+    /// again (F7, F10).
+    pub(crate) fn leave_ended(
+        &mut self,
+        channel: &ChannelId,
+        ending: &LeaveEnding,
+        shown: Vec<ItemKey>,
+    ) {
+        let told = self
+            .leaving
+            .take_if(|(c, _)| c == channel)
+            .map(|(_, told)| told);
+        match ending {
+            LeaveEnding::Done { .. } => {
+                self.joined.remove(channel);
+                self.refused.remove(channel);
+                self.left_seq += 1;
+                self.left.insert(channel.clone(), self.left_seq);
+                while self.left.len() > LEFT_CAP {
+                    let oldest = self
+                        .left
+                        .iter()
+                        .min_by_key(|(_, seq)| **seq)
+                        .map(|(c, _)| c.clone());
+                    if let Some(oldest) = oldest {
+                        self.left.remove(&oldest);
+                    }
+                }
+                if self
+                    .line_refusal
+                    .as_ref()
+                    .is_some_and(|(c, _)| c == channel)
+                {
+                    self.line_refusal = None;
+                }
+                self.dialog.take_if(|d| &d.channel == channel);
+                self.show_snackbar(
+                    Said::of(UiText::ConfirmLeft).with("channel", drawn_channel(channel)),
+                    channel,
+                );
+                self.snack_holds = shown;
+                self.ask_focus(
+                    ChannelFocus::LineButton(ConversationKey::Channel(channel.clone())),
+                    None,
+                );
+            }
+            LeaveEnding::Failed => self.leave_failed(channel, told),
+        }
     }
 }
 

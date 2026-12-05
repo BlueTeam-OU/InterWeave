@@ -5,11 +5,13 @@
 //! the Join page, the Join at the end of a channel's line, the channel
 //! snackbars and the focus each case asks.
 
+use interweave_human_client_api::OutboundStatus;
 use interweave_transport_api::ChannelId;
 
-use super::{ConversationKey, UiModel};
+use super::{ConversationKey, Direction, Table, UiModel};
 use crate::channels::{
     ChannelAct, ChannelFocusAsk, ChannelSnackbar, ChannelsInput, JoinOutcome, JoinPageView,
+    LeaveCounts, LeaveDialogView, LeaveEnding,
 };
 
 impl UiModel {
@@ -60,31 +62,93 @@ impl UiModel {
         self.channels.open_request()
     }
 
-    /// A channel snackbar that opened closes the model's other one.
+    /// The counts of a [`ChannelAct::CountLeave`], or `None` where they
+    /// could not be read: no dialog then opens, and `LeaveFailed` shows
+    /// with nothing changed. Whether the conversation shows read, not kept
+    /// posts is the model's own count.
+    pub fn leave_counted(&mut self, channel: &ChannelId, counts: Option<LeaveCounts>) {
+        let key = ConversationKey::Channel(channel.clone());
+        let read_shown = self.items.values().any(|i| {
+            i.conversation == key
+                && !i.hidden
+                && i.direction == Direction::Inbound
+                && i.rows.is_empty()
+        });
+        self.channels.counted(channel, counts, read_shown);
+        self.channels_settle();
+    }
+
+    /// How a [`ChannelAct::Leave`] of `channel` ended. Done: each cancelled
+    /// post with no attempt is gone from the conversation now; one that
+    /// may have reached the channel is shown as cancelled, may have been
+    /// received, while the Leave's snackbar is up, then goes as a
+    /// Cancel's does when its snackbar closes.
+    pub fn leave_ended(&mut self, channel: &ChannelId, ending: &LeaveEnding) {
+        let mut shown = Vec::new();
+        if let LeaveEnding::Done { cancelled } = ending {
+            let mut gone = Vec::new();
+            for post in cancelled {
+                let Some(key) = self.by_row.get(&(Table::Pending, post.row)).copied() else {
+                    continue;
+                };
+                if post.may_have_reached {
+                    if let Some(item) = self.items.get_mut(&key) {
+                        item.outbound = Some(OutboundStatus::Cancelled {
+                            may_have_reached: true,
+                        });
+                    }
+                    shown.push(key);
+                } else {
+                    gone.push(key);
+                }
+                self.release(Table::Pending, post.row);
+            }
+            self.drop_items(&gone);
+        }
+        self.channels.leave_ended(channel, ending, shown);
+        self.channels_settle();
+    }
+
+    /// The Leave dialog, while it is open.
+    #[must_use]
+    pub fn leave_dialog(&self) -> Option<LeaveDialogView> {
+        self.channels.dialog(&self.channel_ctx())
+    }
+
+    /// A channel snackbar that opened closes the model's other one, and
+    /// what a closed one held is let go of.
     fn channels_settle(&mut self) {
         if self.channels.take_snack_opened()
             && let Some(id) = self.snackbar().map(|s| s.id)
         {
             self.snackbar_closed(id);
         }
+        let gone = self.channels.take_let_go();
+        self.drop_items(&gone);
     }
 
     /// The model's other snackbar opened: a channel's closes.
     pub(super) fn channel_snack_closed(&mut self) {
         self.channels.close_snack();
+        let gone = self.channels.take_let_go();
+        self.drop_items(&gone);
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use interweave_human_client_api::Destination;
+    use interweave_human_core::RowId;
+
     use crate::channels::{
-        ChannelAct, ChannelFocus, ChannelStanding, ChannelsInput, JOIN_CAP, JoinControl,
-        JoinOutcome, JoinRefusalView,
+        CancelledPost, ChannelAct, ChannelFocus, ChannelStanding, ChannelsInput, JOIN_CAP,
+        JoinControl, JoinOutcome, JoinRefusalView, LEFT_CAP, LeaveCounts, LeaveEnding,
     };
     use crate::identities::{IdentityKey, IdentityState, Said};
-    use crate::labels::UiText;
+    use crate::labels::{LabelKey, UiText};
     use crate::model::UiModel;
-    use crate::model::channel_list::tests::{channel, held, id, two_held};
+    use crate::model::channel_list::tests::{channel, envelope, held, id, post, two_held};
+    use crate::model::window::WindowInput;
 
     fn input(model: &mut UiModel, input: ChannelsInput) -> Vec<ChannelAct> {
         model.channels_input(input)
@@ -535,6 +599,470 @@ mod tests {
         assert_eq!(&target, want);
         assert!(!seen.contains(&n), "a new request");
         seen.push(n);
+    }
+
+    /// `c` joined, its Leave counted with `counts` and confirmed.
+    fn confirmed(model: &mut UiModel, c: &str, counts: LeaveCounts) -> Vec<ChannelAct> {
+        assert_eq!(
+            input(model, ChannelsInput::OpenLeave(id(c))),
+            vec![ChannelAct::CountLeave(id(c))]
+        );
+        model.leave_counted(&id(c), Some(counts));
+        input(model, ChannelsInput::ConfirmLeave)
+    }
+
+    /// `c` left, nothing pending.
+    fn left(model: &mut UiModel, c: &str) {
+        confirmed(model, c, LeaveCounts::default());
+        model.leave_ended(
+            &id(c),
+            &LeaveEnding::Done {
+                cancelled: Vec::new(),
+            },
+        );
+    }
+
+    fn dialog_lines(model: &UiModel) -> Vec<Said> {
+        model.leave_dialog().expect("the dialog").lines
+    }
+
+    fn counted(text: UiText, n: u64) -> Said {
+        Said::of(text).with("n", n.to_string())
+    }
+
+    /// A pending post of channel `c`, row `row`.
+    fn pending(model: &mut UiModel, row: i64, c: &str) {
+        model.sent(
+            RowId::from_stored(row),
+            &Destination::Broadcast(id(c)),
+            envelope(u32::try_from(row).expect("small"), "waiting"),
+            row.unsigned_abs(),
+        );
+    }
+
+    /// Design §7.2: each count line shows only when its count is not
+    /// zero, a pending post that may have reached the channel on a line of
+    /// its own that never calls it unsent, and `LeaveOthers` only with two
+    /// or more held. Mutation: every pending post counted as unsent.
+    #[test]
+    fn each_count_line_shows_only_when_not_zero() {
+        let mut model = two_held("b");
+        model.channels_listed(vec![(id("x"), 1)], Vec::new());
+        input(&mut model, ChannelsInput::OpenLeave(id("x")));
+        model.leave_counted(&id("x"), Some(LeaveCounts::default()));
+        let view = model.leave_dialog().unwrap();
+        assert_eq!(view.title.english(), "Leave \u{2066}#x\u{2069}?");
+        assert_eq!(
+            view.lines,
+            vec![
+                Said::of(UiText::LeaveBodyAs).with("identity", "\u{2068}Ann b\u{2069}".to_owned()),
+                Said::of(UiText::LeaveOthers),
+            ]
+        );
+        input(&mut model, ChannelsInput::CancelLeave);
+        input(&mut model, ChannelsInput::OpenLeave(id("x")));
+        model.leave_counted(
+            &id("x"),
+            Some(LeaveCounts {
+                unread: 1,
+                kept: 2,
+                pending: 3,
+                may_have_reached: 1,
+            }),
+        );
+        assert_eq!(
+            dialog_lines(&model)[1..],
+            [
+                counted(UiText::LeaveKeepsUnreadOne, 1),
+                counted(UiText::LeaveKeepsKeptOther, 2),
+                counted(UiText::LeavePendingOther, 2),
+                counted(UiText::LeavePendingMayHaveReachedOne, 1),
+                Said::of(UiText::LeaveOthers),
+            ]
+        );
+        let mut one = UiModel::new();
+        one.channels_listed(vec![(id("x"), 1)], Vec::new());
+        input(&mut one, ChannelsInput::OpenLeave(id("x")));
+        one.leave_counted(
+            &id("x"),
+            Some(LeaveCounts {
+                pending: 1,
+                ..LeaveCounts::default()
+            }),
+        );
+        assert_eq!(
+            dialog_lines(&one),
+            vec![
+                Said::of(UiText::LeaveBody),
+                counted(UiText::LeavePendingOne, 1)
+            ]
+        );
+    }
+
+    /// Design §7.2: with read, not kept posts shown, exactly one of
+    /// `LeaveReadGo` (nothing unread or kept held) and `LeaveReadGoLater`;
+    /// with none shown, neither. Mutation: both pushed.
+    #[test]
+    fn read_go_and_read_go_later_are_never_both() {
+        let mut model = UiModel::new();
+        model.channels_listed(vec![(id("x"), 1)], Vec::new());
+        let reads = |model: &UiModel| {
+            dialog_lines(model)
+                .into_iter()
+                .filter(|s| matches!(s.text, UiText::LeaveReadGo | UiText::LeaveReadGoLater))
+                .map(|s| s.text)
+                .collect::<Vec<_>>()
+        };
+        input(&mut model, ChannelsInput::OpenLeave(id("x")));
+        model.leave_counted(&id("x"), Some(LeaveCounts::default()));
+        assert!(reads(&model).is_empty(), "no read post shown");
+        input(&mut model, ChannelsInput::CancelLeave);
+        model.received(post(1, "x", 10));
+        model.read(RowId::from_stored(1));
+        input(&mut model, ChannelsInput::OpenLeave(id("x")));
+        model.leave_counted(&id("x"), Some(LeaveCounts::default()));
+        assert_eq!(reads(&model), [UiText::LeaveReadGo]);
+        input(&mut model, ChannelsInput::CancelLeave);
+        input(&mut model, ChannelsInput::OpenLeave(id("x")));
+        model.leave_counted(
+            &id("x"),
+            Some(LeaveCounts {
+                kept: 1,
+                ..LeaveCounts::default()
+            }),
+        );
+        assert_eq!(reads(&model), [UiText::LeaveReadGoLater]);
+    }
+
+    /// Design §7.2, F12: the confirm carries the pending count the person
+    /// was told; while Leave runs, Leave is named `Leaving` with its
+    /// progress, Cancel is disabled and out of the tab order, and nothing
+    /// closes the dialog or starts a second Leave. Mutation: Cancel
+    /// closing a running dialog.
+    #[test]
+    fn while_leave_runs_cancel_is_disabled_and_nothing_closes_it() {
+        let mut model = UiModel::new();
+        model.channels_listed(vec![(id("x"), 1)], Vec::new());
+        let counts = LeaveCounts {
+            pending: 2,
+            ..LeaveCounts::default()
+        };
+        assert_eq!(
+            confirmed(&mut model, "x", counts),
+            vec![ChannelAct::Leave {
+                channel: id("x"),
+                told_pending: 2
+            }]
+        );
+        let asked = focus(&model).0;
+        let view = model.leave_dialog().unwrap();
+        assert!(!view.cancel.enabled && !view.cancel.in_tab_order && !view.closes);
+        assert!(view.leave.progress);
+        assert_eq!(
+            view.leave.running_name.unwrap().english(),
+            "Leaving \u{2066}#x\u{2069}"
+        );
+        input(&mut model, ChannelsInput::CancelLeave);
+        assert!(input(&mut model, ChannelsInput::ConfirmLeave).is_empty());
+        assert!(input(&mut model, ChannelsInput::OpenLeave(id("x"))).is_empty());
+        assert!(model.leave_dialog().is_some(), "still open");
+        assert_eq!(focus(&model).0, asked, "focus stays on Leave");
+    }
+
+    /// Design §7.3, STATE.md A 2026-12-05: Done closes the dialog and
+    /// confirms; a cancelled post with no attempt is gone at once, one
+    /// that may have reached the channel is shown as cancelled, may have
+    /// been received, until the snackbar closes; the conversation shows
+    /// `ChannelLeftLine` with Join again, focused (F7), and no Leave.
+    /// Mutations: the may-have-reached post dropped at once; kept after
+    /// the snackbar closed.
+    #[test]
+    fn leave_done_drops_the_pending_posts_and_shows_the_left_line() {
+        let mut model = UiModel::new();
+        model.channels_listed(vec![(id("x"), 1)], Vec::new());
+        pending(&mut model, 7, "x");
+        pending(&mut model, 8, "x");
+        assert_eq!(model.messages(&channel("x")).len(), 2);
+        confirmed(
+            &mut model,
+            "x",
+            LeaveCounts {
+                pending: 2,
+                may_have_reached: 1,
+                ..LeaveCounts::default()
+            },
+        );
+        model.leave_ended(
+            &id("x"),
+            &LeaveEnding::Done {
+                cancelled: vec![
+                    CancelledPost {
+                        row: RowId::from_stored(7),
+                        may_have_reached: false,
+                    },
+                    CancelledPost {
+                        row: RowId::from_stored(8),
+                        may_have_reached: true,
+                    },
+                ],
+            },
+        );
+        assert_eq!(model.leave_dialog(), None);
+        let shown = model.messages(&channel("x"));
+        assert_eq!(shown.len(), 1, "the post with no attempt is gone");
+        assert_eq!(shown[0].label, LabelKey::CancelledMayHaveBeenReceived);
+        let snack = model.channel_snackbar().unwrap();
+        assert_eq!(snack.said.english(), "Left \u{2066}#x\u{2069}");
+        assert!(!snack.try_again);
+        assert_eq!(
+            model.channel_standing(&id("x")),
+            Some(ChannelStanding::Left)
+        );
+        let line = model.channel_line(&channel("x")).unwrap();
+        assert_eq!(line.text, Said::of(UiText::ChannelLeftLine));
+        assert_eq!(line.button, UiText::JoinAgain);
+        assert_eq!(focus(&model).1, ChannelFocus::LineButton(channel("x")));
+        assert!(!model.leave_offered(&channel("x")));
+        input(&mut model, ChannelsInput::SnackbarClosed(snack.id));
+        assert!(
+            model.messages(&channel("x")).is_empty(),
+            "gone as a Cancel's"
+        );
+    }
+
+    /// Design §7.3, F13, F10: a Leave the root refused closes the dialog
+    /// and changes nothing; `LeaveFailed`'s Try again runs Leave again
+    /// with the count the person was told and no second dialog; done, it
+    /// lands as from the dialog. A closed snackbar's Try again does
+    /// nothing. Mutation: Try again opening the dialog again.
+    #[test]
+    fn leave_failed_offers_try_again_with_no_second_dialog() {
+        let mut model = UiModel::new();
+        model.channels_listed(vec![(id("x"), 1)], Vec::new());
+        let counts = LeaveCounts {
+            pending: 2,
+            ..LeaveCounts::default()
+        };
+        confirmed(&mut model, "x", counts);
+        model.leave_ended(&id("x"), &LeaveEnding::Failed);
+        assert_eq!(model.leave_dialog(), None);
+        let snack = model.channel_snackbar().unwrap();
+        assert!(snack.try_again);
+        assert_eq!(
+            snack.said.english(),
+            "Could not leave \u{2066}#x\u{2069}. Nothing was changed."
+        );
+        assert_eq!(focus(&model).1, ChannelFocus::Overflow(channel("x")));
+        assert_eq!(
+            model.channel_standing(&id("x")),
+            Some(ChannelStanding::Joined)
+        );
+        assert!(model.leave_offered(&channel("x")));
+        assert_eq!(
+            input(&mut model, ChannelsInput::SnackbarTryAgain(snack.id)),
+            vec![ChannelAct::Leave {
+                channel: id("x"),
+                told_pending: 2
+            }]
+        );
+        assert_eq!(model.leave_dialog(), None, "no second dialog");
+        assert_eq!(model.channel_snackbar(), None);
+        model.leave_ended(
+            &id("x"),
+            &LeaveEnding::Done {
+                cancelled: Vec::new(),
+            },
+        );
+        assert_eq!(focus(&model).1, ChannelFocus::LineButton(channel("x")));
+
+        let mut closed = UiModel::new();
+        closed.channels_listed(vec![(id("x"), 1)], Vec::new());
+        confirmed(&mut closed, "x", counts);
+        closed.leave_ended(&id("x"), &LeaveEnding::Failed);
+        let id_closed = closed.channel_snackbar().unwrap().id;
+        input(&mut closed, ChannelsInput::SnackbarClosed(id_closed));
+        assert!(input(&mut closed, ChannelsInput::SnackbarTryAgain(id_closed)).is_empty());
+    }
+
+    /// STATE.md A 2026-12-05: counts that cannot be read open no dialog;
+    /// the Leave is refused with `LeaveFailed` and nothing changed, and its
+    /// Try again counts again. Mutation: an unread count passing as the
+    /// counts of nothing -- no refusal shows.
+    #[test]
+    fn counts_that_cannot_be_read_open_no_dialog_and_refuse_the_leave() {
+        let mut model = UiModel::new();
+        model.channels_listed(vec![(id("x"), 1)], Vec::new());
+        input(&mut model, ChannelsInput::OpenLeave(id("x")));
+        model.leave_counted(&id("x"), None);
+        assert_eq!(model.leave_dialog(), None);
+        let snack = model.channel_snackbar().unwrap();
+        assert_eq!(snack.said.text, UiText::LeaveFailed);
+        assert_eq!(
+            model.channel_standing(&id("x")),
+            Some(ChannelStanding::Joined)
+        );
+        assert_eq!(
+            input(&mut model, ChannelsInput::SnackbarTryAgain(snack.id)),
+            vec![ChannelAct::CountLeave(id("x"))]
+        );
+        model.leave_counted(&id("x"), Some(LeaveCounts::default()));
+        assert!(model.leave_dialog().is_some());
+    }
+
+    /// Design §7.1: Leave is absent for the first identity's configured
+    /// channel, also with a stored join of it, for a channel left, and for
+    /// one never held; asking for it there asks nothing. Mutation: Leave
+    /// offered on a left channel.
+    #[test]
+    fn leave_is_absent_for_a_configurations_a_left_and_a_never_held_channel() {
+        let mut model = UiModel::new();
+        model.received(post(1, "never", 10));
+        model.channels_listed(vec![(id("room"), 1), (id("x"), 2)], vec![id("room")]);
+        left(&mut model, "x");
+        for c in ["room", "x", "never"] {
+            assert!(!model.leave_offered(&channel(c)), "{c}");
+            assert!(
+                input(&mut model, ChannelsInput::OpenLeave(id(c))).is_empty(),
+                "{c}"
+            );
+        }
+    }
+
+    /// STATE.md: a left channel stays listed while it holds an unread or
+    /// kept post and no longer, its row's second line ending
+    /// `ChannelLeftTag`. Mutation: a left channel listed as a joined one.
+    #[test]
+    fn a_left_channel_is_listed_only_while_it_holds_unread_or_kept() {
+        let mut model = UiModel::new();
+        model.channels_listed(vec![(id("x"), 1)], Vec::new());
+        model.received(post(1, "x", 10));
+        left(&mut model, "x");
+        let row = model
+            .conversations()
+            .into_iter()
+            .find(|s| s.key == channel("x"))
+            .expect("unread: listed");
+        assert_eq!(
+            row.channel.and_then(ChannelStanding::row_tag),
+            Some(UiText::ChannelLeftTag)
+        );
+        model.read(RowId::from_stored(1));
+        assert!(!model.conversations().iter().any(|s| s.key == channel("x")));
+    }
+
+    /// Design §7.3: the open conversation of a left channel stays as it
+    /// was, read posts included, until the person closes it; then it
+    /// leaves the list, its read posts go with it, and it is no longer
+    /// remembered as left. Mutation: the open conversation not excepted.
+    #[test]
+    fn an_open_left_conversation_stays_until_closed_and_its_read_posts_go_with_it() {
+        let mut model = UiModel::new();
+        model.started(Vec::new(), Vec::new(), None);
+        model.channels_listed(vec![(id("x"), 1)], Vec::new());
+        model.window_input(WindowInput::Opened(channel("x")));
+        model.received(post(1, "x", 10));
+        model.read(RowId::from_stored(1));
+        left(&mut model, "x");
+        assert!(model.conversations().iter().any(|s| s.key == channel("x")));
+        assert_eq!(model.messages(&channel("x")).len(), 1);
+        model.window_input(WindowInput::Closed(channel("x")));
+        assert!(!model.conversations().iter().any(|s| s.key == channel("x")));
+        assert!(model.messages(&channel("x")).is_empty());
+        assert_eq!(
+            model.channel_standing(&id("x")),
+            Some(ChannelStanding::NotHeld)
+        );
+    }
+
+    /// Design §7.3: Join again runs §5.1 from step 4; its refusals show in
+    /// the line after "Not joined:" with no id, `JoinAgainFailed` in
+    /// `JoinFailed`'s place; done, the composer comes back. Mutation:
+    /// `JoinFailed` shown in a left channel's line.
+    #[test]
+    fn join_again_shows_its_refusal_in_the_line_with_no_id_and_its_own_failed_text() {
+        let mut model = UiModel::new();
+        model.channels_listed(vec![(id("x"), 1)], Vec::new());
+        left(&mut model, "x");
+        assert_eq!(
+            input(&mut model, ChannelsInput::LineAction(id("x"))),
+            vec![ChannelAct::Join(id("x"))]
+        );
+        model.join_ended(&id("x"), JoinOutcome::Failed);
+        let line = model.channel_line(&channel("x")).unwrap();
+        assert_eq!(line.lead, Some(UiText::JoinRefusedLead));
+        assert_eq!(line.text, Said::of(UiText::JoinAgainFailed));
+        assert_eq!(line.button, UiText::JoinAgain);
+        input(&mut model, ChannelsInput::LineAction(id("x")));
+        model.join_ended(&id("x"), JoinOutcome::Refused);
+        assert_eq!(
+            model.channel_line(&channel("x")).unwrap().text,
+            Said::of(UiText::JoinRefusedSession)
+        );
+        input(&mut model, ChannelsInput::LineAction(id("x")));
+        model.join_ended(&id("x"), JoinOutcome::Joined { at: 9 });
+        assert_eq!(model.channel_line(&channel("x")), None);
+        assert_eq!(
+            model.channel_standing(&id("x")),
+            Some(ChannelStanding::Joined)
+        );
+        assert!(model.leave_offered(&channel("x")));
+    }
+
+    /// `LEFT_CAP`: the channels remembered as left are bounded, the oldest
+    /// Leave forgotten first and then drawn as not joined. Mutation: no
+    /// bound -- the first stays left.
+    #[test]
+    fn the_channels_remembered_as_left_are_bounded() {
+        let mut model = UiModel::new();
+        let all = joins(LEFT_CAP + 1);
+        model.channels_listed(all.clone(), Vec::new());
+        for (c, _) in &all {
+            left(&mut model, c.as_str());
+        }
+        let left_now = all
+            .iter()
+            .filter(|(c, _)| model.channel_standing(c) == Some(ChannelStanding::Left))
+            .count();
+        assert_eq!(left_now, LEFT_CAP);
+        assert_eq!(
+            model.channel_standing(&all[0].0),
+            Some(ChannelStanding::NotHeld)
+        );
+        assert_eq!(
+            model.channel_standing(&all[LEFT_CAP].0),
+            Some(ChannelStanding::Left)
+        );
+    }
+
+    /// Design §10's focus table, the Leave rows: F6 on open and on Cancel,
+    /// F12 asks nothing, F7 on Done, F13 on a failure, F10 its Try again
+    /// done as F7. Mutation: Cancel sending focus to the line.
+    #[test]
+    fn each_leave_row_of_the_focus_table_is_asked_once() {
+        let mut model = UiModel::new();
+        model.channels_listed(vec![(id("x"), 1)], Vec::new());
+        let mut seen = Vec::new();
+        input(&mut model, ChannelsInput::OpenLeave(id("x")));
+        model.leave_counted(&id("x"), Some(LeaveCounts::default()));
+        asked(&model, &mut seen, &ChannelFocus::LeaveCancel); // F6
+        input(&mut model, ChannelsInput::CancelLeave);
+        asked(&model, &mut seen, &ChannelFocus::Overflow(channel("x"))); // F6
+        input(&mut model, ChannelsInput::OpenLeave(id("x")));
+        model.leave_counted(&id("x"), Some(LeaveCounts::default()));
+        asked(&model, &mut seen, &ChannelFocus::LeaveCancel);
+        input(&mut model, ChannelsInput::ConfirmLeave);
+        assert_eq!(focus(&model).0, seen[seen.len() - 1], "F12");
+        model.leave_ended(&id("x"), &LeaveEnding::Failed);
+        asked(&model, &mut seen, &ChannelFocus::Overflow(channel("x"))); // F13
+        let snack = model.channel_snackbar().unwrap().id;
+        input(&mut model, ChannelsInput::SnackbarTryAgain(snack));
+        model.leave_ended(
+            &id("x"),
+            &LeaveEnding::Done {
+                cancelled: Vec::new(),
+            },
+        );
+        asked(&model, &mut seen, &ChannelFocus::LineButton(channel("x"))); // F10
     }
 
     /// The model shows one snackbar: a channel's closes the one up, and
