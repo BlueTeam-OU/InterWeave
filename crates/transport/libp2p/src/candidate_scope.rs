@@ -982,15 +982,18 @@ mod tests {
     /// libp2p-identify emits as candidates. Three shapes: `a`, listening
     /// on two ports, dials out on a NEW ephemeral port, so its candidates
     /// are the observed IP translated onto both listen ports (SPIKE-004's
-    /// shape); `b` is observed on its own listen port, so its candidate is
-    /// the observation itself; `c` listens on nothing, so translation is
+    /// shape); `b`, listening on two ports, is observed on one of them,
+    /// so its candidate is the observation itself and not also its IP
+    /// translated onto the other port -- with one listen port the two
+    /// rules give the same string and the port match would go untested
+    /// (review of #843, F2); `c` listens on nothing, so translation is
     /// empty and the raw observation is emitted.
     #[tokio::test]
     async fn the_holder_set_is_what_identify_emits_for_the_connection() {
         use futures::StreamExt as _;
         let (mut a, mut b, mut c) = (identify_swarm(), identify_swarm(), identify_swarm());
         let a_listen = listen(&mut a, 2).await;
-        let b_listen = listen(&mut b, 1).await;
+        let b_listen = listen(&mut b, 2).await;
         a.dial(
             libp2p::swarm::dial_opts::DialOpts::unknown_peer_id()
                 .address(b_listen[0].clone())
@@ -1036,6 +1039,7 @@ mod tests {
                 .collect::<BTreeSet<_>>()
         );
         assert!(sb.observed.iter().all(|o| *o == b_listen[0]));
+        assert_eq!(sb.emitted.len(), 1, "the observation, not a translation");
         assert_eq!(
             sc.emitted,
             sc.observed
