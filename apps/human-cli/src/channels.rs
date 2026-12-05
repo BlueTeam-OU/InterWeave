@@ -231,11 +231,22 @@ async fn joined<B: interweave_human_transport_client::SessionBinding, A: AdminBi
     }
 }
 
+/// The flags that confirm a Leave that cancels `pending` posts: what the
+/// listing run prints for the confirming run to add, so the count the
+/// person was shown is the count the confirming run carries.
+fn confirm_flags(pending: u64) -> String {
+    if pending == 0 {
+        "--confirm leave".to_owned()
+    } else {
+        format!("--confirm leave --pending {pending}")
+    }
+}
+
 /// What a Leave would do, as `channels leave` without `--confirm leave`
-/// prints it: the unread and kept posts that stay, and the posts waiting
-/// to be sent that it cancels, of which those that may already have
-/// arrived are counted apart and never said to be unsent (STATE.md, A
-/// 2026-12-05).
+/// prints it: the unread and kept posts that stay, the posts waiting to
+/// be sent that it cancels, of which those that may already have arrived
+/// are counted apart and never said to be unsent (STATE.md, A
+/// 2026-12-05), and the flags that confirm it with that count.
 fn would_leave(channel: &ChannelId, identity: &EndpointId, c: LeaveCounts, json: bool) -> String {
     if json {
         return output::json_line(&json!({
@@ -246,6 +257,7 @@ fn would_leave(channel: &ChannelId, identity: &EndpointId, c: LeaveCounts, json:
             "kept": c.kept,
             "pending": c.pending,
             "may_have_reached": c.may_have_reached,
+            "confirm": confirm_flags(c.pending),
             "left": false,
         }));
     }
@@ -256,25 +268,80 @@ fn would_leave(channel: &ChannelId, identity: &EndpointId, c: LeaveCounts, json:
          have arrived",
         c.unread, c.kept, c.pending, c.may_have_reached
     );
+    let _ = writeln!(out, "to leave, add: {}", confirm_flags(c.pending));
     out
 }
 
-/// `channels leave <channel> [--confirm leave]`: what the channel's Leave
-/// dialog does (design §7.2), as the identity the run speaks as. It opens
-/// no session: with none the delete is the whole act (§7.3). The
-/// configuration's channel (`settings`) and one no stored join of the
-/// identity stands for (`not-joined`) are refused by name, exit 1.
+/// A confirming run refused for more posts waiting than it carried: the
+/// recount (`None` where it could not be read again) and the count
+/// confirmed, on the token's line.
+fn more_pending(
+    channel: &ChannelId,
+    identity: &EndpointId,
+    recount: Option<u64>,
+    confirmed: u64,
+    json: bool,
+) -> String {
+    if json {
+        return output::json_line(&json!({
+            "ending": "more-pending",
+            "channel": format!("#{}", channel.as_str()),
+            "identity": identity.as_str(),
+            "pending": recount,
+            "confirmed": confirmed,
+        }));
+    }
+    let recount = recount.map_or_else(|| "unknown".to_owned(), |n| n.to_string());
+    format!(
+        "more-pending #{} as {} pending {recount} confirmed {confirmed}\n",
+        channel.as_str(),
+        identity.as_str()
+    )
+}
+
+/// The Leave dialog closed with nothing left, as its Cancel closes it.
+async fn cancel_dialog<B: interweave_human_transport_client::SessionBinding, A: AdminBinding>(
+    s: &mut Session<B, A>,
+) {
+    s.will(|_| vec![ViewEvent::Channels(ChannelsInput::CancelLeave)]);
+    s.act().await;
+}
+
+/// The Leave dialog's counts for `channel`, as its opening asks them;
+/// `None` where they cannot be read.
+async fn counted<B: interweave_human_transport_client::SessionBinding, A: AdminBinding>(
+    s: &mut Session<B, A>,
+    channel: &ChannelId,
+) -> Option<LeaveCounts> {
+    let opened = channel.clone();
+    s.will(move |_| vec![ViewEvent::Channels(ChannelsInput::OpenLeave(opened))]);
+    s.act().await;
+    s.take_told().into_iter().find_map(|told| match told {
+        IdentityTold::LeaveCount {
+            channel: c, counts, ..
+        } if c == *channel => counts,
+        _ => None,
+    })
+}
+
+/// `channels leave <channel> [--confirm leave [--pending <n>]]`: what the
+/// channel's Leave dialog does (design §7.2), as the identity the run
+/// speaks as. It opens no session: with none the delete is the whole act
+/// (§7.3). The configuration's channel (`settings`) and one no stored
+/// join of the identity stands for (`not-joined`) are refused by name,
+/// exit 1.
 ///
-/// Without `--confirm leave` it prints the dialog's counts (`would-leave`)
-/// and leaves nothing, exit 1, as `identities remove` without its word
-/// does. STATE.md: "the confirming run carries the count the person
-/// confirmed and is refused where the recount is higher", and "with no
-/// pending post nothing is said and no count is asked". This command line
-/// carries no count from one run to the next, so the confirming run
-/// carries none: a channel no post waits to be sent to is left, the
-/// store's recount refusing one that gained a post meanwhile, and one
-/// with posts waiting is refused with nothing changed, its count printed
-/// (`a_confirmed_leave_with_posts_waiting_is_refused_and_changes_nothing`).
+/// Without `--confirm leave` (`confirm` `None`) it prints the dialog's
+/// counts and the flags that confirm them (`would-leave`) and leaves
+/// nothing, exit 1, as `identities remove` without its word does. STATE.md:
+/// "the confirming run carries the count the person confirmed and is
+/// refused where the recount is higher". `confirm` is that count
+/// (`--pending`, 0 when absent): a recount above it is refused with
+/// nothing changed, `more-pending` and the recount
+/// (`a_leave_whose_recount_is_higher_than_confirmed_is_refused_and_changes_nothing`);
+/// one equal or fewer leaves, and `cancelled` is what the store's
+/// transaction cancelled
+/// (`leave_with_confirm_cancels_the_pending_posts_and_says_how_many`).
 ///
 /// # Errors
 /// Refused (1) as above; the store's class (5) where the counts cannot be
@@ -283,7 +350,7 @@ pub(crate) async fn leave<B: interweave_human_transport_client::SessionBinding, 
     s: &mut Session<B, A>,
     r: &Run<'_>,
     channel: &ChannelId,
-    confirm: bool,
+    confirm: Option<u64>,
     out: &mut String,
 ) -> Result<(), Failure> {
     let identity = s.identity().clone();
@@ -305,39 +372,34 @@ pub(crate) async fn leave<B: interweave_human_transport_client::SessionBinding, 
         }
     }
     s.changes_channels();
-    let opened = channel.clone();
-    s.will(move |_| vec![ViewEvent::Channels(ChannelsInput::OpenLeave(opened))]);
-    s.act().await;
-    let counted = s.take_told().into_iter().find_map(|told| match told {
-        IdentityTold::LeaveCount {
-            channel: c, counts, ..
-        } if c == *channel => Some(counts),
-        _ => None,
-    });
-    let Some(Some(counts)) = counted else {
+    let Some(counts) = counted(s, channel).await else {
         return Err(Failure::Store(
             "the channel's posts could not be counted, so the leave was refused. Nothing was \
              changed"
                 .to_owned(),
         ));
     };
-    if !confirm {
-        out.push_str(&would_leave(channel, &identity, counts, r.json));
-        return Err(Failure::Refused(
-            "nothing was left: a leave needs the person's word, run it again with --confirm \
-             leave"
-                .to_owned(),
-        ));
-    }
-    if counts.pending > 0 {
+    let Some(told) = confirm else {
+        cancel_dialog(s).await;
         out.push_str(&would_leave(channel, &identity, counts, r.json));
         return Err(Failure::Refused(format!(
-            "nothing was left: {} posts wait to be sent to the channel, and a leave cancels \
-             them only once their count is confirmed, which this command line does not carry \
-             from one run to the next; cancel them first (cancel <id>), or leave from the \
-             desktop client",
-            counts.pending
+            "nothing was left: a leave needs the person's word, run it again with {}",
+            confirm_flags(counts.pending)
         )));
+    };
+    let refused_more = |recount: Option<u64>, out: &mut String| {
+        out.push_str(&more_pending(channel, &identity, recount, told, r.json));
+        Err(Failure::Refused(format!(
+            "nothing was left: more posts wait to be sent to the channel than the {told} \
+             confirmed; list it again and confirm the count it prints"
+        )))
+    };
+    // The dialog's Leave carries the count it showed, which the store
+    // recounts in the row's transaction; a count above the one the person
+    // confirmed in the listing run is refused here, before it.
+    if counts.pending > told {
+        cancel_dialog(s).await;
+        return refused_more(Some(counts.pending), out);
     }
     s.will(|_| vec![ViewEvent::Channels(ChannelsInput::ConfirmLeave)]);
     s.act().await;
@@ -362,11 +424,11 @@ pub(crate) async fn leave<B: interweave_human_transport_client::SessionBinding, 
             }
             Ok(())
         }
-        Some(LeaveEnding::MorePending) => Err(Failure::Refused(
-            "a post was made to wait for the channel since it was counted: nothing was left; \
-             list it again"
-                .to_owned(),
-        )),
+        // A post made to wait between the count and the transaction.
+        Some(LeaveEnding::MorePending) => {
+            let recount = counted(s, channel).await.map(|c| c.pending);
+            refused_more(recount, out)
+        }
         Some(LeaveEnding::Failed) | None => Err(Failure::Store(
             "the message store did not take the leave. Nothing was changed".to_owned(),
         )),

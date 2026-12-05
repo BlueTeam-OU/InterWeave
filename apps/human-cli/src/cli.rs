@@ -28,7 +28,7 @@ usage:
                    [--endpoint <endpoint>] [--json]
   interweave-human --profile <name> channels [--endpoint <endpoint>] [--json]
   interweave-human --profile <name> channels join <channel> [--endpoint <endpoint>] [--json]
-  interweave-human --profile <name> channels leave <channel> [--confirm leave]
+  interweave-human --profile <name> channels leave <channel> [--confirm leave [--pending <n>]]
                    [--endpoint <endpoint>] [--json]
   interweave-human --profile <name> trust list [--json]
   interweave-human --profile <name> trust allow|revoke <peer>
@@ -87,9 +87,10 @@ refuses --alias (`authored`) with nothing written.
 the first, and `channels join` and `channels leave` join and leave one
 as that identity. A <channel> is a channel ID, with or without one
 leading #. `channels leave` without --confirm leave lists what Leave
-keeps and cancels, leaves nothing and exits 1; --confirm leave leaves
-a channel no post waits to be sent to, and refuses one that has some,
-since no count of them was confirmed.
+keeps and cancels, leaves nothing and exits 1, and prints the flags that
+confirm it; --pending <n> confirms the n posts waiting to be sent that
+it cancels (0 when absent), and a Leave that would cancel more is
+refused (`more-pending`).
 
 Exit codes:
   0  done
@@ -273,8 +274,10 @@ pub(crate) enum Verb {
     ChannelLeave {
         /// The channel.
         channel: ChannelId,
-        /// `--confirm leave` was given.
-        confirm: bool,
+        /// With `--confirm leave`, the count of posts waiting to be sent
+        /// the person confirmed (`--pending`, 0 when absent); `None`
+        /// without it.
+        confirm: Option<u64>,
     },
     /// The daemon's trust list.
     TrustList,
@@ -434,6 +437,7 @@ struct Flags {
     input: bool,
     consume: bool,
     no_pending: bool,
+    pending: Option<String>,
     endpoint: Option<String>,
     alias: Option<String>,
     events: Option<String>,
@@ -559,6 +563,12 @@ fn flags_and_words(args: Vec<String>) -> Result<Option<(Flags, Vec<String>)>, St
                     return Err("--alias given twice".to_owned());
                 }
             }
+            "--pending" => {
+                let v = value("--pending")?;
+                if flags.pending.replace(v).is_some() {
+                    return Err("--pending given twice".to_owned());
+                }
+            }
             "--events" => {
                 let v = value("--events")?;
                 if flags.events.replace(v).is_some() {
@@ -649,7 +659,7 @@ pub(crate) fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Command, 
         ),
         ["channels"] => (Verb::Channels, true),
         ["channels", "join", c] => (Verb::ChannelJoin(channel_id(c)?), true),
-        ["channels", "leave", c] => (leave_of(c, flags.confirm.take().as_deref())?, true),
+        ["channels", "leave", c] => (leave_of(c, &mut flags)?, true),
         ["trust", "list"] => (Verb::TrustList, true),
         ["trust", "allow", id] => (Verb::SetTrust(peer(id)?, true), false),
         ["trust", "revoke", id] => (Verb::SetTrust(peer(id)?, false), false),
@@ -862,17 +872,34 @@ fn wait_of(ms: Option<&str>) -> Result<Duration, String> {
 }
 
 /// `channels leave <channel>` with its `--confirm`, which takes `leave`
-/// alone.
-fn leave_of(channel: &str, confirm: Option<&str>) -> Result<Verb, String> {
+/// alone, and the `--pending` count beside it, both taken from `flags`.
+fn leave_of(channel: &str, flags: &mut Flags) -> Result<Verb, String> {
+    let channel = channel_id(channel)?;
+    let pending = flags.pending.take();
+    let pending = pending.as_deref();
+    let confirmed = match flags.confirm.take().as_deref() {
+        None => false,
+        Some("leave") => true,
+        Some(_) => return Err("--confirm takes leave on channels leave".to_owned()),
+    };
+    if !confirmed && pending.is_some() {
+        return Err(PENDING_ALONE.to_owned());
+    }
+    // STATE.md: "the confirming run carries the count the person
+    // confirmed"; absent, the person confirmed none.
+    let told = pending.map_or(Ok(0), |n| {
+        n.parse::<u64>()
+            .map_err(|_| "--pending: not a count of posts".to_owned())
+    })?;
     Ok(Verb::ChannelLeave {
-        channel: channel_id(channel)?,
-        confirm: match confirm {
-            None => false,
-            Some("leave") => true,
-            Some(_) => return Err("--confirm takes leave on channels leave".to_owned()),
-        },
+        channel,
+        confirm: confirmed.then_some(told),
     })
 }
+
+/// `--pending` given anywhere but beside `channels leave`'s `--confirm
+/// leave`.
+const PENDING_ALONE: &str = "--pending applies to channels leave with --confirm leave only";
 
 /// `store discard`'s `--confirm`: the scope it names, if any.
 fn discard_scope(confirm: Option<&str>) -> Result<Option<DiscardScope>, String> {
@@ -915,6 +942,9 @@ fn unused(flags: &Flags) -> Result<(), String> {
     }
     if flags.input || flags.consume {
         return Err("--input and --consume apply to listen only".to_owned());
+    }
+    if flags.pending.is_some() {
+        return Err(PENDING_ALONE.to_owned());
     }
     if flags.events.is_some() || flags.on.is_some() {
         return Err("--events and --conversation apply to listen only".to_owned());
@@ -1648,9 +1678,13 @@ mod tests {
             }) => Some(confirm),
             _ => None,
         };
-        assert_eq!(confirm(&[]), Some(false));
-        assert_eq!(confirm(&["--confirm", "leave"]), Some(true));
-        assert_eq!(confirm(&["--endpoint", "spare", "--json"]), Some(false));
+        assert_eq!(confirm(&[]), Some(None));
+        assert_eq!(confirm(&["--confirm", "leave"]), Some(Some(0)));
+        assert_eq!(
+            confirm(&["--confirm", "leave", "--pending", "3"]),
+            Some(Some(3))
+        );
+        assert_eq!(confirm(&["--endpoint", "spare", "--json"]), Some(None));
         for wrong in [
             &["--confirm", "yes"][..],
             &["--confirm", "remove"],
@@ -1658,6 +1692,53 @@ mod tests {
         ] {
             assert!(leave(wrong).is_err(), "{wrong:?}");
         }
+    }
+
+    /// `--pending` is the count `--confirm leave` carries, and nothing
+    /// else's: alone, beside another verb, or not a count, it is a usage
+    /// error naming the flag and never repeating the value. Mutation:
+    /// `--pending` taken without `--confirm leave` -- the run leaves
+    /// nothing either way, and the person is told nothing wrong.
+    #[test]
+    fn pending_goes_with_confirm_leave_alone_and_is_never_echoed() {
+        for args in [
+            &[
+                "--profile",
+                "p",
+                "channels",
+                "leave",
+                "news",
+                "--pending",
+                "2",
+            ][..],
+            &["--profile", "p", "channels", "--pending", "2"],
+            &[
+                "--profile",
+                "p",
+                "channels",
+                "join",
+                "news",
+                "--pending",
+                "2",
+            ],
+        ] {
+            let why = run(args).expect_err("refused");
+            assert!(why.contains("--pending applies to"), "{args:?}: {why}");
+        }
+        let why = run(&[
+            "--profile",
+            "p",
+            "channels",
+            "leave",
+            "news",
+            "--confirm",
+            "leave",
+            "--pending",
+            "twelve7",
+        ])
+        .expect_err("not a count");
+        assert!(why.contains("--pending"), "{why}");
+        assert!(!why.contains("twelve7"), "{why}");
         assert!(
             run(&[
                 "--profile",

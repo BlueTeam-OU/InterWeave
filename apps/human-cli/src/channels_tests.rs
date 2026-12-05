@@ -377,7 +377,9 @@ async fn the_65th_join_from_the_command_line_is_refused_by_name() {
 
 // --- channels leave ------------------------------------------------------
 
-fn leave(channel: &str, confirm: bool) -> Verb {
+/// `channels leave`, `confirm` the count `--confirm leave --pending`
+/// carries, `None` without `--confirm leave`.
+fn leave(channel: &str, confirm: Option<u64>) -> Verb {
     Verb::ChannelLeave {
         channel: ch(channel),
         confirm,
@@ -441,7 +443,7 @@ async fn leave_without_confirm_lists_and_changes_nothing() {
     let (_a, b) = FakeNetwork::pair(node(&[human()]), node(&[human()]));
     let dir = joined_news();
     let mut s = with_posts(&b, dir.path(), 0).await;
-    let (out, listed) = run(&mut s, leave("news", false), true).await;
+    let (out, listed) = run(&mut s, leave("news", None), true).await;
     assert!(matches!(listed, Err(Failure::Refused(_))), "{listed:?}");
     let line = &lines(&out)[0];
     assert_eq!(line["ending"], "would-leave", "{out}");
@@ -465,24 +467,71 @@ async fn leave_without_confirm_lists_and_changes_nothing() {
 }
 
 /// STATE.md, A 2026-12-05: "the confirming run carries the count the
-/// person confirmed and is refused where the recount is higher". This
-/// command line carries no count, so with two posts waiting the
-/// confirming run prints the count, cancels nothing and leaves nothing.
-/// Mutation: the pending check dropped -- the dialog's own recount is
-/// confirmed and both posts are cancelled.
+/// person confirmed". The listing run prints the flags that carry the
+/// count it showed, two posts (text and JSON); a confirming run carrying
+/// three -- fewer waiting than confirmed refuses nothing -- leaves, and
+/// `cancelled` is the store's own count, two, both gone with the stored
+/// join. Mutations: the confirmed count not carried (0) -- refused
+/// `more-pending`; `cancelled` printed from the count carried -- 3.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_confirmed_leave_with_posts_waiting_is_refused_and_changes_nothing() {
+async fn leave_with_confirm_cancels_the_pending_posts_and_says_how_many() {
     let (_a, b) = FakeNetwork::pair(node(&[human()]), node(&[human()]));
     let dir = joined_news();
     let mut s = with_posts(&b, dir.path(), 2).await;
     assert_eq!(pending(dir.path()), 2, "the premise");
-    let (out, refused) = run(&mut s, leave("news", true), false).await;
-    assert!(matches!(refused, Err(Failure::Refused(_))), "{refused:?}");
+    let (out, _) = run(&mut s, leave("news", None), false).await;
     assert!(
-        out.starts_with(&format!("would-leave #news as {}\n", human().as_str())),
+        out.ends_with("to leave, add: --confirm leave --pending 2\n"),
         "{out}"
     );
-    assert!(out.contains("cancels 2 waiting to be sent"), "{out}");
+    let (out, _) = run(&mut s, leave("news", None), true).await;
+    assert_eq!(
+        lines(&out)[0]["confirm"],
+        "--confirm leave --pending 2",
+        "{out}"
+    );
+    let (out, left) = run(&mut s, leave("news", Some(3)), false).await;
+    left.expect("left");
+    assert_eq!(
+        out,
+        format!("left #news as {}\ncancelled 2\n", human().as_str())
+    );
+    s.close().await;
+    assert_eq!(pending(dir.path()), 0, "cancelled in the transaction");
+    assert!(joined(dir.path(), &human()).is_empty(), "the row is gone");
+}
+
+/// STATE.md: the confirming run "is refused where the recount is
+/// higher". Two posts wait and the run confirmed one: `more-pending` with
+/// the recount and the count confirmed, exit 1, nothing cancelled and
+/// the stored join kept. Mutation: the recount not compared with the
+/// count confirmed -- the dialog's own count is carried and both posts
+/// are cancelled.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_leave_whose_recount_is_higher_than_confirmed_is_refused_and_changes_nothing() {
+    let (_a, b) = FakeNetwork::pair(node(&[human()]), node(&[human()]));
+    let dir = joined_news();
+    let mut s = with_posts(&b, dir.path(), 2).await;
+    let (out, refused) = run(&mut s, leave("news", Some(1)), false).await;
+    assert!(matches!(refused, Err(Failure::Refused(_))), "{refused:?}");
+    assert_eq!(
+        out,
+        format!(
+            "more-pending #news as {} pending 2 confirmed 1\n",
+            human().as_str()
+        )
+    );
+    let (out, _) = run(&mut s, leave("news", Some(1)), true).await;
+    let line = &lines(&out)[0];
+    assert_eq!(
+        (&line["ending"], &line["pending"], &line["confirmed"]),
+        (
+            &Value::from("more-pending"),
+            &Value::from(2),
+            &Value::from(1)
+        ),
+        "{out}"
+    );
     s.close().await;
     assert_eq!(pending(dir.path()), 2, "none cancelled");
     assert_eq!(joined(dir.path(), &human()), vec![ch("news")], "kept");
@@ -498,7 +547,7 @@ async fn leave_with_confirm_deletes_the_stored_join_and_opens_no_session() {
     let (_a, b) = FakeNetwork::pair(node(&[human()]), node(&[human()]));
     let dir = joined_news();
     let mut s = with_posts(&b, dir.path(), 0).await;
-    let (out, left) = run(&mut s, leave("news", true), false).await;
+    let (out, left) = run(&mut s, leave("news", Some(0)), false).await;
     left.expect("left");
     assert_eq!(
         out,
@@ -528,10 +577,10 @@ async fn the_configurations_channel_and_one_not_joined_are_refused_by_name() {
         .expect("a row");
     let mut s = session(&b, dir.path(), &human(), vec![ch("room")]);
     let me = human();
-    let (out, settings) = run(&mut s, leave("room", true), false).await;
+    let (out, settings) = run(&mut s, leave("room", Some(0)), false).await;
     assert!(matches!(settings, Err(Failure::Refused(_))), "{settings:?}");
     assert_eq!(out, format!("settings #room as {}\n", me.as_str()));
-    let (out, none) = run(&mut s, leave("other", true), true).await;
+    let (out, none) = run(&mut s, leave("other", Some(0)), true).await;
     assert!(matches!(none, Err(Failure::Refused(_))), "{none:?}");
     assert_eq!(lines(&out)[0]["ending"], "not-joined", "{out}");
     s.close().await;

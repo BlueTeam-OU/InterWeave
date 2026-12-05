@@ -14,7 +14,7 @@ It is the desktop client's composition with no display: the same store, facade (
 - **Batch 3:** `peers`, `peers add|remove <address>` and `peers show` (ADR-0062), on the daemon's `admin.peers` methods.
 - **Batch 4:** `identity show [<endpoint>]` and `identity new-key [--confirm key-change]` (ADR-0063 decision 6; the new key withdrawn since under ADR-0067 decision 5), `proposals read --accept-key-change <id>` (withdrawn since under ADR-0067 decision 5), `contacts route delete <contact> <peer>/<endpoint>`, `peers add -|--file <file>`.
 - **Stage 22, step 1's command half** (plan §30): `identities create <name> [<surname>] [--photo <file>|--no-photo]`, `identities remove <endpoint> [--confirm remove]` and `identities rename <endpoint> [<name> [<surname>]] [--alias <alias>]`, and `--endpoint` resolving within the identities the profile holds.
-- **Stage 22, an identity's joined channels** (plan §30; STATE.md, "An identity's joined channels"): `channels`, `channels join <channel>`, `channels leave <channel> [--confirm leave]`, and every run joining the stored joins of the identity it speaks as. Not built: a confirming `channels leave` that cancels posts waiting to be sent, since this command line carries no confirmed count from one run to the next (below).
+- **Stage 22, an identity's joined channels** (plan §30; STATE.md, "An identity's joined channels"): `channels`, `channels join <channel>`, `channels leave <channel> [--confirm leave [--pending <n>]]`, and every run joining the stored joins of the identity it speaks as.
 - Moving a route between contacts is Stage 22's still.
 
 ## What a script can rely on
@@ -83,14 +83,14 @@ Why a verb failed is said on stderr, in English for a person. A script reads the
 
   | outcome | stdout | exit |
   |---|---|---|
-  | without `--confirm leave`: nothing is left | `would-leave #<channel> as <EndpointId>`, then the unread and kept posts that stay and the posts waiting to be sent that a Leave cancels, those that may already have arrived counted apart (`{ending, channel, identity, unread, kept, pending, may_have_reached, left: false}`) | 1 |
-  | `--confirm leave`, no post waiting to be sent to the channel: the stored join is deleted | `left #<channel> as <EndpointId>` and `cancelled 0` (`{ending: "left", channel, identity, cancelled}`) | 0 |
-  | `--confirm leave` with posts waiting: refused, nothing changed | the `would-leave` lines | 1 |
+  | without `--confirm leave`: nothing is left | `would-leave #<channel> as <EndpointId>`, then the unread and kept posts that stay and the posts waiting to be sent that a Leave cancels, those that may already have arrived counted apart, then `to leave, add: --confirm leave` with ` --pending <n>` when n posts wait (`{ending, channel, identity, unread, kept, pending, may_have_reached, confirm, left: false}`, `confirm` those flags) | 1 |
+  | `--confirm leave --pending <n>`, at most n posts waiting: the stored join and the waiting posts are deleted in one transaction | `left #<channel> as <EndpointId>` and `cancelled <m>`, m the posts the store cancelled (`{ending: "left", channel, identity, cancelled}`) | 0 |
+  | `--confirm leave --pending <n>`, more than n posts waiting: nothing changed | `more-pending #<channel> as <EndpointId> pending <recount> confirmed <n>` (`{ending, channel, identity, pending, confirmed}`) | 1 |
   | the configuration's channel (also where a stored join names it) | `settings` | 1 |
   | a channel the identity has not joined | `not-joined` | 1 |
   | the posts could not be counted, or the store did not take the Leave: nothing changed | none | 5 |
 
-  STATE.md (A 2026-12-05) has the confirming run carry the count of waiting posts the person confirmed, refused where the store's recount is higher; with no post waiting no count is asked. This command line has no way to carry a count from the listing run to the confirming one, so `--confirm leave` carries none: it leaves a channel no post waits for, and refuses one with posts waiting rather than cancel posts whose count was never confirmed. Cancel them first (`cancel <id>`), or leave from the desktop client.
+  STATE.md (A 2026-12-05): the confirming run carries the count the person confirmed and is refused where the recount is higher. `--pending <n>` is that count, 0 when absent, so a confirming run with no `--pending` leaves only a channel no post waits for; it is a usage error (exit 2, the value never repeated) without `--confirm leave`, beside another verb, or when it is not a count. The recount is made as the confirming run opens the dialog and again in the store's transaction; above n, either refuses. Fewer than n refuses nothing.
 - **`conversations` lists a channel before any post**: a stored join of the identity, and for the first identity a channel of the configuration. Such a row's `last_id` is `null` in JSON, and its `last_activity_ms` is the stored join's time (0 for a configuration's channel).
 - **Reading verbs work without a daemon.** `conversations`, `channels`, `messages` and `read` show what the store holds, and say on stderr why the session did not open. `status` exits 0 and reports the session as `no-daemon`.
 - **Verbs that need the daemon** (`send`, `retry`, `trust`, `identities`, `peers`, and `channels join` of a channel not already held) fail with exit 3 when none answers.
