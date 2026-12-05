@@ -1568,8 +1568,9 @@ limit is narrowed, and it is not discharged.**
   to at most 5 minutes with no end. Either both peers stopped asking or
   later asks failed in a way the server does not log. The record claims
   no defect and neither does this one. It is p2p-network-dev's to take
-  as **the AutoNAT re-test follow-up**, and as this is written it is
-  neither taken nor declined.
+  as **the AutoNAT re-test follow-up**. As this was written it was
+  neither taken nor declined; p2p-network-dev took it on 2026-12-05,
+  by its answer of that day, as its next job.
 
 The verdict and its binding findings are in
 [`SPIKES.md`](./SPIKES.md); the record is
