@@ -398,10 +398,13 @@ fn a_dismissed_last_notification_takes_the_summary_with_it() {
 /// re-posted by the relay's first plan as it is now, which asks no alert,
 /// so the platform alerts no more after the arrival's alert.
 ///
-/// The alert evidence is [`flash_alerts`]'s count in the system log. The
-/// case FAILS, saying so, when the arrival itself is not counted (a silent
-/// or do-not-disturb phone, or one that never says the line), since it
-/// would then prove nothing.
+/// The alert evidence is [`alerts_in`]'s count in the system log, of the
+/// alerts attributed to this app's own posts, each measured window
+/// starting with a cleared log ([`clear_logcat`]). The case FAILS, saying
+/// so, when the arrival itself is not counted (a silent or do-not-disturb
+/// phone, or one that never says the line), since it would then prove
+/// nothing, and when any alert in a window is not attributed to this app:
+/// another app's alert is neither counted nor ignored.
 #[test]
 #[ignore = "a phone with the debug APK and an identity, sound on and not in do-not-disturb, ANDROID_SERIAL naming it; the ARRIVE, STOP and START hooks; Creates an identity and Removes it"]
 fn a_post_that_does_not_alert_stays_silent_across_a_service_stop_and_start() {
@@ -417,28 +420,25 @@ fn a_post_that_does_not_alert_stays_silent_across_a_service_stop_and_start() {
 
     let shade = Shade::open();
     until("the window giving up focus", PATIENCE, || !app_focused());
+    clear_logcat();
     arrive(&mut s, &a2, 1);
     until("A2's child", PATIENCE, || {
         notices().iter().any(|n| n.tag == a2)
     });
-    let alerted = until_some("the arrival's alert in the log", PATIENCE, || {
-        let n = flash_alerts(&logcat());
-        (n > 0).then_some(n)
+    until("the arrival's alert in the log", PATIENCE, || {
+        alerts_now() > 0
     });
-    std::thread::sleep(QUIET);
-    let alerted = alerted.max(flash_alerts(&logcat()));
 
+    // A second window, from a cleared log: the restart's posts alert none.
     stop_service(&mut s);
+    clear_logcat();
     start_service(&mut s);
     until("A2's child posted again", LONG, || {
         notices().iter().any(|n| n.tag == a2)
     });
     std::thread::sleep(QUIET);
-    let after = flash_alerts(&logcat());
-    assert_eq!(
-        after, alerted,
-        "a post after the restart alerted: {after} alerts, {alerted} before it"
-    );
+    let after = alerts_now();
+    assert_eq!(after, 0, "a post after the restart alerted {after} times");
 
     drop(shade);
     until("the window taking focus", PATIENCE, app_focused);
@@ -450,8 +450,10 @@ fn a_post_that_does_not_alert_stays_silent_across_a_service_stop_and_start() {
 /// An arrival counted just after the service was recreated alerts once:
 /// the child and the summary it posts make exactly one alert, and no
 /// second follows within a few seconds. The alert evidence is
-/// [`flash_alerts`]'s count in the system log; a count that never moves
-/// fails the case, which then proves nothing.
+/// [`alerts_in`]'s count of this app's own alerts in the system log over a
+/// window that starts with a cleared log; a count that never moves fails
+/// the case, which then proves nothing, and so does an alert in the
+/// window that is not attributed to this app.
 #[test]
 #[ignore = "a phone with the debug APK and an identity, sound on and not in do-not-disturb, ANDROID_SERIAL naming it; the ARRIVE, STOP and START hooks; Creates an identity and Removes it"]
 fn an_arrival_while_the_service_is_recreated_alerts_once() {
@@ -473,21 +475,17 @@ fn an_arrival_while_the_service_is_recreated_alerts_once() {
     until("the window giving up focus", PATIENCE, || !app_focused());
     stop_service(&mut s);
     start_service(&mut s);
-    let before_arrival = flash_alerts(&logcat());
+    clear_logcat();
     arrive(&mut s, &a2, 1);
     until_some("the child and the summary", LONG, || {
         let n = notices();
         (n.len() == 2).then_some(n)
     });
     until("the arrival's alert in the log", PATIENCE, || {
-        flash_alerts(&logcat()) > before_arrival
+        alerts_now() > 0
     });
     std::thread::sleep(QUIET);
-    assert_eq!(
-        flash_alerts(&logcat()),
-        before_arrival + 1,
-        "one alert for the arrival"
-    );
+    assert_eq!(alerts_now(), 1, "one alert for the arrival");
 
     drop(shade);
     until("the window taking focus", PATIENCE, app_focused);
@@ -1031,6 +1029,24 @@ fn swipe_row_away(node: &UiNode, width: i32) {
     ]);
 }
 
+/// The log emptied: each measured window of a count starts here, so the
+/// ring buffer cannot drop lines from a count that began earlier.
+fn clear_logcat() {
+    let out = platform::adb()
+        .args(["logcat", "-c"])
+        .output()
+        .expect("adb");
+    assert!(out.status.success(), "logcat -c: {out:?}");
+}
+
+/// This app's alerts in the log now; panics, naming the lines, on an alert
+/// that is not attributed to this app ([`alerts_in`]).
+fn alerts_now() -> usize {
+    alerts_in(&logcat()).unwrap_or_else(|other| {
+        panic!("an alert not attributed to {PACKAGE}: {other:#?}");
+    })
+}
+
 fn logcat() -> String {
     let out = platform::adb()
         .args(["logcat", "-d"])
@@ -1151,17 +1167,60 @@ fn extra(record: &str, name: &str) -> Option<String> {
     })
 }
 
-/// How many notifications have alerted (sound, vibration) in `log`: One
-/// UI's system server says `semStartFlashNotificationInner()` once for
-/// each from the notification manager's alerting path. No other signal of
-/// an audible alert was found on the A40 (API 30, 2026-12-05): its
-/// `dumpsys notification` prints no `lastAudiblyAlerted` stamp, and its
-/// `mIsInterruptive` is true for every new post, a silent one too. A
+/// How far before a flash line this app's posting line may stand to
+/// attribute the alert to it: the A40 logged its
+/// `notificationIsValidForUI` line 3 ms before (2026-12-05).
+const ATTRIBUTION_MS: u32 = 50;
+
+/// The alerts of this app in `log` (sound, vibration): One UI's system
+/// server says `semStartFlashNotificationInner()` once for each from the
+/// notification manager's alerting path, and that line names no posting
+/// package (`pkgName=android`), so one counts as this app's only when a
+/// line of the posting path naming this package
+/// (`Launcher.NotificationListener: notificationIsValidForUI : <package>`)
+/// stands at most [`ATTRIBUTION_MS`] before it. `Err` holds the flash
+/// lines with no such line: another app's alert (or one too far from its
+/// post), which a case fails on rather than counts either way. No other
+/// signal of an audible alert was found on the A40 (API 30, 2026-12-05):
+/// its `dumpsys notification` prints no `lastAudiblyAlerted` stamp, and
+/// its `mIsInterruptive` is true for every new post, a silent one too. A
 /// phone that never says the line fails the cases' control, by name.
-fn flash_alerts(log: &str) -> usize {
-    log.lines()
-        .filter(|l| l.contains("semStartFlashNotificationInner("))
-        .count()
+/// An alert of another app within the window of one of this app's own
+/// posts is attributed to this app: the attribution is by time.
+fn alerts_in(log: &str) -> Result<usize, Vec<String>> {
+    let posting = format!("notificationIsValidForUI : {PACKAGE}");
+    let mut posts: Vec<u32> = Vec::new();
+    let (mut mine, mut other) = (0, Vec::new());
+    for line in log.lines() {
+        let Some(at) = log_ms(line) else { continue };
+        if line.contains(&posting) {
+            posts.push(at);
+        } else if line.contains("semStartFlashNotificationInner(") {
+            if posts
+                .iter()
+                .any(|&p| p <= at && at - p <= ATTRIBUTION_MS)
+            {
+                mine += 1;
+            } else {
+                other.push(line.to_owned());
+            }
+        }
+    }
+    if other.is_empty() { Ok(mine) } else { Err(other) }
+}
+
+/// A `logcat` line's time of day in ms (`12-05 13:57:52.003 ...`), within
+/// one day: the windows measured are seconds long.
+fn log_ms(line: &str) -> Option<u32> {
+    let time = line.get(6..18)?;
+    let (hms, ms) = time.split_once('.')?;
+    let mut parts = hms.split(':').map(str::parse::<u32>);
+    let (h, m, sec) = (
+        parts.next()?.ok()?,
+        parts.next()?.ok()?,
+        parts.next()?.ok()?,
+    );
+    Some(((h * 60 + m) * 60 + sec) * 1000 + ms.parse::<u32>().ok()?)
 }
 
 /// The `logcat` lines in which the system refuses `package`'s posts for
@@ -1632,18 +1691,28 @@ fn a_record_without_those_lines_reads_as_none_of_them() {
     assert!(!bare.messages_channel);
 }
 
-/// The A40's system log around one ARRIVE (2026-12-05), the lines of one
-/// alert, and a line that names the call without being it.
+/// The A40's system log around one ARRIVE (2026-12-05, measured): this
+/// app's post line 3 ms before the flash line is its alert and counts
+/// once; a flash line after another package's line is unattributed; one
+/// too far after this app's post is unattributed; a line that names the
+/// call without being it is no alert.
 #[test]
-fn an_alert_is_counted_once_by_its_flash_line() {
-    let log = "12-05 13:57:52.003  4260  4260 I AccessibilityManager: semStartFlashNotification notitype = null\n12-05 13:57:52.003  4260  4260 D AccessibilityManagerService: semStartFlashNotification\n12-05 13:57:52.004  4260  4260 I AccessibilityManagerService: semStartFlashNotificationInner() type=Default, pkgName=android, token=android.os.Binder@179ab1e\n12-05 13:57:52.004  4260  4260 D AccessibilityManagerService: Can not use light notification\n";
-    assert_eq!(flash_alerts(log), 1);
-    assert_eq!(flash_alerts(&log.repeat(3)), 3);
+fn an_alert_counts_as_this_apps_only_after_its_own_posting_line() {
+    let mine = "12-05 13:57:52.000  5186  5324 I Launcher.NotificationListener: notificationIsValidForUI : org.interweave.human missingTitleAndText : false isGroupHeader : false\n12-05 13:57:52.003  4260  4260 I AccessibilityManager: semStartFlashNotification notitype = null\n12-05 13:57:52.003  4260  4260 D AccessibilityManagerService: semStartFlashNotification\n12-05 13:57:52.004  4260  4260 I AccessibilityManagerService: semStartFlashNotificationInner() type=Default, pkgName=android, token=android.os.Binder@179ab1e\n12-05 13:57:52.004  4260  4260 D AccessibilityManagerService: Can not use light notification\n";
+    assert_eq!(alerts_in(mine), Ok(1));
+    assert_eq!(alerts_in(&mine.repeat(3)), Ok(3));
+    let theirs = "12-05 13:57:52.000  5186  5324 I Launcher.NotificationListener: notificationIsValidForUI : other.app missingTitleAndText : false isGroupHeader : false\n12-05 13:57:52.004  4260  4260 I AccessibilityManagerService: semStartFlashNotificationInner() type=Default, pkgName=android, token=android.os.Binder@179ab1e\n";
+    let other = alerts_in(theirs).expect_err("another package's alert is unattributed");
+    assert_eq!(other.len(), 1);
+    assert!(other[0].contains("semStartFlashNotificationInner("));
+    let late = mine.replace("13:57:52.004  4260  4260 I AccessibilityManagerService: semStart", "13:57:52.060  4260  4260 I AccessibilityManagerService: semStart");
+    assert_eq!(alerts_in(&late).expect_err("55 ms is too far").len(), 1);
     assert_eq!(
-        flash_alerts("I X: semStartFlashNotificationInner was skipped\n"),
-        0
+        alerts_in("I X: semStartFlashNotificationInner was skipped\n"),
+        Ok(0)
     );
-    assert_eq!(flash_alerts(""), 0);
+    assert_eq!(alerts_in(""), Ok(0));
+    assert_eq!(log_ms("12-05 13:57:52.003  4260"), Some(50_272_003));
 }
 
 #[test]
