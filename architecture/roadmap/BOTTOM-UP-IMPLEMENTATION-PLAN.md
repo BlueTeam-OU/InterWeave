@@ -9760,7 +9760,9 @@ not what these cases show.
   Changing those settings on a test phone is the owner's word, not
   given as this note is written. With the draw go the clauses of
   acceptance 16 and 17 that are only a lock screen's: the same entry
-  with news in one identity of two (no case reads the summary then),
+  with news in one identity of two (the cases read then that the
+  summary is still posted, by its tag, and not its visibility, its
+  title or its sub-text),
   "the lock screen then shows no entry" after a switch and after the
   dismissal, and acceptance 17's entry side by side with the one for
   two identities.
