@@ -399,7 +399,7 @@ fn a_dismissed_last_notification_takes_the_summary_with_it() {
 ///
 /// The alert evidence is [`alerts_in`]'s count in the system log, of the
 /// alerts attributed to this app's own posts, each measured window
-/// starting with a cleared log ([`clear_logcat`]). The case FAILS, saying
+/// starting at a mark in the log ([`log_mark`]). The case FAILS, saying
 /// so, when the arrival itself is not counted (a silent or do-not-disturb
 /// phone, or one that never says the line), since it would then prove
 /// nothing, and when any alert in a window is not attributed to this app:
@@ -419,24 +419,24 @@ fn a_post_that_does_not_alert_stays_silent_across_a_service_stop_and_start() {
 
     let shade = Shade::open();
     until("the window giving up focus", PATIENCE, || !app_focused());
-    clear_logcat();
+    let mark = log_mark();
     arrive(&mut s, &a2, 1);
     until("A2's child", PATIENCE, || {
         notices().iter().any(|n| n.tag == a2)
     });
     until("the arrival's alert in the log", PATIENCE, || {
-        alerts_now() > 0
+        alerts_since(&mark) > 0
     });
 
-    // A second window, from a cleared log: the restart's posts alert none.
+    // A second window, from a new mark: the restart's posts alert none.
     stop_service(&mut s);
-    clear_logcat();
+    let mark = log_mark();
     start_service(&mut s);
     until("A2's child posted again", LONG, || {
         notices().iter().any(|n| n.tag == a2)
     });
     std::thread::sleep(QUIET);
-    let after = alerts_now();
+    let after = alerts_since(&mark);
     assert_eq!(after, 0, "a post after the restart alerted {after} times");
 
     drop(shade);
@@ -450,7 +450,7 @@ fn a_post_that_does_not_alert_stays_silent_across_a_service_stop_and_start() {
 /// the child and the summary it posts make exactly one alert, and no
 /// second follows within a few seconds. The alert evidence is
 /// [`alerts_in`]'s count of this app's own alerts in the system log over a
-/// window that starts with a cleared log; a count that never moves fails
+/// window that starts at a mark in the log; a count that never moves fails
 /// the case, which then proves nothing, and so does an alert in the
 /// window that is not attributed to this app.
 #[test]
@@ -474,17 +474,17 @@ fn an_arrival_while_the_service_is_recreated_alerts_once() {
     until("the window giving up focus", PATIENCE, || !app_focused());
     stop_service(&mut s);
     start_service(&mut s);
-    clear_logcat();
+    let mark = log_mark();
     arrive(&mut s, &a2, 1);
     until_some("the child and the summary", LONG, || {
         let n = notices();
         (n.len() == 2).then_some(n)
     });
     until("the arrival's alert in the log", PATIENCE, || {
-        alerts_now() > 0
+        alerts_since(&mark) > 0
     });
     std::thread::sleep(QUIET);
-    assert_eq!(alerts_now(), 1, "one alert for the arrival");
+    assert_eq!(alerts_since(&mark), 1, "one alert for the arrival");
 
     drop(shade);
     until("the window taking focus", PATIENCE, app_focused);
@@ -625,19 +625,13 @@ fn opening_a_notification_from_the_shade_opens_the_identity_or_the_switcher() {
         "the summary switched nothing: {:#?}",
         s.trace()
     );
-    // The tap on the summary cancels no child (`NetworkService.post`'s
-    // doc: the summary is not auto-cancelled): both children and the
-    // summary stay posted over the opened switcher, before anything has
-    // read A's or A2's news.
-    assert_eq!(
-        tags_of(&notices()),
-        BTreeSet::from([a.clone(), a2.clone(), SUMMARY_TAG.to_owned()]),
-        "the summary's tap cancelled something"
-    );
     drop(shade);
     until("the window taking focus", PATIENCE, app_focused);
-    // With A in front under focus, A's news is read and A2's child, still
-    // counting one, and the summary remain.
+    // The tap on the summary cancels no child (`NetworkService.post`'s
+    // doc: the summary is not auto-cancelled). The switcher opens over
+    // A's Chats in the focused window, so A's news is read there and its
+    // child goes (identities section 9; the A40, 2026-12-05); A2's child,
+    // still counting one, and the summary remain.
     until(
         "A's child withdrawn, A2's and the summary left",
         PATIENCE,
@@ -1038,20 +1032,45 @@ fn swipe_row_away(node: &UiNode, width: i32) {
     ]);
 }
 
-/// The log emptied: each measured window of a count starts here, so the
-/// ring buffer cannot drop lines from a count that began earlier.
-fn clear_logcat() {
-    let out = platform::adb()
-        .args(["logcat", "-c"])
-        .output()
-        .expect("adb");
-    assert!(out.status.success(), "logcat -c: {out:?}");
+/// Where a measured window of a count starts: the log's last line now.
+/// The log is never cleared for it: `Screens` reads the app's own lines
+/// from the same log, and a clear loses its place (a cleared log hid the
+/// ARRIVE hook's line from the cases on the A40, 2026-12-05).
+fn log_mark() -> String {
+    logcat()
+        .lines()
+        .rev()
+        .find(|l| !l.starts_with("---------"))
+        .unwrap_or_default()
+        .to_owned()
 }
 
-/// This app's alerts in the log now; panics, naming the lines, on an alert
-/// that is not attributed to this app ([`alerts_in`]).
-fn alerts_now() -> usize {
-    alerts_in(&logcat()).unwrap_or_else(|other| {
+/// The lines of `log` after the last line equal to `mark`; `None` when no
+/// line is, the window's start having rotated out of the ring buffer. An
+/// empty mark (an empty log when it was taken) is the whole log.
+fn after_mark<'a>(log: &'a str, mark: &str) -> Option<&'a str> {
+    if mark.is_empty() {
+        return Some(log);
+    }
+    let mut end = None;
+    let mut at = 0;
+    for line in log.split_inclusive('\n') {
+        at += line.len();
+        if line.trim_end_matches('\n') == mark {
+            end = Some(at);
+        }
+    }
+    end.map(|e| &log[e..])
+}
+
+/// This app's alerts in the log since `mark` ([`log_mark`]); panics when
+/// the log rotated past the mark, and, naming the lines, on an alert that
+/// is not attributed to this app ([`alerts_in`]).
+fn alerts_since(mark: &str) -> usize {
+    let log = logcat();
+    let window = after_mark(&log, mark)
+        .unwrap_or_else(|| panic!("the log rotated past the window's start {mark:?}"));
+    alerts_in(window).unwrap_or_else(|other| {
         panic!("an alert not attributed to {PACKAGE}: {other:#?}");
     })
 }
@@ -1176,18 +1195,21 @@ fn extra(record: &str, name: &str) -> Option<String> {
     })
 }
 
-/// How far before a flash line this app's posting line may stand to
-/// attribute the alert to it: the A40 logged its
-/// `notificationIsValidForUI` line 3 ms before (2026-12-05).
-const ATTRIBUTION_MS: u32 = 50;
+/// How far from a flash line, either side, a line naming this package may
+/// stand to attribute the alert to it. On the A40 (2026-12-05) the lines
+/// of one post came 4 ms before the flash line one time and 15 ms after
+/// it another (the launcher's listener, which hears the post
+/// asynchronously), and the system UI's lines naming the post's key 40 ms
+/// after.
+const ATTRIBUTION_MS: u32 = 100;
 
 /// The alerts of this app in `log` (sound, vibration): One UI's system
 /// server says `semStartFlashNotificationInner()` once for each from the
 /// notification manager's alerting path, and that line names no posting
 /// package (`pkgName=android`), so one counts as this app's only when a
-/// line of the posting path naming this package
-/// (`Launcher.NotificationListener: notificationIsValidForUI : <package>`)
-/// stands at most [`ATTRIBUTION_MS`] before it. `Err` holds the flash
+/// line naming this package ([`names_package`]: the system's, the
+/// launcher's and the system UI's lines of the post) stands within
+/// [`ATTRIBUTION_MS`] of it, before or after. `Err` holds the flash
 /// lines with no such line: another app's alert (or one too far from its
 /// post), which a case fails on rather than counts either way. No other
 /// signal of an audible alert was found on the A40 (API 30, 2026-12-05):
@@ -1196,20 +1218,30 @@ const ATTRIBUTION_MS: u32 = 50;
 /// phone that never says the line fails the cases' control, by name.
 /// An alert of another app within the window of one of this app's own
 /// posts is attributed to this app: the attribution is by time.
+/// Whether `line` names this app's package itself: not as the start of a
+/// longer name (the debug hooks' `org.interweave.human.debug.<HOOK>`
+/// actions, which the app logs as its service starts).
+fn names_package(line: &str) -> bool {
+    line.match_indices(PACKAGE).any(|(at, _)| {
+        !line[at + PACKAGE.len()..]
+            .starts_with(|c: char| c == '.' || c == '_' || c.is_ascii_alphanumeric())
+    })
+}
+
 fn alerts_in(log: &str) -> Result<usize, Vec<String>> {
-    let posting = format!("notificationIsValidForUI : {PACKAGE}");
-    let mut posts: Vec<u32> = Vec::new();
+    const FLASH: &str = "semStartFlashNotificationInner(";
+    let ours: Vec<u32> = log
+        .lines()
+        .filter(|l| !l.contains(FLASH) && names_package(l))
+        .filter_map(log_ms)
+        .collect();
     let (mut mine, mut other) = (0, Vec::new());
-    for line in log.lines() {
+    for line in log.lines().filter(|l| l.contains(FLASH)) {
         let Some(at) = log_ms(line) else { continue };
-        if line.contains(&posting) {
-            posts.push(at);
-        } else if line.contains("semStartFlashNotificationInner(") {
-            if posts.iter().any(|&p| p <= at && at - p <= ATTRIBUTION_MS) {
-                mine += 1;
-            } else {
-                other.push(line.to_owned());
-            }
+        if ours.iter().any(|&p| p.abs_diff(at) <= ATTRIBUTION_MS) {
+            mine += 1;
+        } else {
+            other.push(line.to_owned());
         }
     }
     if other.is_empty() {
@@ -1710,7 +1742,26 @@ fn a_record_without_those_lines_reads_as_none_of_them() {
 /// too far after this app's post is unattributed; a line that names the
 /// call without being it is no alert.
 #[test]
-fn an_alert_counts_as_this_apps_only_after_its_own_posting_line() {
+fn a_window_is_the_log_after_its_mark_and_none_once_the_mark_rotated_out() {
+    let log = "--------- beginning of main\n12-05 10:00:00.000 a\n12-05 10:00:01.000 b\n12-05 10:00:02.000 c\n";
+    assert_eq!(
+        after_mark(log, "12-05 10:00:01.000 b"),
+        Some("12-05 10:00:02.000 c\n")
+    );
+    assert_eq!(after_mark(log, "12-05 10:00:02.000 c"), Some(""));
+    assert_eq!(after_mark(log, "12-05 09:59:59.000 z"), None, "rotated out");
+    assert_eq!(after_mark(log, ""), Some(log), "an empty log's mark");
+    assert_eq!(
+        after_mark("x\ny", "y"),
+        Some(""),
+        "the mark as the last line, no newline after it"
+    );
+    assert_eq!(after_mark("xy", "y"), None, "a mark matches a whole line");
+    assert_eq!(after_mark("xb\nc\n", "b"), None, "not a line's end");
+}
+
+#[test]
+fn an_alert_counts_as_this_apps_only_near_a_line_naming_it() {
     let mine = "12-05 13:57:52.000  5186  5324 I Launcher.NotificationListener: notificationIsValidForUI : org.interweave.human missingTitleAndText : false isGroupHeader : false\n12-05 13:57:52.003  4260  4260 I AccessibilityManager: semStartFlashNotification notitype = null\n12-05 13:57:52.003  4260  4260 D AccessibilityManagerService: semStartFlashNotification\n12-05 13:57:52.004  4260  4260 I AccessibilityManagerService: semStartFlashNotificationInner() type=Default, pkgName=android, token=android.os.Binder@179ab1e\n12-05 13:57:52.004  4260  4260 D AccessibilityManagerService: Can not use light notification\n";
     assert_eq!(alerts_in(mine), Ok(1));
     assert_eq!(alerts_in(&mine.repeat(3)), Ok(3));
@@ -1720,9 +1771,20 @@ fn an_alert_counts_as_this_apps_only_after_its_own_posting_line() {
     assert!(other[0].contains("semStartFlashNotificationInner("));
     let late = mine.replace(
         "13:57:52.004  4260  4260 I AccessibilityManagerService: semStart",
-        "13:57:52.060  4260  4260 I AccessibilityManagerService: semStart",
+        "13:57:52.150  4260  4260 I AccessibilityManagerService: semStart",
     );
-    assert_eq!(alerts_in(&late).expect_err("55 ms is too far").len(), 1);
+    assert_eq!(alerts_in(&late).expect_err("150 ms is too far").len(), 1);
+    // The A40's run of 17:16 (2026-12-05): the flash line first, the
+    // launcher's lines of the post 16 ms after it.
+    let before = "12-05 17:16:41.931  4260  4260 I AccessibilityManagerService: semStartFlashNotificationInner() type=Default, pkgName=android, token=android.os.Binder@179ab1e\n12-05 17:16:41.945  5186  5186 I Launcher.NotificationListener: onNotificationPosted : org.interweave.human number : 0\n12-05 17:16:41.947  5186  5324 I Launcher.NotificationListener: notificationIsValidForUI : org.interweave.human missingTitleAndText : false isGroupHeader : false\n";
+    assert_eq!(alerts_in(before), Ok(1), "a post logged after its flash");
+    let hooks = "12-05 17:16:41.900  5137  5137 I interweave: debug hooks: listening for org.interweave.human.debug.RESTART and org.interweave.human.debug.ARRIVE\n12-05 17:16:41.931  4260  4260 I AccessibilityManagerService: semStartFlashNotificationInner() type=Default, pkgName=android, token=android.os.Binder@179ab1e\n";
+    assert_eq!(
+        alerts_in(hooks)
+            .expect_err("a longer name is not the package")
+            .len(),
+        1
+    );
     assert_eq!(
         alerts_in("I X: semStartFlashNotificationInner was skipped\n"),
         Ok(0)
