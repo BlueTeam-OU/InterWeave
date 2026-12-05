@@ -1862,11 +1862,11 @@ async fn marked_settle(
     (device, roster, new, p, told)
 }
 
-/// architect-cto's ruling on #838's review risk 2 (2026-12-05): once a
-/// settle of the first identity's record has ended in this run with the
-/// record kept, a list that still lacks the new identity owes it no
-/// further settle -- no add is sent again with nothing pressed -- while a
-/// Replace pressed still settles it. Here the list moment is a Turn on's
+/// STATE.md A 2026-12-05: once a settle of the first identity's record
+/// has ended with the record kept, a list that still lacks the new
+/// identity owes it no further settle while that lack lasts -- no add is
+/// sent again with nothing pressed -- while a Replace pressed still
+/// settles it (the lack's end: `a_kept_record_is_owed_again_once_its_lack_ended`). Here the list moment is a Turn on's
 /// end. Mutation: the list moment's `kept` check dropped -- a second add
 /// is sent and the first identity is told `Running` again.
 #[tokio::test]
