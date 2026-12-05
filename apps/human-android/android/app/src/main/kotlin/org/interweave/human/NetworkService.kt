@@ -535,6 +535,7 @@ class NetworkService : Service() {
         // or the newer relay's. The blocking wait is made outside the
         // lock and takes nothing ([Native.awaitNotices]), so a newer
         // relay's start does not wait on an older relay's wait.
+        var enqueued = 0
         val relay = synchronized(noticeLock) {
             val relay = Native.beginNotices()
             // [noticesPosted] is what this process asked the system to
@@ -553,17 +554,27 @@ class NetworkService : Service() {
             // change: in a new process nothing changes until an arrival,
             // and what a dead one left would stay while its identity is
             // read in a focused window.
-            post(manager, NoticePlan.parse(Native.noticesNow()), noticesPosted + shown)
+            enqueued = post(manager, NoticePlan.parse(Native.noticesNow()), noticesPosted + shown)
             relay
         }
         while (alive) {
+            // The system sheds an update of a package that enqueues
+            // faster than about five a second ("Shedding" in its log,
+            // several identities' news at once on the A40, 2026-12-05),
+            // and a shed update leaves a count behind. The runtime's plan
+            // is the notices as they are at the take, so a wait here
+            // loses nothing: changes meanwhile are one take
+            // (android-e2e identity_change.rs,
+            // several_identities_posting_at_once_shed_no_update).
+            if (enqueued > 0) Thread.sleep(enqueued * NOTICE_ENQUEUE_SPACING_MS)
+            enqueued = 0
             Native.awaitNotices(relay, NOTICE_WAIT_MS)
             val current = synchronized(noticeLock) {
                 // The take is refused to a superseded relay, so the
                 // change stays for the current one.
                 val plan = Native.waitNotices(relay, 0)
                 if (plan != null) {
-                    post(manager, NoticePlan.parse(plan), noticesPosted)
+                    enqueued = post(manager, NoticePlan.parse(plan), noticesPosted)
                     true
                 } else {
                     Native.noticesCurrent(relay)
@@ -574,35 +585,119 @@ class NetworkService : Service() {
         // A superseded relay withdraws nothing: the tags are the newer one's.
         synchronized(noticeLock) {
             if (Native.noticesCurrent(relay)) {
-                for (tag in noticesPosted) manager.cancel(tag, MESSAGES_ID)
+                for (tag in noticesPosted) {
+                    manager.cancel(tag, MESSAGES_ID)
+                    if (tag != SUMMARY_TAG) noticesCancelled.add(tag)
+                }
                 noticesPosted.clear()
+                noticesDrawn.clear()
             }
         }
     }
 
     /**
      * Post [plan], withdraw what [before] holds and it no longer does, and
-     * record what is posted in [noticesPosted]. Called with [noticeLock]
-     * held.
+     * record what is posted in [noticesPosted]; the number of posts made.
+     * Called with [noticeLock] held.
+     *
+     * The rule (identities section 9: another identity's notification
+     * "stays until that identity is in front of a focused window or
+     * leaves the list, or until the person dismisses the notification";
+     * news for an identity raises or updates that identity's
+     * notification), read once per call from what the system shows
+     * ([NotificationManager.getActiveNotifications]): an identity's
+     * notification the system shows drawing what the plan draws is not
+     * posted again, each post counting towards the system's rate for the
+     * package; one shown drawing anything else (an update the system
+     * shed) is posted; one the system does not show is posted unless it
+     * was posted as this plan draws it ([noticesDrawn]) and the person
+     * then dismissed it, which is theirs to keep: only news for that
+     * identity, a plan that draws it otherwise, brings it back. A
+     * skipped post alerts nothing by itself (GROUP_ALERT_SUMMARY).
+     * Run on the A40 (2026-12-05) by identity_change.rs:
+     * an_arrival_while_the_service_is_recreated_alerts_once and
+     * a_post_that_does_not_alert_stays_silent_across_a_service_stop_and_start
+     * (a shown notification is skipped, and no alert);
+     * opening_a_notification_from_the_shade_opens_the_identity_or_the_switcher
+     * (a tap on the summary cancels no child: the other identity's stays
+     * shown while the front identity's is read in the window); and
+     * a_dismissed_childs_identity_stays_dismissed_until_its_own_news
+     * (a dismissed child stays away from another identity's news and
+     * comes back with its own).
+     *
+     * A notification this process cancelled and has not posted since
+     * ([noticesCancelled]) is posted even when the system still lists
+     * it: a cancel is carried out after it is asked, so the system can
+     * list a notification whose withdrawal is on its way. A skip because
+     * the system shows the plan's drawing records that drawing, so a
+     * leftover of a dead process that the person then dismisses counts
+     * as dismissed. No test reaches either: the first is a window of the
+     * notification service's own queue, milliseconds, below what a case
+     * driven over adb can place a step in; the second needs an arrival
+     * counted between a new process's start and the relay's first post
+     * (the counts start empty, so without one that post withdraws the
+     * leftover), which no case can time. Both rest on the reasoning
+     * here and on the review of #840 (round 2's risk and F7).
+     *
+     * The summary is posted with every plan that has one: it carries
+     * the alert. A first post the system shed without showing is not
+     * told apart from one the person dismissed, and is posted again only
+     * with its identity's next change.
      */
-    private fun post(manager: NotificationManager, plan: NoticePlan, before: Set<String>) {
+    private fun post(manager: NotificationManager, plan: NoticePlan, before: Set<String>): Int {
         val now = HashSet<String>()
+        var posts = 0
+        val shown = HashMap<String, String>()
+        for (n in manager.activeNotifications) {
+            val tag = n.tag
+            if (n.id != MESSAGES_ID || tag == null || tag == SUMMARY_TAG) continue
+            val extras = n.notification.extras
+            shown[tag] = drawing(
+                n.notification.visibility == Notification.VISIBILITY_SECRET,
+                extras.getCharSequence(Notification.EXTRA_TITLE)?.toString() ?: "",
+                extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString(),
+            )
+        }
         // Every identity notification is hidden on a locked screen
         // outright (NoticePlan.secret) and the group's summary, public,
         // is the one entry there, also with one identity held.
         for (item in plan.items) {
             val tag = if (item.identity.isEmpty()) SOLO_TAG else item.identity
             now.add(tag)
+            val drawn = drawing(item.secret, item.title, item.subtext)
+            val showing = shown[tag]
+            val skip = if (showing != null) {
+                showing == drawn && tag !in noticesCancelled
+            } else {
+                noticesDrawn[tag] == drawn
+            }
+            if (skip) {
+                noticesDrawn[tag] = drawn
+                continue
+            }
             manager.notify(tag, MESSAGES_ID, identityNotice(item, plan.alert))
+            noticesCancelled.remove(tag)
+            noticesDrawn[tag] = drawn
+            posts++
         }
         plan.summary?.let { summary ->
             now.add(SUMMARY_TAG)
             manager.notify(SUMMARY_TAG, MESSAGES_ID, summaryNotice(plan, summary))
+            posts++
         }
-        for (tag in before - now) manager.cancel(tag, MESSAGES_ID)
+        for (tag in before - now) {
+            manager.cancel(tag, MESSAGES_ID)
+            if (tag != SUMMARY_TAG) noticesCancelled.add(tag)
+        }
         noticesPosted.clear()
         noticesPosted.addAll(now)
+        noticesDrawn.keys.retainAll(now)
+        return posts
     }
+
+    /** What a notification draws, as [post] compares it. */
+    private fun drawing(secret: Boolean, title: String, subtext: String?): String =
+        "$secret\u001f$title\u001f${subtext ?: ""}"
 
     /**
      * One identity's notification: the count as its title and, with
@@ -642,7 +737,11 @@ class NetworkService : Service() {
      * which the platform adds, and one text -- no count, no name), so one
      * identity and several look the same there (acceptance 17) and the
      * summary names nothing after the unlock either. It is posted while
-     * any identity has news and cancelled with the last child.
+     * any identity has news and cancelled by the relay with the last
+     * child. It is not auto-cancelled: a tap on it, the collapsed group,
+     * opens the switcher and cancels no child, which stay until section
+     * 9's own rules clear them (identity_change.rs,
+     * opening_a_notification_from_the_shade_opens_the_identity_or_the_switcher).
      */
     private fun summaryNotice(plan: NoticePlan, summary: NoticeSummary): Notification =
         Notification.Builder(this, MESSAGES_CHANNEL)
@@ -650,7 +749,6 @@ class NetworkService : Service() {
             .setOnlyAlertOnce(!plan.alert)
             .setContentTitle(plan.public)
             .setContentIntent(noticing(null, summary.withNews))
-            .setAutoCancel(true)
             .setGroup(MESSAGES_GROUP)
             .setGroupSummary(true)
             // A plan that does not alert asks for no sound from the
@@ -766,6 +864,30 @@ class NetworkService : Service() {
          * record of it across relays; read and written under [noticeLock].
          */
         private val noticesPosted = HashSet<String>()
+
+        /**
+         * What each posted identity notification draws (its visibility,
+         * title and sub-text), so an unchanged one is not posted again;
+         * kept with [noticesPosted], under [noticeLock].
+         */
+        private val noticesDrawn = HashMap<String, String>()
+
+        /**
+         * The identity notifications this process cancelled and has not
+         * posted since: the system may still list one whose cancel is on
+         * its way, which [post] then does not take as shown. One entry
+         * per identity's tag this process withdrew and has not posted
+         * again (the summary's is not compared as shown, so not kept); under
+         * [noticeLock].
+         */
+        private val noticesCancelled = HashSet<String>()
+
+        /**
+         * The wait after each post before the relay's next take: four a
+         * second, under the system's rate of five for a package's
+         * notifications, past which it sheds updates.
+         */
+        private const val NOTICE_ENQUEUE_SPACING_MS = 250L
 
         /** The group every identity's notification and their summary share. */
         private const val MESSAGES_GROUP = "org.interweave.human.MESSAGES"

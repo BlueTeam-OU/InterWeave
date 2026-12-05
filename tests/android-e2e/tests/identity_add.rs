@@ -24,9 +24,9 @@
 //! APK (`INTERWEAVE_ANDROID_INSTRUMENTATION`, for the Keystore's
 //! aliases), `ANDROID_SERIAL`, and a phone whose app holds an identity
 //! (and, on API 33+, whose notifications prompt was answered). Each
-//! Create case adds an identity the cases cannot remove (Remove is not
-//! built on Android yet): run them on a phone whose data may keep one
-//! more, one phone so `--test-threads 1`. Reading the Keystore starts
+//! Create case adds an identity and leaves it held: Remove it afterwards
+//! from Your identities (`identity_change.rs`'s cases drive the same
+//! Remove), and run them one phone at a time, `--test-threads 1`. Reading the Keystore starts
 //! the instrumentation, which restarts the app's process: each case
 //! reads it last.
 //!
