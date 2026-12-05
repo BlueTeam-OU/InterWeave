@@ -668,10 +668,10 @@ fn opening_a_notification_from_the_shade_opens_the_identity_or_the_switcher() {
 /// leaves A2's child away (the relay's rule, `NetworkService.post`), and
 /// the ARRIVE for A2 posts it again, counting two.
 ///
-/// DEVICE-ONLY, not yet run on a phone: the expanded group's nodes (that
-/// the sub-text is drawn as a node of its own, and `expand_button`'s id)
-/// are what the A40's shade is expected to draw, and the case fails
-/// naming the node it did not find when it draws otherwise.
+/// Run on the A40 (2026-12-05): its shade draws the expanded group with
+/// `expand_button` and each child's sub-text as a node of its own; a
+/// shade that draws otherwise fails the case naming the node it did not
+/// find.
 ///
 /// What this does NOT prove: a dismissal of the summary or of the whole
 /// group ("Clear all").

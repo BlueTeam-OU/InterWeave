@@ -614,12 +614,13 @@ class NetworkService : Service() {
      * then dismissed it, which is theirs to keep: only news for that
      * identity, a plan that draws it otherwise, brings it back. A
      * skipped post alerts nothing by itself (GROUP_ALERT_SUMMARY).
-     * Proved on the A40 by identity_change.rs:
+     * Run on the A40 (2026-12-05) by identity_change.rs:
      * an_arrival_while_the_service_is_recreated_alerts_once and
      * a_post_that_does_not_alert_stays_silent_across_a_service_stop_and_start
      * (a shown notification is skipped, and no alert);
      * opening_a_notification_from_the_shade_opens_the_identity_or_the_switcher
-     * (a tap on the summary cancels no child, which stay shown); and
+     * (a tap on the summary cancels no child: the other identity's stays
+     * shown while the front identity's is read in the window); and
      * a_dismissed_childs_identity_stays_dismissed_until_its_own_news
      * (a dismissed child stays away from another identity's news and
      * comes back with its own).
