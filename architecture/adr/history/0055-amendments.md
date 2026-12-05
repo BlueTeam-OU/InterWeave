@@ -462,9 +462,9 @@ What the body now says, and how far:
 - the measurement: a throwaway profile with the relay and AutoNAT
   server roles on, on the owner's word of 2026-11-29 for the row,
   listened on the forwarded port and was reached over TCP by two
-  daemons of the first host across nine hours (two pairs of runs, the
-  second holding its connections for 8 h 50 min); the profile was
-  removed afterwards;
+  daemons of the first host across nine hours (windows A and B, three
+  runs of the pair, the last holding its connections for 8 h 50 min);
+  the profile was removed afterwards;
 - it is not decision 5c's mechanism. 5c composes no connectivity role
   and the standing deployment's roles stay off; the run's roles are
   ADR-0035's subject, and what the row is worth to SPIKE-004's limit is
@@ -472,10 +472,22 @@ What the body now says, and how far:
 - whether that VM is "real hardware" in the carried limit's sense is
   not established, and the body says so in those words;
 - by the spike record's "What was not measured" and its table of
-  ADR-0035's rules, the run measured no interface change and no
-  redial, read no unknown source at the listener (rule 5: no
+  ADR-0035's rules, the run had no interface change ("out of this
+  row"), read no unknown source at the listener (rule 5: no
   unauthorized peer was tried and the relay records no per-peer count)
-  and sent no application message. So the five measurements the
+  and sent no application message, which covers the broadcast and the
+  message with another account. The record lists no redial either way:
+  its transcripts show reconnects refused under `PeerBackoff`
+  (nineteen in window A, where the circuit was denied, and one a
+  second after the dialer's start in the last run) and one refused `RouteHeld` at the relay's stop, and none
+  of those follows an interface change, which is the redial decision
+  5c names. The hold past the idle timeout is in none
+  of the record's lists, and this reading gives its reason: the
+  connections unchanged after 8 h 50 min were each daemon's to the
+  relay, carrying a reservation or a circuit, and decision 2's hold is
+  of an idle direct connection to an allowed data-plane peer. The one
+  direct connection the record shows, pair 1's, was between two
+  daemons of the first host and was read within its first minute. So the five measurements the
   amendment of 2026-12-04 lists as not run stand as listed, the
   Revisit condition that waits for one of them is not met, and the
   Security paragraph's "not claimed" for 5c is unchanged.
