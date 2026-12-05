@@ -160,6 +160,23 @@ export struct ChannelLineShown {
     running: bool,
 }
 
+// The Leave dialog (channel join section 7.2), every string from Rust in
+// the design's order: the title, the body's lines, Cancel and Leave,
+// Leave filled in `error`.
+export struct LeaveDialogShown {
+    open: bool,
+    title: string,
+    lines: [string],
+    cancel: string,
+    leave: string,
+    // Leave's accessible name while it runs, Leaving; empty before, when
+    // its visible label is its name.
+    leave-name: string,
+    // Leave runs: its progress shows in it, Cancel is disabled and out of
+    // the Tab order, and Escape, Back and the scrim change nothing.
+    running: bool,
+}
+
 // A line of the key block read before the replacement's action: a stop
 // of its own where focus may be put on it (section 8), text otherwise.
 // `focus-only` is a line focus is put on as a settle ends (announced by
@@ -5424,6 +5441,21 @@ export component AppWindow inherits Window {
     // A configuration's channel's Details: why it has no Leave
     // (ChannelFromSettings, section 7.1); empty for none.
     in property <string> details-channel;
+    // Leave channel, the last item of a channel's overflow, offered only
+    // where a stored join stands for the channel (section 7.1; tests/
+    // channels.rs leave_channel_is_the_last_overflow_item_and_absent_for_a_settings_channel),
+    // and the dialog it opens once its counts are read.
+    in property <bool> leave-offered;
+    in property <string> leave-label;
+    callback leave-open();
+    in property <LeaveDialogShown> leave-dialog;
+    callback leave-cancel();
+    callback leave-confirm();
+    // Focus back on the conversation's overflow button, as the menu's
+    // closing puts it (F6 on Cancel, F13).
+    public function focus-overflow() {
+        root.menu-closed-seq += 1;
+    }
     // Focus back on the Chats menu's button, as the menu's closing puts it
     // (F11).
     public function focus-app-options() {
@@ -6500,6 +6532,17 @@ export component AppWindow inherits Window {
         // (identity-key section 5.2).
         if (root.id-replace.open) {
             root.id-replace-cancel();
+            return true;
+        }
+        // A channel's Leave dialog, then the Join page: Back is their
+        // Cancel and their close, which the model keeps while the act
+        // runs (channel join sections 5.2 and 7.2).
+        if (root.leave-dialog.open) {
+            if (!root.leave-dialog.running) { root.leave-cancel(); }
+            return true;
+        }
+        if (root.join-page.open) {
+            if (root.join-page.closes) { root.join-close(); }
             return true;
         }
         // Back on the viewfinder is its Close (section 5.5).
@@ -10657,7 +10700,9 @@ export component AppWindow inherits Window {
                     // A channel the identity cannot post to: the line that
                     // says why stands in the composer's place, the button
                     // that joins at its end (channel join sections 6.4, 7.3
-                    // and 8). Rust shows it only with the composer gone.
+                    // and 8). Rust shows it only with the composer gone
+                    // (tests/channels.rs
+                    // the_not_joined_line_and_try_again_stand_in_the_composers_place).
                     if root.chan-line.shown: VerticalLayout {
                         padding-top: FocusMode.ring-reach;
                         spacing: 8px + FocusMode.ring-reach;
@@ -11998,6 +12043,21 @@ export component AppWindow inherits Window {
                     closed => { root.close-menu(); }
                     focused(k) => { root.focus-id = k; }
                 }
+                // Last, after Details, and absent rather than disabled
+                // where no stored join stands for the channel (channel join
+                // section 7.1). Its dialog takes focus once counted.
+                if root.leave-offered: MenuItem {
+                    text: root.leave-label;
+                    detail: root.header-title;
+                    focus-key: "leave-channel";
+                    rtl: root.rtl;
+                    pressed => {
+                        root.menu-open = false;
+                        root.leave-open();
+                    }
+                    closed => { root.close-menu(); }
+                    focused(k) => { root.focus-id = k; }
+                }
             }
         }
         // A message's menu (swipe spec section 7, look spec section 6): its
@@ -12575,6 +12635,135 @@ export component AppWindow inherits Window {
                                     focused(k) => { root.focus-id = k; }
                                 }
                             }
+                        }
+                    }
+                }
+            }
+        }
+        // The Leave dialog (channel join section 7.2), over a scrim, placed
+        // as the identity Remove dialog is: its lines scroll and Cancel and
+        // Leave stay in view under them. Focus opens on Cancel (F6), asked
+        // by Rust; Enter on it, Escape, Back and the scrim cancel. While
+        // Leave runs (F12) the dialog stays as it was: Cancel is disabled
+        // and out of the Tab order, Escape, Back and the scrim do nothing,
+        // and Leave shows its progress, named Leaving. Tab goes round
+        // inside it.
+        if root.leave-dialog.open: TouchArea {
+            x: 0;
+            y: 0;
+            width: root.width;
+            height: root.height;
+            clicked => {
+                FocusMode.keyboard = false;
+                if (!root.leave-dialog.running) { root.leave-cancel(); }
+            }
+            Rectangle { background: #00000052; }
+        }
+        if root.leave-dialog.open: FocusScope {
+            focus-on-click: false;
+            focus-on-tab-navigation: false;
+            x: (root.width - self.width) / 2;
+            y: (root.height - self.height) / 2;
+            width: min(root.width - 48px, 560px);
+            height: min(leave-lines.preferred-height + leave-buttons.preferred-height + 64px,
+                root.height - 48px);
+            key-pressed(event) => {
+                if (event.text == Key.Escape) {
+                    if (!root.leave-dialog.running) { root.leave-cancel(); }
+                    return accept;
+                }
+                if (FocusMode.navigates(event)) {
+                    FocusMode.keyboard = true;
+                    if (event.text == Key.Tab && leave-confirm.has-focus) {
+                        leave-title.focus();
+                        return accept;
+                    }
+                    if (event.text == Key.Backtab && leave-title.has-focus) {
+                        leave-confirm.focus();
+                        return accept;
+                    }
+                }
+                reject
+            }
+            Rectangle {
+                background: Palette.surface-container-high;
+                border-radius: 28px;
+                clip: true;
+                TouchArea {}
+                VerticalLayout {
+                    padding: 24px;
+                    padding-top: 24px - FocusMode.ring-reach;
+                    spacing: 16px;
+                    // The rings reach past their stops: the lines are
+                    // padded by that inside the scroll, so it cuts none.
+                    leave-flick := Flickable {
+                        vertical-stretch: 1;
+                        min-height: 0px;
+                        content-height: leave-lines.preferred-height;
+                        interactive: leave-lines.preferred-height > self.height;
+                        function reveal(y: length, h: length) {
+                            if (y + h + FocusMode.ring-reach > self.height - self.content-y) {
+                                self.content-y = max(self.height - self.content-height,
+                                    self.height - y - h - FocusMode.ring-reach);
+                            }
+                            if (y - FocusMode.ring-reach < -self.content-y) {
+                                self.content-y = min(0px, FocusMode.ring-reach - y);
+                            }
+                        }
+                        leave-lines := VerticalLayout {
+                            width: parent.width;
+                            padding: FocusMode.ring-reach;
+                            spacing: 8px + FocusMode.ring-reach;
+                            leave-title := FocusNote {
+                                text: root.leave-dialog.title;
+                                font-size: Type.title-large;
+                                rtl: root.rtl;
+                                focus-key: "leave-title";
+                                focused(k) => {
+                                    root.focus-id = k;
+                                    leave-flick.reveal(self.y, self.height);
+                                }
+                            }
+                            for line[i] in root.leave-dialog.lines: FocusNote {
+                                text: line;
+                                rtl: root.rtl;
+                                focus-key: "leave-line:" + i;
+                                focused(k) => {
+                                    root.focus-id = k;
+                                    leave-flick.reveal(self.y, self.height);
+                                }
+                            }
+                        }
+                    }
+                    // One action a line, the full width, as the Remove
+                    // dialog's: Cancel, then Leave filled in `error`.
+                    leave-buttons := VerticalLayout {
+                        spacing: 8px;
+                        ActionButton {
+                            // Out of the Tab order while Leave runs (F12).
+                            enabled: !root.leave-dialog.running;
+                            enabled-action: !root.leave-dialog.running;
+                            text: root.leave-dialog.cancel;
+                            text-button: true;
+                            wraps: true;
+                            target: 48px;
+                            focus-key: "leave-cancel";
+                            focus-seq: root.focus-seq;
+                            focus-wanted: root.focus-target == "leave-cancel";
+                            pressed => { root.leave-cancel(); }
+                            focused(k) => { root.focus-id = k; }
+                        }
+                        leave-confirm := CreateButton {
+                            text: root.leave-dialog.leave;
+                            name: root.leave-dialog.leave-name;
+                            danger: true;
+                            running: root.leave-dialog.running;
+                            reduced-motion: root.reduced-motion;
+                            focus-key: "leave-confirm";
+                            focus-seq: root.focus-seq;
+                            focus-wanted: root.focus-target == "leave-confirm";
+                            pressed => { root.leave-confirm(); }
+                            focused(k) => { root.focus-id = k; }
                         }
                     }
                 }

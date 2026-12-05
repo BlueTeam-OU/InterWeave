@@ -3,7 +3,8 @@
 //! An identity's channels, drawn (design/2026-12-03-channel-join-leave.md):
 //! the Join page the Chats menu's first item opens, a channel's words on
 //! its Chats row, the line in its composer's place, its empty state and
-//! its Details' line, the channel snackbars, and the focus each case asks,
+//! its Details' line, Leave channel and its dialog, the channel snackbars,
+//! and the focus each case asks,
 //! from `ui-model`'s channel views. Every
 //! word is a label's; every press goes back through the queue as a
 //! [`ChannelsInput`], judged by the model when it is taken.
@@ -14,12 +15,12 @@ use std::time::Duration;
 
 use interweave_human_ui_model::{
     ChannelFocus, ChannelFocusAsk, ChannelLineView, ChannelStanding, ChannelsInput,
-    ConversationKey, ConversationSummary, JoinControl, JoinPageView, Said, UiModel, UiText, fill,
-    placeholder_en,
+    ConversationKey, ConversationSummary, JoinControl, JoinPageView, LeaveDialogView, Said,
+    UiModel, UiText, fill, placeholder_en,
 };
-use slint::SharedString;
+use slint::{Model as _, ModelRc, SharedString, VecModel};
 
-use crate::generated::{AppWindow, ChannelLineShown, JoinPageShown};
+use crate::generated::{AppWindow, ChannelLineShown, JoinPageShown, LeaveDialogShown};
 use crate::{Input, Shared, View, enqueue};
 
 fn text(t: UiText) -> &'static str {
@@ -39,6 +40,8 @@ pub(crate) const ACTION_FOCUS: &str = "join-action";
 const COMPOSER_FOCUS: &str = "composer";
 /// The button at the end of a channel's line (F7, F9, F14).
 const LINE_BUTTON_FOCUS: &str = "channel-line-button";
+/// The Leave dialog's Cancel, its first focus (F6).
+const LEAVE_CANCEL_FOCUS: &str = "leave-cancel";
 
 /// The Join page's callbacks and the channel snackbar's: each becomes an
 /// input, taken as the others are.
@@ -51,6 +54,17 @@ pub(crate) fn wire(window: &AppWindow, shared: &Rc<RefCell<Shared>>) {
     window.on_join_open(on(shared, ChannelsInput::OpenJoin));
     window.on_join_close(on(shared, ChannelsInput::CloseJoin));
     window.on_join_pressed(on(shared, ChannelsInput::Join));
+    window.set_leave_label(text(UiText::LeaveChannel).into());
+    // Leave channel names the channel shown, as rendered.
+    let s = Rc::clone(shared);
+    window.on_leave_open(move || {
+        let selected = s.borrow().selected.clone();
+        if let Some(ConversationKey::Channel(channel)) = selected {
+            enqueue(&s, Input::Channels(ChannelsInput::OpenLeave(channel)));
+        }
+    });
+    window.on_leave_cancel(on(shared, ChannelsInput::CancelLeave));
+    window.on_leave_confirm(on(shared, ChannelsInput::ConfirmLeave));
     let s = Rc::clone(shared);
     window.on_join_edited(move |typed| {
         enqueue(&s, Input::Channels(ChannelsInput::Field(typed.to_string())));
@@ -137,6 +151,42 @@ fn line_shown(line: Option<&ChannelLineView>) -> ChannelLineShown {
             .into(),
         running: line.running.is_some(),
     }
+}
+
+/// The Leave dialog as the window draws it; closed for `None`.
+fn dialog_shown(dialog: Option<&LeaveDialogView>) -> LeaveDialogShown {
+    let Some(d) = dialog else {
+        return LeaveDialogShown::default();
+    };
+    let lines: Vec<SharedString> = d.lines.iter().map(|s| s.english().into()).collect();
+    LeaveDialogShown {
+        open: true,
+        title: d.title.english().into(),
+        lines: ModelRc::from(Rc::new(VecModel::from(lines))),
+        cancel: text(d.cancel.text).into(),
+        leave: text(d.leave.text).into(),
+        leave_name: d
+            .leave
+            .running_name
+            .as_ref()
+            .map(Said::english)
+            .unwrap_or_default()
+            .into(),
+        running: d.leave.progress,
+    }
+}
+
+/// Whether two drawn dialogs say the same, their lines compared line by
+/// line: two models of the same lines are not equal as models.
+fn same_dialog(a: &LeaveDialogShown, b: &LeaveDialogShown) -> bool {
+    a.lines.row_count() == b.lines.row_count()
+        && (0..a.lines.row_count()).all(|i| a.lines.row_data(i) == b.lines.row_data(i))
+        && a.open == b.open
+        && a.title == b.title
+        && a.cancel == b.cancel
+        && a.leave == b.leave
+        && a.leave_name == b.leave_name
+        && a.running == b.running
 }
 
 /// The Join page as the window draws it; closed for `None`.
@@ -244,6 +294,13 @@ impl View {
             }
         }
 
+        // Compared first, as the identity Remove dialog is: a render that
+        // changes nothing sets nothing.
+        let dialog = dialog_shown(model.leave_dialog().as_ref());
+        if !same_dialog(&self.window.get_leave_dialog(), &dialog) {
+            self.window.set_leave_dialog(dialog);
+        }
+
         let said = self.render_channel_snack(model);
         let announce = self.channel_focus(model);
         match (said, announce) {
@@ -336,7 +393,16 @@ impl View {
             ChannelFocus::AppOptions => self.window.invoke_focus_app_options(),
             ChannelFocus::LineButton(key) => self.focus_in(&key, LINE_BUTTON_FOCUS),
             // Drawn by the Leave dialog's view, which a later batch adds.
-            ChannelFocus::LeaveCancel | ChannelFocus::Overflow(_) => {}
+            ChannelFocus::LeaveCancel => {
+                self.focus_new_control(LEAVE_CANCEL_FOCUS.to_owned(), true);
+            }
+            // The button is the open conversation's: another one shown
+            // has none of this one's to focus.
+            ChannelFocus::Overflow(key) => {
+                if self.shown.as_ref() == Some(&key) {
+                    self.window.invoke_focus_overflow();
+                }
+            }
         }
         announce.map(|a| a.english())
     }
@@ -364,13 +430,15 @@ impl View {
     /// What an open channel shows in place of what it cannot do: the line
     /// in the composer's place (§6.4, §7.3, §8), its empty state with no
     /// post (§5.3), and its Details' line when the configuration joins it
-    /// (§7.1). True when the line stands in the composer's place.
+    /// (§7.1); and whether its overflow ends with Leave channel. True when
+    /// the line stands in the composer's place.
     pub(crate) fn render_channel_place(
         &self,
         model: &UiModel,
         key: Option<&ConversationKey>,
     ) -> bool {
         let window = &self.window;
+        window.set_leave_offered(key.is_some_and(|k| model.leave_offered(k)));
         let line = key.and_then(|k| model.channel_line(k));
         let shown = line_shown(line.as_ref());
         if window.get_chan_line() != shown {

@@ -727,3 +727,208 @@ fn details_say_a_settings_channel_cannot_be_left_here() {
         assert!(view.window().get_details_channel().is_empty());
     }
 }
+
+/// The open conversation's overflow menu, opened as its button does.
+fn open_overflow(view: &View) {
+    view.window().invoke_open_overflow_menu();
+    settle();
+}
+
+/// Leave channel chosen in `channel`'s open conversation and its counts
+/// told: the dialog drawn.
+fn open_leave(view: &mut View, model: &mut UiModel, channel: &str, counts: LeaveCounts) {
+    open_overflow(view);
+    one_labelled(view, en(UiText::LeaveChannel)).invoke_accessible_default_action();
+    let (_, acts) = turn(view, model);
+    assert_eq!(acts, [ChannelAct::CountLeave(ch(channel))]);
+    assert!(
+        !view.window().get_leave_dialog().open,
+        "no dialog before its counts"
+    );
+    model.leave_counted(&ch(channel), Some(counts));
+    turn(view, model);
+    assert!(view.window().get_leave_dialog().open, "the dialog drawn");
+}
+
+/// Design §7.1 and acceptance 10: Leave channel is the overflow's last
+/// item, after Details, for a channel a stored join stands for; absent --
+/// not disabled -- for the configuration's channel of the first identity
+/// and for a channel never held. Mutation: Leave offered for every
+/// channel -- the configuration's offers it.
+#[test]
+fn leave_channel_is_the_last_overflow_item_and_absent_for_a_settings_channel() {
+    let mut view = view();
+    let mut model = one();
+    model.channels_listed(vec![(ch("mine"), 1)], vec![ch("room")]);
+    post(&mut model, 1, "never");
+    open(&mut view, &mut model, "mine");
+    open_overflow(&view);
+    let details = one_labelled(&view, en(UiText::Details));
+    let leave = one_labelled(&view, en(UiText::LeaveChannel));
+    assert!(
+        leave.absolute_position().y > details.absolute_position().y,
+        "after Details"
+    );
+    for channel in ["room", "never"] {
+        press_key(&view, Key::Escape);
+        settle();
+        open(&mut view, &mut model, channel);
+        open_overflow(&view);
+        one_labelled(&view, en(UiText::Details));
+        assert!(
+            labelled(&view, en(UiText::LeaveChannel)).is_empty(),
+            "{channel}: absent"
+        );
+    }
+}
+
+/// Design §7.2, F6 and §10's Tab order: the dialog opens once its counts
+/// are read, focus on Cancel; it reads the title, then the body in the
+/// design's order -- `LeaveBodyAs`, the unread and kept posts that stay,
+/// the pending post it cancels, `LeaveOthers` -- then Cancel and Leave,
+/// Leave filled in the error role (`leave_drawn.rs` draws it), and Tab
+/// walks them in that order and goes round inside it. Escape cancels:
+/// the dialog closes, focus on the overflow button. Mutation: Tab from
+/// Leave let out of the dialog.
+#[test]
+fn the_leave_dialog_focuses_cancel_and_draws_leave_in_the_error_role() {
+    let mut view = view();
+    let mut model = two("b");
+    model.channels_listed(vec![(ch("x"), 1)], Vec::new());
+    open(&mut view, &mut model, "x");
+    let counts = LeaveCounts {
+        unread: 1,
+        kept: 2,
+        pending: 1,
+        may_have_reached: 0,
+    };
+    open_leave(&mut view, &mut model, "x", counts);
+    assert_eq!(focus_id(&view), "leave-cancel", "F6");
+    let name = interweave_human_ui_model::isolated("Ann b");
+    let title = format!("Leave {}?", drawn_channel(&ch("x")));
+    let lines = [
+        en(UiText::LeaveBodyAs).replace("{identity}", &name),
+        en(UiText::LeaveKeepsUnreadOne).to_owned(),
+        en(UiText::LeaveKeepsKeptOther).replace("{n}", "2"),
+        en(UiText::LeavePendingOne).to_owned(),
+        en(UiText::LeaveOthers).to_owned(),
+    ];
+    let tops: Vec<f32> = std::iter::once(title.as_str())
+        .chain(lines.iter().map(String::as_str))
+        .map(|line| one_labelled(&view, line).absolute_position().y)
+        .collect();
+    assert!(tops.windows(2).all(|w| w[0] < w[1]), "in order: {tops:?}");
+    one_labelled(&view, en(UiText::LeaveAction));
+    let mut stops = Vec::new();
+    for _ in 0..9 {
+        press_key(&view, Key::Tab);
+        settle();
+        let cut = common::ring_cut(view.window()).expect("a ring at each stop");
+        assert!(cut.is_empty(), "{cut:?}");
+        stops.push(focus_id(&view));
+    }
+    let mut want = vec!["leave-confirm".to_owned(), "leave-title".to_owned()];
+    want.extend((0..5).map(|i| format!("leave-line:{i}")));
+    want.extend(["leave-cancel".to_owned(), "leave-confirm".to_owned()]);
+    assert_eq!(stops, want);
+    press_key(&view, Key::Escape);
+    let (inputs, _) = turn(&mut view, &mut model);
+    assert_eq!(inputs, [ChannelsInput::CancelLeave]);
+    assert!(!view.window().get_leave_dialog().open, "closed");
+    assert_eq!(focus_id(&view), "more-options", "F6: the overflow button");
+}
+
+/// Design §7.2 and F12: while Leave runs the dialog stays as it was, Leave
+/// read as `Leaving` and keeping focus, Cancel disabled and out of the Tab
+/// order, Escape and Back changing nothing. Mutation: Cancel left in the
+/// Tab order -- Tab reaches it.
+#[test]
+fn while_leave_runs_tab_does_not_reach_cancel() {
+    let mut view = view();
+    let mut model = one();
+    model.channels_listed(vec![(ch("x"), 1)], Vec::new());
+    open(&mut view, &mut model, "x");
+    open_leave(&mut view, &mut model, "x", LeaveCounts::default());
+    press_key(&view, Key::Tab);
+    settle();
+    assert_eq!(focus_id(&view), "leave-confirm");
+    press_key(&view, Key::Return);
+    let (_, acts) = turn(&mut view, &mut model);
+    assert_eq!(
+        acts,
+        [ChannelAct::Leave {
+            channel: ch("x"),
+            told_pending: 0
+        }]
+    );
+    let leaving = format!("Leaving {}", drawn_channel(&ch("x")));
+    one_labelled(&view, &leaving);
+    assert_eq!(focus_id(&view), "leave-confirm", "F12: focus stays");
+    let cancel = one_labelled(&view, en(UiText::Cancel));
+    assert!(!cancel.accessible_enabled().unwrap_or(true), "disabled");
+    for _ in 0..6 {
+        press_key(&view, Key::Tab);
+        settle();
+        assert_ne!(focus_id(&view), "leave-cancel");
+    }
+    press_key(&view, Key::Escape);
+    assert!(view.window().invoke_handle_back(), "Back taken");
+    turn(&mut view, &mut model);
+    assert!(view.window().get_leave_dialog().open, "still open");
+}
+
+/// Design §7.3, F13, F10 and F7: a Leave the store refused closes the
+/// dialog and shows `LeaveFailed` with Try again, focus on the overflow
+/// button; Try again leaves with no second dialog, carrying the count
+/// told; done, `ConfirmLeft` shows and focus goes to Join again at the end
+/// of `ChannelLeftLine`. Mutation: the snackbar's action not handed over
+/// -- Try again does nothing.
+#[test]
+fn leave_failed_offers_try_again_on_its_snackbar() {
+    let mut view = view();
+    let mut model = one();
+    model.channels_listed(vec![(ch("x"), 1)], Vec::new());
+    open(&mut view, &mut model, "x");
+    let counts = LeaveCounts {
+        pending: 2,
+        ..LeaveCounts::default()
+    };
+    open_leave(&mut view, &mut model, "x", counts);
+    one_labelled(&view, en(UiText::LeaveAction)).invoke_accessible_default_action();
+    turn(&mut view, &mut model);
+    model.leave_ended(&ch("x"), &LeaveEnding::Failed);
+    turn(&mut view, &mut model);
+    assert!(!view.window().get_leave_dialog().open, "closed");
+    let failed = format!(
+        "Could not leave {}. Nothing was changed.",
+        drawn_channel(&ch("x"))
+    );
+    assert!(view.window().get_chan_snack_shown());
+    assert_eq!(view.window().get_chan_snack_text().as_str(), failed);
+    assert_eq!(focus_id(&view), "more-options", "F13");
+    assert!(view.window().get_composer_enabled(), "nothing changed");
+    one_labelled(&view, en(UiText::TryAgain)).invoke_accessible_default_action();
+    let (_, acts) = turn(&mut view, &mut model);
+    assert_eq!(
+        acts,
+        [ChannelAct::Leave {
+            channel: ch("x"),
+            told_pending: 2
+        }]
+    );
+    assert!(!view.window().get_leave_dialog().open, "no second dialog");
+    model.leave_ended(
+        &ch("x"),
+        &LeaveEnding::Done {
+            cancelled: Vec::new(),
+        },
+    );
+    turn(&mut view, &mut model);
+    let left = format!("Left {}", drawn_channel(&ch("x")));
+    assert_eq!(view.window().get_chan_snack_text().as_str(), left);
+    assert_eq!(
+        view.window().get_chan_line().said.as_str(),
+        en(UiText::ChannelLeftLine)
+    );
+    assert_eq!(focus_id(&view), "channel-line-button", "F7");
+}

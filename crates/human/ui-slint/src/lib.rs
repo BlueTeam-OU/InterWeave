@@ -3431,7 +3431,8 @@ impl View {
                     .map(|l| self.clock.list_time(l.local_at))
                     .unwrap_or_default();
                 // A channel's tag is said where it is drawn, after the
-                // preview: in words, never seen alone.
+                // preview: in words, never seen alone (tests/channels.rs
+                // `a_left_row_ends_with_its_tag_in_words`).
                 let said_preview = match &tag {
                     Some(tag) => format!("{preview} {tag}"),
                     None => preview.clone(),
