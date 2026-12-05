@@ -735,13 +735,20 @@ fn a_dismissed_childs_identity_stays_dismissed_until_its_own_news() {
         );
     }
 
-    // News for A2 itself: its child comes back, counting two.
-    arrive(&mut s, &a2, 2);
-    until("A2's child back, counting two", PATIENCE, || {
+    // News for A2 itself: its child comes back, counting two -- the one
+    // before the dismissal and this one, since a dismissal reaches no
+    // count -- and stays at two.
+    arrive(&mut s, &a2, 1);
+    let two = || {
         notices()
             .iter()
             .any(|n| n.tag == a2 && n.title.as_deref() == Some(messages_title(2).as_str()))
-    });
+    };
+    until("A2's child back, counting two", PATIENCE, two);
+    let at = Instant::now();
+    while at.elapsed() < QUIET {
+        assert!(two(), "A2's child moved off a count of two");
+    }
 
     drop(shade);
     until("the window taking focus", PATIENCE, app_focused);
