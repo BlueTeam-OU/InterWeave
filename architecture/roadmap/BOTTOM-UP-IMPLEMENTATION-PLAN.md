@@ -9692,7 +9692,9 @@ the window taking focus with the first identity in front clearing its
 notification and leaving the other's, more news to the other raising
 its count on its one notification, and a switch to it clearing its
 notification and the summary (all three in the first case named
-below);
+below); news to the other with the first in front again after a
+switch back, read as three notifications posted, the shade holding
+focus as the news arrives (the third case);
 the last one dismissed taking the summary;
 a notification opening its identity and the collapsed group opening
 the switcher
@@ -9724,10 +9726,7 @@ cancelled is posted again, and a skip records what it skipped
 it; the wait is unchanged. The opening case gained a check that,
 once the window has focus again after the tap on the collapsed group,
 the other identity's notification, still counting one, and the summary
-are posted and the front identity's is gone; the news is sent with
-the first identity in front again after a switch back, which is as
-far as any case reads the design's "with A in front again, news to B
-raises B's notification". An assertion on what is
+are posted and the front identity's is gone. An assertion on what is
 posted between the tap and that read was added (d97158827) and then
 removed (8c25c63ac), so no case tells a tap that cancels the front
 identity's notification from the read that withdraws it. The two
@@ -9759,22 +9758,35 @@ not what these cases show.
   (sensitive content shown or hidden, notifications on or off): the
   cases read posted records under the phone's values as they stood.
   Changing those settings on a test phone is the owner's word, not
-  given as this note is written.
-- Six clauses of acceptance 16 that no case asserts, read on `main`.
+  given as this note is written. With the draw go the clauses of
+  acceptance 16 and 17 that are only a lock screen's: the same entry
+  with news in one identity of two (no case reads the summary then),
+  "the lock screen then shows no entry" after a switch and after the
+  dismissal, and acceptance 17's entry side by side with the one for
+  two identities.
+- Seven clauses of acceptance 16 that no case asserts, read on `main`.
   Each notification naming its identity in its header: the cases read
   that a sub-text is there, and the plan's host tests alone that it is
-  the name (above). That the transition names the identity before any of its content:
-  the opening case reads which identity is in front and that the
+  the name (above). That the transition names the identity before any
+  of its content: the opening case reads which identity is in front and that the
   transition holds focus, and its own doc says it shows no order. The
   lock screen's entry opened and then unlocked: the same doc. News to
   the identity in front of a focused window raising no notification:
   every arrival a case makes is made with the shade holding focus, or
-  for an identity not in front. A Remove clearing its identity's
+  for an identity not in front. News to the other identity raising
+  its notification with the first in front of a focused window again:
+  the one such arrival is made with the shade holding focus (above).
+  A Remove clearing its identity's
   shown notification and the summary: the three relay cases Remove
   an identity whose notification, by the relay's code, the system
   still shows, and no case reads the notifications after a Remove.
-  And the dismissed last one with the app in the background: the case runs with the app in front under the shade,
-  as the file's own doc says every notice case does.
+  And the dismissed last one with the app in the background: the case
+  runs with the app in front under the shade, as the file's own doc
+  says every notice case does.
+- Two smaller reads. "In one group" (acceptance 16) is read from the
+  shade drawing one collapsed group, no case reading a record's group.
+  And acceptance 17's "as on `main`": the one-identity case reads the
+  records it posts and compares them with no earlier form.
 - Make default's snackbar Undo by keys (acceptance 14a's second
   half): a key sent over adb took about 2.2 s on the A40 against the
   snackbar's 6 s. On the host the view's test shows the Undo's intent
