@@ -670,6 +670,21 @@ impl EmbeddedHost {
         }
     }
 
+    /// The composed runtime this host serves, for its own test hooks
+    /// (`fail_publishes`, `hold_next_endpoint_publish`,
+    /// `fail_overlay_writes`): how a case reaches the runtime the app's
+    /// clients lease from, on the profile directory the app's start
+    /// resolved, rather than a runtime composed beside it without its
+    /// overlay files (android-e2e's `advertise_assertion.rs`). Only the
+    /// methods that consume the host take the runtime, so a caller
+    /// holding the host is given it. TEST BUILDS ONLY:
+    /// `tools/checks/check_shipped_test_hooks.sh`.
+    #[cfg(feature = "test-hooks")]
+    #[must_use]
+    pub fn composed_for_test(&self) -> Option<&ComposedRuntime> {
+        self.composed.as_ref()
+    }
+
     /// End the host as a process death does, for a host standing in for
     /// a device's process: the driver cancelled where it waits, with
     /// none of its shutdown run, then every other task, and nothing of

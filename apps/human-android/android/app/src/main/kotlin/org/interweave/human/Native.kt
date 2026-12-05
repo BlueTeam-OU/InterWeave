@@ -89,11 +89,49 @@ internal object Native {
     @JvmStatic external fun stop(): Boolean
 
     /**
-     * Wait at most [timeoutMs] for the count of messages no window has
-     * read to change: the new count, 0 meaning withdraw the notice, or -1
-     * when it did not change. BLOCKS.
+     * Wait at most [timeoutMs] until the messages no window has read have
+     * changed for [relay], taking nothing: true when a change is pending
+     * and [relay] is the current loop. BLOCKS. The take is [waitNotices],
+     * made under the lock that decides which loop is current.
      */
-    @JvmStatic external fun waitNotice(timeoutMs: Long): Int
+    @JvmStatic external fun awaitNotices(relay: Long, timeoutMs: Long): Boolean
+
+    /**
+     * Take the change to the messages no window has read: what to post
+     * for them (`NoticePlan.parse` reads it; the empty string withdraws
+     * every notice), or null when none is pending or [relay] is not the
+     * current loop at the take (the change then stays for the current
+     * one). With a [timeoutMs] above zero it BLOCKS.
+     */
+    @JvmStatic external fun waitNotices(relay: Long, timeoutMs: Long): String?
+
+    /**
+     * The notice loop starts: the number [awaitNotices], [waitNotices]
+     * and [noticesCurrent] carry. A take an older loop makes after this
+     * is refused.
+     */
+    @JvmStatic external fun beginNotices(): Long
+
+    /**
+     * What to post for the notices as they are now, changed or not (the
+     * loop's first answer; the empty string withdraws every notice, and it
+     * does not alert: android-platform's
+     * `the_plan_now_is_answered_unchanged_and_never_alerts`).
+     */
+    @JvmStatic external fun noticesNow(): String
+
+    /** Whether [relay] is still the loop [beginNotices] last started. */
+    @JvmStatic external fun noticesCurrent(relay: Long): Boolean
+
+    /**
+     * A notification was opened (identities section 9): [identity] is its
+     * identity, empty for the summary or the lock screen's entry, whose
+     * [news] are the identities that had news when it was posted, joined
+     * by [NetworkService.NEWS_SEPARATOR]. The window applies it when its
+     * model is ready; the latest is kept
+     * (`only_the_latest_open_is_kept_until_it_is_taken`). Does not wait.
+     */
+    @JvmStatic external fun noticeOpened(identity: String, news: String)
 
     /**
      * The Service's network callback was registered: no network is known
@@ -356,7 +394,6 @@ internal object Text {
     const val REACHABLE_TITLE = 1
     const val REACHABLE_BODY = 2
     const val MESSAGES_CHANNEL = 3
-    const val MESSAGES_WAITING = 4
     const val NETWORK_OFF_TITLE = 5
     const val NETWORK_OFF_BODY = 6
     const val PHRASE_PROMPT_TITLE = 7

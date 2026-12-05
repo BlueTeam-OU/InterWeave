@@ -327,7 +327,26 @@ composed over `config.yaml`, would fail the profile's validation -- a
 rule reading the enabled set, such as `directory.max_advertised` -- is
 refused `InvalidArgument` with nothing written, as the next start would
 refuse it; `set_default` naming an endpoint that is not configured or is
-disabled is `EndpointUnknown` or `EndpointDisabled`. Neither set is
+disabled is `EndpointUnknown` or `EndpointDisabled`. A `set_enabled` of
+the value already in effect -- disabling an endpoint already off,
+enabling one already on, whether the configuration or the overlay holds
+that value -- is answered `ok` with nothing written, an endpoint already
+off with no `revoked_epoch`, and a client may rely on it, as on
+`set_advertise`'s. It still goes to
+the runtime, so while the runtime is stopping it is answered
+`BackendUnavailable` as a set that moves something is; a client sends it
+again (`a_set_of_the_value_in_effect_is_ok_with_nothing_written`,
+`a_set_of_the_value_in_effect_changes_nothing`). While the overlay is
+ahead of the runtime (ADR-0028: a set's write installed, nothing
+published, its restore failed), a `set_enabled` is judged by the
+overlay, as `set_advertise`'s is: a value the overlay holds is written
+nothing and still published, so a disable it already holds revokes a
+lease the runtime still held and answers that `revoked_epoch`, and a
+value the list shows but the overlay does not hold is a set that moves
+something
+(`a_disable_the_overlay_already_holds_is_published_and_revokes_the_lease`,
+`an_enable_the_list_shows_but_the_overlay_does_not_hold_is_written`).
+Neither set is
 audited, unlike `admin.trust.set`. `admin.endpoints.revoke`
 stays runtime-only, a lease being a session's and not configuration.
 `admin.endpoints.list` answers each endpoint's effective state, and on a

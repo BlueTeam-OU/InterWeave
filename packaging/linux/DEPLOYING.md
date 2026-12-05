@@ -336,11 +336,14 @@ journal.
   a private overlay (ADR-0055 decision 5b) or at a forwarded public
   address (decision 5c). The mechanism is proved between two network
   namespaces on one host, not two machines, and nothing here is
-  measured on a public path: no test crosses one, and as this was
-  written no host reached that way had recorded a figure (the two-host
-  check's figures go into ADR-0055's history). The owner's word for decision 5c
-  covers one throwaway account for a two-host check, not a standing
-  one. The overlay itself, the port forward, the firewall, and the
-  connectivity block for NAT are not covered. SPIKE-004's record, with
+  measured on a public path: no test crosses one. The two-host check's
+  first figures are the fabric's, carried into decision 5c with the
+  measurements not run there named beside them (A 2026-12-04), and this
+  repository did not repeat them. The owner's acceptance of SPIKE-004's
+  limits for decision 5c's host covers the throwaway account of that
+  check and one standing account, the host's operator; any other
+  account there waits for the owner's word. The overlay itself, the
+  port forward, the firewall, and the connectivity block for NAT are
+  not covered. SPIKE-004's record, with
   its limits, is a loopback run and a NAT matrix in containers on one
   host (`spikes/spike-004/`), not a measurement across real hosts.

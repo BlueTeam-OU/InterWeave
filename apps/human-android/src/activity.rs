@@ -90,6 +90,12 @@ impl Surface for AndroidSurface {
         self.0.borrow_mut().front_changed(left)
     }
 
+    // A notification of the identity in front: its Chats, whatever page
+    // the person was on (`ModelSide::open_notification`).
+    fn show_chats(&mut self) {
+        self.0.borrow().show_chats();
+    }
+
     // The add form's presses, which the model side turns into the acts
     // of the roster's add (`ViewSide::take_add_acts`).
     fn take_add_intents(&mut self) -> Vec<AddIntent> {
@@ -642,8 +648,11 @@ impl Root {
             // (`service.rs`, `Roster::adding`): every model made, at an
             // attach and at each change of the running state, can add
             // and carries the pages behind the front
-            // (`ViewSide::adding`).
-            .adding(),
+            // (`ViewSide::adding`), and Remove and Make default, which
+            // the same roster carries out (`Roster::change`,
+            // `ViewSide::changing`).
+            .adding()
+            .changing(),
             view,
             link,
             #[cfg(feature = "ui-trace")]
@@ -721,6 +730,28 @@ impl Root {
         }
     }
 
+    /// A notification the person opened (identities §9), applied once
+    /// the model is made and the identities held are known -- an open
+    /// that came earlier waits in the hub, the latest of them
+    /// (`Notices::opened`) -- and the transition it began, timed. The
+    /// Activity's `onNewIntent` or `onCreate` hands it over after the
+    /// unlock: the lock screen's entry is handed over once the keyguard is
+    /// past (the Activity's own ordering, checked on a device).
+    fn open_notice(&mut self) {
+        let hub = ServiceHost::global().hub();
+        let now = u64::try_from(EPOCH.elapsed().as_millis()).unwrap_or(u64::MAX);
+        if hub.notices().open_waits()
+            && self.side.notice_open_ready()
+            && let Some(opened) = hub.notices().take_opened()
+        {
+            self.side
+                .open_notification(&opened, now, |crossing| hub.cross(crossing));
+        }
+        if let Some(ends) = self.side.opening_turn(now) {
+            after(Duration::from_millis(ends.saturating_sub(now)), turn);
+        }
+    }
+
     /// One turn: what the hub sent, applied; the person's commands, to
     /// the facade.
     fn pump(&mut self) {
@@ -740,6 +771,11 @@ impl Root {
         // settle at the start, told with no form open, is seen only here.
         for class in self.side.take_add_classes() {
             log(&format!("identity add: {class}"));
+        }
+        // What an identity act came to, and one no facade took: the class
+        // alone, never the identity, its alias or its card's name.
+        for class in self.side.take_change_classes() {
+            log(&format!("identity change: {class}"));
         }
         // Before a reattach can replace the side, whose stop record it
         // reads (j280 review round 1, risk 1).
@@ -767,22 +803,33 @@ impl Root {
         // The person's acts on the identities before the turn, as on the
         // desktop: a switch sends the old front's acts as its own ahead of
         // its crossing, and the turn below then asks as the new front.
-        if self.side.take_identity_acts(|crossing| hub.cross(crossing)) {
+        let now = u64::try_from(EPOCH.elapsed().as_millis()).unwrap_or(u64::MAX);
+        if self
+            .side
+            .take_identity_acts(now, |crossing| hub.cross(crossing))
+        {
             log("a command found no running network service");
         }
+        self.open_notice();
         #[cfg(feature = "ui-trace")]
         self.trace_front();
         // The front's commands, by name once the hub said what the facade
         // holds: before that the one model is the front's, whichever it
         // is (android-platform's `ToFacade::Command`).
         let front = self.side.side().front().cloned();
-        let now = u64::try_from(EPOCH.elapsed().as_millis()).unwrap_or(u64::MAX);
         // The list's and the form's acts, in the person's order -- the
         // list's Add just taken among them -- before the turn, whose
         // render then shows what they did to the form.
         if self.side.take_add_acts(|act| hub.add(act)) {
             log("an identity add found no running network service");
         }
+        // After the form's acts, as the desktop's pump takes them: what
+        // changes an identity (the Remove dialog, Remove, Make default),
+        // stamped by the hub with the press's moment. One no facade took
+        // is dropped, said below by class.
+        let _ = self
+            .side
+            .take_identity_change_acts(|act| hub.identity_act(act));
         let held = crate::onboard::held_start().is_some();
         let turned = rules().turn(&mut self.side, held, opened, now);
         if turned.started {

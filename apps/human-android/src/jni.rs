@@ -12,9 +12,9 @@ use std::time::Duration;
 use interweave_human_android_platform::AvailabilityMode;
 use interweave_human_android_platform::facade::FacadeNote;
 use interweave_human_android_platform::{
-    EmbeddedRefused, Ended, FirstRun, IdentityRefused, Link, NetworkReport, Resealed, ServiceHost,
-    ServiceLaunch, StartRefused, Started, Told, Transports, UnlockStatus, addresses_from_wire,
-    locked_status, start_resealed, start_resealed_expecting,
+    EmbeddedRefused, Ended, FirstRun, IdentityRefused, Link, NetworkReport, NoticeOpened, Resealed,
+    ServiceHost, ServiceLaunch, StartRefused, Started, Told, Transports, UnlockStatus,
+    addresses_from_wire, locked_status, start_resealed, start_resealed_expecting,
 };
 use interweave_human_ui_model::{UiText, UncheckedRefused, fill, placeholder_en};
 use interweave_human_ui_slint::{TouchSettings, snackbar_ms};
@@ -863,30 +863,145 @@ extern "system" fn Java_org_interweave_human_DebugHooks_holdNextStartReads<'call
     .resolve::<ThrowRuntimeExAndDefault>();
 }
 
-/// `Native.waitNotice(timeoutMs)`.
+/// `Native.beginNotices()`: the notice loop starts; the number its other
+/// calls carry. A take an older loop makes after this is refused.
 #[allow(
     unsafe_code,
     reason = "the JVM finds a native method by its unmangled name"
 )]
 #[unsafe(no_mangle)]
-extern "system" fn Java_org_interweave_human_Native_waitNotice<'caller>(
+extern "system" fn Java_org_interweave_human_Native_beginNotices<'caller>(
     mut env: EnvUnowned<'caller>,
     _class: JClass<'caller>,
-    timeout_ms: jlong,
-) -> jint {
-    env.with_env(|_| -> Result<jint, jni::errors::Error> {
-        let timeout = Duration::from_millis(u64::try_from(timeout_ms).unwrap_or(0));
-        Ok(ServiceHost::global()
-            .hub()
-            .notices()
-            .wait_change(timeout)
-            .map_or(-1, |count| jint::try_from(count).unwrap_or(jint::MAX)))
+) -> jlong {
+    env.with_env(|_| -> Result<jlong, jni::errors::Error> {
+        let relay = ServiceHost::global().hub().begin_notice_relay();
+        Ok(jlong::try_from(relay).unwrap_or(jlong::MAX))
     })
     .resolve::<ThrowRuntimeExAndDefault>()
 }
 
+/// `Native.noticesNow()`: what to post for the notices as they are now,
+/// changed or not (`NoticePlan::encode`); an answer with no alert
+/// (`the_plan_now_is_answered_unchanged_and_never_alerts`).
+#[allow(
+    unsafe_code,
+    reason = "the JVM finds a native method by its unmangled name"
+)]
+#[unsafe(no_mangle)]
+extern "system" fn Java_org_interweave_human_Native_noticesNow<'caller>(
+    mut env: EnvUnowned<'caller>,
+    _class: JClass<'caller>,
+) -> JString<'caller> {
+    env.with_env(|env| -> Result<JString<'caller>, jni::errors::Error> {
+        JString::from_str(env, ServiceHost::global().hub().notice_plan_now().encode())
+    })
+    .resolve::<ThrowRuntimeExAndDefault>()
+}
+
+/// `Native.noticesCurrent(relay)`: whether `relay` is still the notice
+/// loop `beginNotices` last started.
+#[allow(
+    unsafe_code,
+    reason = "the JVM finds a native method by its unmangled name"
+)]
+#[unsafe(no_mangle)]
+extern "system" fn Java_org_interweave_human_Native_noticesCurrent<'caller>(
+    mut env: EnvUnowned<'caller>,
+    _class: JClass<'caller>,
+    relay: jlong,
+) -> jboolean {
+    env.with_env(|_| -> Result<jboolean, jni::errors::Error> {
+        Ok(ServiceHost::global()
+            .hub()
+            .notice_relay_current(u64::try_from(relay).unwrap_or(0)))
+    })
+    .resolve::<ThrowRuntimeExAndDefault>()
+}
+
+/// `Native.awaitNotices(relay, timeoutMs)`: whether the notices changed
+/// for `relay`, which is still the current loop at the answer; the change
+/// is not taken (`waitNotices` takes it).
+#[allow(
+    unsafe_code,
+    reason = "the JVM finds a native method by its unmangled name"
+)]
+#[unsafe(no_mangle)]
+extern "system" fn Java_org_interweave_human_Native_awaitNotices<'caller>(
+    mut env: EnvUnowned<'caller>,
+    _class: JClass<'caller>,
+    relay: jlong,
+    timeout_ms: jlong,
+) -> jboolean {
+    env.with_env(|_| -> Result<jboolean, jni::errors::Error> {
+        let timeout = Duration::from_millis(u64::try_from(timeout_ms).unwrap_or(0));
+        let relay = u64::try_from(relay).unwrap_or(0);
+        Ok(ServiceHost::global()
+            .hub()
+            .await_notice_change(relay, timeout))
+    })
+    .resolve::<ThrowRuntimeExAndDefault>()
+}
+
+/// `Native.waitNotices(relay, timeoutMs)`: what to post for the notices
+/// (`NoticePlan::encode`), or null when they did not change or `relay` is
+/// not the current loop at the take (the change then stays for the
+/// current one).
+#[allow(
+    unsafe_code,
+    reason = "the JVM finds a native method by its unmangled name"
+)]
+#[unsafe(no_mangle)]
+extern "system" fn Java_org_interweave_human_Native_waitNotices<'caller>(
+    mut env: EnvUnowned<'caller>,
+    _class: JClass<'caller>,
+    relay: jlong,
+    timeout_ms: jlong,
+) -> JString<'caller> {
+    env.with_env(|env| -> Result<JString<'caller>, jni::errors::Error> {
+        let timeout = Duration::from_millis(u64::try_from(timeout_ms).unwrap_or(0));
+        let relay = u64::try_from(relay).unwrap_or(0);
+        match ServiceHost::global()
+            .hub()
+            .wait_notice_plan_for(relay, timeout)
+        {
+            Some(plan) => JString::from_str(env, plan.encode()),
+            None => Ok(JString::null()),
+        }
+    })
+    .resolve::<ThrowRuntimeExAndDefault>()
+}
+
+/// `Native.noticeOpened(identity, news)`: a notification was opened; the
+/// window applies it once its model is ready (`take_notice_open`).
+#[allow(
+    unsafe_code,
+    reason = "the JVM finds a native method by its unmangled name"
+)]
+#[unsafe(no_mangle)]
+extern "system" fn Java_org_interweave_human_Native_noticeOpened<'caller>(
+    mut env: EnvUnowned<'caller>,
+    _class: JClass<'caller>,
+    identity: JString<'caller>,
+    news: JString<'caller>,
+) {
+    env.with_env(|env| -> Result<(), jni::errors::Error> {
+        let identity = identity.try_to_string(env)?;
+        let news = news.try_to_string(env)?;
+        ServiceHost::global()
+            .hub()
+            .notices()
+            .opened(NoticeOpened::from_wire(&identity, &news));
+        crate::activity::turn_soon();
+        Ok(())
+    })
+    .resolve::<ThrowRuntimeExAndDefault>();
+}
+
 /// The text `Native.text(key, count)` answers, by `Text.kt`'s keys.
 fn text(key: jint, count: jint) -> String {
+    // The messages' count is no key of this: a notification's title
+    // comes from the runtime's plan (`NoticePlan`).
     let key = match key {
         0 => UiText::ReachableChannel,
         1 => UiText::ReachableTitle,
@@ -897,8 +1012,8 @@ fn text(key: jint, count: jint) -> String {
         // The credential prompt's title, before Show my phrase (S1).
         7 => UiText::IdS1Title,
         8 => UiText::UnlockPromptTitle,
-        _ if count == 1 => UiText::NewMessage,
-        _ => UiText::NewMessages,
+        // A key no Kotlin caller holds.
+        _ => return String::new(),
     };
     fill(placeholder_en::text(key), &[("count", &count.to_string())])
 }

@@ -463,7 +463,9 @@ pub enum IdentityIntent {
     /// `CardDiscardChanges`, asked for a switch the model holds
     /// ([`Identities::discard_asked`]), answered Close without saving:
     /// the switch goes on, as [`Identities::discard_confirmed`] carries
-    /// it on.
+    /// it on. A notification's opening held the same way is carried on by
+    /// the model side, which has the time it starts at, not by
+    /// [`Identities::act`].
     DiscardChanges,
     /// That dialog answered Continue editing -- its button, Enter, Escape,
     /// Back or a press outside it: the held act is dropped, as
@@ -1540,8 +1542,11 @@ impl Identities {
             }
             // A held switch goes on; a held notification opening is left
             // held, since it starts its transition at a time this act does
-            // not carry: its root answers it with `discard_confirmed(now)`
-            // (`close_without_saving_carries_on_a_held_switch_and_leaves_a_held_opening`).
+            // not carry: the model side answers it with
+            // `discard_confirmed(now)` (app-core's `ModelSide::identity_act`;
+            // `close_without_saving_carries_on_a_held_notification_opening`
+            // there, and here
+            // `close_without_saving_carries_on_a_held_switch_and_leaves_a_held_opening`).
             IdentityIntent::DiscardChanges => match self.pending.take() {
                 Some(Pending::Switch(to)) => self.switch(&to, false),
                 held => {
@@ -2710,11 +2715,15 @@ impl Identities {
             since: now,
             ready: false,
         });
-        let said = self.get(&to).map_or_else(
+        let said = self.transition_said(&to);
+        FrontOutcome::Opening(Transition { to, said })
+    }
+
+    fn transition_said(&self, to: &IdentityKey) -> Said {
+        self.get(to).map_or_else(
             || Said::of(UiText::SwitchingTo),
             |h| Said::naming(UiText::SwitchingTo, h),
-        );
-        FrontOutcome::Opening(Transition { to, said })
+        )
     }
 
     /// The opened identity's Chats is ready at `now` (ms): the transition
@@ -2737,7 +2746,26 @@ impl Identities {
         let opening = self.opening.take()?;
         let switched = self.switched(opening.to, opening.previous, false, true);
         self.shown(&switched);
+        // The transition's end: the new identity's Chats takes focus on its
+        // title (identities §11, F18), not the switch, which a notification
+        // never sends focus to
+        // (`the_transitions_end_asks_focus_on_chats_title`).
+        self.ask_focus(IdentityFocus::ChatsTitle);
         Some(switched)
+    }
+
+    /// The transition a notification's open shows, while it does: the
+    /// identity it opens as and what is said as it appears. `None` before
+    /// it begins and once it has left. Nothing of any identity's own
+    /// content is drawn while this is `Some`
+    /// (`the_transition_is_in_the_view_from_its_start_until_it_leaves`).
+    #[must_use]
+    pub fn transition(&self) -> Option<Transition> {
+        let opening = self.opening.as_ref()?;
+        Some(Transition {
+            to: opening.to.clone(),
+            said: self.transition_said(&opening.to),
+        })
     }
 
     /// When the transition's hold next ends, for the root's timer: `None`
@@ -2769,24 +2797,6 @@ impl Identities {
     #[must_use]
     pub fn notification_subtext(&self, key: &IdentityKey) -> Option<String> {
         self.named(key).map(|h| h.name().into_owned())
-    }
-
-    /// The group summary's lines (identities §9), one an identity with
-    /// news, in the order given; none with one held.
-    #[must_use]
-    pub fn summary_lines(&self, news: &[(IdentityKey, u32)]) -> Vec<Said> {
-        news.iter()
-            .filter(|(_, count)| *count > 0)
-            .filter_map(|(key, count)| {
-                let h = self.named(key)?;
-                let text = by_count(
-                    u64::from(*count),
-                    UiText::NotificationIdentityLineOne,
-                    UiText::NotificationIdentityLine,
-                );
-                Some(Said::naming(text, h).with("count", count.to_string()))
-            })
-            .collect()
     }
 
     /// `key`'s identity, when identities are named at all.
@@ -3307,7 +3317,6 @@ mod tests {
         assert_eq!(m.not_in_front_line(&a), None);
         assert_eq!(m.id_label(&a), None);
         assert_eq!(m.notification_subtext(&a), None);
-        assert!(m.summary_lines(&[(a.clone(), 3)]).is_empty());
         assert_eq!(
             m.composer(&a),
             Some(ComposerLine {
@@ -4030,25 +4039,8 @@ mod tests {
     }
 
     #[test]
-    fn the_summary_names_each_identity_with_its_count() {
+    fn a_notification_names_its_identity_as_sub_text() {
         let m = model(&["a", "b"]);
-        let lines: Vec<String> = m
-            .summary_lines(&[
-                (key("a"), 1),
-                (key("b"), 3),
-                (key("gone"), 2),
-                (key("b"), 0),
-            ])
-            .iter()
-            .map(Said::english)
-            .collect();
-        assert_eq!(
-            lines,
-            [
-                format!("{}: 1 new message", name("a")),
-                format!("{}: 3 new messages", name("b"))
-            ]
-        );
         assert_eq!(m.notification_subtext(&key("b")), Some("Name b".to_owned()));
     }
 
@@ -4331,7 +4323,58 @@ mod tests {
         assert!(!m.switcher_open(), "not over the transition");
         assert!(m.opening_ready(SWITCHING_HOLD_MS).is_some());
         assert!(m.switch_snackbar().is_some());
-        assert_eq!(m.focus_request(), asked, "the Chats it opens takes focus");
+        assert_ne!(m.focus_request(), asked, "the Chats it opens takes focus");
+        assert_eq!(
+            m.focus_request().map(|(_, to)| to),
+            Some(IdentityFocus::ChatsTitle),
+            "on its title, not the switch"
+        );
+    }
+
+    /// Cards §5.7.5, identities §9: the view has the transition, naming
+    /// the identity opened as, from the open until it leaves, and not
+    /// after, and nothing before. Mutations: `transition` answering
+    /// `None` -- the first assert fails; answering the identity left --
+    /// the name assert fails; `tick` not taking `opening` -- the last
+    /// fails.
+    #[test]
+    fn the_transition_is_in_the_view_from_its_start_until_it_leaves() {
+        let mut m = model(&["a", "b"]);
+        assert_eq!(m.transition(), None, "before any open");
+        m.open_notification(NotificationOpened::Identity(key("a")), false, 0);
+        assert_eq!(m.transition(), None, "the front's own shows none");
+        m.open_notification(NotificationOpened::Identity(key("b")), false, 10);
+        let t = m.transition().expect("the transition shows");
+        assert_eq!(t.to, key("b"));
+        assert_eq!(t.said.english(), format!("Switching to {}", name("b")));
+        assert_eq!(m.tick(10 + SWITCHING_HOLD_MS), None, "held, not ready");
+        assert!(m.transition().is_some(), "still shown while not ready");
+        m.opening_ready(10 + SWITCHING_HOLD_MS - 1);
+        assert!(m.transition().is_some(), "still shown before its second");
+        assert!(m.tick(10 + SWITCHING_HOLD_MS).is_some());
+        assert_eq!(m.transition(), None, "gone once it leaves");
+    }
+
+    /// Identities §11, F18: the end of a notification's transition asks
+    /// focus on Chats' title, once, and the start of it asks none.
+    /// Mutations: dropping the `ask_focus` in `tick` -- the request stays
+    /// as the transition's start left it; asking `Switch` -- the variant
+    /// differs.
+    #[test]
+    fn the_transitions_end_asks_focus_on_chats_title() {
+        let mut m = model(&["a", "b"]);
+        let before = m.focus_request();
+        m.open_notification(NotificationOpened::Identity(key("b")), false, 0);
+        assert_eq!(m.focus_request(), before, "none asked as it begins");
+        m.opening_ready(SWITCHING_HOLD_MS).expect("left");
+        let (seq, to) = m.focus_request().expect("asked at its end");
+        assert_eq!(to, IdentityFocus::ChatsTitle);
+        assert_eq!(m.tick(SWITCHING_HOLD_MS + 1), None);
+        assert_eq!(
+            m.focus_request().map(|(s, _)| s),
+            Some(seq),
+            "once, not again"
+        );
     }
 
     #[test]

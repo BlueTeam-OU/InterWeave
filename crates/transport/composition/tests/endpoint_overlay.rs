@@ -147,6 +147,77 @@ async fn a_refused_set_writes_nothing() {
     runtime.stop().await.expect("stops");
 }
 
+/// A set of the value in effect is answered `ok` with nothing written
+/// (LOCAL-IPC.md `set_enabled`): with the state directory read-only, so
+/// any write would fail `Internal`, disabling an endpoint already off and
+/// enabling one already on are each answered `ok`, the off one with no
+/// revoked epoch, and the file and the rows are as they were. The
+/// control is a set that moves something under the same directory,
+/// answered `Internal`. It still goes to the runtime: with the publish
+/// failing as a stopping runtime's does, the disable of the endpoint
+/// already off is answered `BackendUnavailable`, nothing written, and
+/// the same set with no fault is `ok` again, the control.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_set_of_the_value_in_effect_is_ok_with_nothing_written() {
+    use interweave_local_client_api::{AdminBinding as _, AdminCapability, AdminPort as _};
+
+    let (dir, path) = state();
+    let runtime = start(Some(&path)).await.expect("composes");
+    set_enabled(&runtime, "agent", false)
+        .await
+        .expect("disabled");
+    let before = std::fs::read(&path).expect("written");
+    let rows_before = rows(&runtime).await;
+
+    chmod(dir.path(), 0o500);
+    let revoked = runtime
+        .sessions()
+        .admin([AdminCapability::Endpoints].into())
+        .await
+        .expect("a port")
+        .set_endpoint_enabled(ep("agent"), false)
+        .await;
+    let enabled = set_enabled(&runtime, "human", true).await;
+    let control = set_enabled(&runtime, "human", false).await;
+    chmod(dir.path(), 0o700);
+
+    assert_eq!(revoked, Ok(None), "already off: ok, nothing revoked");
+    assert_eq!(enabled, Ok(()), "already on: ok");
+    assert_eq!(control, Err(TransportError::Internal), "the control");
+    assert_eq!(
+        std::fs::read(&path).expect("read"),
+        before,
+        "nothing written"
+    );
+    assert_eq!(rows(&runtime).await, rows_before);
+
+    runtime.fail_publishes(1).await.expect("queued");
+    let stopping = runtime
+        .sessions()
+        .admin([AdminCapability::Endpoints].into())
+        .await
+        .expect("a port")
+        .set_endpoint_enabled(ep("agent"), false)
+        .await;
+    assert_eq!(
+        stopping,
+        Err(TransportError::BackendUnavailable),
+        "a set of the value in effect still goes to the runtime"
+    );
+    assert_eq!(
+        std::fs::read(&path).expect("read"),
+        before,
+        "nothing written"
+    );
+    assert_eq!(
+        set_enabled(&runtime, "agent", false).await,
+        Ok(()),
+        "the control: no fault, ok"
+    );
+    assert_eq!(rows(&runtime).await, rows_before);
+    runtime.stop().await.expect("stops");
+}
+
 /// A set whose overlay write fails is answered `Internal` and changes
 /// nothing: the endpoint is still enabled, the next read says so, and no
 /// file exists. The control is the same set once the state directory is

@@ -327,7 +327,7 @@ fn a_trust_act_as_a_second_identity_seeds_the_first_and_never_the_second() {
     start(&app, &service);
     let mut view = View::attach(&service);
     view.listed(&[&first, &second]);
-    assert_eq!(service.hub().cross(Crossing::Front(second.clone())), Ok(()));
+    assert!(service.hub().cross(Crossing::Front(second.clone())).is_ok());
 
     let added = peer();
     view.trust(&service, None, &added, true);

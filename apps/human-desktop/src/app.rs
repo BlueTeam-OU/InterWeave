@@ -288,7 +288,8 @@ impl<S: Surface, O: Opener> App<S, O> {
         // and asks as it, with no second wake needed to show the switch.
         // Try again names its identity, whichever is in front.
         let mut stopped = false;
-        self.side.take_identity_acts(|crossing| {
+        let now = u64::try_from(self.started.elapsed().as_millis()).unwrap_or(u64::MAX);
+        self.side.take_identity_acts(now, |crossing| {
             if !stopped && !facade.cross(crossing) {
                 log("the transport side has stopped");
                 stopped = true;

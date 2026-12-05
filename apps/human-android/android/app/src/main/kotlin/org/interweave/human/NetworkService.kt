@@ -12,6 +12,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
+import android.net.Uri
 import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -518,18 +519,178 @@ class NetworkService : Service() {
         }
     }
 
-    /** Post or withdraw the count of messages no window has read. */
+    /**
+     * Post what the notices ask (identities section 9): the plan the
+     * runtime decided (android-platform's `NoticePlan`), which this
+     * renders. The words of it are the runtime's.
+     */
     private fun relayNotices() {
         val manager = getSystemService(NotificationManager::class.java)
+        // A relay's start, its take of a change, every post and the end's
+        // cancel are made under [noticeLock], and a take is refused to a
+        // relay that is no longer the current one (`waitNotices`), so a
+        // relay that took a change is still the current one through the
+        // post that follows: a newer relay's start waits for the lock, and
+        // the change is either this relay's, posted whole with its alert,
+        // or the newer relay's. The blocking wait is made outside the
+        // lock and takes nothing ([Native.awaitNotices]), so a newer
+        // relay's start does not wait on an older relay's wait.
+        val relay = synchronized(noticeLock) {
+            val relay = Native.beginNotices()
+            // [noticesPosted] is what this process asked the system to
+            // show: notify() enqueues asynchronously, so the shade can
+            // still lack an older relay's last post when this one reads
+            // it. The shade is read for a previous process's leftovers
+            // (notifications and their summary a dead process left),
+            // and the first plan cancels whichever of the two it no
+            // longer holds. The read is after the start, so no post of a
+            // superseded relay is made after it: the lock orders them.
+            val shown: Set<String> = manager.activeNotifications
+                .filter { it.id == MESSAGES_ID }
+                .mapNotNull { it.tag }
+                .toSet()
+            // The first answer is the plan as it is now, not the next
+            // change: in a new process nothing changes until an arrival,
+            // and what a dead one left would stay while its identity is
+            // read in a focused window.
+            post(manager, NoticePlan.parse(Native.noticesNow()), noticesPosted + shown)
+            relay
+        }
         while (alive) {
-            val count = Native.waitNotice(NOTICE_WAIT_MS)
-            when {
-                count < 0 -> Unit
-                count == 0 -> manager.cancel(MESSAGES_ID)
-                else -> manager.notify(MESSAGES_ID, messages(count))
+            Native.awaitNotices(relay, NOTICE_WAIT_MS)
+            val current = synchronized(noticeLock) {
+                // The take is refused to a superseded relay, so the
+                // change stays for the current one.
+                val plan = Native.waitNotices(relay, 0)
+                if (plan != null) {
+                    post(manager, NoticePlan.parse(plan), noticesPosted)
+                    true
+                } else {
+                    Native.noticesCurrent(relay)
+                }
+            }
+            if (!current) break
+        }
+        // A superseded relay withdraws nothing: the tags are the newer one's.
+        synchronized(noticeLock) {
+            if (Native.noticesCurrent(relay)) {
+                for (tag in noticesPosted) manager.cancel(tag, MESSAGES_ID)
+                noticesPosted.clear()
             }
         }
-        manager.cancel(MESSAGES_ID)
+    }
+
+    /**
+     * Post [plan], withdraw what [before] holds and it no longer does, and
+     * record what is posted in [noticesPosted]. Called with [noticeLock]
+     * held.
+     */
+    private fun post(manager: NotificationManager, plan: NoticePlan, before: Set<String>) {
+        val now = HashSet<String>()
+        // Every identity notification is hidden on a locked screen
+        // outright (NoticePlan.secret) and the group's summary, public,
+        // is the one entry there, also with one identity held.
+        for (item in plan.items) {
+            val tag = if (item.identity.isEmpty()) SOLO_TAG else item.identity
+            now.add(tag)
+            manager.notify(tag, MESSAGES_ID, identityNotice(item, plan.alert))
+        }
+        plan.summary?.let { summary ->
+            now.add(SUMMARY_TAG)
+            manager.notify(SUMMARY_TAG, MESSAGES_ID, summaryNotice(plan, summary))
+        }
+        for (tag in before - now) manager.cancel(tag, MESSAGES_ID)
+        noticesPosted.clear()
+        noticesPosted.addAll(now)
+    }
+
+    /**
+     * One identity's notification: the count as its title and, with
+     * several identities held, its name as sub-text. Every one is a child
+     * of the one group and hidden on a locked screen outright
+     * (NoticePlan.secret), for one identity held and for several.
+     *
+     * Relied on, from the Notification documentation, and proved only by
+     * the Pixel device check (identities acceptance 16 and 17), under each
+     * of Android's lock-screen settings: VISIBILITY_SECRET "does not
+     * reveal any part of this notification on a secure lockscreen", so no
+     * child is shown there, whatever Android's "sensitive content" switch
+     * says (a VISIBILITY_PRIVATE one would show its count and name when
+     * that switch is on); and the group's summary, a separate
+     * VISIBILITY_PUBLIC notification, is then the one lock-screen entry.
+     * Nothing host-side can show what a lock screen draws.
+     */
+    private fun identityNotice(item: NoticeItem, alert: Boolean): Notification {
+        val builder = Notification.Builder(this, MESSAGES_CHANNEL)
+            .setSmallIcon(R.drawable.ic_stat_interweave)
+            .setOnlyAlertOnce(!alert)
+            .setContentTitle(item.title)
+            .setContentIntent(noticing(item.identity.ifEmpty { null }, null))
+            .setAutoCancel(true)
+            .setGroup(MESSAGES_GROUP)
+            .setGroupAlertBehavior(Notification.GROUP_ALERT_SUMMARY)
+            .setVisibility(
+                if (item.secret) Notification.VISIBILITY_SECRET else Notification.VISIBILITY_PRIVATE,
+            )
+        item.subtext?.let { builder.setSubText(it) }
+        return builder.build()
+    }
+
+    /**
+     * The group's summary, the lock screen's one entry: public,
+     * its content the runtime's public form itself (the app's name,
+     * which the platform adds, and one text -- no count, no name), so one
+     * identity and several look the same there (acceptance 17) and the
+     * summary names nothing after the unlock either. It is posted while
+     * any identity has news and cancelled with the last child.
+     */
+    private fun summaryNotice(plan: NoticePlan, summary: NoticeSummary): Notification =
+        Notification.Builder(this, MESSAGES_CHANNEL)
+            .setSmallIcon(R.drawable.ic_stat_interweave)
+            .setOnlyAlertOnce(!plan.alert)
+            .setContentTitle(plan.public)
+            .setContentIntent(noticing(null, summary.withNews))
+            .setAutoCancel(true)
+            .setGroup(MESSAGES_GROUP)
+            .setGroupSummary(true)
+            // A plan that does not alert asks for no sound from the
+            // summary: the children are GROUP_ALERT_SUMMARY, which the
+            // platform documents as silencing them under a summary; the
+            // summary alerts for itself unless its own behaviour is
+            // GROUP_ALERT_CHILDREN, so a plan with no alert asks that.
+            // setOnlyAlertOnce by the platform's documentation silences an
+            // update of a notification already showing, not the summary
+            // a relay posts first after a restart or a swipe-dismiss,
+            // which is a new post. Both are platform documentation, to be
+            // checked on a device (identities acceptance 16 and 17), not
+            // by a host test. (No API 31 setSilent: the framework builder
+            // has none, the androidx one does.)
+            .setGroupAlertBehavior(
+                if (plan.alert) Notification.GROUP_ALERT_SUMMARY else Notification.GROUP_ALERT_CHILDREN,
+            )
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .build()
+
+    /**
+     * An intent that opens the app at a notification: [identity]'s, or
+     * the one of no identity (the summary) with the identities that had
+     * [news]. PendingIntents match on everything but extras, so each
+     * carries its own data and request code, and the latest extras
+     * replace the earlier ones of the same notification.
+     */
+    private fun noticing(identity: String?, news: List<String>?): PendingIntent {
+        val intent = Intent(this, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            .setData(Uri.fromParts("interweave-notice", identity ?: SUMMARY_TAG, null))
+            .putExtra(NOTICE_OPENED, true)
+            .putExtra(NOTICE_IDENTITY, identity)
+            .putExtra(NOTICE_NEWS, news?.joinToString(NEWS_SEPARATOR) ?: "")
+        return PendingIntent.getActivity(
+            this,
+            (identity ?: SUMMARY_TAG).hashCode(),
+            intent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
     }
 
     private fun channels() {
@@ -547,10 +708,20 @@ class NetworkService : Service() {
                 Native.text(Text.MESSAGES_CHANNEL, 0),
                 NotificationManager.IMPORTANCE_DEFAULT,
             ).apply {
-                // A count, never content; private on a locked screen.
-                lockscreenVisibility = Notification.VISIBILITY_PRIVATE
+                // The channel's setting caps each notification's own: the
+                // public summary needs it public. Each identity's
+                // notification is VISIBILITY_SECRET itself, so this
+                // shows nothing but the summary's public form.
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
             },
         )
+        // An app cannot change a channel's lock-screen setting once the
+        // channel exists, and the channel before this one was made
+        // private: kept, it would cap the summary to the system's
+        // redaction on every install that already has it. So the
+        // channel has a new id, and the old one is deleted; a sound or
+        // importance the person set on the old channel does not carry.
+        manager.deleteNotificationChannel(OLD_MESSAGES_CHANNEL)
     }
 
     private fun opening(): PendingIntent =
@@ -571,23 +742,51 @@ class NetworkService : Service() {
             .setOngoing(true)
             .build()
 
-    private fun messages(count: Int): Notification =
-        Notification.Builder(this, MESSAGES_CHANNEL)
-            .setSmallIcon(R.drawable.ic_stat_interweave)
-            .setContentTitle(Native.text(Text.MESSAGES_WAITING, count))
-            .setContentIntent(opening())
-            .setAutoCancel(true)
-            .setVisibility(Notification.VISIBILITY_PRIVATE)
-            .build()
-
     companion object {
         private const val TAG = "interweave"
         private const val REACHABLE_CHANNEL = "reachable"
-        private const val MESSAGES_CHANNEL = "messages"
+        private const val MESSAGES_CHANNEL = "messages.locked-public"
+        private const val OLD_MESSAGES_CHANNEL = "messages"
         private const val ONGOING_ID = 1
         private const val MESSAGES_ID = 2
         private const val NETWORK_OFF_ID = 3
         private const val NOTICE_WAIT_MS = 1000L
+
+        /**
+         * Held by a notice relay around its take of a change and the post
+         * that follows, around its end's cancel, and by a new relay around
+         * its start, its read of the shade and its first post.
+         * Process-wide: two Service instances overlap while one is made
+         * again, and each runs a relay.
+         */
+        private val noticeLock = Any()
+
+        /**
+         * The tags this process has asked the system to show, the one
+         * record of it across relays; read and written under [noticeLock].
+         */
+        private val noticesPosted = HashSet<String>()
+
+        /** The group every identity's notification and their summary share. */
+        private const val MESSAGES_GROUP = "org.interweave.human.MESSAGES"
+
+        /** The tag of the notification that names no identity. */
+        private const val SOLO_TAG = "messages"
+
+        /** The tag of the group's summary, and the data of its intent. */
+        private const val SUMMARY_TAG = "summary"
+
+        /** Set on the intent of a notification's open, whichever it was. */
+        const val NOTICE_OPENED = "org.interweave.human.NOTICE_OPENED"
+
+        /** The identity a notification was of; absent for the summary. */
+        const val NOTICE_IDENTITY = "org.interweave.human.NOTICE_IDENTITY"
+
+        /** The identities with news when it was posted, joined by [NEWS_SEPARATOR]. */
+        const val NOTICE_NEWS = "org.interweave.human.NOTICE_NEWS"
+
+        /** Unit separator: no key or name holds one (the runtime strips them). */
+        const val NEWS_SEPARATOR = "\u001f"
 
         /** `mode` before the start answers; never an answer. */
         private const val UNANSWERED = Int.MIN_VALUE

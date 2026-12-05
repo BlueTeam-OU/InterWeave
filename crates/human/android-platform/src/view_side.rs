@@ -28,12 +28,13 @@
 //! none (`an_update_reaches_the_model_of_the_identity_it_names`).
 
 use interweave_human_app_core::{
-    AddAct, Command, Crossing, Failure, ModelSide, Opener, Surface, Update,
+    AddAct, Command, Crossing, Failure, IdentityAct, ModelSide, Opener, Surface, Update,
 };
 use interweave_human_ui_model::{ConnectPhase, HeldIdentity, HeldProblem, StartBusy};
 use interweave_transport_api::EndpointId;
 
 use crate::hub::{Held, StoreAnswer, StoreGeneration, ToView, UnlockSaid};
+use crate::notice::NoticeOpened;
 
 /// The store could not be listed for this view: what it holds stays
 /// unshown until the view attaches again. A class, never content.
@@ -44,6 +45,14 @@ pub struct ListingFailed;
 /// the struct holds no more flags than its lint allows.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Adds {
+    Not,
+    Yes,
+}
+
+/// Whether the root carries out Remove and Make default
+/// ([`ViewSide::changing`]).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Changes {
     Not,
     Yes,
 }
@@ -63,6 +72,10 @@ pub struct ViewSide<S: Surface, O: Opener> {
     /// The identities held, as the hub last said them; `None` until it
     /// has.
     held: Option<Held>,
+    /// The hub's count of switches accepted when this view side made its
+    /// own last one (what [`crate::Hub::cross`] answered), 0 before any:
+    /// a [`ToView::HeldAt`] counted before it names an older front.
+    switched: u64,
     /// The held identities' rows, as the hub last said them; `None` until
     /// it has. Told to every model made, as `held` names it.
     identities: Option<Vec<HeldIdentity>>,
@@ -109,6 +122,13 @@ pub struct ViewSide<S: Surface, O: Opener> {
     /// Whether this root draws the add form and the pages of identities
     /// behind the front ([`Self::adding`]): every model made here is told.
     adds: Adds,
+    /// Whether this root carries out Remove and Make default
+    /// ([`Self::changing`]): every model made here is told.
+    changes: Changes,
+    /// What the identity acts came to, as classes for the platform log,
+    /// until the root takes them ([`Self::take_change_classes`]); at most
+    /// [`ADD_CLASS_CAP`], the oldest going.
+    change_classes: Vec<&'static str>,
     /// An [`AddAct::Left`] no facade took, the form having been left
     /// while the service did not run: sent first at the next start.
     left_owed: bool,
@@ -127,6 +147,7 @@ impl<S: Surface, O: Opener> ViewSide<S, O> {
             side: fresh(),
             fresh: Box::new(fresh),
             held: None,
+            switched: 0,
             identities: None,
             held_refused: None,
             network: true,
@@ -142,6 +163,8 @@ impl<S: Surface, O: Opener> ViewSide<S, O> {
             migrated_acknowledged: false,
             add_classes: Vec::new(),
             adds: Adds::Not,
+            changes: Changes::Not,
+            change_classes: Vec::new(),
             left_owed: false,
             photo_owed: None,
         }
@@ -157,6 +180,19 @@ impl<S: Surface, O: Opener> ViewSide<S, O> {
     pub fn adding(mut self) -> Self {
         self.adds = Adds::Yes;
         Self::told_adds(&mut self.side);
+        self
+    }
+
+    /// This root carries out Remove and Make default, as the desktop's
+    /// does (`ModelSide::can_change`): the roster behind the hub is given
+    /// its add factory, which `Roster::change` needs. The model now shown
+    /// and every model made after it is told, so none draws an item it
+    /// cannot carry out
+    /// (`every_model_made_can_change_once_the_root_says_it_changes`).
+    #[must_use]
+    pub fn changing(mut self) -> Self {
+        self.changes = Changes::Yes;
+        self.side.can_change(true);
         self
     }
 
@@ -180,6 +216,9 @@ impl<S: Surface, O: Opener> ViewSide<S, O> {
         let mut side = (self.fresh)();
         if self.adds == Adds::Yes {
             Self::told_adds(&mut side);
+        }
+        if self.changes == Changes::Yes {
+            side.can_change(true);
         }
         if let Some(held) = &self.held {
             side.hold(&held.held, &held.front);
@@ -262,6 +301,20 @@ impl<S: Surface, O: Opener> ViewSide<S, O> {
                 self.side.hold(&held.held, &held.front);
                 self.held = Some(held);
             }
+            ToView::HeldAt(mut held, seq) => {
+                // The list is the roster's whenever it is told. The front
+                // is the person's own, when the person switched after the
+                // hub told this: the message was queued before the switch
+                // was accepted.
+                if seq < self.switched
+                    && let Some(own) = self.held.as_ref().map(|h| h.front.clone())
+                    && held.held.contains(&own)
+                {
+                    held.front = own;
+                }
+                self.side.hold(&held.held, &held.front);
+                self.held = Some(held);
+            }
             // Before the updates and the held list that name them: the
             // facade sends them in that order. The held list the model
             // side is made with again names them too.
@@ -285,6 +338,19 @@ impl<S: Surface, O: Opener> ViewSide<S, O> {
                 self.add_classes.push(told.class());
                 // The form and the list show it, as on the desktop.
                 self.side.add_told(told);
+            }
+            ToView::Identity(told) => {
+                if self.change_classes.len() == ADD_CLASS_CAP {
+                    self.change_classes.remove(0);
+                }
+                // The class alone, never the identity, its alias or the
+                // card's name (app-core's
+                // `every_identity_told_class_names_no_id_alias_or_name`).
+                self.change_classes.push(told.class());
+                // After the held list it lands on, in the order told: a
+                // Remove done, a leaving and the profile's facts reach
+                // the models as on the desktop.
+                self.side.change_told(told);
             }
             ToView::Identities(identities) => {
                 if let Err(problem) = self.side.held_changed(&identities) {
@@ -359,6 +425,45 @@ impl<S: Surface, O: Opener> ViewSide<S, O> {
         std::mem::take(&mut self.add_classes)
     }
 
+    /// The classes of what the identity acts came to since the last
+    /// call, in order, for the platform log; also an act no facade took.
+    pub fn take_change_classes(&mut self) -> Vec<&'static str> {
+        std::mem::take(&mut self.change_classes)
+    }
+
+    /// What the person did that changes an identity -- the Remove
+    /// dialog's opening, its Remove, Make default and their Undo --
+    /// taken as the desktop's pump takes it
+    /// (`ModelSide::take_identity_change_acts`) and handed to `send` --
+    /// the hub's [`identity_act`](crate::Hub::identity_act) -- in the
+    /// person's order. True when one was handed back, and the rest not
+    /// sent: no facade takes them. A root that does not change sends
+    /// none (`a_root_that_cannot_change_sends_no_identity_act`).
+    ///
+    /// An act no facade took is dropped, not owed to the next facade: a
+    /// Remove the person pressed when nothing ran is not one they would
+    /// have pressed at the start that follows, and the model it was
+    /// pressed on is made again at that start. The drop is logged by
+    /// class ([`Self::take_change_classes`];
+    /// `an_identity_act_no_facade_took_is_dropped_and_not_owed_to_the_next`).
+    pub fn take_identity_change_acts(
+        &mut self,
+        mut send: impl FnMut(IdentityAct) -> Result<(), IdentityAct>,
+    ) -> bool {
+        let mut stopped = false;
+        for act in self.side.take_identity_change_acts() {
+            if !stopped && send(act).is_err() {
+                stopped = true;
+                if self.change_classes.len() == ADD_CLASS_CAP {
+                    self.change_classes.remove(0);
+                }
+                self.change_classes
+                    .push("an identity act found no running network service");
+            }
+        }
+        stopped
+    }
+
     /// Hand what the person did with the add form or the list of
     /// identities to the facade through `send` -- the hub's
     /// [`add`](crate::Hub::add) -- in the order it was sent among the
@@ -424,7 +529,7 @@ impl<S: Surface, O: Opener> ViewSide<S, O> {
     /// drawn from that identity's own model, what is done there crossed
     /// as it (`ModelSide::page_turn`). True when a crossing was handed
     /// back, the rest not sent and each command failed to its model.
-    pub fn page_turn(&mut self, cross: impl FnMut(Crossing) -> Result<(), Crossing>) -> bool {
+    pub fn page_turn(&mut self, cross: impl FnMut(Crossing) -> Result<u64, Crossing>) -> bool {
         self.carry(cross, |side, send| side.page_turn(send))
     }
 
@@ -546,17 +651,52 @@ impl<S: Surface, O: Opener> ViewSide<S, O> {
     pub fn switch(
         &mut self,
         to: &EndpointId,
-        cross: impl FnMut(Crossing) -> Result<(), Crossing>,
+        cross: impl FnMut(Crossing) -> Result<u64, Crossing>,
     ) -> bool {
         let mut switched = false;
         self.carry(cross, |side, send| switched = side.switch(to, send));
         switched
     }
 
+    /// Whether a notification can be opened now: the model side is named
+    /// and its identities' rows are told, so the notification's identity
+    /// is found (`an_open_waits_until_the_identities_are_told`).
+    #[must_use]
+    pub fn notice_open_ready(&self) -> bool {
+        self.side.front().is_some() && !self.side.model().identities().held().is_empty()
+    }
+
+    /// Open `opened` as the model decides it
+    /// ([`ModelSide::open_notification`]), each crossing handed to `cross`
+    /// as a switch's are ([`Self::switch`]). True when it was taken.
+    pub fn open_notification(
+        &mut self,
+        opened: &NoticeOpened,
+        now: u64,
+        cross: impl FnMut(Crossing) -> Result<u64, Crossing>,
+    ) -> bool {
+        let opened = opened.to_model();
+        let mut taken = false;
+        self.carry(cross, |side, send| {
+            taken = side.open_notification(opened, now, send);
+        });
+        taken
+    }
+
+    /// The transition's time passed to `now` (ms): when it next ends, if
+    /// one is under way ([`ModelSide::opening_turn`]).
+    pub fn opening_turn(&mut self, now: u64) -> Option<u64> {
+        self.side.opening_turn(now)
+    }
+
     /// The identity in front is `to`: a model made again is named with it
     /// ([`Self::made`]) and not with the one the start named
     /// (`a_model_made_after_a_switch_is_named_with_the_new_front`).
-    fn fronted(&mut self, to: &EndpointId) {
+    /// `seq` is the hub's count of switches accepted with this one
+    /// ([`crate::Hub::cross`]): a [`ToView::HeldAt`] older than it names a
+    /// front older than this one.
+    fn fronted(&mut self, to: &EndpointId, seq: u64) {
+        self.switched = self.switched.max(seq);
         if let Some(held) = self.held.as_mut() {
             held.front = to.clone();
         }
@@ -575,9 +715,10 @@ impl<S: Surface, O: Opener> ViewSide<S, O> {
     /// (`a_switch_intent_reaches_the_facade_after_the_old_fronts_commands`).
     pub fn take_identity_acts(
         &mut self,
-        cross: impl FnMut(Crossing) -> Result<(), Crossing>,
+        now: u64,
+        cross: impl FnMut(Crossing) -> Result<u64, Crossing>,
     ) -> bool {
-        self.carry(cross, |side, send| side.take_identity_acts(send))
+        self.carry(cross, |side, send| side.take_identity_acts(now, send))
     }
 
     /// Run `act` on the model side, each crossing it sends handed to
@@ -589,12 +730,12 @@ impl<S: Surface, O: Opener> ViewSide<S, O> {
     /// model. True when one was handed back.
     fn carry(
         &mut self,
-        mut cross: impl FnMut(Crossing) -> Result<(), Crossing>,
+        mut cross: impl FnMut(Crossing) -> Result<u64, Crossing>,
         act: impl FnOnce(&mut ModelSide<S, O>, &mut dyn FnMut(Crossing)),
     ) -> bool {
         let mut stopped = false;
         let mut failed: Vec<(EndpointId, Command)> = Vec::new();
-        let mut fronted = None;
+        let mut fronted: Option<(EndpointId, u64)> = None;
         act(&mut self.side, &mut |crossing| {
             let front = match &crossing {
                 Crossing::Front(to) => Some(to.clone()),
@@ -606,9 +747,9 @@ impl<S: Surface, O: Opener> ViewSide<S, O> {
                 cross(crossing)
             };
             match back {
-                Ok(()) => {
-                    if front.is_some() {
-                        fronted = front;
+                Ok(seq) => {
+                    if let Some(to) = front {
+                        fronted = Some((to, seq));
                     }
                 }
                 Err(crossing) => {
@@ -619,8 +760,8 @@ impl<S: Surface, O: Opener> ViewSide<S, O> {
                 }
             }
         });
-        if let Some(to) = fronted {
-            self.fronted(&to);
+        if let Some((to, seq)) = fronted {
+            self.fronted(&to, seq);
         }
         for (identity, command) in failed {
             let _ = self.side.apply_as(
@@ -648,7 +789,7 @@ impl<S: Surface, O: Opener> ViewSide<S, O> {
 
 #[cfg(test)]
 mod tests {
-    use interweave_human_app_core::{AddTold, Update};
+    use interweave_human_app_core::{AddTold, IdentityTold, Update};
     use interweave_human_chat_protocol::{HumanChatV2, MessageKind};
     use interweave_human_client_api::{ClientEvent, Origin, Received, SessionState};
     use interweave_human_core::RowId;
@@ -898,10 +1039,7 @@ mod tests {
         let hub = crate::Hub::new();
         let (commands, mut rx) = tokio::sync::mpsc::unbounded_channel();
         let _ = hub.started(commands, held());
-        let cross = |crossing| {
-            hub.cross(crossing).expect("a facade takes it");
-            Ok(())
-        };
+        let cross = |crossing| hub.cross(crossing);
 
         let mut one = view_side();
         assert!(!one.switch(&me(), cross), "in front already");
@@ -962,7 +1100,7 @@ mod tests {
         }))
         .expect("applied");
         assert_eq!(side.front_index(), Some(1), "the start's front");
-        assert!(side.switch(&me(), |_| Ok(())));
+        assert!(side.switch(&me(), |_| Ok(0)));
         assert_eq!(side.front_index(), Some(0), "after the switch");
 
         let mut handed = ViewSide::new(|| ModelSide::new(Blank, Blank));
@@ -974,6 +1112,94 @@ mod tests {
             .expect("applied");
         assert!(handed.switch(&other(), Err));
         assert_eq!(handed.front_index(), Some(1), "handed back: as shown");
+    }
+
+    /// The list and front the hub tells again -- the roster moved its
+    /// front, a Remove done of it -- replace the view side's copy, so a
+    /// model made at the service's stop names the roster's front and not
+    /// the removed identity. Mutation: the `Held` arm keeping the first
+    /// list told fails both asserts.
+    #[test]
+    fn a_model_made_after_a_removal_names_the_roster_not_the_removed() {
+        let mut side = ViewSide::new(|| ModelSide::new(Blank, Blank));
+        side.apply(ToView::Held(Held {
+            held: vec![me(), other()],
+            front: me(),
+        }))
+        .expect("applied");
+        side.apply(ToView::Held(Held {
+            held: vec![other()],
+            front: other(),
+        }))
+        .expect("applied");
+        side.apply(ToView::Running(false)).expect("applied");
+        assert_eq!(side.side().front(), Some(&other()), "the roster's front");
+        assert!(side.side().model_of(&me()).is_none(), "the removed is gone");
+    }
+
+    /// A `HeldAt` counted before the view's own last switch names an older
+    /// front than the one shown: its list is applied and its front is not;
+    /// one counted at or after it is applied whole. Mutations: applying
+    /// the front whatever the count fails the "older front is not taken"
+    /// assert; dropping the old one's list altogether (an early return in
+    /// the `HeldAt` arm, so neither the model side nor `self.held` takes
+    /// it) fails "its list is"; recording no count at a switch fails
+    /// "older front is not taken". Dropping the `self.side.hold` call in
+    /// the `HeldAt` arm while still keeping the list in `self.held` fails
+    /// nothing here: the
+    /// model side is already named by the first `Held`
+    /// (`ModelSide::hold` returns early on a named side) and the
+    /// `Running(true)` that follows makes the model again from
+    /// `self.held`; the call itself is pinned by
+    /// `the_first_held_message_names_the_model_side_at_once`.
+    #[test]
+    fn a_held_older_than_the_last_switch_keeps_the_front() {
+        let third = || interweave_test_support::endpoint_keys::endpoint_id("third");
+        let all = |front: EndpointId| Held {
+            held: vec![me(), other(), third()],
+            front,
+        };
+        let mut side = ViewSide::new(|| ModelSide::new(Blank, Blank));
+        side.apply(ToView::Held(Held {
+            held: vec![me(), other()],
+            front: me(),
+        }))
+        .expect("applied");
+        assert!(side.switch(&other(), |_| Ok(5)));
+        side.apply(ToView::HeldAt(all(me()), 4)).expect("applied");
+        side.apply(ToView::Running(true)).expect("applied");
+        assert_eq!(
+            side.side().front(),
+            Some(&other()),
+            "the older front is not taken"
+        );
+        assert!(side.side().model_of(&third()).is_some(), "its list is");
+        side.apply(ToView::HeldAt(all(me()), 5)).expect("applied");
+        side.apply(ToView::Running(false)).expect("applied");
+        assert_eq!(
+            side.side().front(),
+            Some(&me()),
+            "one counted with it is taken"
+        );
+    }
+
+    /// The first held list the view side is told names the model side's
+    /// front at once, with no `Running` between, whichever message
+    /// carried it. Mutations: deleting `self.side.hold` in the `Held` arm
+    /// fails the first assert; deleting it in the `HeldAt` arm fails the
+    /// second.
+    #[test]
+    fn the_first_held_message_names_the_model_side_at_once() {
+        let held = || Held {
+            held: vec![me(), other()],
+            front: other(),
+        };
+        let mut plain = ViewSide::new(|| ModelSide::new(Blank, Blank));
+        plain.apply(ToView::Held(held())).expect("applied");
+        assert_eq!(plain.side().front(), Some(&other()), "Held names it");
+        let mut at = ViewSide::new(|| ModelSide::new(Blank, Blank));
+        at.apply(ToView::HeldAt(held(), 0)).expect("applied");
+        assert_eq!(at.side().front(), Some(&other()), "HeldAt names it");
     }
 
     #[test]
@@ -1249,7 +1475,7 @@ mod tests {
         side.side_mut()
             .carry_held_drafts(vec![(me(), general(), "of me".to_owned())]);
         intents.borrow_mut().extend(choose(&other()));
-        assert!(!side.take_identity_acts(|c| hub.cross(c)), "taken");
+        assert!(!side.take_identity_acts(0, |c| hub.cross(c)), "taken");
         side.side_mut()
             .carry_held_drafts(vec![(other(), general(), "of other".to_owned())]);
 
@@ -1257,7 +1483,7 @@ mod tests {
         side.apply(ToView::Running(true)).expect("applied");
         side.apply(ToView::Identities(told())).expect("applied");
         intents.borrow_mut().extend(choose(&me()));
-        assert!(!side.take_identity_acts(|c| hub.cross(c)), "taken back");
+        assert!(!side.take_identity_acts(0, |c| hub.cross(c)), "taken back");
         let draft = |e: &EndpointId| {
             side.side()
                 .model_of(e)
@@ -1297,7 +1523,7 @@ mod tests {
         hub.retire(generation);
         side.apply(ToView::Identities(told())).expect("applied");
         intents.borrow_mut().extend(choose(&other()));
-        assert!(side.take_identity_acts(|c| hub.cross(c)), "handed back");
+        assert!(side.take_identity_acts(0, |c| hub.cross(c)), "handed back");
         assert_eq!(side.side().front(), Some(&other()), "applied locally");
 
         side.apply(ToView::Running(true)).expect("applied");
@@ -1410,7 +1636,7 @@ mod tests {
         // The other identity's own: not Ready, and no send of its own
         // waiting, whatever the first has.
         intents.borrow_mut().extend(choose(&other()));
-        assert!(!side.take_identity_acts(|c| hub.cross(c)), "taken");
+        assert!(!side.take_identity_acts(0, |c| hub.cross(c)), "taken");
         assert_eq!(side.side().front(), Some(&other()));
         own(&side, false);
         assert_eq!(press(&mut side), 1, "not swallowed by the first's send");
@@ -1418,7 +1644,7 @@ mod tests {
 
         // And back: the first's own, Ready with its send still waiting.
         intents.borrow_mut().extend(choose(&me()));
-        assert!(!side.take_identity_acts(|c| hub.cross(c)), "taken");
+        assert!(!side.take_identity_acts(0, |c| hub.cross(c)), "taken");
         own(&side, true);
         assert_eq!(press(&mut side), 0, "its own send is still in flight");
 
@@ -1435,10 +1661,10 @@ mod tests {
         side.apply(ToView::Identities(told())).expect("applied");
         assert_eq!(side.side().front(), Some(&me()), "the kept model shown");
         intents.borrow_mut().extend(choose(&other()));
-        assert!(side.take_identity_acts(|c| hub.cross(c)), "handed back");
+        assert!(side.take_identity_acts(0, |c| hub.cross(c)), "handed back");
         assert_eq!(side.side().front(), Some(&other()), "applied locally");
         intents.borrow_mut().extend(choose(&me()));
-        assert!(side.take_identity_acts(|c| hub.cross(c)), "handed back");
+        assert!(side.take_identity_acts(0, |c| hub.cross(c)), "handed back");
         assert_eq!(side.side().front(), Some(&me()), "and back");
         side.apply(ToView::AuthenticationNeeded(false))
             .expect("applied");
@@ -2164,7 +2390,7 @@ mod tests {
             ]
         };
         intents.borrow_mut().extend(choose(&other()));
-        assert!(!side.take_identity_acts(|c| hub.cross(c)), "taken");
+        assert!(!side.take_identity_acts(0, |c| hub.cross(c)), "taken");
         side.apply(ToView::Running(false)).expect("applied");
         assert_eq!(side.side().front(), Some(&other()), "named with the new");
 
@@ -2177,7 +2403,7 @@ mod tests {
         ])))
         .expect("applied");
         intents.borrow_mut().extend(choose(&me()));
-        assert!(side.take_identity_acts(|c| hub.cross(c)), "handed back");
+        assert!(side.take_identity_acts(0, |c| hub.cross(c)), "handed back");
         side.apply(ToView::Running(false)).expect("applied");
         assert_eq!(side.side().front(), Some(&other()), "a handed-back switch");
     }
@@ -2224,7 +2450,7 @@ mod tests {
         .expect("applied");
         intents.borrow_mut().push(IdentityIntent::OpenSwitcher);
         assert!(
-            !side.take_identity_acts(|c| hub.cross(c)),
+            !side.take_identity_acts(0, |c| hub.cross(c)),
             "opening crosses nothing"
         );
         assert!(rx.try_recv().is_err(), "nothing crossed yet");
@@ -2232,7 +2458,7 @@ mod tests {
             interweave_human_ui_model::IdentityKey::new(other().as_str()),
         ));
         assert!(
-            !side.take_identity_acts(|c| hub.cross(c)),
+            !side.take_identity_acts(0, |c| hub.cross(c)),
             "a facade took them"
         );
         assert_eq!(
@@ -2253,7 +2479,7 @@ mod tests {
             IdentityIntent::Choose(interweave_human_ui_model::IdentityKey::new(me().as_str())),
         ]);
         assert!(
-            side.take_identity_acts(|c| hub.cross(c)),
+            side.take_identity_acts(0, |c| hub.cross(c)),
             "handed back: said"
         );
         assert!(rx.try_recv().is_err(), "nothing crossed after the stop");
@@ -2264,7 +2490,7 @@ mod tests {
         intents.borrow_mut().push(IdentityIntent::TryAgain(
             interweave_human_ui_model::IdentityKey::new(me().as_str()),
         ));
-        assert!(side.take_identity_acts(|c| hub.cross(c)), "handed back");
+        assert!(side.take_identity_acts(0, |c| hub.cross(c)), "handed back");
         assert!(
             side.side_mut().take_problems().iter().any(|p| matches!(
                 p,
@@ -2300,12 +2526,19 @@ mod tests {
     }
 
     fn forming(adds: bool) -> (ViewSide<Forming, Blank>, Pressed) {
+        forming_with(adds, false)
+    }
+
+    fn forming_with(adds: bool, changes: bool) -> (ViewSide<Forming, Blank>, Pressed) {
         let pressed: Pressed = Pressed::default();
         let made = std::rc::Rc::clone(&pressed);
         let mut side =
             ViewSide::new(move || ModelSide::new(Forming(std::rc::Rc::clone(&made)), Blank));
         if adds {
             side = side.adding();
+        }
+        if changes {
+            side = side.changing();
         }
         let both = Held {
             held: vec![me(), other()],
@@ -2355,7 +2588,7 @@ mod tests {
             .borrow_mut()
             .0
             .extend([IdentityIntent::OpenIdentities, IdentityIntent::Add]);
-        side.take_identity_acts(|_| Ok(()));
+        side.take_identity_acts(0, |_| Ok(0));
     }
 
     fn anna() -> AddIntent {
@@ -2434,6 +2667,137 @@ mod tests {
                 "running {running}: {sent:?}"
             );
         }
+    }
+
+    /// The Remove dialog opened on the other identity and Remove pressed.
+    fn press_remove(pressed: &Pressed) {
+        let key = interweave_human_ui_model::IdentityKey::new(other().as_str());
+        pressed
+            .borrow_mut()
+            .0
+            .extend([IdentityIntent::Remove(key), IdentityIntent::RemoveConfirm]);
+    }
+
+    /// The identity acts the presses came to, as the hub carried them to
+    /// the facade whose queue the test reads.
+    fn sent_changes(
+        side: &mut ViewSide<Forming, Blank>,
+        hub: &crate::Hub,
+        rx: &mut tokio::sync::mpsc::UnboundedReceiver<crate::ToFacade>,
+    ) -> Vec<IdentityAct> {
+        side.take_identity_acts(0, |_| Ok(0));
+        assert!(
+            !side.take_identity_change_acts(|act| hub.identity_act(act)),
+            "a facade took them"
+        );
+        let mut sent = Vec::new();
+        while let Ok(message) = rx.try_recv() {
+            if let crate::ToFacade::Identity { act, .. } = message {
+                sent.push(act);
+            }
+        }
+        sent
+    }
+
+    /// A root that does not say it changes identities sends no identity
+    /// act, whatever was pressed. Mutation: `new` turning `can_change`
+    /// on -- the assert fails.
+    #[test]
+    fn a_root_that_cannot_change_sends_no_identity_act() {
+        let hub = crate::Hub::new();
+        let mut rx = hub_holding_two(&hub);
+        let (mut side, pressed) = forming_with(true, false);
+        press_remove(&pressed);
+        assert!(sent_changes(&mut side, &hub, &mut rx).is_empty());
+    }
+
+    /// Every model made -- at a start, a stop, a start again -- can change
+    /// identities once the root says so: Remove sends the dialog's opening
+    /// and the Remove, in the person's order, after each. Mutation: `made`
+    /// not telling the model it makes -- the later rounds send nothing.
+    #[test]
+    fn every_model_made_can_change_once_the_root_says_it_changes() {
+        let hub = crate::Hub::new();
+        let mut rx = hub_holding_two(&hub);
+        let (mut side, pressed) = forming_with(true, true);
+        for running in [true, false, true] {
+            side.apply(ToView::Running(running)).expect("applied");
+            side.apply(ToView::Identities(rows(&[
+                (me(), "mine"),
+                (other(), "work"),
+            ])))
+            .expect("applied");
+            press_remove(&pressed);
+            assert_eq!(
+                sent_changes(&mut side, &hub, &mut rx),
+                [
+                    IdentityAct::RemoveAsked(other()),
+                    IdentityAct::Remove(other())
+                ],
+                "running {running}"
+            );
+        }
+    }
+
+    /// An identity act no facade took is dropped, the rest of its batch
+    /// not sent, and none is owed to a facade that starts later; the drop
+    /// is logged by class. Mutation (as run): `take_identity_change_acts`
+    /// going on after a handed-back act -- the count assert fails.
+    #[test]
+    fn an_identity_act_no_facade_took_is_dropped_and_not_owed_to_the_next() {
+        let nobody = crate::Hub::new();
+        let (mut side, pressed) = forming_with(true, true);
+        press_remove(&pressed);
+        side.take_identity_acts(0, |_| Ok(0));
+        let mut offered = 0;
+        let handed_back = side.take_identity_change_acts(|act| {
+            offered += 1;
+            nobody.identity_act(act)
+        });
+        assert!(handed_back, "handed back");
+        assert_eq!(offered, 1, "the rest of the batch not sent");
+        assert_eq!(
+            side.take_change_classes(),
+            ["an identity act found no running network service"]
+        );
+
+        let mut rx = hub_holding_two(&nobody);
+        assert!(sent_changes(&mut side, &nobody, &mut rx).is_empty());
+        assert!(rx.try_recv().is_err(), "nothing carried into the next");
+    }
+
+    /// The profile's facts a facade tells reach the model, so the bound on
+    /// adding is counted from the endpoint list, not from the identities
+    /// held: two held and a list of 64 endpoints open no Add; before any
+    /// list the held count is the bound. Mutation: `apply` not handing the
+    /// told to the model -- the second assert fails.
+    #[test]
+    fn a_profile_told_makes_the_endpoint_list_the_bound() {
+        use interweave_human_ui_model::{IDENTITY_CAP, IdentityKey, ProfileEndpoint, ProfileFacts};
+        let (mut side, _pressed) = forming_with(true, true);
+        assert!(
+            side.side().model().identities().can_add(),
+            "no list: held count"
+        );
+        let endpoints = (0..IDENTITY_CAP)
+            .map(|n| ProfileEndpoint {
+                key: IdentityKey::new(format!("route-{n}")),
+                on: true,
+            })
+            .collect();
+        side.apply(ToView::Identity(IdentityTold::Profile(ProfileFacts {
+            endpoints,
+            default: None,
+        })))
+        .expect("applied");
+        assert!(
+            !side.side().model().identities().can_add(),
+            "64 endpoints listed, two held"
+        );
+        assert_eq!(
+            side.take_change_classes(),
+            [IdentityTold::Profile(ProfileFacts::default()).class()]
+        );
     }
 
     /// The form as the front's model shows it.
@@ -3182,5 +3546,40 @@ mod tests {
             ),
             "control: the command was still queued"
         );
+    }
+
+    /// Identities §9: a notification opened before the identities' rows
+    /// are told cannot find its identity, so none is applied until they
+    /// are; then it switches as a switch does, crossing to the facade,
+    /// with the transition under way. Mutations: `notice_open_ready`
+    /// true as soon as the model side is named fails the first assert;
+    /// `open_notification` not handing the crossings on fails the
+    /// `ToFacade::Front` assert.
+    #[test]
+    fn an_open_waits_until_the_identities_are_told() {
+        let hub = crate::Hub::new();
+        let (commands, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let _ = hub.started(commands, held());
+        let mut side = ViewSide::new(|| ModelSide::new(Blank, Blank));
+        side.apply(ToView::Held(Held {
+            held: vec![me(), other()],
+            front: me(),
+        }))
+        .expect("applied");
+        assert!(!side.notice_open_ready(), "named, rows not told");
+        side.apply(ToView::Identities(rows(&[(me(), "Ann"), (other(), "Bo")])))
+            .expect("applied");
+        assert!(side.notice_open_ready());
+
+        let opened = NoticeOpened {
+            identity: Some(other().as_str().to_owned()),
+            with_news: vec![other().as_str().to_owned()],
+        };
+        assert!(side.open_notification(&opened, 0, |c| hub.cross(c)));
+        assert_eq!(rx.try_recv().ok(), Some(crate::ToFacade::Front(other())));
+        assert_eq!(side.side().front(), Some(&other()));
+        let ends = side.opening_turn(1).expect("the transition is held");
+        assert!(ends > 1);
+        assert_eq!(side.opening_turn(ends), None, "left once held its time");
     }
 }

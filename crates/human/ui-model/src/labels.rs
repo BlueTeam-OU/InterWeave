@@ -1660,10 +1660,6 @@ ui_texts! {
     /// The accessible name of an identity's short `EndpointId` line;
     /// `{short}` is that line's text (`ShortPeer`'s template).
     IdentityIdLabel => "People who exchange messages with this identity see it as {short}",
-    /// A notification group summary's line: one new message.
-    NotificationIdentityLineOne => "{identity}: 1 new message",
-    /// The same, `{count}` new messages.
-    NotificationIdentityLine => "{identity}: {count} new messages",
     /// Your identities: that other devices get no list of them, and who
     /// can still write to one (identities §6.1).
     IdentitiesUnlisted => "Other devices cannot get a list of your identities from this device. A peer that already knows one of your identities can still send messages to that identity if that identity trusts the peer.",

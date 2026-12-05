@@ -153,8 +153,8 @@ impl ServedRuntime {
     /// substrate were gone, after their overlay was written
     /// ([`ComposedRuntime::fail_publishes`]): an `admin.endpoints.set_advertise`
     /// that changes the value is then answered with an error over the
-    /// admin socket. A set to the value already in effect writes and
-    /// publishes nothing, so it takes no failure.
+    /// admin socket. A set to the value already in effect writes nothing
+    /// but still publishes, so it takes the failure too.
     ///
     /// # Panics
     /// When the runtime refuses it or does not take it within [`PATIENCE`].
