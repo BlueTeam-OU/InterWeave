@@ -156,14 +156,13 @@ fn facade(
         channels: profile.channels.clone(),
         max_payload_bytes: MAX_PAYLOAD_BYTES,
     };
-    let client = client(
+    let mut facade = side(
         binding.clone(),
         binding,
         store,
         config,
         &profile.store_identity,
     )?;
-    let mut facade = FacadeSide::new(client, wall_ms);
     // The identity's own key, by the desktop's rule: a file this build
     // refuses is said by its kind and left as it is, and the client runs
     // with no key, so nothing is signed and no card is shared.
@@ -181,6 +180,38 @@ fn facade(
         }
     }
     Ok(facade)
+}
+
+/// The facade side a run drives, as the roster builds each identity's
+/// (`interweave_human_app_core::Roster::new`): its client joins the
+/// stored joins of the identity the store speaks as and no other's, read
+/// before the client is built
+/// (`tests::a_run_joins_the_stored_joins_of_the_identity_it_speaks_as_and_no_others`),
+/// beside `config.channels`, which the caller gives the first identity
+/// alone ([`startup::speak_as`]); and the side is told those same
+/// channels, so a Join of one is answered as the configuration's and a
+/// Leave of one is refused
+/// (`tests::the_configurations_channels_are_the_sides_and_go_with_the_first_identity_alone`).
+///
+/// # Errors
+/// The store's, when the stored joins or the pending rows cannot be
+/// read: joining nothing would drop a joined channel's posts unseen.
+fn side<B, A>(
+    data: B,
+    admin: A,
+    store: HumanStore,
+    config: ClientConfig,
+    first: &interweave_transport_api::EndpointId,
+) -> Result<FacadeSide<B, A>, StoreError>
+where
+    B: interweave_human_transport_client::SessionBinding,
+    A: interweave_human_transport_client::AssertingBinding,
+{
+    let rows = store.channel_joins()?;
+    let configured = config.channels.clone();
+    let client =
+        client(data, admin, store, config, first)?.joining(rows.into_iter().map(|row| row.channel));
+    Ok(FacadeSide::new(client, wall_ms).with_configured_channels(configured))
 }
 
 /// This client's facade: the one built with no advertise assertion
@@ -555,7 +586,7 @@ fn run(
     let result = runtime.block_on(async {
         let facade = facade(&profile, store).map_err(|e| {
             Failure::Store(format!(
-                "the message store's pending messages could not be read: {e}"
+                "the message store's pending messages or joined channels could not be read: {e}"
             ))
         })?;
         let mut session = session::Session::new(facade, move || ProfileLock::is_held(&paths).ok())?;
@@ -900,6 +931,135 @@ mod tests {
             ("Ada", Some("Lovelace"))
         );
         assert!(store.own_card(&first).expect("read").is_none());
+    }
+
+    /// STATE.md, an identity's joined channels: "When an identity's
+    /// session opens it joins that identity's rows", and an added identity
+    /// "joins its rows alone". A run speaking as an added identity, whose
+    /// store holds a stored join of `x` under it and one of `y` under the
+    /// first identity, takes a post to `x` and none to `y`. Mutation:
+    /// `side` without `joining` -- the post to `x` is not taken.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_run_joins_the_stored_joins_of_the_identity_it_speaks_as_and_no_others() {
+        use interweave_human_store::{HumanStore, StoreOptions};
+        use interweave_human_transport_client::ClientConfig;
+        use interweave_human_ui_model::ConversationKey;
+        use interweave_local_client_fake::{FakeConfig, FakeEndpoint, FakeNetwork};
+        use interweave_transport_api::ChannelId;
+        use std::time::Instant;
+        let human = interweave_test_support::endpoint_keys::endpoint_id("human");
+        let added = interweave_test_support::endpoint_keys::endpoint_id("added");
+        let (own, firsts) = (
+            ChannelId::parse("x").expect("a channel"),
+            ChannelId::parse("y").expect("a channel"),
+        );
+        let node = |endpoints: &[&interweave_transport_api::EndpointId]| FakeConfig {
+            peer: interweave_profile_identity::ProfileIdentity::generate()
+                .transport_identity()
+                .expect("peer id"),
+            endpoints: endpoints
+                .iter()
+                .map(|e| FakeEndpoint::open((*e).clone(), false))
+                .collect(),
+            default_endpoint: Some(human.clone()),
+            queue_bound: 16,
+        };
+        let (a, b) = FakeNetwork::pair(node(&[&human, &added]), node(&[&human]));
+        let config = |speaks: &interweave_transport_api::EndpointId, channels: Vec<ChannelId>| {
+            ClientConfig {
+                client_kind: super::startup::CLIENT_KIND.to_owned(),
+                endpoints: vec![speaks.clone()],
+                channels,
+                max_payload_bytes: super::MAX_PAYLOAD_BYTES,
+            }
+        };
+        let mut store = HumanStore::open_in_memory(&human, StoreOptions::default()).expect("store");
+        store.add_channel_join(&firsts, 1).expect("the first's row");
+        let mut store = store.speaking_as(added.clone());
+        store
+            .add_channel_join(&own, 1)
+            .expect("the added one's row");
+        let side = super::side(
+            a.clone(),
+            a.clone(),
+            store,
+            config(&added, Vec::new()),
+            &human,
+        )
+        .expect("the side");
+        let mut taker = super::session::Session::new(side, || Some(true)).expect("a session");
+        let until = Instant::now() + Duration::from_secs(5);
+        assert_eq!(taker.open(until).await, super::session::Opening::Ready);
+
+        let sender = HumanStore::open_in_memory(&human, StoreOptions::default()).expect("store");
+        let side = super::side(
+            b.clone(),
+            b.clone(),
+            sender,
+            config(&human, vec![own.clone(), firsts.clone()]),
+            &human,
+        )
+        .expect("the side");
+        let mut poster = super::session::Session::new(side, || Some(true)).expect("a session");
+        let run = super::verbs::Run {
+            profile: "test",
+            json: false,
+            until,
+        };
+        for channel in [&own, &firsts] {
+            let verb = super::cli::Verb::Send {
+                conversation: ConversationKey::Channel(channel.clone()),
+                text: Some("a post".to_owned()),
+                pending: true,
+            };
+            let mut out = String::new();
+            super::verbs::run(&mut poster, &verb, &run, &mut out)
+                .await
+                .expect("posted");
+        }
+        poster.close().await;
+        taker.settle(until).await;
+        let unread = |channel: &ChannelId| {
+            taker
+                .model()
+                .conversations()
+                .iter()
+                .find(|c| c.key == ConversationKey::Channel(channel.clone()))
+                .map(|c| c.unread)
+        };
+        assert_eq!(unread(&own), Some(1), "its own stored join");
+        assert_eq!(unread(&firsts), None, "the first identity's is not joined");
+        taker.close().await;
+    }
+
+    /// STATE.md: the configuration's channels are the first identity's,
+    /// "Leave is not offered for one". A run speaking as the first
+    /// identity lists `general` as the configuration's; one speaking as an
+    /// added identity does not. Mutation: `side` without
+    /// `with_configured_channels` -- the first run's `general` is no
+    /// channel of the configuration.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_configurations_channels_are_the_sides_and_go_with_the_first_identity_alone() {
+        use interweave_human_ui_model::ChannelStanding;
+        use interweave_transport_api::ChannelId;
+        let (_dir, mut profile) = super::startup::tests::resolved(&[]);
+        super::startup::tests::add_identity(&profile, "added");
+        let general = ChannelId::parse("general").expect("a channel");
+        profile.channels = vec![general.clone()];
+        let standing = |profile: &super::startup::Profile| {
+            let store = super::startup::open_store(profile).expect("store");
+            let facade = super::facade(profile, store).expect("facade");
+            let session = super::session::Session::new(facade, || Some(false)).expect("a session");
+            session.model().channel_standing(&general)
+        };
+        assert_eq!(standing(&profile), Some(ChannelStanding::Settings));
+        let mut added = profile.clone();
+        super::startup::narrow(
+            &mut added,
+            &super::EndpointSelector::parse("added").expect("a selector"),
+        )
+        .expect("an added identity");
+        assert_eq!(standing(&added), Some(ChannelStanding::NotHeld));
     }
 
     #[tokio::test]
