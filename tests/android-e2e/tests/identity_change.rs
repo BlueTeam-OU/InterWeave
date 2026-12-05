@@ -790,7 +790,6 @@ fn create_identity(s: &mut Screens, stem: &str, known: &BTreeSet<String>) -> Str
     id
 }
 
-/// From Your identities, the identity at held place `row` opened.
 /// From an identity's page back to Your identities by its close control,
 /// focus on a row.
 fn to_list(s: &mut Screens) {
@@ -801,6 +800,7 @@ fn to_list(s: &mut Screens) {
     });
 }
 
+/// From Your identities, the identity at held place `row` opened.
 fn open_row(s: &mut Screens, row: usize) {
     passed(
         &s.press_control(&format!("identities-row:{row}"), &[], PATIENCE),
@@ -881,7 +881,6 @@ fn default_is_first(default: &OverlayDefault, first: &str) -> bool {
     }
 }
 
-/// The public text of the summary (the locked entry's text).
 /// The first identity put in front, by the switch when another is: the
 /// cases that read A's notice as the one in front start from it, whatever
 /// an earlier run left in front.
@@ -891,6 +890,7 @@ fn first_in_front(s: &mut Screens) {
     }
 }
 
+/// The public text of the summary (the locked entry's text).
 fn public_text() -> String {
     placeholder_en::text(Identities::locked_entry().text).to_owned()
 }
