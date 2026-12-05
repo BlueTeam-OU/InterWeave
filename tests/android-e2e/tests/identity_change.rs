@@ -151,9 +151,11 @@ fn a_remove_on_the_phone_deletes_the_key_file_the_overlay_entry_and_the_keystore
 /// the Undo whose write is made to fail (its second run). Each key over
 /// adb takes about 2.2 s on the A40 (measured 2026-12-05), and the
 /// snackbar lasts 6 s at the phone's accessibility timeout, so the run
-/// reached two stops before it went; the Undo's intent and focus are the
-/// view's (ui-slint
-/// `make_default_done_shows_its_undo_and_moves_focus_to_the_title`).
+/// reached two stops before it went. The Undo's intent and the title's
+/// focus after Make default are asserted in the view (ui-slint
+/// `make_default_done_shows_its_undo_and_moves_focus_to_the_title`), and
+/// focus on the overflow button after the Undo in the model (ui-model
+/// `focus_goes_to_the_pages_title_when_the_overflow_is_left_empty`).
 #[test]
 #[ignore = "a phone with the debug APK and an identity as default, ANDROID_SERIAL naming it; Creates an identity and Removes it"]
 fn make_default_on_the_phone_writes_the_default_and_takes_the_button_away() {
