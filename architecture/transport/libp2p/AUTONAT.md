@@ -412,8 +412,11 @@ rule 10 withholds left out. `ScopedCandidates` keeps, for each connection the
 runtime holds open, the latest such set: probeable strings alone, at
 most `MAX_HELD_PER_CONNECTION` of them, a later report replacing the
 earlier. The holders are bounded by the connections the runtime holds
-open. A connection stops holding at the Swarm's own `ConnectionClosed`
-and on no peer's word. The claims a connection holds are stamped again
+open. A connection stops holding at the Swarm's own `ConnectionClosed`,
+or sooner when its own next report has no probeable candidate: a peer's
+word can shorten its own connection's hold, which it could end by
+disconnecting, and never keeps one past that connection's close or
+touches another connection's. The claims a connection holds are stamped again
 on the runtime's tick, so a claim whose last holder closed ages from
 the last tick before the close: up to one runtime tick (`retry_tick`,
 one second by default) sooner than the rule's words. That tick is not
