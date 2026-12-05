@@ -9597,15 +9597,28 @@ the new key missing and was never drawn as running moves no focus
 replacement on Android (the design's §5 offers it there once Add and
 Remove are built in the Android app, which they are since #811 and
 #836, and on the first identity once Turn off and a start with the
-first identity off are built there too; rust-ui-dev-01's surface,
-which this note assigns to no one). The first identity is offered
-none there, by the switch above. Whether an added identity's Replace
-reaches a person on Android was not read by this note's writer:
-#838's description says the replacement is refused there, Android's
-roster holds the add factory a replacement's first step needs, and no
-test under the Android crates names a replacement; asked of
-rust-ui-dev-01 with this note. Until it is built and tested there the
-§13 replacement bullet is met on the desktop alone. Also owed: the
+first identity off are built there too). The first identity is
+offered none there, by the switch above. *An added identity's Replace
+reaches a person on Android, and nothing on Android tests it,* as
+Turn off did in the note of 2026-12-04: read, not run, by
+rust-ui-dev-01 (REPLY 01a2451d-f364) and by this note's writer on
+`main` at 3e37e22e3. The model offers Replace on an added identity
+whose key cannot be used wherever identity changes are on
+(`offers_replace`, `crates/human/ui-model/src/identities.rs`), which
+#836 turned on in the Android program; the Android service reports
+key problems; the hub and the facade pass every identity act with no
+gate on its kind; and Android's roster holds the add factory the
+replacement's first step asks for. So #838's description, that the
+replacement is refused on Android, holds of the first identity alone.
+Not traced by either reader: that the dialog and the progress pages
+are drawn on Android, and what a replacement stopped by the service's
+end leaves there. Asked of rust-ui-dev-01 with this note, after their
+j359: the test of the act crossing the hub to the roster and the run
+on a phone for an added identity, then the first identity's
+replacement there on Turn off and a start with the first identity off.
+Until then the §13 replacement bullet is met on the desktop alone, and
+built on Android for an added identity by inheritance, not by a
+decision of that surface. Also owed: the
 refused-replacement notice and the stored-joins clause, which
 ux-designer's open questions hold; and the design's own text, which
 `main` holds at an earlier state than the one #838 was built against
