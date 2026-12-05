@@ -535,6 +535,7 @@ class NetworkService : Service() {
         // or the newer relay's. The blocking wait is made outside the
         // lock and takes nothing ([Native.awaitNotices]), so a newer
         // relay's start does not wait on an older relay's wait.
+        var enqueued = 0
         val relay = synchronized(noticeLock) {
             val relay = Native.beginNotices()
             // [noticesPosted] is what this process asked the system to
@@ -553,17 +554,27 @@ class NetworkService : Service() {
             // change: in a new process nothing changes until an arrival,
             // and what a dead one left would stay while its identity is
             // read in a focused window.
-            post(manager, NoticePlan.parse(Native.noticesNow()), noticesPosted + shown)
+            enqueued = post(manager, NoticePlan.parse(Native.noticesNow()), noticesPosted + shown)
             relay
         }
         while (alive) {
+            // The system sheds an update of a package that enqueues
+            // faster than about five a second ("Shedding" in its log,
+            // several identities' news at once on the A40, 2026-12-05),
+            // and a shed update leaves a count behind. The runtime's plan
+            // is the notices as they are at the take, so a wait here
+            // loses nothing: changes meanwhile are one take
+            // (android-e2e identity_change.rs,
+            // several_identities_posting_at_once_shed_no_update).
+            if (enqueued > 0) Thread.sleep(enqueued * NOTICE_ENQUEUE_SPACING_MS)
+            enqueued = 0
             Native.awaitNotices(relay, NOTICE_WAIT_MS)
             val current = synchronized(noticeLock) {
                 // The take is refused to a superseded relay, so the
                 // change stays for the current one.
                 val plan = Native.waitNotices(relay, 0)
                 if (plan != null) {
-                    post(manager, NoticePlan.parse(plan), noticesPosted)
+                    enqueued = post(manager, NoticePlan.parse(plan), noticesPosted)
                     true
                 } else {
                     Native.noticesCurrent(relay)
@@ -576,32 +587,52 @@ class NetworkService : Service() {
             if (Native.noticesCurrent(relay)) {
                 for (tag in noticesPosted) manager.cancel(tag, MESSAGES_ID)
                 noticesPosted.clear()
+                noticesDrawn.clear()
             }
         }
     }
 
     /**
      * Post [plan], withdraw what [before] holds and it no longer does, and
-     * record what is posted in [noticesPosted]. Called with [noticeLock]
-     * held.
+     * record what is posted in [noticesPosted]; the number of posts made.
+     * Called with [noticeLock] held.
+     *
+     * An identity's notification already posted as the plan draws it is
+     * not posted again ([noticesDrawn]): each post counts towards the
+     * system's rate for the package, and every change re-posting every
+     * identity's would reach it with a few identities. It alerts nothing
+     * by itself (GROUP_ALERT_SUMMARY), so skipping it moves no alert
+     * (identity_change.rs, an_arrival_while_the_service_is_recreated_alerts_once
+     * and a_post_that_does_not_alert_stays_silent_across_a_service_stop_and_start).
+     * The summary is posted with every plan that has one: it carries the
+     * alert, and the system cancels it with the last child a person
+     * dismisses, which nothing here hears.
      */
-    private fun post(manager: NotificationManager, plan: NoticePlan, before: Set<String>) {
+    private fun post(manager: NotificationManager, plan: NoticePlan, before: Set<String>): Int {
         val now = HashSet<String>()
+        var posts = 0
         // Every identity notification is hidden on a locked screen
         // outright (NoticePlan.secret) and the group's summary, public,
         // is the one entry there, also with one identity held.
         for (item in plan.items) {
             val tag = if (item.identity.isEmpty()) SOLO_TAG else item.identity
             now.add(tag)
+            val drawn = "${item.secret}\u001f${item.title}\u001f${item.subtext ?: ""}"
+            if (tag in before && noticesDrawn[tag] == drawn) continue
             manager.notify(tag, MESSAGES_ID, identityNotice(item, plan.alert))
+            noticesDrawn[tag] = drawn
+            posts++
         }
         plan.summary?.let { summary ->
             now.add(SUMMARY_TAG)
             manager.notify(SUMMARY_TAG, MESSAGES_ID, summaryNotice(plan, summary))
+            posts++
         }
         for (tag in before - now) manager.cancel(tag, MESSAGES_ID)
         noticesPosted.clear()
         noticesPosted.addAll(now)
+        noticesDrawn.keys.retainAll(now)
+        return posts
     }
 
     /**
@@ -766,6 +797,20 @@ class NetworkService : Service() {
          * record of it across relays; read and written under [noticeLock].
          */
         private val noticesPosted = HashSet<String>()
+
+        /**
+         * What each posted identity notification draws (its visibility,
+         * title and sub-text), so an unchanged one is not posted again;
+         * kept with [noticesPosted], under [noticeLock].
+         */
+        private val noticesDrawn = HashMap<String, String>()
+
+        /**
+         * The wait after each post before the relay's next take: four a
+         * second, under the system's rate of five for a package's
+         * notifications, past which it sheds updates.
+         */
+        private const val NOTICE_ENQUEUE_SPACING_MS = 250L
 
         /** The group every identity's notification and their summary share. */
         private const val MESSAGES_GROUP = "org.interweave.human.MESSAGES"
