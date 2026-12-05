@@ -438,3 +438,54 @@ row and the row of 2026-11-28, whose present-tense Revisit clause now
 reads in the past and names this amendment; the digest entry; the index
 row; `clients/automated/AUTOMATED-CLIENT.md` §5; plan §28's
 carried-limits sentence.
+
+### Amendment 2026-12-05 — A public listener on the host of decision 5c is measured, TCP only
+
+Decision 5c, as amended on 2026-11-28, ended its sentence on SPIKE-004's
+carried limits with "a public listener and an interface change on real
+hardware are live there and nothing in this repository has measured
+either on that host". On 2026-12-05 SPIKE-004's public-VM row ran
+(#842, c70433c4d; `spikes/spike-004/public-vm/README.md`). That record
+names no host, by design: every address and host name in it is a
+placeholder, and it calls the relay's host "the second host". The
+review of the plan's §14 reading of the row asked whether that host
+was decision 5c's, in which case the sentence had gone stale on the
+day the row landed. architect-cto asked p2p-network-dev, who ran the
+row, and the answer of 2026-12-05 was yes: the record's second host is
+this decision's, and this record may say so citing the spike record by
+path.
+
+What the body now says, and how far:
+
+- the sentence is put in the past tense as true when written, and
+  points at the measurement;
+- the measurement: a throwaway profile with the relay and AutoNAT
+  server roles on, on the owner's word of 2026-11-29 for the row,
+  listened on the forwarded port and was reached over TCP by two
+  daemons of the first host across nine hours (two pairs of runs, the
+  second holding its connections for 8 h 50 min); the profile was
+  removed afterwards;
+- it is not decision 5c's mechanism. 5c composes no connectivity role
+  and the standing deployment's roles stay off; the run's roles are
+  ADR-0035's subject, and what the row is worth to SPIKE-004's limit is
+  the plan's §14 reading (narrowed, not discharged), not this record's;
+- whether that VM is "real hardware" in the carried limit's sense is
+  not established, and the body says so in those words;
+- by the spike record's "What was not measured" and its table of
+  ADR-0035's rules, the run measured no interface change and no
+  redial, read no unknown source at the listener (rule 5: no
+  unauthorized peer was tried and the relay records no per-peer count)
+  and sent no application message. So the five measurements the
+  amendment of 2026-12-04 lists as not run stand as listed, the
+  Revisit condition that waits for one of them is not met, and the
+  Security paragraph's "not claimed" for 5c is unchanged.
+
+Not established, by the same answer: whether the throwaway login that
+ran the relay was the two-host check's of 2026-11-29 or another, the
+fabric's coordinator having provisioned it. The body therefore names no
+account for the run, and the owner's words on accounts there
+(2026-11-28, 2026-12-02) are read as before.
+
+"No case here crosses a public path" became "no test case here": the
+sentence was about the test suites, and a spike record now does cross
+one.
