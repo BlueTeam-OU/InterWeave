@@ -13,7 +13,10 @@
 //! (`a_try_again_whose_view_cannot_be_read_moves_the_row_with_the_next_turn`);
 //! and on the commit of a Join's stored join, so a Join the session made
 //! whose row does not commit is driven
-//! (`a_join_whose_row_does_not_commit_is_left_and_told_failed`).
+//! (`a_join_whose_row_does_not_commit_is_left_and_told_failed`); and on a
+//! Leave's counts and its delete
+//! (`counts_that_cannot_be_read_refuse_the_leave`,
+//! `a_leave_the_store_refuses_changes_nothing`).
 //! It also holds a replacement's cut ([`REPLACE_CUT_VARIABLE`]): the
 //! process ends after a named point of the act, so a test reads what the
 //! next start finds.
@@ -52,6 +55,8 @@ struct Faults {
     share_record: Fault,
     own_view: Fault,
     join_commit: Fault,
+    leave_counts: Fault,
+    leave_delete: Fault,
     photo_delay: Duration,
     unreadable_photos: HashSet<String>,
     refused_rows: HashSet<RowId>,
@@ -76,6 +81,8 @@ pub(crate) enum Read {
     ShareRecord,
     OwnView,
     JoinCommit,
+    LeaveCounts,
+    LeaveDelete,
 }
 
 impl StoreFaults {
@@ -125,6 +132,18 @@ impl StoreFaults {
         self.set(|f| f.join_commit = fault);
     }
 
+    /// What the read of a Leave dialog's counts does from now: `Fail` is
+    /// a store that cannot count them.
+    pub fn set_leave_counts(&self, fault: Fault) {
+        self.set(|f| f.leave_counts = fault);
+    }
+
+    /// What a Leave's delete of the stored join and the pending posts
+    /// does from now: `Fail` is a store that refuses the transaction.
+    pub fn set_leave_delete(&self, fault: Fault) {
+        self.set(|f| f.leave_delete = fault);
+    }
+
     /// How long each photo read takes from now.
     pub fn set_photo_delay(&self, delay: Duration) {
         self.set(|f| f.photo_delay = delay);
@@ -171,6 +190,8 @@ impl StoreFaults {
             Read::ShareRecord => f.share_record,
             Read::OwnView => f.own_view,
             Read::JoinCommit => f.join_commit,
+            Read::LeaveCounts => f.leave_counts,
+            Read::LeaveDelete => f.leave_delete,
         };
         let guard = self.faults.lock().unwrap_or_else(PoisonError::into_inner);
         let (guard, _) = self

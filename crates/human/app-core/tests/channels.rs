@@ -24,10 +24,15 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use changes::{Admins, Data, Device, human, started};
 use interweave_human_app_core::test_hooks::{Fault, StoreFaults};
-use interweave_human_app_core::{Command, IdentityAct, Roster, Routed, Update};
-use interweave_human_store::{CHANNEL_JOIN_CAP, StoreOptions};
+use interweave_human_app_core::{
+    CHANGE_QUEUE_WAIT_MS, Command, IdentityAct, IdentityTold, Roster, Routed, Update,
+};
+use interweave_human_client_api::ClientEvent;
+use interweave_human_store::{CHANNEL_JOIN_CAP, RowId, StoreOptions};
 use interweave_human_transport_client::JOIN_WAIT_MS;
-use interweave_human_ui_model::JoinOutcome;
+use interweave_human_ui_model::{
+    CancelledPost, ConversationKey, JoinOutcome, LeaveCounts, LeaveEnding,
+};
 use interweave_transport_api::{ChannelId, EndpointId};
 
 type Held = Roster<Data, Admins>;
@@ -423,4 +428,459 @@ async fn a_join_with_no_session_is_refused_and_an_already_held_one_is_answered_w
     let told = join(&mut roster, &human(), &held, 0).await;
     assert_eq!(ended(&told, &human()), [(held, JoinOutcome::AlreadyJoined)]);
     assert!(device.joins_of(&human()).is_empty(), "nothing asked");
+}
+
+// --- Leave ---------------------------------------------------------------
+
+/// Leave `channel` as `identity`, pressed at `asked` and taken up at
+/// `now`, `told` pending posts confirmed: how it ended.
+async fn leave(
+    roster: &mut Held,
+    identity: &EndpointId,
+    channel: &ChannelId,
+    told: u64,
+    asked: u64,
+    now: u64,
+) -> LeaveEnding {
+    roster
+        .change(
+            IdentityAct::LeaveChannel {
+                identity: identity.clone(),
+                channel: channel.clone(),
+                told_pending: told,
+            },
+            asked,
+            now,
+        )
+        .await;
+    let told = roster.take_change_told();
+    let mut ends = told.into_iter().filter_map(|t| match t {
+        IdentityTold::LeaveEnded {
+            identity: e,
+            channel: c,
+            ending,
+        } if e == *identity && c == *channel => Some(ending),
+        _ => None,
+    });
+    let ending = ends.next().expect("told once");
+    assert!(ends.next().is_none(), "once");
+    ending
+}
+
+/// The counts of `channel`'s Leave dialog as `identity`.
+async fn counted(
+    roster: &mut Held,
+    identity: &EndpointId,
+    channel: &ChannelId,
+) -> Option<LeaveCounts> {
+    roster
+        .change(
+            IdentityAct::LeaveAsked {
+                identity: identity.clone(),
+                channel: channel.clone(),
+            },
+            0,
+            0,
+        )
+        .await;
+    roster
+        .take_change_told()
+        .into_iter()
+        .find_map(|t| match t {
+            IdentityTold::LeaveCount { counts, .. } => Some(counts),
+            _ => None,
+        })
+        .expect("told")
+}
+
+/// A post to `channel` as `identity`, committed pending: its row.
+async fn post(roster: &mut Held, identity: &EndpointId, channel: &ChannelId, now: u64) -> RowId {
+    let routed = roster
+        .execute(
+            identity,
+            Command::Send {
+                key: ConversationKey::Channel(channel.clone()),
+                draft: "pending".to_owned(),
+            },
+            now,
+        )
+        .await
+        .expect("held");
+    routed
+        .iter()
+        .flat_map(|(_, u)| u)
+        .find_map(|u| match u {
+            Update::Sent { row, .. } => Some(*row),
+            _ => None,
+        })
+        .expect("committed")
+}
+
+fn pending_of(device: &Device, identity: &EndpointId) -> usize {
+    device
+        .open(StoreOptions::default())
+        .handle_speaking_as(identity.clone())
+        .pending_outbound()
+        .expect("pending rows")
+        .len()
+}
+
+fn broadcasts_to(device: &Device, channel: &ChannelId) -> usize {
+    device
+        .log
+        .with(|s| s.broadcasts.iter().filter(|(_, c)| c == channel).count())
+}
+
+/// STATE.md: Leave "deletes the row and then ends the session's join".
+/// Done, the stored join is gone and the session is asked to leave.
+/// Mutation: no session leave -- none asked.
+#[tokio::test]
+async fn leave_deletes_the_row_then_asks_the_session_to_leave() {
+    let device = Device::new(0);
+    let news = ch("news");
+    device
+        .open(StoreOptions::default())
+        .add_channel_join(&news, 1)
+        .expect("a row");
+    let mut roster = device.roster(None);
+    started(&mut roster).await;
+    assert_eq!(
+        leave(&mut roster, &human(), &news, 0, 10, 10).await,
+        LeaveEnding::Done {
+            cancelled: Vec::new()
+        }
+    );
+    assert!(device.joined(&human()).is_empty(), "the row is gone");
+    for now in 11..14 {
+        roster.turn(now).await;
+    }
+    assert_eq!(leaves_of(&device, &human()), vec![news.clone()]);
+}
+
+/// STATE.md: the pending posts are cancelled by the Leave, in the row's
+/// transaction, with no undo; the facade cancels its own copy of each
+/// before its next tick, so no later tick attempts one, its cancel saying
+/// which may have reached the channel, and that report reaches no view --
+/// the model lets go of the rows the Leave names. Mutation (as run): no
+/// `client.cancel` -- the post attempted before is told as not reached,
+/// and the facade still holds it (the Remove dialog counts it).
+#[tokio::test]
+async fn leave_cancels_the_pending_posts_in_the_facade_too() {
+    let device = Device::new(0);
+    let news = ch("news");
+    device
+        .open(StoreOptions::default())
+        .add_channel_join(&news, 1)
+        .expect("a row");
+    // A post attempted before this process: its outcome is not known here,
+    // so it may have reached the channel (agreed amendment A1b).
+    let first = {
+        let mut before = device.roster(None);
+        post(&mut before, &human(), &news, 0).await
+    };
+    device
+        .open(StoreOptions::default())
+        .record_attempt(first, 1)
+        .expect("an attempt");
+    let mut roster = device.roster(None);
+    // Before any turn: no session, so neither is attempted now.
+    let second = post(&mut roster, &human(), &news, 0).await;
+    assert_eq!(pending_of(&device, &human()), 2);
+    let counts = counted(&mut roster, &human(), &news).await.expect("read");
+    assert_eq!((counts.pending, counts.may_have_reached), (2, 1));
+    assert_eq!(
+        leave(&mut roster, &human(), &news, 2, 0, 0).await,
+        LeaveEnding::Done {
+            cancelled: vec![
+                CancelledPost {
+                    row: first,
+                    may_have_reached: true
+                },
+                CancelledPost {
+                    row: second,
+                    may_have_reached: false
+                },
+            ]
+        }
+    );
+    assert_eq!(
+        pending_of(&device, &human()),
+        0,
+        "deleted in its transaction"
+    );
+    // The facade holds neither: the Remove dialog counts no post of them
+    // that may have reached.
+    roster.change(IdentityAct::RemoveAsked(human()), 0, 0).await;
+    assert!(
+        roster
+            .take_change_told()
+            .contains(&IdentityTold::RemoveCount {
+                identity: human(),
+                count: 0
+            }),
+        "the facade settled its copies"
+    );
+    let mut reported = 0;
+    for now in 1..30 {
+        let routed = roster.turn(now).await;
+        reported += routed
+            .iter()
+            .flat_map(|(_, u)| u)
+            .filter(|u| {
+                matches!(u, Update::Client(ClientEvent::Outbound(o)) if o.row == first || o.row == second)
+            })
+            .count();
+    }
+    assert_eq!(broadcasts_to(&device, &news), 0, "never attempted");
+    assert_eq!(reported, 0, "the Leave told them, no row's status did");
+    // Joined again, a new post goes out: nothing of the cancelled posts
+    // is held ahead of it in the channel's order.
+    join(&mut roster, &human(), &news, 30).await;
+    let routed = until_ended(&mut roster, &human(), 31).await;
+    assert!(matches!(
+        ended(&routed, &human()).as_slice(),
+        [(_, JoinOutcome::Joined { .. })]
+    ));
+    post(&mut roster, &human(), &news, 60).await;
+    for now in 61..80 {
+        roster.turn(now).await;
+    }
+    assert_eq!(broadcasts_to(&device, &news), 1, "the new post alone");
+}
+
+/// Design §7.3: with no session the delete is the whole act, and no later
+/// open joins the channel. Mutation: no session leave -- the facade still
+/// holds the row, and the open joins it.
+#[tokio::test]
+async fn leave_with_no_session_is_the_delete_alone() {
+    let device = Device::new(0);
+    let news = ch("news");
+    device
+        .open(StoreOptions::default())
+        .add_channel_join(&news, 1)
+        .expect("a row");
+    let mut roster = device.roster(None);
+    assert_eq!(
+        leave(&mut roster, &human(), &news, 0, 0, 0).await,
+        LeaveEnding::Done {
+            cancelled: Vec::new()
+        }
+    );
+    started(&mut roster).await;
+    assert!(device.leased(&human()).await, "the premise: open");
+    assert!(device.joins_of(&human()).is_empty(), "news not joined");
+    assert!(device.joined(&human()).is_empty());
+}
+
+/// Design §7.2, acceptance 9b: a Leave taken up at or past its bound from
+/// the press deletes nothing and ends `Failed`; its Try again, a new
+/// press, leaves. Mutation: the bound not checked -- done at once.
+#[tokio::test]
+async fn a_leave_taken_up_past_its_bound_deletes_nothing_and_ends_failed() {
+    let device = Device::new(0);
+    let news = ch("news");
+    device
+        .open(StoreOptions::default())
+        .add_channel_join(&news, 1)
+        .expect("a row");
+    let mut roster = device.roster(None);
+    started(&mut roster).await;
+    let late = 10 + CHANGE_QUEUE_WAIT_MS;
+    assert_eq!(
+        leave(&mut roster, &human(), &news, 0, 10, late).await,
+        LeaveEnding::Failed
+    );
+    assert_eq!(device.joined(&human()), vec![news.clone()], "kept");
+    assert!(matches!(
+        leave(&mut roster, &human(), &news, 0, late, late + 1).await,
+        LeaveEnding::Done { .. }
+    ));
+    assert!(device.joined(&human()).is_empty());
+}
+
+/// A Leave the store refuses changes nothing: the row and the pending
+/// post stay, no leave is asked, `Failed`. Mutation: the refusal ignored
+/// -- done.
+#[tokio::test]
+async fn a_leave_the_store_refuses_changes_nothing() {
+    let device = Device::new(0);
+    let news = ch("news");
+    device
+        .open(StoreOptions::default())
+        .add_channel_join(&news, 1)
+        .expect("a row");
+    let mut roster = device.roster(None);
+    let faults = Arc::new(StoreFaults::default());
+    roster
+        .side_mut(&human())
+        .expect("held")
+        .lay_store_faults(Arc::clone(&faults));
+    post(&mut roster, &human(), &news, 0).await;
+    faults.set_leave_delete(Fault::Fail);
+    assert_eq!(
+        leave(&mut roster, &human(), &news, 1, 0, 0).await,
+        LeaveEnding::Failed
+    );
+    started(&mut roster).await;
+    assert_eq!(device.joined(&human()), vec![news.clone()]);
+    assert!(leaves_of(&device, &human()).is_empty());
+    assert_eq!(joined_count(&device, &human(), &news), 1, "still joined");
+}
+
+/// STATE.md: Leave is offered for a channel the configuration does not
+/// name; the configuration decides where a stored join names it too. Its
+/// counts are not told and its Leave deletes nothing. Mutation: the
+/// configuration not checked -- counted and done.
+#[tokio::test]
+async fn a_leave_of_the_configurations_channel_is_refused_also_with_a_row() {
+    let device = Device::new(0);
+    let room = ch("room");
+    device
+        .open(StoreOptions::default())
+        .add_channel_join(&room, 1)
+        .expect("a row");
+    let mut roster = device.roster_desiring(None, vec![room.clone()]);
+    started(&mut roster).await;
+    assert_eq!(counted(&mut roster, &human(), &room).await, None);
+    assert_eq!(
+        leave(&mut roster, &human(), &room, 0, 10, 10).await,
+        LeaveEnding::Failed
+    );
+    assert_eq!(device.joined(&human()), vec![room.clone()], "kept");
+}
+
+/// STATE.md, A 2026-12-05: the dialog's counts are the channel's and the
+/// identity's -- an unread post, a pending one -- and where they cannot
+/// be counted none is told, so no dialog opens and nothing changes.
+/// Mutation: the counts' fault ignored -- counted.
+#[tokio::test]
+async fn counts_that_cannot_be_read_refuse_the_leave() {
+    let device = Device::new(0);
+    let news = ch("news");
+    device
+        .open(StoreOptions::default())
+        .add_channel_join(&news, 1)
+        .expect("a row");
+    let mut roster = device.roster(None);
+    let faults = Arc::new(StoreFaults::default());
+    roster
+        .side_mut(&human())
+        .expect("held")
+        .lay_store_faults(Arc::clone(&faults));
+    // Before the session opens: the post waits, never attempted.
+    post(&mut roster, &human(), &news, 0).await;
+    let counts = counted(&mut roster, &human(), &news).await.expect("read");
+    assert_eq!((counts.pending, counts.may_have_reached), (1, 0));
+    started(&mut roster).await;
+    device.publish(&news, 1).await;
+    for now in 3..8 {
+        roster.turn(now).await;
+    }
+    let counts = counted(&mut roster, &human(), &news).await.expect("read");
+    assert_eq!((counts.unread, counts.kept, counts.pending), (1, 0, 0));
+    faults.set_leave_counts(Fault::Fail);
+    assert_eq!(counted(&mut roster, &human(), &news).await, None);
+}
+
+/// STATE.md, A 2026-12-05: a Leave that would cancel more posts than the
+/// person was told is refused with nothing changed. Mutation: the told
+/// count not carried -- done, the post cancelled.
+#[tokio::test]
+async fn a_leave_with_more_pending_than_told_deletes_nothing() {
+    let device = Device::new(0);
+    let news = ch("news");
+    device
+        .open(StoreOptions::default())
+        .add_channel_join(&news, 1)
+        .expect("a row");
+    let mut roster = device.roster(None);
+    post(&mut roster, &human(), &news, 0).await;
+    assert_eq!(
+        leave(&mut roster, &human(), &news, 0, 0, 0).await,
+        LeaveEnding::MorePending
+    );
+    assert_eq!(pending_of(&device, &human()), 1);
+    assert_eq!(device.joined(&human()), vec![news.clone()]);
+}
+
+/// STATE.md: after a Leave no later post is stored for that identity --
+/// one still reaching its session, queued before the leave was answered,
+/// is dropped uncommitted -- while another identity that joined the
+/// channel takes it. Mutation: the Leave leaving the facade's row in
+/// place -- the post is committed under the identity that left.
+#[tokio::test]
+async fn after_a_leave_a_later_post_is_stored_nowhere_for_it_and_the_other_identity_takes_it() {
+    let device = Device::new(1);
+    let b = device.added(0);
+    let news = ch("news");
+    let store = device.open(StoreOptions::default());
+    store
+        .handle_speaking_as(human())
+        .add_channel_join(&news, 1)
+        .expect("a row");
+    store
+        .handle_speaking_as(b.clone())
+        .add_channel_join(&news, 1)
+        .expect("a row");
+    drop(store);
+    let mut roster = device.roster(None);
+    started(&mut roster).await;
+    assert!(matches!(
+        leave(&mut roster, &b, &news, 0, 10, 10).await,
+        LeaveEnding::Done { .. }
+    ));
+    // Before any tick polls the leave: the node still holds b's join.
+    device.publish(&news, 1).await;
+    for now in 11..20 {
+        roster.turn(now).await;
+    }
+    assert_eq!(device.unread_in(&human(), &news), 1, "the other takes it");
+    assert_eq!(device.unread_in(&b, &news), 0, "stored nowhere for b");
+    assert_eq!(
+        roster.side(&b).expect("held").client().dropped_not_joined(),
+        1,
+        "it reached b's session and was dropped"
+    );
+}
+
+/// human-client-ui.md §13: two identities that joined one channel each
+/// commit a post once, under each, and read it apart. Mutation: an
+/// identity's rows not given its client -- the second commits nothing.
+#[tokio::test]
+async fn two_identities_that_joined_one_channel_commit_a_post_once_each_and_read_it_apart() {
+    let device = Device::new(1);
+    let b = device.added(0);
+    let news = ch("news");
+    let store = device.open(StoreOptions::default());
+    store
+        .handle_speaking_as(human())
+        .add_channel_join(&news, 1)
+        .expect("a row");
+    store
+        .handle_speaking_as(b.clone())
+        .add_channel_join(&news, 1)
+        .expect("a row");
+    drop(store);
+    let mut roster = device.roster(None);
+    started(&mut roster).await;
+    device.publish(&news, 1).await;
+    let mut row = None;
+    for now in 3..10 {
+        for (identity, updates) in roster.turn(now).await {
+            for update in updates {
+                if let Update::Received(received) = update
+                    && identity == human()
+                {
+                    row = Some(received.row);
+                }
+            }
+        }
+    }
+    assert_eq!(device.unread_in(&human(), &news), 1);
+    assert_eq!(device.unread_in(&b, &news), 1);
+    roster
+        .execute(&human(), Command::MarkRead(row.expect("handed over")), 20)
+        .await;
+    assert_eq!(device.unread_in(&human(), &news), 0, "read under one");
+    assert_eq!(device.unread_in(&b, &news), 1, "the other unchanged");
 }

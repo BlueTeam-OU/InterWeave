@@ -2176,6 +2176,12 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
     /// A Remove pressed while a replacement runs is refused with nothing
     /// touched. The replacement's acts -- its dialog's counts, Replace,
     /// Finish replacing and the share-again list -- are [`replace`]'s.
+    ///
+    /// [`IdentityAct::LeaveAsked`] and [`IdentityAct::LeaveChannel`] are
+    /// the identity's side's ([`FacadeSide::change_alone`]); a Leave taken
+    /// up at or past [`CHANGE_QUEUE_WAIT_MS`] from the press deletes
+    /// nothing and ends `Failed`
+    /// (`a_leave_taken_up_past_its_bound_deletes_nothing_and_ends_failed`).
     pub async fn change(&mut self, act: IdentityAct, asked_at: u64, now: u64)
     where
         A: AssertingBinding,
@@ -2230,8 +2236,47 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
                 self.replace_act(act, now).await;
                 self.poll_removal(now);
             }
+            act @ (IdentityAct::LeaveAsked { .. } | IdentityAct::LeaveChannel { .. }) => {
+                self.leave_act(act, asked_at, now);
+            }
         }
         self.poll_list(now);
+    }
+
+    /// A Leave's counts or its Leave, carried out by the identity's side
+    /// ([`FacadeSide::change_alone`]: the bound from the press, the one
+    /// transaction, the cancels, then the session's leave). For an
+    /// identity not held, or one whose rows a Remove deleted, nothing is
+    /// counted and nothing deleted: told `None` and `Failed`, so no dialog
+    /// waits on an answer that is not coming.
+    fn leave_act(&mut self, act: IdentityAct, asked_at: u64, now: u64) {
+        let identity = match &act {
+            IdentityAct::LeaveAsked { identity, .. }
+            | IdentityAct::LeaveChannel { identity, .. } => identity.clone(),
+            _ => return,
+        };
+        let open = !self.closed.contains(&identity);
+        if let Some(side) = self.side_mut(&identity).filter(|_| open) {
+            side.change_alone(act, asked_at, now);
+            let told = side.take_change_told();
+            self.change_told.extend(told);
+            return;
+        }
+        self.change_told.push(match act {
+            IdentityAct::LeaveAsked { identity, channel } => IdentityTold::LeaveCount {
+                identity,
+                channel,
+                counts: None,
+            },
+            IdentityAct::LeaveChannel {
+                identity, channel, ..
+            } => IdentityTold::LeaveEnded {
+                identity,
+                channel,
+                ending: interweave_human_ui_model::LeaveEnding::Failed,
+            },
+            _ => return,
+        });
     }
 
     /// Start making `to` the default (cards §5.2, Make default and its

@@ -366,7 +366,9 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
             IdentityAct::RemoveAsked(_)
             | IdentityAct::Remove(_)
             | IdentityAct::MakeDefault(_)
-            | IdentityAct::SetEnabled { .. } => {}
+            | IdentityAct::SetEnabled { .. }
+            | IdentityAct::LeaveAsked { .. }
+            | IdentityAct::LeaveChannel { .. } => {}
         }
         self.poll_replace(now).await;
     }

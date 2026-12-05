@@ -15,7 +15,7 @@ use interweave_human_ui_model::{
     Intent, JoinOutcome, Leave, LeaveEnding, MigratedNotice, NotificationOpened, RemoveEnding,
     StartBusy, TrustInput, UiModel, UnlockFacts, ViewEvent, WindowEvent, WindowInput,
 };
-use interweave_transport_api::EndpointId;
+use interweave_transport_api::{ChannelId, EndpointId};
 
 use crate::facade::CANCELLED_CAP;
 use crate::protocol::{
@@ -468,6 +468,10 @@ pub struct ModelSide<S: Surface, O: Opener> {
     /// A replacement done, its switch to the new identity owed to the next
     /// [`Self::take_identity_acts`], which can send it.
     replaced_owed: Option<ReplacedOwed>,
+    /// The Leave acts sent and not yet told, each with its identity, its
+    /// channel and whether it asks the counts: a stop tells each failed
+    /// ([`Self::stopped`]). A model holds one Leave in hand at a time.
+    leaves: Vec<(EndpointId, ChannelId, bool)>,
 }
 
 /// A replacement done (`IdentityTold::Replaced`), as the switch owed for
@@ -532,6 +536,7 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
             migrated_unread_said: false,
             replace_names: Vec::new(),
             replaced_owed: None,
+            leaves: Vec::new(),
         }
     }
 
@@ -1093,6 +1098,30 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
             IdentityTold::DesiredChannels => {
                 self.add.desired_channels = true;
                 self.tell_add();
+            }
+            // The Leave's dialog and snackbar are its identity's model's,
+            // in front or behind: a switch since the press does not move
+            // them. The model lets go of the cancelled posts itself, so
+            // no cancel is applied for them here.
+            IdentityTold::LeaveCount {
+                identity,
+                channel,
+                counts,
+            } => {
+                self.leave_told(&identity, &channel, true);
+                if let Some(model) = self.model_of_mut(&identity) {
+                    model.leave_counted(&channel, counts);
+                }
+            }
+            IdentityTold::LeaveEnded {
+                identity,
+                channel,
+                ending,
+            } => {
+                self.leave_told(&identity, &channel, false);
+                if let Some(model) = self.model_of_mut(&identity) {
+                    model.leave_ended(&channel, &ending);
+                }
             }
             IdentityTold::ShareAgain { new, rows } => {
                 let rows: Vec<interweave_human_ui_model::ShareAgainEntry> = rows
@@ -1704,6 +1733,7 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
             self.exchange(held);
         }
         self.behind = behind;
+        self.leaves_failed();
         self.daemon_seen(Some(false));
     }
 
@@ -2355,19 +2385,83 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
         let command = match act {
             ChannelAct::Join(channel) => Command::JoinChannel(channel),
             ChannelAct::JoinAgain(channel) => Command::JoinAgain(channel),
-            // Not carried out by this build: no dialog opens, and
-            // `LeaveFailed` says nothing changed.
             ChannelAct::CountLeave(channel) => {
-                self.model.leave_counted(&channel, None);
+                self.leave_act(channel, None);
                 return;
             }
-            ChannelAct::Leave { channel, .. } => {
-                self.model.leave_ended(&channel, &LeaveEnding::Failed);
+            ChannelAct::Leave {
+                channel,
+                told_pending,
+            } => {
+                self.leave_act(channel, Some(told_pending));
                 return;
             }
         };
         self.in_flight.insert(InFlight::of(&command));
         commands.push(command);
+    }
+
+    /// A Leave's counts (`told_pending` `None`) or its Leave, as an act of
+    /// the identity in front: sent with the identity acts
+    /// ([`Self::take_identity_change_acts`]), which the root stamps with
+    /// the press's moment, the facade bounding the Leave from it. On a
+    /// root that changes no identity, or before the identities are named,
+    /// nothing is carried out: no dialog opens, and `LeaveFailed` says
+    /// nothing changed (`a_leave_on_a_root_that_changes_nothing_ends_failed`).
+    fn leave_act(&mut self, channel: ChannelId, told_pending: Option<u64>) {
+        let Some(identity) = self.identity.clone().filter(|_| self.add.changes) else {
+            match told_pending {
+                None => self.model.leave_counted(&channel, None),
+                Some(_) => self.model.leave_ended(&channel, &LeaveEnding::Failed),
+            }
+            return;
+        };
+        self.leaves
+            .push((identity.clone(), channel.clone(), told_pending.is_none()));
+        self.add.change_out.push(match told_pending {
+            None => IdentityAct::LeaveAsked { identity, channel },
+            Some(told_pending) => IdentityAct::LeaveChannel {
+                identity,
+                channel,
+                told_pending,
+            },
+        });
+    }
+
+    /// A Leave act told: no longer waited on.
+    fn leave_told(&mut self, identity: &EndpointId, channel: &ChannelId, counting: bool) {
+        if let Some(at) = self
+            .leaves
+            .iter()
+            .position(|(e, c, n)| e == identity && c == channel && *n == counting)
+        {
+            self.leaves.remove(at);
+        }
+    }
+
+    /// The model of `identity`, in front or behind.
+    fn model_of_mut(&mut self, identity: &EndpointId) -> Option<&mut UiModel> {
+        if self.identity.as_ref() == Some(identity) {
+            return Some(&mut self.model);
+        }
+        self.behind
+            .iter_mut()
+            .find(|(e, _)| e == identity)
+            .map(|(_, b)| &mut b.model)
+    }
+
+    /// The Leaves sent and not told, each told failed: no facade will
+    /// answer them (a stop), so no dialog waits on one.
+    fn leaves_failed(&mut self) {
+        for (identity, channel, counting) in std::mem::take(&mut self.leaves) {
+            if let Some(model) = self.model_of_mut(&identity) {
+                if counting {
+                    model.leave_counted(&channel, None);
+                } else {
+                    model.leave_ended(&channel, &LeaveEnding::Failed);
+                }
+            }
+        }
     }
 
     /// What the windowed mode asks to read, since the last turn: its
@@ -2782,6 +2876,81 @@ mod tests {
         );
         side.stopped();
         assert!(side.take_problems().is_empty(), "nothing was in flight");
+    }
+
+    /// A side whose model joined `x`, with Leave channel pressed on it.
+    fn leave_pressed(changes: bool) -> ModelSide<Scripted, Nothing> {
+        use interweave_human_ui_model::ChannelsInput;
+        let mut side = ModelSide::new(
+            Scripted(vec![ViewEvent::Channels(ChannelsInput::OpenLeave(x()))]),
+            Nothing,
+        );
+        let me = endpoint_id("human");
+        side.hold(std::slice::from_ref(&me), &me);
+        side.can_change(changes);
+        side.model.channels_listed(vec![(x(), 1)], Vec::new());
+        assert!(side.turn().is_empty(), "no command: an identity act");
+        side
+    }
+
+    fn leave_failed_shown(side: &ModelSide<Scripted, Nothing>) -> bool {
+        use interweave_human_ui_model::UiText;
+        side.model()
+            .channel_snackbar()
+            .is_some_and(|s| s.said.text == UiText::LeaveFailed && s.try_again)
+    }
+
+    /// A root that changes no identity carries out no Leave: no act is
+    /// sent, no dialog opens, and `LeaveFailed` says nothing changed, so
+    /// nothing waits on an answer. Mutation: the act sent whatever the
+    /// root -- no snackbar, the model counting for good.
+    #[test]
+    fn a_leave_on_a_root_that_changes_nothing_ends_failed() {
+        let mut side = leave_pressed(false);
+        assert!(side.take_identity_change_acts().is_empty());
+        assert!(side.model().leave_dialog().is_none());
+        assert!(leave_failed_shown(&side));
+    }
+
+    /// Leave channel is an act of the identity in front, its counts asked
+    /// first and the dialog's Leave carrying the pending count it showed;
+    /// what is told lands on that identity's model; a stop tells a Leave
+    /// still waiting failed. Mutations: the counts told not applied -- no
+    /// dialog; a stop leaving the Leave waiting -- no snackbar.
+    #[test]
+    fn a_leave_is_an_act_of_the_front_and_a_stop_ends_it_failed() {
+        use interweave_human_ui_model::{ChannelsInput, LeaveCounts};
+        let me = endpoint_id("human");
+        let mut side = leave_pressed(true);
+        assert_eq!(
+            side.take_identity_change_acts(),
+            vec![IdentityAct::LeaveAsked {
+                identity: me.clone(),
+                channel: x(),
+            }]
+        );
+        side.change_told(IdentityTold::LeaveCount {
+            identity: me.clone(),
+            channel: x(),
+            counts: Some(LeaveCounts {
+                pending: 2,
+                ..LeaveCounts::default()
+            }),
+        });
+        assert!(side.model().leave_dialog().is_some(), "the dialog opened");
+        side.surface_mut().0 = vec![ViewEvent::Channels(ChannelsInput::ConfirmLeave)];
+        let _ = side.turn();
+        assert_eq!(
+            side.take_identity_change_acts(),
+            vec![IdentityAct::LeaveChannel {
+                identity: me,
+                channel: x(),
+                told_pending: 2,
+            }]
+        );
+        assert!(!leave_failed_shown(&side), "control: waiting");
+        side.stopped();
+        assert!(leave_failed_shown(&side));
     }
 
     /// The service is the profile's: a stop reaches the identity behind

@@ -427,6 +427,34 @@ pub enum IdentityAct {
     /// Done on the share-again list of this new identity: every row of it
     /// goes (§5.4), told with [`IdentityTold::ShareAgain`].
     ShareAgainDone(EndpointId),
+    /// Leave channel on `channel` of this identity
+    /// (design/2026-12-03-channel-join-leave.md §7.2;
+    /// [`interweave_human_ui_model::ChannelAct::CountLeave`]): what its
+    /// dialog says is counted, told with [`IdentityTold::LeaveCount`].
+    LeaveAsked {
+        /// The identity.
+        identity: EndpointId,
+        /// The channel.
+        channel: ChannelId,
+    },
+    /// The Leave dialog's Leave on `channel` of this identity
+    /// ([`interweave_human_ui_model::ChannelAct::Leave`]): the stored join
+    /// and the pending posts to the channel deleted in one transaction,
+    /// then the facade's pending rows cancelled and the session's join
+    /// ended. An identity act and not a [`Command`] because §7.2 bounds it
+    /// from the press -- taken up at or past
+    /// [`crate::CHANGE_QUEUE_WAIT_MS`] it deletes nothing -- and only an
+    /// identity act carries the press's moment to the facade. Ends with
+    /// [`IdentityTold::LeaveEnded`], once.
+    LeaveChannel {
+        /// The identity.
+        identity: EndpointId,
+        /// The channel.
+        channel: ChannelId,
+        /// The pending posts the person was told of: a recount above it
+        /// deletes nothing.
+        told_pending: u64,
+    },
 }
 
 /// Where a Replace of an old identity stands, as its page shows it
@@ -630,6 +658,31 @@ pub enum IdentityTold {
     /// identity's Replace dialog says `KeyReplaceDesired` (identity-key
     /// §5.2). Told once, by a roster that replaces the first identity.
     DesiredChannels,
+    /// What the Leave dialog of `channel` says
+    /// ([`interweave_human_ui_model::UiModel::leave_counted`]): `None`
+    /// where it could not be counted, the channel is the configuration's,
+    /// or the identity is not held or its rows are gone -- no dialog then
+    /// opens and nothing changes (STATE.md, A 2026-12-05). Told once for
+    /// every [`IdentityAct::LeaveAsked`].
+    LeaveCount {
+        /// The identity.
+        identity: EndpointId,
+        /// The channel.
+        channel: ChannelId,
+        /// The counts.
+        counts: Option<interweave_human_ui_model::LeaveCounts>,
+    },
+    /// How a Leave of `channel` ended
+    /// ([`interweave_human_ui_model::UiModel::leave_ended`]): told once
+    /// for every [`IdentityAct::LeaveChannel`].
+    LeaveEnded {
+        /// The identity.
+        identity: EndpointId,
+        /// The channel.
+        channel: ChannelId,
+        /// How it ended.
+        ending: interweave_human_ui_model::LeaveEnding,
+    },
 }
 
 impl IdentityTold {
@@ -685,6 +738,17 @@ impl IdentityTold {
             Self::Replaced { .. } => "replaced",
             Self::ShareAgain { .. } => "the share-again list was read",
             Self::DesiredChannels => "the profile desires channels",
+            Self::LeaveCount {
+                counts: Some(_), ..
+            } => "the leave dialog's counts were read",
+            Self::LeaveCount { counts: None, .. } => "the leave dialog's counts were not read",
+            Self::LeaveEnded { ending, .. } => match ending {
+                interweave_human_ui_model::LeaveEnding::Done { .. } => "a channel was left",
+                interweave_human_ui_model::LeaveEnding::Failed => "leave refused, nothing changed",
+                interweave_human_ui_model::LeaveEnding::MorePending => {
+                    "leave refused, more posts waiting than told"
+                }
+            },
         }
     }
 }
