@@ -35,8 +35,9 @@ use crate::problem::ends_session;
 /// bound, as each is one command on the same session.
 pub const JOIN_WAIT_MS: u64 = OPEN_WAIT_MS;
 
-/// What [`TransportClient::join`](crate::TransportClient::join) answers at
-/// once.
+/// What [`TransportClient::join`](crate::TransportClient::join) and
+/// [`TransportClient::join_again`](crate::TransportClient::join_again)
+/// answer at once.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum JoinStarted {
     /// The configuration names the channel: joined already, whatever the
@@ -47,16 +48,22 @@ pub enum JoinStarted {
     /// already: joined, and no row is to be written.
     Held,
     /// The session is asked; the answer comes from
-    /// [`TransportClient::take_join_answers`](crate::TransportClient::take_join_answers).
+    /// [`TransportClient::take_join_answers`](crate::TransportClient::take_join_answers),
+    /// one per channel asked. A Try again pressed while one is on its way
+    /// asks nothing new: its answer is that one's.
     Asked,
 }
 
-/// Why [`TransportClient::join`](crate::TransportClient::join) refused
-/// before asking the session.
+/// Why [`TransportClient::join`](crate::TransportClient::join) or
+/// [`TransportClient::join_again`](crate::TransportClient::join_again)
+/// refused before asking the session.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum JoinError {
     /// The identity holds no ready session.
     NoSession,
+    /// Only `join_again`: no row of the identity holds the channel, so
+    /// there is nothing to join again; the person's Join is `join`.
+    NotARow,
 }
 
 /// Why a Join the session was asked for holds no join.
@@ -66,9 +73,10 @@ pub enum JoinRefusal {
     /// subscription table and load alike.
     Refused,
     /// No answer within [`JOIN_WAIT_MS`], an answer that could mean the
-    /// join was made, or the session ended under it. The client has
-    /// already asked the session to leave the channel, or the session's
-    /// end ended its joins.
+    /// join was made, or the session ended under it; or a Try again
+    /// joined after its row was left meanwhile. The client has already
+    /// asked the session to leave the channel, or the session's end ended
+    /// its joins.
     Lost,
 }
 
@@ -93,6 +101,15 @@ enum Why {
     /// open was on its way): a refusal of it is the open's, kept in
     /// [`Channels::refused`].
     Row,
+    /// The person's Try again of a refused row: answered by
+    /// [`Channels::take_answers`], and joined it leaves
+    /// [`Channels::refused`]. The row is committed already, so no commit
+    /// is owed.
+    Again,
+    /// A Try again whose row the caller deleted while it was on its way:
+    /// it holds the channel for nothing -- no post of it is committed, a
+    /// person's Join does not see it -- and a join it made is left.
+    Orphaned,
 }
 
 enum Joining {
@@ -155,7 +172,7 @@ impl Channels {
     pub(crate) fn admits(&mut self, channel: &ChannelId) -> bool {
         let admitted = self.configured.contains(channel)
             || self.rows.contains(channel)
-            || self.joining.contains_key(channel);
+            || self.holds_join(channel);
         if !admitted {
             self.dropped_not_joined = self.dropped_not_joined.saturating_add(1);
         }
@@ -194,10 +211,55 @@ impl Channels {
         if self.configured.contains(channel) {
             return Some(JoinStarted::Configured);
         }
-        if self.rows.contains(channel) || self.joining.contains_key(channel) {
+        if self.rows.contains(channel) || self.holds_join(channel) {
             return Some(JoinStarted::Held);
         }
         None
+    }
+
+    /// Whether a join on its way, or answered and waiting for its commit,
+    /// holds `channel`: every one but a Try again orphaned by a Leave.
+    fn holds_join(&self, channel: &ChannelId) -> bool {
+        match self.joining.get(channel) {
+            None
+            | Some(Joining::Asked {
+                why: Why::Orphaned, ..
+            }) => false,
+            Some(_) => true,
+        }
+    }
+
+    /// What the person's Try again of `channel` needs: `None` when the
+    /// session is to be asked -- a row whose join was refused, with no
+    /// Try again on its way.
+    pub(crate) fn again(&self, channel: &ChannelId) -> Result<Option<JoinStarted>, JoinError> {
+        if self.configured.contains(channel) {
+            return Ok(Some(JoinStarted::Configured));
+        }
+        if !self.rows.contains(channel) {
+            return Err(JoinError::NotARow);
+        }
+        if !self.refused.contains(channel) {
+            // Joined since it was refused, by a later open.
+            return Ok(Some(JoinStarted::Held));
+        }
+        if self.joining.contains_key(channel) {
+            // A refused row is joined by nothing but a Try again: this
+            // one's answer is the one on its way.
+            return Ok(Some(JoinStarted::Asked));
+        }
+        Ok(None)
+    }
+
+    pub(crate) fn ask_again(&mut self, channel: ChannelId, join: Membership, now: u64) {
+        self.joining.insert(
+            channel,
+            Joining::Asked {
+                since: now,
+                why: Why::Again,
+                join,
+            },
+        );
     }
 
     pub(crate) fn ask(&mut self, channel: ChannelId, join: Membership, now: u64) {
@@ -254,6 +316,11 @@ impl Channels {
             return Err(LeaveError::NotHeld);
         }
         self.refused.remove(channel);
+        if let Some(Joining::Asked { why, .. }) = self.joining.get_mut(channel) {
+            if *why == Why::Again {
+                *why = Why::Orphaned;
+            }
+        }
         Ok(())
     }
 
@@ -273,9 +340,7 @@ impl Channels {
         let to_leave = joined
             .iter()
             .filter(|c| {
-                !self.configured.contains(*c)
-                    && !self.rows.contains(*c)
-                    && !self.joining.contains_key(*c)
+                !self.configured.contains(*c) && !self.rows.contains(*c) && !self.holds_join(c)
             })
             .cloned()
             .collect();
@@ -339,6 +404,16 @@ impl Channels {
                     Why::Row => {
                         self.joining.remove(&channel);
                     }
+                    Why::Again => {
+                        self.joining.remove(&channel);
+                        self.refused.remove(&channel);
+                        self.answers.push((channel, Ok(())));
+                    }
+                    Why::Orphaned => {
+                        self.joining.remove(&channel);
+                        polled.to_leave.push(channel.clone());
+                        self.answers.push((channel, Err(JoinRefusal::Lost)));
+                    }
                 },
                 Err(e) => {
                     self.joining.remove(&channel);
@@ -352,7 +427,9 @@ impl Channels {
                     }
                     polled.session_ended |= ended;
                     match why {
-                        Why::Person => {
+                        // A refused Try again leaves its row refused, as
+                        // it was.
+                        Why::Person | Why::Again | Why::Orphaned => {
                             let refusal = if lost {
                                 JoinRefusal::Lost
                             } else {
@@ -391,7 +468,7 @@ impl Channels {
             .collect();
         for (channel, why) in asked {
             self.joining.remove(&channel);
-            if why == Why::Person {
+            if why != Why::Row {
                 self.answers.push((channel, Err(JoinRefusal::Lost)));
             }
         }
