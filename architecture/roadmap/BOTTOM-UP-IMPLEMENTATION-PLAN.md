@@ -9739,10 +9739,13 @@ not what these cases show.
   given as this note is written.
 - Make default's snackbar Undo by keys (acceptance 14a's second
   half): a key sent over adb took about 2.2 s on the A40 against the
-  snackbar's 6 s. The Undo's intent and focus are tested in the view
-  on the host
+  snackbar's 6 s. On the host the view's test shows the Undo's intent
   (`make_default_done_shows_its_undo_and_moves_focus_to_the_title`,
-  `crates/human/ui-slint/tests/identities.rs`) and on no phone.
+  `crates/human/ui-slint/tests/identities.rs`) and the model's shows
+  focus on the overflow button after it
+  (`focus_goes_to_the_pages_title_when_the_overflow_is_left_empty`,
+  `crates/human/ui-model/src/identity_default.rs`); no phone shows
+  either.
 - The Keystore alias's failed retirement (acceptance 13's last run):
   no seam fails it.
 - TalkBack (acceptance 23): waits on the accessibility tree (§21).
