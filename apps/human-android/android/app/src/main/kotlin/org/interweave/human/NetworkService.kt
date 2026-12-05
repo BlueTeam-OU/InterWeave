@@ -585,7 +585,10 @@ class NetworkService : Service() {
         // A superseded relay withdraws nothing: the tags are the newer one's.
         synchronized(noticeLock) {
             if (Native.noticesCurrent(relay)) {
-                for (tag in noticesPosted) manager.cancel(tag, MESSAGES_ID)
+                for (tag in noticesPosted) {
+                    manager.cancel(tag, MESSAGES_ID)
+                    noticesCancelled.add(tag)
+                }
                 noticesPosted.clear()
                 noticesDrawn.clear()
             }
@@ -621,6 +624,14 @@ class NetworkService : Service() {
      * (a dismissed child stays away from another identity's news and
      * comes back with its own).
      *
+     * A notification the system shows is trusted only when this process
+     * has not cancelled it since it last posted it ([noticesCancelled]):
+     * a cancel is carried out after it is asked, so the system can still
+     * list a notification whose withdrawal is on its way. A skip because
+     * the system shows the plan's drawing records that drawing, so a
+     * leftover of a dead process that the person then dismisses counts
+     * as dismissed.
+     *
      * The summary is posted with every plan that has one: it carries
      * the alert. A first post the system shed without showing is not
      * told apart from one the person dismissed, and is posted again only
@@ -648,8 +659,17 @@ class NetworkService : Service() {
             now.add(tag)
             val drawn = drawing(item.secret, item.title, item.subtext)
             val showing = shown[tag]
-            if (if (showing != null) showing == drawn else noticesDrawn[tag] == drawn) continue
+            val skip = if (showing != null) {
+                showing == drawn && tag !in noticesCancelled
+            } else {
+                noticesDrawn[tag] == drawn
+            }
+            if (skip) {
+                noticesDrawn[tag] = drawn
+                continue
+            }
             manager.notify(tag, MESSAGES_ID, identityNotice(item, plan.alert))
+            noticesCancelled.remove(tag)
             noticesDrawn[tag] = drawn
             posts++
         }
@@ -658,7 +678,10 @@ class NetworkService : Service() {
             manager.notify(SUMMARY_TAG, MESSAGES_ID, summaryNotice(plan, summary))
             posts++
         }
-        for (tag in before - now) manager.cancel(tag, MESSAGES_ID)
+        for (tag in before - now) {
+            manager.cancel(tag, MESSAGES_ID)
+            noticesCancelled.add(tag)
+        }
         noticesPosted.clear()
         noticesPosted.addAll(now)
         noticesDrawn.keys.retainAll(now)
@@ -841,6 +864,15 @@ class NetworkService : Service() {
          * kept with [noticesPosted], under [noticeLock].
          */
         private val noticesDrawn = HashMap<String, String>()
+
+        /**
+         * The identity notifications this process cancelled and has not
+         * posted since: the system may still list one whose cancel is on
+         * its way, which [post] then does not take as shown. One entry
+         * per tag this process withdrew and has not posted again (the
+         * identities' keys and the summary's); under [noticeLock].
+         */
+        private val noticesCancelled = HashSet<String>()
 
         /**
          * The wait after each post before the relay's next take: four a
