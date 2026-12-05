@@ -9668,7 +9668,10 @@ marked in place.
 *What ran, by #840's own record:* nine cases of
 `tests/android-e2e/tests/identity_change.rs` passed on the Samsung A40
 (API 30, One UI) with the debug APK built at f48e59769, each
-`#[ignore]`d on a host and run by hand. Acceptance 13's key half:
+`#[ignore]`d on a host and run by hand. The cases ran as they stood
+when #840 opened (6a97eada5, the app's code the same as at
+f48e59769), not as `main` holds them: what its reviews changed
+afterwards is the paragraph after the next. Acceptance 13's key half:
 the key file, the overlay entry and the Keystore alias gone across a
 restart
 (`a_remove_on_the_phone_deletes_the_key_file_the_overlay_entry_and_the_keystore_alias`).
@@ -9691,12 +9694,29 @@ And three of the notice relay
 
 *What the run found, fixed in #840:* with three identities' news at
 once the system shed an update and that identity's notification kept
-an old count. The relay in `NetworkService.kt` now waits after each
-take, 250 ms for each post it made, posts the summary with every
-plan, and leaves alone an identity's notification the system shows
-drawing what the plan draws;
-`post()`'s doc there states the rule. The third relay case failed
-before that change and passed after it.
+an old count. The relay in `NetworkService.kt` was changed at
+f48e59769 to wait after each take, 250 ms for each post it made, to
+post the summary with every plan, and to leave alone an identity's
+notification it had itself posted as the plan draws it. The third
+relay case failed before that change and passed after it.
+
+*What #840's reviews then changed, and what ran after them.* The
+relay's skip went from its own record to what the system shows, and
+the summary stopped cancelling on a tap, which by that commit's own
+account had cancelled the identities' notifications under it
+(d97158827); a notification the relay
+cancelled is posted again, and a skip records what it skipped
+(0954c249d). `post()`'s doc on `main` states the rule as those left
+it; the wait is unchanged. The opening case gained the assertion that
+a tap on the summary cancels no identity's notification, the two
+alert cases another way of counting an alert from the log, and a tenth case was written,
+`a_dismissed_childs_identity_stays_dismissed_until_its_own_news`.
+`post()`'s doc names those four as "Run on the A40 (2026-12-05)", and
+neither the tree nor #840's record says which commit that run
+installed. No record has the other six of the nine (Remove, Make
+default, the two of acceptance 16 and 17 as posted records, the
+dismissed last one, the shed case) run against the relay as `main`
+holds it.
 
 *How an arrival is made on a phone:* the phones' profiles trust no
 peer, so the cases count an arrival through a debug-only hook that
@@ -9726,13 +9746,10 @@ not what these cases show.
 - The Keystore alias's failed retirement (acceptance 13's last run):
   no seam fails it.
 - TalkBack (acceptance 23): waits on the accessibility tree (§21).
-- A tenth case, written during #840's review,
-  `a_dismissed_childs_identity_stays_dismissed_until_its_own_news`,
-  and the relay as the review's fixes left it: `post()`'s doc says
-  "Run on the A40 (2026-12-05)" and the tree holds no record of which
-  commit that run installed. Read here as run once on one phone at a
-  commit not recorded; the re-run at a named commit goes with the
-  Pixel's.
+- All ten cases against the relay as `main` holds it, at a named
+  commit: four are read here as run once on the A40 at a commit not
+  recorded and six as not run against it (the paragraph above). The
+  re-run goes with the Pixel's.
 - Seen once on the A40 and not reproduced: after a service stop and
   start, Your identities opened with focus on the app bar's card
   control and not on the page's title.
@@ -9775,7 +9792,8 @@ two; this note is the record it may name in its place.
 above; Turn off, Turn on and a start with the first identity off
 (rust-ui-dev-01's j359, the note of 2026-12-04); and the replacement
 (the note of 2026-12-05). Until the Pixel runs, every device clause
-here is met on one phone and one API level.
+that ran here ran on one phone and one API level, and six of the nine
+cases against a relay the reviews then changed.
 
 ### Record
 
