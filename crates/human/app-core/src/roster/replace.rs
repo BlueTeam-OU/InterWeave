@@ -248,12 +248,6 @@ impl<A> Replacing<A> {
         }
     }
 
-    /// Every kept record whose new identity `listed` holds leaves the
-    /// set: its lack ended.
-    pub(super) fn listed_ends_kept(&mut self, listed: impl Fn(&EndpointId) -> bool) {
-        self.kept.retain(|(_, new)| !listed(new));
-    }
-
     /// Whether a settle of the record of `old` by `new` ended with the
     /// record kept, its lack not ended since.
     pub(super) fn kept(&self, old: &EndpointId, new: &EndpointId) -> bool {
@@ -556,6 +550,36 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
                 marked: turned_off,
             },
         });
+    }
+
+    /// A list was read (STATE.md A 2026-12-05 (ii)): every kept record
+    /// whose new identity it holds leaves the kept set, its lack ended,
+    /// and a first identity told `ReplacedByUnknown` whose new identity it
+    /// holds is a finished replacement again, `ReplacedBy`, offering no
+    /// Replace. It needs the list alone, so a store that cannot be read at
+    /// that moment does not keep it from ending a lack
+    /// (`a_list_that_holds_the_new_identity_ends_the_lack_whatever_the_store`).
+    pub(super) fn list_holds(&mut self, listed: &dyn Fn(&EndpointId) -> bool)
+    where
+        A: AssertingBinding,
+    {
+        self.replacing.kept.retain(|(_, new)| !listed(new));
+        let back: Vec<(EndpointId, EndpointId)> = self
+            .replacing
+            .states
+            .iter()
+            .filter_map(|(old, state)| match state {
+                ReplaceState::ReplacedByUnknown { new } if listed(new) => {
+                    Some((old.clone(), new.clone()))
+                }
+                _ => None,
+            })
+            .collect();
+        for (old, new) in back {
+            if !self.replacing.names(&old) {
+                self.tell_replace(&old, ReplaceState::ReplacedBy { new });
+            }
+        }
     }
 
     /// Tell `old`'s state, kept as last told.

@@ -1076,6 +1076,7 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
         };
         self.facts = Some(facts.clone());
         self.change_told.push(IdentityTold::Profile(facts));
+        self.list_holds(&|id: &EndpointId| views.iter().any(|v| &v.endpoint == id));
         let Some(factory) = self.factory.as_ref() else {
             return;
         };
@@ -1141,8 +1142,8 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
         // pressed and the next open settle it, and no list sends its add
         // again until that lack ends
         // (`a_kept_settle_of_the_first_is_not_owed_again_by_a_list_this_run`,
-        // `a_kept_record_is_owed_again_once_its_lack_ended`).
-        self.replacing.listed_ends_kept(listed);
+        // `a_kept_record_is_owed_again_once_its_lack_ended`); the lack ended
+        // above (`list_holds`), before any store read.
         if records
             .iter()
             .any(|r| r.old == first && !listed(&r.new) && !self.replacing.kept(&first, &r.new))
