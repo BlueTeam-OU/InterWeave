@@ -2959,6 +2959,95 @@ mod tests {
             "the control: gone once silent for a TTL"
         );
     }
+
+    #[tokio::test]
+    async fn an_observed_claim_that_keeps_failing_leaves_the_retest_ladder_at_the_ttl() {
+        // SPIKE-004's public-VM run (2026-12-05, window B pair 2): two
+        // NAT'd peers asked the relay's server on the 30 s doubling
+        // ladder for fifteen minutes and then never again. The shape it
+        // held: an observed-only candidate (the peers listened on
+        // loopback), claimed once by Identify -- which re-emits only on
+        // a change -- and failing at every re-test. A bound public
+        // listener failing on the same ladder is the control.
+        let settings = settings();
+        let mut swarm = swarm_with_client(&settings);
+        let mut state = AutonatState::new(&settings).expect("builds");
+        let s1 = TransportIdentity::parse(S1).expect("valid");
+        let s2 = TransportIdentity::parse(S2).expect("valid");
+        let mut manager = trusting(&s1, &s2);
+        assert!(state.manager.add_server(s1.clone(), ServerSource::Static));
+        let observed = "/ip4/1.1.1.1/tcp/4001";
+        let bound = "/ip4/8.8.8.8/tcp/4001";
+        claim(&mut swarm, &observed.parse().expect("a literal"));
+        let _ = tick(&mut state, &mut swarm, &mut manager, bound, 0);
+        let mut counted = state.manager.candidates().to_vec();
+        counted.sort();
+        assert_eq!(counted, [observed.to_owned(), bound.to_owned()]);
+        let ttl = settings.success_evidence_ttl_ms;
+        // Production's shape: the runtime ticks every crate tick, and a
+        // re-test's failure arrives before the next one.
+        let mut fired = 0;
+        let mut observed_asks: Vec<u64> = Vec::new();
+        let mut bound_asks: Vec<u64> = Vec::new();
+        let mut now = 0;
+        while now < ttl + 10 * RETEST_CEILING_MS {
+            now += CRATE_TICK_MS;
+            for a in [observed, bound] {
+                if state.schedule.get(a).is_some_and(|t| t.due.is_none()) {
+                    tested(&mut swarm, a);
+                    let _ = rec(&mut state, a, &s1, ProbeOutcome::Unreachable, now);
+                }
+            }
+            now += CRATE_TICK_MS;
+            let observed_due = state
+                .schedule
+                .get(observed)
+                .and_then(|t| t.due)
+                .is_some_and(|(at, _)| at <= now);
+            let bound_due = state
+                .schedule
+                .get(bound)
+                .and_then(|t| t.due)
+                .is_some_and(|(at, _)| at <= now);
+            let before = state.retests(RetestReason::Retry);
+            let _ = tick(&mut state, &mut swarm, &mut manager, bound, now);
+            fired += state.retests(RetestReason::Retry) - before;
+            if observed_due
+                && state
+                    .schedule
+                    .get(observed)
+                    .is_some_and(|t| t.due.is_none())
+            {
+                observed_asks.push(now);
+            }
+            if bound_due && state.schedule.get(bound).is_some_and(|t| t.due.is_none()) {
+                bound_asks.push(now);
+            }
+            if now < ttl {
+                assert!(
+                    state.schedule.contains_key(observed),
+                    "alive before the TTL"
+                );
+            }
+        }
+        // The control: the bound listener, failing alike, is re-tested
+        // past the TTL at the ceiling's pace.
+        assert!(state.schedule.contains_key(bound));
+        let after: Vec<_> = bound_asks.iter().filter(|at| **at > ttl).collect();
+        assert!(
+            after.len() >= 9,
+            "control re-tests after the TTL: {after:?}"
+        );
+        // The finding: the observed claim aged out of the wrapper at the
+        // TTL, the schedule followed it, and nothing re-tests it.
+        assert!(!state.manager.candidates().contains(&observed.to_owned()));
+        assert!(!state.schedule.contains_key(observed));
+        assert!(fired > 0);
+        // Its re-tests: 30 s, 60 s, 2 min, 4 min, 5 min after each
+        // failure -- the run's five asks in fifteen minutes, then none.
+        eprintln!("observed re-tests at {observed_asks:?}, bound at {bound_asks:?}, ttl {ttl}");
+        assert_eq!(observed_asks.len(), 5);
+    }
     #[tokio::test]
     async fn a_refusal_at_the_send_is_reported_after_the_overflow_at_the_count_shrank() {
         // The round-3 shape: the count's overflow is this tick's, the
