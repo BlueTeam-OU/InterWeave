@@ -489,3 +489,14 @@ account for the run, and the owner's words on accounts there
 "No case here crosses a public path" became "no test case here": the
 sentence was about the test suites, and a spike record now does cross
 one.
+
+**Propagation.** Two texts carried the earlier state as a copy and are
+restated with this amendment: `AUTOMATED-CLIENT.md` §5, which said that
+what is measured on that host "is the fabric's record of one message
+each way", and the carried-limits sentence of the plan's §28, which
+said a second host "is unmeasured by this repository on two machines".
+Both now name the spike row beside the fabric's record; §5's "no case
+crosses two machines" stands, a spike record being no test case.
+`packaging/linux/DEPLOYING.md`'s sentence that nothing is measured on a
+public path is p2p-network-dev's text and was already behind the row
+when the row landed; it is reported to that role and not edited here.
