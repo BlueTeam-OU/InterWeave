@@ -893,6 +893,16 @@ mod tests {
         scoped.hold(reporter, [real.clone()]);
         scoped.prune_observed(3 * ttl, ttl);
         assert_eq!(scoped.candidates().collect::<Vec<_>>(), [real.to_string()]);
+        // Only probeable strings are held: a set of none holds nothing,
+        // and replaces what the connection held before.
+        assert_eq!(scoped.holding_connections(), 1);
+        scoped.hold(
+            reporter,
+            ["/ip4/10.0.0.1/tcp/4001"
+                .parse::<Multiaddr>()
+                .expect("a literal")],
+        );
+        assert_eq!(scoped.holding_connections(), 0);
     }
 
     type IdentifySwarm = libp2p::Swarm<libp2p::identify::Behaviour>;

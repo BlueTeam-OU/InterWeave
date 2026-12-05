@@ -3348,6 +3348,28 @@ mod tests {
         assert!(state.manager.candidates().is_empty());
     }
 
+    /// A `Received` for a connection the runtime does not hold open --
+    /// handled after its close -- records no holder, so nothing is left
+    /// for a close to release; the same report on an open connection is
+    /// the control.
+    #[tokio::test]
+    async fn a_report_on_a_connection_not_held_open_records_no_holder() {
+        let settings = settings();
+        let mut swarm = swarm_with_client(&settings);
+        let mut state = AutonatState::new(&settings).expect("builds");
+        let s1 = TransportIdentity::parse(S1).expect("valid");
+        let mut open = HashMap::new();
+        let gone = ConnectionId::new_unchecked(1);
+        report(&mut swarm, &mut state, &open, gone, CLAIM, 0);
+        let client = swarm.autonat_client_mut().expect("client");
+        assert_eq!(client.holding_connections(), 0);
+        let live = ConnectionId::new_unchecked(2);
+        open_to(&mut swarm, &mut open, live, &s1);
+        report(&mut swarm, &mut state, &open, live, CLAIM, 0);
+        let client = swarm.autonat_client_mut().expect("client");
+        assert_eq!(client.holding_connections(), 1);
+    }
+
     /// A reporter that stays connected cannot raise the live bound or
     /// crowd out the bound listener: one more connection than the bound
     /// each reports a distinct address, every one held across several
