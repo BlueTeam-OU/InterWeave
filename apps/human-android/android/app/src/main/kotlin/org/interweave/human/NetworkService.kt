@@ -625,13 +625,19 @@ class NetworkService : Service() {
      * (a dismissed child stays away from another identity's news and
      * comes back with its own).
      *
-     * A notification the system shows is trusted only when this process
-     * has not cancelled it since it last posted it ([noticesCancelled]):
-     * a cancel is carried out after it is asked, so the system can still
+     * A notification this process cancelled and has not posted since
+     * ([noticesCancelled]) is posted even when the system still lists
+     * it: a cancel is carried out after it is asked, so the system can
      * list a notification whose withdrawal is on its way. A skip because
      * the system shows the plan's drawing records that drawing, so a
      * leftover of a dead process that the person then dismisses counts
-     * as dismissed.
+     * as dismissed. No test reaches either: the first is a window of the
+     * notification service's own queue, milliseconds, below what a case
+     * driven over adb can place a step in; the second needs an arrival
+     * counted between a new process's start and the relay's first post
+     * (the counts start empty, so without one that post withdraws the
+     * leftover), which no case can time. Both rest on the reasoning
+     * here and on the review of #840 (round 2's risk and F7).
      *
      * The summary is posted with every plan that has one: it carries
      * the alert. A first post the system shed without showing is not
