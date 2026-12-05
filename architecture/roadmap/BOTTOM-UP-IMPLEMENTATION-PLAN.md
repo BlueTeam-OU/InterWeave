@@ -9567,8 +9567,11 @@ by name and none run by this note's writer.
   default (step 4) or on the first identity's turning off (step 5), a
   Make default and a Turn on or off are refused for every identity,
   one change at a time; a Turn of an identity the running replacement
-  names is refused at every step. This is new behaviour of the added
-  identity's replacement. #838 changed two more things of it: the
+  names is refused at every step
+  (`a_turn_or_make_default_is_refused_while_the_first_is_turned_off`,
+  which asks during step 5 and step 1; no case was found that asks a
+  Make default or a Turn while step 4 waits). This is new behaviour of
+  the added identity's replacement. #838 changed two more things of it: the
   confirmation's first line no longer says that messages sent to the
   old identity stop reaching the person (a first identity turned on
   again receives them; each case's own line says it, the Remove list
@@ -9579,10 +9582,9 @@ by name and none run by this note's writer.
   `crates/human/ui-model/src/identity_replace.rs`). A
   Replace is not refused because a Turn runs: the first identity's
   then ends unfinished at step 5
-  (`a_turn_or_make_default_is_refused_while_the_first_is_turned_off`,
-  `a_replace_of_the_first_while_its_turn_waits_ends_unfinished_at_step_five`).
-  The first case asks during step 5 and step 1; no case was found that
-  asks a Make default or a Turn while step 4 waits.
+  (`a_replace_is_taken_up_while_a_turn_runs`,
+  `a_replace_of_the_first_while_its_turn_waits_ends_unfinished_at_step_five`;
+  all three cases in `crates/human/app-core/tests/replacing.rs`).
 - **A root says whether it replaces the first identity, and only the
   desktop does.** The roster refuses the first identity's Replace
   unless its composition root asked for it, and the model offers none
