@@ -9108,7 +9108,9 @@ through its `human-client-ui.md` §13 bullet.
   Make default, the roster's cleaning and the count from the list
   by #836, on `main` from 2026-12-04 at bf4a5a28b, built and tested
   on the host and by its own record run on no phone as it merged.
-  The note of 2026-11-28 above has the count's tests.)
+  The note of 2026-11-28 above has the count's tests. From #840,
+  Remove's key half and Make default's first half ran on one phone,
+  the note of 2026-12-05 (ii) below.)
 - A notification that names its identity, the lock screen's one
   entry, and the opening that switches or opens the switcher: the
   model has them (`ui-model/src/identities.rs`) and no program calls
@@ -9122,7 +9124,9 @@ through its `human-client-ui.md` §13 bullet.
   #831. By that pull request's own record none of it had run on a
   phone as it merged and the notice relay in the Android program
   has no host test, so acceptance 16 and 17 stand unproved on a
-  device.)
+  device. From #840 their posted records and the opening ran on one
+  phone, the lock screen's draw on none: the note of 2026-12-05 (ii)
+  below.)
 - The command-line client: card set, card share, Accept, route
   delete and trust run as the first identity alone, `--endpoint`
   being taken by `send` and `listen`; no verb renames or moves; and
@@ -9652,6 +9656,126 @@ ux-designer's open questions hold; and the design's own text, which
 (#835, open as this note is written), so that until it merges a
 reader of `design/2026-10-24-identity-key.md` §5 on `main` does not
 find what the build draws.
+
+**2026-12-05 (ii), step 3 on Android: the device cases ran on one
+phone, the A40.** #840 (rust-ui-dev-01's j353, on `main` at
+5589faaf7) overtakes, for that phone, two clauses of the "Overtaken"
+marks under the close census's "Not built" bullets: that Remove and
+Make default ran on no phone, and that acceptance 16 and 17 of
+`design/2026-11-04-identities.md` stood unproved on a device. Both are
+marked in place.
+
+*What ran, by #840's own record:* nine cases of
+`tests/android-e2e/tests/identity_change.rs` passed on the Samsung A40
+(API 30, One UI) with the debug APK built at f48e59769, each
+`#[ignore]`d on a host and run by hand. Acceptance 13's key half:
+the key file, the overlay entry and the Keystore alias gone across a
+restart
+(`a_remove_on_the_phone_deletes_the_key_file_the_overlay_entry_and_the_keystore_alias`).
+Acceptance 14a's first half: the default written and the button gone
+(`make_default_on_the_phone_writes_the_default_and_takes_the_button_away`).
+Acceptance 16, as posted records and as the opening: one secret
+notification per identity with its name under one public summary that
+holds no count and no name, the last one dismissed taking the summary,
+a notification opening its identity and the collapsed group opening
+the switcher
+(`each_identity_with_news_has_its_own_secret_notification_under_one_public_summary`,
+`a_dismissed_last_notification_takes_the_summary_with_it`,
+`opening_a_notification_from_the_shade_opens_the_identity_or_the_switcher`).
+Acceptance 17, as posted records
+(`with_one_identity_held_its_notification_names_none_under_the_same_summary`).
+And three of the notice relay
+(`a_post_that_does_not_alert_stays_silent_across_a_service_stop_and_start`,
+`an_arrival_while_the_service_is_recreated_alerts_once`,
+`several_identities_posting_at_once_shed_no_update`).
+
+*What the run found, fixed in #840:* with three identities' news at
+once the system shed an update and that identity's notification kept
+an old count. The relay in `NetworkService.kt` now waits after each
+take, 250 ms for each post it made, posts the summary with every
+plan, and leaves alone an identity's notification the system shows
+drawing what the plan draws;
+`post()`'s doc there states the rule. The third relay case failed
+before that change and passed after it.
+
+*How an arrival is made on a phone:* the phones' profiles trust no
+peer, so the cases count an arrival through a debug-only hook that
+runs the hub's own rule and stores no row
+(`the_arrival_hook_counts_as_a_received_update_counts`,
+`crates/human/android-platform/src/hub.rs`); the release APK has no
+such hook. A network arrival reaching the hub on a phone is therefore
+not what these cases show.
+
+*Not run, carried by name to this stage's close.*
+
+- The Pixel 9a (API 37): none of the cases. The phone answered "No
+  route to host" from the build host through 2026-12-05. The cases
+  count an alert by a log line One UI writes, so what the Pixel gives
+  in its place is unknown until it runs.
+- The lock screen's draw, and the two lock-screen settings variants
+  (sensitive content shown or hidden, notifications on or off): the
+  cases read posted records under the phone's values as they stood.
+  Changing those settings on a test phone is the owner's word, not
+  given as this note is written.
+- Make default's snackbar Undo by keys (acceptance 14a's second
+  half): a key sent over adb took about 2.2 s on the A40 against the
+  snackbar's 6 s. The Undo's intent and focus are tested in the view
+  on the host
+  (`make_default_done_shows_its_undo_and_moves_focus_to_the_title`,
+  `crates/human/ui-slint/tests/identities.rs`) and on no phone.
+- The Keystore alias's failed retirement (acceptance 13's last run):
+  no seam fails it.
+- TalkBack (acceptance 23): waits on the accessibility tree (§21).
+- A tenth case, written during #840's review,
+  `a_dismissed_childs_identity_stays_dismissed_until_its_own_news`,
+  and the relay as the review's fixes left it: `post()`'s doc says
+  "Run on the A40 (2026-12-05)" and the tree holds no record of which
+  commit that run installed. Read here as run once on one phone at a
+  commit not recorded; the re-run at a named commit goes with the
+  Pixel's.
+- Seen once on the A40 and not reproduced: after a service stop and
+  start, Your identities opened with focus on the app bar's card
+  control and not on the page's title.
+
+*The relay's standing risks, from #840's four blind reviews, none
+settled by a test.* `post()`'s doc cites that review for the first
+two; this note is the record it may name in its place.
+
+- A notification this process cancelled is posted again even when the
+  system still lists it, and a skip records what it skipped, so that a
+  dead process's leftover the person dismisses stays dismissed. No
+  case reaches either on purpose: the first is a window of
+  milliseconds in the system's own queue, the second needs an arrival
+  between a new process's start and the relay's first post. The
+  re-creation case may cross the first by chance, which only a run
+  that logs the branch would show.
+- A tap on an identity's notification, which the system then cancels,
+  is read as shown until the cancel lands and so as dismissed after
+  it. That is the person's own act and agrees with the design's §9; no
+  case checks it.
+- A first post the system sheds without showing is not told apart from
+  one the person dismissed, and comes back with that identity's next
+  change alone. The platform's rate sheds updates of a notification
+  already posted, as the review read it; One UI is not checked.
+- After Clear all, a change that is not news posts the summary with no
+  identity's notification under it. How API 30 draws that is not
+  checked.
+- The wait is after a take, and one take posts every identity's
+  notification and the summary together. The one measurement that
+  this stays under the system's rate is three identities on the A40;
+  the case at the bound of identities is not written.
+- The cases' own reads: the shade is cut from InterWeave's header to
+  the next header, so an item below it that has none would be read as
+  InterWeave's; the log is read from a buffer that can rotate in a
+  long case; a filtered notification dump may still print other apps'
+  group and record keys in some sections; and a Make default case that
+  fails midway leaves the default on the identity it created.
+
+*Still owed for step 3 on Android before this stage closes:* the items
+above; Turn off, Turn on and a start with the first identity off
+(rust-ui-dev-01's j359, the note of 2026-12-04); and the replacement
+(the note of 2026-12-05). Until the Pixel runs, every device clause
+here is met on one phone and one API level.
 
 ### Record
 
