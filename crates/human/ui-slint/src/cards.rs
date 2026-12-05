@@ -2032,6 +2032,9 @@ impl View {
         // after the line they follow and are no stop of their own; every
         // other line is focused when its stop ends there (section 8;
         // `a_replaced_first_identitys_block_reads_replaced_by_and_offers_nothing`).
+        // `KeyReplacedBy` still takes focus where a marked record's settle
+        // ends on it, and Tab passes it once focus has left
+        // (`a_marked_settle_ending_added_focuses_replaced_by_and_tab_passes_it`).
         let before: Vec<crate::generated::KeyLineShown> = block
             .map(|b| {
                 b.before
@@ -2042,6 +2045,7 @@ impl View {
                             l.said.text,
                             UiText::KeyReplaceTrustFullRemove | UiText::KeyReplacedBy
                         ),
+                        focus_only: l.said.text == UiText::KeyReplacedBy,
                     })
                     .collect()
             })

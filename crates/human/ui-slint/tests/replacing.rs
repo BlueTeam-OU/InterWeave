@@ -865,3 +865,51 @@ fn a_replaced_first_identitys_block_reads_replaced_by_and_offers_nothing() {
         "no Replace reached: {passed:?}"
     );
 }
+
+/// §8's row for a finished first identity's record, acceptance 47 (b): a
+/// settle started by Replace that ends `added` or `unchanged` puts focus
+/// on `KeyReplacedBy`, which is not a Tab stop once focus leaves it: Tab
+/// goes on to the page's next control, and a full round of Tab from the
+/// title never lands on it again. Mutations: the line drawn as plain text
+/// (`focus_only` false) -- focus never reaches it; drawn as a stop (Tab
+/// navigation left on) -- the round lands on it.
+#[test]
+fn a_marked_settle_ending_added_focuses_replaced_by_and_tab_passes_it() {
+    let (mut view, mut model) = paged(
+        "a",
+        OwnKey::Unusable(KeyProblem::Missing),
+        Some(&KeyProblem::Missing),
+    );
+    let ids = model.identities_mut();
+    ids.replace_told(&key("a"), ReplaceStanding::ReplacedBy { new: key("b") });
+    ids.replace_told(&key("a"), ReplaceStanding::Running);
+    turn(&mut view, &mut model);
+    model
+        .identities_mut()
+        .replace_told(&key("a"), ReplaceStanding::ReplacedBy { new: key("b") });
+    turn(&mut view, &mut model);
+    settle();
+    assert_eq!(focus_id(&view), "own-key-before:0", "KeyReplacedBy focused");
+
+    press(&view, Key::Tab);
+    slint::platform::update_timers_and_animations();
+    let next = focus_id(&view);
+    assert!(
+        !next.starts_with("own-key-before"),
+        "Tab leaves the line: {next}"
+    );
+    let mut passed = vec![next];
+    for _ in 0..30 {
+        press(&view, Key::Tab);
+        slint::platform::update_timers_and_animations();
+        let on = focus_id(&view);
+        if passed.contains(&on) {
+            break;
+        }
+        passed.push(on);
+    }
+    assert!(
+        !passed.iter().any(|s| s.starts_with("own-key-before")),
+        "KeyReplacedBy is no stop once left: {passed:?}"
+    );
+}
