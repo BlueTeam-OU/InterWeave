@@ -9668,10 +9668,12 @@ marked in place.
 *What ran, by #840's own record:* nine cases of
 `tests/android-e2e/tests/identity_change.rs` passed on the Samsung A40
 (API 30, One UI) with the debug APK built at f48e59769, each
-`#[ignore]`d on a host and run by hand. The cases ran as they stood
-when #840 opened (6a97eada5, the app's code the same as at
-f48e59769), not as `main` holds them: what its reviews changed
-afterwards is the paragraph after the next. Acceptance 13's key half:
+`#[ignore]`d on a host and run by hand. That record names the APK's
+commit and not the cases'. They are read here as no later than the
+head #840 opened at (6a97eada5, the app's code the same as at
+f48e59769, the nine names as that record gives them), not as `main`
+holds them: what its reviews changed afterwards is the paragraph
+after the next. Acceptance 13's key half:
 the key file, the overlay entry and the Keystore alias gone across a
 restart
 (`a_remove_on_the_phone_deletes_the_key_file_the_overlay_entry_and_the_keystore_alias`).
