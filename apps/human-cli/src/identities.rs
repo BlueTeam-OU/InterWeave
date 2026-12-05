@@ -868,3 +868,258 @@ pub(crate) fn run_remove(
     let ending = runtime.block_on(remove(&binding, target, &mut local, &Monotonic::new()));
     remove_outcome(ending, target.id(), json)
 }
+
+// ---- identities rename ----------------------------------------------------
+//
+// PLACEHOLDER TEXT: every sentence this section prints or refuses with is
+// a placeholder: its English is ux-designer's to place and
+// language-culture's to read (architect-cto's REPLY 01a24522; the CLI
+// keeps no register of placeholders, so this banner is it). The tokens (`renamed`, `unchanged`,
+// `authored`, `alias_taken`, ...) are the contract's own.
+
+use std::fmt::Write as _;
+
+use interweave_local_client_api::{AdminBinding, AliasChange, AliasRefusal};
+
+/// How the alias half of `identities rename` ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum AliasEnding {
+    /// The daemon renamed it, or its list shows the new alias after an
+    /// answer that was lost (`an_unknown_set_alias_is_read_from_the_list`).
+    Renamed,
+    /// The alias was the one asked for: nothing written, and a success.
+    Unchanged,
+    /// Refused by the daemon, in its order; nothing written.
+    Refused(AliasRefusal),
+    /// The daemon knows no such endpoint; nothing written.
+    EndpointUnknown,
+    /// No daemon answered; nothing was sent.
+    Unreachable,
+    /// The admin connection could not be used for another reason; nothing
+    /// was sent.
+    NotAsked,
+    /// The call went out and its outcome is not known: Internal, any other
+    /// error, or no answer within the wait, and the list read after it did
+    /// not show the new alias for this endpoint. Never "not renamed": a
+    /// list that lacks the id or cannot be read says nothing
+    /// (`an_unknown_set_alias_is_read_from_the_list`).
+    NotKnown,
+}
+
+/// Send `admin.endpoints.set_alias` for `endpoint`, once, and say how it
+/// ended. A refusal is the daemon's own: no check is made here whether
+/// the identity is authored, since the daemon orders `EndpointUnknown`
+/// before `authored`. An outcome that is not known is read back from
+/// `admin.endpoints.list` and upgraded to [`AliasEnding::Renamed`] only
+/// when that list shows the endpoint with the new alias; it is never
+/// retried (`an_unknown_set_alias_is_read_from_the_list`).
+pub(crate) async fn rename_alias<A: AdminBinding>(
+    binding: &A,
+    endpoint: &EndpointId,
+    alias: &str,
+    clock: &impl Clock,
+) -> AliasEnding {
+    let opened = within(clock, binding.admin([AdminCapability::Endpoints].into())).await;
+    let port = match opened {
+        Some(Ok(port)) => port,
+        Some(Err(TransportError::BackendUnavailable)) => return AliasEnding::Unreachable,
+        Some(Err(_)) | None => return AliasEnding::NotAsked,
+    };
+    let asked = within(
+        clock,
+        port.set_endpoint_alias(endpoint.clone(), alias.to_owned()),
+    )
+    .await;
+    match asked {
+        Some(Ok(AliasChange::Renamed)) => return AliasEnding::Renamed,
+        Some(Ok(AliasChange::Unchanged)) => return AliasEnding::Unchanged,
+        Some(Ok(AliasChange::Refused { reason, .. })) => return AliasEnding::Refused(reason),
+        Some(Err(TransportError::EndpointUnknown)) => return AliasEnding::EndpointUnknown,
+        Some(Err(_)) | None => {}
+    }
+    // Unknown: read the list on a connection of its own, since the one the
+    // call went out on may be what failed.
+    let listed = within(clock, async {
+        let port = binding.admin([AdminCapability::Endpoints].into()).await?;
+        port.leases().await
+    })
+    .await;
+    match listed {
+        Some(Ok(rows))
+            if rows
+                .iter()
+                .any(|r| &r.endpoint == endpoint && r.alias.as_deref() == Some(alias)) =>
+        {
+            AliasEnding::Renamed
+        }
+        _ => AliasEnding::NotKnown,
+    }
+}
+
+/// How a whole `identities rename` ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum RenameEnding {
+    /// Done: the alias half (if asked) and the card half (if asked).
+    Done {
+        alias: Option<AliasEnding>,
+        card: bool,
+    },
+    /// The alias half ended in anything but `Renamed` or `Unchanged`: the
+    /// card was not written.
+    AliasStopped(AliasEnding),
+    /// The card alone was asked and failed, by `card set`'s own class: a
+    /// store that cannot be used exits 5 as `card set` does
+    /// (`a_card_failing_after_the_alias_is_its_own_ending`).
+    CardFailed(Failure),
+    /// The alias is as asked (`Renamed` or `Unchanged`) and the card was
+    /// not written: exit 9 whatever the card's class, since the alias did
+    /// change.
+    AliasOnly { alias: AliasEnding, why: String },
+}
+
+/// Run `identities rename`: `alias` first, then `card` (a closure that
+/// writes the identity's own card as `card set` does, and answers its
+/// failure when it cannot). The card is not written after an alias that did not end
+/// `Renamed` or `Unchanged` (`a_refused_alias_leaves_the_card_unwritten`).
+pub(crate) async fn rename<A, F, Fut>(
+    binding: &A,
+    endpoint: &EndpointId,
+    alias: Option<&str>,
+    card: Option<F>,
+    clock: &impl Clock,
+) -> RenameEnding
+where
+    A: AdminBinding,
+    F: FnOnce() -> Fut,
+    Fut: Future<Output = Result<(), Failure>>,
+{
+    let alias = match alias {
+        Some(alias) => {
+            let ending = rename_alias(binding, endpoint, alias, clock).await;
+            if !matches!(ending, AliasEnding::Renamed | AliasEnding::Unchanged) {
+                return RenameEnding::AliasStopped(ending);
+            }
+            Some(ending)
+        }
+        None => None,
+    };
+    let written = match card {
+        Some(write) => match write().await {
+            Ok(()) => true,
+            Err(why) => {
+                return match alias {
+                    Some(alias) => RenameEnding::AliasOnly {
+                        alias,
+                        why: why.message().to_owned(),
+                    },
+                    None => RenameEnding::CardFailed(why),
+                };
+            }
+        },
+        None => false,
+    };
+    RenameEnding::Done {
+        alias,
+        card: written,
+    }
+}
+
+/// The token a rename's ending is printed by. No daemon has none: like
+/// `identities create` and `remove`, it prints no line and exits 3
+/// (`each_rename_ending_prints_its_token_and_exits_by_its_class`).
+const fn rename_token(ending: &RenameEnding) -> &'static str {
+    match ending {
+        RenameEnding::Done { .. } => "renamed",
+        RenameEnding::AliasStopped(AliasEnding::Refused(_) | AliasEnding::EndpointUnknown) => {
+            "refused"
+        }
+        RenameEnding::AliasStopped(AliasEnding::NotKnown) => "not_known",
+        RenameEnding::AliasStopped(_) | RenameEnding::CardFailed(_) => "failed",
+        RenameEnding::AliasOnly { .. } => "alias_only",
+    }
+}
+
+const fn alias_word(ending: AliasEnding) -> &'static str {
+    match ending {
+        AliasEnding::Unchanged => "unchanged",
+        _ => "renamed",
+    }
+}
+
+/// What `identities rename` prints for `ending`, and its exit: done 0;
+/// refused (by the daemon, or an unknown endpoint) and not asked 1; a
+/// card that failed alone by its own class, as `card set` exits; no daemon
+/// 3; alias not known 8; alias set and card not written 9
+/// (`each_rename_ending_prints_its_token_and_exits_by_its_class`).
+/// PLACEHOLDER TEXT throughout.
+pub(crate) fn rename_outcome(ending: &RenameEnding, endpoint: &EndpointId, json: bool) -> Outcome {
+    let id = endpoint.as_str();
+    let alias_field = match ending {
+        RenameEnding::Done { alias, .. } => alias.map(alias_word),
+        RenameEnding::AliasOnly { alias, .. } => Some(alias_word(*alias)),
+        RenameEnding::AliasStopped(AliasEnding::Refused(r)) => Some(r.as_str()),
+        RenameEnding::AliasStopped(AliasEnding::EndpointUnknown) => Some("endpoint_unknown"),
+        RenameEnding::AliasStopped(AliasEnding::NotKnown) => Some("not_known"),
+        _ => None,
+    };
+    let card_field = match ending {
+        RenameEnding::Done { card: true, .. } => "written",
+        _ => "not_written",
+    };
+    let result = match ending {
+        RenameEnding::Done { .. } => Ok(()),
+        RenameEnding::AliasStopped(AliasEnding::Refused(reason)) => Err(Failure::Refused(format!(
+            "identity {id} was not renamed, and nothing was written: the daemon refused the \
+             alias: {}",
+            reason.as_str()
+        ))),
+        RenameEnding::AliasStopped(AliasEnding::EndpointUnknown) => Err(Failure::Refused(format!(
+            "identity {id} was not renamed, and nothing was written: the daemon does not know \
+             that endpoint"
+        ))),
+        RenameEnding::AliasStopped(AliasEnding::Unreachable) => {
+            return Failure::Unreachable(format!(
+                "no daemon answered, so identity {id} was not renamed and nothing was written"
+            ))
+            .into();
+        }
+        RenameEnding::AliasStopped(AliasEnding::NotAsked) => Err(Failure::Refused(format!(
+            "identity {id} was not renamed, and nothing was written: the daemon's admin \
+             connection could not be used"
+        ))),
+        RenameEnding::AliasStopped(AliasEnding::NotKnown) => Err(Failure::Unknown(format!(
+            "whether identity {id}'s alias was renamed is not known, and its card was not \
+             written; run identities rename again: an alias already renamed answers unchanged"
+        ))),
+        // Not an ending `rename` stops on; told as a refusal if one is
+        // passed here all the same.
+        RenameEnding::AliasStopped(AliasEnding::Renamed | AliasEnding::Unchanged) => {
+            Err(Failure::Refused("the rename did not finish".to_owned()))
+        }
+        RenameEnding::CardFailed(failure) => Err(failure.clone()),
+        RenameEnding::AliasOnly { alias, why } => Err(Failure::AliasOnly(format!(
+            "identity {id}'s alias is {} and its card was not written: {why}",
+            alias_word(*alias)
+        ))),
+    };
+    let out = if json {
+        output::json_line(&json!({
+            "ending": rename_token(ending),
+            "endpoint": id,
+            "alias": alias_field,
+            "card": card_field,
+        }))
+    } else if let RenameEnding::Done { alias, card } = ending {
+        let mut lines = format!("renamed {id}\n");
+        if let Some(alias) = alias {
+            let _ = writeln!(lines, "alias {}", alias_word(*alias));
+        }
+        if *card {
+            lines.push_str("card written\n");
+        }
+        lines
+    } else {
+        String::new()
+    };
+    Outcome { out, result }
+}

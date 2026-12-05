@@ -130,6 +130,7 @@ fn intents(view: &mut View, model: &mut UiModel) -> Vec<Intent> {
                 }
                 ViewEvent::Peers(input) => out.extend(model.peers_input(input)),
                 ViewEvent::Connect(input) => out.extend(model.connect_input(input)),
+                ViewEvent::Channels(input) => drop(model.channels_input(input)),
                 ViewEvent::Undo(id) => out.extend(model.undo(id)),
                 ViewEvent::SnackbarClosed(id) => model.snackbar_closed(id),
                 ViewEvent::IdentifierCopied(key) => model.identifier_copied(key),

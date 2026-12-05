@@ -223,7 +223,7 @@ fn a_full_human_store_degrades_without_touching_the_rest_of_the_profile() {
         &db,
         &interweave_test_support::endpoint_keys::endpoint_id("human"),
         StoreOptions {
-            max_pages: Some(64),
+            max_pages: Some(96),
         },
     )
     .expect("store");

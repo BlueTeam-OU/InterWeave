@@ -415,7 +415,7 @@ fn the_lists_share_each_items_rendered_body() {
     );
     let listed = model.conversations();
     assert!(
-        std::sync::Arc::ptr_eq(&listed[0].last.body, &first[0].body),
+        std::sync::Arc::ptr_eq(&listed[0].last.as_ref().unwrap().body, &first[0].body),
         "the conversation list's last message is the item's body"
     );
 }

@@ -35,6 +35,9 @@ usage:
                    [--photo <file>|--no-photo] [--json]
   interweave-human --profile <name> identities remove <endpoint> [--confirm remove]
                    [--json]
+  interweave-human --profile <name> identities rename <endpoint> <name> [<surname>]
+                   [--alias <alias>] [--json]
+  interweave-human --profile <name> identities rename <endpoint> --alias <alias> [--json]
   interweave-human --profile <name> identity show [<endpoint>] [--json]
   interweave-human --profile <name> store health [--json]
   interweave-human --profile <name> store discard
@@ -72,6 +75,10 @@ from the key it makes, so it takes no <endpoint>. `identities remove`
 without --confirm remove lists what Remove deletes, removes nothing and
 exits 1;
 the profile's first identity and its default are never removed.
+`identities rename` writes that identity's own card name (its photo is
+kept), and with --alias renames its local alias first; the alias is
+never derived from the name, and an identity authored in config.yaml
+refuses --alias (`authored`) with nothing written.
 
 Exit codes:
   0  done
@@ -90,7 +97,10 @@ Exit codes:
      which then removes it)
   8  whether an identity was created is not known: its key and record
      are kept, and another identities create, the desktop client's
-     start, or identities remove <endpoint> --confirm remove settles it";
+     start, or identities remove <endpoint> --confirm remove settles it;
+     or (identities rename --alias) whether the alias was renamed is
+     not known: the card was not written, run it again
+  9  identities rename renamed the alias and did not write the card";
 
 /// What the command line asks for.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -263,6 +273,16 @@ pub(crate) enum Verb {
         /// `--confirm remove` was given.
         confirm: bool,
     },
+    /// Rename an identity: its card's name and surname (photo kept), and
+    /// with `alias` its local alias, sent first. At least one is given.
+    IdentityRename {
+        /// The identity.
+        endpoint: EndpointSelector,
+        /// The card's name and surname, if the card is renamed.
+        card: Option<(String, Option<String>)>,
+        /// The new local alias, if it is renamed.
+        alias: Option<String>,
+    },
     /// Create an identity with its card (plan §30 step 1): its id derives
     /// from the key the client makes, so none is given.
     IdentityCreate {
@@ -390,6 +410,7 @@ struct Flags {
     consume: bool,
     no_pending: bool,
     endpoint: Option<String>,
+    alias: Option<String>,
     events: Option<String>,
     on: Option<String>,
 }
@@ -505,6 +526,12 @@ fn flags_and_words(args: Vec<String>) -> Result<Option<(Flags, Vec<String>)>, St
                 let v = value("--endpoint")?;
                 if flags.endpoint.replace(v).is_some() {
                     return Err("--endpoint given twice".to_owned());
+                }
+            }
+            "--alias" => {
+                let v = value("--alias")?;
+                if flags.alias.replace(v).is_some() {
+                    return Err("--alias given twice".to_owned());
                 }
             }
             "--events" => {
@@ -640,6 +667,22 @@ pub(crate) fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Command, 
             },
             true,
         ),
+        ["identities", "rename", id, rest @ ..] if rest.len() <= 2 => {
+            let alias = flags.alias.take();
+            if rest.is_empty() && alias.is_none() {
+                return Err("identities rename takes a name, --alias, or both".to_owned());
+            }
+            (
+                Verb::IdentityRename {
+                    endpoint: endpoint(id)?,
+                    card: rest
+                        .first()
+                        .map(|name| ((*name).to_owned(), rest.get(1).map(|s| (*s).to_owned()))),
+                    alias,
+                },
+                true,
+            )
+        }
         ["card", "share", c] => (Verb::CardShare(conversation(c)?), true),
         ["proposals"] => (Verb::Proposals, true),
         ["proposals", "read", c] => (
@@ -702,7 +745,7 @@ pub(crate) fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Command, 
     };
     if json && !json_allowed {
         return Err(
-            "--json applies to the verbs that read, and to send, cancel, retry, unkeep, card share, store discard and identities create|remove"
+            "--json applies to the verbs that read, and to send, cancel, retry, unkeep, card share, store discard and identities create|remove|rename"
                 .to_owned(),
         );
     }
@@ -776,6 +819,9 @@ fn unused(flags: &Flags) -> Result<(), String> {
         return Err(
             "--photo and --no-photo apply to card set and identities create only".to_owned(),
         );
+    }
+    if flags.alias.is_some() {
+        return Err("--alias applies to identities rename only".to_owned());
     }
     if flags.file.is_some() {
         return Err("--file applies to peers add, in place of its address".to_owned());
@@ -866,6 +912,24 @@ mod tests {
                 "--confirm",
                 "remove",
             ],
+            &[
+                "--profile",
+                "p",
+                "identities",
+                "rename",
+                "ada",
+                "Ada",
+                "--json",
+            ],
+            &[
+                "--profile",
+                "p",
+                "identities",
+                "rename",
+                "ada",
+                "--alias",
+                "home",
+            ],
             &["--profile", "p", "store", "health", "--json"],
             &["--profile", "p", "identity", "show"],
             &["--profile", "p", "identity", "show", "second", "--json"],
@@ -954,6 +1018,7 @@ mod tests {
             "identities default",
             "identities create",
             "identities remove",
+            "identities rename",
             "--confirm remove",
             "store health",
             "identity show",
@@ -1046,6 +1111,76 @@ mod tests {
         ] {
             assert!(run(&wrong).is_err(), "{wrong:?}");
         }
+    }
+
+    /// `identities rename` takes an identity and a name (with a surname),
+    /// or an identity and `--alias`, or both; neither is a usage error, as
+    /// are a third word, a repeated `--alias` and `--alias` on any other
+    /// verb. Mutation: the arm taking a bare identity with no alias.
+    #[test]
+    fn identities_rename_takes_a_name_an_alias_or_both() {
+        let rename = |extra: &[&str]| {
+            let mut args = vec!["--profile", "p", "identities", "rename", "ada"];
+            args.extend_from_slice(extra);
+            run(&args)
+        };
+        let parsed = |extra: &[&str]| match rename(extra) {
+            Ok(Command::Run {
+                verb:
+                    Verb::IdentityRename {
+                        card,
+                        alias,
+                        endpoint,
+                    },
+                json,
+                ..
+            }) => {
+                assert_eq!(endpoint.to_string(), "ada");
+                (card, alias, json)
+            }
+            other => panic!("{extra:?}: {other:?}"),
+        };
+        let name = |n: &str, s: Option<&str>| Some((n.to_owned(), s.map(str::to_owned)));
+        assert_eq!(parsed(&["Ada"]), (name("Ada", None), None, false));
+        assert_eq!(
+            parsed(&["Ada", "Lovelace", "--json"]),
+            (name("Ada", Some("Lovelace")), None, true)
+        );
+        assert_eq!(
+            parsed(&["Ada", "--alias", "home"]),
+            (name("Ada", None), Some("home".to_owned()), false)
+        );
+        assert_eq!(
+            parsed(&["--alias", "home"]),
+            (None, Some("home".to_owned()), false)
+        );
+        for wrong in [
+            &[][..],
+            &["Ada", "L", "extra"],
+            &["Ada", "--alias", "a", "--alias", "b"],
+            &["--alias"],
+            &["Ada", "--photo", "a.jpg"],
+            &["Ada", "--confirm", "remove"],
+        ] {
+            assert!(rename(wrong).is_err(), "{wrong:?}");
+        }
+        assert!(
+            run(&["--profile", "p", "identities", "rename"]).is_err(),
+            "no identity"
+        );
+        assert!(
+            run(&[
+                "--profile",
+                "p",
+                "identities",
+                "remove",
+                "ada",
+                "--alias",
+                "a"
+            ])
+            .is_err(),
+            "--alias elsewhere"
+        );
     }
 
     /// `identities remove` names one identity and takes `--confirm
@@ -1207,7 +1342,7 @@ mod tests {
         assert_eq!(
             run(&["--profile", "p", "trust", "allow", PEER, "--json"]),
             Err(
-                "--json applies to the verbs that read, and to send, cancel, retry, unkeep, card share, store discard and identities create|remove"
+                "--json applies to the verbs that read, and to send, cancel, retry, unkeep, card share, store discard and identities create|remove|rename"
                     .to_owned()
             )
         );

@@ -471,7 +471,7 @@ fn case_14_a_full_store_degrades_rather_than_claiming_durability() {
         &path,
         &interweave_test_support::endpoint_keys::endpoint_id("human"),
         StoreOptions {
-            max_pages: Some(64),
+            max_pages: Some(96),
         },
     )
     .expect("opens");

@@ -197,7 +197,9 @@ fn a_degraded_store_is_degraded_for_every_handle() {
         &path,
         &me(),
         StoreOptions {
-            max_pages: Some(64),
+            // Room for the empty schema (v18's table took the last of 64)
+            // and a send, never for eight: both controls below hold it.
+            max_pages: Some(96),
         },
     )
     .expect("opens");
@@ -215,7 +217,7 @@ fn a_degraded_store_is_degraded_for_every_handle() {
             }
         }
     }
-    let refused = refused.expect("8 x 48 KiB cannot fit 64 pages");
+    let refused = refused.expect("8 x 48 KiB cannot fit 96 pages");
     assert!(matches!(refused, StoreError::Sql(_)), "{refused:?}");
     assert!(!sent.is_empty(), "control: the quota admitted a send first");
     assert_eq!(first.health(), StorageHealth::Degraded);
