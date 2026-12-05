@@ -2,8 +2,8 @@
 // Copyright 2026 Andrea Benetton
 //! Changing an identity through the embedded host (plan section 30,
 //! Stage 22 step 3; ADR-0061 decision 7, A 2026-11-24 part 3; identities
-//! sections 5 and 7): Make default and Remove reach the Service's roster
-//! through the hub, and the roster that cleans reads the profile's
+//! sections 5 and 7): Make default, Remove, Turn off and Turn on reach the
+//! Service's roster through the hub, and the roster that cleans reads the profile's
 //! endpoint list from the embedded host's administrative port at its
 //! moments and tells the view the list as it is.
 //!
@@ -33,7 +33,9 @@ use interweave_human_android_platform::{ServiceHost, ServiceLaunch, ToView, View
 use interweave_human_app_core::{AddAct, AddTold, IdentityAct, IdentityTold};
 use interweave_human_store::identity_key;
 use interweave_human_store::key_custody::FilesystemCustody;
-use interweave_human_ui_model::{DefaultEnding, ProfileFacts, RemoveEnding};
+use interweave_human_ui_model::{
+    DefaultEnding, HeldIdentity, IdentityState, ProfileFacts, RemoveEnding,
+};
 use interweave_profile_config::{ProfilePaths, TrustBoundary};
 use interweave_transport_api::EndpointId;
 
@@ -74,6 +76,10 @@ struct View {
     add_told: Vec<AddTold>,
     /// The identities of the held rows last told.
     rows: Vec<EndpointId>,
+    /// Each held row's state, as last told.
+    states: Vec<(EndpointId, IdentityState)>,
+    /// The identity in front, as the newest held list names it.
+    front: Option<EndpointId>,
 }
 
 impl View {
@@ -83,11 +89,13 @@ impl View {
                 ToView::Identity(told) => self.told.push(told),
                 ToView::Add(told) => self.add_told.push(told),
                 ToView::Identities(rows) => {
-                    self.rows = rows
-                        .iter()
-                        .map(|r| EndpointId::parse_derived(r.key.as_str()).expect("an id"))
-                        .collect();
+                    let id = |r: &HeldIdentity| {
+                        EndpointId::parse_derived(r.key.as_str()).expect("an id")
+                    };
+                    self.rows = rows.iter().map(id).collect();
+                    self.states = rows.iter().map(|r| (id(r), r.state)).collect();
                 }
+                ToView::Held(held) | ToView::HeldAt(held, _) => self.front = Some(held.front),
                 _ => {}
             }
         }
@@ -126,6 +134,30 @@ impl View {
         })
     }
 
+    /// Whether the newest list names `id` turned on.
+    fn on(&self, id: &EndpointId) -> Option<bool> {
+        self.profile().and_then(|facts| {
+            facts
+                .endpoints
+                .iter()
+                .find(|e| e.key.as_str() == id.as_str())
+                .map(|e| e.on)
+        })
+    }
+
+    /// The held row's state for `id`, as last told.
+    fn state(&self, id: &EndpointId) -> Option<IdentityState> {
+        self.states.iter().find(|(e, _)| e == id).map(|(_, s)| *s)
+    }
+
+    /// Whether turning `id` on or off ended as `ending`.
+    fn enabled_ended(&self, id: &EndpointId, on: bool, ending: DefaultEnding) -> bool {
+        self.told.iter().any(|t| {
+            matches!(t, IdentityTold::EnabledEnded { identity, on: o, ending: e }
+                if identity == id && *o == on && *e == ending)
+        })
+    }
+
     fn default_is(&self, id: &EndpointId) -> bool {
         self.profile()
             .and_then(|f| f.default.as_ref())
@@ -133,12 +165,7 @@ impl View {
     }
 }
 
-/// A started network service over a provisioned profile with an identity
-/// "Work" added through the real Create, and a view that has heard it
-/// held.
-fn two_identities(app: &App) -> (ServiceHost, View, EndpointId, EndpointId) {
-    let first = common::provision_first_identity(&app.dir, PROFILE);
-    let service = ServiceHost::new();
+fn start(app: &App, service: &ServiceHost) {
     service
         .start(ServiceLaunch {
             app_data_dir: app.dir.clone(),
@@ -148,11 +175,22 @@ fn two_identities(app: &App) -> (ServiceHost, View, EndpointId, EndpointId) {
             unlock: None,
         })
         .expect("the service starts");
+}
+
+/// A started network service over a provisioned profile with an identity
+/// "Work" added through the real Create, and a view that has heard it
+/// held.
+fn two_identities(app: &App) -> (ServiceHost, View, EndpointId, EndpointId) {
+    let first = common::provision_first_identity(&app.dir, PROFILE);
+    let service = ServiceHost::new();
+    start(app, &service);
     let mut view = View {
         link: service.hub().attach(Arc::new(|| {})),
         told: Vec::new(),
         add_told: Vec::new(),
         rows: Vec::new(),
+        states: Vec::new(),
+        front: None,
     };
     view.until("the first identity's rows", |v| !v.rows.is_empty());
     assert_eq!(service.hub().add(AddAct::Opened), Ok(()));
@@ -244,5 +282,101 @@ fn the_endpoint_list_names_an_added_identity_and_no_longer_a_removed_one() {
         !identity_key::key_path(&paths(&app), &made).exists(),
         "its key file is gone"
     );
+    let _ = service.stop(GRACE);
+}
+
+/// Turn off and Turn on reach the Service's roster through the hub
+/// (ADR-0061 decision 7: the first identity is turned off and never
+/// removed; identities section 5): with the added identity the default,
+/// the first turned off is told Done, the endpoint list names it off and
+/// its row reads Unavailable; turned on it is told Done, listed on and
+/// ready. Then, turned off again and the service started again -- the
+/// exit gate's "first identity turned off and never removed, listed as
+/// off" on Android -- the start is not refused, the added identity is in
+/// front and ready, and the first is held, its row Unavailable and the
+/// list naming it off. An added identity's Turn off is refused with
+/// nothing changed, as the roster's rule says (cards section 11).
+/// Mutation (as run): `roster_config` in `service.rs` handing the roster
+/// no default -- the start puts the first, off, in front and the wait for
+/// the added identity in front times out.
+#[test]
+fn the_first_turned_off_is_listed_off_and_a_start_with_it_off_puts_the_added_in_front() {
+    let app = app();
+    let (service, mut view, first, made) = two_identities(&app);
+    assert_eq!(service.hub().add(AddAct::ListOpened), Ok(()));
+    view.until("a list naming both on", |v| {
+        v.on(&made) == Some(true) && v.on(&first) == Some(true)
+    });
+    let turn = |identity: &EndpointId, on: bool| {
+        service.hub().identity_act(IdentityAct::SetEnabled {
+            identity: identity.clone(),
+            on,
+        })
+    };
+
+    assert_eq!(turn(&made, false), Ok(()));
+    view.until("an added identity's Turn off refused", |v| {
+        v.enabled_ended(&made, false, DefaultEnding::Refused)
+    });
+    assert_eq!(view.on(&made), Some(true), "nothing changed");
+
+    assert_eq!(
+        service
+            .hub()
+            .identity_act(IdentityAct::MakeDefault(made.clone())),
+        Ok(())
+    );
+    view.until("a list that names the added the default", |v| {
+        v.default_is(&made)
+    });
+
+    assert_eq!(turn(&first, false), Ok(()));
+    view.until("the first turned off", |v| {
+        v.enabled_ended(&first, false, DefaultEnding::Done)
+    });
+    view.until("a list naming it off", |v| v.on(&first) == Some(false));
+    view.until("its row unavailable", |v| {
+        v.state(&first) == Some(IdentityState::Unavailable)
+    });
+    assert_eq!(view.on(&made), Some(true), "the added stays on");
+
+    assert_eq!(turn(&first, true), Ok(()));
+    view.until("the first turned on", |v| {
+        v.enabled_ended(&first, true, DefaultEnding::Done)
+    });
+    view.until("a list naming it on", |v| v.on(&first) == Some(true));
+    view.until("its row ready", |v| {
+        v.state(&first) == Some(IdentityState::Ready)
+    });
+
+    view.told.clear();
+    assert_eq!(turn(&first, false), Ok(()));
+    view.until("the first turned off again", |v| {
+        v.enabled_ended(&first, false, DefaultEnding::Done)
+    });
+    service.stop(GRACE).expect("it ran");
+    view.told.clear();
+    view.states.clear();
+    view.front = None;
+    start(&app, &service);
+    view.until("the start's rows naming both", |v| v.rows.len() == 2);
+    assert!(
+        view.rows.contains(&first),
+        "the first is held: {:?}",
+        view.rows
+    );
+    view.until("the added identity in front", |v| {
+        v.front.as_ref() == Some(&made)
+    });
+    view.until("the added identity ready", |v| {
+        v.state(&made) == Some(IdentityState::Ready)
+    });
+    view.until("the first unavailable", |v| {
+        v.state(&first) == Some(IdentityState::Unavailable)
+    });
+    assert_eq!(service.hub().add(AddAct::ListOpened), Ok(()));
+    view.until("a list naming the first off", |v| {
+        v.on(&first) == Some(false)
+    });
     let _ = service.stop(GRACE);
 }
