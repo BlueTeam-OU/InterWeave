@@ -382,29 +382,66 @@ impl Drop for Shade {
     }
 }
 
-/// Whether the app's window has the platform's input focus. A dump cut
-/// short panics in [`dump`] rather than reading as "not focused", which
+/// Whether the app's window has the platform's input focus, read by
+/// `input_focus`: a dump cut short panics in [`dump`] and one with no
+/// `mCurrentFocus=` panics here, never reading as "not focused", which
 /// the cases wait for.
 fn app_focused() -> bool {
-    dump(&["window"])
-        .lines()
-        .any(|l| l.contains("mCurrentFocus") && l.contains(&format!("{PACKAGE}/")))
+    window_focused(&dump(&["window"]))
 }
 
-/// The app's posted notices of waiting messages, as `dumpsys
-/// notification --noredact` prints each record: from its own
-/// `NotificationRecord(` line to the next one, selected by its id and
-/// then its tag, since one post is a child per identity and a summary
-/// under the same id. An empty list is read off the whole dump only: a cut
-/// one panics in [`dump`], since "no notice" is both a control and a wait
-/// here.
-fn notice_records() -> Vec<String> {
-    let dump = dump(&["notification", "--noredact"]);
+fn window_focused(dump: &str) -> bool {
+    let (window, _) = platform::input_focus(dump).unwrap_or_else(|e| panic!("{e}"));
+    window.is_some_and(|w| w.starts_with(&format!("{PACKAGE}/")))
+}
+
+/// The dump's arguments: `dumpsys notification --noredact p <package>`
+/// prints only that package's records, so no other app's notification
+/// text reaches the host, in a record read or in the panic of a dump cut
+/// short, which prints the whole of what came (measured on the A40,
+/// 2026-12-05: the filtered dump holds no other package).
+const NOTICE_DUMP: [&str; 4] = ["notification", "--noredact", "p", PACKAGE];
+
+/// What `NotificationRecord.dump` prints, one record per element: the
+/// text after `NotificationRecord(` up to the end of its own block. A
+/// record is this app's id-2 notice by its OWN first line (an archived
+/// `StatusBarNotification(` line or another record's text further down
+/// is not its), and its block ends at a blank line, a line that is not
+/// indented, a following `StatusBarNotification(` or `NotificationRecord(`
+/// or a section header (a line ending in `:` with no `=`). A cut dump
+/// panics in `platform::dump` and never reads as no notice.
+fn parse_records(dump: &str) -> Vec<String> {
+    let own = format!("pkg={PACKAGE} ");
     dump.split("NotificationRecord(")
         .skip(1)
-        .filter(|r| r.contains(&format!("pkg={PACKAGE} ")) && r.contains(NOTICE_ID))
-        .map(str::to_owned)
+        .filter_map(|chunk| {
+            let (first, rest) = chunk.split_once('\n').unwrap_or((chunk, ""));
+            if !(first.contains(&own) && first.contains(NOTICE_ID)) {
+                return None;
+            }
+            let mut record = first.to_owned();
+            for line in rest.lines() {
+                let trimmed = line.trim();
+                let header = trimmed.ends_with(':') && !trimmed.contains('=');
+                if trimmed.is_empty()
+                    || !line.starts_with(char::is_whitespace)
+                    || trimmed.starts_with("StatusBarNotification(")
+                    || header
+                {
+                    break;
+                }
+                record.push('\n');
+                record.push_str(line);
+            }
+            Some(record)
+        })
         .collect()
+}
+
+/// The app's posted notices of waiting messages as the phone holds them
+/// now ([`NOTICE_DUMP`]).
+fn notice_records() -> Vec<String> {
+    parse_records(&dump(&NOTICE_DUMP))
 }
 
 /// Whether `record` carries the group summary's tag.
@@ -446,4 +483,57 @@ fn wall_ms() -> u64 {
             .as_millis(),
     )
     .expect("a Unix time in ms")
+}
+
+/// A dump with another app's record last and an archived line naming this
+/// app's id-2 notice after it: the other app's record is not ours, and
+/// the archived line is no part of any record.
+#[test]
+fn another_apps_record_is_no_record_of_ours_whatever_follows_it() {
+    let dump = concat!(
+        "  Notification List:\n",
+        "    NotificationRecord(0x1: pkg=org.interweave.human user=UserHandle{0} id=2 tag=abc importance=3 key=k1: Notification(channel=messages vis=SECRET))\n",
+        "      extras={\n",
+        "        android.title=String (New message)\n",
+        "      }\n",
+        "    NotificationRecord(0x2: pkg=other.app user=UserHandle{0} id=7 tag=null importance=3 key=k2: Notification(channel=x vis=PRIVATE))\n",
+        "      extras={\n",
+        "        android.title=String (Private text)\n",
+        "      }\n",
+        "  Archived notifications:\n",
+        "    StatusBarNotification(pkg=org.interweave.human user=UserHandle{0} id=2 tag=old key=k3: Notification(channel=messages))\n",
+    );
+    let records = parse_records(dump);
+    assert_eq!(records.len(), 1, "{records:#?}");
+    assert!(records[0].contains("android.title=String (New message)"));
+    assert!(
+        !records[0].contains("Private text") && !records[0].contains("other.app"),
+        "another app's text is no part of ours: {records:#?}"
+    );
+    let last = "NotificationRecord(0x2: pkg=other.app user=0 id=7 tag=null key=k2: N())\n  extras={\n  }\nArchived notifications:\n  StatusBarNotification(pkg=org.interweave.human id=2 tag=old)\n";
+    assert!(parse_records(&format!("  {last}")).is_empty());
+}
+
+/// The dump asks the phone for this app's records alone.
+#[test]
+fn the_notification_dump_is_filtered_to_this_package() {
+    assert_eq!(
+        NOTICE_DUMP,
+        ["notification", "--noredact", "p", "org.interweave.human"]
+    );
+}
+
+/// The window focus as `dumpsys window` prints it: the app's window, the
+/// notification shade's, and a dump with no focus line, which is no answer.
+#[test]
+fn the_apps_focus_is_read_by_input_focus_and_a_dump_without_it_panics() {
+    let app = "  mCurrentFocus=Window{2e297f1 u0 org.interweave.human/org.interweave.human.MainActivity}\n  mFocusedApp=null\n";
+    assert!(window_focused(app));
+    assert!(!window_focused(
+        "  mCurrentFocus=Window{2e297f1 u0 NotificationShade}\n  mFocusedApp=null\n"
+    ));
+    assert!(!window_focused(
+        "  mCurrentFocus=null\n  mFocusedApp=null\n"
+    ));
+    assert!(std::panic::catch_unwind(|| window_focused("WINDOW MANAGER POLICY STATE\n")).is_err());
 }

@@ -77,6 +77,19 @@ import android.util.Log
  *
  *     adb shell am broadcast -a org.interweave.human.debug.REFUSE_WRITES -p org.interweave.human
  *
+ * [ARRIVE] counts a message's arrival for the identity whose key its
+ * [IDENTITY] extra names, as a received message is counted (the hub's
+ * `arrival_hook`): read if a focused window shows that identity, its
+ * notice otherwise. Nothing crosses a network and no row is stored, so
+ * the notice relay and the system's posting are what it exercises on a
+ * profile that trusts no peer (identities acceptance 16 and 17). The log
+ * says which: "an arrival counted"; "read in the window, nothing counted"
+ * (a focused window shows that identity); "no identity held by that key,
+ * nothing counted" (a well-formed key the hub does not hold); or that the
+ * text is no derived key at all.
+ *
+ *     adb shell am broadcast -a org.interweave.human.debug.ARRIVE -p org.interweave.human --es identity <key>
+ *
  * The Service registers the receiver while it runs, asking the sender for
  * DUMP, which adb's shell holds.
  *
@@ -127,6 +140,8 @@ internal object DebugHooks {
     const val REFUSE_ADDS = "org.interweave.human.debug.REFUSE_ADDS"
     const val RELEASE_ADDS = "org.interweave.human.debug.RELEASE_ADDS"
     const val REFUSE_WRITES = "org.interweave.human.debug.REFUSE_WRITES"
+    const val ARRIVE = "org.interweave.human.debug.ARRIVE"
+    const val IDENTITY = "identity"
     const val HOLD_READS_MS = "holdReadsMs"
     const val HOLD_START_MS = "holdStartMs"
     const val SEAL_ALREADY_PROVISIONED = "sealAlreadyProvisioned"
@@ -147,6 +162,9 @@ internal object DebugHooks {
 
     /** The native side of [REFUSE_WRITES]: the debug library's alone. */
     @JvmStatic private external fun refuseWrites()
+
+    /** The native side of [ARRIVE]: the debug library's alone. */
+    @JvmStatic private external fun arrive(identity: String)
 
     /** The native side of [HOLD_READS_MS]: the debug library's alone. */
     @JvmStatic private external fun holdNextStartReads(ms: Int)
@@ -189,6 +207,7 @@ internal object DebugHooks {
                     REFUSE_STORE_KEY -> invalidateNextStoreKey()
                     REFUSE_IDENTITY -> refuseNextIdentity()
                     REFUSE_WRITES -> refuseWrites()
+                    ARRIVE -> arrive(intent.getStringExtra(IDENTITY) ?: "")
                 }
             }
         }
@@ -202,6 +221,7 @@ internal object DebugHooks {
             addAction(REFUSE_ADDS)
             addAction(RELEASE_ADDS)
             addAction(REFUSE_WRITES)
+            addAction(ARRIVE)
         }
         val main = Handler(Looper.getMainLooper())
         // Exported, since adb's shell is another uid; DUMP is a
@@ -211,7 +231,7 @@ internal object DebugHooks {
         } else {
             service.registerReceiver(receiver, filter, Manifest.permission.DUMP, main)
         }
-        Log.i(TAG, "debug hooks: listening for $RESTART, $STOP, $START, $HOLD_ADDS, $REFUSE_ADDS, $RELEASE_ADDS, $REFUSE_STORE, $REFUSE_STORE_KEY, $REFUSE_IDENTITY and $REFUSE_WRITES")
+        Log.i(TAG, "debug hooks: listening for $RESTART, $STOP, $START, $HOLD_ADDS, $REFUSE_ADDS, $RELEASE_ADDS, $REFUSE_STORE, $REFUSE_STORE_KEY, $REFUSE_IDENTITY, $REFUSE_WRITES and $ARRIVE")
         return { service.unregisterReceiver(receiver) }
     }
 }
