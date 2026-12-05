@@ -159,6 +159,12 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Sess
         elapsed
     }
 
+    /// The identity the run speaks as: the one its store's rows are read
+    /// and written under, and the one its session leases.
+    pub(crate) const fn identity(&self) -> &interweave_transport_api::EndpointId {
+        self.facade.speaks_as()
+    }
+
     /// The model.
     pub(crate) const fn model(&self) -> &UiModel {
         self.model.model()

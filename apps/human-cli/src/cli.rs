@@ -26,6 +26,7 @@ usage:
   interweave-human --profile <name> cancel|retry|unkeep <id> [--json]
   interweave-human --profile <name> listen [--input] [--consume] [--events <list>] [--conversation <c>]
                    [--endpoint <endpoint>] [--json]
+  interweave-human --profile <name> channels [--endpoint <endpoint>] [--json]
   interweave-human --profile <name> trust list [--json]
   interweave-human --profile <name> trust allow|revoke <peer>
   interweave-human --profile <name> identities list [--json]
@@ -79,6 +80,8 @@ the profile's first identity and its default are never removed.
 kept), and with --alias renames its local alias first; the alias is
 never derived from the name, and an identity authored in config.yaml
 refuses --alias (`authored`) with nothing written.
+`channels` lists the channels of the identity --endpoint names, else of
+the first.
 
 Exit codes:
   0  done
@@ -251,6 +254,9 @@ pub(crate) enum Verb {
         /// The events printed (`--events`, `--conversation`, G7).
         filter: ListenFilter,
     },
+    /// The channels of the identity the run speaks as, as its Chats list
+    /// holds them.
+    Channels,
     /// The daemon's trust list.
     TrustList,
     /// Allow a peer, or revoke it.
@@ -622,6 +628,7 @@ pub(crate) fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Command, 
             },
             true,
         ),
+        ["channels"] => (Verb::Channels, true),
         ["trust", "list"] => (Verb::TrustList, true),
         ["trust", "allow", id] => (Verb::SetTrust(peer(id)?, true), false),
         ["trust", "revoke", id] => (Verb::SetTrust(peer(id)?, false), false),
@@ -739,8 +746,8 @@ pub(crate) fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Command, 
         return Err("--input reads JSON lines and answers in them: it needs --json".to_owned());
     }
     let endpoint = match flags.endpoint.take() {
-        Some(id) if matches!(verb, Verb::Listen { .. } | Verb::Send { .. }) => Some(endpoint(&id)?),
-        Some(_) => return Err("--endpoint applies to listen and send only".to_owned()),
+        Some(id) if takes_endpoint(&verb) => Some(endpoint(&id)?),
+        Some(_) => return Err("--endpoint applies to listen, send and channels only".to_owned()),
         None => None,
     };
     if json && !json_allowed {
@@ -757,6 +764,15 @@ pub(crate) fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Command, 
         wait,
         endpoint,
     })
+}
+
+/// Whether `verb` takes `--endpoint`: the identity it acts as, in place of
+/// the first.
+const fn takes_endpoint(verb: &Verb) -> bool {
+    matches!(
+        verb,
+        Verb::Listen { .. } | Verb::Send { .. } | Verb::Channels
+    )
 }
 
 /// `--photo <file>` or `--no-photo`, taken from `flags`; neither is
@@ -1496,6 +1512,22 @@ mod tests {
         ] {
             assert!(run(&wrong).is_err(), "{wrong:?}");
         }
+    }
+
+    /// `channels` takes `--endpoint` and `--json`, and nothing after it.
+    /// Mutation: `takes_endpoint` without `Channels` -- refused.
+    #[test]
+    fn channels_takes_an_endpoint_and_json() {
+        assert!(matches!(
+            run(&["--profile", "p", "channels", "--endpoint", "spare", "--json"]),
+            Ok(Command::Run {
+                verb: Verb::Channels,
+                json: true,
+                endpoint: Some(e),
+                ..
+            }) if e.to_string() == "spare"
+        ));
+        assert!(run(&["--profile", "p", "channels", "news"]).is_err());
     }
 
     /// G7: `listen --events` takes a list of the events listen prints,

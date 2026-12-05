@@ -19,6 +19,9 @@ mod admin;
 mod cards;
 #[cfg(test)]
 mod cards_tests;
+mod channels;
+#[cfg(test)]
+mod channels_tests;
 mod cli;
 mod identities;
 #[cfg(test)]

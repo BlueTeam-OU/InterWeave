@@ -39,6 +39,7 @@ fn help_names_every_verb_and_every_exit_code() {
         "send",
         "cancel|retry|unkeep",
         "listen",
+        "channels",
         "trust list",
         "trust allow|revoke",
         "identities list",
