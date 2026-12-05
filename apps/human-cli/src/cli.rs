@@ -27,6 +27,7 @@ usage:
   interweave-human --profile <name> listen [--input] [--consume] [--events <list>] [--conversation <c>]
                    [--endpoint <endpoint>] [--json]
   interweave-human --profile <name> channels [--endpoint <endpoint>] [--json]
+  interweave-human --profile <name> channels join <channel> [--endpoint <endpoint>] [--json]
   interweave-human --profile <name> trust list [--json]
   interweave-human --profile <name> trust allow|revoke <peer>
   interweave-human --profile <name> identities list [--json]
@@ -81,7 +82,8 @@ kept), and with --alias renames its local alias first; the alias is
 never derived from the name, and an identity authored in config.yaml
 refuses --alias (`authored`) with nothing written.
 `channels` lists the channels of the identity --endpoint names, else of
-the first.
+the first, and `channels join` joins one as that identity. A <channel>
+is a channel ID, with or without one leading #.
 
 Exit codes:
   0  done
@@ -257,6 +259,9 @@ pub(crate) enum Verb {
     /// The channels of the identity the run speaks as, as its Chats list
     /// holds them.
     Channels,
+    /// Join a channel as the identity the run speaks as: its session is
+    /// asked, and the stored join committed on its answer.
+    ChannelJoin(ChannelId),
     /// The daemon's trust list.
     TrustList,
     /// Allow a peer, or revoke it.
@@ -629,6 +634,7 @@ pub(crate) fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Command, 
             true,
         ),
         ["channels"] => (Verb::Channels, true),
+        ["channels", "join", c] => (Verb::ChannelJoin(channel_id(c)?), true),
         ["trust", "list"] => (Verb::TrustList, true),
         ["trust", "allow", id] => (Verb::SetTrust(peer(id)?, true), false),
         ["trust", "revoke", id] => (Verb::SetTrust(peer(id)?, false), false),
@@ -771,8 +777,38 @@ pub(crate) fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Command, 
 const fn takes_endpoint(verb: &Verb) -> bool {
     matches!(
         verb,
-        Verb::Listen { .. } | Verb::Send { .. } | Verb::Channels
+        Verb::Listen { .. } | Verb::Send { .. } | Verb::Channels | Verb::ChannelJoin(_)
     )
+}
+
+/// A `<channel>` as the Join page reads what was typed: spaces and tabs
+/// at its ends and one leading `#` dropped
+/// (`interweave_human_ui_model::typed_channel_id`), so `#room` and `room`
+/// name one channel. A refusal names the rule and the place, never the
+/// text, as every usage error here
+/// (`a_bad_channel_id_names_the_rule_and_the_place_and_never_the_id`).
+///
+/// # Errors
+/// The first fault the Join page names, in its order.
+fn channel_id(text: &str) -> Result<ChannelId, String> {
+    use interweave_human_ui_model::IdProblem;
+    interweave_human_ui_model::typed_channel_id(text).map_err(|problem| match problem {
+        IdProblem::Needed => "the channel ID is empty".to_owned(),
+        IdProblem::Char { position, .. } => format!(
+            "the channel ID's character {position} is not allowed: a channel ID is ASCII \
+             letters, digits and . _ : / -"
+        ),
+        IdProblem::Space { position } => {
+            format!("the channel ID's character {position} is a space")
+        }
+        IdProblem::TooLong { count } => format!(
+            "the channel ID is {count} characters, more than {}",
+            ChannelId::MAX_BYTES
+        ),
+        IdProblem::First => {
+            "the channel ID's first character is not a letter or a digit".to_owned()
+        }
+    })
 }
 
 /// `--photo <file>` or `--no-photo`, taken from `flags`; neither is
@@ -1528,6 +1564,62 @@ mod tests {
             }) if e.to_string() == "spare"
         ));
         assert!(run(&["--profile", "p", "channels", "news"]).is_err());
+    }
+
+    /// `channels join` reads its channel as the Join page reads what was
+    /// typed: with or without one leading `#`, and with `--endpoint`.
+    /// Mutation: the id parsed by `ChannelId::parse` alone -- `#room` is
+    /// refused.
+    #[test]
+    fn channels_join_takes_an_id_with_or_without_its_hash() {
+        for text in ["room", "#room"] {
+            assert_eq!(
+                verb(&["--profile", "p", "channels", "join", text]),
+                Verb::ChannelJoin(ChannelId::parse("room").expect("valid")),
+                "{text}"
+            );
+        }
+        assert!(matches!(
+            run(&[
+                "--profile",
+                "p",
+                "channels",
+                "join",
+                "room",
+                "--endpoint",
+                "spare"
+            ]),
+            Ok(Command::Run {
+                endpoint: Some(_),
+                ..
+            })
+        ));
+    }
+
+    /// cli.rs's rule, which a channel ID must keep too: a usage error
+    /// never repeats what was typed. A bad id names the rule and, where
+    /// there is one, the place; never the id nor the character.
+    /// Mutation: the refusal quoting the character (`IdProblem::Char`'s
+    /// `char`) -- the `é` is printed.
+    #[test]
+    fn a_bad_channel_id_names_the_rule_and_the_place_and_never_the_id() {
+        let long = "a".repeat(129);
+        for (text, said) in [
+            ("ro om", "character 3 is a space"),
+            ("roé", "character 3 is not allowed"),
+            ("ro!m", "character 3 is not allowed"),
+            ("_room", "first character"),
+            ("#", "empty"),
+            (long.as_str(), "129 characters, more than 128"),
+        ] {
+            let why = run(&["--profile", "p", "channels", "join", text]).expect_err(text);
+            assert!(why.contains(said), "{text}: {why}");
+            assert!(
+                !why.contains(text.trim_start_matches('#')) || text == "#",
+                "{text}: {why}"
+            );
+            assert!(!why.contains('é') && !why.contains('!'), "{text}: {why}");
+        }
     }
 
     /// G7: `listen --events` takes a list of the events listen prints,

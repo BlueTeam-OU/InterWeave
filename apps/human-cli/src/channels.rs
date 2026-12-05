@@ -9,15 +9,20 @@
 //! first, and every JSON line names it.
 
 use std::fmt::Write as _;
+use std::time::Instant;
 
-use interweave_human_ui_model::{ChannelStanding, ConversationKey};
+use interweave_human_app_core::Update;
+use interweave_human_ui_model::{
+    ChannelStanding, ChannelsInput, ConversationKey, JoinControl, JoinOutcome, ViewEvent,
+};
 use interweave_local_client_api::AdminBinding;
+use interweave_transport_api::{ChannelId, EndpointId};
 use serde_json::json;
 
 use crate::Failure;
 use crate::output;
-use crate::session::Session;
-use crate::verbs::{Run, look};
+use crate::session::{Opening, STEP, Session};
+use crate::verbs::{Run, look, ready};
 
 /// A channel's standing, as the command line names it. A channel no
 /// stored join and no configuration stands for is `not-joined`: STATE.md
@@ -68,4 +73,158 @@ pub(crate) async fn list<B: interweave_human_transport_client::SessionBinding, A
         }
     }
     Ok(())
+}
+
+/// The line an act on `channel` prints: its token first, then the channel
+/// and the identity it acted as, so the output names the identity
+/// whichever way it was chosen; with `--json`, `{ending, channel,
+/// identity}`.
+fn act_line(token: &str, channel: &ChannelId, identity: &EndpointId, json: bool) -> String {
+    let name = format!("#{}", channel.as_str());
+    if json {
+        output::json_line(&json!({
+            "ending": token,
+            "channel": name,
+            "identity": identity.as_str(),
+        }))
+    } else {
+        format!("{token} {name} as {}\n", identity.as_str())
+    }
+}
+
+/// How a Join ended, as the command line says it: the token it prints,
+/// if any, and how the run ends. `None` is a Join with no answer by
+/// `--wait`, which the run's end then ends with its session: nothing
+/// holds a join no row stands for (STATE.md). A refusal by the session
+/// says nothing of a later try, which a full table would not reward
+/// (`each_join_outcome_has_its_token_and_exit`).
+pub(crate) fn join_ending(
+    outcome: Option<JoinOutcome>,
+) -> (Option<&'static str>, Result<(), Failure>) {
+    let refused = |why: &str| Err(Failure::Refused(why.to_owned()));
+    match outcome {
+        Some(JoinOutcome::Joined { .. }) => (Some("joined"), Ok(())),
+        Some(JoinOutcome::AlreadyJoined) => (Some("already-joined"), Ok(())),
+        Some(JoinOutcome::NotJoinedNow) => (Some("not-joined-now"), Ok(())),
+        Some(JoinOutcome::Settings) => (Some("settings"), Ok(())),
+        Some(JoinOutcome::Limit) => (
+            Some("limit"),
+            refused(&format!(
+                "the identity has joined {} channels, the most it can: leave one to join \
+                 another. Nothing was saved",
+                interweave_human_ui_model::JOIN_CAP
+            )),
+        ),
+        Some(JoinOutcome::NoSession) => (
+            None,
+            Err(Failure::Unreachable(
+                "the identity's session ended before the join was asked. Nothing was saved"
+                    .to_owned(),
+            )),
+        ),
+        Some(JoinOutcome::Refused) => (
+            Some("refused"),
+            refused("the session refused to join the channel. Nothing was saved"),
+        ),
+        Some(JoinOutcome::Failed) => (
+            Some("not-saved"),
+            refused(
+                "the join was not saved: its answer was lost or its row was not written, and \
+                 the session's join was ended",
+            ),
+        ),
+        None => (
+            Some("not-saved"),
+            refused(
+                "no answer came before --wait ended: the join ends with this run's session, \
+                 and nothing was saved",
+            ),
+        ),
+    }
+}
+
+/// `channels join <channel>`: what the Join page does with it (design
+/// §5.1), as the identity the run speaks as. A channel the identity
+/// already holds -- the configuration's, or a stored join's -- and the
+/// 65th are answered before any session is asked for, so they need no
+/// daemon; whether the session holds a stored join is read from a session
+/// when one opens (`not-joined-now`). Else the session is asked, and the
+/// run waits up to `--wait` for the answer and the stored join's commit.
+///
+/// # Errors
+/// [`join_ending`]'s; no daemon is exit 3, as for any verb that needs
+/// the session.
+pub(crate) async fn join<B: interweave_human_transport_client::SessionBinding, A: AdminBinding>(
+    s: &mut Session<B, A>,
+    r: &Run<'_>,
+    channel: &ChannelId,
+    out: &mut String,
+) -> Result<(), Failure> {
+    let (token, result) = joined(s, r, channel).await;
+    if let Some(token) = token {
+        out.push_str(&act_line(token, channel, s.identity(), r.json));
+    }
+    result
+}
+
+async fn joined<B: interweave_human_transport_client::SessionBinding, A: AdminBinding>(
+    s: &mut Session<B, A>,
+    r: &Run<'_>,
+    channel: &ChannelId,
+) -> (Option<&'static str>, Result<(), Failure>) {
+    match s.model().channel_standing(channel) {
+        Some(ChannelStanding::Settings) => return join_ending(Some(JoinOutcome::Settings)),
+        Some(ChannelStanding::Joined | ChannelStanding::NotJoinedNow) => {
+            if s.open(r.until).await == Opening::Ready {
+                s.settle(r.until).await;
+            }
+            let outcome =
+                if s.model().channel_standing(channel) == Some(ChannelStanding::NotJoinedNow) {
+                    JoinOutcome::NotJoinedNow
+                } else {
+                    JoinOutcome::AlreadyJoined
+                };
+            return join_ending(Some(outcome));
+        }
+        _ => {}
+    }
+    let typed = channel.as_str().to_owned();
+    s.will(move |_| {
+        vec![
+            ViewEvent::Channels(ChannelsInput::OpenJoin),
+            ViewEvent::Channels(ChannelsInput::Field(typed)),
+        ]
+    });
+    s.act().await;
+    // At the limit the page shows `JoinLimit` in Join's place (§6.2).
+    if s.model()
+        .join_page()
+        .is_some_and(|page| matches!(page.join, JoinControl::Limit(_)))
+    {
+        return join_ending(Some(JoinOutcome::Limit));
+    }
+    if let Err(failure) = ready(s, r).await {
+        return (None, Err(failure));
+    }
+    s.will(|_| vec![ViewEvent::Channels(ChannelsInput::Join)]);
+    loop {
+        s.step().await;
+        let answer = s
+            .take_updates()
+            .into_iter()
+            .find_map(|update| match update {
+                Update::JoinEnded {
+                    channel: c,
+                    outcome,
+                } if c == *channel => Some(outcome),
+                _ => None,
+            });
+        if let Some(outcome) = answer {
+            return join_ending(Some(outcome));
+        }
+        if Instant::now() >= r.until {
+            return join_ending(None);
+        }
+        tokio::time::sleep(STEP).await;
+    }
 }

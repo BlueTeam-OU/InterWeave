@@ -73,6 +73,7 @@ pub(crate) async fn run<B: interweave_human_transport_client::SessionBinding, A:
         Verb::Retry(id) => row_action(s, r, RowVerb::Retry, id, out).await,
         Verb::Unkeep(id) => row_action(s, r, RowVerb::Unkeep, id, out).await,
         Verb::Channels => crate::channels::list(s, r, out).await,
+        Verb::ChannelJoin(channel) => crate::channels::join(s, r, channel, out).await,
         Verb::TrustList => trust_list(s, r, out).await,
         Verb::SetTrust(peer, allowed) => set_trust(s, r, peer, *allowed, out).await,
         Verb::CardShow => crate::cards::card_show(s, r, out).await,

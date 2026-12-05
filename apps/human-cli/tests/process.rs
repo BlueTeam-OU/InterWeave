@@ -40,6 +40,7 @@ fn help_names_every_verb_and_every_exit_code() {
         "cancel|retry|unkeep",
         "listen",
         "channels",
+        "channels join",
         "trust list",
         "trust allow|revoke",
         "identities list",
@@ -541,4 +542,80 @@ fn a_run_naming_an_id_a_pending_add_record_names_is_refused_before_any_socket() 
             assert!(stderr.contains(endpoint_id("spare").as_str()), "{stderr}");
         }
     }
+}
+
+/// `n` stored joins of the first identity, `c0` first.
+fn stored_joins(paths: &interweave_profile_config::ProfilePaths, n: usize) {
+    use interweave_human_store::key_custody::FilesystemCustody;
+    use interweave_human_store::{HumanStore, StoreOptions};
+    let mut store = HumanStore::open_profile(
+        paths,
+        &FilesystemCustody,
+        &endpoint_id("human"),
+        StoreOptions::default(),
+    )
+    .expect("the store opens");
+    for i in 0..n {
+        let channel =
+            interweave_transport_api::ChannelId::parse(format!("c{i}")).expect("a channel");
+        store.add_channel_join(&channel, 1).expect("a row");
+    }
+}
+
+/// Section 4's table as the binary exits: a stored join's
+/// `already-joined` is exit 0 with no daemon answering; the 65th is
+/// `limit`, exit 1, before any socket is connected to. Mutation: the
+/// limit not read from the Join page -- the run connects and exits 3.
+#[test]
+fn a_held_channel_and_the_65th_are_answered_with_no_daemon() {
+    use std::sync::atomic::Ordering::SeqCst;
+    let xdg = private_dir();
+    let (paths, connections) = profile_with_a_listening_socket(xdg.path());
+    stored_joins(&paths, 64);
+    let out = human(
+        &[
+            "--profile",
+            "p",
+            "channels",
+            "join",
+            "#late",
+            "--wait",
+            "1000",
+        ],
+        xdg.path(),
+    );
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    assert!(stdout.starts_with("limit #late as "), "{stdout}");
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    assert_eq!(connections.load(SeqCst), 0, "no socket for the 65th");
+    let out = human(
+        &["--profile", "p", "channels", "join", "c5", "--wait", "1000"],
+        xdg.path(),
+    );
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    assert!(
+        stdout.starts_with(&format!(
+            "already-joined #c5 as {}",
+            endpoint_id("human").as_str()
+        )),
+        "{stdout}"
+    );
+}
+
+/// A bad channel ID is a usage error, exit 2, naming the rule and the
+/// place and never the id typed; nothing is opened.
+#[test]
+fn a_bad_id_is_a_usage_error_that_names_the_place_and_never_the_id() {
+    let xdg = tempfile::tempdir().expect("tempdir");
+    let out = human(
+        &["--profile", "p", "channels", "join", "secret room"],
+        xdg.path(),
+    );
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(2), "{stderr}");
+    assert!(stderr.contains("character 7 is a space"), "{stderr}");
+    assert!(!stderr.contains("secret"), "{stderr}");
+    assert!(out.stdout.is_empty());
 }

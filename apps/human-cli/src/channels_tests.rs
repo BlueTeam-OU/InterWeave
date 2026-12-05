@@ -75,6 +75,18 @@ fn session(
     speaks: &EndpointId,
     channels: Vec<ChannelId>,
 ) -> Session<FakeNode, FakeNode> {
+    session_seeing(node, dir, speaks, channels, true)
+}
+
+/// [`session`], `daemon` what the probe for a daemon answers: with
+/// `false`, the run sees no daemon and its session never opens.
+fn session_seeing(
+    node: &FakeNode,
+    dir: &Path,
+    speaks: &EndpointId,
+    channels: Vec<ChannelId>,
+    daemon: bool,
+) -> Session<FakeNode, FakeNode> {
     let side = crate::side(
         node.clone(),
         node.clone(),
@@ -88,7 +100,21 @@ fn session(
         &human(),
     )
     .expect("the side");
-    Session::new(side, || Some(true)).expect("a session")
+    Session::new(side, move || Some(daemon)).expect("a session")
+}
+
+/// The stored joins of `speaks` in the store in `dir`.
+fn joined(dir: &Path, speaks: &EndpointId) -> Vec<ChannelId> {
+    store(dir, speaks)
+        .channel_joins()
+        .expect("the rows")
+        .into_iter()
+        .map(|row| row.channel)
+        .collect()
+}
+
+fn join(channel: &str) -> Verb {
+    Verb::ChannelJoin(ch(channel))
 }
 
 /// Run `verb`; what it printed, and how it ended.
@@ -232,4 +258,119 @@ async fn an_added_identitys_list_is_its_own() {
     assert_eq!(got[0]["channel"], "#mine");
     assert_eq!(got[0]["identity"], added.as_str());
     s.close().await;
+}
+
+// --- channels join -------------------------------------------------------
+
+/// Section 4's table, the join rows: each outcome its token and its exit
+/// class -- 0 for a channel joined or already held, 1 for `limit`,
+/// `refused` and `not-saved`, 3 for a session gone before the ask -- and
+/// the session's refusal says nothing of a later try. Mutations: a lost
+/// answer printed `refused`; `Refused` saying to try again.
+#[test]
+fn each_join_outcome_has_its_token_and_exit() {
+    use crate::channels::join_ending;
+    use interweave_human_ui_model::JoinOutcome;
+    let code = |r: &Result<(), Failure>| match r {
+        Ok(()) => 0,
+        Err(Failure::Refused(_)) => 1,
+        Err(Failure::Unreachable(_)) => 3,
+        Err(other) => panic!("{other:?}"),
+    };
+    for (outcome, token, exit) in [
+        (Some(JoinOutcome::Joined { at: 1 }), Some("joined"), 0),
+        (Some(JoinOutcome::AlreadyJoined), Some("already-joined"), 0),
+        (Some(JoinOutcome::NotJoinedNow), Some("not-joined-now"), 0),
+        (Some(JoinOutcome::Settings), Some("settings"), 0),
+        (Some(JoinOutcome::Limit), Some("limit"), 1),
+        (Some(JoinOutcome::Refused), Some("refused"), 1),
+        (Some(JoinOutcome::Failed), Some("not-saved"), 1),
+        (None, Some("not-saved"), 1),
+        (Some(JoinOutcome::NoSession), None, 3),
+    ] {
+        let (said, result) = join_ending(outcome);
+        assert_eq!((said, code(&result)), (token, exit), "{outcome:?}");
+    }
+    let (_, refused) = join_ending(Some(JoinOutcome::Refused));
+    let why = refused.expect_err("refused").message().to_owned();
+    assert!(!why.contains("again") && !why.contains("try"), "{why}");
+}
+
+/// A Join asked of the session commits the stored join on its answer:
+/// `joined`, naming the identity, and the next run's store holds the row
+/// and lists the channel joined. Mutation: the Join not pressed once the
+/// session is ready -- no answer, `not-saved`.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_join_is_committed_on_the_answer_and_the_next_run_lists_it() {
+    let (_a, b) = FakeNetwork::pair(node(&[human()]), node(&[human()]));
+    let dir = private_dir();
+    let mut s = session(&b, dir.path(), &human(), Vec::new());
+    let (out, joined_now) = run(&mut s, join("news"), false).await;
+    joined_now.expect("joined");
+    assert_eq!(out, format!("joined #news as {}\n", human().as_str()));
+    s.close().await;
+    assert_eq!(joined(dir.path(), &human()), vec![ch("news")]);
+    let mut next = session(&b, dir.path(), &human(), Vec::new());
+    let (out, _) = run(&mut next, Verb::Channels, false).await;
+    assert_eq!(out, "#news  joined  0 unread\n");
+    next.close().await;
+}
+
+/// Section 4: `join` of a held channel answers with no daemon -- a stored
+/// join's `already-joined`, the configuration's `settings` with no row
+/// written -- while one not held needs the session: no daemon is exit 3
+/// and writes nothing. Mutation: the held checks made after the session
+/// is asked for -- `already-joined` is exit 3.
+#[tokio::test(flavor = "multi_thread")]
+async fn channels_join_of_a_held_channel_needs_no_daemon() {
+    let (_a, b) = FakeNetwork::pair(node(&[human()]), node(&[human()]));
+    let dir = private_dir();
+    store(dir.path(), &human())
+        .add_channel_join(&ch("news"), 1)
+        .expect("a row");
+    b.stop();
+    let mut s = session_seeing(&b, dir.path(), &human(), vec![ch("room")], false);
+    let me = human();
+    let (out, held) = run(&mut s, join("news"), true).await;
+    held.expect("already joined");
+    assert_eq!(lines(&out)[0]["ending"], "already-joined", "{out}");
+    assert_eq!(lines(&out)[0]["identity"], me.as_str(), "{out}");
+    let (out, settings) = run(&mut s, join("room"), false).await;
+    settings.expect("the configuration's");
+    assert_eq!(out, format!("settings #room as {}\n", me.as_str()));
+    let (out, none) = run(&mut s, join("other"), false).await;
+    assert!(matches!(none, Err(Failure::Unreachable(_))), "{none:?}");
+    assert!(out.is_empty(), "{out}");
+    s.close().await;
+    assert_eq!(joined(dir.path(), &me), vec![ch("news")], "nothing written");
+}
+
+/// Design acceptance 5: at 64 stored joins the 65th is refused by name,
+/// `limit`, before any session is asked for -- here none could be -- and
+/// writes nothing; a held channel is still answered. Mutation: the limit
+/// not read from the Join page -- the session is asked for, exit 3.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_65th_join_from_the_command_line_is_refused_by_name() {
+    let (_a, b) = FakeNetwork::pair(node(&[human()]), node(&[human()]));
+    let dir = private_dir();
+    {
+        let mut rows = store(dir.path(), &human());
+        for i in 0..interweave_human_store::CHANNEL_JOIN_CAP {
+            rows.add_channel_join(&ch(&format!("c{i}")), 1)
+                .expect("a row");
+        }
+    }
+    b.stop();
+    let mut s = session_seeing(&b, dir.path(), &human(), Vec::new(), false);
+    let (out, limit) = run(&mut s, join("late"), false).await;
+    assert!(matches!(limit, Err(Failure::Refused(_))), "{limit:?}");
+    assert_eq!(out, format!("limit #late as {}\n", human().as_str()));
+    let (out, held) = run(&mut s, join("c5"), false).await;
+    held.expect("held");
+    assert!(out.starts_with("already-joined "), "{out}");
+    s.close().await;
+    assert_eq!(
+        joined(dir.path(), &human()).len(),
+        interweave_human_store::CHANNEL_JOIN_CAP
+    );
 }

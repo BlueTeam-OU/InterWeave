@@ -234,6 +234,24 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Sess
             .any(|u| !matches!(u, Update::Diagnostics(_)))
     }
 
+    /// One turn of the model side alone: the scripted take applied and
+    /// any command it resolved into carried out, with no turn of the
+    /// facade side, the turn that opens a session: what a person sees on
+    /// a page that asks nothing of the daemon (the Join page's limit,
+    /// design §6.2). Returns whether a command was carried out.
+    pub(crate) async fn act(&mut self) -> bool {
+        self.updates.clear();
+        let commands = self.model.turn();
+        let any = !commands.is_empty();
+        for command in commands {
+            let now = self.now();
+            for update in self.facade.execute(command, now).await {
+                self.apply(update);
+            }
+        }
+        any
+    }
+
     /// Turn until the session is ready, cannot be, or `until`.
     pub(crate) async fn open(&mut self, until: Instant) -> Opening {
         loop {
