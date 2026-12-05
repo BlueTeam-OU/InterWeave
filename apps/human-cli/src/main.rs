@@ -55,7 +55,7 @@ use interweave_transport_api::MAX_PAYLOAD_BYTES;
 const VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), "+", env!("INTERWEAVE_COMMIT"));
 
 /// Why a verb did not complete, each with its exit code.
-#[derive(Debug)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Failure {
     /// Refused: by this tool, by the store or by the daemon. Exit 1.
     Refused(String),
@@ -302,7 +302,6 @@ async fn rename_in(
                     &mut scratch,
                 )
                 .await
-                .map_err(|f| f.message().to_owned())
             }
         }),
         &identities::Monotonic::new(),
@@ -323,7 +322,7 @@ fn rename_alone(
         &admin_binding(profile),
         &renaming.id,
         renaming.alias.as_deref(),
-        None::<fn() -> std::future::Ready<Result<(), String>>>,
+        None::<fn() -> std::future::Ready<Result<(), Failure>>>,
         &identities::Monotonic::new(),
     ));
     identities::rename_outcome(&ending, &renaming.id, json)

@@ -33,7 +33,7 @@ These were ruled with architect-cto-01 on 2026-10-22.
 | 6 | a message is still on its way when `--wait` ends: it stays pending in the store, and its id is printed |
 | 7 | an identity's create or remove did not finish (`not_finished`, `unfinished`, `unfinished_rows`): run it again |
 | 8 | whether an identity was created is not known (`unknown`), or whether `identities rename --alias` renamed the alias (`not_known`: the card was not written; run it again): its key and its pending-add record are kept, and another `identities create`, the desktop client's start, or `identities remove <endpoint> --confirm remove` (which then removes it if it was made, and else undoes its add) settles it |
-| 9 | `identities rename` renamed (or found unchanged) the alias and did not write the card (`alias_only`) |
+| 9 | `identities rename` renamed (or found unchanged) the alias and did not write the card (`alias_only`); 9 wins over the card's own class (a store that cannot be used included), since the alias did change. A card that fails with no `--alias` exits as `card set` does |
 
 Why a verb failed is said on stderr, in English for a person. A script reads the exit code, never the wording.
 

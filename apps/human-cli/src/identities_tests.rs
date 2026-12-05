@@ -1326,7 +1326,7 @@ async fn renamed(
     admins: &Admins,
     id: &EndpointId,
     alias: Option<&str>,
-    card: Option<Result<(), &'static str>>,
+    card: Option<Result<(), crate::Failure>>,
 ) -> (RenameEnding, bool) {
     let wrote = Cell::new(false);
     let ending = rename(
@@ -1337,7 +1337,7 @@ async fn renamed(
             let wrote = &wrote;
             move || async move {
                 wrote.set(true);
-                answer.map_err(str::to_owned)
+                answer
             }
         }),
         &Ticks::new(),
@@ -1550,15 +1550,21 @@ async fn an_unknown_set_alias_is_read_from_the_list() {
     }
 }
 
+/// The card's own failure, as `card_set` answers it.
+fn no_key() -> crate::Failure {
+    crate::Failure::Refused("no key".to_owned())
+}
+
 /// A card that fails after the alias was renamed is its own ending and
-/// exit 9, saying the alias is set; a card that fails alone is a plain
-/// refusal, exit 1. Mutation: the failure after the alias reported as
-/// exit 1 or as done.
+/// exit 9, saying the alias is set, whatever the card's class; a card
+/// that fails alone exits by `card set`'s class: a refusal 1, a store that
+/// cannot be used 5. Mutation: the failure after the alias reported as
+/// exit 1 or as done; the card's failure flattened to a refusal.
 #[tokio::test]
 async fn a_card_failing_after_the_alias_is_its_own_ending() {
     let mut device = Device::new();
     let id = device.added(false);
-    let (ending, wrote) = renamed(&device.admins, &id, Some("ada2"), Some(Err("no key"))).await;
+    let (ending, wrote) = renamed(&device.admins, &id, Some("ada2"), Some(Err(no_key()))).await;
     assert!(wrote);
     assert_eq!(
         ending,
@@ -1585,7 +1591,7 @@ async fn a_card_failing_after_the_alias_is_its_own_ending() {
     device
         .admins
         .with(|s| s.aliases.push_back(Reply::Now(Ok(AliasChange::Unchanged))));
-    let (ending, _) = renamed(&device.admins, &id, Some("ada2"), Some(Err("no key"))).await;
+    let (ending, _) = renamed(&device.admins, &id, Some("ada2"), Some(Err(no_key()))).await;
     assert!(matches!(
         ending,
         RenameEnding::AliasOnly {
@@ -1594,9 +1600,20 @@ async fn a_card_failing_after_the_alias_is_its_own_ending() {
         }
     ));
 
+    // A store failure after the alias: still 9, the alias did change.
+    let store = || crate::Failure::Store("the store cannot be used".to_owned());
+    let (ending, _) = renamed(&device.admins, &id, Some("ada2"), Some(Err(store()))).await;
+    assert_eq!(
+        rename_outcome(&ending, &id, false)
+            .result
+            .unwrap_err()
+            .code(),
+        9
+    );
+
     // A card alone failing never claims an alias.
-    let (ending, _) = renamed(&device.admins, &id, None, Some(Err("no key"))).await;
-    assert_eq!(ending, RenameEnding::CardFailed("no key".to_owned()));
+    let (ending, _) = renamed(&device.admins, &id, None, Some(Err(no_key()))).await;
+    assert_eq!(ending, RenameEnding::CardFailed(no_key()));
     assert_eq!(
         rename_outcome(&ending, &id, false)
             .result
@@ -1604,6 +1621,13 @@ async fn a_card_failing_after_the_alias_is_its_own_ending() {
             .code(),
         1
     );
+
+    // A card alone that the store cannot record exits 5, as `card set`.
+    let (ending, _) = renamed(&device.admins, &id, None, Some(Err(store()))).await;
+    assert_eq!(ending, RenameEnding::CardFailed(store()));
+    let failure = rename_outcome(&ending, &id, false).result.unwrap_err();
+    assert_eq!(failure.code(), 5);
+    assert_eq!(failure.message(), "the store cannot be used");
 }
 
 /// No daemon: nothing was sent, exit 3. Other open failures are not
@@ -1633,15 +1657,16 @@ async fn a_rename_with_no_daemon_sends_nothing() {
 }
 
 /// Each rename ending prints its token and exits by its class: done 0;
-/// refused (by the daemon or an unknown endpoint), not asked and a card
-/// that failed alone 1; no daemon 3 with no line, as `identities create`
+/// refused (by the daemon or an unknown endpoint) and not asked 1; a card
+/// that failed alone by its own class (refused 1, store 5); no daemon 3
+/// with no line, as `identities create`
 /// and `remove` print none; alias not known 8; alias set and card not
 /// written 9. Mutation: `NotAsked` exiting 3, or no daemon printing a
 /// line.
 #[test]
 fn each_rename_ending_prints_its_token_and_exits_by_its_class() {
     let id = endpoint_id("added");
-    let rows: [(RenameEnding, Option<&str>, u8); 10] = [
+    let rows: [(RenameEnding, Option<&str>, u8); 11] = [
         (
             RenameEnding::Done {
                 alias: Some(AliasEnding::Renamed),
@@ -1688,10 +1713,11 @@ fn each_rename_ending_prints_its_token_and_exits_by_its_class() {
             Some("failed"),
             1,
         ),
+        (RenameEnding::CardFailed(no_key()), Some("failed"), 1),
         (
-            RenameEnding::CardFailed("no key".to_owned()),
+            RenameEnding::CardFailed(crate::Failure::Store("no store".to_owned())),
             Some("failed"),
-            1,
+            5,
         ),
         (
             RenameEnding::AliasOnly {
