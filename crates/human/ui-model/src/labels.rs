@@ -2142,10 +2142,10 @@ pub mod placeholder_en {
             ErrorClass::EndpointInUse => "Another app or window is already using this endpoint.",
             ErrorClass::EndpointNotAvailable => "This endpoint is not available to this app.",
             ErrorClass::NotSentEndpointLimit => {
-                "This device already keeps 64 routes of this peer, the limit for all its \
-                 identities and contacts together, so it cannot open a new route; check that \
-                 this is the route you want, or send in a conversation with this peer if you \
-                 have one."
+                "You already have 64 routes of this peer, the most you can have in your \
+                 conversations and contacts together, so you cannot open a new route; check \
+                 that this is the route you want, or send in a conversation with this peer if \
+                 you have one."
             }
             ErrorClass::Internal => "Something went wrong.",
         }
