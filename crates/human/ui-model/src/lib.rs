@@ -15,6 +15,7 @@
 #![forbid(unsafe_code)]
 
 pub mod body;
+mod channels;
 pub mod cluster;
 mod connect;
 pub mod cut;
@@ -40,6 +41,7 @@ mod trust;
 mod unlock;
 mod waiting;
 
+pub use channels::{IdProblem, trimmed as trimmed_channel_id, typed as typed_channel_id};
 pub use connect::{Connect, ConnectFocus, ConnectGate, ConnectInput, ConnectLine, ConnectPhase};
 pub use identities::{
     AddControl, AliasLine, Badge, ComposerLine, FrontOutcome, HeldChange, HeldIdentity,
