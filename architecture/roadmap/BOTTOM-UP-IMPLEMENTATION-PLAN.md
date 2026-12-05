@@ -8300,7 +8300,7 @@ sentence gaining the administrative path in the same change.
    that share it; the client operating as one identity at a time, named from the second
    identity on on every acting
    surface, the explicit switch (ADR-0061 decision 9); Share sending the conversation's identity's card with no
-   chooser; `human-client-ui.md` §3 and §4 as amended. The 64 remote endpoints per PeerId are counted per identity from this step (HUMAN-CHAT.md, A 2026-11-19), so the texts that count them over every identity change with it: `design/2026-10-27-start-window.md` §3, its §9 `NotSentEndpointLimit` row and its acceptance item 11b (ux-designer's), and the string in `crates/human/ui-model/src/labels.rs` ("the limit for all its identities and contacts together"). Move (ADR-0059 decision 4, A 2026-10-21 (ii)) moves one route between two contacts of the identity in front and is the first flow that puts a second route under a contact; it lands with a route-delete control on the contact page beside it (ux-designer's to place), and makes `contacts route delete`'s success path reachable, which batch 4 (#429) proved over a seeded second route only (ADR-0059 A 2026-10-25 (v)). Carried from §29 (ruled 2026-10-31, DECISION 01a19125-9eb5): the conversation's record that a card of the identity may have left this device (ADR-0063 decision 1, A 2026-10-27, `Cancelled { may_have_reached: true }`), read by a replacement identity's share-again list over the old EndpointId's conversations, and the old-key own-card row across a restart (#467 R5), the old identity's by its conversation's `local_endpoint_id`; neither needs a key epoch per row. Not built as of 2026-11-23 (rust-ui-dev-02's INFO 01a20a42; their store supply at cf88710ed, folded into the batch at e876e4f7e): the replacement of an identity whose key is lost or refused (`design/2026-10-24-identity-key.md` §5, its part 2; `human-client-ui.md` §13's bullet for it; STATE.md's replaces record and share-again list). No act of the client minted a replacement's key, the store held neither record, and the design's Q-bound (its §12) was open (answered 2026-12-01: STATE.md's share-again list holds at most 4,096 rows, A 2026-12-01, and the design's §12 records both answers; the act itself stayed unbuilt); until the act lands, such an identity shows `KeyNoNewKey` and offers no action, the design's part 1. The §13 bullet is a criterion of step 4 and so of exit gate (a), which it holds open until its tests are green on `main` or the owner carries it by name. Not built as of 2026-11-24 either (rust-ui-dev-02's INFO 01a20ce6; the client's lease rule at 880100fe9, on `main` with the batch): the explicit switch on the desktop. The client leases the identity its store speaks as and no other, and the desktop's store opens as the first identity (`apps/human-desktop/src/startup.rs`), so a desktop whose first identity is turned off (ADR-0061 decision 7: turned off, never removed) is refused its session at start, the refusal on screen, and leases no other endpoint in its place (`tests/desktop-e2e/tests/human_app/kept_disable.rs`, whose second endpoint is an authored entry; the desktop reads its candidates from `config.yaml` alone, so an added identity was never one); before that rule the start took the next authored endpoint it could lease, a walk no architecture text had named. Until the switch lands a person in that state turns the first identity on again with `transportctl endpoints enable <id>`, over the administrative connection, which takes no lease. This is the exit gate's "first identity turned off and never removed, listed as off" case on the desktop, and it holds gate (b) open until the switch's test is green on `main` or the owner carries it by name. (Overtaken for a desktop that holds an added identity that is on, by #830 on `main` at 587c92f95: it starts with that identity in front and the first listed as off, or, where the store last had the first in front, with the first in front and refused its lease, no refusal as the session's notice; the note of 2026-12-04 in the census below, which also says what of this is not proved.)
+   chooser; `human-client-ui.md` §3 and §4 as amended. The 64 remote endpoints per PeerId are counted per identity from this step (HUMAN-CHAT.md, A 2026-11-19), so the texts that count them over every identity change with it: `design/2026-10-27-start-window.md` §3, its §9 `NotSentEndpointLimit` row and its acceptance item 11b (ux-designer's), and the string in `crates/human/ui-model/src/labels.rs` ("the limit for all its identities and contacts together"). Move (ADR-0059 decision 4, A 2026-10-21 (ii)) moves one route between two contacts of the identity in front and is the first flow that puts a second route under a contact; it lands with a route-delete control on the contact page beside it (ux-designer's to place), and makes `contacts route delete`'s success path reachable, which batch 4 (#429) proved over a seeded second route only (ADR-0059 A 2026-10-25 (v)). Carried from §29 (ruled 2026-10-31, DECISION 01a19125-9eb5): the conversation's record that a card of the identity may have left this device (ADR-0063 decision 1, A 2026-10-27, `Cancelled { may_have_reached: true }`), read by a replacement identity's share-again list over the old EndpointId's conversations, and the old-key own-card row across a restart (#467 R5), the old identity's by its conversation's `local_endpoint_id`; neither needs a key epoch per row. Not built as of 2026-11-23 (rust-ui-dev-02's INFO 01a20a42; their store supply at cf88710ed, folded into the batch at e876e4f7e): the replacement of an identity whose key is lost or refused (`design/2026-10-24-identity-key.md` §5, its part 2; `human-client-ui.md` §13's bullet for it; STATE.md's replaces record and share-again list). No act of the client minted a replacement's key, the store held neither record, and the design's Q-bound (its §12) was open (answered 2026-12-01: STATE.md's share-again list holds at most 4,096 rows, A 2026-12-01, and the design's §12 records both answers; the act itself stayed unbuilt); until the act lands, such an identity shows `KeyNoNewKey` and offers no action, the design's part 1 (the act landed on the desktop after that date, the first identity's with #838 on `main` at 3e37e22e3; the notes of 2026-12-02 and 2026-12-05 below say what is built and where). The §13 bullet is a criterion of step 4 and so of exit gate (a), which it holds open until its tests are green on `main` or the owner carries it by name. Not built as of 2026-11-24 either (rust-ui-dev-02's INFO 01a20ce6; the client's lease rule at 880100fe9, on `main` with the batch): the explicit switch on the desktop. The client leases the identity its store speaks as and no other, and the desktop's store opens as the first identity (`apps/human-desktop/src/startup.rs`), so a desktop whose first identity is turned off (ADR-0061 decision 7: turned off, never removed) is refused its session at start, the refusal on screen, and leases no other endpoint in its place (`tests/desktop-e2e/tests/human_app/kept_disable.rs`, whose second endpoint is an authored entry; the desktop reads its candidates from `config.yaml` alone, so an added identity was never one); before that rule the start took the next authored endpoint it could lease, a walk no architecture text had named. Until the switch lands a person in that state turns the first identity on again with `transportctl endpoints enable <id>`, over the administrative connection, which takes no lease. This is the exit gate's "first identity turned off and never removed, listed as off" case on the desktop, and it holds gate (b) open until the switch's test is green on `main` or the owner carries it by name. (Overtaken for a desktop that holds an added identity that is on, by #830 on `main` at 587c92f95: it starts with that identity in front and the first listed as off, or, where the store last had the first in front, with the first in front and refused its lease, no refusal as the session's notice; the note of 2026-12-04 in the census below, which also says what of this is not proved.)
 3. **Android** (rust-ui-dev): one in-process session and lease per
    identity in the one embedded runtime (ADR-0041 A 2026-10-21), the
    identity switch in the app, identities created through the embedded
@@ -9028,7 +9028,10 @@ what the batch builds and what it leaves.
   the note of 2026-12-04 in the census below.) So j176 builds the added identity's replacement, and on
   the desktop the first identity whose key is lost keeps the
   design's part 1, `KeyNoNewKey` and no action. Most people hold one
-  identity, so the held case is the common one.
+  identity, so the held case is the common one. (Overtaken on the
+  desktop by #838, on `main` at 3e37e22e3: the first identity is
+  offered Replace there; the note of 2026-12-05 in the census below.
+  On Android it still kept `KeyNoNewKey` and no action at that date.)
 - **Owed before this stage closes:** Turn off from the client, and a
   desktop start with the first identity off (the explicit switch),
   then the first identity's arm of the replacement on them.
@@ -9037,7 +9040,8 @@ what the batch builds and what it leaves.
   for the first identity on the desktop until they land, and holds
   exit gate (a) open as step 2 says. (The first two landed with #830,
   on `main` at 587c92f95; the note of 2026-12-04 in the census below.
-  The first identity's arm of the replacement is still owed.)
+  The first identity's arm of the replacement was still owed then;
+  on the desktop it landed with #838, the note of 2026-12-05 below.)
 
 **2026-12-02, the close census: the exit gate read against `main` at
 74ecb54c8.** By architect-cto on the owner's word of that day, that
@@ -9078,7 +9082,10 @@ through its `human-client-ui.md` §13 bullet.
 
 - The replacement of an identity (step 2; rust-ui-dev-02's j176, no
   pull request; its design is #815), and after it the first
-  identity's arm, which waits on the next item.
+  identity's arm, which waits on the next item. (Overtaken on the
+  desktop: an added identity's replacement landed with #819 after this
+  census, and the first identity's by #838, on `main` at 3e37e22e3;
+  the note of 2026-12-05 below, which says what stands on Android.)
 - Turn off from a graphical client, the state that lists an identity
   as off, and a desktop start with the first identity off and an
   added one on. The command-line client's `identities disable` turns
@@ -9101,7 +9108,9 @@ through its `human-client-ui.md` §13 bullet.
   Make default, the roster's cleaning and the count from the list
   by #836, on `main` from 2026-12-04 at bf4a5a28b, built and tested
   on the host and by its own record run on no phone as it merged.
-  The note of 2026-11-28 above has the count's tests.)
+  The note of 2026-11-28 above has the count's tests. From #840,
+  Remove's key half and Make default's first half ran on one phone,
+  the note of 2026-12-05 (ii) below.)
 - A notification that names its identity, the lock screen's one
   entry, and the opening that switches or opens the switcher: the
   model has them (`ui-model/src/identities.rs`) and no program calls
@@ -9115,7 +9124,9 @@ through its `human-client-ui.md` §13 bullet.
   #831. By that pull request's own record none of it had run on a
   phone as it merged and the notice relay in the Android program
   has no host test, so acceptance 16 and 17 stand unproved on a
-  device.)
+  device. From #840 their posted records and the opening ran on one
+  phone, the lock screen's draw on none: the note of 2026-12-05 (ii)
+  below.)
 - The command-line client: card set, card share, Accept, route
   delete and trust run as the first identity alone, `--endpoint`
   being taken by `send` and `listen`; no verb renames or moves; and
@@ -9253,7 +9264,8 @@ channels, a clause built with the join and not with the replacement,
 and, where the first identity is the one replaced and the
 configuration names a channel, that the configuration joins those
 channels for no identity afterwards, an identity holding one only by a
-Join of its own, a clause built with the first identity's replacement.
+Join of its own, a clause built with the first identity's replacement
+(on the desktop by #838, the note of 2026-12-05 below).
 
 **2026-12-03 (iii), a replaced first identity may be turned on again.**
 The point the review of the note above left open, ruled the same day on
@@ -9269,14 +9281,17 @@ exists. So the clause of the note above reads, in STATE.md and in
 off", where that note says "afterwards". Built with the first
 identity's replacement, which waits on Turn off and on a desktop start
 with the first identity off (rust-ui-dev-02, the census above; both
-landed with #830, the note of 2026-12-04 below); the
+landed with #830, the note of 2026-12-04 below; the replacement
+itself, with this clause, on the desktop by #838, the note of
+2026-12-05 below); the
 design's confirmation string and its acceptance are ux-designer's.
 Added on the review of this note's change: the replaces record takes
 a second mark for the first identity, set once the turning off is
 answered, so that a finished replacement turned on again is told from
 one stopped before its last step and is not offered Finish replacing
 (STATE.md's replacement paragraph); the mark is the store's, built
-with the first identity's replacement. While the mark is unset the
+with the first identity's replacement (the column `turned_off` at
+schema v17, the note of 2026-12-05 below). While the mark is unset the
 first identity is offered no Turn on, finishing coming first (the
 decision's body and its history note, which says how this differs
 from the option rejected there and what it costs).
@@ -9451,7 +9466,8 @@ ports without a retry. The command line
 turning off an added identity that is not the default while another
 stays on is the rule, not a gap. *Still not built of the bullet's
 subject:* the first identity's arm of the replacement, which no
-longer waits on Turn off and is rust-ui-dev-02's next. As this note
+longer waits on Turn off and is rust-ui-dev-02's next (built on the
+desktop by #838, the note of 2026-12-05 below). As this note
 was written Turn off on Android was not built either
 (rust-ui-dev-01, the note of 2026-12-03).
 
@@ -9476,6 +9492,364 @@ a review of #837 found eight at bf4a5a28b, in `view_side.rs` and
 first identity turned off and never removed, listed as off" clause
 is unproved on Android, and built there by inheritance, not by a
 decision of that surface.
+
+**2026-12-05, the first identity's replacement is built on the
+desktop.** #838 (rust-ui-dev-02's j205, on `main` at 3e37e22e3)
+overtakes the last item of the "Owed before this stage closes" line in
+the note of 2026-12-02 on the replacement, that note's bullet "The
+first identity on the desktop: Replace is held", the first "Not
+built" bullet of the close census of 2026-12-02, step 2's sentence
+that such an identity shows `KeyNoNewKey` until the act lands, the
+"built with the first identity's replacement" clauses of the notes of
+2026-12-03 (ii) and (iii), and the "Still not built" line of the note
+of 2026-12-04; each reads as history from this date, for the desktop,
+and carries a pointer here. The records are STATE.md's replacement
+paragraph (A 2026-12-04, A 2026-12-04 (ii), A 2026-12-05 and
+A 2026-12-05 (ii)) and ADR-0067 decision 5 (A 2026-12-04); this note
+says what was built, what was ruled while it was built, and what it
+leaves. Read by architect-cto on `main` at 3e37e22e3, each test found
+by name and none run by this note's writer.
+
+- **What a person gets.** The first identity's page offers Replace,
+  where it is the one identity held as well. The replacement's last
+  step turns the first identity off and removes nothing; its page then
+  says which identity replaced it and offers Turn on, and no Replace
+  and no Finish. End to end over the shipped daemon:
+  `replacing_the_first_identity_turns_it_off_and_turn_on_brings_it_back`
+  (`tests/desktop-e2e/tests/human_app/replacing_first.rs`); headless,
+  `replacing_the_first_identity_alone_turns_it_off_and_switches_to_the_new_one`
+  and `a_desk_opened_after_it_shows_replaced_by_and_offers_turn_on`
+  (`apps/human-desktop/tests/replacing.rs`).
+- **The second mark is the store's column `turned_off`, schema v17.**
+  The mark the note of 2026-12-03 (iii) asked for: a column of every
+  replaces row, written unset by the migration and set by one call,
+  once the turning off is answered
+  (`crates/human/store/tests/replacement.rs`:
+  `a_v16_store_gains_the_second_mark_unset_and_keeps_its_records`,
+  `the_second_mark_holds_zero_or_one_and_nothing_else`,
+  `a_v16_store_read_only_reads_the_second_mark_unset`,
+  `the_second_mark_is_set_by_its_call_alone`). The engine's side, in
+  `crates/human/app-core/tests/replacing.rs`:
+  `replacing_the_first_turns_it_off_marks_and_keeps_the_record`,
+  `finish_of_the_first_by_its_three_cases` (STATE.md's three: found on
+  and marked, found on and unmarked, found off and unmarked),
+  `no_turn_on_of_the_first_while_its_record_is_unmarked`, and the
+  process ended between the turning off and the mark,
+  `a_cut_after_each_point_leaves_what_the_next_start_reads`. The
+  pre-cut record of 2026-12-03 (iv) says schema 16 for the human
+  store; a release cut from `main` after this date writes 17, and a
+  build that writes 16 refuses a v17 store as it refuses any newer
+  one.
+- **Six questions ruled before the engine was written (2026-12-04).**
+  rust-ui-dev-02 read STATE.md's second-mark sentences against what
+  they were about to build and found six places the text could not be
+  met (REPLY 01a23fd1-7f27); each is in the records above and none is
+  restated here. What they change for a reader of the earlier notes:
+  the new identity takes the default only where the first identity
+  holds it when that step runs
+  (`a_third_identity_stays_the_default_and_the_first_is_still_turned_off`),
+  where the note of 2026-12-03 (iii) says the new identity "keeps the
+  default" it means whatever default it has; a finished replacement
+  whose new identity was removed outside the client is settled as any
+  record is, and where the add is refused the record is discarded and
+  the first identity is offered Replace again, told of no failure
+  (`a_marked_record_whose_new_identity_is_gone_is_discarded_and_offered`);
+  a settle copies no trust; the new identity of a finished record may
+  itself be replaced, so "no second replacement" in that note holds
+  for the first identity and for the new identity of an unfinished
+  record alone; and an unset mark is not always an offer to finish.
+- **Two more, on its reviews (2026-12-05).** A record naming the first
+  identity whose new identity the list lacks is owed a settle at any
+  moment the client reads the endpoint list, an added identity's
+  record keeping its two moments; and that stops once a settle has
+  ended with the record kept, until the lack ends (the add answered,
+  a press, or a list that holds the identity), so that an add nobody
+  asked for is sent once for each lack and not after every Turn or
+  Make default
+  (`a_kept_settle_of_the_first_is_not_owed_again_by_a_list_this_run`,
+  `a_kept_record_is_owed_again_once_its_lack_ended`,
+  `a_list_that_holds_the_new_identity_ends_the_lack_whatever_the_store`).
+  The page of a kept record says the answer is not known and offers
+  Replace as the re-check
+  (`a_marked_settle_not_known_is_replaced_by_unknown_and_replace_settles_it`).
+- **Steps 4 and 5 refuse every other change, for an added identity's
+  replacement too.** While a replacement waits on its change of the
+  default (step 4) or on the first identity's turning off (step 5), a
+  Make default and a Turn on or off are refused for every identity,
+  one change at a time; a Turn of an identity the running replacement
+  names is refused at every step
+  (`a_turn_or_make_default_is_refused_while_the_first_is_turned_off`,
+  which asks during step 5 and step 1; no case was found that asks a
+  Make default or a Turn while step 4 waits). This is new behaviour of
+  the added identity's replacement. #838 changed two more things of it: the
+  confirmation's first line no longer says that messages sent to the
+  old identity stop reaching the person (a first identity turned on
+  again receives them; each case's own line says it, the Remove list
+  for an added identity and the turning off for the first), and the
+  new identity of a record kept with its add not known says so on its
+  page and is offered no Replace
+  (`the_new_identity_of_a_not_known_record_says_so_and_offers_no_replace`,
+  `crates/human/ui-model/src/identity_replace.rs`). A
+  Replace is not refused because a Turn runs: the first identity's
+  then ends unfinished at step 5
+  (`a_replace_is_taken_up_while_a_turn_runs`,
+  `a_replace_of_the_first_while_its_turn_waits_ends_unfinished_at_step_five`;
+  all three cases in `crates/human/app-core/tests/replacing.rs`).
+- **A root says whether it replaces the first identity, and only the
+  desktop does.** The roster refuses the first identity's Replace
+  unless its composition root asked for it, and the model offers none
+  unless told (`a_root_that_does_not_replace_the_first_offers_it_no_replace`,
+  `crates/human/ui-model/src/identity_replace.rs`). Android's root
+  asks for neither, so on Android the first identity whose key is lost
+  keeps `KeyNoNewKey` and no action, by that switch and not by a gap.
+- **The confirmation's two channel clauses.** The one for the
+  configuration's channels (the note of 2026-12-03 (ii), as (iii)
+  reworded it) is built with this change
+  (`the_first_identitys_dialog_says_desired_only_with_channels`, the
+  same file). The one for the old identity's stored joins is not in
+  the tree as this note is written.
+
+*Not proved by these,* by #838's own account and found in no test
+here: a turning off that is refused or lost, end to end (the engine's
+`a_turning_off_refused_or_not_known_leaves_it_unfinished_and_unmarked`
+is its one case); the first identity turned off and on from outside
+the app between two runs of it; and anything on Android or with a
+screen reader, the end-to-end case driving the desktop's accessibility
+tree and no reader. *Carried from #838's reviews:* a re-check the
+person did not start closes a dialog open on an identity and asks for
+no focus, where focus goes being the design's to say; a new identity a
+list shows after a kept re-check is not held by the roster until the
+next start, the page naming it all the same; a Finish that ends with
+the new key missing and was never drawn as running moves no focus
+(older than #838). *Still owed before this stage closes:* the
+replacement on Android (the design's §5 offers it there once Add and
+Remove are built in the Android app, which they are since #811 and
+#836, and on the first identity once Turn off and a start with the
+first identity off are built there too). The first identity is
+offered none there, by the switch above. *An added identity's Replace
+reaches a person on Android, and no test on Android drives one,* as
+Turn off did in the note of 2026-12-04 (one case there takes a
+replacement's result as told and drives no act:
+`a_replaced_identitys_count_goes_with_the_held_list`,
+`crates/human/android-platform/src/hub.rs`, the notice counts): read, not run, by
+rust-ui-dev-01 (REPLY 01a2451d-f364) and by this note's writer on
+`main` at 3e37e22e3. The model offers Replace on an added identity
+whose key cannot be used wherever identity changes are on
+(`offers_replace`, `crates/human/ui-model/src/identities.rs`), which
+#836 turned on in the Android program; the Android service reports
+key problems; the hub and the facade pass every identity act with no
+gate on its kind; and Android's roster holds the add factory the
+replacement's first step asks for. So #838's description, that the
+replacement is refused on Android, holds of the first identity alone.
+Not traced by either reader: that the dialog and the progress pages
+are drawn on Android, and what a replacement stopped by the service's
+end leaves there. Asked of rust-ui-dev-01 with this note, after their
+j359: the test of the act crossing the hub to the roster and the run
+on a phone for an added identity, then the first identity's
+replacement there on Turn off and a start with the first identity off.
+Until then the §13 replacement bullet is met on the desktop alone, and
+built on Android for an added identity by inheritance, not by a
+decision of that surface. Also owed: the
+refused-replacement notice and the stored-joins clause, which
+ux-designer's open questions hold; and the design's own text, which
+`main` holds at an earlier state than the one #838 was built against
+(#835, open as this note is written), so that until it merges a
+reader of `design/2026-10-24-identity-key.md` §5 on `main` does not
+find what the build draws.
+
+**2026-12-05 (ii), step 3 on Android: the device cases ran on one
+phone, the A40.** #840 (rust-ui-dev-01's j353, on `main` at
+5589faaf7) overtakes, for that phone, two clauses of the "Overtaken"
+marks under the close census's "Not built" bullets: that Remove and
+Make default ran on no phone, and that acceptance 16 and 17 of
+`design/2026-11-04-identities.md` stood unproved on a device. Both are
+marked in place.
+
+*What ran, by #840's own record:* nine cases of
+`tests/android-e2e/tests/identity_change.rs` passed on the Samsung A40
+(API 30, One UI) with the debug APK built at f48e59769, each
+`#[ignore]`d on a host and run by hand. That record names the APK's
+commit and not the cases'. They are read here as no later than the
+head #840 opened at (6a97eada5, the app's code the same as at
+f48e59769, the nine names as that record gives them), not as `main`
+holds them: what its reviews changed afterwards is the paragraph
+after the next. Acceptance 13's key half:
+the key file, the overlay entry and the Keystore alias gone across a
+restart
+(`a_remove_on_the_phone_deletes_the_key_file_the_overlay_entry_and_the_keystore_alias`).
+Acceptance 14a's first half: the default written and the button gone
+(`make_default_on_the_phone_writes_the_default_and_takes_the_button_away`).
+Acceptance 16 in part (its clauses no case asserts are under "Not
+run" below), as posted records and as the opening: one secret
+notification per identity, each with a sub-text, under one public
+summary that holds no count and no name (that the sub-text is the
+identity's name is not read on the phone: it is the plan's host tests,
+`news_in_both_of_two_posts_two_hidden_notifications_and_a_summary` in
+`crates/human/android-platform/src/notice_plan.rs` and
+`the_plan_names_the_identities_the_facade_told` in `hub.rs` beside
+it, and no test covers the step from the plan to the notification);
+the window taking focus with the first identity in front clearing its
+notification and leaving the other's, more news to the other raising
+its count on its one notification, and a switch to it clearing its
+notification and the summary (all three in the first case named
+below); news to the other with the first in front again after a
+switch back, read as three notifications posted, the shade holding
+focus as the news arrives (the opening case, the third);
+the last one dismissed taking the summary;
+a notification opening its identity and the collapsed group opening
+the switcher
+(`each_identity_with_news_has_its_own_secret_notification_under_one_public_summary`,
+`a_dismissed_last_notification_takes_the_summary_with_it`,
+`opening_a_notification_from_the_shade_opens_the_identity_or_the_switcher`).
+Acceptance 17, as posted records
+(`with_one_identity_held_its_notification_names_none_under_the_same_summary`).
+And three of the notice relay
+(`a_post_that_does_not_alert_stays_silent_across_a_service_stop_and_start`,
+`an_arrival_while_the_service_is_recreated_alerts_once`,
+`several_identities_posting_at_once_shed_no_update`).
+
+*What the run found, fixed in #840:* with three identities' news at
+once the system shed an update and that identity's notification kept
+an old count. The relay in `NetworkService.kt` was changed at
+f48e59769 to wait after each take, 250 ms for each post it made, to
+post the summary with every plan, and to leave alone an identity's
+notification it had itself posted as the plan draws it. The third
+relay case failed before that change and passed after it.
+
+*What #840's reviews then changed, and what ran after them.* The
+relay's skip went from its own record to what the system shows, and
+the summary stopped cancelling on a tap, which by that commit's own
+account had cancelled the identities' notifications under it
+(d97158827); a notification the relay
+cancelled is posted again, and a skip records what it skipped
+(0954c249d). `post()`'s doc on `main` states the rule as those left
+it; the wait is unchanged. The opening case gained a check that,
+once the window has focus again after the tap on the collapsed group,
+the other identity's notification, still counting one, and the summary
+are posted and the front identity's is gone. An assertion on what is
+posted between the tap and that read was added (d97158827) and then
+removed (8c25c63ac), so no case tells a tap that cancels the front
+identity's notification from the read that withdraws it. The two
+alert cases gained another way of counting an alert from the log, and
+a tenth case was written,
+`a_dismissed_childs_identity_stays_dismissed_until_its_own_news`.
+`post()`'s doc names those four as "Run on the A40 (2026-12-05)", and
+neither the tree nor #840's record says which commit that run
+installed. No record has the other six of the nine (Remove, Make
+default, the two of acceptance 16 and 17 as posted records, the
+dismissed last one, the shed case) run against the relay as `main`
+holds it.
+
+*How an arrival is made on a phone:* the phones' profiles trust no
+peer, so the cases count an arrival through a debug-only hook that
+runs the hub's own rule and stores no row
+(`the_arrival_hook_counts_as_a_received_update_counts`,
+`crates/human/android-platform/src/hub.rs`); the release APK has no
+such hook. A network arrival reaching the hub on a phone is therefore
+not what these cases show.
+
+*Not run, carried by name to this stage's close.*
+
+- The Pixel 9a (API 37): none of the cases. The phone answered "No
+  route to host" from the build host through 2026-12-05. The cases
+  count an alert by a log line One UI writes, so what the Pixel gives
+  in its place is unknown until it runs.
+- The lock screen's draw, and the two lock-screen settings variants
+  (sensitive content shown or hidden, notifications on or off): the
+  cases read posted records under the phone's values as they stood.
+  Changing those settings on a test phone is the owner's word, not
+  given as this note is written. With the draw go the clauses of
+  acceptance 16 and 17 that are only a lock screen's: the same entry
+  with news in one identity of two (the cases read then that the
+  summary is still posted, by its tag, and not its visibility, its
+  title or its sub-text),
+  "the lock screen then shows no entry" after a switch and after the
+  dismissal, and acceptance 17's entry side by side with the one for
+  two identities.
+- Seven clauses of acceptance 16 that no case asserts, read on `main`.
+  Each notification naming its identity in its header: the cases read
+  that a sub-text is there, and the plan's host tests alone that it is
+  the name (above). That the transition names the identity before any
+  of its content: the opening case reads which identity is in front and that the
+  transition holds focus, and its own doc says it shows no order. The
+  lock screen's entry opened and then unlocked: the same doc. News to
+  the identity in front of a focused window raising no notification:
+  every arrival a case makes is made with the shade holding focus, or
+  for an identity not in front. News to the other identity raising
+  its notification with the first in front of a focused window again:
+  the one such arrival is made with the shade holding focus (above).
+  A Remove clearing its identity's
+  shown notification and the summary: the three relay cases Remove
+  an identity whose notification, by the relay's code, the system
+  still shows, and no case reads the notifications after a Remove.
+  And the dismissed last one with the app in the background: the case
+  runs with the app in front under the shade, as the file's own doc
+  says every notice case does.
+- Two smaller reads. "In one group" (acceptance 16) is read from the
+  shade drawing one collapsed group, no case reading a record's group.
+  And acceptance 17's "as on `main`": the one-identity case reads the
+  records it posts and compares them with no earlier form.
+- Make default's snackbar Undo by keys (acceptance 14a's second
+  half): a key sent over adb took about 2.2 s on the A40 against the
+  snackbar's 6 s. On the host the view's test shows the Undo's intent
+  (`make_default_done_shows_its_undo_and_moves_focus_to_the_title`,
+  `crates/human/ui-slint/tests/identities.rs`) and the model's shows
+  focus on the overflow button after it
+  (`focus_goes_to_the_pages_title_when_the_overflow_is_left_empty`,
+  `crates/human/ui-model/src/identity_default.rs`); no phone shows
+  either.
+- The Keystore alias's failed retirement (acceptance 13's
+  Android-only run at the alias):
+  no seam fails it.
+- TalkBack (acceptance 23): waits on the accessibility tree (§21).
+- All ten cases against the relay as `main` holds it, at a named
+  commit: four are read here as run once on the A40 at a commit not
+  recorded and six as not run against it (the paragraph above). The
+  re-run goes with the Pixel's.
+- Seen once on the A40 and not reproduced: after a service stop and
+  start, Your identities opened with focus on the app bar's card
+  control and not on the page's title.
+
+*The relay's standing risks, from #840's four blind reviews, none
+settled by a test.* `post()`'s doc cites that review for the first
+two; this note is the record it may name in its place.
+
+- A notification this process cancelled is posted again even when the
+  system still lists it, and a skip records what it skipped, so that a
+  dead process's leftover the person dismisses stays dismissed. No
+  case reaches either on purpose: the first is a window of
+  milliseconds in the system's own queue, the second needs an arrival
+  between a new process's start and the relay's first post. The
+  re-creation case may cross the first by chance, which only a run
+  that logs the branch would show.
+- A tap on an identity's notification, which the system then cancels,
+  is read as shown until the cancel lands and so as dismissed after
+  it. That is the person's own act and agrees with the design's §9; no
+  case checks it.
+- A first post the system sheds without showing is not told apart from
+  one the person dismissed, and comes back with that identity's next
+  change alone. The platform's rate sheds updates of a notification
+  already posted, as the review read it; One UI is not checked.
+- After Clear all, a change that is not news posts the summary with no
+  identity's notification under it. How API 30 draws that is not
+  checked.
+- The wait is after a take, and one take posts every identity's
+  notification and the summary together. The one measurement that
+  this stays under the system's rate is three identities on the A40;
+  the case at the bound of identities is not written.
+- The cases' own reads: the shade is cut from InterWeave's header to
+  the next header, so an item below it that has none would be read as
+  InterWeave's; the log is read from a buffer that can rotate in a
+  long case; a filtered notification dump may still print other apps'
+  group and record keys in some sections; and a Make default case that
+  fails midway leaves the default on the identity it created.
+
+*Still owed for step 3 on Android before this stage closes:* the items
+above; Turn off, Turn on and a start with the first identity off
+(rust-ui-dev-01's j359, the note of 2026-12-04); and the replacement
+(the note of 2026-12-05). Until the Pixel runs, every device clause
+that ran here ran on one phone and one API level, and six of the nine
+cases against a relay the reviews then changed.
 
 ### Record
 
