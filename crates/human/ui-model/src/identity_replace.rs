@@ -636,6 +636,7 @@ mod tests {
     fn model(tags: &[&str], keyless: &[(&str, KeyProblem)]) -> Identities {
         let mut m = Identities::new();
         m.set_changes(true);
+        m.set_replaces_first(true);
         m.held_changed(holding(tags, keyless)).unwrap();
         m.start(None);
         m
@@ -694,6 +695,7 @@ mod tests {
         held[2].is_default = true;
         let mut m = Identities::new();
         m.set_changes(true);
+        m.set_replaces_first(true);
         m.held_changed(held).unwrap();
         m.start(None);
         m.profile_told(facts(&tags, off, "c")).unwrap();
@@ -723,6 +725,35 @@ mod tests {
     /// alone too, it is offered none. Mutations: `!h.is_first` back in
     /// the offer; `shows_identity()` back in it -- the first held alone
     /// offered none.
+    /// §5.1, "Where a client cannot yet finish a replacement, it does not
+    /// offer one": a root that changes identities but does not say it
+    /// replaces the first one (Android's, whose roster refuses it) offers
+    /// the first identity part 1's interim, `KeyNoNewKey` and no action,
+    /// held alone or among others, while an added identity is still
+    /// offered Replace. Mutation: `offers_replace` without the root's
+    /// word -- the first identity offered Replace.
+    #[test]
+    fn a_root_that_does_not_replace_the_first_offers_it_no_replace() {
+        for held in [&["a", "b"][..], &["a"]] {
+            let mut m = model(
+                held,
+                &[("a", KeyProblem::Missing), ("b", KeyProblem::Missing)],
+            );
+            m.set_replaces_first(false);
+            let block = m.replace_block(&key("a")).unwrap();
+            assert_eq!(
+                block.no_new_key,
+                Some(Said::of(UiText::KeyNoNewKey)),
+                "{held:?}"
+            );
+            assert_eq!(block.action, None, "{held:?}: no Replace on the first");
+            if held.len() == 2 {
+                let added = m.replace_block(&key("b")).unwrap().action.unwrap();
+                assert_eq!(added.kind, ReplaceActionKind::Replace);
+            }
+        }
+    }
+
     #[test]
     fn the_first_identity_is_offered_replace_alone_or_among_others() {
         let m = model(
@@ -762,6 +793,7 @@ mod tests {
         held[0].card_name = None;
         let mut m = Identities::new();
         m.set_changes(true);
+        m.set_replaces_first(true);
         m.held_changed(held).unwrap();
         assert_eq!(
             m.replace_block(&key("a")).unwrap().action,
@@ -902,6 +934,7 @@ mod tests {
         held[2].is_default = true;
         let mut m = Identities::new();
         m.set_changes(true);
+        m.set_replaces_first(true);
         m.held_changed(held).unwrap();
         m.profile_told(facts(&tags, &["a"], "c")).unwrap();
         m.replace_told(&key("a"), ReplaceStanding::ReplacedBy { new: key("b") });
@@ -1075,6 +1108,7 @@ mod tests {
         held[2].is_default = true;
         let mut m = Identities::new();
         m.set_changes(true);
+        m.set_replaces_first(true);
         m.held_changed(held).unwrap();
         m.profile_told(facts(&tags, &["b"], "c")).unwrap();
         m.replace_told(&key("b"), ReplaceStanding::Unknown { new: key("a") });
@@ -1221,6 +1255,7 @@ mod tests {
         held[1].card_name = None;
         let mut m = Identities::new();
         m.set_changes(true);
+        m.set_replaces_first(true);
         m.held_changed(held.clone()).unwrap();
         assert_eq!(m.replace_block(&key("b")).unwrap().action, None, "no card");
         held[1].card_name = Some("Name b".to_owned());

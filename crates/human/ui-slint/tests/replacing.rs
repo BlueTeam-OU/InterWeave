@@ -149,6 +149,7 @@ fn paged(front: &str, own: OwnKey, problem: Option<&KeyProblem>) -> (View, UiMod
     let mut model = UiModel::new();
     let ids = model.identities_mut();
     ids.set_changes(true);
+    ids.set_replaces_first(true);
     // The front's own key as its held row says it too.
     let mut list = held(problem);
     if let OwnKey::Unusable(own) = &own {

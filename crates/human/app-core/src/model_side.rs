@@ -155,6 +155,9 @@ struct AddSide {
     /// The root carries out Remove and Make default
     /// ([`ModelSide::can_change`]): false until it says so.
     changes: bool,
+    /// The root replaces the first identity
+    /// ([`ModelSide::can_replace_first`]): false until it says so.
+    replaces_first: bool,
     /// The identity acts for the facade side, in the person's order
     /// ([`ModelSide::take_identity_change_acts`]).
     change_out: Vec<IdentityAct>,
@@ -187,6 +190,7 @@ impl AddSide {
         let identities = model.identities_mut();
         identities.set_adds(self.adds);
         identities.set_changes(self.changes);
+        identities.set_replaces_first(self.replaces_first);
         identities.set_desired_channels(self.desired_channels);
         identities.set_form(self.form.clone());
     }
@@ -900,6 +904,15 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
         if !changes {
             self.add.change_out.clear();
         }
+        self.tell_add();
+    }
+
+    /// Whether this root replaces the first identity: one whose roster
+    /// is built with [`crate::Roster::replacing_first`]. Until it says
+    /// so, every model offers the first identity no Replace
+    /// (identity-key §5.1), as that roster would refuse it.
+    pub fn can_replace_first(&mut self, replaces: bool) {
+        self.add.replaces_first = replaces;
         self.tell_add();
     }
 
@@ -5021,6 +5034,7 @@ mod tests {
         act(&mut side, remove());
         assert!(side.take_identity_change_acts().is_empty(), "none offered");
         side.can_change(true);
+        side.can_replace_first(true);
         log.borrow_mut().clear();
         act(&mut side, remove());
         assert_eq!(
@@ -5126,6 +5140,7 @@ mod tests {
         let log = Log::default();
         let mut side = person_side(&log);
         side.can_change(true);
+        side.can_replace_first(true);
         let offered = |side: &ModelSide<Person, Nothing>, e: &EndpointId| {
             side.model_of(e)
                 .expect("held")
@@ -5155,6 +5170,7 @@ mod tests {
     fn replacing_side(log: &Log) -> ModelSide<Person, Nothing> {
         let mut side = person_side(log);
         side.can_change(true);
+        side.can_replace_first(true);
         assert!(side.hold_more(&[third()]));
         let mut list = vec![
             held(first().as_str(), true),
@@ -5262,6 +5278,7 @@ mod tests {
         let log = Log::default();
         let mut side = person_side(&log);
         side.can_change(true);
+        side.can_replace_first(true);
         assert!(side.hold_more(&[third()]));
         let mut list = vec![
             held(first().as_str(), true),
@@ -5330,6 +5347,7 @@ mod tests {
         let log = Log::default();
         let mut side = person_side(&log);
         side.can_change(true);
+        side.can_replace_first(true);
         side.change_told(IdentityTold::DesiredChannels);
         assert!(side.hold_more(&[third()]));
         let mut list = vec![

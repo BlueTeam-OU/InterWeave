@@ -960,6 +960,12 @@ struct ChangeState {
     /// the root last told it: the first identity's Replace dialog then
     /// says `KeyReplaceDesired`.
     desired_channels: bool,
+    /// The root carries out the first identity's replacement, its step 5
+    /// a turning off (identity-key §5.1): false until it says so, so a
+    /// root whose roster refuses it -- Android's, until Turn off and a
+    /// start with the first identity off are built there -- offers none
+    /// (`a_root_that_does_not_replace_the_first_offers_it_no_replace`).
+    replaces_first: bool,
     /// The page a replacement's focus request is about.
     replace_page: Option<IdentityKey>,
     /// A Replace or Finish replacing asked of the root -- confirmed in its
@@ -1661,6 +1667,13 @@ impl Identities {
         self.changes = changes;
     }
 
+    /// The root says whether it replaces the first identity (identity-key
+    /// §5.1): until it does, the first identity's page offers no Replace
+    /// and keeps part 1's interim, `KeyNoNewKey` with no action.
+    pub const fn set_replaces_first(&mut self, replaces: bool) {
+        self.change.replaces_first = replaces;
+    }
+
     /// The items of `key`'s overflow on a root that changes identities,
     /// in cards §5.2's order: Make default where it is offered
     /// ([`Self::can_make_default`]), with one identity held as with two;
@@ -2188,13 +2201,15 @@ impl Identities {
 
     /// Whether Replace with a new identity is offered on `h` by what it
     /// is (identity-key §5.1): on a root that changes identities, any
-    /// identity -- the first among them, also held alone, its page then
-    /// the one Your card opens
-    /// (`the_first_identity_is_offered_replace_alone_or_among_others`) --
+    /// identity -- the first among them where the root replaces it, also
+    /// held alone, its page then the one Your card opens
+    /// (`the_first_identity_is_offered_replace_alone_or_among_others`;
+    /// `a_root_that_does_not_replace_the_first_offers_it_no_replace`) --
     /// whose key cannot be used, that has a card's name for the new card
     /// and the new alias to take, and is not partly removed.
     fn offers_replace(&self, h: &HeldIdentity) -> bool {
         self.changes
+            && (!h.is_first || self.change.replaces_first)
             && h.state != IdentityState::PartlyRemoved
             && h.key_problem.is_some()
             && h.card_name.as_deref().is_some_and(|n| !n.is_empty())
