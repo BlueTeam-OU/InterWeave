@@ -1560,7 +1560,7 @@ be used" (not on a partly removed identity's row, §4.2). §4.3's sheet: title, 
 | Turn off chosen on a first identity that a record names with its second mark unset (`KeyReplaceUnfinished`, `KeyReplaceUnknown` or `KeyReplaceNewKeyMissing`, §5.3), the identity on | the overflow then holds no item (no Turn on while the mark is unset, no Make default on an identity that is off, no Remove on the first identity), so the overflow button is removed and focus moves to the page title, as cards' row for a change that leaves no button (identities F31; rust-ui-dev-02's Q7, REPLY 01a23fd1-8598); `ConfirmIdentityOff` has no Undo, so nothing in the snackbar takes focus; the page's block is unchanged, unless the Turn off's end is a list moment at which §5.3 settles the record, when the block shows `KeyReplacing` and then what the settle left, as the row for a settle that a list moment started says | keyboard |
 | a replaced first identity's page opened, the record's second mark set and not kept by a settle (or held by a list since), the identity off or turned on again (§5.4) | the page title, as §4.1; `KeyReplacedBy` is text, read in order after `KeyNoNewKey` where §3 shows it, else after `KeyCannotShare`, not a stop of its own; Tab from the block goes to Try again where §3 keeps it, else to the page's next control, never to a Replace or a Finish replacing | keyboard; desktop screen reader reads it once |
 | a replaced first identity's page opened while a settle has left its record kept and no list since has held the new identity (`KeyReplacedByUnknown`, §5.4) | the page title, as §4.1; `KeyReplacedByUnknown` is text, read in order after the block's actions, not a stop of its own; Tab from the block reaches Try again where §3 keeps it, then Replace, then the page's next control | keyboard; desktop screen reader reads it once |
-| a list holds the new identity while that page is open with `KeyReplacedByUnknown` (§5.4) | stays where it was; where it was on Replace, which goes, it moves to `KeyReplacedBy`, announced by being focused, not again | keyboard; screen reader |
+| a list holds the new identity while that page is open with `KeyReplacedByUnknown` (§5.4) | stays where it was; where it was on Replace, on `KeyReplacedByUnknown` or on `KeyReplaceRefused`, which go, it moves to `KeyReplacedBy`, announced by being focused, not again | keyboard; screen reader |
 | Turn on or Turn off chosen on that page, and the Undo of Turn off | stays on the overflow button, as cards §9 item 1's focus table; the block is unchanged, so nothing in it takes focus; where the Turn's end starts a settle (§5.3), as the next row | keyboard |
 | a settle of that page's record starting at the end of a Turn on or a Turn off of it, or while a Turn off's snackbar shows (§5.4) | at the Turn off's end, `ConfirmIdentityOff` shows without Undo (`ConfirmIdentityOn` has none); later, the snackbar and its Undo close as the settle starts. Nothing in the snackbar takes focus, so its Undo going moves none: started by Replace, focus moves as the row "Replace pressed while a record names the old identity" says; started at a list moment, it stays on the overflow button, whose items are shown disabled | keyboard |
 | Finish replacing pressed, and not refused before the settle starts (§5.4, "Refused before step 1") | the progress line, then as "replaced", or as one of the four stops below | keyboard; screen reader |
@@ -2366,13 +2366,6 @@ blocked.
     (c) the add refused (the key file deleted before the start): no
     `KeyReplaceFailed`; the page shows the block with Replace and no
     `KeyReplacedBy`, and Replace then opens §5.2's dialog;
-    (g) as (b), the seam keeping the add's answer from the client and
-    the entry it wrote from the running device (item 36(c)); then, with
-    focus on Replace, the seam releasing the entry and a reconnection
-    made: no add is sent, the page shows `KeyReplacedBy` with no
-    Replace, and focus is on `KeyReplacedBy`; then the new identity's
-    endpoint removed outside the app and Your identities opened: the
-    seam counts one add;
     (d) from (a)'s state, Turn on chosen; then, with the app running,
     the new identity's endpoint removed outside the app again, and
     Turn off chosen on the first identity, the add answering `added`:
@@ -2395,7 +2388,14 @@ blocked.
     no add), the first identity's page shows `KeyReplacedBy` and no
     Replace, and the new identity's page shows §4.1's missing key,
     without `KeyReplaceNewRemove`, with Replace offered, which opens
-    §5.2's dialog.
+    §5.2's dialog;
+    (g) as (b), the seam keeping the add's answer from the client and
+    the entry it wrote from the running device (item 36(c)); then, with
+    focus on Replace, the seam releasing the entry and a reconnection
+    made: no add is sent, the page shows `KeyReplacedBy` with no
+    Replace, and focus is on `KeyReplacedBy`; then the new identity's
+    endpoint removed outside the app and Your identities opened: the
+    seam counts one more add.
     In no run is the second mark changed, and a restart after each
     leaves the page as the run ended. Waits for the first identity's
     replacement (§9's preamble).
