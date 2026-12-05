@@ -51,6 +51,7 @@ fn started_through(unread: u64, mark: i64) -> UiModel {
         vec![StoredSummary {
             conversation: conversation(),
             unread,
+            kept: 0,
             newest: Some(NewestRow {
                 table: Table::Unread,
                 row: RowId::from_stored(1_000),
@@ -817,6 +818,7 @@ fn newest_at(unread: u64, row: i64) -> Vec<StoredSummary> {
     vec![StoredSummary {
         conversation: conversation(),
         unread,
+        kept: 0,
         newest: Some(NewestRow {
             table: Table::Unread,
             row: RowId::from_stored(row),

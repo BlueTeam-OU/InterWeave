@@ -3355,7 +3355,11 @@ impl View {
                     ConversationKey::Channel(_) => UiText::ChannelConversation,
                 });
                 let preview = self.preview(summary);
-                let time = self.clock.list_time(summary.last.local_at);
+                let time = summary
+                    .last
+                    .as_ref()
+                    .map(|l| self.clock.list_time(l.local_at))
+                    .unwrap_or_default();
                 // A count of zero is read aloud on every row and says
                 // nothing, so a row with nothing unread has its own
                 // template, without one.
@@ -3398,8 +3402,10 @@ impl View {
                     } else {
                         summary.unread.to_string().into()
                     },
-                    pending: summary.last.direction == Direction::Outbound
-                        && summary.last.pending(),
+                    pending: summary
+                        .last
+                        .as_ref()
+                        .is_some_and(|l| l.direction == Direction::Outbound && l.pending()),
                 }
             })
             .collect();
@@ -3526,7 +3532,11 @@ impl View {
     /// kept, and one's own in the "You: " template. From the model's
     /// state alone: making it reads nothing.
     fn preview(&mut self, summary: &ConversationSummary) -> String {
-        let last = &summary.last;
+        // A channel listed before any post has no preview here; the row's
+        // own words for it are the channel view's.
+        let Some(last) = &summary.last else {
+            return String::new();
+        };
         if let Some((key, text)) = self.previews.get(&summary.key)
             && *key == last.key
         {

@@ -461,6 +461,7 @@ fn a_received_card_previews_as_a_contact_card_not_ones_own() {
     model.started(
         Vec::new(),
         vec![StoredSummary {
+            kept: 0,
             conversation: direct(),
             unread: 1,
             newest: Some(NewestRow {

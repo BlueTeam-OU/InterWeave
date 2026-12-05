@@ -1924,6 +1924,215 @@ ui_texts! {
     /// The dialog's one action: acknowledges, and the notice does not
     /// return. Not Close, which elsewhere dismisses with no effect.
     MigratedOk => "OK",
+    /// JOIN AND LEAVE A CHANNEL (design/2026-12-03-channel-join-leave.md
+    /// §9; every value below a draft from the design's proposed text,
+    /// until language-culture-en's pass). `{channel}` is the `ChannelId` as
+    /// Chats draws it, `#` included; `{identity}` the identity's name; an
+    /// `As` key the form shown with two or more identities held. The
+    /// Chats menu's first item, and the Join page's title.
+    // PLACEHOLDER (en)
+    JoinChannelTitle => "Join a channel",
+    /// The Join page, under its title, with two or more identities held
+    /// (N15).
+    // PLACEHOLDER (en)
+    JoinAs => "You are joining as {identity}.",
+    /// The Join page's field, its label.
+    // PLACEHOLDER (en)
+    ChannelIdField => "Channel ID",
+    /// Under the field: what a channel ID may hold, and that case matters;
+    /// never the byte limit.
+    // PLACEHOLDER (en)
+    ChannelIdHelp => "Use only the letters a to z and A to Z, the digits 0 to 9, and the symbols . _ : / - in a channel ID. Start it with a letter or a digit. Capital and small letters are different.",
+    /// The Join page's primary, and the button at the end of
+    /// `ChannelNotHeldLine` (§6.4).
+    // PLACEHOLDER (en)
+    JoinAction => "Join",
+    /// The Join page's back arrow, its accessible name.
+    // PLACEHOLDER (en)
+    JoinClose => "Close",
+    /// Join's accessible name while it runs (§5.2).
+    // PLACEHOLDER (en)
+    Joining => "Joining {channel}",
+    /// Under the field: it is empty.
+    // PLACEHOLDER (en)
+    ChannelIdNeeded => "Type a channel ID.",
+    /// The first text of a refusal on the Join page (§6), and in a left or
+    /// a not-joined channel's line (§6.4, §7.3).
+    // PLACEHOLDER (en)
+    JoinRefusedLead => "Not joined:",
+    /// A refusal's reason: `{n}` the count of characters typed.
+    // PLACEHOLDER (en)
+    ChannelIdTooLong => "A channel ID has at most 128 characters. This one has {n}.",
+    /// A refusal's reason: the first character.
+    // PLACEHOLDER (en)
+    ChannelIdFirst => "A channel ID starts with a letter or a digit.",
+    /// A refusal's reason, for any character but a space: `{char}` the
+    /// character, `{position}` its place, the first being 1.
+    // PLACEHOLDER (en)
+    ChannelIdChar => "\"{char}\" at position {position} is not allowed in a channel ID.",
+    /// A refusal's reason, for a space, named in words.
+    // PLACEHOLDER (en)
+    ChannelIdSpace => "A space at position {position} is not allowed in a channel ID.",
+    /// The snackbar for a Join of a channel the identity's stored join
+    /// already holds, one identity held.
+    // PLACEHOLDER (en)
+    AlreadyJoined => "You have already joined {channel}.",
+    /// The same, two or more held.
+    // PLACEHOLDER (en)
+    AlreadyJoinedAs => "{identity} has already joined {channel}.",
+    /// The snackbar for a Join of a `channels.desired` channel, one held:
+    /// the join is the settings', nothing was stored.
+    // PLACEHOLDER (en)
+    AlreadyJoinedSettings => "{channel} is already joined automatically, by this device's settings.",
+    /// The same, two or more held.
+    // PLACEHOLDER (en)
+    AlreadyJoinedSettingsAs => "{channel} is already joined for {identity} automatically, by this device's settings.",
+    /// A refusal's reason: the session was lost between the press and
+    /// the call (§6.1), one held.
+    // PLACEHOLDER (en)
+    JoinNoSession => "You are not connected now. Try again when you are connected.",
+    /// The same, two or more held.
+    // PLACEHOLDER (en)
+    JoinNoSessionAs => "{identity} is not connected now. Try again when {identity} is connected.",
+    /// In Join's place at the identity's 64 stored joins (§6.2), one
+    /// held; no number.
+    // PLACEHOLDER (en)
+    JoinLimit => "You have joined as many channels as you can. Leave one to join another.",
+    /// The same, two or more held.
+    // PLACEHOLDER (en)
+    JoinLimitAs => "{identity} has joined as many channels as one identity can join. Leave one to join another.",
+    /// A refusal's reason: the session refused the join (§6.3). Names no
+    /// cause and never says to try again.
+    // PLACEHOLDER (en)
+    JoinRefusedSession => "This device could not join the channel. Nothing was saved.",
+    /// A refusal's reason: the answer was lost, or the stored join could
+    /// not be written (§6.4). Never `JoinRefusedSession`'s text.
+    // PLACEHOLDER (en)
+    JoinFailed => "The join was not saved. Choose Join to try again.",
+    /// `JoinFailed` in a left channel's line, naming Join again (§7.3).
+    // PLACEHOLDER (en)
+    JoinAgainFailed => "The join was not saved, so it is safe to choose Join again.",
+    /// The snackbar when a Join is done.
+    // PLACEHOLDER (en)
+    ConfirmJoined => "Joined {channel}",
+    /// An empty channel's Chats row and conversation.
+    // PLACEHOLDER (en)
+    ChannelNoPostsYet => "No posts yet",
+    /// A channel conversation's overflow item, last.
+    // PLACEHOLDER (en)
+    LeaveChannel => "Leave channel",
+    /// The Leave dialog's title.
+    // PLACEHOLDER (en)
+    LeaveTitle => "Leave {channel}?",
+    /// The Leave dialog's first line, one identity held.
+    // PLACEHOLDER (en)
+    LeaveBody => "You will stop receiving this channel's posts. If you join again later, the posts sent in the meantime will never arrive.",
+    /// The same, two or more held.
+    // PLACEHOLDER (en)
+    LeaveBodyAs => "{identity} will stop receiving this channel's posts. If {identity} joins again later, the posts sent in the meantime will never arrive.",
+    /// The Leave dialog: one unread post stays.
+    // PLACEHOLDER (en)
+    LeaveKeepsUnreadOne => "1 unread post stays in this conversation until you read it.",
+    /// The same, `{n}` other than 1.
+    // PLACEHOLDER (en)
+    LeaveKeepsUnreadOther => "{n} unread posts stay in this conversation until you read them.",
+    /// The Leave dialog: one kept post stays.
+    // PLACEHOLDER (en)
+    LeaveKeepsKeptOne => "1 kept post stays in this conversation until you stop keeping it.",
+    /// The same, `{n}` other than 1.
+    // PLACEHOLDER (en)
+    LeaveKeepsKeptOther => "{n} kept posts stay in this conversation until you stop keeping them.",
+    /// The Leave dialog: one post waiting to be sent, nothing of which
+    /// may have reached the channel, is cancelled.
+    // PLACEHOLDER (en)
+    LeavePendingOne => "1 post to this channel is still waiting to be sent. Leaving cancels it, so it will never be sent.",
+    /// The same, `{n}` other than 1.
+    // PLACEHOLDER (en)
+    LeavePendingOther => "{n} posts to this channel are still waiting to be sent. Leaving cancels them, so they will never be sent.",
+    /// The Leave dialog: one post waiting to be sent whose attempt may
+    /// already have reached the channel; never said to be unsent
+    /// (STATE.md, A 2026-12-05). The design has no words for it yet: these
+    /// are the build's, after `IdentityRemoveMayHaveReached`.
+    // PLACEHOLDER (en)
+    LeavePendingMayHaveReachedOne => "1 post to this channel that is waiting to be sent may already have arrived. Leaving cancels it, and does not take it back.",
+    /// The same, `{n}` other than 1.
+    // PLACEHOLDER (en)
+    LeavePendingMayHaveReachedOther => "{n} posts to this channel that are waiting to be sent may already have arrived. Leaving cancels them, and does not take them back.",
+    /// The Leave dialog, when read, not kept posts are shown and nothing
+    /// unread or kept is held.
+    // PLACEHOLDER (en)
+    LeaveReadGo => "Posts you have read and not kept will no longer be shown once you close this conversation.",
+    /// The same, when an unread or kept post is held.
+    // PLACEHOLDER (en)
+    LeaveReadGoLater => "Posts you have read and not kept will no longer be shown once nothing unread or kept is left here and you close this conversation, or once InterWeave stops running. They can go sooner if you read or send many more posts and messages.",
+    /// The Leave dialog, two or more identities held; names none.
+    // PLACEHOLDER (en)
+    LeaveOthers => "Your other identities are not changed.",
+    /// The Leave dialog's primary, in `error`.
+    // PLACEHOLDER (en)
+    LeaveAction => "Leave",
+    /// Leave's accessible name while it runs (§7.2).
+    // PLACEHOLDER (en)
+    Leaving => "Leaving {channel}",
+    /// The snackbar when a Leave is done.
+    // PLACEHOLDER (en)
+    ConfirmLeft => "Left {channel}",
+    /// In a left channel's composer's place, one identity held.
+    // PLACEHOLDER (en)
+    ChannelLeftLine => "You have left this channel.",
+    /// The same, two or more held.
+    // PLACEHOLDER (en)
+    ChannelLeftLineAs => "{identity} has left this channel.",
+    /// At the end of `ChannelLeftLine`.
+    // PLACEHOLDER (en)
+    JoinAgain => "Join again",
+    /// A left channel's Chats row, at the end of its second line, in
+    /// words.
+    // PLACEHOLDER (en)
+    ChannelLeftTag => "Channel left",
+    /// A Chats row of a channel no stored join or configuration holds
+    /// (§6.4; after a restart, a left one too); never "left".
+    // PLACEHOLDER (en)
+    ChannelNotHeldTag => "Not joined",
+    /// That channel's composer's place, one identity held, with Join.
+    // PLACEHOLDER (en)
+    ChannelNotHeldLine => "You have not joined this channel.",
+    /// The same, two or more held.
+    // PLACEHOLDER (en)
+    ChannelNotHeldLineAs => "{identity} has not joined this channel.",
+    /// The snackbar when a Leave failed, with Try again.
+    // PLACEHOLDER (en)
+    LeaveFailed => "Could not leave {channel}. Nothing was changed.",
+    /// A `channels.desired` channel's Details, one held: why it has no
+    /// Leave.
+    // PLACEHOLDER (en)
+    ChannelFromSettings => "This channel is joined automatically, by this device's settings, so it cannot be left here.",
+    /// The same, two or more held.
+    // PLACEHOLDER (en)
+    ChannelFromSettingsAs => "This channel is joined for {identity} automatically, by this device's settings, so it cannot be left here.",
+    /// A refused stored join's Chats row, its second line (§8).
+    // PLACEHOLDER (en)
+    ChannelNotJoinedNow => "Not joined now",
+    /// In that channel's composer's place (§8): `{reason}` is
+    /// `ChannelNotJoinedReason` or its `As` form.
+    // PLACEHOLDER (en)
+    ChannelNotJoinedLine => "Not joined now: {reason}",
+    /// `ChannelNotJoinedLine`'s reason, one held; never "Nothing was
+    /// saved", never "kept".
+    // PLACEHOLDER (en)
+    ChannelNotJoinedReason => "This device could not join this channel. The join stays saved, and this device tries again the next time you connect.",
+    /// The same, two or more held.
+    // PLACEHOLDER (en)
+    ChannelNotJoinedReasonAs => "This device could not join this channel. The join stays saved, and this device tries again the next time {identity} connects.",
+    /// The identity Remove dialog's item after its conversations
+    /// (design/2026-12-03-channel-join-leave.md §12; the key and its place
+    /// are the build's, the identities note has no line yet).
+    // PLACEHOLDER (en)
+    IdentityRemoveLosesChannels => "The channels that {identity} joined",
+    /// IDENTITY KEY (section 10): §5.2, only where a stored join of the
+    /// old identity was read; names no channel.
+    // PLACEHOLDER (en)
+    KeyReplaceChannels => "The new identity starts with none of this identity's channels joined. You can join them again as the new identity.",
 }
 
 /// Where the transport runtime runs, which decides how a text that names
@@ -2142,10 +2351,10 @@ pub mod placeholder_en {
             ErrorClass::EndpointInUse => "Another app or window is already using this endpoint.",
             ErrorClass::EndpointNotAvailable => "This endpoint is not available to this app.",
             ErrorClass::NotSentEndpointLimit => {
-                "This device already keeps 64 routes of this peer, the limit for all its \
-                 identities and contacts together, so it cannot open a new route; check that \
-                 this is the route you want, or send in a conversation with this peer if you \
-                 have one."
+                "You already have 64 routes of this peer, the most you can have in your \
+                 conversations and contacts together, so you cannot open a new route; check \
+                 that this is the route you want, or send in a conversation with this peer if \
+                 you have one."
             }
             ErrorClass::Internal => "Something went wrong.",
         }
@@ -2884,6 +3093,9 @@ mod tests {
             ("short", "…abcd1234"),
             ("alias", "anna-rossi"),
             ("limit", "4,096"),
+            ("channel", "#test.one"),
+            ("char", "é"),
+            ("position", "5"),
             ("left", "4"),
             (
                 "path",
@@ -3007,6 +3219,12 @@ mod tests {
         // The identity flow's Done, which goes on; the share-again list's,
         // which closes the list and lets its rows go (identity-key §5.4).
         (UiText::IdDone, UiText::KeyShareAgainDone),
+        // Details' label above a channel's whole id; the Join page's field,
+        // which takes one: one noun, two places a translation may tell apart.
+        (UiText::DetailsChannelId, UiText::ChannelIdField),
+        // Close of any page or sheet; the Join page's back arrow, which
+        // closes it without joining (channel join §9).
+        (UiText::Close, UiText::JoinClose),
     ];
 
     #[test]

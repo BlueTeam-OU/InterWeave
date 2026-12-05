@@ -29,7 +29,7 @@ use rusqlite::{Connection, OptionalExtension as _, Transaction, params};
 use crate::StoreError;
 
 /// The schema version this build writes and expects.
-pub const SCHEMA_VERSION: i64 = 17;
+pub const SCHEMA_VERSION: i64 = 18;
 
 /// The three tables ADR-0044 lets hold content.
 const RETENTION_TABLES: &[&str] = &["pending_outbound", "unread_inbound", "kept_inbound"];
@@ -47,7 +47,10 @@ const RETENTION_TABLES: &[&str] = &["pending_outbound", "unread_inbound", "kept_
 /// nothing else, and since v16 a replacement's two records (STATE.md's
 /// replacement paragraph): the replaces record, two `EndpointId`s and a
 /// carried marker per row, since v17 with a second marker, and the
-/// share-again list, a remote route and its place per row.
+/// share-again list, a remote route and its place per row, and since v18
+/// each identity's joined channels (STATE.md's paragraph on an identity's
+/// joined channels), a `ChannelId` and the local time of the join per row
+/// and nothing of a post.
 pub const REQUIRED_TABLES: &[&str] = &[
     "pending_outbound",
     "unread_inbound",
@@ -61,6 +64,7 @@ pub const REQUIRED_TABLES: &[&str] = &[
     "pending_adds",
     "replaces",
     "share_again",
+    "channel_joins",
 ];
 
 /// Table names that would make this a conversation archive.
@@ -203,6 +207,9 @@ fn run_migrations(
     }
     if current < 17 {
         migration_17(&tx)?;
+    }
+    if current < 18 {
+        migration_18(&tx)?;
     }
     // The version bump rides the SAME transaction as the DDL above, which
     // is what makes a crashed migration a no-op rather than a schema the
@@ -960,6 +967,37 @@ fn migration_17(tx: &Transaction<'_>) -> Result<(), StoreError> {
         "
         ALTER TABLE replaces
           ADD COLUMN turned_off INTEGER NOT NULL DEFAULT 0 CHECK (turned_off IN (0, 1));
+        ",
+    )
+    .map_err(migration_error)
+}
+
+/// v18 -- an identity's joined channels (STATE.md's paragraph on an
+/// identity's joined channels, A 2026-12-03; architect-cto's rulings of
+/// 2026-12-05 for this build).
+///
+/// `channel_joins`: one row per `{local_endpoint_id, channel_id}` the
+/// identity joined by an act of the client, keyed by the pair, so one
+/// identity holds one row of a channel. `joined_at` is the local time of
+/// the person's own Join at the row's commit: read for the list's order
+/// alone, changed by no post, sent nowhere. The row holds nothing of a
+/// post, and nothing of a Leave is kept: a Leave deletes the row. At most
+/// 64 rows under one identity, a bound the insert's transaction checks
+/// (`store::channel_joins`), not the table.
+///
+/// A table build only: no row is written, not for `channels.desired`,
+/// which is the configuration's and no row's, and not for a channel
+/// conversation the store already holds
+/// (`a_v17_store_opens_at_v18_with_an_empty_join_table_and_every_row_kept`).
+fn migration_18(tx: &Transaction<'_>) -> Result<(), StoreError> {
+    tx.execute_batch(
+        "
+        CREATE TABLE channel_joins (
+            local_endpoint_id  TEXT     NOT NULL,
+            channel_id         TEXT     NOT NULL,
+            joined_at          INTEGER  NOT NULL,
+            PRIMARY KEY (local_endpoint_id, channel_id)
+        );
         ",
     )
     .map_err(migration_error)
@@ -2385,6 +2423,22 @@ const EXPECTED_SCHEMA: &[TableShape] = &[
             &["local_endpoint_id", "position"],
             &["local_endpoint_id", "peer_id", "endpoint_id"],
         ],
+        generated: &[],
+        autoincrement: false,
+        indexes: &[],
+        foreign_keys: &[],
+    },
+    TableShape {
+        // CONTENT-FREE BY SHAPE: the identity, the channel and the join's
+        // time, nothing of a post
+        // (`a_join_table_of_another_shape_is_refused_at_open`).
+        name: "channel_joins",
+        columns: &[
+            ("local_endpoint_id", "TEXT", true, true),
+            ("channel_id", "TEXT", true, true),
+            col("joined_at", "INTEGER", true),
+        ],
+        unique_keys: &[&["local_endpoint_id", "channel_id"]],
         generated: &[],
         autoincrement: false,
         indexes: &[],

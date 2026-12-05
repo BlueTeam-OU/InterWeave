@@ -2324,6 +2324,21 @@ impl Identities {
     /// `matching` `None` where they could not be read. The dialog is drawn
     /// now, focus on Cancel (§5.2, §8).
     pub fn replace_count(&mut self, key: &IdentityKey, matching: Option<u64>, pending: bool) {
+        self.replace_count_joined(key, matching, pending, None);
+    }
+
+    /// [`Self::replace_count`] with whether the old identity holds a stored
+    /// join of a channel: `Some(true)` says `KeyReplaceChannels`, and
+    /// `Some(false)` or `None` -- none, or the read failed -- says nothing
+    /// of channels and refuses nothing (identity-key §5.2; STATE.md, A
+    /// 2026-12-03 (iv)).
+    pub fn replace_count_joined(
+        &mut self,
+        key: &IdentityKey,
+        matching: Option<u64>,
+        pending: bool,
+        joined: Option<bool>,
+    ) {
         let Some(dialog) = self
             .change
             .replace_dialog
@@ -2332,7 +2347,11 @@ impl Identities {
         else {
             return;
         };
-        dialog.counted = crate::identity_replace::Counted::Told { matching, pending };
+        dialog.counted = crate::identity_replace::Counted::Told {
+            matching,
+            pending,
+            joined: joined == Some(true),
+        };
         self.ask_focus(IdentityFocus::ReplaceCancel);
     }
 
@@ -3212,6 +3231,19 @@ impl Identities {
         } else {
             h.state
         }
+    }
+
+    /// Whether the identity in front is the first, which the
+    /// configuration's channels are joined for; with none named, the one
+    /// identity a root that names none speaks as.
+    pub(crate) fn front_is_first(&self) -> bool {
+        self.front_held().is_none_or(|h| h.is_first)
+    }
+
+    /// The identity in front's name, isolated, with two or more held: what
+    /// an `As` text names (identities §4).
+    pub(crate) fn front_shown_name(&self) -> Option<String> {
+        self.front_named().map(|h| isolated(&h.name()))
     }
 
     /// Whether the identity in front is one the newest endpoint list names

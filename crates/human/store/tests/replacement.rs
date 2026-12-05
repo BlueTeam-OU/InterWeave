@@ -61,13 +61,7 @@ fn count(path: &std::path::Path, table: &str) -> i64 {
 
 // ----- schemas v16 and v17 -----
 
-/// The version this build writes.
-#[test]
-fn this_build_writes_v17() {
-    assert_eq!(SCHEMA_VERSION, 17);
-}
-
-/// A store at v15 opens at v17 with both tables, empty, and keeps the
+/// A store at v15 opens at this build's version with both tables, empty, and keeps the
 /// rows it held. Mutation: `run_migrations` without `migration_16` -- the
 /// open is refused, "table `replaces` is missing".
 #[test]
@@ -86,7 +80,7 @@ fn a_v15_store_gains_the_replacement_tables_empty_and_keeps_its_rows() {
     assert_eq!(version(&path), 15);
 
     let store = open(&path);
-    assert_eq!(version(&path), 17);
+    assert_eq!(version(&path), SCHEMA_VERSION);
     assert_eq!(count(&path, "replaces"), 0, "no row written");
     assert_eq!(count(&path, "share_again"), 0, "no row written");
     assert_eq!(
@@ -96,11 +90,12 @@ fn a_v15_store_gains_the_replacement_tables_empty_and_keeps_its_rows() {
     );
 }
 
-/// A store already at v17 is opened as it is: the same schema text and
-/// the same rows. Mutation: `migrate` running `migration_17` at v17 --
-/// the open fails, the column already existing.
+/// A store already at this build's version is opened as it is: the same
+/// schema text and the same replaces rows. Mutation: `migrate` running
+/// `migration_17` at that version -- the open fails, the column already
+/// existing.
 #[test]
-fn a_v17_store_opens_unchanged() {
+fn a_store_at_this_builds_version_opens_unchanged() {
     let dir = common::private_tempdir();
     let path = path_in(&dir);
     drop(open(&path));
@@ -113,7 +108,7 @@ fn a_v17_store_opens_unchanged() {
         .expect("a row");
     let before = schema_text(&path);
     drop(open(&path));
-    assert_eq!(version(&path), 17);
+    assert_eq!(version(&path), SCHEMA_VERSION);
     assert_eq!(schema_text(&path), before, "the schema unchanged");
     assert_eq!(count(&path, "replaces"), 1, "the row kept");
 }
@@ -144,7 +139,7 @@ fn the_replacement_tables_hold_their_columns_and_nothing_else() {
     }
 }
 
-/// A store at v16 opens at v17 with every row it held, each with the
+/// A store at v16 opens at this build's version with every row it held, each with the
 /// second mark unset, and its first mark as it was. Mutations:
 /// `run_migrations` without `migration_17` -- the open is refused, "column
 /// `turned_off`" missing; the column's `DEFAULT 1` -- the rows read marked.
@@ -169,7 +164,7 @@ fn a_v16_store_gains_the_second_mark_unset_and_keeps_its_records() {
     assert_eq!(version(&path), 16);
 
     let store = open(&path);
-    assert_eq!(version(&path), 17);
+    assert_eq!(version(&path), SCHEMA_VERSION);
     assert_eq!(
         store.replaces().expect("read"),
         [

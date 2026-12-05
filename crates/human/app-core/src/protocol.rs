@@ -595,8 +595,9 @@ pub enum IdentityTold {
     /// A Replace pressed was not taken up, nothing changed: the first
     /// identity on a roster that does not replace it, or one a record
     /// names as replaced, an identity not held or partly removed, a
-    /// Remove, another Replace or a Turn running, or a roster that
-    /// changes no identity.
+    /// Remove or another Replace running, or a roster that changes no
+    /// identity. A Turn running is no cause
+    /// (`a_replace_is_taken_up_while_a_turn_runs`).
     ReplaceRefused(EndpointId),
     /// The replacement is done (§5.4, `KeyReplaced`): the session's line,
     /// stored nowhere. Told after the held list without `old`, and the

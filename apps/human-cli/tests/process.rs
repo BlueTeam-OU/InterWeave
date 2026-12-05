@@ -46,6 +46,7 @@ fn help_names_every_verb_and_every_exit_code() {
         "identities default",
         "identities create",
         "identities remove",
+        "identities rename",
         "store health",
         "store discard",
         "card show",
@@ -64,7 +65,7 @@ fn help_names_every_verb_and_every_exit_code() {
     ] {
         assert!(help.contains(verb), "{verb} in --help");
     }
-    for code in 0..=8 {
+    for code in 0..=9 {
         assert!(
             help.contains(&format!("\n  {code}  ")),
             "exit {code} in --help"

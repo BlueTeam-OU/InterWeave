@@ -342,7 +342,7 @@ fn a_send_that_fills_the_medium_is_refused_degrades_the_store_and_keeps_every_ac
         &path,
         &interweave_test_support::endpoint_keys::endpoint_id("human"),
         StoreOptions {
-            max_pages: Some(64),
+            max_pages: Some(96),
         },
     )
     .expect("opens");
@@ -363,7 +363,7 @@ fn a_send_that_fills_the_medium_is_refused_degrades_the_store_and_keeps_every_ac
             }
         }
     }
-    let (refused_n, refused) = refused.expect("8 x 48 KiB cannot fit 64 pages");
+    let (refused_n, refused) = refused.expect("8 x 48 KiB cannot fit 96 pages");
     assert!(
         !acknowledged.is_empty(),
         "the ceiling admits a send first, so the store filled rather than never fitting"

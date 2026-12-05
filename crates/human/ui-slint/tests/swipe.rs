@@ -121,7 +121,10 @@ fn turn(view: &mut View, model: &mut UiModel) -> Vec<Intent> {
                 ViewEvent::IdentifierCopied(key) => model.identifier_copied(key),
                 ViewEvent::MessageCopied(key) => model.message_copied(key),
                 ViewEvent::DraftChanged { key, draft } => model.draft_changed(key, draft),
-                ViewEvent::Trust(_) | ViewEvent::Peers(_) | ViewEvent::Connect(_) => {}
+                ViewEvent::Trust(_)
+                | ViewEvent::Peers(_)
+                | ViewEvent::Connect(_)
+                | ViewEvent::Channels(_) => {}
             }
         }
     }

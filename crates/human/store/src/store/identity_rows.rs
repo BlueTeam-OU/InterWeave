@@ -49,6 +49,11 @@ const IDENTITY_TABLES: &[&str] = &[
     // The share-again list is the NEW identity's (schema v16), deleted
     // with its Remove (STATE.md's replacement paragraph).
     "share_again",
+    // An identity's joined channels (schema v18): Remove deletes them in
+    // the rows' transaction, and a replacement's new identity holds none
+    // of the old one's (STATE.md's paragraph on an identity's joined
+    // channels).
+    "channel_joins",
 ];
 
 impl HumanStore {
@@ -56,8 +61,9 @@ impl HumanStore {
     /// handle asks: its pending outbound (attempted no further), its
     /// unread and kept messages, its read pairs, its contacts and their
     /// routes, its conversations' index rows, its own card, its
-    /// share-again list, every replaces row naming it as old or new
-    /// (`removing_either_identity_takes_its_replaces_record`), and the
+    /// share-again list, its joined channels, every replaces row naming it
+    /// as old or new (`removing_either_identity_takes_its_replaces_record`),
+    /// and the
     /// `settings` row of the identity last in front when that row names
     /// `endpoint`. All in ONE transaction, so a failure at any statement
     /// leaves every row as it was

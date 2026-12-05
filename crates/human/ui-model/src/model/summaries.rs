@@ -25,6 +25,10 @@ pub struct StoredSummary {
     pub conversation: ConversationKey,
     /// Its unread rows the store holds, held or not.
     pub unread: u64,
+    /// Its kept rows the store holds, held or not: a left or not-joined
+    /// channel stays listed while it holds one (STATE.md, an identity's
+    /// joined channels).
+    pub kept: u64,
     /// Its newest shown row, `None` when it holds none (a conversation of
     /// pending rows alone, which are held).
     pub newest: Option<NewestRow>,
@@ -112,6 +116,7 @@ impl Summaries {
             .or_insert_with(|| StoredSummary {
                 conversation: conversation.clone(),
                 unread: 0,
+                kept: 0,
                 newest: None,
             });
         summary.unread += 1;
@@ -135,6 +140,32 @@ impl Summaries {
     /// The store's count of `conversation`'s unread rows, as kept current.
     pub(super) fn unread_of(&self, conversation: &ConversationKey) -> u64 {
         self.by.get(conversation).map_or(0, |s| s.unread)
+    }
+
+    /// The store's count of `conversation`'s kept rows, as kept current.
+    pub(super) fn kept_of(&self, conversation: &ConversationKey) -> u64 {
+        self.by.get(conversation).map_or(0, |s| s.kept)
+    }
+
+    /// A row of `conversation` was kept (`added`) or no longer is.
+    pub(super) fn kept_changed(&mut self, conversation: &ConversationKey, added: bool) {
+        if let Some(summary) = self.by.get_mut(conversation) {
+            summary.kept = if added {
+                summary.kept.saturating_add(1)
+            } else {
+                summary.kept.saturating_sub(1)
+            };
+        } else if added {
+            self.by.insert(
+                conversation.clone(),
+                StoredSummary {
+                    conversation: conversation.clone(),
+                    unread: 0,
+                    kept: 1,
+                    newest: None,
+                },
+            );
+        }
     }
 
     pub(super) fn iter(&self) -> impl Iterator<Item = &StoredSummary> {
@@ -308,6 +339,7 @@ mod tests {
         StoredSummary {
             conversation: direct(p),
             unread,
+            kept: u64::from(table == Table::Kept),
             newest: Some(NewestRow {
                 table,
                 row: RowId::from_stored(row),
@@ -398,10 +430,13 @@ mod tests {
         assert!(model.is_empty(), "no row is held");
         let flood = listed(&model, P);
         assert_eq!(flood.unread, 5_000);
-        assert_eq!(flood.last.preview.shown(), "the newest of many");
+        assert_eq!(
+            flood.last.as_ref().unwrap().preview.shown(),
+            "the newest of many"
+        );
         let kept = listed(&model, Q);
         assert_eq!(kept.unread, 0);
-        assert_eq!(kept.last.preview.shown(), "kept long ago");
+        assert_eq!(kept.last.as_ref().unwrap().preview.shown(), "kept long ago");
         assert_eq!(model.conversations()[0].key, direct(P), "newest first");
     }
 
@@ -422,14 +457,14 @@ mod tests {
         model.received(received(5, P, 20, "just now"));
         let now = listed(&model, P);
         assert_eq!(now.unread, 3);
-        assert_eq!(now.last.preview.shown(), "just now");
+        assert_eq!(now.last.as_ref().unwrap().preview.shown(), "just now");
         model.received(received(5, P, 20, "just now"));
         assert_eq!(listed(&model, P).unread, 3, "the same row once");
 
         model.read(RowId::from_stored(5));
         assert_eq!(listed(&model, P).unread, 2);
         assert_eq!(
-            listed(&model, P).last.preview.shown(),
+            listed(&model, P).last.as_ref().unwrap().preview.shown(),
             "just now",
             "still the newest, read"
         );
@@ -457,8 +492,8 @@ mod tests {
             30,
         );
         let now = listed(&model, P);
-        assert_eq!(now.last.direction, Direction::Outbound);
-        assert_eq!(now.last.preview.shown(), "mine, later");
+        assert_eq!(now.last.as_ref().unwrap().direction, Direction::Outbound);
+        assert_eq!(now.last.as_ref().unwrap().preview.shown(), "mine, later");
         assert_eq!(now.unread, 1, "an own row is never unread");
     }
 
@@ -474,10 +509,10 @@ mod tests {
         model.card_arrived(card(3, P, 40));
         let now = listed(&model, P);
         assert_eq!(now.unread, 1);
-        assert!(now.last.card);
-        assert_eq!(now.last.direction, Direction::Inbound);
+        assert!(now.last.as_ref().unwrap().card);
+        assert_eq!(now.last.as_ref().unwrap().direction, Direction::Inbound);
         assert!(
-            !now.last.preview.shown().contains("Ada"),
+            !now.last.as_ref().unwrap().preview.shown().contains("Ada"),
             "never by the name it claims"
         );
         model.read(RowId::from_stored(3));
@@ -502,6 +537,7 @@ mod tests {
             vec![StoredSummary {
                 conversation: direct(P),
                 unread: 1,
+                kept: 0,
                 newest: Some(NewestRow::card(RowId::from_stored(3), 40)),
             }],
             None,
@@ -582,7 +618,7 @@ mod tests {
         );
         let now = listed(&model, P);
         assert_eq!(now.unread, 7);
-        assert_eq!(now.last.preview.shown(), "after a while");
+        assert_eq!(now.last.as_ref().unwrap().preview.shown(), "after a while");
     }
 
     /// A path notice for a peer whose conversation the start summarised is
