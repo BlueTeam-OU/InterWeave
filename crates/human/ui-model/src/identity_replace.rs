@@ -965,6 +965,7 @@ mod tests {
             asked,
             "the result's ReplacedBy moves nothing"
         );
+        m.replace_pressed_for_test(&key("a"));
         m.replace_told(&key("a"), ReplaceStanding::Running);
         assert_eq!(focus(&m), Some(IdentityFocus::ReplaceProgress));
         m.replace_told(&key("a"), ReplaceStanding::ReplacedBy { new: key("b") });
@@ -978,6 +979,7 @@ mod tests {
 
         let mut m = first_lost(KeyProblem::Missing, &["a"]);
         m.replace_told(&key("a"), ReplaceStanding::ReplacedBy { new: key("b") });
+        m.replace_pressed_for_test(&key("a"));
         m.replace_told(&key("a"), ReplaceStanding::Running);
         m.replace_told(&key("a"), ReplaceStanding::Offered);
         let block = m.replace_block(&key("a")).unwrap();
@@ -985,6 +987,52 @@ mod tests {
         assert_eq!((block.before.len(), block.after), (0, None), "no line");
         assert_eq!(focus(&m), Some(IdentityFocus::ReplaceAction));
         assert_eq!(m.replace_focus_page(), Some(&key("a")));
+    }
+
+    /// §8, "the old identity's page opened while a settle at the app's
+    /// open runs", and the finished first identity's row ("Started by
+    /// Replace"): a settle the root runs at the app's open, with nothing
+    /// asked, moves no focus as it starts or as it ends, whatever it ends
+    /// in; the same settle started by Replace moves focus at both. A press
+    /// asked earlier, of a run that then ended, makes no later settle a
+    /// pressed one. Mutations: focus asked whatever the press -- the
+    /// open's settle moves it; the pressed run never let go of -- the
+    /// later settle moves it.
+    #[test]
+    fn a_settle_at_the_open_moves_no_focus_as_it_starts_or_ends() {
+        for (marked, end) in [
+            (false, ReplaceStanding::Unknown { new: key("b") }),
+            (false, ReplaceStanding::NewKeyMissing { new: key("b") }),
+            (false, ReplaceStanding::Failed),
+            (true, ReplaceStanding::ReplacedByUnknown { new: key("b") }),
+            (true, ReplaceStanding::ReplacedBy { new: key("b") }),
+            (true, ReplaceStanding::Offered),
+        ] {
+            let mut m = first_lost(KeyProblem::Missing, &["a"]);
+            if marked {
+                m.replace_told(&key("a"), ReplaceStanding::ReplacedBy { new: key("b") });
+            }
+            let asked = m.focus_request();
+            m.replace_told(&key("a"), ReplaceStanding::Running);
+            m.replace_told(&key("a"), end.clone());
+            assert_eq!(m.focus_request(), asked, "at the open, {end:?}");
+
+            m.replace_pressed_for_test(&key("a"));
+            m.replace_told(&key("a"), ReplaceStanding::Running);
+            assert_eq!(focus(&m), Some(IdentityFocus::ReplaceProgress), "{end:?}");
+            m.replace_told(&key("a"), end.clone());
+            let pressed = m.focus_request();
+            assert_ne!(
+                pressed.map(|(_, f)| f),
+                Some(IdentityFocus::ReplaceProgress),
+                "{end:?}"
+            );
+            assert_ne!(pressed, None, "pressed, {end:?}");
+
+            m.replace_told(&key("a"), ReplaceStanding::Running);
+            m.replace_told(&key("a"), end.clone());
+            assert_eq!(m.focus_request(), pressed, "a later settle, {end:?}");
+        }
     }
 
     /// §5.4 ("A finished replacement whose new identity the list lacks"),
@@ -1007,6 +1055,7 @@ mod tests {
         for off in [&["a"][..], &[]] {
             let mut m = first_lost(KeyProblem::Missing, off);
             m.replace_told(&key("a"), ReplaceStanding::ReplacedBy { new: key("b") });
+            m.replace_pressed_for_test(&key("a"));
             m.replace_told(&key("a"), ReplaceStanding::Running);
             m.replace_told(
                 &key("a"),
@@ -1191,6 +1240,7 @@ mod tests {
             crate::identity_default::DefaultEnding::Done,
         );
         assert!(m.change_undo().is_some(), "control: Undo offered");
+        m.replace_pressed_for_test(&key("a"));
         m.replace_told(&key("a"), ReplaceStanding::Running);
         assert_eq!(m.change_snackbar(), None, "the snackbar withdrawn");
         assert_eq!(m.change_undo(), None);
@@ -1445,6 +1495,7 @@ mod tests {
     fn each_standing_draws_its_lines_action_and_focus() {
         let mut m = lost_b();
         let b = name("b");
+        m.replace_pressed_for_test(&key("b"));
         m.replace_told(&key("b"), ReplaceStanding::Running);
         let block = m.replace_block(&key("b")).unwrap();
         assert_eq!(
@@ -1466,6 +1517,8 @@ mod tests {
         assert_eq!(block.action.unwrap().kind, ReplaceActionKind::Replace);
         assert_eq!(focus(&m), Some(IdentityFocus::ReplaceAfter));
 
+        m.replace_pressed_for_test(&key("b"));
+
         m.replace_told(&key("b"), ReplaceStanding::Running);
         m.replace_told(&key("b"), ReplaceStanding::Unknown { new: key("n") });
         let after = m.replace_block(&key("b")).unwrap().after.unwrap();
@@ -1484,6 +1537,7 @@ mod tests {
 
         // Offered again after a run: no line, focus on Replace, drawn
         // again (the progress line that held it is gone).
+        m.replace_pressed_for_test(&key("b"));
         m.replace_told(&key("b"), ReplaceStanding::Running);
         m.replace_told(&key("b"), ReplaceStanding::Offered);
         assert_eq!(focus(&m), Some(IdentityFocus::ReplaceAction));
@@ -1499,6 +1553,7 @@ mod tests {
     fn unfinished_reads_its_trust_line_then_finish() {
         let lines = |trust| {
             let mut m = model(&["a", "b", "c"], &[("b", KeyProblem::Missing)]);
+            m.replace_pressed_for_test(&key("b"));
             m.replace_told(&key("b"), ReplaceStanding::Running);
             m.replace_told(
                 &key("b"),
@@ -1631,6 +1686,7 @@ mod tests {
         );
         m.act(IdentityIntent::OpenIdentities, false);
         m.act(IdentityIntent::OpenRow(key("b")), false);
+        m.replace_pressed_for_test(&key("b"));
         m.replace_told(&key("b"), ReplaceStanding::Running);
         m.replace_told(&key("b"), ReplaceStanding::NewKeyMissing { new: key("c") });
         assert_eq!(focus(&m), Some(IdentityFocus::ReplaceBefore(0)));
@@ -1677,6 +1733,7 @@ mod tests {
     fn the_new_identity_of_a_not_known_record_says_so_and_offers_no_replace() {
         let not_known = |kind: KeyProblem| {
             let mut m = model(&["a", "b", "c"], &[("b", KeyProblem::Missing), ("c", kind)]);
+            m.replace_pressed_for_test(&key("b"));
             m.replace_told(&key("b"), ReplaceStanding::Running);
             m.replace_told(&key("b"), ReplaceStanding::Unknown { new: key("c") });
             m
@@ -1723,6 +1780,7 @@ mod tests {
 
         // Discarded: the record goes, and with it the line.
         let mut m = not_known(KeyProblem::Missing);
+        m.replace_pressed_for_test(&key("b"));
         m.replace_told(&key("b"), ReplaceStanding::Running);
         m.replace_told(&key("b"), ReplaceStanding::Failed);
         let block = m.replace_block(&key("c")).unwrap();
@@ -1730,6 +1788,7 @@ mod tests {
         assert_eq!(block.action.unwrap().kind, ReplaceActionKind::Replace);
         // Registered: the unfinished replacement's new identity's line.
         let mut m = not_known(KeyProblem::Missing);
+        m.replace_pressed_for_test(&key("b"));
         m.replace_told(&key("b"), ReplaceStanding::Running);
         m.replace_told(
             &key("b"),
@@ -1764,6 +1823,7 @@ mod tests {
             items(&m, "b"),
             [(PageItem::MakeDefault, false), (PageItem::Remove, false)]
         );
+        m.replace_pressed_for_test(&key("b"));
         m.replace_told(&key("b"), ReplaceStanding::Running);
         assert_eq!(items(&m, "b"), [(PageItem::MakeDefault, true)]);
         assert_eq!(
@@ -1792,6 +1852,7 @@ mod tests {
                 told: 0
             }
         );
+        m.replace_pressed_for_test(&key("b"));
         m.replace_told(&key("b"), ReplaceStanding::Running);
         assert_eq!(items(&m, "b"), [(PageItem::MakeDefault, true)], "settling");
     }
@@ -1914,6 +1975,7 @@ mod tests {
                 .map(|i| (i.item, i.disabled))
                 .collect()
         };
+        m.replace_pressed_for_test(&key("b"));
         m.replace_told(&key("b"), ReplaceStanding::Running);
         let mut held = holding(&["a", "b", "c"], &[("b", KeyProblem::Missing)]);
         held[1].state = IdentityState::PartlyRemoved;
@@ -1961,6 +2023,7 @@ mod tests {
         let mut m = model(&["a", "b", "c"], &lost);
         let kind = |m: &Identities, t| m.replace_block(&key(t)).unwrap().action.map(|a| a.kind);
         assert_eq!(kind(&m, "c"), Some(ReplaceActionKind::Replace));
+        m.replace_pressed_for_test(&key("b"));
         m.replace_told(&key("b"), ReplaceStanding::Running);
         assert_eq!(kind(&m, "c"), None, "Replace: not while b runs");
         assert_eq!(
@@ -2018,6 +2081,7 @@ mod tests {
         // and `b` offers no action and shows no line that takes focus.
         let mut m = model(&["a", "b", "c"], &lost);
         opened(&mut m, Some(1), false);
+        m.replace_pressed_for_test(&key("c"));
         m.replace_told(&key("c"), ReplaceStanding::Running);
         assert!(matches!(
             act(&mut m, IdentityIntent::ReplaceConfirm),
@@ -2033,6 +2097,7 @@ mod tests {
         let mut m = model(&["a", "b", "c"], &lost);
         m.replace_told(&key("b"), ReplaceStanding::Failed);
         opened(&mut m, Some(1), false);
+        m.replace_pressed_for_test(&key("c"));
         m.replace_told(&key("c"), ReplaceStanding::Running);
         act(&mut m, IdentityIntent::ReplaceConfirm);
         m.replace_refused(&key("b"));
@@ -2055,6 +2120,7 @@ mod tests {
         assert_eq!(m.focus_request(), before, "a dialog not yet shown");
         opened(&mut m, Some(1), false);
         act(&mut m, IdentityIntent::ReplaceConfirm);
+        m.replace_pressed_for_test(&key("b"));
         m.replace_told(&key("b"), ReplaceStanding::Running);
         let running = m.focus_request();
         m.replace_refused(&key("b"));

@@ -328,6 +328,7 @@ fn the_dialog_opens_on_cancel_and_enter_cancels() {
 #[test]
 fn while_it_runs_the_actions_and_remove_are_gone() {
     let (mut view, mut model) = lost_b(KeyProblem::NotNow);
+    model.identities_mut().replace_pressed_for_test(&key("b"));
     model
         .identities_mut()
         .replace_told(&key("b"), ReplaceStanding::Running);
@@ -358,6 +359,7 @@ fn while_it_runs_the_actions_and_remove_are_gone() {
 fn while_another_replacement_runs_replace_is_not_drawn() {
     let (mut view, mut model) = lost_b(KeyProblem::Missing);
     assert!(shows(&view, en(UiText::KeyReplace)), "control: offered");
+    model.identities_mut().replace_pressed_for_test(&key("c"));
     model
         .identities_mut()
         .replace_told(&key("c"), ReplaceStanding::Running);
@@ -389,6 +391,7 @@ fn a_refusal_after_the_confirm_lands_focus_on_the_page() {
     };
     let (mut view, mut model) = lost_b(KeyProblem::Missing);
     open_dialog(&mut view, &mut model, Some(1));
+    model.identities_mut().replace_pressed_for_test(&key("c"));
     model
         .identities_mut()
         .replace_told(&key("c"), ReplaceStanding::Running);
@@ -419,6 +422,7 @@ fn each_ending_draws_its_line_and_focuses_it() {
     let end = |standing: ReplaceStanding| {
         let (mut view, mut model) = lost_b(KeyProblem::Missing);
         let ids = model.identities_mut();
+        ids.replace_pressed_for_test(&key("b"));
         ids.replace_told(&key("b"), ReplaceStanding::Running);
         ids.replace_told(&key("b"), standing);
         turn(&mut view, &mut model);
@@ -480,6 +484,7 @@ fn each_ending_draws_its_line_and_focuses_it() {
 fn another_identitys_run_ending_leaves_focus_on_the_page_shown() {
     let (mut view, mut model) = lost_b(KeyProblem::Missing);
     let ids = model.identities_mut();
+    ids.replace_pressed_for_test(&key("b"));
     ids.replace_told(&key("b"), ReplaceStanding::Running);
     ids.replace_told(&key("b"), ReplaceStanding::Failed);
     turn(&mut view, &mut model);
@@ -489,6 +494,8 @@ fn another_identitys_run_ending_leaves_focus_on_the_page_shown() {
     window.set_focus_seq(window.get_focus_seq() + 1);
     settle();
     assert_eq!(focus_id(&view), "cards-title");
+
+    model.identities_mut().replace_pressed_for_test(&key("c"));
 
     model
         .identities_mut()
@@ -883,6 +890,7 @@ fn a_marked_settle_ending_added_focuses_replaced_by_and_tab_passes_it() {
     );
     let ids = model.identities_mut();
     ids.replace_told(&key("a"), ReplaceStanding::ReplacedBy { new: key("b") });
+    ids.replace_pressed_for_test(&key("a"));
     ids.replace_told(&key("a"), ReplaceStanding::Running);
     turn(&mut view, &mut model);
     model

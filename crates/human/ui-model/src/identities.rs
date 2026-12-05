@@ -974,6 +974,14 @@ struct ChangeState {
     /// focus a control the block still draws
     /// (`a_refusal_after_the_confirm_lands_focus_on_the_block`).
     replace_asked: Option<IdentityKey>,
+    /// The identity whose replacement or settle runs because the person
+    /// asked for it ([`Self::replace_asked`] when the root told it
+    /// running). Focus follows such a run alone: a settle at the app's
+    /// open keeps focus where the page put it, and its progress line is
+    /// read in order (identity-key §8, "the old identity's page opened
+    /// while a settle at the app's open runs";
+    /// `a_settle_at_the_open_moves_no_focus_as_it_starts_or_ends`).
+    replace_pressed: Option<IdentityKey>,
     /// `KeyReplaced`, this session's, on the new identity's page until
     /// that page is left: the new identity and the old one's name.
     replaced: Option<(IdentityKey, String)>,
@@ -2342,6 +2350,14 @@ impl Identities {
         self.ask_focus(IdentityFocus::ReplaceCancel);
     }
 
+    /// What a Replace, Finish replacing or a dialog's confirm leaves for
+    /// the root's next telling: a run the person asked for. Tests that
+    /// tell a run without driving its press use it.
+    #[cfg(any(test, feature = "test-hooks"))]
+    pub fn replace_pressed_for_test(&mut self, key: &IdentityKey) {
+        self.change.replace_asked = Some(key.clone());
+    }
+
     /// Where a replacement of `key` stands now, as the root tells it at
     /// each change. Focus moves as §8 says
     /// ([`crate::identity_replace::focus_on_change`]).
@@ -2349,10 +2365,18 @@ impl Identities {
         if self.get(key).is_none() {
             return;
         }
-        self.change.replace_asked.take_if(|k| k == key);
+        let asked = self.change.replace_asked.take_if(|k| k == key).is_some();
         let at = self.change.replace.iter().position(|(k, _)| k == key);
         let was = at.map(|i| self.change.replace[i].1.clone());
-        let to = crate::identity_replace::focus_on_change(was.as_ref(), &standing);
+        if standing == ReplaceStanding::Running && asked {
+            self.change.replace_pressed = Some(key.clone());
+        }
+        let pressed = self.change.replace_pressed.as_ref() == Some(key);
+        let to =
+            crate::identity_replace::focus_on_change(was.as_ref(), &standing).filter(|_| pressed);
+        if standing != ReplaceStanding::Running {
+            self.change.replace_pressed.take_if(|k| k == key);
+        }
         // A dialog asked of a replacement that runs now -- a settle at
         // the app's open -- has nothing left to confirm.
         if standing == ReplaceStanding::Running
@@ -2511,6 +2535,7 @@ impl Identities {
     /// (`a_replacement_done_with_its_old_identity_held_lets_go_of_it`).
     pub fn replace_done(&mut self, old: &IdentityKey) {
         self.change.replace.retain(|(k, _)| k != old);
+        self.change.replace_pressed.take_if(|k| k == old);
     }
 
     /// `KeyReplaced` on `key`'s page, this session, until the page is
