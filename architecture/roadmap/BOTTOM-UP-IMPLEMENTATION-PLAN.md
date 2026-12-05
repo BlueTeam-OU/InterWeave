@@ -1522,7 +1522,8 @@ learn command is still owed there.
 **The public-VM row ran on 2026-12-05 (architect-cto; the owner
 approves this reading by landing it).** The closing record above
 carries "a public VM" as one of four limits, to be re-examined when a
-public VM exists. One did for a day: p2p-network-dev ran the row on the
+public VM exists. A relay ran for the row on a VM with one TCP port
+forwarded from a public IPv4 address: p2p-network-dev ran it on the
 owner's word of 2026-11-29 (#842, c70433c4d), and the record is
 [`spikes/spike-004/public-vm/README.md`](../../spikes/spike-004/public-vm/README.md)
 with its transcripts. That word covered a throwaway relay, removed
@@ -1550,9 +1551,10 @@ limit is narrowed, and it is not discharged.**
   seen was same-host and is no evidence); an AutoNAT positive control
   (no public-addressed peer asked the relay's server, so a NAT'd
   client's failure cannot be told from a server that fails everyone); a
-  wrong or stale declaration; application traffic over the circuit; a
-  public VM that is a provider's instance with its own public address,
-  where this was one forwarded port.
+  wrong or stale declaration; application traffic over the circuit.
+  One more is this reading's and not the record's: the record's host is
+  a VM behind one forwarded port, so a VM that holds its public address
+  itself is not what ran.
 - *What it does not touch.* The other three limits stand as carried:
   the wild hole-punch population rate, a carrier's CGNAT, and
   operationally independent relay and probe services (this was one
