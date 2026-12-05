@@ -2589,10 +2589,6 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
 
     // --- session transitions -----------------------------------------------
 
-    /// The session ended under us, or lost its lease or a join: re-open
-    /// with backoff. What it still held is committed by the close -- a
-    /// session that lost its lease is alive and may hold accepted inbound;
-    /// a dead one's close hands back what it had read.
     /// Whether a session opened from this configuration can make a send
     /// to `destination` at all (agreed amendment A2): a broadcast to a
     /// channel the configuration names or a row of the identity holds.
@@ -2639,6 +2635,10 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
         }
     }
 
+    /// The session ended under us, or lost its lease or a join: re-open
+    /// with backoff. What it still held is committed by the close -- a
+    /// session that lost its lease is alive and may hold accepted inbound;
+    /// a dead one's close hands back what it had read.
     async fn lose_session(&mut self, now: u64) {
         let failed = self.close_session(Some(now), Remainder::Commit).await;
         // The close committed what it was handed and settled what had
