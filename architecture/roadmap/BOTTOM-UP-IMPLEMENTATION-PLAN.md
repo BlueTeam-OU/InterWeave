@@ -9677,7 +9677,8 @@ restart
 (`a_remove_on_the_phone_deletes_the_key_file_the_overlay_entry_and_the_keystore_alias`).
 Acceptance 14a's first half: the default written and the button gone
 (`make_default_on_the_phone_writes_the_default_and_takes_the_button_away`).
-Acceptance 16, as posted records and as the opening: one secret
+Acceptance 16 in part (its clauses no case reaches are under "Not
+run" below), as posted records and as the opening: one secret
 notification per identity with its name under one public summary that
 holds no count and no name, the last one dismissed taking the summary,
 a notification opening its identity and the collapsed group opening
@@ -9737,6 +9738,19 @@ not what these cases show.
   cases read posted records under the phone's values as they stood.
   Changing those settings on a test phone is the owner's word, not
   given as this note is written.
+- Five clauses of acceptance 16 that no case asserts, read on `main`.
+  That the transition names the identity before any of its content:
+  the opening case reads which identity is in front and that the
+  transition holds focus, and its own doc says it shows no order. The
+  lock screen's entry opened and then unlocked: the same doc. News to
+  the identity in front of a focused window raising no notification:
+  every arrival a case makes is made with the shade holding focus, or
+  for an identity not in front. A Remove clearing its identity's
+  shown notification and the summary: the cases that assert on
+  notifications Remove once none is left, and no other asserts on them
+  after its Remove. And the dismissed last one with the app in the
+  background: the case runs with the app in front under the shade,
+  as the file's own doc says every notice case does.
 - Make default's snackbar Undo by keys (acceptance 14a's second
   half): a key sent over adb took about 2.2 s on the A40 against the
   snackbar's 6 s. On the host the view's test shows the Undo's intent
