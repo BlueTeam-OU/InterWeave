@@ -692,16 +692,17 @@ fn open_row(s: &mut Screens, row: usize) {
 }
 
 /// The identity `id` at held place `row` Removed from Your identities:
-/// its page opened, then [`remove_on_page`]. Ends on Your identities.
+/// its page opened, then [`remove_on_page`], which says where it ends.
 fn remove_from_list(s: &mut Screens, row: usize, id: &str) {
     open_row(s, row);
     remove_on_page(s, id);
 }
 
 /// On an identity's page: `own-options`, `own-remove`, the dialog (first
-/// focus Cancel, asserted), Tab to Remove and Enter; waits for focus on a
-/// row of Your identities and the runtime's audit of the remove for `id`
-/// answered `removed`, then the files agree.
+/// focus Cancel, asserted), Tab to Remove and Enter; waits for focus where
+/// the Remove lands -- a row of Your identities, or Chats' heading when
+/// one identity is left (F11) -- and the runtime's audit of the remove for
+/// `id` answered `removed`.
 fn remove_on_page(s: &mut Screens, id: &str) {
     passed(&s.press_control("own-options", &[], PATIENCE), s);
     passed(
@@ -713,10 +714,17 @@ fn remove_on_page(s: &mut Screens, id: &str) {
         "id-remove-cancel",
         "the dialog's first focus is Cancel"
     );
+    // Where the Remove lands depends on what is left (F11): with two or
+    // more held, Your identities on a row; with one, Chats.
+    let left = held_ids().len() - 1;
     passed(&s.press_control("id-remove-confirm", &[], LONG), s);
-    until("focus on a row after the Remove", LONG, || {
+    until("focus where the Remove lands", LONG, || {
         refresh(s);
-        s.focus().starts_with("identities-row:")
+        if left > 1 {
+            s.focus().starts_with("identities-row:")
+        } else {
+            s.focus() == "conversations-heading"
+        }
     });
     let outcome = until_some("the remove's audit record", LONG, || {
         refresh(s);
