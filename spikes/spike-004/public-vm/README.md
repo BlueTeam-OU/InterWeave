@@ -18,7 +18,7 @@ measured.
 transcript was redacted by placeholder before it was committed:
 `<RELAY-PUBLIC-IP>`, `<RELAY-PORT>`, `<CLIENT-HOST-LAN-IP>`,
 `<relay-host>`, `<client-host>`, `<throwaway-account>`,
-`<host-operator>`. PeerIds are kept: they are public, they tie the
+`<host-operator>`, `<client-account>`. PeerIds are kept: they are public, they tie the
 transcripts together, and the relay's key was minted on the second
 host and deleted with the account's profile.
 
@@ -26,8 +26,8 @@ host and deleted with the account's profile.
 
 | | |
 |---|---|
-| Binaries | `transport-daemon` and `transportctl`, release build of main `a304c9700` (`transport-daemon 0.4.0+a304c9700f15`), debuginfo stripped. Between that commit and the main this record lands on, `crates/transport/libp2p` and `third_party/` are unchanged; `Cargo.lock` moved by 8 lines. |
-| Relay | Profile `spike004` on the second host, a VM with one TCP port forwarded from a public IPv4 address (the forward checked from outside by fabric-coordinator before the run). Relay server and AutoNAT server on, listening on that port, `infrastructure.allowed_peers` = the client and the dialer. Its key was minted there by `identity init`. Run by the host's operator as a transient user unit, confined to one directory by `XDG_*`. |
+| Binaries | `transport-daemon` and `transportctl`, release build of main `a304c9700` (`transport-daemon 0.4.0+a304c9700f15`), debuginfo stripped (the version line is in `SESSION-NOTES-2026-12-05.log`; the relay host checked both files against the first host's SHA256SUMS, by its operator's REPLY, not in a transcript). Between that commit and the main this record lands on, `crates/transport/libp2p` and `third_party/` are unchanged; `Cargo.lock`'s one version move is `pin-project-lite` 0.2.17 to 0.2.19. |
+| Relay | Profile `spike004` on the second host, a VM with one TCP port forwarded from a public IPv4 address (the forward checked from outside by fabric-coordinator before the run, by its own message; not in a transcript). Relay server and AutoNAT server on, listening on that port, `infrastructure.allowed_peers` = the client and the dialer. Its key was minted there by `identity init`, by the operator's REPLY; the transcripts show only that every start ran as the PeerId the configs name. Run by the host's operator as a transient user unit, confined to one directory by `XDG_*`. |
 | Client | `s4client` on the first host, behind its NAT: `static_relays` and AutoNAT `static_servers` = the relay's public address (`required_distinct_successes: 1`), trusts the dialer. |
 | Dialer | `s4dialer` on the first host: its only route to the client is the circuit address through the relay (a `static-bootstrap` entry), trusts the client. |
 | Transport | TCP only. |
@@ -36,7 +36,8 @@ Configurations as run: `config/` (the two relay configs differ only in
 `declared_addresses`). The scripts that drove the first host's side
 (start, read, stop) are not committed: they are a few lines of
 `transportctl` calls bound to one account's paths; every read they
-took is in the transcripts verbatim.
+took is in the transcripts verbatim, and the `ss` filter of each socket
+read is in `SESSION-NOTES-2026-12-05.log`.
 
 ## The windows
 
@@ -64,17 +65,24 @@ restarted with `declared_addresses` = its forward.
   carried the relay's declared address (`relay_circuit
   /ip4/<RELAY-PUBLIC-IP>/tcp/<RELAY-PORT>/p2p/<relay>/p2p-circuit/…`);
   the dialer, whose only address for the client was that circuit,
-  connected. By the first read DCUtR had moved them to a direct TCP
-  connection between the two daemons on the same host — no evidence of
-  hole punching, and it hid the circuit (`active_relayed_peer_paths:
-  0`). DCUtR has no off switch (`dcutr.enabled: literal[true]`), so:
+  connected. At the first read (10:25:28Z) the peers were connected
+  with `active_relayed_peer_paths: 0`; a console read about ten seconds
+  later found a direct TCP connection between the two daemons on the
+  same host (the first read's `ss` filter matched the relay's port only,
+  the console read's the peers' ports). The upgrade is attributed to
+  DCUtR; no line logs it. Either way it is no evidence of hole
+  punching, and it hid the circuit. DCUtR has no off switch
+  (`dcutr.enabled: literal[true]`), so:
 - Pair 2, the same identities listening on `127.0.0.1` only (ADR-0052
   refuses a loopback address learned from a peer, so DCUtR had nothing
   to punch to): client reserved, dialer connected, **both
   `active_relayed_peer_paths: 1`, and no socket between them** — each
-  daemon's one TCP connection is to the relay's forward. Read at
-  +2 min, +9 min and +8 h 50 min, unchanged; the dialer's hole punch
-  went in flight once and ended.
+  daemon's one TCP connection is to the relay's forward, in reads whose
+  `ss` filter matched the relay's port and both peers' listen ports.
+  Read at +2 min, +9 min and +8 h 50 min: reservation, relayed paths and
+  sockets unchanged; the dialer's hole punch went in flight once and
+  ended; `direct_inbound` moved from `not_verified` to `unknown` on both
+  peers by the last read (below).
 - At the relay's stop (19:16:13Z) both peers reported the loss at
   once: reservations 0, relayed paths 0, `relay_inbound: unavailable`,
   `last_seen` at the stop.
@@ -82,7 +90,7 @@ restarted with `declared_addresses` = its forward.
 Cleanup, confirmed by the host's operator in the final transcript: unit
 inactive, both profile sockets gone, the profile's directory and the
 handover directory removed. On the first host the client and dialer
-were stopped and their sockets are gone; their profiles stay in the
+were stopped and no `s4` socket was left (`SESSION-NOTES-2026-12-05.log`); their profiles stay in the
 first host's account, outside the repository.
 
 ## ADR-0035's five rules, against this run
@@ -93,12 +101,13 @@ first host's account, outside the repository.
 | 2. Served: hop offered while held, a reservation carries it; never verified-public evidence; status names it declared | **Measured**: hop offered in B and not in A, the only difference the declaration; the reservation's circuit address is the declared one; the relay's `direct_inbound` stayed `unknown` for nine hours; status said `source: "declared"`. |
 | 3. Advertises nothing by itself | **Not measured.** The client and dialer were given the relay's address by configuration, so nothing here could tell whether the relay advertised it. |
 | 4. Withheld on its own fresh failure evidence while not verified | **Not exercised**: the relay ran no AutoNAT client and no outside probe server exists for it, so no evidence about the declared address existed to withhold on. `withheld: false` throughout is the absence of evidence, not a test of the rule. |
-| 5. No admission change | Only the two authorized peers asked; **no unauthorized peer was tried**, so the refusal side is not measured here. |
+| 5. No admission change | **Not measured.** No unauthorized peer was tried, and the relay records no per-peer count, so nothing shows who else asked during nine hours on a public port, or what they were answered. |
 
 ## What was not measured
 
 - **UDP and QUIC.** Only a TCP forward existed; nothing was probed over
   UDP.
+- **IPv6.** The forward was IPv4 only.
 - **Hole punching across NATs.** Client and dialer shared one host and
   one egress, so pair 1's direct upgrade is same-host and pair 2 is
   built to refuse it. The wild hole-punch rate stays the phase-B
@@ -108,12 +117,18 @@ first host's account, outside the repository.
   (behind NAT) asked: the relay's log holds
   `libp2p_autonat::v2::server::handler::dial_request: inbound request
   handle timed out` warnings (10 s, the crate's bound), ten in window A
-  and eighteen in window B, the last at 10:41:13Z, and the client stayed `direct_inbound: not_verified`. A
-  NAT'd client failing is what should happen, but without a positive
-  control it cannot be told from a server that fails everyone. That the
-  asks stop after half an hour matches AUTONAT.md §4 (probes run while a
-  candidate is untested; `refresh_interval` re-tests verified addresses
-  only); not investigated further.
+  and eighteen in window B, in pairs at growing gaps, the last at
+  10:41:13Z. The client read `direct_inbound: not_verified` through the
+  first two pair-2 reads and `unknown` at the third (19:16:09Z), its
+  evidence aged past the 15-minute lifetime. A NAT'd client failing is
+  what should happen, but without a positive control it cannot be told
+  from a server that fails everyone.
+- **Why the AutoNAT asks stopped.** AUTONAT.md §4 (Amendment
+  2026-11-14) re-tests a failed candidate at 30 s doubling to at most
+  5 minutes, with no end; the relay logged no ask for the last 8.5
+  hours. Either the client stopped asking, or later asks failed in a
+  way the server does not log. Not investigated; a follow-up, and no
+  defect is claimed here.
 - **A wrong or stale declaration** (ADR-0035's Security implications):
   not tried.
 - **Application traffic.** Connections only; no direct message was sent
@@ -132,9 +147,11 @@ first host's account, outside the repository.
   the swap and window B's first relay read; pair 1's reads and logs.
 - `REPRODUCTION-2026-12-05-window-B2.log` — pair 2's four reads and
   logs; the relay's final read, stop and removal.
-- `SESSION-NOTES-2026-12-05.log` — four reads taken at the console and
-  not saved by the reader, copied verbatim: window A's sockets and peer
-  lists, pair 1's direct socket and addresses.
+- `SESSION-NOTES-2026-12-05.log` — reads taken at the console and not
+  saved by the reader, copied verbatim: window A's sockets and peer
+  lists, pair 1's direct socket and addresses, each socket read's `ss`
+  filter, the binary's version line and the first host's socket check
+  after the stop.
 
 The run is not reproducible from this directory alone: it needs a host
 with a forwarded public port, and its address is not here by design.
