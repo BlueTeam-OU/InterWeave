@@ -76,7 +76,10 @@ pub enum JoinRefusal {
     /// join was made, or the session ended under it; or a Try again
     /// joined after its row was left meanwhile. The client has already
     /// asked the session to leave the channel, or the session's end ended
-    /// its joins.
+    /// its joins. A post of the channel the session took before then and
+    /// had not handed over is no longer the Join's: it is dropped
+    /// uncommitted and counted, as any post no row holds
+    /// ([`TransportClient::dropped_not_joined`](crate::TransportClient::dropped_not_joined)).
     Lost,
 }
 
