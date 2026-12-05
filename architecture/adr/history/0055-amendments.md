@@ -487,7 +487,10 @@ What the body now says, and how far:
   relay, carrying a reservation or a circuit, and decision 2's hold is
   of an idle direct connection to an allowed data-plane peer. The one
   direct connection the record shows, pair 1's, was between two
-  daemons of the first host and was read within its first minute. So the five measurements the
+  daemons of the first host; its one read came about 2 min 20 s after
+  that pair's dialer started (the session notes, about 10:25:40Z),
+  under the 180 s idle timeout, the record logging no time for the
+  upgrade, and the pair was stopped at 10:26Z. So the five measurements the
   amendment of 2026-12-04 lists as not run stand as listed, the
   Revisit condition that waits for one of them is not met, and the
   Security paragraph's "not claimed" for 5c is unchanged.
