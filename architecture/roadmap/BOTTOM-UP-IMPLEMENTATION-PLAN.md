@@ -9468,11 +9468,14 @@ identity, the first identity's page offers Turn off, and an identity
 listed off offers Turn on. Owed for it on Android, taken by
 rust-ui-dev-01 in j359: a test of the act crossing the hub to the
 roster, the run on both phones of Turn off, Turn on and a start
-with the first identity off, and the two comments in the Android
-crates that name Remove and Make default alone. Until then gate
-(b)'s "first identity turned off, listed as off" clause is unproved
-on Android, and built there by inheritance, not by a decision of
-that surface.
+with the first identity off, and the comments in the Android
+crates that name Remove and Make default alone (two by that reply;
+a review of #837 found eight at bf4a5a28b, in `view_side.rs` and
+`hub.rs` of `crates/human/android-platform` and in
+`apps/human-android/src/activity.rs`). Until then gate (b)'s "the
+first identity turned off and never removed, listed as off" clause
+is unproved on Android, and built there by inheritance, not by a
+decision of that surface.
 
 ### Record
 
