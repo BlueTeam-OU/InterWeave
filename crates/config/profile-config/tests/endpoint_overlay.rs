@@ -370,6 +370,46 @@ fn the_set_moves_record_only_what_differs() {
     assert_eq!(none.effective(&config).default, None);
 }
 
+/// A set of the value in effect is `None` -- nothing for the runtime to
+/// write (LOCAL-IPC.md `set_enabled`) -- whether that value is the
+/// configuration's or the overlay's, off or on. The control is the
+/// opposite value on each, which moves.
+#[test]
+fn a_set_of_the_value_in_effect_changes_nothing() {
+    let config = config(Some("a"));
+    let empty = EndpointOverlay::default();
+    let a_off = empty
+        .set_enabled(&config, &id("a"), false)
+        .expect("known")
+        .expect("a change");
+    let c_on = empty
+        .set_enabled(&config, &id("c"), true)
+        .expect("known")
+        .expect("a change");
+    for (overlay, endpoint, value) in [
+        (&empty, "c", false),
+        (&empty, "a", true),
+        (&a_off, "a", false),
+        (&c_on, "c", true),
+    ] {
+        let case = format!("{endpoint}={value} over {overlay:?}");
+        assert!(
+            overlay
+                .set_enabled(&config, &id(endpoint), value)
+                .expect("known")
+                .is_none(),
+            "{case}"
+        );
+        assert!(
+            overlay
+                .set_enabled(&config, &id(endpoint), !value)
+                .expect("known")
+                .is_some(),
+            "the control: {case}"
+        );
+    }
+}
+
 /// A written overlay is owner-only and loads back as itself, unchanged.
 #[test]
 fn a_written_overlay_is_owner_only_and_round_trips() {
