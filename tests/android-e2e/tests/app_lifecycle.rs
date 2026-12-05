@@ -382,13 +382,17 @@ impl Drop for Shade {
     }
 }
 
-/// Whether the app's window has the platform's input focus. A dump cut
-/// short panics in [`dump`] rather than reading as "not focused", which
+/// Whether the app's window has the platform's input focus, read by
+/// `input_focus`: a dump cut short panics in [`dump`] and one with no
+/// `mCurrentFocus=` panics here, never reading as "not focused", which
 /// the cases wait for.
 fn app_focused() -> bool {
-    dump(&["window"])
-        .lines()
-        .any(|l| l.contains("mCurrentFocus") && l.contains(&format!("{PACKAGE}/")))
+    window_focused(&dump(&["window"]))
+}
+
+fn window_focused(dump: &str) -> bool {
+    let (window, _) = platform::input_focus(dump).unwrap_or_else(|e| panic!("{e}"));
+    window.is_some_and(|w| w.starts_with(&format!("{PACKAGE}/")))
 }
 
 /// The dump's arguments: `dumpsys notification --noredact p <package>`
@@ -517,4 +521,19 @@ fn the_notification_dump_is_filtered_to_this_package() {
         NOTICE_DUMP,
         ["notification", "--noredact", "p", "org.interweave.human"]
     );
+}
+
+/// The window focus as `dumpsys window` prints it: the app's window, the
+/// notification shade's, and a dump with no focus line, which is no answer.
+#[test]
+fn the_apps_focus_is_read_by_input_focus_and_a_dump_without_it_panics() {
+    let app = "  mCurrentFocus=Window{2e297f1 u0 org.interweave.human/org.interweave.human.MainActivity}\n  mFocusedApp=null\n";
+    assert!(window_focused(app));
+    assert!(!window_focused(
+        "  mCurrentFocus=Window{2e297f1 u0 NotificationShade}\n  mFocusedApp=null\n"
+    ));
+    assert!(!window_focused(
+        "  mCurrentFocus=null\n  mFocusedApp=null\n"
+    ));
+    assert!(std::panic::catch_unwind(|| window_focused("WINDOW MANAGER POLICY STATE\n")).is_err());
 }

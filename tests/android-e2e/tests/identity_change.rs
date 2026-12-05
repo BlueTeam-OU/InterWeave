@@ -26,14 +26,13 @@
 //! platform decides the lock screen from; the lock screen itself is the
 //! Pixel's own device check.
 //!
-//! Every dump, uiautomator and logcat form parsed below is taken from the
-//! platform's source as remembered, NOT yet from a device run: each parser
-//! has a host test on the form assumed, marked "form from AOSP source, to
-//! confirm on device", and each case names what it fails with when the
-//! form is not what the phone prints, so the first device run settles it.
-//! The `vis=` form is confirmed by `platform.rs`'s recorded foreground
-//! notification line (`vis=PRIVATE)`); the title and sub-text lines by
-//! `app_lifecycle.rs`'s runs (`android.title=String (...)`).
+//! Each parser below says, in its own doc, where the form it reads comes
+//! from: a form measured on the Samsung A40 (API 30, One UI) on
+//! 2026-12-05, which its host test is fed verbatim (the notification
+//! record, the shade's nodes, the flash line, the shed line, the window
+//! focus line), or one taken from the platform's source and not yet seen
+//! on a phone. A form that is not what a phone prints fails the case that
+//! reads it, naming it.
 //!
 //! The phones hold a person-made profile (the first identity and added
 //! ones, no peer). No case provisions a configuration, clears the app or
@@ -639,9 +638,11 @@ fn opening_a_notification_from_the_shade_opens_the_identity_or_the_switcher() {
     until("the window taking focus", PATIENCE, app_focused);
     // With A in front under focus, A's news is read and A2's child, still
     // counting one, and the summary remain.
-    until("A's child withdrawn, A2's and the summary left", PATIENCE, || {
-        tags_of(&notices()) == BTreeSet::from([a2.clone(), SUMMARY_TAG.to_owned()])
-    });
+    until(
+        "A's child withdrawn, A2's and the summary left",
+        PATIENCE,
+        || tags_of(&notices()) == BTreeSet::from([a2.clone(), SUMMARY_TAG.to_owned()]),
+    );
     let left = notices();
     let own = left.iter().find(|n| n.tag == a2).expect("A2's child");
     assert_eq!(
@@ -719,9 +720,11 @@ fn a_dismissed_childs_identity_stays_dismissed_until_its_own_news() {
     });
     let width = shade_nodes().iter().map(|n| n.right).max().unwrap_or(0);
     swipe_row_away(&row, width);
-    until("A2's child gone, A's and the summary left", PATIENCE, || {
-        tags_of(&notices()) == BTreeSet::from([a.clone(), SUMMARY_TAG.to_owned()])
-    });
+    until(
+        "A2's child gone, A's and the summary left",
+        PATIENCE,
+        || tags_of(&notices()) == BTreeSet::from([a.clone(), SUMMARY_TAG.to_owned()]),
+    );
 
     // News for A: A's child updates; A2's, dismissed, does not return.
     arrive(&mut s, &a, 1);
@@ -955,11 +958,17 @@ impl Drop for Shade {
     }
 }
 
-/// Whether the app's window has the platform's input focus.
+/// Whether the app's window has the platform's input focus, read by
+/// `platform::input_focus`, whose host tests hold the forms a phone
+/// prints: a dump with no `mCurrentFocus=` is an error here, never
+/// "unfocused", which the cases wait for.
 fn app_focused() -> bool {
-    platform::dump(&["window"])
-        .lines()
-        .any(|l| l.contains("mCurrentFocus") && l.contains(&format!("{PACKAGE}/")))
+    window_focused(&platform::dump(&["window"]))
+}
+
+fn window_focused(dump: &str) -> bool {
+    let (window, _) = platform::input_focus(dump).unwrap_or_else(|e| panic!("{e}"));
+    window.is_some_and(|w| w.starts_with(&format!("{PACKAGE}/")))
 }
 
 /// The shade's nodes of InterWeave's own notifications, read through a
@@ -1196,17 +1205,18 @@ fn alerts_in(log: &str) -> Result<usize, Vec<String>> {
         if line.contains(&posting) {
             posts.push(at);
         } else if line.contains("semStartFlashNotificationInner(") {
-            if posts
-                .iter()
-                .any(|&p| p <= at && at - p <= ATTRIBUTION_MS)
-            {
+            if posts.iter().any(|&p| p <= at && at - p <= ATTRIBUTION_MS) {
                 mine += 1;
             } else {
                 other.push(line.to_owned());
             }
         }
     }
-    if other.is_empty() { Ok(mine) } else { Err(other) }
+    if other.is_empty() {
+        Ok(mine)
+    } else {
+        Err(other)
+    }
 }
 
 /// A `logcat` line's time of day in ms (`12-05 13:57:52.003 ...`), within
@@ -1225,8 +1235,10 @@ fn log_ms(line: &str) -> Option<u32> {
 
 /// The `logcat` lines in which the system refuses `package`'s posts for
 /// their rate: `Package enqueue rate is <r>. Shedding <key>. package=<p>`
-/// (`NotificationManagerService`). Form from AOSP source, to confirm on
-/// device.
+/// (`NotificationManagerService`). Measured on the A40, 2026-12-05
+/// (`E NotificationService: Package enqueue rate is 6.472034. Shedding
+/// 0|org.interweave.human|2|<key>|10446. package=org.interweave.human`),
+/// the line `a_shed_line_names_the_app_and_the_word` is fed.
 fn shed_lines(log: &str, package: &str) -> Vec<String> {
     log.lines()
         .filter(|l| l.contains("Shedding") && l.contains(package))
@@ -1257,8 +1269,9 @@ impl UiNode {
 }
 
 /// The nodes of a `uiautomator dump` (`<node ... text="..." ...
-/// bounds="[l,t][r,b]" .../>`, XML-escaped). Form from AOSP's
-/// `AccessibilityNodeInfoDumper`, to confirm on device.
+/// bounds="[l,t][r,b]" .../>`, XML-escaped). Measured on the A40's shade,
+/// 2026-12-05: `only_interweaves_own_nodes_are_read_from_the_shade` is fed
+/// its nodes' attributes.
 fn ui_nodes(xml: &str) -> Vec<UiNode> {
     xml.split("<node ")
         .skip(1)
@@ -1705,7 +1718,10 @@ fn an_alert_counts_as_this_apps_only_after_its_own_posting_line() {
     let other = alerts_in(theirs).expect_err("another package's alert is unattributed");
     assert_eq!(other.len(), 1);
     assert!(other[0].contains("semStartFlashNotificationInner("));
-    let late = mine.replace("13:57:52.004  4260  4260 I AccessibilityManagerService: semStart", "13:57:52.060  4260  4260 I AccessibilityManagerService: semStart");
+    let late = mine.replace(
+        "13:57:52.004  4260  4260 I AccessibilityManagerService: semStart",
+        "13:57:52.060  4260  4260 I AccessibilityManagerService: semStart",
+    );
     assert_eq!(alerts_in(&late).expect_err("55 ms is too far").len(), 1);
     assert_eq!(
         alerts_in("I X: semStartFlashNotificationInner was skipped\n"),
@@ -1778,11 +1794,29 @@ fn only_interweaves_own_nodes_are_read_from_the_shade() {
     );
 }
 
+/// `dumpsys window`'s focus lines as the A40 prints them, and a dump with
+/// none: the last is no answer, never "the app is not focused".
+#[test]
+fn the_apps_focus_is_read_by_input_focus_and_a_dump_without_it_panics() {
+    let app = "  mCurrentFocus=Window{2e297f1 u0 org.interweave.human/org.interweave.human.MainActivity}\n  mFocusedApp=ActivityRecord{1456 u0 org.interweave.human/.MainActivity t2046}\n";
+    assert!(window_focused(app));
+    let shade = "  mCurrentFocus=Window{2e297f1 u0 NotificationShade}\n  mFocusedApp=null\n";
+    assert!(!window_focused(shade));
+    assert!(!window_focused(
+        "  mCurrentFocus=null\n  mFocusedApp=null\n"
+    ));
+    assert!(std::panic::catch_unwind(|| window_focused("WINDOW MANAGER POLICY STATE\n")).is_err());
+}
+
 #[test]
 fn a_shed_line_names_the_app_and_the_word() {
     let log = "12-05 10:00:00.000  1000  1100 E NotificationService: Package enqueue rate is 5.2. Shedding 0|org.interweave.human|2|abc|10321. package=org.interweave.human\n12-05 10:00:01.000  1000  1100 E NotificationService: Package enqueue rate is 9.0. Shedding 0|other.app|2|x|10400. package=other.app\n12-05 10:00:02.000  1000  1100 I NotificationService: enqueue org.interweave.human\n";
     let shed = shed_lines(log, PACKAGE);
     assert_eq!(shed.len(), 1, "{shed:#?}");
+    // The A40's own line (2026-12-05), its key replaced by a stand-in.
+    let measured = "12-05 14:31:43.897  4260  7328 E NotificationService: Package enqueue rate is 6.472034. Shedding 0|org.interweave.human|2|abc234|10446. package=org.interweave.human\n";
+    assert_eq!(shed_lines(measured, PACKAGE).len(), 1);
+    assert!(shed_lines(measured, "other.app").is_empty());
     assert!(shed_lines("", PACKAGE).is_empty());
 }
 
