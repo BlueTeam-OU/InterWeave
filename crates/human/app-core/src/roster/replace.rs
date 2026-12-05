@@ -376,11 +376,14 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
 
     /// Whether a Replace or Finish replacing of `identity` is refused with
     /// nothing touched: no factory, not held, the first identity on a
-    /// roster that does not replace it, partly removed, a Remove, another
-    /// replacement or a Turn running, a store that cannot write or a
-    /// record that cannot be read
-    /// (`replace_is_refused_on_the_first_identity_and_while_a_remove_runs`,
-    /// `replace_and_finish_are_refused_while_a_turn_runs`). And by the
+    /// roster that does not replace it, partly removed, a Remove or another
+    /// replacement running, a store that cannot write or a record that
+    /// cannot be read
+    /// (`replace_is_refused_on_the_first_identity_and_while_a_remove_runs`).
+    /// A Turn running is no cause (`a_replace_is_taken_up_while_a_turn_runs`):
+    /// the first identity's step 5 waits on it by ending unfinished
+    /// (`a_replace_of_the_first_while_its_turn_waits_ends_unfinished_at_step_five`).
+    /// And by the
     /// records (A 2026-12-04): an old identity whose record has its
     /// second mark set, its replacement finished, which is neither
     /// replaced again nor finished, on or off
