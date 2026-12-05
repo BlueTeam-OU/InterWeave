@@ -597,28 +597,58 @@ class NetworkService : Service() {
      * record what is posted in [noticesPosted]; the number of posts made.
      * Called with [noticeLock] held.
      *
-     * An identity's notification already posted as the plan draws it is
-     * not posted again ([noticesDrawn]): each post counts towards the
-     * system's rate for the package, and every change re-posting every
-     * identity's would reach it with a few identities. It alerts nothing
-     * by itself (GROUP_ALERT_SUMMARY), so skipping it moves no alert
-     * (identity_change.rs, an_arrival_while_the_service_is_recreated_alerts_once
-     * and a_post_that_does_not_alert_stays_silent_across_a_service_stop_and_start).
-     * The summary is posted with every plan that has one: it carries the
-     * alert, and the system cancels it with the last child a person
-     * dismisses, which nothing here hears.
+     * The rule (identities section 9: another identity's notification
+     * "stays until that identity is in front of a focused window or
+     * leaves the list, or until the person dismisses the notification";
+     * news for an identity raises or updates that identity's
+     * notification), read once per call from what the system shows
+     * ([NotificationManager.getActiveNotifications]): an identity's
+     * notification the system shows drawing what the plan draws is not
+     * posted again, each post counting towards the system's rate for the
+     * package; one shown drawing anything else (an update the system
+     * shed) is posted; one the system does not show is posted unless it
+     * was posted as this plan draws it ([noticesDrawn]) and the person
+     * then dismissed it, which is theirs to keep: only news for that
+     * identity, a plan that draws it otherwise, brings it back. A
+     * skipped post alerts nothing by itself (GROUP_ALERT_SUMMARY).
+     * Proved on the A40 by identity_change.rs:
+     * an_arrival_while_the_service_is_recreated_alerts_once and
+     * a_post_that_does_not_alert_stays_silent_across_a_service_stop_and_start
+     * (a shown notification is skipped, and no alert);
+     * opening_a_notification_from_the_shade_opens_the_identity_or_the_switcher
+     * (a tap on the summary cancels no child, which stay shown); and
+     * a_dismissed_childs_identity_stays_dismissed_until_its_own_news
+     * (a dismissed child stays away from another identity's news and
+     * comes back with its own).
+     *
+     * The summary is posted with every plan that has one: it carries
+     * the alert. A first post the system shed without showing is not
+     * told apart from one the person dismissed, and is posted again only
+     * with its identity's next change.
      */
     private fun post(manager: NotificationManager, plan: NoticePlan, before: Set<String>): Int {
         val now = HashSet<String>()
         var posts = 0
+        val shown = HashMap<String, String>()
+        for (n in manager.activeNotifications) {
+            val tag = n.tag
+            if (n.id != MESSAGES_ID || tag == null || tag == SUMMARY_TAG) continue
+            val extras = n.notification.extras
+            shown[tag] = drawing(
+                n.notification.visibility == Notification.VISIBILITY_SECRET,
+                extras.getCharSequence(Notification.EXTRA_TITLE)?.toString() ?: "",
+                extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString(),
+            )
+        }
         // Every identity notification is hidden on a locked screen
         // outright (NoticePlan.secret) and the group's summary, public,
         // is the one entry there, also with one identity held.
         for (item in plan.items) {
             val tag = if (item.identity.isEmpty()) SOLO_TAG else item.identity
             now.add(tag)
-            val drawn = "${item.secret}\u001f${item.title}\u001f${item.subtext ?: ""}"
-            if (tag in before && noticesDrawn[tag] == drawn) continue
+            val drawn = drawing(item.secret, item.title, item.subtext)
+            val showing = shown[tag]
+            if (if (showing != null) showing == drawn else noticesDrawn[tag] == drawn) continue
             manager.notify(tag, MESSAGES_ID, identityNotice(item, plan.alert))
             noticesDrawn[tag] = drawn
             posts++
@@ -634,6 +664,10 @@ class NetworkService : Service() {
         noticesDrawn.keys.retainAll(now)
         return posts
     }
+
+    /** What a notification draws, as [post] compares it. */
+    private fun drawing(secret: Boolean, title: String, subtext: String?): String =
+        "$secret\u001f$title\u001f${subtext ?: ""}"
 
     /**
      * One identity's notification: the count as its title and, with
@@ -673,7 +707,11 @@ class NetworkService : Service() {
      * which the platform adds, and one text -- no count, no name), so one
      * identity and several look the same there (acceptance 17) and the
      * summary names nothing after the unlock either. It is posted while
-     * any identity has news and cancelled with the last child.
+     * any identity has news and cancelled by the relay with the last
+     * child. It is not auto-cancelled: a tap on it, the collapsed group,
+     * opens the switcher and cancels no child, which stay until section
+     * 9's own rules clear them (identity_change.rs,
+     * opening_a_notification_from_the_shade_opens_the_identity_or_the_switcher).
      */
     private fun summaryNotice(plan: NoticePlan, summary: NoticeSummary): Notification =
         Notification.Builder(this, MESSAGES_CHANNEL)
@@ -681,7 +719,6 @@ class NetworkService : Service() {
             .setOnlyAlertOnce(!plan.alert)
             .setContentTitle(plan.public)
             .setContentIntent(noticing(null, summary.withNews))
-            .setAutoCancel(true)
             .setGroup(MESSAGES_GROUP)
             .setGroupSummary(true)
             // A plan that does not alert asks for no sound from the

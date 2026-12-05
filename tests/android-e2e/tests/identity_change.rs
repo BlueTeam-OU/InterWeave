@@ -628,7 +628,29 @@ fn opening_a_notification_from_the_shade_opens_the_identity_or_the_switcher() {
         "the summary switched nothing: {:#?}",
         s.trace()
     );
+    // The tap on the summary cancels no child (`NetworkService.post`'s
+    // doc: the summary is not auto-cancelled): both children and the
+    // summary stay posted over the opened switcher, before anything has
+    // read A's or A2's news.
+    assert_eq!(
+        tags_of(&notices()),
+        BTreeSet::from([a.clone(), a2.clone(), SUMMARY_TAG.to_owned()]),
+        "the summary's tap cancelled something"
+    );
     drop(shade);
+    until("the window taking focus", PATIENCE, app_focused);
+    // With A in front under focus, A's news is read and A2's child, still
+    // counting one, and the summary remain.
+    until("A's child withdrawn, A2's and the summary left", PATIENCE, || {
+        tags_of(&notices()) == BTreeSet::from([a2.clone(), SUMMARY_TAG.to_owned()])
+    });
+    let left = notices();
+    let own = left.iter().find(|n| n.tag == a2).expect("A2's child");
+    assert_eq!(
+        own.title.as_deref(),
+        Some(messages_title(1).as_str()),
+        "{own:#?}"
+    );
 
     // Put the phone back: choose A in the open switcher, read A2's news
     // by switching to it and back, Remove A2.
@@ -636,6 +658,98 @@ fn opening_a_notification_from_the_shade_opens_the_identity_or_the_switcher() {
         &s.press_control("identity-row:0", &["focus=identity-switch"], PATIENCE),
         &s,
     );
+    passed(&s.switch_to(base, PATIENCE), &s);
+    passed(&s.switch_to(0, PATIENCE), &s);
+    until("the notices cleared", PATIENCE, || notices().is_empty());
+    passed(&s.open_identities_page(PATIENCE), &s);
+    remove_from_list(&mut s, base, &a2);
+    assert_eq!(disk(), before, "the phone is as it was found");
+}
+
+/// Acceptance 16 with section 9's "until the person dismisses the
+/// notification": a child the person swiped away stays away while another
+/// identity has news, and comes back with its own identity's news. With
+/// two identities having news the shade draws the group collapsed: it is
+/// expanded first (the node with id `expand_button`), A2's child is found
+/// by its sub-text (its identity's name) and swiped, then the ARRIVE for A
+/// leaves A2's child away (the relay's rule, `NetworkService.post`), and
+/// the ARRIVE for A2 posts it again, counting two.
+///
+/// DEVICE-ONLY, not yet run on a phone: the expanded group's nodes (that
+/// the sub-text is drawn as a node of its own, and `expand_button`'s id)
+/// are what the A40's shade is expected to draw, and the case fails
+/// naming the node it did not find when it draws otherwise.
+///
+/// What this does NOT prove: a dismissal of the summary or of the whole
+/// group ("Clear all").
+#[test]
+#[ignore = "a phone with the debug APK and an identity, ANDROID_SERIAL naming it; the ARRIVE hook; Creates an identity and Removes it"]
+fn a_dismissed_childs_identity_stays_dismissed_until_its_own_news() {
+    let mut s = screens();
+    let before = disk();
+    assert_consistent(&before, "before the case");
+    let base = 1 + before.added.len();
+    let a = first_identity();
+
+    passed(&s.launch(PATIENCE), &s);
+    passed(&s.open_identities_page(PATIENCE), &s);
+    let a2 = create_identity(&mut s, "dismissed", &held_ids());
+    passed(&s.back_to_conversations(PATIENCE), &s);
+    first_in_front(&mut s);
+
+    let shade = Shade::open();
+    until("the window giving up focus", PATIENCE, || !app_focused());
+    arrive(&mut s, &a, 1);
+    arrive(&mut s, &a2, 1);
+    let posted = until_some("both children and the summary", PATIENCE, || {
+        let n = notices();
+        (n.len() == 3).then_some(n)
+    });
+    let name = posted
+        .iter()
+        .find(|n| n.tag == a2)
+        .and_then(|n| n.subtext.clone())
+        .expect("A2's child names its identity");
+
+    // The group is drawn collapsed: expand it, then swipe A2's row.
+    let expand = until_some("the group's expand button", PATIENCE, || {
+        shade_nodes().into_iter().find(|n| n.id == "expand_button")
+    });
+    tap(&expand);
+    let row = until_some("A2's row by its sub-text", PATIENCE, || {
+        find_text(&shade_nodes(), &name)
+    });
+    let width = shade_nodes().iter().map(|n| n.right).max().unwrap_or(0);
+    swipe_row_away(&row, width);
+    until("A2's child gone, A's and the summary left", PATIENCE, || {
+        tags_of(&notices()) == BTreeSet::from([a.clone(), SUMMARY_TAG.to_owned()])
+    });
+
+    // News for A: A's child updates; A2's, dismissed, does not return.
+    arrive(&mut s, &a, 1);
+    until("A's count of two", PATIENCE, || {
+        notices()
+            .iter()
+            .any(|n| n.tag == a && n.title.as_deref() == Some(messages_title(2).as_str()))
+    });
+    let at = Instant::now();
+    while at.elapsed() < QUIET {
+        assert!(
+            !tags_of(&notices()).contains(&a2),
+            "A2's dismissed child came back with A's news"
+        );
+    }
+
+    // News for A2 itself: its child comes back, counting two.
+    arrive(&mut s, &a2, 2);
+    until("A2's child back, counting two", PATIENCE, || {
+        notices()
+            .iter()
+            .any(|n| n.tag == a2 && n.title.as_deref() == Some(messages_title(2).as_str()))
+    });
+
+    drop(shade);
+    until("the window taking focus", PATIENCE, app_focused);
     passed(&s.switch_to(base, PATIENCE), &s);
     passed(&s.switch_to(0, PATIENCE), &s);
     until("the notices cleared", PATIENCE, || notices().is_empty());
@@ -893,6 +1007,21 @@ fn swipe_away(node: &UiNode) {
         &from.to_string(),
         &y.to_string(),
         &node.right.to_string(),
+        &y.to_string(),
+        "250",
+    ]);
+}
+
+/// A swipe along the row of `node` across the shade's whole `width`: for
+/// a node (a sub-text) too narrow to be swiped on its own.
+fn swipe_row_away(node: &UiNode, width: i32) {
+    let (_, y) = node.center();
+    platform::shell(&[
+        "input",
+        "swipe",
+        &(width / 5).to_string(),
+        &y.to_string(),
+        &(width - 10).to_string(),
         &y.to_string(),
         "250",
     ]);
