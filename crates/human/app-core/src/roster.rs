@@ -830,6 +830,13 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
             // Read before the client is built: a read that fails refuses
             // the start, as the pending-add read does.
             let rows = handle.channel_joins()?;
+            // The first identity's alone (ruling A2): the client joins
+            // them and the side answers a Join of one as the configuration's.
+            let configured = if is_first {
+                config.channels.clone()
+            } else {
+                Vec::new()
+            };
             let (binding, admin) = bindings(&endpoint);
             let client = TransportClient::new(
                 binding,
@@ -838,11 +845,7 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
                 ClientConfig {
                     client_kind: config.client_kind.clone(),
                     endpoints: config.endpoints.clone(),
-                    channels: if is_first {
-                        config.channels.clone()
-                    } else {
-                        Vec::new()
-                    },
+                    channels: configured.clone(),
                     max_payload_bytes: config.max_payload_bytes,
                 },
                 Box::new(wall.clone()),
@@ -857,7 +860,7 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
             } else {
                 client.without_status()
             };
-            let side = FacadeSide::new(client, wall.clone());
+            let side = FacadeSide::new(client, wall.clone()).with_configured_channels(configured);
             held.push(Held { endpoint, side });
         }
         let mut roster = Self {

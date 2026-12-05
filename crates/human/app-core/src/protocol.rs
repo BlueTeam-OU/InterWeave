@@ -17,7 +17,7 @@ use interweave_human_ui_model::{
     ListedOutbound, MigratedCounts, PageAsk, PageRows, Photo, PhotoAsk, PhotoEdit, Proposal,
     ProposalContext, ReplyAsk, StoredSummary, Table, TrustChange,
 };
-use interweave_transport_api::{EndpointId, TransportIdentity};
+use interweave_transport_api::{ChannelId, EndpointId, TransportIdentity};
 
 /// What the model side hands the facade side, each naming the identity
 /// it is for (plan §30): a wrapper at the crossing, so a [`Command`] stays
@@ -74,6 +74,17 @@ pub enum Command {
     /// Let go of the read copy a Keep of a now hidden message would have
     /// used, by the row whose read or unkeep handed it back.
     ForgetCopy((Table, RowId)),
+    /// Join `channel` as this identity (design/2026-12-03-channel-join-leave.md
+    /// §5.1; [`interweave_human_ui_model::ChannelAct::Join`]): a channel
+    /// the configuration names or a stored join holds is answered at once,
+    /// so is the 65th, and so is a Join with no session; otherwise the
+    /// session is asked and the stored join committed in the turn that
+    /// reads its answer. Every case ends with one [`Update::JoinEnded`].
+    JoinChannel(ChannelId),
+    /// Ask the session again for a stored join it refused (§8's Try again;
+    /// [`interweave_human_ui_model::ChannelAct::JoinAgain`]): no row is
+    /// written. Ends with one [`Update::JoinEnded`].
+    JoinAgain(ChannelId),
     /// Try opening the session again.
     Reopen,
     /// Re-check storage now.
@@ -890,6 +901,16 @@ pub enum Update {
     },
     /// An event from the facade.
     Client(ClientEvent),
+    /// How a [`Command::JoinChannel`] or [`Command::JoinAgain`] of
+    /// `channel` ended ([`interweave_human_ui_model::UiModel::join_ended`]):
+    /// in its own execute where it was answered at once, else in the turn
+    /// that read the session's answer, after the stored join's commit.
+    JoinEnded {
+        /// The channel.
+        channel: ChannelId,
+        /// How it ended.
+        outcome: interweave_human_ui_model::JoinOutcome,
+    },
     /// The facade's counters changed.
     Diagnostics(Diagnostics),
     /// This node's `PeerId`, once a session is ready and the facade

@@ -60,6 +60,12 @@ pub use roster::{
 const _: () =
     assert!(interweave_human_ui_model::IDENTITY_CAP == interweave_profile_config::MAX_ENDPOINTS);
 
+// Likewise the stored joins' bound: the model opens the Join page with
+// `JoinLimit` at JOIN_CAP, and the store refuses the row past
+// CHANNEL_JOIN_CAP (STATE.md, "An identity's joined channels").
+const _: () =
+    assert!(interweave_human_ui_model::JOIN_CAP == interweave_human_store::CHANNEL_JOIN_CAP);
+
 // Likewise the share-again list's bound: the store writes at most
 // SHARE_AGAIN_CAP rows, and the Replace dialog's KeyReplaceListOver says
 // so with the model's SHARE_AGAIN_LIMIT (identity-key 5.2).

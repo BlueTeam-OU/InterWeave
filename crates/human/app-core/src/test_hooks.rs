@@ -10,7 +10,10 @@
 //! row's read or decline, so the command line's tests drive a store that
 //! refuses one after its page was read; and on the own view's read, so a
 //! Try again whose page cannot be told is driven
-//! (`a_try_again_whose_view_cannot_be_read_moves_the_row_with_the_next_turn`).
+//! (`a_try_again_whose_view_cannot_be_read_moves_the_row_with_the_next_turn`);
+//! and on the commit of a Join's stored join, so a Join the session made
+//! whose row does not commit is driven
+//! (`a_join_whose_row_does_not_commit_is_left_and_told_failed`).
 //! It also holds a replacement's cut ([`REPLACE_CUT_VARIABLE`]): the
 //! process ends after a named point of the act, so a test reads what the
 //! next start finds.
@@ -48,6 +51,7 @@ struct Faults {
     cards_read: Fault,
     share_record: Fault,
     own_view: Fault,
+    join_commit: Fault,
     photo_delay: Duration,
     unreadable_photos: HashSet<String>,
     refused_rows: HashSet<RowId>,
@@ -71,6 +75,7 @@ pub(crate) enum Read {
     OwnCards,
     ShareRecord,
     OwnView,
+    JoinCommit,
 }
 
 impl StoreFaults {
@@ -112,6 +117,12 @@ impl StoreFaults {
     /// page shows them) does from now.
     pub fn set_own_view(&self, fault: Fault) {
         self.set(|f| f.own_view = fault);
+    }
+
+    /// What the commit of a Join's stored join, once the session answered
+    /// joined, does from now: `Fail` is a store that refuses the write.
+    pub fn set_join_commit(&self, fault: Fault) {
+        self.set(|f| f.join_commit = fault);
     }
 
     /// How long each photo read takes from now.
@@ -159,6 +170,7 @@ impl StoreFaults {
             Read::OwnCards => f.cards_read,
             Read::ShareRecord => f.share_record,
             Read::OwnView => f.own_view,
+            Read::JoinCommit => f.join_commit,
         };
         let guard = self.faults.lock().unwrap_or_else(PoisonError::into_inner);
         let (guard, _) = self

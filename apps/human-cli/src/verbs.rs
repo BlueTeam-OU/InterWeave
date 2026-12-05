@@ -240,6 +240,8 @@ const fn command_name(command: &Command) -> &'static str {
         | Command::ForgetOwnPhoto => "releasing a held copy",
         Command::PrepareOwnPhoto { .. } => "preparing the card's photo",
         Command::RemoveOwnPhoto => "removing the card's photo",
+        Command::JoinChannel(_) => "joining a channel",
+        Command::JoinAgain(_) => "joining a channel again",
         Command::Reopen => "reopen",
         Command::RecheckStorage => "re-checking storage",
         Command::ForgetMigrated => "forgetting what the update removed",

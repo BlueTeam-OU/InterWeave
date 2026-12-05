@@ -427,6 +427,8 @@ const fn command_name(command: &interweave_human_app_core::Command) -> &'static 
         Command::ForgetCopy(_) => "forget copy",
         Command::ForgetCard(_) => "forget card",
         Command::ForgetContact(_) => "forget contact",
+        Command::JoinChannel(_) => "join channel",
+        Command::JoinAgain(_) => "join channel again",
         Command::Reopen => "reopen",
         Command::RecheckStorage => "recheck storage",
         Command::ForgetMigrated => "forget migrated",

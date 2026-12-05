@@ -10,10 +10,10 @@ use interweave_human_chat_protocol::is_allowed_link_scheme;
 use interweave_human_client_api::{ClientEvent, SessionState};
 use interweave_human_transport_client::AddOutcome;
 use interweave_human_ui_model::{
-    AddDone, AddEnding, AddForm, AddIntent, AddValues, ConnectGate, ConversationKey, FrontOutcome,
-    HeldChange, HeldIdentity, HeldProblem, Identities, IdentityIntent, IdentityKey, Intent, Leave,
-    MigratedNotice, NotificationOpened, RemoveEnding, StartBusy, TrustInput, UiModel, UnlockFacts,
-    ViewEvent, WindowEvent, WindowInput,
+    AddDone, AddEnding, AddForm, AddIntent, AddValues, ChannelAct, ConnectGate, ConversationKey,
+    FrontOutcome, HeldChange, HeldIdentity, HeldProblem, Identities, IdentityIntent, IdentityKey,
+    Intent, JoinOutcome, Leave, LeaveEnding, MigratedNotice, NotificationOpened, RemoveEnding,
+    StartBusy, TrustInput, UiModel, UnlockFacts, ViewEvent, WindowEvent, WindowInput,
 };
 use interweave_transport_api::EndpointId;
 
@@ -2058,11 +2058,27 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
                     .remove(&InFlight::Other(Command::RemoveAddress(address.clone())));
                 self.model.address_removed(&address, answer);
             }
+            Update::JoinEnded { channel, outcome } => {
+                self.in_flight
+                    .remove(&InFlight::Other(Command::JoinChannel(channel.clone())));
+                self.in_flight
+                    .remove(&InFlight::Other(Command::JoinAgain(channel.clone())));
+                self.model.join_ended(&channel, outcome);
+            }
+            // A Join's `Done` comes before the session's answer: its
+            // `JoinEnded` frees it.
+            Update::Done(Command::JoinChannel(_) | Command::JoinAgain(_)) => {}
             Update::Done(command) => {
                 self.in_flight.remove(&InFlight::of(&command));
             }
             Update::Failed { command, why } => {
                 self.in_flight.remove(&InFlight::of(&command));
+                // A Join that ends failed -- the store unread, or no
+                // service to carry it -- ends on the Join page too; one
+                // already ended is not running, and this changes nothing.
+                if let Command::JoinChannel(channel) | Command::JoinAgain(channel) = &command {
+                    self.model.join_ended(channel, JoinOutcome::Failed);
+                }
                 if let (Command::Keep { item, .. }, Failure::CopyGone) = (&command, why) {
                     // The content is gone: stop offering what cannot work.
                     self.model.copy_gone(*item);
@@ -2284,9 +2300,6 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
             // The addresses likewise reach the runtime only through
             // Peers' inputs, after the client's own rules
             // (`a_bare_address_intent_reaches_nothing`).
-            // A channel's Join and Leave are not carried out yet: no
-            // view sends them, and the commands that carry them out
-            // land with the view.
             ViewEvent::Intent(
                 Intent::ReadTrust
                 | Intent::SetTrust(_)
@@ -2294,8 +2307,15 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
                 | Intent::AddAddresses(_)
                 | Intent::RemoveAddress(_)
                 | Intent::ReadOwnAddresses,
-            )
-            | ViewEvent::Channels(_) => {}
+            ) => {}
+            // The Join page, a channel's line and its snackbars: what the
+            // model decides is carried out as the identity in front.
+            ViewEvent::Channels(input) => {
+                unrendered = true;
+                for act in self.model.channels_input(input) {
+                    self.channel_act(act, commands);
+                }
+            }
             ViewEvent::Intent(intent) => {
                 unrendered |= matches!(intent, Intent::Hide(_) | Intent::HideConversation(_));
                 if let Some(command) = self.command_for(intent) {
@@ -2324,6 +2344,30 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
             }
         }
         unrendered
+    }
+
+    /// One act the front's model decided on a channel. A Join and a Try
+    /// again are commands of the identity in front, held in flight until
+    /// their [`Update::JoinEnded`] -- not their `Done`, which comes before
+    /// the session's answer -- so a stop ends them as failed
+    /// (`a_join_in_flight_at_a_stop_ends_failed`).
+    fn channel_act(&mut self, act: ChannelAct, commands: &mut Vec<Command>) {
+        let command = match act {
+            ChannelAct::Join(channel) => Command::JoinChannel(channel),
+            ChannelAct::JoinAgain(channel) => Command::JoinAgain(channel),
+            // Not carried out by this build: no dialog opens, and
+            // `LeaveFailed` says nothing changed.
+            ChannelAct::CountLeave(channel) => {
+                self.model.leave_counted(&channel, None);
+                return;
+            }
+            ChannelAct::Leave { channel, .. } => {
+                self.model.leave_ended(&channel, &LeaveEnding::Failed);
+                return;
+            }
+        };
+        self.in_flight.insert(InFlight::of(&command));
+        commands.push(command);
     }
 
     /// What the windowed mode asks to read, since the last turn: its
@@ -2658,6 +2702,86 @@ mod tests {
             side.command_for(Intent::MarkRead(row)).is_some(),
             "nothing held in flight"
         );
+    }
+
+    /// A surface that hands over `events` once.
+    struct Scripted(Vec<ViewEvent>);
+
+    impl Surface for Scripted {
+        fn render(&mut self, _model: &UiModel) {}
+        fn take_events(&mut self, _model: &UiModel) -> Vec<ViewEvent> {
+            std::mem::take(&mut self.0)
+        }
+    }
+
+    /// The Join page's Join, `x` typed: the side's command for it.
+    fn joined_x() -> (ModelSide<Scripted, Nothing>, Vec<Command>) {
+        use interweave_human_ui_model::ChannelsInput;
+        let mut side = ModelSide::new(
+            Scripted(vec![
+                ViewEvent::Channels(ChannelsInput::OpenJoin),
+                ViewEvent::Channels(ChannelsInput::Field("x".to_owned())),
+                ViewEvent::Channels(ChannelsInput::Join),
+            ]),
+            Nothing,
+        );
+        side.model.channels_listed(Vec::new(), Vec::new());
+        let commands = side.turn();
+        (side, commands)
+    }
+
+    fn x() -> interweave_transport_api::ChannelId {
+        interweave_transport_api::ChannelId::parse("x").expect("valid")
+    }
+
+    /// The Join page's Join reaches the facade as the front's command, and
+    /// stays in flight past its `Done`, which comes before the session's
+    /// answer: a stop then ends it failed on the page, `JoinFailed`, as a
+    /// lost answer does. Mutations: the `Done` freeing it -- the stop finds
+    /// nothing and the page still runs; the failure not ending the Join --
+    /// the page still runs.
+    #[test]
+    fn a_join_in_flight_at_a_stop_ends_failed() {
+        use interweave_human_ui_model::{JoinControl, UiText};
+        let (mut side, commands) = joined_x();
+        assert_eq!(commands, vec![Command::JoinChannel(x())]);
+        side.apply(Update::Done(Command::JoinChannel(x())));
+        assert!(
+            matches!(
+                side.model().join_page().expect("open").join,
+                JoinControl::Running { .. }
+            ),
+            "control: running past its Done"
+        );
+        side.stopped();
+        let page = side.model().join_page().expect("still open");
+        assert_eq!(
+            page.refusal.expect("a refusal").reason.text,
+            UiText::JoinFailed
+        );
+        assert_eq!(page.join, JoinControl::Enabled);
+    }
+
+    /// What the facade tells of a Join reaches the model: the page closes
+    /// on `Joined` and the channel is the front's stored join; nothing is
+    /// left in flight for a stop to fail. Mutation: `JoinEnded` not
+    /// applied -- the page still runs.
+    #[test]
+    fn a_join_ended_reaches_the_model_and_frees_the_command() {
+        use interweave_human_ui_model::ChannelStanding;
+        let (mut side, _) = joined_x();
+        side.apply(Update::Done(Command::JoinChannel(x())));
+        side.apply(Update::JoinEnded {
+            channel: x(),
+            outcome: JoinOutcome::Joined { at: 5 },
+        });
+        assert!(side.model().join_page().is_none(), "the page closed");
+        assert_eq!(
+            side.model().channel_standing(&x()),
+            Some(ChannelStanding::Joined)
+        );
+        side.stopped();
+        assert!(side.take_problems().is_empty(), "nothing was in flight");
     }
 
     /// The service is the profile's: a stop reaches the identity behind
