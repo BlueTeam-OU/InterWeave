@@ -321,10 +321,10 @@ impl Channels {
             return Err(LeaveError::NotHeld);
         }
         self.refused.remove(channel);
-        if let Some(Joining::Asked { why, .. }) = self.joining.get_mut(channel) {
-            if *why == Why::Again {
-                *why = Why::Orphaned;
-            }
+        if let Some(Joining::Asked { why, .. }) = self.joining.get_mut(channel)
+            && *why == Why::Again
+        {
+            *why = Why::Orphaned;
         }
         Ok(())
     }
