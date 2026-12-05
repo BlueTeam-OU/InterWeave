@@ -269,7 +269,7 @@ fn renaming_of(
     if let Some((name, surname)) = card {
         identities::new_card(name, surname.as_deref(), &cli::PhotoArg::Keep)?;
     }
-    profile.endpoints = vec![id.clone()];
+    startup::speak_as(profile, id.clone());
     Ok(Some(Renaming {
         id,
         alias: alias.clone(),

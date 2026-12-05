@@ -220,8 +220,22 @@ pub(crate) fn held(profile: &Profile) -> Result<Vec<EndpointId>, Failure> {
 /// # Errors
 /// As [`identity`].
 pub(crate) fn narrow(profile: &mut Profile, selector: &EndpointSelector) -> Result<(), Failure> {
-    profile.endpoints = vec![identity(profile, selector)?];
+    let id = identity(profile, selector)?;
+    speak_as(profile, id);
     Ok(())
+}
+
+/// Make `id` the one identity a run speaks as. The configuration's
+/// channels (`channels.desired`) go with the first identity alone
+/// (STATE.md, an identity's joined channels: an added identity joins its
+/// rows alone and nothing of `channels.desired`), so a run that speaks as
+/// any other identity is given none
+/// (`a_run_speaking_as_an_added_identity_joins_none_of_the_configured_channels`).
+pub(crate) fn speak_as(profile: &mut Profile, id: EndpointId) {
+    if id != profile.store_identity {
+        profile.channels.clear();
+    }
+    profile.endpoints = vec![id];
 }
 
 /// Take the human client's instance lock, at once: a second client of the
@@ -756,6 +770,26 @@ channels: {{ desired: [] }}
                 "{text}"
             );
         }
+    }
+
+    /// The configuration's channels go with the first identity alone: a
+    /// run narrowed to an added identity, by `--endpoint` or a rename,
+    /// joins none of them; narrowed to the first, the control, it keeps
+    /// them. Mutation: `speak_as` without its clear -- the added run
+    /// keeps `general`.
+    #[test]
+    fn a_run_speaking_as_an_added_identity_joins_none_of_the_configured_channels() {
+        let (_dir, mut profile) = resolved(&[]);
+        add_identity(&profile, "added");
+        let general = ChannelId::parse("general").expect("a channel");
+        profile.channels = vec![general.clone()];
+        let mut added = profile.clone();
+        narrow(&mut added, &selector("added")).expect("an added identity");
+        assert_eq!(added.endpoints, vec![endpoint_id("added")]);
+        assert!(added.channels.is_empty(), "{:?}", added.channels);
+        let mut first = profile.clone();
+        narrow(&mut first, &selector("human")).expect("the first identity");
+        assert_eq!(first.channels, vec![general]);
     }
 
     /// `identities remove` refuses the profile's first identity by alias
