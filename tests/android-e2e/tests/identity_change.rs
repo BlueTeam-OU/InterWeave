@@ -1,0 +1,1427 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Andrea Benetton
+//! Changing and ending an identity on a phone, and the notices of the
+//! identities that have news (plan section 30 step 3, android holds;
+//! design/2026-11-04-identities.md acceptance 13, 14a, 16 and 17), for
+//! what only the OS proves: a Remove that takes the key file, the overlay
+//! entry and the Keystore alias with it across a process death, a Make
+//! default and its Undo written to the overlay, the notification records
+//! the system holds for a group of identities, and what opening one does.
+//!
+//! The helpers (the phone's files by `run-as`, the Keystore's aliases,
+//! the audit line, the unique name) are COPIED from `identity_add.rs`
+//! rather than shared: that file is a test target, not a library, and
+//! moving them out would rewrite its cases.
+//!
+//! The notice cases take the window's focus away with the notification
+//! shade (as `app_lifecycle.rs` does) and never send the app to the
+//! background, so the window stays and the network service, whose debug
+//! receiver the `ARRIVE` hook needs, keeps running on a profile that is
+//! not Stay reachable. They read the records the system HOLDS
+//! (`dumpsys notification --noredact`, through `platform::dump`) and the
+//! shade's own nodes (uiautomator); they do NOT read what a lock screen
+//! draws. That the secret children are hidden there and the public
+//! summary is the one entry is read here only as the visibility each
+//! record carries (`vis=SECRET`, `vis=PUBLIC`), which is what the
+//! platform decides the lock screen from; the lock screen itself is the
+//! Pixel's own device check.
+//!
+//! Every dump, uiautomator and logcat form parsed below is taken from the
+//! platform's source as remembered, NOT yet from a device run: each parser
+//! has a host test on the form assumed, marked "form from AOSP source, to
+//! confirm on device", and each case names what it fails with when the
+//! form is not what the phone prints, so the first device run settles it.
+//! The `vis=` form is confirmed by `platform.rs`'s recorded foreground
+//! notification line (`vis=PRIVATE)`); the title and sub-text lines by
+//! `app_lifecycle.rs`'s runs (`android.title=String (...)`).
+//!
+//! The phones hold a person-made profile (the first identity and added
+//! ones, no peer). No case provisions a configuration, clears the app or
+//! changes a system setting. Each case Creates the identities it needs
+//! beyond the first, and Removes them before it ends, so the phone is left
+//! as found; a case that fails midway leaves its identities (the next run
+//! sees them in its `before`).
+//!
+//! Every case is `#[ignore]`d: it needs the debug APK, the androidTest APK
+//! (`INTERWEAVE_ANDROID_INSTRUMENTATION`, for the Keystore's aliases),
+//! `ANDROID_SERIAL`, a phone whose app holds an identity and whose
+//! notifications prompt was answered, and one phone so `--test-threads 1`.
+
+#![cfg(target_os = "linux")]
+#![allow(clippy::expect_used, clippy::panic)]
+
+use std::collections::BTreeSet;
+use std::time::{Duration, Instant};
+
+use interweave_android_e2e_cases::keys;
+use interweave_android_e2e_tests::adb::{self, PACKAGE};
+use interweave_android_e2e_tests::platform;
+use interweave_android_e2e_tests::screen::{Screens, Step};
+use interweave_human_android_platform::messages_title;
+use interweave_human_ui_model::{Identities, placeholder_en};
+
+/// How long a screen's answer may take over the phone's own runtime.
+const PATIENCE: Duration = Duration::from_secs(30);
+
+/// How long a Create or a Remove may take (the daemon's own wait is 30 s).
+const LONG: Duration = Duration::from_secs(90);
+
+/// How long a thing that must not happen is watched for.
+const QUIET: Duration = Duration::from_secs(3);
+
+const PROFILE: &str = "human-android";
+const OVERLAY: &str = "interweave/state/profiles/human-android/endpoint-overlay.json";
+const KEY_DIR: &str = "interweave/state/profiles/human-android/endpoint-keys";
+const CONFIG: &str = "interweave/config/profiles/human-android/config.yaml";
+const KEY_INFO: &str = "key-info";
+const ARRIVED: &str = "arrival hook: an arrival counted";
+const ARRIVE: &str = "org.interweave.human.debug.ARRIVE";
+
+/// The app's notices of waiting messages (`NetworkService.kt`'s
+/// `MESSAGES_ID`), and the tag of the group's summary.
+const NOTICE_ID: &str = "id=2 ";
+const SUMMARY_TAG: &str = "summary";
+
+/// Where the shade's nodes are dumped on the phone: the shell's own
+/// scratch directory, removed after each read.
+const UI_DUMP: &str = "/data/local/tmp/iw-shade.xml";
+
+// --- the cases: Remove and Make default --------------------------------
+
+/// Acceptance 13's Android key half: an added identity Removed from its
+/// page by keys (its row, `own-options`, `own-remove`, the dialog with
+/// first focus on Cancel, then Remove) is gone from the phone. It proves:
+///
+/// - the dialog's first focus is `id-remove-cancel`; after Remove, focus
+///   is on a row of Your identities;
+/// - the runtime's audit record of `admin.endpoints.remove` for the
+///   identity's id answers `removed`;
+/// - the overlay no longer lists it and its key file is gone, and both
+///   stay so after a process death (a force-stop and a launch);
+/// - last, the Keystore holds no alias of that identity (reading the
+///   Keystore restarts the app, so it is read last).
+///
+/// What this does NOT prove: that the conversations, contacts and trusted
+/// set of the identity are gone (no peer here); the daemon's list.
+#[test]
+#[ignore = "a phone with the debug APK and an identity, ANDROID_SERIAL and INTERWEAVE_ANDROID_INSTRUMENTATION naming it; Creates an identity and Removes it"]
+fn a_remove_on_the_phone_deletes_the_key_file_the_overlay_entry_and_the_keystore_alias() {
+    let mut s = screens();
+    let before = disk();
+    assert_consistent(&before, "before the case");
+    let base = 1 + before.added.len();
+
+    passed(&s.launch(PATIENCE), &s);
+    passed(&s.open_identities_page(PATIENCE), &s);
+    let id = create_identity(&mut s, "gone", &held_ids());
+    assert!(
+        disk().added.contains(&id),
+        "the Create left the overlay without {id}"
+    );
+
+    remove_from_list(&mut s, base, &id);
+
+    let after = disk();
+    assert_eq!(after, before, "the Remove left the phone as it was found");
+    // A process death: the next launch reads what the Remove left.
+    passed(&s.launch(PATIENCE), &s);
+    assert_eq!(disk(), before, "a restart brought something back");
+
+    // Last: reading the Keystore restarts the app.
+    let aliases = keystore_aliases();
+    let mine = alias_of(&id);
+    assert!(
+        !aliases.iter().any(|(a, _)| *a == mine),
+        "the Keystore still holds {mine:?}: {aliases:?}"
+    );
+}
+
+/// Acceptance 14a: with the first identity the default and an added one
+/// held, on the added identity's page Make default from the overflow
+/// writes the overlay's `default` as that identity and puts focus on the
+/// page's title (`cards-title`); the snackbar's Undo, reached by keys
+/// (`identity-change-undo`), puts the default back -- the overlay's
+/// `default` absent or the first identity -- with focus on the overflow
+/// button (`own-options`). The identity is then Removed from its page.
+///
+/// What this does NOT prove: the Undo whose write is made to fail (the
+/// second run of 14a), and the overflow button's absence while Make
+/// default holds (a trace names no control that is not a stop).
+#[test]
+#[ignore = "a phone with the debug APK and an identity as default, ANDROID_SERIAL naming it; Creates an identity and Removes it"]
+fn make_default_on_the_phone_writes_the_default_and_undo_restores_it() {
+    let mut s = screens();
+    let before = disk();
+    assert_consistent(&before, "before the case");
+    let base = 1 + before.added.len();
+    let first = first_identity();
+    let start = overlay_default(&run_as_cat(OVERLAY)).unwrap_or_else(|e| panic!("{e}"));
+    assert!(
+        default_is_first(&start, &first),
+        "the case starts from a phone whose default is the first identity: {start:?}"
+    );
+
+    passed(&s.launch(PATIENCE), &s);
+    passed(&s.open_identities_page(PATIENCE), &s);
+    let id = create_identity(&mut s, "dflt", &held_ids());
+
+    open_row(&mut s, base);
+    passed(&s.press_control("own-options", &[], PATIENCE), &s);
+    passed(
+        &s.press_control("own-make-default", &["focus=cards-title"], PATIENCE),
+        &s,
+    );
+    assert_eq!(s.focus(), "cards-title", "focus on the page's title");
+    until("the overlay's default naming the identity", LONG, || {
+        overlay_default(&run_as_cat(OVERLAY)) == Ok(OverlayDefault::Id(id.clone()))
+    });
+
+    passed(
+        &s.press_control("identity-change-undo", &["focus=own-options"], PATIENCE),
+        &s,
+    );
+    assert_eq!(s.focus(), "own-options", "focus on the overflow button");
+    until("the overlay's default restored", LONG, || {
+        overlay_default(&run_as_cat(OVERLAY)).is_ok_and(|d| default_is_first(&d, &first))
+    });
+
+    remove_on_page(&mut s, &id);
+    assert_eq!(disk(), before, "the phone is as it was found");
+}
+
+// --- the cases: notices ------------------------------------------------
+
+/// Acceptance 16 and 17, the posted records. With the first identity A and
+/// a created A2 held and the window's focus taken by the shade, an
+/// arrival for each is counted by the `ARRIVE` hook. The records the
+/// system holds are then: one child per identity tagged by its key, each
+/// `vis=SECRET` with a sub-text, and the group's summary tagged `summary`
+/// with `vis=PUBLIC`, the public text as its title, no sub-text and no
+/// count. The window taking focus (A in front) withdraws A's child and
+/// leaves A2's; another arrival for A2 leaves one child for it, counting
+/// two; a switch to A2 withdraws A2's child and the summary. With A2
+/// Removed and one identity held, an arrival for A posts one child naming
+/// no identity (no sub-text) and the same summary text (acceptance 17's
+/// posted half); the window taking focus clears it.
+///
+/// What this does NOT prove: what a lock screen draws, and the
+/// notification's look; those are the device check.
+#[test]
+#[ignore = "a phone with the debug APK and an identity, ANDROID_SERIAL naming it; the ARRIVE hook; Creates an identity and Removes it"]
+fn each_identity_with_news_has_its_own_secret_notification_under_one_public_summary() {
+    let mut s = screens();
+    let before = disk();
+    assert_consistent(&before, "before the case");
+    let base = 1 + before.added.len();
+    let a = first_identity();
+    let public = public_text();
+
+    passed(&s.launch(PATIENCE), &s);
+    passed(&s.open_identities_page(PATIENCE), &s);
+    let a2 = create_identity(&mut s, "newsb", &held_ids());
+    passed(&s.back_to_conversations(PATIENCE), &s);
+    assert!(notices().is_empty(), "control: no notice before an arrival");
+
+    let shade = Shade::open();
+    until("the window giving up focus", PATIENCE, || !app_focused());
+    arrive(&mut s, &a, 1);
+    arrive(&mut s, &a2, 1);
+    let posted = until_some("both children and the summary", PATIENCE, || {
+        let n = notices();
+        (n.len() == 3).then_some(n)
+    });
+    let children: Vec<&Notice> = posted.iter().filter(|n| !n.is_summary()).collect();
+    let tags: BTreeSet<&str> = children.iter().map(|n| n.tag.as_str()).collect();
+    assert_eq!(
+        tags,
+        BTreeSet::from([a.as_str(), a2.as_str()]),
+        "one child per identity, tagged by its key: {posted:#?}"
+    );
+    for child in &children {
+        assert_eq!(child.vis.as_deref(), Some("SECRET"), "{child:#?}");
+        assert!(child.messages_channel, "{child:#?}");
+        assert!(
+            child.subtext.is_some(),
+            "with two held a child names its identity: {child:#?}"
+        );
+        assert_eq!(child.title.as_deref(), Some(messages_title(1).as_str()));
+    }
+    let summary = posted.iter().find(|n| n.is_summary()).expect("a summary");
+    assert_eq!(summary.vis.as_deref(), Some("PUBLIC"), "{summary:#?}");
+    assert_eq!(
+        summary.title.as_deref(),
+        Some(public.as_str()),
+        "{summary:#?}"
+    );
+    assert_eq!(
+        summary.subtext, None,
+        "the summary names no one: {summary:#?}"
+    );
+
+    // The window taking focus with A in front reads A's news.
+    drop(shade);
+    until("the window taking focus", PATIENCE, app_focused);
+    until(
+        "A's child withdrawn, A2's and the summary left",
+        PATIENCE,
+        || tags_of(&notices()) == BTreeSet::from([a2.clone(), SUMMARY_TAG.to_owned()]),
+    );
+
+    // News to A2 while A is in front: still one child, counting two.
+    arrive(&mut s, &a2, 1);
+    until("A2's count of two", PATIENCE, || {
+        let n = notices();
+        let own: Vec<&Notice> = n.iter().filter(|x| x.tag == a2).collect();
+        own.len() == 1 && own[0].title.as_deref() == Some(messages_title(2).as_str())
+    });
+    assert_eq!(
+        notices().iter().filter(|n| !n.is_summary()).count(),
+        1,
+        "still one child"
+    );
+
+    // A switch to A2 reads its news: its child and the summary go.
+    passed(&s.switch_to(base, PATIENCE), &s);
+    until("A2's child and the summary withdrawn", PATIENCE, || {
+        notices().is_empty()
+    });
+    passed(&s.switch_to(0, PATIENCE), &s);
+
+    // A2 Removed: one identity held. An arrival names no identity.
+    passed(&s.open_identities_page(PATIENCE), &s);
+    remove_from_list(&mut s, base, &a2);
+    passed(&s.back_to_conversations(PATIENCE), &s);
+    let shade = Shade::open();
+    until("the window giving up focus", PATIENCE, || !app_focused());
+    arrive(&mut s, &a, 1);
+    let posted = until_some("the child and the summary", PATIENCE, || {
+        let n = notices();
+        (n.len() == 2).then_some(n)
+    });
+    let child = posted.iter().find(|n| !n.is_summary()).expect("a child");
+    assert_eq!(child.vis.as_deref(), Some("SECRET"), "{child:#?}");
+    assert_eq!(
+        child.subtext, None,
+        "one identity held, none named: {child:#?}"
+    );
+    let summary = posted.iter().find(|n| n.is_summary()).expect("a summary");
+    assert_eq!(summary.vis.as_deref(), Some("PUBLIC"), "{summary:#?}");
+    assert_eq!(
+        summary.title.as_deref(),
+        Some(public.as_str()),
+        "{summary:#?}"
+    );
+    assert_eq!(summary.subtext, None);
+
+    drop(shade);
+    until("the window taking focus", PATIENCE, app_focused);
+    until("the notices cleared", PATIENCE, || notices().is_empty());
+    assert_eq!(disk(), before, "the phone is as it was found");
+}
+
+/// Acceptance 16's last clause: with news in A only, the child swiped away
+/// from the shade takes the summary with it. The shade is opened over the
+/// window (so the service keeps running), the node whose text is the
+/// child's title is found by uiautomator and swiped sideways.
+///
+/// What this does NOT prove: that the lock screen then shows no entry.
+#[test]
+#[ignore = "a phone with the debug APK and an identity, ANDROID_SERIAL naming it; the ARRIVE hook; changes nothing on the phone"]
+fn a_dismissed_last_notification_takes_the_summary_with_it() {
+    let mut s = screens();
+    let a = first_identity();
+    passed(&s.launch(PATIENCE), &s);
+    assert!(notices().is_empty(), "control: no notice before an arrival");
+
+    let _shade = Shade::open();
+    until("the window giving up focus", PATIENCE, || !app_focused());
+    arrive(&mut s, &a, 1);
+    until("the child and the summary", PATIENCE, || {
+        notices().len() == 2
+    });
+
+    let title = messages_title(1);
+    let node = until_some("the child's title in the shade", PATIENCE, || {
+        find_text(&shade_nodes(), &title)
+    });
+    swipe_away(&node);
+    until("the child and the summary gone", PATIENCE, || {
+        notices().is_empty()
+    });
+}
+
+/// A post that does not alert stays silent: with A2's arrival having
+/// alerted, the network service stopped and started (`STOP`, `START`) is
+/// re-posted by the relay's first plan as it is now, which asks no alert,
+/// so the platform records no alert newer than the arrival's.
+///
+/// The alert evidence is the record's own `lastAudiblyAlerted` stamp (see
+/// [`alert_mark`], a form from AOSP source to confirm on device). The case
+/// FAILS, saying so, when the arrival itself left no stamp (a silent or
+/// do-not-disturb phone, or a dump that prints none), since it would then
+/// prove nothing.
+#[test]
+#[ignore = "a phone with the debug APK and an identity, sound on and not in do-not-disturb, ANDROID_SERIAL naming it; the ARRIVE, STOP and START hooks; Creates an identity and Removes it"]
+fn a_post_that_does_not_alert_stays_silent_across_a_service_stop_and_start() {
+    let mut s = screens();
+    let before = disk();
+    assert_consistent(&before, "before the case");
+    let base = 1 + before.added.len();
+
+    passed(&s.launch(PATIENCE), &s);
+    passed(&s.open_identities_page(PATIENCE), &s);
+    let a2 = create_identity(&mut s, "quiet", &held_ids());
+    passed(&s.back_to_conversations(PATIENCE), &s);
+
+    let shade = Shade::open();
+    until("the window giving up focus", PATIENCE, || !app_focused());
+    arrive(&mut s, &a2, 1);
+    until("A2's child", PATIENCE, || {
+        notices().iter().any(|n| n.tag == a2)
+    });
+    let alerted = alert_max(&notices()).unwrap_or_else(|| {
+        panic!(
+            "the dump printed no alert stamp on the records: {:#?}",
+            notices()
+        )
+    });
+    assert!(
+        alerted > 0,
+        "the arrival left no alert on the record (a silent phone?): {:#?}",
+        notices()
+    );
+
+    stop_service(&mut s);
+    start_service(&mut s);
+    until("A2's child posted again", LONG, || {
+        notices().iter().any(|n| n.tag == a2)
+    });
+    std::thread::sleep(QUIET);
+    let after = alert_max(&notices()).unwrap_or(0);
+    assert!(
+        after <= alerted,
+        "a post after the restart alerted: {after} past {alerted}: {:#?}",
+        notices()
+    );
+
+    drop(shade);
+    until("the window taking focus", PATIENCE, app_focused);
+    passed(&s.open_identities_page(PATIENCE), &s);
+    remove_from_list(&mut s, base, &a2);
+    assert_eq!(disk(), before, "the phone is as it was found");
+}
+
+/// An arrival counted just after the service was recreated alerts once:
+/// of the records the arrival posts (the child and the summary), exactly
+/// one carries an alert stamp, and no second alert follows within a few
+/// seconds. The alert evidence is [`alert_mark`]'s (to confirm on device);
+/// the case fails saying so when no record carries one.
+#[test]
+#[ignore = "a phone with the debug APK and an identity, sound on and not in do-not-disturb, ANDROID_SERIAL naming it; the ARRIVE, STOP and START hooks; Creates an identity and Removes it"]
+fn an_arrival_while_the_service_is_recreated_alerts_once() {
+    let mut s = screens();
+    let before = disk();
+    assert_consistent(&before, "before the case");
+    let base = 1 + before.added.len();
+
+    passed(&s.launch(PATIENCE), &s);
+    passed(&s.open_identities_page(PATIENCE), &s);
+    let a2 = create_identity(&mut s, "once", &held_ids());
+    passed(&s.back_to_conversations(PATIENCE), &s);
+    assert!(
+        notices().is_empty(),
+        "control: no notice before the arrival"
+    );
+
+    let shade = Shade::open();
+    until("the window giving up focus", PATIENCE, || !app_focused());
+    stop_service(&mut s);
+    start_service(&mut s);
+    arrive(&mut s, &a2, 1);
+    let posted = until_some("the child and the summary", LONG, || {
+        let n = notices();
+        (n.len() == 2).then_some(n)
+    });
+    assert!(
+        posted.iter().all(|n| n.alert.is_some()),
+        "the dump printed no alert stamp on a record: {posted:#?}"
+    );
+    let stamped = |n: &[Notice]| n.iter().filter(|r| r.alert.unwrap_or(0) > 0).count();
+    assert_eq!(
+        stamped(&posted),
+        1,
+        "one alert for the arrival: {posted:#?}"
+    );
+    let top = alert_max(&posted);
+    std::thread::sleep(QUIET);
+    let later = notices();
+    assert_eq!(stamped(&later), 1, "a second alert followed: {later:#?}");
+    assert_eq!(alert_max(&later), top, "the alert was renewed: {later:#?}");
+
+    drop(shade);
+    until("the window taking focus", PATIENCE, app_focused);
+    passed(&s.open_identities_page(PATIENCE), &s);
+    remove_from_list(&mut s, base, &a2);
+    assert_eq!(disk(), before, "the phone is as it was found");
+}
+
+/// Three identities' arrivals in a burst (ten each) shed no update: the
+/// system's own log holds no "Shedding" line for the app's package (its
+/// enqueue-rate refusal), and each identity's child ends counting ten.
+///
+/// What this does NOT prove: the count of posts the system took (only
+/// that none was refused and the last is what stands).
+#[test]
+#[ignore = "a phone with the debug APK and an identity, ANDROID_SERIAL naming it; the ARRIVE hook; Creates two identities and Removes them"]
+fn several_identities_posting_at_once_shed_no_update() {
+    let mut s = screens();
+    let before = disk();
+    assert_consistent(&before, "before the case");
+    let base = 1 + before.added.len();
+    let a = first_identity();
+
+    passed(&s.launch(PATIENCE), &s);
+    passed(&s.open_identities_page(PATIENCE), &s);
+    let b1 = create_identity(&mut s, "burstb", &held_ids());
+    let b2 = create_identity(&mut s, "burstc", &held_ids());
+    passed(&s.back_to_conversations(PATIENCE), &s);
+
+    let shade = Shade::open();
+    until("the window giving up focus", PATIENCE, || !app_focused());
+    let ids = [a.clone(), b1.clone(), b2.clone()];
+    let said = count(&s, ARRIVED);
+    for _ in 0..10 {
+        for id in &ids {
+            broadcast_arrive(id);
+        }
+    }
+    wait_count(&mut s, ARRIVED, said + 30, LONG);
+    let ten = messages_title(10);
+    until("each child counting ten", LONG, || {
+        let n = notices();
+        ids.iter().all(|id| {
+            n.iter()
+                .any(|r| &r.tag == id && r.title.as_deref() == Some(ten.as_str()))
+        })
+    });
+    let shed = shed_lines(&logcat(), PACKAGE);
+    assert!(shed.is_empty(), "the system shed posts: {shed:#?}");
+
+    drop(shade);
+    until("the window taking focus", PATIENCE, app_focused);
+    passed(&s.open_identities_page(PATIENCE), &s);
+    remove_from_list(&mut s, base + 1, &b2);
+    remove_from_list(&mut s, base, &b1);
+    assert_eq!(disk(), before, "the phone is as it was found");
+}
+
+// --- the cases: opening a notification ---------------------------------
+
+/// Acceptance 16's open half, by the shade: with A in front and the window
+/// without focus, an arrival for A2 is tapped in the shade (its title node
+/// found by uiautomator): the trace shows the transition (focus
+/// `id-transition`) and then `front=` A2's row, and A2's notice is gone.
+/// Then, with A back in front and news for both A and A2, the summary
+/// (the node holding the public text) tapped opens the switcher (focus
+/// `identity-switcher-title`) and the front stays A.
+///
+/// What this does NOT prove: the lock screen's entry opened and then
+/// unlocked; whether the shade draws the summary's own node or only its
+/// group (the case fails naming the shade's texts when it finds none).
+#[test]
+#[ignore = "a phone with the debug APK and an identity, ANDROID_SERIAL naming it; the ARRIVE hook; Creates an identity and Removes it"]
+fn opening_a_notification_from_the_shade_opens_the_identity_or_the_switcher() {
+    let mut s = screens();
+    let before = disk();
+    assert_consistent(&before, "before the case");
+    let base = 1 + before.added.len();
+    let a = first_identity();
+    let public = public_text();
+
+    passed(&s.launch(PATIENCE), &s);
+    passed(&s.open_identities_page(PATIENCE), &s);
+    let a2 = create_identity(&mut s, "opens", &held_ids());
+    passed(&s.back_to_conversations(PATIENCE), &s);
+    passed(&s.front_is(0, PATIENCE), &s);
+
+    // One child, A2's: tap it.
+    let shade = Shade::open();
+    until("the window giving up focus", PATIENCE, || !app_focused());
+    arrive(&mut s, &a2, 1);
+    until("A2's child", PATIENCE, || {
+        notices().iter().any(|n| n.tag == a2)
+    });
+    let title = messages_title(1);
+    let node = until_some("the child's title in the shade", PATIENCE, || {
+        find_text(&shade_nodes(), &title)
+    });
+    let at = s.mark();
+    tap(&node);
+    passed(&s.front_is(base, PATIENCE), &s);
+    let seen = &s.trace()[at..];
+    let transition = seen
+        .iter()
+        .position(|l| l == "ui-trace focus=id-transition");
+    let front = seen
+        .iter()
+        .position(|l| *l == format!("ui-trace front={base}"));
+    assert!(
+        transition.is_some() && transition < front,
+        "the transition, then the front: {seen:#?}"
+    );
+    drop(shade);
+    until("the window taking focus", PATIENCE, app_focused);
+    until("A2's notice gone", PATIENCE, || notices().is_empty());
+
+    // Back to A, news for both, the summary tapped.
+    passed(&s.switch_to(0, PATIENCE), &s);
+    let shade = Shade::open();
+    until("the window giving up focus", PATIENCE, || !app_focused());
+    arrive(&mut s, &a, 1);
+    arrive(&mut s, &a2, 1);
+    until("both children and the summary", PATIENCE, || {
+        notices().len() == 3
+    });
+    let node = until_some("the summary's text in the shade", PATIENCE, || {
+        find_text(&shade_nodes(), &public)
+    });
+    let at = s.mark();
+    tap(&node);
+    passed(
+        &s.lines_after(at, &["focus=identity-switcher-title"], PATIENCE),
+        &s,
+    );
+    assert_eq!(
+        s.identity_in_front(),
+        Some(0),
+        "the summary switched nothing: {:#?}",
+        s.trace()
+    );
+    drop(shade);
+
+    // Put the phone back: choose A in the open switcher, read A2's news
+    // by switching to it and back, Remove A2.
+    passed(
+        &s.press_control("identity-row:0", &["focus=identity-switch"], PATIENCE),
+        &s,
+    );
+    passed(&s.switch_to(base, PATIENCE), &s);
+    passed(&s.switch_to(0, PATIENCE), &s);
+    until("the notices cleared", PATIENCE, || notices().is_empty());
+    passed(&s.open_identities_page(PATIENCE), &s);
+    remove_from_list(&mut s, base, &a2);
+    assert_eq!(disk(), before, "the phone is as it was found");
+}
+
+// --- steps shared by the cases -----------------------------------------
+
+/// A Create from Your identities, the way `identity_add.rs` steps it: the
+/// form opened, a unique name typed, Create pressed and waited for, the
+/// new id read off the runtime's audit record (the one in no set of
+/// `known`) and answered `added`, focus on a row. Returns the id.
+fn create_identity(s: &mut Screens, stem: &str, known: &BTreeSet<String>) -> String {
+    refresh(s);
+    let offers = count(s, "identity add: create offered");
+    let made = count(s, "identity add: created, card saved");
+    passed(&s.open_add_identity(PATIENCE), s);
+    wait_count(s, "identity add: create offered", offers + 1, PATIENCE);
+    passed(&s.type_into("add-name", &unique_name(stem)), s);
+    passed(&s.press_control("add-create", &[], PATIENCE), s);
+    wait_count(s, "identity add: created, card saved", made + 1, LONG);
+    let (id, outcome) = s
+        .app_log()
+        .iter()
+        .filter_map(|l| audit_record(l, "admin.endpoints.add"))
+        .find(|(id, _)| !known.contains(id))
+        .expect("the add's audit record of a new id");
+    assert_eq!(outcome, "added", "the add's outcome: {:?}", s.app_log());
+    until("focus on a row after the Create", LONG, || {
+        refresh(s);
+        s.focus().starts_with("identities-row:")
+    });
+    id
+}
+
+/// From Your identities, the identity at held place `row` opened.
+fn open_row(s: &mut Screens, row: usize) {
+    passed(
+        &s.press_control(&format!("identities-row:{row}"), &[], PATIENCE),
+        s,
+    );
+}
+
+/// The identity `id` at held place `row` Removed from Your identities:
+/// its page opened, then [`remove_on_page`]. Ends on Your identities.
+fn remove_from_list(s: &mut Screens, row: usize, id: &str) {
+    open_row(s, row);
+    remove_on_page(s, id);
+}
+
+/// On an identity's page: `own-options`, `own-remove`, the dialog (first
+/// focus Cancel, asserted), Tab to Remove and Enter; waits for focus on a
+/// row of Your identities and the runtime's audit of the remove for `id`
+/// answered `removed`, then the files agree.
+fn remove_on_page(s: &mut Screens, id: &str) {
+    passed(&s.press_control("own-options", &[], PATIENCE), s);
+    passed(
+        &s.press_control("own-remove", &["focus=id-remove-cancel"], PATIENCE),
+        s,
+    );
+    assert_eq!(
+        s.focus(),
+        "id-remove-cancel",
+        "the dialog's first focus is Cancel"
+    );
+    passed(&s.press_control("id-remove-confirm", &[], LONG), s);
+    until("focus on a row after the Remove", LONG, || {
+        refresh(s);
+        s.focus().starts_with("identities-row:")
+    });
+    let outcome = until_some("the remove's audit record", LONG, || {
+        refresh(s);
+        s.app_log()
+            .iter()
+            .find_map(|l| audit_record(l, "admin.endpoints.remove").filter(|(e, _)| e == id))
+    });
+    assert_eq!(
+        outcome.1,
+        "removed",
+        "the remove's outcome: {:?}",
+        s.app_log()
+    );
+}
+
+/// The first identity: the one the configuration names.
+fn first_identity() -> String {
+    configured_ids(&run_as_cat(CONFIG))
+        .into_iter()
+        .next()
+        .expect("the configuration names the first identity")
+}
+
+/// Every identity held: the configured and the added.
+fn held_ids() -> BTreeSet<String> {
+    let mut all = configured_ids(&run_as_cat(CONFIG));
+    all.extend(disk().added);
+    all
+}
+
+/// Whether an overlay's `default` leaves the first identity the default.
+fn default_is_first(default: &OverlayDefault, first: &str) -> bool {
+    match default {
+        OverlayDefault::Absent => true,
+        OverlayDefault::Id(id) => id == first,
+        OverlayDefault::Null => false,
+    }
+}
+
+/// The public text of the summary (the locked entry's text).
+fn public_text() -> String {
+    placeholder_en::text(Identities::locked_entry().text).to_owned()
+}
+
+/// The `ARRIVE` hook broadcast `n` times for `id`, each waited for.
+fn arrive(s: &mut Screens, id: &str, n: usize) {
+    let said = count(s, ARRIVED);
+    for _ in 0..n {
+        broadcast_arrive(id);
+    }
+    wait_count(s, ARRIVED, said + n, PATIENCE);
+}
+
+fn broadcast_arrive(id: &str) {
+    let out = platform::shell(&[
+        "am",
+        "broadcast",
+        "-a",
+        ARRIVE,
+        "-p",
+        PACKAGE,
+        "--es",
+        "identity",
+        id,
+    ]);
+    assert!(
+        out.contains("Broadcast completed"),
+        "the ARRIVE broadcast did not complete: {out}"
+    );
+}
+
+/// The network service stopped by `STOP`, the window staying; returns once
+/// the app says it is down.
+fn stop_service(s: &mut Screens) {
+    let said = count(s, "stop hook: stopped");
+    passed(&s.fire_hook("STOP"), s);
+    wait_count(s, "stop hook: stopped", said + 1, PATIENCE);
+}
+
+/// The service started again by `START`; returns once a start answered.
+fn start_service(s: &mut Screens) {
+    let answered = count(s, "start answered");
+    passed(&s.fire_hook("START"), s);
+    wait_count(s, "start answered", answered + 1, PATIENCE);
+}
+
+// --- the shade -----------------------------------------------------------
+
+/// The notification shade over the window while held: put away when
+/// dropped, a failing case's unwind included. The window loses focus, the
+/// network service keeps running.
+struct Shade;
+
+impl Shade {
+    fn open() -> Self {
+        platform::shell(&["cmd", "statusbar", "expand-notifications"]);
+        Self
+    }
+}
+
+impl Drop for Shade {
+    fn drop(&mut self) {
+        // Never a second panic while unwinding: the result is not asserted.
+        let _ = platform::adb()
+            .args(["shell", "cmd", "statusbar", "collapse"])
+            .output();
+    }
+}
+
+/// Whether the app's window has the platform's input focus.
+fn app_focused() -> bool {
+    platform::dump(&["window"])
+        .lines()
+        .any(|l| l.contains("mCurrentFocus") && l.contains(&format!("{PACKAGE}/")))
+}
+
+/// The shade's nodes by uiautomator, read through a file on the phone.
+fn shade_nodes() -> Vec<UiNode> {
+    platform::shell(&["uiautomator", "dump", UI_DUMP]);
+    let xml = platform::shell(&["cat", UI_DUMP]);
+    platform::shell(&["rm", "-f", UI_DUMP]);
+    ui_nodes(&xml)
+}
+
+fn tap(node: &UiNode) {
+    let (x, y) = node.center();
+    platform::shell(&["input", "tap", &x.to_string(), &y.to_string()]);
+}
+
+/// A swipe along the node's own row, to its right edge: the shade
+/// dismisses a notification swiped sideways.
+fn swipe_away(node: &UiNode) {
+    let (_, y) = node.center();
+    let from = node.left + (node.right - node.left) / 4;
+    platform::shell(&[
+        "input",
+        "swipe",
+        &from.to_string(),
+        &y.to_string(),
+        &node.right.to_string(),
+        &y.to_string(),
+        "250",
+    ]);
+}
+
+fn logcat() -> String {
+    let out = platform::adb()
+        .args(["logcat", "-d"])
+        .output()
+        .expect("adb");
+    String::from_utf8_lossy(&out.stdout).into_owned()
+}
+
+// --- the notification records -------------------------------------------
+
+/// The app's posted notices of waiting messages: from each
+/// `NotificationRecord(` to the next, by package and id.
+fn notices() -> Vec<Notice> {
+    let dump = platform::dump(&["notification", "--noredact"]);
+    notice_records(&dump)
+        .iter()
+        .map(|r| parse_notice(r))
+        .collect()
+}
+
+/// What `NotificationRecord.dump` prints, one record per element, the
+/// text after `NotificationRecord(`. A cut dump panics in `platform::dump`
+/// and never reads as no notice.
+fn notice_records(dump: &str) -> Vec<String> {
+    dump.split("NotificationRecord(")
+        .skip(1)
+        .filter(|r| r.contains(&format!("pkg={PACKAGE} ")) && r.contains(NOTICE_ID))
+        .map(str::to_owned)
+        .collect()
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Notice {
+    tag: String,
+    /// `PRIVATE`, `PUBLIC` or `SECRET`, the `vis=` of the notification.
+    vis: Option<String>,
+    title: Option<String>,
+    subtext: Option<String>,
+    messages_channel: bool,
+    alert: Option<i64>,
+    raw: String,
+}
+
+impl Notice {
+    fn is_summary(&self) -> bool {
+        self.tag == SUMMARY_TAG
+    }
+}
+
+fn tags_of(notices: &[Notice]) -> BTreeSet<String> {
+    notices.iter().map(|n| n.tag.clone()).collect()
+}
+
+fn alert_max(notices: &[Notice]) -> Option<i64> {
+    notices.iter().filter_map(|n| n.alert).max()
+}
+
+/// A record read: its first line is
+/// `0x..: pkg=<p> user=.. id=2 tag=<tag> importance=.. key=..: Notification(channel=messages .. vis=SECRET ..)`
+/// and its extras print `android.title=String (<text>)` and
+/// `android.subText=String (<text>)`.
+fn parse_notice(record: &str) -> Notice {
+    let first = record.lines().next().unwrap_or("");
+    let word = |from: &str| {
+        first
+            .split_once(from)
+            .map(|(_, rest)| {
+                rest.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '-'))
+                    .next()
+                    .unwrap_or("")
+                    .to_owned()
+            })
+            .filter(|w| !w.is_empty())
+    };
+    Notice {
+        tag: word(" tag=").unwrap_or_default(),
+        vis: word(" vis="),
+        title: extra(record, "android.title"),
+        subtext: extra(record, "android.subText"),
+        messages_channel: first.contains("channel=messages"),
+        alert: alert_mark(record),
+        raw: record.to_owned(),
+    }
+}
+
+/// The text of an extra the dump prints as `<name>=String (<text>)`.
+fn extra(record: &str, name: &str) -> Option<String> {
+    let prefix = format!("{name}=String (");
+    record.lines().find_map(|l| {
+        let rest = l.trim().strip_prefix(&prefix)?;
+        Some(rest.strip_suffix(')').unwrap_or(rest).to_owned())
+    })
+}
+
+/// A record's alert stamp: the number (or `true`/`false`, as 1/0) of the
+/// first line naming an audible alert (`lastAudiblyAlertedMs=<ms>`,
+/// `mAudiblyAlerted=..`), `None` when no line does. Form from AOSP's
+/// `NotificationRecord.dump`, to confirm on device.
+fn alert_mark(record: &str) -> Option<i64> {
+    record.lines().find_map(|l| {
+        if !l.to_ascii_lowercase().contains("audiblyalerted") {
+            return None;
+        }
+        let value = l.rsplit_once('=')?.1.trim();
+        match value {
+            "true" => Some(1),
+            "false" => Some(0),
+            n => n.parse().ok(),
+        }
+    })
+}
+
+/// The `logcat` lines in which the system refuses `package`'s posts for
+/// their rate: `Package enqueue rate is <r>. Shedding <key>. package=<p>`
+/// (`NotificationManagerService`). Form from AOSP source, to confirm on
+/// device.
+fn shed_lines(log: &str, package: &str) -> Vec<String> {
+    log.lines()
+        .filter(|l| l.contains("Shedding") && l.contains(package))
+        .map(str::to_owned)
+        .collect()
+}
+
+// --- uiautomator ----------------------------------------------------------
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct UiNode {
+    text: String,
+    left: i32,
+    top: i32,
+    right: i32,
+    bottom: i32,
+}
+
+impl UiNode {
+    fn center(&self) -> (i32, i32) {
+        (
+            i32::midpoint(self.left, self.right),
+            i32::midpoint(self.top, self.bottom),
+        )
+    }
+}
+
+/// The nodes of a `uiautomator dump` (`<node ... text="..." ...
+/// bounds="[l,t][r,b]" .../>`, XML-escaped). Form from AOSP's
+/// `AccessibilityNodeInfoDumper`, to confirm on device.
+fn ui_nodes(xml: &str) -> Vec<UiNode> {
+    xml.split("<node ")
+        .skip(1)
+        .filter_map(|chunk| {
+            let tag = chunk.split('>').next()?;
+            let text = attribute(tag, " text=\"")?;
+            let bounds = attribute(tag, " bounds=\"")?;
+            let nums: Vec<i32> = bounds
+                .split(|c: char| !c.is_ascii_digit() && c != '-')
+                .filter(|p| !p.is_empty())
+                .filter_map(|p| p.parse().ok())
+                .collect();
+            let [left, top, right, bottom] = nums[..] else {
+                return None;
+            };
+            Some(UiNode {
+                text: unescape(&text),
+                left,
+                top,
+                right,
+                bottom,
+            })
+        })
+        .collect()
+}
+
+/// The value of attribute `name` (given with its leading space and
+/// `="`) in a node's tag text; the first node attribute is preceded by
+/// the split's own space, so one is prepended when it leads.
+fn attribute(tag: &str, name: &str) -> Option<String> {
+    let tag = format!(" {tag}");
+    let rest = tag.split_once(name)?.1;
+    Some(rest.split('"').next()?.to_owned())
+}
+
+fn unescape(s: &str) -> String {
+    s.replace("&quot;", "\"")
+        .replace("&apos;", "'")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&amp;", "&")
+}
+
+/// The node whose text is exactly `text`, the first in the dump.
+fn find_text(nodes: &[UiNode], text: &str) -> Option<UiNode> {
+    nodes.iter().find(|n| n.text == text).cloned()
+}
+
+// --- the phone's side (copied from identity_add.rs) ----------------------
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Disk {
+    added: BTreeSet<String>,
+    files: BTreeSet<String>,
+}
+
+fn disk() -> Disk {
+    disk_of(
+        &run_as_cat(OVERLAY),
+        &run_as_ls(KEY_DIR),
+        &run_as_cat(CONFIG),
+    )
+    .unwrap_or_else(|e| panic!("{e}"))
+}
+
+fn disk_of(overlay: &str, listing: &str, config: &str) -> Result<Disk, String> {
+    Ok(Disk {
+        added: added_ids(overlay)?,
+        files: &key_file_ids(listing) - &configured_ids(config),
+    })
+}
+
+fn assert_consistent(d: &Disk, when: &str) {
+    assert_eq!(
+        d.added, d.files,
+        "{when}: the overlay's added identities and the key files disagree"
+    );
+}
+
+fn run_as_cat(path: &str) -> String {
+    run_as(&["cat", path])
+}
+
+fn run_as_ls(path: &str) -> String {
+    run_as(&["ls", path])
+}
+
+fn run_as(args: &[&str]) -> String {
+    let out = platform::adb()
+        .args(["shell", "-T", "run-as", PACKAGE])
+        .args(args)
+        .output()
+        .expect("adb");
+    let path = args.last().expect("run-as reads a path");
+    missing_or_text(
+        out.status.success(),
+        &String::from_utf8_lossy(&out.stdout),
+        &String::from_utf8_lossy(&out.stderr),
+        path,
+    )
+    .unwrap_or_else(|e| panic!("run-as {args:?}: {e}"))
+}
+
+fn missing_or_text(ok: bool, text: &str, err: &str, path: &str) -> Result<String, String> {
+    if ok {
+        return Ok(text.to_owned());
+    }
+    if err.contains(&format!("{path}: No such file")) {
+        return Ok(String::new());
+    }
+    Err(format!("failed: {err}{text}"))
+}
+
+fn keystore_aliases() -> Vec<(String, bool)> {
+    let instrumentation = std::env::var(adb::INSTRUMENTATION_ENV)
+        .unwrap_or_else(|_| panic!("{} names the androidTest APK", adb::INSTRUMENTATION_ENV));
+    let argv = adb::instrument_argv(
+        &instrumentation,
+        KEY_INFO,
+        &serde_json::Value::Object(serde_json::Map::new()),
+    );
+    let out = platform::adb().args(&argv).output().expect("adb");
+    let read = adb::parse(&String::from_utf8_lossy(&out.stdout));
+    assert_eq!(
+        read.get(keys::RESULT).and_then(serde_json::Value::as_str),
+        Some(keys::PASS),
+        "key-info: {read:?}"
+    );
+    let listed = read
+        .get("keys")
+        .and_then(serde_json::Value::as_str)
+        .and_then(|t| serde_json::from_str::<Vec<serde_json::Value>>(t).ok())
+        .unwrap_or_else(|| panic!("key-info listed no keys array: {read:?}"));
+    listed
+        .iter()
+        .filter_map(|k| {
+            Some((
+                k.get("alias")?.as_str()?.to_owned(),
+                k.get("refused").is_some(),
+            ))
+        })
+        .collect()
+}
+
+fn alias_of(id: &str) -> String {
+    format!("interweave.idk1.{PROFILE}.{id}")
+}
+
+fn screens() -> Screens {
+    Screens::new(&std::env::var("ANDROID_SERIAL").expect("ANDROID_SERIAL names the phone"))
+}
+
+fn refresh(s: &mut Screens) {
+    let at = s.mark();
+    let _ = s.lines_after(at, &[], Duration::ZERO);
+}
+
+fn count(s: &Screens, needle: &str) -> usize {
+    s.app_log().iter().filter(|l| l.contains(needle)).count()
+}
+
+fn wait_count(s: &mut Screens, needle: &str, at_least: usize, patience: Duration) {
+    let deadline = Instant::now() + patience;
+    loop {
+        refresh(s);
+        if count(s, needle) >= at_least {
+            return;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "{needle:?} said {} times, not {at_least}, within {patience:?}: {:#?}\nthe trace: {:#?}",
+            count(s, needle),
+            s.app_log(),
+            s.trace()
+        );
+        std::thread::sleep(Duration::from_millis(500));
+    }
+}
+
+fn until(what: &str, patience: Duration, mut done: impl FnMut() -> bool) {
+    let deadline = Instant::now() + patience;
+    while !done() {
+        assert!(Instant::now() < deadline, "{what}: not within {patience:?}");
+        std::thread::sleep(Duration::from_millis(500));
+    }
+}
+
+fn until_some<T>(what: &str, patience: Duration, mut found: impl FnMut() -> Option<T>) -> T {
+    let deadline = Instant::now() + patience;
+    loop {
+        if let Some(t) = found() {
+            return t;
+        }
+        assert!(Instant::now() < deadline, "{what}: not within {patience:?}");
+        std::thread::sleep(Duration::from_millis(500));
+    }
+}
+
+fn passed(step: &Step, s: &Screens) {
+    assert_eq!(
+        step.get(keys::RESULT).and_then(|v| v.as_str()),
+        Some(keys::PASS),
+        "{step:?}\nthe trace: {:#?}\nthe app's other lines: {:#?}",
+        s.trace(),
+        s.app_log()
+    );
+}
+
+fn unique_name(stem: &str) -> String {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    format!("{stem}{}", secs % 1_000_000)
+}
+
+// --- the parts that run on the host ------------------------------------
+
+/// The `endpoint` and `outcome` of an audit record of `method` in one
+/// logcat line (`<target>: <message> <field>=<value>...`).
+fn audit_record(line: &str, method: &str) -> Option<(String, String)> {
+    let rest = line.split_once("interweave::audit: ")?.1;
+    let rest = rest.strip_prefix(method)?;
+    if !(rest.is_empty() || rest.starts_with(' ')) {
+        return None;
+    }
+    let field = |name: &str| {
+        rest.split(' ')
+            .find_map(|w| w.strip_prefix(name))
+            .map(str::to_owned)
+    };
+    Some((field("endpoint=")?, field("outcome=")?))
+}
+
+fn added_ids(overlay: &str) -> Result<BTreeSet<String>, String> {
+    if overlay.trim().is_empty() {
+        return Ok(BTreeSet::new());
+    }
+    let value: serde_json::Value =
+        serde_json::from_str(overlay).map_err(|e| format!("the overlay is not JSON: {e}"))?;
+    let Some(added) = value.get("added") else {
+        return Ok(BTreeSet::new());
+    };
+    added
+        .as_array()
+        .ok_or_else(|| "the overlay's `added` is not a list".to_owned())?
+        .iter()
+        .map(|e| {
+            e.get("key")
+                .and_then(|k| k.as_str())
+                .and_then(|k| k.strip_suffix(".key"))
+                .map(str::to_owned)
+                .ok_or_else(|| format!("an added entry names no <id>.key: {e}"))
+        })
+        .collect()
+}
+
+fn configured_ids(config: &str) -> BTreeSet<String> {
+    config
+        .lines()
+        .filter_map(|l| {
+            let l = l.trim();
+            l.strip_prefix("- ").unwrap_or(l).strip_prefix("key:")
+        })
+        .filter_map(|v| v.trim().trim_matches(['"', '\'']).strip_suffix(".key"))
+        .map(str::to_owned)
+        .collect()
+}
+
+fn key_file_ids(listing: &str) -> BTreeSet<String> {
+    listing
+        .lines()
+        .filter_map(|l| l.trim().strip_suffix(".key"))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// The overlay's `default` member in its three states.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum OverlayDefault {
+    /// Absent: the configured default applies.
+    Absent,
+    /// `null`: no default.
+    Null,
+    /// An endpoint id.
+    Id(String),
+}
+
+/// The overlay's `default` member, read in its three states
+/// (`endpoint_overlay.rs`). No file is the empty overlay, so absent.
+///
+/// # Errors
+/// The text is not JSON, or `default` is neither null nor a string.
+fn overlay_default(overlay: &str) -> Result<OverlayDefault, String> {
+    if overlay.trim().is_empty() {
+        return Ok(OverlayDefault::Absent);
+    }
+    let value: serde_json::Value =
+        serde_json::from_str(overlay).map_err(|e| format!("the overlay is not JSON: {e}"))?;
+    match value.get("default") {
+        None => Ok(OverlayDefault::Absent),
+        Some(serde_json::Value::Null) => Ok(OverlayDefault::Null),
+        Some(serde_json::Value::String(id)) => Ok(OverlayDefault::Id(id.clone())),
+        Some(other) => Err(format!("the overlay's `default` is {other}")),
+    }
+}
+
+#[test]
+fn an_audit_record_is_read_by_its_method_and_its_endpoint() {
+    let remove = "interweave::audit: admin.endpoints.remove endpoint=abc234 outcome=removed";
+    assert_eq!(
+        audit_record(remove, "admin.endpoints.remove"),
+        Some(("abc234".into(), "removed".into()))
+    );
+    assert_eq!(audit_record(remove, "admin.endpoints.add"), None);
+    assert_eq!(
+        audit_record(remove, "admin.endpoints.rem"),
+        None,
+        "a method that is a prefix of the record's is another"
+    );
+    assert_eq!(
+        audit_record(
+            "interweave::audit: admin.endpoints.remove endpoint=x outcome=refused refused=default",
+            "admin.endpoints.remove"
+        ),
+        Some(("x".into(), "refused".into()))
+    );
+}
+
+#[test]
+fn the_overlays_default_is_absent_null_or_an_id() {
+    assert_eq!(overlay_default(""), Ok(OverlayDefault::Absent), "no file");
+    assert_eq!(
+        overlay_default(r#"{"enabled":{}}"#),
+        Ok(OverlayDefault::Absent)
+    );
+    assert_eq!(
+        overlay_default(r#"{"enabled":{},"default":null}"#),
+        Ok(OverlayDefault::Null)
+    );
+    assert_eq!(
+        overlay_default(r#"{"enabled":{},"default":"abc234"}"#),
+        Ok(OverlayDefault::Id("abc234".into()))
+    );
+    assert!(overlay_default(r#"{"default":7}"#).is_err());
+    assert!(overlay_default("not json").is_err());
+    assert!(default_is_first(&OverlayDefault::Absent, "a"));
+    assert!(default_is_first(&OverlayDefault::Id("a".into()), "a"));
+    assert!(!default_is_first(&OverlayDefault::Id("b".into()), "a"));
+    assert!(!default_is_first(&OverlayDefault::Null, "a"));
+}
+
+/// Form from AOSP source (`NotificationRecord.toString`, `Notification.
+/// toString`, `NotificationRecord.dump`), to confirm on device; the `vis=`
+/// word is the one `platform.rs`'s recorded foreground-notification line
+/// carries (`vis=PRIVATE)`), the title line the one `app_lifecycle.rs`
+/// matched on the A40 and the Pixel.
+const CHILD: &str = "0x1f2e3d4: pkg=org.interweave.human user=UserHandle{0} id=2 tag=abc234 importance=3 key=0|org.interweave.human|2|abc234|10321: Notification(channel=messages shortcut=null contentView=null vibrate=null sound=null defaults=0x0 flags=0x10 color=0x00000000 groupKey=g vis=SECRET)\n    uid=10321 userId=0\n    extras={\n        android.title=String (New message)\n        android.subText=String (Ada)\n    }\n    lastAudiblyAlertedMs=5\n";
+
+const SUMMARY: &str = "0x2a: pkg=org.interweave.human user=UserHandle{0} id=2 tag=summary importance=3 key=0|org.interweave.human|2|summary|10321: Notification(channel=messages shortcut=null defaults=0x0 flags=0x210 vis=PUBLIC)\n    extras={\n        android.title=String (New messages)\n    }\n    lastAudiblyAlertedMs=1700000000000\n";
+
+#[test]
+fn a_notification_record_is_read_by_tag_visibility_title_subtext_and_alert() {
+    let child = parse_notice(CHILD);
+    assert_eq!(child.tag, "abc234");
+    assert_eq!(child.vis.as_deref(), Some("SECRET"));
+    assert_eq!(child.title.as_deref(), Some("New message"));
+    assert_eq!(child.subtext.as_deref(), Some("Ada"));
+    assert!(child.messages_channel && !child.is_summary());
+    assert_eq!(child.alert, Some(5));
+    let summary = parse_notice(SUMMARY);
+    assert!(summary.is_summary());
+    assert_eq!(summary.vis.as_deref(), Some("PUBLIC"));
+    assert_eq!(summary.title.as_deref(), Some("New messages"));
+    assert_eq!(summary.subtext, None, "the summary names no one");
+    assert_eq!(summary.alert, Some(1_700_000_000_000));
+    assert_eq!(alert_max(&[child, summary]), Some(1_700_000_000_000));
+    assert_eq!(
+        alert_mark("    uid=10321 userId=0\n"),
+        None,
+        "a numeric line that names no alert is none"
+    );
+}
+
+#[test]
+fn a_record_without_those_lines_reads_as_none_of_them() {
+    let bare = parse_notice(
+        "0x1: pkg=org.interweave.human user=UserHandle{0} id=2 tag=t importance=3 key=k: Notification(channel=reachable vis=PRIVATE)\n",
+    );
+    assert_eq!((bare.title, bare.subtext, bare.alert), (None, None, None));
+    assert_eq!(bare.vis.as_deref(), Some("PRIVATE"));
+    assert!(!bare.messages_channel);
+    assert_eq!(alert_mark("mAudiblyAlerted=true\n"), Some(1));
+    assert_eq!(alert_mark("mAudiblyAlerted=false\n"), Some(0));
+    assert_eq!(alert_mark("mAudiblyAlerted=maybe\n"), None);
+    assert_eq!(alert_max(&[]), None);
+}
+
+#[test]
+fn only_this_apps_notices_of_id_two_are_records() {
+    let dump = format!(
+        "  Notification List:\n    NotificationRecord({CHILD})\n    NotificationRecord(0x9: pkg=org.interweave.human user=UserHandle{{0}} id=1 tag=null importance=2 key=k: Notification(channel=reachable vis=PRIVATE))\n    NotificationRecord(0x8: pkg=other.app user=UserHandle{{0}} id=2 tag=x importance=3 key=k: Notification(channel=c vis=PRIVATE))\n"
+    );
+    let records = notice_records(&dump);
+    assert_eq!(records.len(), 1, "{records:#?}");
+    assert_eq!(parse_notice(&records[0]).tag, "abc234");
+    assert!(notice_records("  Notification List:\n").is_empty());
+}
+
+#[test]
+fn the_shades_nodes_are_read_by_text_and_bounds() {
+    let xml = r#"<?xml version='1.0' encoding='UTF-8' standalone='yes' ?><hierarchy rotation="0"><node index="0" text="" resource-id="" class="android.widget.FrameLayout" bounds="[0,0][1080,2400]"><node index="1" text="New message" resource-id="android:id/title" class="android.widget.TextView" bounds="[100,500][600,560]" /><node index="2" text="Tom &amp; Jerry" class="android.widget.TextView" bounds="[100,600][700,660]" /><node index="3" text="New messages: 2" class="android.widget.TextView" bounds="[100,700][700,760]" /></node></hierarchy>"#;
+    let nodes = ui_nodes(xml);
+    let title = find_text(&nodes, "New message").expect("the title");
+    assert_eq!(
+        (title.left, title.top, title.right, title.bottom),
+        (100, 500, 600, 560)
+    );
+    assert_eq!(title.center(), (350, 530));
+    assert!(find_text(&nodes, "Tom & Jerry").is_some(), "escapes undone");
+    assert!(
+        find_text(&nodes, "New messages").is_none(),
+        "exact text only"
+    );
+    assert!(find_text(&nodes, "").is_some(), "an empty node is a node");
+    assert!(ui_nodes("<hierarchy />").is_empty());
+    assert!(ui_nodes(r#"<node text="x" bounds="[1,2]" />"#).is_empty());
+}
+
+#[test]
+fn a_shed_line_names_the_app_and_the_word() {
+    let log = "12-05 10:00:00.000  1000  1100 E NotificationService: Package enqueue rate is 5.2. Shedding 0|org.interweave.human|2|abc|10321. package=org.interweave.human\n12-05 10:00:01.000  1000  1100 E NotificationService: Package enqueue rate is 9.0. Shedding 0|other.app|2|x|10400. package=other.app\n12-05 10:00:02.000  1000  1100 I NotificationService: enqueue org.interweave.human\n";
+    let shed = shed_lines(log, PACKAGE);
+    assert_eq!(shed.len(), 1, "{shed:#?}");
+    assert!(shed_lines("", PACKAGE).is_empty());
+}
+
+#[test]
+fn the_first_identitys_key_and_the_overlays_added_ones_are_read_by_id() {
+    let config = "endpoints:\n    - key: 12D3KooWfirst.key\n      alias: human\n";
+    assert_eq!(
+        configured_ids(config),
+        ["12D3KooWfirst"].map(String::from).into()
+    );
+    let d = disk_of(
+        r#"{"added":[{"key":"added1.key"}]}"#,
+        "12D3KooWfirst.key\nadded1.key\n",
+        config,
+    )
+    .unwrap();
+    assert_consistent(&d, "with one added");
+    assert_eq!(d.added, ["added1"].map(String::from).into());
+    assert_eq!(
+        missing_or_text(false, "", "cat: p: No such file or directory", "p"),
+        Ok(String::new())
+    );
+    assert!(missing_or_text(false, "", "run-as: package not debuggable", "p").is_err());
+    assert_eq!(alias_of("abc"), "interweave.idk1.human-android.abc");
+}
