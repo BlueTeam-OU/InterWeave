@@ -414,9 +414,10 @@ most `MAX_HELD_PER_CONNECTION` of them, a later report replacing the
 earlier. The holders are bounded by the connections the runtime holds
 open. A connection stops holding at the Swarm's own `ConnectionClosed`
 and on no peer's word. The claims a connection holds are stamped again
-on the driver's tick, so a claim whose last holder closed ages from the
-last tick before the close: up to one tick, five seconds, sooner than
-the rule's words.
+on the runtime's tick, so a claim whose last holder closed ages from
+the last tick before the close: up to one runtime tick (`retry_tick`,
+one second by default) sooner than the rule's words. That tick is not
+the vendored client's own five-second one of §4.
 
 **What it costs, stated.** A peer whose connections stay open keeps
 the quota its claims spent until it disconnects; before, that quota
