@@ -60,8 +60,10 @@
 //! -- so the driver records it from Identify's own `Received`, which
 //! does, through [`identify_candidates`], the crate's emission rule
 //! restated: [`ScopedCandidates::hold`] keeps each connection's latest
-//! set, and the Swarm's own `FromSwarm::ConnectionClosed` releases it,
-//! never a peer's word. A holder only ever re-stamps a claim the
+//! set, which that connection's next report replaces (and may empty),
+//! and the Swarm's own `FromSwarm::ConnectionClosed` releases it: no
+//! peer's word keeps a hold past its connection's close, or touches
+//! another connection's. A holder only ever re-stamps a claim the
 //! wrapper already admitted: recording one creates no entry, so it is
 //! no door past the scope or the bounds above, and the holders are
 //! bounded by the connections the runtime holds open, at most
