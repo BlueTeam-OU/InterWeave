@@ -9085,8 +9085,9 @@ through its `human-client-ui.md` §13 bullet.
   off the one identity a profile holds and exits 0: "offered only
   while another identity is enabled" is held by nothing.
   (Overtaken on the desktop and the command line by #830, on `main`
-  at 587c92f95; Turn off on Android stands as not built; the note of
-  2026-12-04 below.)
+  at 587c92f95; Turn off on Android stood as not built as that mark
+  was written, and from #836 a person reaches it there, untested;
+  the note of 2026-12-04 below.)
 - Move of a route between two contacts, on every surface, and the
   route-delete control in the view (the store, the model and the
   command line have the delete).
@@ -9384,7 +9385,9 @@ limits stand as that record names them).
 **2026-12-04, Turn off is built on the desktop and the command line.**
 #830 (rust-ui-dev-02's, on `main` at 587c92f95) overtakes the census's
 second "Not built" bullet on the desktop and the command line, where
-it reads from this date as history; on Android it stands. With it go
+it reads from this date as history; on Android it stood as this note
+was written (#836, the same day, changed that: the last paragraph
+below). With it go
 the first two items of the "Owed before this stage closes" line in the
 note on the replacement (Turn off from the client, and a desktop start
 with the first identity off), that note's sentence that no act of the
@@ -9447,9 +9450,29 @@ older than #830); the new command-line case opens its administrative
 ports without a retry. The command line
 turning off an added identity that is not the default while another
 stays on is the rule, not a gap. *Still not built of the bullet's
-subject:* Turn off on Android (rust-ui-dev-01, the note of
-2026-12-03), and the first identity's arm of the replacement, which
-no longer waits on Turn off and is rust-ui-dev-02's next.
+subject:* the first identity's arm of the replacement, which no
+longer waits on Turn off and is rust-ui-dev-02's next. As this note
+was written Turn off on Android was not built either
+(rust-ui-dev-01, the note of 2026-12-03).
+
+*Turn off on Android, from #836 (on `main` from 2026-12-04 at
+bf4a5a28b): a person reaches it, and nothing on Android tests it.*
+Read, not run, by a blind review of #837 and confirmed by
+rust-ui-dev-01 (REPLY 01a243cb-40f6): #836 turned identity changes
+on in the Android program for Remove and Make default (7841bd2bc),
+and the shared model, view and roster that #830 gave Turn off and
+Turn on are the ones Android draws and runs, with no gate on the
+act's kind between the view side, the hub, the facade and the
+roster. So once Make default has moved the default to an added
+identity, the first identity's page offers Turn off, and an identity
+listed off offers Turn on. Owed for it on Android, taken by
+rust-ui-dev-01 in j359: a test of the act crossing the hub to the
+roster, the run on both phones of Turn off, Turn on and a start
+with the first identity off, and the two comments in the Android
+crates that name Remove and Make default alone. Until then gate
+(b)'s "first identity turned off, listed as off" clause is unproved
+on Android, and built there by inheritance, not by a decision of
+that surface.
 
 ### Record
 
