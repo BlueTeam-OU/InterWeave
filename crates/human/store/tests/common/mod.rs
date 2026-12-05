@@ -40,14 +40,32 @@ pub(crate) fn private_tempdir_in(dir: impl AsRef<Path>) -> tempfile::TempDir {
     temp
 }
 
+/// What v18 added (an identity's joined channels: STATE.md's paragraph on
+/// them), undone on a file this build made, back at v17. A macro, so every
+/// earlier undo begins with the same text: a file faked at v16 that kept
+/// v18's table would refuse the migration that builds it.
+macro_rules! undo_v18 {
+    () => {
+        "DROP TABLE channel_joins;
+     PRAGMA user_version = 17;
+     "
+    };
+}
+
+/// [`undo_v18!`] as a string: a file this build made, back at v17.
+pub(crate) const UNDO_V18: &str = undo_v18!();
+
 /// What v17 added (the replaces record's second mark: STATE.md's
-/// replacement paragraph), undone on a file this build made, back at v16.
-/// A macro, so every earlier undo begins with the same text.
+/// replacement paragraph), undone after v18's on a file this build made,
+/// back at v16. A macro, so every earlier undo begins with the same text.
 macro_rules! undo_v17 {
     () => {
-        "ALTER TABLE replaces DROP COLUMN turned_off;
+        concat!(
+            undo_v18!(),
+            "ALTER TABLE replaces DROP COLUMN turned_off;
      PRAGMA user_version = 16;
      "
+        )
     };
 }
 

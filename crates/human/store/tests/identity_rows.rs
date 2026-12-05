@@ -19,8 +19,8 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use interweave_human_store::{
-    AppMessageId, Carried, HumanStore, InboundKind, InboundOrigin, NewInbound, NewOutbound,
-    OutboundDestination, OwnCard, Replacement, StoreError, StoreOptions,
+    AppMessageId, Carried, HumanStore, InboundKind, InboundOrigin, JoinWritten, NewInbound,
+    NewOutbound, OutboundDestination, OwnCard, Replacement, StoreError, StoreOptions,
 };
 use interweave_test_support::endpoint_keys::endpoint_id;
 use interweave_transport_api::{
@@ -144,6 +144,16 @@ fn seed(path: &Path, store: &mut HumanStore, identity: &EndpointId, base: u32, p
         rusqlite::params![contact, identity.as_str(), PEER, remote().as_str()],
     )
     .expect("its route");
+    // The identity joined the channel both identities share (schema v18).
+    assert_eq!(
+        store
+            .add_channel_join(
+                &ChannelId::parse(CHANNEL).expect("canonical channel"),
+                3_004
+            )
+            .expect("its join row"),
+        JoinWritten::Added
+    );
     // The identity replaced a predecessor and holds its share-again list.
     store
         .write_replaces(&predecessor(base), identity)
@@ -480,7 +490,8 @@ fn a_delete_that_meets_a_held_write_lock_waits_once_and_keeps_every_row() {
 /// Mutations: the union kept with its duplicates (`UNION ALL`) -- an id
 /// is named once per row; and the pending-add record read with the rows
 /// -- an id only it names is listed; the replaces record read with the
-/// rows -- each seeded predecessor is listed.
+/// rows -- each seeded predecessor is listed; `channel_joins` left out of
+/// the tables read -- an identity holding only a join row is not named.
 #[test]
 fn the_ids_with_rows_are_each_named_once_and_a_record_names_none() {
     let dir = common::private_tempdir();
@@ -489,10 +500,18 @@ fn the_ids_with_rows_are_each_named_once_and_a_record_names_none() {
     first
         .add_pending_add(&endpoint_id("pending"))
         .expect("a record");
-    let mut both = vec![removed(), other()];
-    both.sort();
-    assert_eq!(first.identities_with_rows().expect("read"), both);
+    let joined_only = endpoint_id("joined-only");
+    first
+        .handle_speaking_as(joined_only.clone())
+        .add_channel_join(&ChannelId::parse("elsewhere").expect("a channel"), 5)
+        .expect("its one row");
+    let mut all = vec![removed(), other(), joined_only.clone()];
+    all.sort();
+    assert_eq!(first.identities_with_rows().expect("read"), all);
     first.remove_identity_rows(&removed()).expect("the rows go");
+    first
+        .remove_identity_rows(&joined_only)
+        .expect("its join row goes");
     assert_eq!(first.identities_with_rows().expect("read"), vec![other()]);
     first.remove_identity_rows(&other()).expect("the rows go");
     assert_eq!(
