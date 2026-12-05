@@ -1633,9 +1633,18 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
     }
 
     /// The caller committed the row of a Join answered joined: the
-    /// channel is a row from now, joined by every later open.
-    pub fn join_committed(&mut self, channel: &ChannelId) {
-        self.channels.committed(channel);
+    /// channel is a row from now, joined by every later open. If the
+    /// session that answered the Join has ended since, the session held
+    /// now, which no open asked to join it, is asked here; a refusal of
+    /// it is a refused row (`refused_rows`), as an open's is
+    /// (`a_join_committed_after_a_reopen_is_joined_by_the_new_session`).
+    pub fn join_committed(&mut self, channel: &ChannelId, now: u64) {
+        if self.channels.committed(channel)
+            && let Some(session) = self.session.as_ref()
+        {
+            self.channels
+                .ask_rows(vec![channel.clone()], |c| membership(session, c, true), now);
+        }
     }
 
     /// The caller could not commit the row of a Join answered joined: the
@@ -2614,10 +2623,6 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
 
     // --- session transitions -----------------------------------------------
 
-    /// The session ended under us, or lost its lease or a join: re-open
-    /// with backoff. What it still held is committed by the close -- a
-    /// session that lost its lease is alive and may hold accepted inbound;
-    /// a dead one's close hands back what it had read.
     /// Whether a session opened from this configuration can make a send
     /// to `destination` at all (agreed amendment A2): a broadcast to a
     /// channel the configuration names or a row of the identity holds.
@@ -2664,6 +2669,10 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
         }
     }
 
+    /// The session ended under us, or lost its lease or a join: re-open
+    /// with backoff. What it still held is committed by the close -- a
+    /// session that lost its lease is alive and may hold accepted inbound;
+    /// a dead one's close hands back what it had read.
     async fn lose_session(&mut self, now: u64) {
         let failed = self.close_session(Some(now), Remainder::Commit).await;
         // The close committed what it was handed and settled what had
