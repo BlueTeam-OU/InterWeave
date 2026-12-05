@@ -9692,8 +9692,7 @@ the window taking focus with the first identity in front clearing its
 notification and leaving the other's, more news to the other raising
 its count on its one notification, and a switch to it clearing its
 notification and the summary (all three in the first case named
-below); news to the other, with the first in front again after a
-switch back, read as its notification posted (the third);
+below);
 the last one dismissed taking the summary;
 a notification opening its identity and the collapsed group opening
 the switcher
@@ -9725,7 +9724,10 @@ cancelled is posted again, and a skip records what it skipped
 it; the wait is unchanged. The opening case gained a check that,
 once the window has focus again after the tap on the collapsed group,
 the other identity's notification, still counting one, and the summary
-are posted and the front identity's is gone. An assertion on what is
+are posted and the front identity's is gone; the news is sent with
+the first identity in front again after a switch back, which is as
+far as any case reads the design's "with A in front again, news to B
+raises B's notification". An assertion on what is
 posted between the tap and that read was added (d97158827) and then
 removed (8c25c63ac), so no case tells a tap that cancels the front
 identity's notification from the read that withdraws it. The two
