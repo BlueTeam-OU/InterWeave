@@ -9687,8 +9687,14 @@ identity's name is not read on the phone: it is the plan's host tests,
 `news_in_both_of_two_posts_two_hidden_notifications_and_a_summary` in
 `crates/human/android-platform/src/notice_plan.rs` and
 `the_plan_names_the_identities_the_facade_told` in `hub.rs` beside
-it, and no test covers the step from the plan to the notification),
-the last one dismissed taking the summary,
+it, and no test covers the step from the plan to the notification);
+the window taking focus with the first identity in front clearing its
+notification and leaving the other's, more news to the other raising
+its count on its one notification, and a switch to it clearing its
+notification and the summary (all three in the first case named
+below); news to the other, with the first in front again after a
+switch back, read as its notification posted (the third);
+the last one dismissed taking the summary;
 a notification opening its identity and the collapsed group opening
 the switcher
 (`each_identity_with_news_has_its_own_secret_notification_under_one_public_summary`,
@@ -9752,8 +9758,10 @@ not what these cases show.
   cases read posted records under the phone's values as they stood.
   Changing those settings on a test phone is the owner's word, not
   given as this note is written.
-- Five clauses of acceptance 16 that no case asserts, read on `main`.
-  That the transition names the identity before any of its content:
+- Six clauses of acceptance 16 that no case asserts, read on `main`.
+  Each notification naming its identity in its header: the cases read
+  that a sub-text is there, and the plan's host tests alone that it is
+  the name (above). That the transition names the identity before any of its content:
   the opening case reads which identity is in front and that the
   transition holds focus, and its own doc says it shows no order. The
   lock screen's entry opened and then unlocked: the same doc. News to
@@ -9762,8 +9770,8 @@ not what these cases show.
   for an identity not in front. A Remove clearing its identity's
   shown notification and the summary: the three relay cases Remove
   an identity whose notification, by the relay's code, the system
-  still shows, and no case reads the notifications after a Remove. And the dismissed last one with the app in the
-  background: the case runs with the app in front under the shade,
+  still shows, and no case reads the notifications after a Remove.
+  And the dismissed last one with the app in the background: the case runs with the app in front under the shade,
   as the file's own doc says every notice case does.
 - Make default's snackbar Undo by keys (acceptance 14a's second
   half): a key sent over adb took about 2.2 s on the A40 against the
