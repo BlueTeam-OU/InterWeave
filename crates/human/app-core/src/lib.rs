@@ -45,8 +45,8 @@ pub use profile::{
     identity_key_under, leasable_endpoints, resolve_identity,
 };
 pub use protocol::{
-    AddAct, AddTold, CardSaved, Command, Crossing, Failure, FormPhoto, IdentityAct, IdentityTold,
-    ReplaceState, ShareAgainRow, Start, TrustLine, Update, WindowCommand,
+    AddAct, AddTold, CardSaved, ChannelsStart, Command, Crossing, Failure, FormPhoto, IdentityAct,
+    IdentityTold, ReplaceState, ShareAgainRow, Start, TrustLine, Update, WindowCommand,
 };
 pub use roster::{
     AddFactory, Bindings, CHANGE_QUEUE_WAIT_MS, HoldRefused, ParkedForm, ReplacePoint, Roster,

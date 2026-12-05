@@ -1032,14 +1032,18 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
                 identity,
                 matching,
                 pending,
+                joined,
             } => {
                 // Pending rows that could not be read show no
                 // `KeyReplacePending`: the design does not decide that
-                // case (reported to the design owner).
-                self.model.identities_mut().replace_count(
+                // case (reported to the design owner). Stored joins that
+                // could not be read show no `KeyReplaceChannels`, as
+                // STATE.md decides (A 2026-12-03 (iv)).
+                self.model.identities_mut().replace_count_joined(
                     &key(&identity),
                     matching,
                     pending.unwrap_or(false),
+                    joined,
                 );
             }
             IdentityTold::FinishCount { identity, matching } => {
@@ -1909,6 +1913,7 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
             identity,
             migrated,
             migrated_unread,
+            channels,
         } = start;
         if let Some(why) = migrated_unread
             && !self.migrated_unread_said
@@ -1919,6 +1924,9 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
         self.facts.migrated = self.facts.migrated.found(migrated);
         self.tell_all();
         self.model.started(pending, summaries, counted_through);
+        self.model
+            .channels_listed(channels.joined, channels.configured);
+        self.model.channels_refused(channels.refused);
         self.hidden_unread = undecodable_unread;
         self.hidden_other = undecodable_other;
         self.kept = kept;
@@ -2033,6 +2041,7 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
                 }
                 self.model.client_event(event);
             }
+            Update::ChannelsRefused(refused) => self.model.channels_refused(refused),
             Update::Diagnostics(diagnostics) => self.model.diagnostics_updated(diagnostics),
             Update::ThisDevice(peer) => self.model.this_device(peer),
             Update::Sent {
@@ -3061,6 +3070,7 @@ mod tests {
             identity: None,
             migrated: None,
             migrated_unread: None,
+            channels: crate::protocol::ChannelsStart::default(),
         }))
     }
 
@@ -3224,6 +3234,7 @@ mod tests {
             identity: None,
             migrated: None,
             migrated_unread: None,
+            channels: crate::protocol::ChannelsStart::default(),
         })));
         assert_eq!(side.kept_rows(), 3);
         side.apply(Update::SummariesListed {
@@ -5513,6 +5524,7 @@ mod tests {
             identity: second(),
             matching: None,
             pending: None,
+            joined: None,
         });
         assert!(side.model().identities().replace_dialog().is_some());
         act(&mut side, vec![IdentityIntent::ReplaceConfirm]);
@@ -5676,6 +5688,7 @@ mod tests {
                 identity: first(),
                 matching: Some(0),
                 pending: Some(false),
+                joined: Some(false),
             });
             let dialog = side
                 .model()

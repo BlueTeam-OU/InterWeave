@@ -613,6 +613,11 @@ pub enum IdentityTold {
         /// Whether it holds own card rows the transport has not accepted
         /// (`KeyReplacePending`); `None` where they could not be read.
         pending: Option<bool>,
+        /// Whether it holds a stored join (`KeyReplaceChannels`); `None`
+        /// where they could not be read: the dialog then says nothing of
+        /// channels and refuses nothing (STATE.md A 2026-12-03 (iv);
+        /// `a_join_table_that_cannot_be_read_says_nothing_and_refuses_no_replacement`).
+        joined: Option<bool>,
     },
     /// A Finish replacing found more conversations matching than the list
     /// holds, with no dialog shown or past the count it showed: nothing
@@ -817,6 +822,24 @@ pub struct Start {
     /// deleted, and the model side says the class once for the root's log
     /// ([`crate::Problem::MigratedNotRead`]). A class, never the row.
     pub migrated_unread: Option<Failure>,
+    /// The identity's channels as the start reads them
+    /// ([`interweave_human_ui_model::UiModel::channels_listed`]).
+    pub channels: ChannelsStart,
+}
+
+/// An identity's channels at a start (STATE.md, "An identity's joined
+/// channels"): what lists a channel before any post, and which stored
+/// joins the session does not hold now.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ChannelsStart {
+    /// Its stored joins, each with its `joined_at`.
+    pub joined: Vec<(ChannelId, u64)>,
+    /// The configuration's channels its client was built with: the first
+    /// identity's `channels.desired`, none for any other.
+    pub configured: Vec<ChannelId>,
+    /// Its stored joins the session was refused (`refused_rows`), as they
+    /// stand at the start; a change later is [`Update::ChannelsRefused`].
+    pub refused: Vec<ChannelId>,
 }
 
 /// What the facade side did, for the model side to apply.
@@ -975,6 +998,10 @@ pub enum Update {
         /// How it ended.
         outcome: interweave_human_ui_model::JoinOutcome,
     },
+    /// The stored joins the session does not hold now changed -- refused
+    /// at an open, or by a join asked after it -- told by the turn that
+    /// reads the change ([`interweave_human_ui_model::UiModel::channels_refused`]).
+    ChannelsRefused(Vec<ChannelId>),
     /// The facade's counters changed.
     Diagnostics(Diagnostics),
     /// This node's `PeerId`, once a session is ready and the facade
@@ -1120,7 +1147,7 @@ pub enum Failure {
 mod tests {
     use super::{AddTold, CardSaved};
     use interweave_human_transport_client::AddOutcome;
-    use interweave_transport_api::EndpointId;
+    use interweave_transport_api::{ChannelId, EndpointId};
 
     /// TM-45's rule for the add: no class a told names holds the
     /// identity's id, its alias or its card's name, for each variant built
@@ -1222,6 +1249,15 @@ mod tests {
             identity: id.clone(),
             state,
         };
+        // A channel named as a person might name one: no class carries it.
+        let Ok(room) = ChannelId::parse("anna") else {
+            panic!("a valid channel id");
+        };
+        let left = |ending| IdentityTold::LeaveEnded {
+            identity: id.clone(),
+            channel: room.clone(),
+            ending,
+        };
         let every = [
             IdentityTold::RemoveCount {
                 identity: id.clone(),
@@ -1250,11 +1286,13 @@ mod tests {
                 identity: id.clone(),
                 matching: Some(2),
                 pending: Some(true),
+                joined: Some(true),
             },
             IdentityTold::ReplaceCount {
                 identity: id.clone(),
                 matching: None,
                 pending: None,
+                joined: None,
             },
             IdentityTold::FinishCount {
                 identity: id.clone(),
@@ -1281,6 +1319,21 @@ mod tests {
                 rows: Vec::new(),
             },
             IdentityTold::DesiredChannels,
+            IdentityTold::LeaveCount {
+                identity: id.clone(),
+                channel: room.clone(),
+                counts: Some(interweave_human_ui_model::LeaveCounts::default()),
+            },
+            IdentityTold::LeaveCount {
+                identity: id.clone(),
+                channel: room.clone(),
+                counts: None,
+            },
+            left(interweave_human_ui_model::LeaveEnding::Done {
+                cancelled: Vec::new(),
+            }),
+            left(interweave_human_ui_model::LeaveEnding::Failed),
+            left(interweave_human_ui_model::LeaveEnding::MorePending),
         ];
         let planted = [
             id.as_str().to_lowercase(),

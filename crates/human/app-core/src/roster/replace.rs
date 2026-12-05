@@ -282,9 +282,14 @@ impl<A: AssertingBinding> Replacing<A> {
 
 /// The Replace dialog's count as told: `read` is the matching count, if
 /// it was read, and whether pending own card rows were found, where they
-/// were read at all. Every case is told, an unread one included
+/// were read at all, and whether it holds a stored join, where they were
+/// read. Every case is told, an unread one included
 /// (`a_count_that_cannot_be_read_is_told_as_none`).
-fn replace_count(identity: EndpointId, read: Option<(Option<u64>, bool)>) -> IdentityTold {
+fn replace_count(
+    identity: EndpointId,
+    read: Option<(Option<u64>, bool)>,
+    joined: Option<bool>,
+) -> IdentityTold {
     let (matching, pending) = match read {
         Some((matching, pending)) => (matching, Some(pending)),
         None => (None, None),
@@ -293,6 +298,7 @@ fn replace_count(identity: EndpointId, read: Option<(Option<u64>, bool)>) -> Ide
         identity,
         matching,
         pending,
+        joined,
     }
 }
 
@@ -396,7 +402,16 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
             let matching = self.store.share_again_matches(&identity, &p).ok();
             (matching, !p.is_empty())
         });
-        self.change_told.push(replace_count(identity, read.ok()));
+        // The new identity takes none of them (STATE.md); a read that
+        // fails says nothing and refuses nothing (A 2026-12-03 (iv)).
+        let joined = self
+            .store
+            .handle_speaking_as(identity.clone())
+            .channel_joins()
+            .ok()
+            .map(|rows| !rows.is_empty());
+        self.change_told
+            .push(replace_count(identity, read.ok(), joined));
     }
 
     /// Whether a Replace or Finish replacing of `identity` is refused with
@@ -1251,11 +1266,12 @@ mod tests {
     #[test]
     fn a_count_that_cannot_be_read_is_told_as_none() {
         let id = EndpointId::from_ed25519_public(&[3; 32]);
-        let told = |read| match replace_count(id.clone(), read) {
+        let told = |read| match replace_count(id.clone(), read, None) {
             IdentityTold::ReplaceCount {
                 identity,
                 matching,
                 pending,
+                ..
             } => {
                 assert_eq!(identity, id);
                 (matching, pending)

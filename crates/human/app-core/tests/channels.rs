@@ -884,3 +884,199 @@ async fn two_identities_that_joined_one_channel_commit_a_post_once_each_and_read
     assert_eq!(device.unread_in(&human(), &news), 0, "read under one");
     assert_eq!(device.unread_in(&b, &news), 1, "the other unchanged");
 }
+
+// --- what the model is told ---------------------------------------------
+
+/// STATE.md: after a Leave the conversation stays listed while it holds an
+/// unread or kept row and no longer; a start's summary carries each
+/// conversation's kept rows, so the model can tell. A channel holding one
+/// kept post and nothing unread is summarised with its kept count.
+/// Mutation: the kept count not read -- 0.
+#[tokio::test]
+async fn the_start_counts_each_conversations_kept_rows() {
+    let device = Device::new(0);
+    let news = ch("news");
+    device
+        .open(StoreOptions::default())
+        .add_channel_join(&news, 1)
+        .expect("a row");
+    let mut roster = device.roster(None);
+    started(&mut roster).await;
+    device.publish(&news, 1).await;
+    let mut row = None;
+    for now in 3..10 {
+        for (_, updates) in roster.turn(now).await {
+            for update in updates {
+                if let Update::Received(received) = update {
+                    row = Some(received.row);
+                }
+            }
+        }
+    }
+    let mut store = device.open(StoreOptions::default());
+    let held = store
+        .mark_read(row.expect("handed over"), 20)
+        .expect("read");
+    store.keep(&held, 21).expect("kept");
+    drop(store);
+    let start = roster
+        .start()
+        .into_iter()
+        .find(|(e, _)| *e == human())
+        .map(|(_, s)| s.expect("started"))
+        .expect("held");
+    let summary = start
+        .summaries
+        .iter()
+        .find(|s| s.conversation == ConversationKey::Channel(news.clone()))
+        .expect("summarised");
+    assert_eq!((summary.unread, summary.kept), (0, 1));
+}
+
+/// A surface that shows nothing and hands over nothing.
+struct Blank;
+
+impl interweave_human_app_core::Surface for Blank {
+    fn render(&mut self, _model: &interweave_human_ui_model::UiModel) {}
+    fn take_events(
+        &mut self,
+        _model: &interweave_human_ui_model::UiModel,
+    ) -> Vec<interweave_human_ui_model::ViewEvent> {
+        Vec::new()
+    }
+}
+
+impl interweave_human_app_core::Opener for Blank {
+    fn open(&mut self, _destination: &str) {}
+    fn ask_network_access(&mut self) {}
+    fn authenticate(&mut self) {}
+}
+
+/// STATE.md: a joined channel is listed for its identity from its row
+/// before any post, and a channel of the configuration for the first
+/// identity alone. Each identity's start carries its stored joins with
+/// their time and the configuration's channels its client was built with,
+/// none for an added identity; a model told it lists both. Mutations: the
+/// configuration given to every side -- the added identity's start names
+/// `room`; the start not telling the model -- `x` is not listed.
+#[tokio::test]
+async fn the_start_lists_the_rows_and_the_configurations_channels_before_any_post() {
+    use interweave_human_ui_model::ChannelStanding;
+    let device = Device::new(1);
+    let a = device.added(0);
+    let (room, x, y) = (ch("room"), ch("x"), ch("y"));
+    let store = device.open(StoreOptions::default());
+    store
+        .handle_speaking_as(human())
+        .add_channel_join(&x, 7)
+        .expect("a row");
+    store
+        .handle_speaking_as(a.clone())
+        .add_channel_join(&y, 8)
+        .expect("a row");
+    drop(store);
+    let mut roster = device.roster_desiring(None, vec![room.clone()]);
+    let starts = roster.start();
+    let start_of = |identity: &EndpointId| {
+        starts
+            .iter()
+            .find(|(e, _)| e == identity)
+            .map(|(_, s)| s.as_ref().expect("started").clone())
+            .expect("held")
+    };
+    let first = start_of(&human());
+    assert_eq!(first.channels.joined, vec![(x.clone(), 7)]);
+    assert_eq!(first.channels.configured, vec![room.clone()]);
+    let added = start_of(&a);
+    assert_eq!(added.channels.joined, vec![(y, 8)]);
+    assert!(added.channels.configured.is_empty(), "the first's alone");
+
+    let mut side = interweave_human_app_core::ModelSide::new(Blank, Blank);
+    side.apply(Update::Started(Box::new(first)));
+    assert_eq!(
+        side.model().channel_standing(&x),
+        Some(ChannelStanding::Joined)
+    );
+    assert_eq!(
+        side.model().channel_standing(&room),
+        Some(ChannelStanding::Settings)
+    );
+    let listed: Vec<ConversationKey> = side
+        .model()
+        .conversations()
+        .into_iter()
+        .map(|c| c.key)
+        .collect();
+    assert!(listed.contains(&ConversationKey::Channel(x)), "{listed:?}");
+    assert!(
+        listed.contains(&ConversationKey::Channel(room)),
+        "{listed:?}"
+    );
+}
+
+/// The stored joins the session does not hold, told for each open (D3 of
+/// the plan): refused at an open, the turn that reads it tells it, and a
+/// start made then carries it; the next open, which the session joins,
+/// tells it held again. Mutation: the turns not comparing the refused
+/// rows -- nothing is told.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_row_refused_at_an_open_is_told_by_the_turn_and_untold_at_the_next_open() {
+    let device = Device::new(1);
+    let a = device.added(0);
+    let full = ch("full");
+    device
+        .open(StoreOptions::default())
+        .add_channel_join(&full, 1)
+        .expect("a row");
+    device.script(|s| {
+        s.refuse_joins.insert(full.clone());
+    });
+    let refused_told = |routed: &Routed| -> Vec<Vec<ChannelId>> {
+        routed
+            .iter()
+            .filter(|(e, _)| *e == human())
+            .flat_map(|(_, u)| u)
+            .filter_map(|u| match u {
+                Update::ChannelsRefused(r) => Some(r.clone()),
+                _ => None,
+            })
+            .collect()
+    };
+    let mut roster = device.roster(Some(a.clone()));
+    let mut told = Vec::new();
+    for now in 0..3 {
+        told.extend(refused_told(&roster.turn(now).await));
+    }
+    assert_eq!(told, vec![vec![full.clone()]], "told once");
+    let start = roster
+        .start()
+        .into_iter()
+        .find(|(e, _)| *e == human())
+        .map(|(_, s)| s.expect("started"))
+        .expect("held");
+    assert_eq!(start.channels.refused, vec![full.clone()]);
+
+    // The next open joins it: the Turn off and on of the first identity.
+    device.script(|s| {
+        s.refuse_joins.clear();
+    });
+    let mut told = Vec::new();
+    let mut now = 10;
+    for on in [false, true] {
+        roster
+            .change(
+                IdentityAct::SetEnabled {
+                    identity: human(),
+                    on,
+                },
+                now,
+                now,
+            )
+            .await;
+        for _ in 0..40 {
+            now += 1_000;
+            told.extend(refused_told(&roster.turn(now).await));
+        }
+    }
+    assert_eq!(told.last(), Some(&Vec::new()), "held again: {told:?}");
+}

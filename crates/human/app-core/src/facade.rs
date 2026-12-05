@@ -306,6 +306,9 @@ pub struct FacadeSide<B: interweave_human_transport_client::SessionBinding, A: A
     /// statuses, but those: reported by the next turn ahead of the
     /// client's own, in their order.
     held_events: Vec<ClientEvent>,
+    /// The stored joins the session does not hold, as last told: at the
+    /// start, then by the turn that saw them change.
+    refused_told: std::collections::BTreeSet<ChannelId>,
     /// What came of the identity acts this side carries out alone
     /// ([`crate::Facade::change`] on a side alone), until taken.
     change_told: Vec<crate::protocol::IdentityTold>,
@@ -523,6 +526,7 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
             configured: Vec::new(),
             joins_asked: BTreeMap::new(),
             held_events: Vec::new(),
+            refused_told: std::collections::BTreeSet::new(),
             change_told: Vec::new(),
             #[cfg(feature = "test-hooks")]
             faults: None,
@@ -806,8 +810,9 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
     /// a backlog (design/2026-10-27-start-window.md section 3).
     ///
     /// # Errors
-    /// The store's, when the rows or counts cannot be read. A failed read
-    /// of the contacts is the start's [`Start::contacts`], not an error.
+    /// The store's, when the rows, the counts or the stored joins cannot be
+    /// read. A failed read of the contacts is the start's
+    /// [`Start::contacts`], not an error.
     pub fn start(&mut self) -> Result<Start, StoreError> {
         if !self.admits(Hooked::StartListing) {
             return Err(StoreError::Degraded);
@@ -838,6 +843,7 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
         };
         let rows = pending.len() + undecodable_pending;
         self.rows_read += u64::try_from(rows).unwrap_or(u64::MAX) + summarised.read;
+        let channels = self.channels_start()?;
         self.read_card_rows()?;
         let identity = self.own_view()?;
         // The start tells the page its own view: the row reads the key as
@@ -856,7 +862,40 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
             identity,
             migrated,
             migrated_unread,
+            channels,
         })
+    }
+
+    /// The identity's channels for a start: its stored joins, the
+    /// configuration's channels, and the stored joins the session does
+    /// not hold now, which the turns tell again only once they change
+    /// (`a_row_refused_after_the_open_is_told_by_the_turn_that_reads_it`).
+    fn channels_start(&mut self) -> Result<crate::protocol::ChannelsStart, StoreError> {
+        let joined = self
+            .client
+            .store_mut()
+            .channel_joins()?
+            .into_iter()
+            .map(|row| (row.channel, row.joined_at))
+            .collect();
+        let refused = self.client.refused_rows().clone();
+        self.refused_told.clone_from(&refused);
+        Ok(crate::protocol::ChannelsStart {
+            joined,
+            configured: self.configured.clone(),
+            refused: refused.into_iter().collect(),
+        })
+    }
+
+    /// The stored joins the session does not hold now, told when they
+    /// changed since last told: at an open, or by a join asked after it.
+    fn refused_due(&mut self, updates: &mut Vec<Update>) {
+        if *self.client.refused_rows() != self.refused_told {
+            self.refused_told.clone_from(self.client.refused_rows());
+            updates.push(Update::ChannelsRefused(
+                self.refused_told.iter().cloned().collect(),
+            ));
+        }
     }
 
     /// The windowed mode's reads: a page, the contacts, a photo, a reply's
@@ -975,6 +1014,7 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
         // answer is committed as the Join's.
         self.joins_answered(now, &mut updates);
         self.events_due(&mut updates);
+        self.refused_due(&mut updates);
         self.settings_acts_due(now, &mut updates);
         let diagnostics = self.client.diagnostics();
         if self.reported != Some(diagnostics) {
