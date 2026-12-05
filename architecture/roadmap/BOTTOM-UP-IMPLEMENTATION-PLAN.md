@@ -9260,7 +9260,8 @@ channels, a clause built with the join and not with the replacement,
 and, where the first identity is the one replaced and the
 configuration names a channel, that the configuration joins those
 channels for no identity afterwards, an identity holding one only by a
-Join of its own, a clause built with the first identity's replacement.
+Join of its own, a clause built with the first identity's replacement
+(on the desktop by #838, the note of 2026-12-05 below).
 
 **2026-12-03 (iii), a replaced first identity may be turned on again.**
 The point the review of the note above left open, ruled the same day on
@@ -9276,14 +9277,17 @@ exists. So the clause of the note above reads, in STATE.md and in
 off", where that note says "afterwards". Built with the first
 identity's replacement, which waits on Turn off and on a desktop start
 with the first identity off (rust-ui-dev-02, the census above; both
-landed with #830, the note of 2026-12-04 below); the
+landed with #830, the note of 2026-12-04 below; the replacement
+itself, with this clause, on the desktop by #838, the note of
+2026-12-05 below); the
 design's confirmation string and its acceptance are ux-designer's.
 Added on the review of this note's change: the replaces record takes
 a second mark for the first identity, set once the turning off is
 answered, so that a finished replacement turned on again is told from
 one stopped before its last step and is not offered Finish replacing
 (STATE.md's replacement paragraph); the mark is the store's, built
-with the first identity's replacement. While the mark is unset the
+with the first identity's replacement (the column `turned_off` at
+schema v17, the note of 2026-12-05 below). While the mark is unset the
 first identity is offered no Turn on, finishing coming first (the
 decision's body and its history note, which says how this differs
 from the option rejected there and what it costs).
@@ -9491,9 +9495,11 @@ overtakes the last item of the "Owed before this stage closes" line in
 the note of 2026-12-02 on the replacement, that note's bullet "The
 first identity on the desktop: Replace is held", the first "Not
 built" bullet of the close census of 2026-12-02, step 2's sentence
-that such an identity shows `KeyNoNewKey` until the act lands, and the
-"Still not built" line of the note of 2026-12-04; each reads as
-history from this date, for the desktop, and carries a pointer here. The records are STATE.md's replacement
+that such an identity shows `KeyNoNewKey` until the act lands, the
+"built with the first identity's replacement" clauses of the notes of
+2026-12-03 (ii) and (iii), and the "Still not built" line of the note
+of 2026-12-04; each reads as history from this date, for the desktop,
+and carries a pointer here. The records are STATE.md's replacement
 paragraph (A 2026-12-04, A 2026-12-04 (ii), A 2026-12-05 and
 A 2026-12-05 (ii)) and ADR-0067 decision 5 (A 2026-12-04); this note
 says what was built, what was ruled while it was built, and what it
