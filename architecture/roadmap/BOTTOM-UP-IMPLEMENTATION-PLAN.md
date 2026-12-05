@@ -9679,8 +9679,14 @@ Acceptance 14a's first half: the default written and the button gone
 (`make_default_on_the_phone_writes_the_default_and_takes_the_button_away`).
 Acceptance 16 in part (its clauses no case asserts are under "Not
 run" below), as posted records and as the opening: one secret
-notification per identity with its name under one public summary that
-holds no count and no name, the last one dismissed taking the summary,
+notification per identity, each with a sub-text, under one public
+summary that holds no count and no name (that the sub-text is the
+identity's name is not read on the phone: it is the plan's host tests,
+`news_in_both_of_two_posts_two_hidden_notifications_and_a_summary` in
+`crates/human/android-platform/src/notice_plan.rs` and
+`the_plan_names_the_identities_the_facade_told` in `hub.rs` beside
+it, and no test covers the step from the plan to the notification),
+the last one dismissed taking the summary,
 a notification opening its identity and the collapsed group opening
 the switcher
 (`each_identity_with_news_has_its_own_secret_notification_under_one_public_summary`,
