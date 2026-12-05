@@ -519,15 +519,22 @@ when the row landed; it is reported to that role and not edited here.
 **The Revisit condition on a connectivity role.** One condition reads
 "Kademlia or a connectivity role turned on for a host reached across
 the open Internet (then SPIKE-004's limits are relied on there and no
-longer only carried, so the acceptance is put to the owner again)".
+longer only carried, so the acceptance is put to the owner again;
+…)".
 With the host named, the run meets its first half word for word: relay
 and AutoNAT server roles were on at that host for nine hours. The body
 now says how that is read. The owner was asked before the run and not
-after: the question of 2026-11-29 was whether the fleet's publicly
-addressed second host should be able to relay (ADR-0035's history
-note of that date), and the word given for the row covered those
-roles on a second host as a throwaway account, removed afterwards,
-making no host a standing relay (the spike record's opening). So the
+after. The tree carries the owner's word of 2026-11-29 in two places,
+and only one is the answer. ADR-0035's amendment of that date, "A
+relay server may serve an operator-declared address", records the
+owner choosing a rule when asked whether the fleet's publicly
+addressed second host should be able to relay, and its own "Not
+decided here" says no host's relay role is turned on by it. The word
+for the row, of the same date, is carried by the spike record's
+opening: the public-VM row on a second host with the relay and
+AutoNAT server roles on, as a throwaway account, removed afterwards,
+making no host a standing relay. The body cites the spike record for
+it. So the
 condition is answered for that run, and it stands unspent for a
 connectivity role on any profile that stays on that host. The limits
 were the run's subject and were relied on by no deployment during it.
