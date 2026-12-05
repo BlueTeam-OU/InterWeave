@@ -2260,9 +2260,6 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
                     }
                 }
             }
-            // No view sends it yet: the Join and the Leave it asks are
-            // carried out by the commands that land with them.
-            ViewEvent::Channels(_) => {}
             ViewEvent::Trust(input) => {
                 unrendered = true;
                 if input == TrustInput::Opened
@@ -2287,6 +2284,9 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
             // The addresses likewise reach the runtime only through
             // Peers' inputs, after the client's own rules
             // (`a_bare_address_intent_reaches_nothing`).
+            // A channel's Join and Leave are not carried out yet: no
+            // view sends them, and the commands that carry them out
+            // land with the view.
             ViewEvent::Intent(
                 Intent::ReadTrust
                 | Intent::SetTrust(_)
@@ -2294,7 +2294,8 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
                 | Intent::AddAddresses(_)
                 | Intent::RemoveAddress(_)
                 | Intent::ReadOwnAddresses,
-            ) => {}
+            )
+            | ViewEvent::Channels(_) => {}
             ViewEvent::Intent(intent) => {
                 unrendered |= matches!(intent, Intent::Hide(_) | Intent::HideConversation(_));
                 if let Some(command) = self.command_for(intent) {
