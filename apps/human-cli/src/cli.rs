@@ -83,9 +83,10 @@ the profile's first identity and its default are never removed.
 kept), and with --alias renames its local alias first; the alias is
 never derived from the name, and an identity authored in config.yaml
 refuses --alias (`authored`) with nothing written.
-`channels` lists the channels of the identity --endpoint names, else of
-the first, and `channels join` and `channels leave` join and leave one
-as that identity. A <channel> is a channel ID, with or without one
+`channels` lists the channels of the identity --endpoint names, and
+`channels join` and `channels leave` join and leave one as that
+identity; with one identity held --endpoint may be left out, with two
+or more it is required (exit 2). A <channel> is a channel ID, with or without one
 leading #. `channels leave` without --confirm leave lists what Leave
 keeps and cancels, leaves nothing and exits 1, and prints the flags that
 confirm it; --pending <n> confirms the n posts waiting to be sent that

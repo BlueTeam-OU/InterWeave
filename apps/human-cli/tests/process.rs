@@ -582,6 +582,8 @@ fn a_held_channel_and_the_65th_are_answered_with_no_daemon() {
             "#late",
             "--wait",
             "1000",
+            "--endpoint",
+            "human",
         ],
         xdg.path(),
     );
@@ -591,7 +593,17 @@ fn a_held_channel_and_the_65th_are_answered_with_no_daemon() {
     std::thread::sleep(std::time::Duration::from_millis(200));
     assert_eq!(connections.load(SeqCst), 0, "no socket for the 65th");
     let out = human(
-        &["--profile", "p", "channels", "join", "c5", "--wait", "1000"],
+        &[
+            "--profile",
+            "p",
+            "channels",
+            "join",
+            "c5",
+            "--wait",
+            "1000",
+            "--endpoint",
+            "human",
+        ],
         xdg.path(),
     );
     let stdout = String::from_utf8_lossy(&out.stdout);
@@ -615,7 +627,18 @@ fn a_leave_lists_then_leaves_with_no_socket() {
     let xdg = private_dir();
     let (paths, connections) = profile_with_a_listening_socket(xdg.path());
     stored_joins(&paths, 1);
-    let out = human(&["--profile", "p", "channels", "leave", "c0"], xdg.path());
+    let out = human(
+        &[
+            "--profile",
+            "p",
+            "channels",
+            "leave",
+            "c0",
+            "--endpoint",
+            "human",
+        ],
+        xdg.path(),
+    );
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert_eq!(out.status.code(), Some(1), "{out:?}");
     assert!(stdout.starts_with("would-leave #c0 as "), "{stdout}");
@@ -628,6 +651,8 @@ fn a_leave_lists_then_leaves_with_no_socket() {
             "#c0",
             "--confirm",
             "leave",
+            "--endpoint",
+            "human",
         ],
         xdg.path(),
     );
@@ -637,6 +662,60 @@ fn a_leave_lists_then_leaves_with_no_socket() {
     assert!(stdout.ends_with("cancelled 0\n"), "{stdout}");
     std::thread::sleep(std::time::Duration::from_millis(200));
     assert_eq!(connections.load(SeqCst), 0, "no socket");
+}
+
+/// The stored joins of the first identity, read as a client reads them.
+fn first_joins(paths: &interweave_profile_config::ProfilePaths) -> usize {
+    use interweave_human_store::key_custody::FilesystemCustody;
+    use interweave_human_store::{HumanStore, StoreOptions};
+    HumanStore::open_profile(
+        paths,
+        &FilesystemCustody,
+        &endpoint_id("human"),
+        StoreOptions::default(),
+    )
+    .expect("the store opens")
+    .channel_joins()
+    .expect("the rows")
+    .len()
+}
+
+/// STATE.md (A 2026-12-05): with two identities held, `channels`,
+/// `channels join` and `channels leave` naming none are refused: exit 2,
+/// a line saying `--endpoint` is needed and naming no identity, before
+/// any socket, the stored join untouched. Mutation: the check not asked
+/// in `run` -- `channels` runs and exits 0.
+#[test]
+fn a_channel_verb_naming_no_identity_with_two_held_is_refused() {
+    use std::sync::atomic::Ordering::SeqCst;
+    let xdg = private_dir();
+    let (paths, connections) = profile_with_a_listening_socket(xdg.path());
+    stored_joins(&paths, 1);
+    for args in [
+        &["--profile", "p", "channels"][..],
+        &["--profile", "p", "channels", "join", "news"],
+        &[
+            "--profile",
+            "p",
+            "channels",
+            "leave",
+            "c0",
+            "--confirm",
+            "leave",
+        ],
+    ] {
+        let out = human(args, xdg.path());
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(2), "{args:?}: {stderr}");
+        assert!(stderr.contains("need --endpoint"), "{stderr}");
+        for id in ["human", "spare"] {
+            assert!(!stderr.contains(endpoint_id(id).as_str()), "{stderr}");
+        }
+        assert!(out.stdout.is_empty(), "{args:?}");
+    }
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    assert_eq!(connections.load(SeqCst), 0, "no socket");
+    assert_eq!(first_joins(&paths), 1, "the stored join untouched");
 }
 
 /// A bad channel ID is a usage error, exit 2, naming the rule and the
