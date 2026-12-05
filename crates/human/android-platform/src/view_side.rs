@@ -49,7 +49,7 @@ enum Adds {
     Yes,
 }
 
-/// Whether the root carries out Remove and Make default
+/// Whether the root carries out the identity acts
 /// ([`ViewSide::changing`]).
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Changes {
@@ -122,7 +122,7 @@ pub struct ViewSide<S: Surface, O: Opener> {
     /// Whether this root draws the add form and the pages of identities
     /// behind the front ([`Self::adding`]): every model made here is told.
     adds: Adds,
-    /// Whether this root carries out Remove and Make default
+    /// Whether this root carries out the identity acts
     /// ([`Self::changing`]): every model made here is told.
     changes: Changes,
     /// What the identity acts came to, as classes for the platform log,
@@ -183,8 +183,8 @@ impl<S: Surface, O: Opener> ViewSide<S, O> {
         self
     }
 
-    /// This root carries out Remove and Make default, as the desktop's
-    /// does (`ModelSide::can_change`): the roster behind the hub is given
+    /// This root carries out the identity acts (app-core's
+    /// `IdentityAct`), as the desktop's does (`ModelSide::can_change`): the roster behind the hub is given
     /// its add factory, which `Roster::change` needs. The model now shown
     /// and every model made after it is told, so none draws an item it
     /// cannot carry out
@@ -431,9 +431,8 @@ impl<S: Surface, O: Opener> ViewSide<S, O> {
         std::mem::take(&mut self.change_classes)
     }
 
-    /// What the person did that changes an identity -- the Remove
-    /// dialog's opening, its Remove, Make default and their Undo --
-    /// taken as the desktop's pump takes it
+    /// What the person did that changes an identity (app-core's
+    /// `IdentityAct`), taken as the desktop's pump takes it
     /// (`ModelSide::take_identity_change_acts`) and handed to `send` --
     /// the hub's [`identity_act`](crate::Hub::identity_act) -- in the
     /// person's order. True when one was handed back, and the rest not
@@ -2769,7 +2768,8 @@ mod tests {
     /// The profile's facts a facade tells reach the model, so the bound on
     /// adding is counted from the endpoint list, not from the identities
     /// held: two held and a list of 64 endpoints open no Add; before any
-    /// list the held count is the bound. Mutation: `apply` not handing the
+    /// list, two held leave Add open (the held count as the bound is the
+    /// model's own test). Mutation: `apply` not handing the
     /// told to the model -- the second assert fails.
     #[test]
     fn a_profile_told_makes_the_endpoint_list_the_bound() {

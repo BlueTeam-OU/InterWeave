@@ -648,8 +648,8 @@ impl Root {
             // (`service.rs`, `Roster::adding`): every model made, at an
             // attach and at each change of the running state, can add
             // and carries the pages behind the front
-            // (`ViewSide::adding`), and Remove and Make default, which
-            // the same roster carries out (`Roster::change`,
+            // (`ViewSide::adding`), and the identity acts, which the
+            // same roster carries out (`Roster::change`,
             // `ViewSide::changing`).
             .adding()
             .changing(),
@@ -824,8 +824,7 @@ impl Root {
             log("an identity add found no running network service");
         }
         // After the form's acts, as the desktop's pump takes them: what
-        // changes an identity (the Remove dialog, Remove, Make default),
-        // stamped by the hub with the press's moment. One no facade took
+        // changes an identity (app-core's `IdentityAct`), stamped by the hub with the press's moment. One no facade took
         // is dropped, said below by class.
         let _ = self
             .side
