@@ -13,8 +13,8 @@ It is the desktop client's composition with no display: the same store, facade (
 - **Store at rest** (ADR-0060): `store health` reports the key and the files, and `store discard` discards and recreates a store that needs recovery.
 - **Batch 3:** `peers`, `peers add|remove <address>` and `peers show` (ADR-0062), on the daemon's `admin.peers` methods.
 - **Batch 4:** `identity show [<endpoint>]` and `identity new-key [--confirm key-change]` (ADR-0063 decision 6; the new key withdrawn since under ADR-0067 decision 5), `proposals read --accept-key-change <id>` (withdrawn since under ADR-0067 decision 5), `contacts route delete <contact> <peer>/<endpoint>`, `peers add -|--file <file>`.
-- **Stage 22, step 1's command half** (plan §30): `identities create <name> [<surname>] [--photo <file>|--no-photo]` `identities remove <endpoint> [--confirm remove]` and `identities rename <endpoint> [<name> [<surname>]] [--alias <alias>]`, and `--endpoint` resolving within the identities the profile holds.
-- Renaming an identity, and moving a route between contacts, are Stage 22's still.
+- **Stage 22, step 1's command half** (plan §30): `identities create <name> [<surname>] [--photo <file>|--no-photo]`, `identities remove <endpoint> [--confirm remove]` and `identities rename <endpoint> [<name> [<surname>]] [--alias <alias>]`, and `--endpoint` resolving within the identities the profile holds.
+- Moving a route between contacts is Stage 22's still.
 
 ## What a script can rely on
 
@@ -32,7 +32,7 @@ These were ruled with architect-cto-01 on 2026-10-22.
 | 5 | the message store cannot be used: it needs recovery, is not private to this user, cannot be opened now, or (`store health`) cannot hold new messages now |
 | 6 | a message is still on its way when `--wait` ends: it stays pending in the store, and its id is printed |
 | 7 | an identity's create or remove did not finish (`not_finished`, `unfinished`, `unfinished_rows`): run it again |
-| 8 | whether an identity was created is not known (`unknown`), or whether `identities rename --alias` renamed the alias (`not_known`: the card was not written; run it again): its key and its pending-add record are kept, and another `identities create`, the desktop client's start, or `identities remove <endpoint> --confirm remove` (which then removes it if it was made, and else undoes its add) settles it |
+| 8 | whether an identity was created is not known (`unknown`): its key and its pending-add record are kept, and another `identities create`, the desktop client's start, or `identities remove <endpoint> --confirm remove` (which then removes it if it was made, and else undoes its add) settles it; or whether `identities rename --alias` renamed the alias is not known (`not_known`): the card was not written, and running it again settles it, since an alias already renamed answers `unchanged` |
 | 9 | `identities rename` renamed (or found unchanged) the alias and did not write the card (`alias_only`); 9 wins over the card's own class (a store that cannot be used included), since the alias did change. A card that fails with no `--alias` exits as `card set` does |
 
 Why a verb failed is said on stderr, in English for a person. A script reads the exit code, never the wording.
