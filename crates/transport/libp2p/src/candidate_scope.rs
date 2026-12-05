@@ -835,6 +835,61 @@ mod tests {
         assert_eq!(scoped.candidates().count(), 0, "and gone at it");
     }
 
+    /// A report shortens only its own connection's hold: when one of two
+    /// holders reports another address, the other still keeps the claim
+    /// alive past a TTL; when that one's next report has nothing
+    /// probeable, the first still holds its new address and the claim is
+    /// no longer held, ageing from the last tick that held it.
+    /// `AUTONAT.md` section 6 states it: a peer's word never touches
+    /// another connection's hold.
+    #[test]
+    fn a_report_shortens_only_its_own_connections_hold() {
+        let ttl = 10_000;
+        let mut scoped = ScopedCandidates::new(Client::default());
+        let held: Multiaddr = "/ip4/1.1.1.1/tcp/4001".parse().expect("a literal");
+        let other: Multiaddr = "/ip4/1.0.0.7/tcp/4001".parse().expect("a literal");
+        let private: Multiaddr = "/ip4/10.0.0.1/tcp/4001".parse().expect("a literal");
+        scoped.on_swarm_event(candidate(&held));
+        let (c1, c2) = (
+            ConnectionId::new_unchecked(1),
+            ConnectionId::new_unchecked(2),
+        );
+        establish(&mut scoped, c1);
+        establish(&mut scoped, c2);
+        scoped.hold(c1, [held.clone()]);
+        scoped.hold(c2, [held.clone()]);
+        scoped.hold(c1, [other]);
+        assert_eq!(
+            scoped.holding_connections(),
+            2,
+            "c1's report replaced c1's alone"
+        );
+        scoped.prune_observed(3 * ttl, ttl);
+        assert_eq!(
+            scoped.candidates().collect::<Vec<_>>(),
+            [held.to_string()],
+            "c2 still holds it"
+        );
+        scoped.hold(c2, [private]);
+        assert_eq!(
+            scoped.holding_connections(),
+            1,
+            "c2's report emptied c2's alone"
+        );
+        scoped.prune_observed(4 * ttl - 1, ttl);
+        assert_eq!(
+            scoped.candidates().count(),
+            1,
+            "a TTL from the last held tick"
+        );
+        scoped.prune_observed(4 * ttl, ttl);
+        assert_eq!(
+            scoped.candidates().count(),
+            0,
+            "replaced, so no longer held"
+        );
+    }
+
     /// A holder admits nothing: a claim refused at the live bound stays
     /// refused while a connected reporter holds it, a held address no
     /// candidate event ever named is never a candidate, the bound
