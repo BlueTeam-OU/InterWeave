@@ -1,0 +1,13 @@
+schema_version: 2
+profile: { name: s4client }
+trust: { policy: static-allowlist, allowed_peers: ["12D3KooWP5hGdGDZvNhEVj9bVGy4iZtXeiwmn8eyxYpkrHGQ9VUV"] }
+endpoints: { entries: [] }
+discovery: { providers: [] }
+transport:
+  listen: { addresses: ["/ip4/127.0.0.1/tcp/47311"] }
+  connectivity:
+    infrastructure: { allowed_peers: ["12D3KooWMyy8HZoTkTAJJpctwMTGuxZPtgyjahoSgv9kGwgxknjQ"] }
+    autonat: { client: { static_servers: ["/ip4/<RELAY-PUBLIC-IP>/tcp/<RELAY-PORT>/p2p/12D3KooWMyy8HZoTkTAJJpctwMTGuxZPtgyjahoSgv9kGwgxknjQ"], required_distinct_successes: 1 } }
+    relay: { client: { static_relays: ["/ip4/<RELAY-PUBLIC-IP>/tcp/<RELAY-PORT>/p2p/12D3KooWMyy8HZoTkTAJJpctwMTGuxZPtgyjahoSgv9kGwgxknjQ"], retry_min: 5s, retry_max: 30s } }
+observability: { log_level: info }
+channels: { desired: [] }

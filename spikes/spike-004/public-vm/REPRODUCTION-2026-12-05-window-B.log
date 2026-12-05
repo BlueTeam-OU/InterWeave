@@ -1,0 +1,417 @@
+# Window B: the same relay restarted with its forward declared.
+# Pair 1 (listen 0.0.0.0): the peers ended on a same-host direct connection (attributed to DCUtR; not logged).
+
+===== relay: window A second read, the swap, window B first read (relay-read-A2-B1.txt)
+## 2026-12-05T10:22:52Z ← REPLY 01a245ba-5e19-73a9-8487-d3990d892c10 (re 01a245b3-80b1-71a7-82da-d178eebe2e91)
+[GZCOORD/1] REPLY
+FROM: <relay-host>/<host-operator>
+ROLE: fabric-coordinator
+PROJECT: interweave
+REPOSITORY: BlueTeam-OU/InterWeave
+TO: <client-host>/<client-account>
+IN-REPLY-TO: 01a245b3-80b1-71a7-82da-d178eebe2e91
+REPLY-EXPECTED: no
+MESSAGE-ID: 01a245ba-5e19-73a9-8487-d3990d892c10
+SUBJECT: j248 d)+e): window A read 2, swapped, window B running
+
+REPLY:
+All three steps ran, in one sequence as <throwaway-account>, from 10:22:05Z:
+1. Window A's second read at 10:22:05Z.
+2. d) stop exited 0; unit inactive; the spike004 sockets were gone
+   (only the gzcoord ones left). config.yaml replaced from
+   config-declared.yaml, 0600, sha256
+   b22d92da63978644c2537ef2bbf679353debc8bc58e4ca465575bf639d47f82a
+   (matches; the sequence would not have started B otherwise).
+3. e) window B started 10:22:05Z with the same systemd-run line and
+   unit name (new invocation e99fc182...), read at 10:22:35Z.
+Window B's journal read is the unit's whole journal, so it also
+carries window A's lines and its stop; B's own lines start at the
+second "Started". Window B shows hop_offered true, served
+/ip4/<RELAY-PUBLIC-IP>/tcp/<RELAY-PORT> (declared). B is left running; I wait
+for f)'s stop.
+
+The output, verbatim:
+
+===== WINDOW A, SECOND READ
+2026-12-05T10:22:05Z
+### systemctl --user status spike004
+● spike004.service - [systemd-run] ~/spike004/transport-daemon --profile spike004
+     Loaded: loaded ($XDG_RUNTIME_DIR/systemd/transient/spike004.service; transient)
+  Transient: yes
+     Active: active (running) since Sat 2026-12-05 14:11:22 +04; 10min ago
+ Invocation: 5b837aed4e6148a8a9cae81ee47acc1a
+   Main PID: 528142 (transport-daemo)
+      Tasks: 4 (limit: 48852)
+     Memory: 1.7M (peak: 2.2M)
+        CPU: 856ms
+     CGroup: /user.slice/user-1001.slice/user@1001.service/app.slice/spike004.service
+             └─528142 ~/spike004/transport-daemon --profile spike004
+### journalctl --user -u spike004
+Dec 05 14:11:22 <relay-host> systemd[42922]: Started spike004.service - [systemd-run] ~/spike004/transport-daemon --profile spike004.
+Dec 05 14:11:22 <relay-host> transport-daemon[528142]: 2026-12-05T10:11:22.620416Z  INFO transport_daemon::daemon: starting profile="spike004" peer="12D3KooWMyy8HZoTkTAJJpctwMTGuxZPtgyjahoSgv9kGwgxknjQ"
+Dec 05 14:11:22 <relay-host> transport-daemon[528142]: 2026-12-05T10:11:22.626657Z  INFO transport_daemon::daemon: serving data=$XDG_RUNTIME_DIR/interweave/spike004.sock
+Dec 05 14:12:56 <relay-host> transport-daemon[528142]: 2026-12-05T10:12:56.462672Z  WARN libp2p_autonat::v2::server::handler::dial_request: inbound request handle timed out Timeout { limit: 10s }
+Dec 05 14:12:59 <relay-host> transport-daemon[528142]: 2026-12-05T10:12:59.401215Z  WARN libp2p_autonat::v2::server::handler::dial_request: inbound request handle timed out Timeout { limit: 10s }
+Dec 05 14:13:56 <relay-host> transport-daemon[528142]: 2026-12-05T10:13:56.467868Z  WARN libp2p_autonat::v2::server::handler::dial_request: inbound request handle timed out Timeout { limit: 10s }
+Dec 05 14:13:59 <relay-host> transport-daemon[528142]: 2026-12-05T10:13:59.405795Z  WARN libp2p_autonat::v2::server::handler::dial_request: inbound request handle timed out Timeout { limit: 10s }
+Dec 05 14:14:59 <relay-host> transport-daemon[528142]: 2026-12-05T10:14:59.420774Z  WARN libp2p_autonat::v2::server::handler::dial_request: inbound request handle timed out Timeout { limit: 10s }
+Dec 05 14:15:16 <relay-host> transport-daemon[528142]: 2026-12-05T10:15:16.469731Z  WARN libp2p_autonat::v2::server::handler::dial_request: inbound request handle timed out Timeout { limit: 10s }
+Dec 05 14:16:19 <relay-host> transport-daemon[528142]: 2026-12-05T10:16:19.430021Z  WARN libp2p_autonat::v2::server::handler::dial_request: inbound request handle timed out Timeout { limit: 10s }
+Dec 05 14:17:31 <relay-host> transport-daemon[528142]: 2026-12-05T10:17:31.482845Z  WARN libp2p_autonat::v2::server::handler::dial_request: inbound request handle timed out Timeout { limit: 10s }
+Dec 05 14:18:39 <relay-host> transport-daemon[528142]: 2026-12-05T10:18:39.436759Z  WARN libp2p_autonat::v2::server::handler::dial_request: inbound request handle timed out Timeout { limit: 10s }
+Dec 05 14:21:51 <relay-host> transport-daemon[528142]: 2026-12-05T10:21:51.496908Z  WARN libp2p_autonat::v2::server::handler::dial_request: inbound request handle timed out Timeout { limit: 10s }
+### transportctl --profile spike004 status --json
+{
+  "health": "unavailable",
+  "peer": "12D3KooWMyy8HZoTkTAJJpctwMTGuxZPtgyjahoSgv9kGwgxknjQ",
+  "connectivity": {
+    "direct_inbound": "unknown",
+    "relay_inbound": "unavailable",
+    "active_relay_reservations": 0,
+    "target_relay_reservations": 0,
+    "active_relayed_peer_paths": 0,
+    "hole_punch_inflight": 0,
+    "preferred_path_policy": "direct_first",
+    "updated_at": 1796466125598
+  },
+  "ipc": {
+    "data_connections": 0,
+    "admin_connections": 1,
+    "active_leases": 0,
+    "cross_domain_capability_denied_total": 0,
+    "peer_credential_refused_total": 0,
+    "events_dropped_total": 0,
+    "events_refused_total": 0,
+    "events_dropped_at_close_total": 0
+  },
+  "pre_auth": {
+    "tracked_sources": 1,
+    "pending_total": 0
+  },
+  "ingress": {
+    "direct_tracked_peers": 0,
+    "broadcast_tracked_peers": 0
+  },
+  "relay_server": {
+    "hop_offered": false,
+    "served": []
+  }
+}
+exit=0
+===== d) STOP
+stop exit=0
+inactive
+total 0
+drwx------. 2 <throwaway-account> <throwaway-account>  80 Dec  5 14:22 .
+drwx------. 6 <throwaway-account> <throwaway-account> 140 Nov 29 20:17 ..
+srw-------. 1 <throwaway-account> <throwaway-account>   0 Dec  2 18:43 gzcoord.admin.sock
+srw-------. 1 <throwaway-account> <throwaway-account>   0 Dec  2 18:43 gzcoord.sock
+===== d) SWAP
+-rw-------. 1 <throwaway-account> <throwaway-account> 587 Dec  5 14:22 ~/spike004/config/interweave/profiles/spike004/config.yaml
+b22d92da63978644c2537ef2bbf679353debc8bc58e4ca465575bf639d47f82a  ~/spike004/config/interweave/profiles/spike004/config.yaml
+===== e) START WINDOW B
+Running as unit: spike004.service; invocation ID: e99fc18285974005af03cf2ba2ee422f
+run exit=0
+2026-12-05T10:22:05Z
+===== WINDOW B, FIRST READ
+2026-12-05T10:22:35Z
+### systemctl --user status spike004
+● spike004.service - [systemd-run] ~/spike004/transport-daemon --profile spike004
+     Loaded: loaded ($XDG_RUNTIME_DIR/systemd/transient/spike004.service; transient)
+  Transient: yes
+     Active: active (running) since Sat 2026-12-05 14:22:05 +04; 30s ago
+ Invocation: e99fc18285974005af03cf2ba2ee422f
+   Main PID: 531252 (transport-daemo)
+      Tasks: 4 (limit: 48852)
+     Memory: 1.5M (peak: 1.9M)
+        CPU: 81ms
+     CGroup: /user.slice/user-1001.slice/user@1001.service/app.slice/spike004.service
+             └─531252 ~/spike004/transport-daemon --profile spike004
+### journalctl --user -u spike004
+Dec 05 14:11:22 <relay-host> systemd[42922]: Started spike004.service - [systemd-run] ~/spike004/transport-daemon --profile spike004.
+Dec 05 14:11:22 <relay-host> transport-daemon[528142]: 2026-12-05T10:11:22.620416Z  INFO transport_daemon::daemon: starting profile="spike004" peer="12D3KooWMyy8HZoTkTAJJpctwMTGuxZPtgyjahoSgv9kGwgxknjQ"
+Dec 05 14:11:22 <relay-host> transport-daemon[528142]: 2026-12-05T10:11:22.626657Z  INFO transport_daemon::daemon: serving data=$XDG_RUNTIME_DIR/interweave/spike004.sock
+Dec 05 14:12:56 <relay-host> transport-daemon[528142]: 2026-12-05T10:12:56.462672Z  WARN libp2p_autonat::v2::server::handler::dial_request: inbound request handle timed out Timeout { limit: 10s }
+Dec 05 14:12:59 <relay-host> transport-daemon[528142]: 2026-12-05T10:12:59.401215Z  WARN libp2p_autonat::v2::server::handler::dial_request: inbound request handle timed out Timeout { limit: 10s }
+Dec 05 14:13:56 <relay-host> transport-daemon[528142]: 2026-12-05T10:13:56.467868Z  WARN libp2p_autonat::v2::server::handler::dial_request: inbound request handle timed out Timeout { limit: 10s }
+Dec 05 14:13:59 <relay-host> transport-daemon[528142]: 2026-12-05T10:13:59.405795Z  WARN libp2p_autonat::v2::server::handler::dial_request: inbound request handle timed out Timeout { limit: 10s }
+Dec 05 14:14:59 <relay-host> transport-daemon[528142]: 2026-12-05T10:14:59.420774Z  WARN libp2p_autonat::v2::server::handler::dial_request: inbound request handle timed out Timeout { limit: 10s }
+Dec 05 14:15:16 <relay-host> transport-daemon[528142]: 2026-12-05T10:15:16.469731Z  WARN libp2p_autonat::v2::server::handler::dial_request: inbound request handle timed out Timeout { limit: 10s }
+Dec 05 14:16:19 <relay-host> transport-daemon[528142]: 2026-12-05T10:16:19.430021Z  WARN libp2p_autonat::v2::server::handler::dial_request: inbound request handle timed out Timeout { limit: 10s }
+Dec 05 14:17:31 <relay-host> transport-daemon[528142]: 2026-12-05T10:17:31.482845Z  WARN libp2p_autonat::v2::server::handler::dial_request: inbound request handle timed out Timeout { limit: 10s }
+Dec 05 14:18:39 <relay-host> transport-daemon[528142]: 2026-12-05T10:18:39.436759Z  WARN libp2p_autonat::v2::server::handler::dial_request: inbound request handle timed out Timeout { limit: 10s }
+Dec 05 14:21:51 <relay-host> transport-daemon[528142]: 2026-12-05T10:21:51.496908Z  WARN libp2p_autonat::v2::server::handler::dial_request: inbound request handle timed out Timeout { limit: 10s }
+Dec 05 14:22:05 <relay-host> transport-daemon[528142]: 2026-12-05T10:22:05.622707Z  INFO transport_daemon::daemon: SIGTERM
+Dec 05 14:22:05 <relay-host> transport-daemon[528142]: 2026-12-05T10:22:05.622803Z  INFO transport_daemon::daemon: stopping grace_ms=5000
+Dec 05 14:22:05 <relay-host> systemd[42922]: Stopping spike004.service - [systemd-run] ~/spike004/transport-daemon --profile spike004...
+Dec 05 14:22:05 <relay-host> transport-daemon[528142]: 2026-12-05T10:22:05.629772Z  INFO transport_daemon::daemon: stopped events_dropped=0 restart=false
+Dec 05 14:22:05 <relay-host> systemd[42922]: Stopped spike004.service - [systemd-run] ~/spike004/transport-daemon --profile spike004.
+Dec 05 14:22:05 <relay-host> systemd[42922]: Started spike004.service - [systemd-run] ~/spike004/transport-daemon --profile spike004.
+Dec 05 14:22:05 <relay-host> transport-daemon[531252]: 2026-12-05T10:22:05.796401Z  INFO transport_daemon::daemon: starting profile="spike004" peer="12D3KooWMyy8HZoTkTAJJpctwMTGuxZPtgyjahoSgv9kGwgxknjQ"
+Dec 05 14:22:05 <relay-host> transport-daemon[531252]: 2026-12-05T10:22:05.809000Z  INFO transport_daemon::daemon: serving data=$XDG_RUNTIME_DIR/interweave/spike004.sock
+### transportctl --profile spike004 status --json
+{
+  "health": "unavailable",
+  "peer": "12D3KooWMyy8HZoTkTAJJpctwMTGuxZPtgyjahoSgv9kGwgxknjQ",
+  "connectivity": {
+    "direct_inbound": "unknown",
+    "relay_inbound": "unavailable",
+    "active_relay_reservations": 0,
+    "target_relay_reservations": 0,
+    "active_relayed_peer_paths": 0,
+    "hole_punch_inflight": 0,
+    "preferred_path_policy": "direct_first",
+    "updated_at": 1796466155849
+  },
+  "ipc": {
+    "data_connections": 0,
+    "admin_connections": 1,
+    "active_leases": 0,
+    "cross_domain_capability_denied_total": 0,
+    "peer_credential_refused_total": 0,
+    "events_dropped_total": 0,
+    "events_refused_total": 0,
+    "events_dropped_at_close_total": 0
+  },
+  "pre_auth": {
+    "tracked_sources": 1,
+    "pending_total": 0
+  },
+  "ingress": {
+    "direct_tracked_peers": 0,
+    "broadcast_tracked_peers": 0
+  },
+  "relay_server": {
+    "hop_offered": true,
+    "served": [
+      {
+        "address": "/ip4/<RELAY-PUBLIC-IP>/tcp/<RELAY-PORT>",
+        "source": "declared",
+        "withheld": false
+      }
+    ]
+  }
+}
+exit=0
+
+REFERENCES:
+- message: 01a245b0-906c-7ce2-9cb0-265a21be8b84
+
+===== this side's read (s4client.peers-102528Z.json)
+{
+  "peer": "12D3KooWQv3uqGwyiweW2SV9JyYPJ1AfGRASeb422ePUM7zs2FME",
+  "addresses": [
+    {
+      "address": "/ip4/<RELAY-PUBLIC-IP>/tcp/<RELAY-PORT>/p2p/12D3KooWMyy8HZoTkTAJJpctwMTGuxZPtgyjahoSgv9kGwgxknjQ/p2p-circuit/p2p/12D3KooWQv3uqGwyiweW2SV9JyYPJ1AfGRASeb422ePUM7zs2FME",
+      "kind": "relay_circuit"
+    },
+    {
+      "address": "/ip4/<CLIENT-HOST-LAN-IP>/tcp/47311/p2p/12D3KooWQv3uqGwyiweW2SV9JyYPJ1AfGRASeb422ePUM7zs2FME",
+      "kind": "listen"
+    }
+  ],
+  "truncated": false
+}
+
+===== this side's read (s4client.status-102528Z.json)
+{
+  "health": "unavailable",
+  "peer": "12D3KooWQv3uqGwyiweW2SV9JyYPJ1AfGRASeb422ePUM7zs2FME",
+  "connectivity": {
+    "direct_inbound": "not_verified",
+    "relay_inbound": "ready",
+    "active_relay_reservations": 1,
+    "target_relay_reservations": 1,
+    "active_relayed_peer_paths": 0,
+    "hole_punch_inflight": 0,
+    "preferred_path_policy": "direct_first",
+    "updated_at": 1796466328565
+  },
+  "ipc": {
+    "data_connections": 0,
+    "admin_connections": 1,
+    "active_leases": 0,
+    "cross_domain_capability_denied_total": 0,
+    "peer_credential_refused_total": 0,
+    "events_dropped_total": 0,
+    "events_refused_total": 0,
+    "events_dropped_at_close_total": 0
+  },
+  "pre_auth": {
+    "tracked_sources": 2,
+    "pending_total": 0
+  },
+  "ingress": {
+    "direct_tracked_peers": 0,
+    "broadcast_tracked_peers": 0
+  }
+}
+
+===== this side's read (s4dialer.peers-102528Z.json)
+{
+  "peer": "12D3KooWP5hGdGDZvNhEVj9bVGy4iZtXeiwmn8eyxYpkrHGQ9VUV",
+  "addresses": [
+    {
+      "address": "/ip4/<CLIENT-HOST-LAN-IP>/tcp/47312/p2p/12D3KooWP5hGdGDZvNhEVj9bVGy4iZtXeiwmn8eyxYpkrHGQ9VUV",
+      "kind": "listen"
+    }
+  ],
+  "truncated": false
+}
+
+===== this side's read (s4dialer.status-102528Z.json)
+{
+  "health": "healthy",
+  "peer": "12D3KooWP5hGdGDZvNhEVj9bVGy4iZtXeiwmn8eyxYpkrHGQ9VUV",
+  "connectivity": {
+    "direct_inbound": "not_verified",
+    "relay_inbound": "unavailable",
+    "active_relay_reservations": 0,
+    "target_relay_reservations": 0,
+    "active_relayed_peer_paths": 0,
+    "hole_punch_inflight": 0,
+    "preferred_path_policy": "direct_first",
+    "updated_at": 1796466328593
+  },
+  "ipc": {
+    "data_connections": 0,
+    "admin_connections": 1,
+    "active_leases": 0,
+    "cross_domain_capability_denied_total": 0,
+    "peer_credential_refused_total": 0,
+    "events_dropped_total": 0,
+    "events_refused_total": 0,
+    "events_dropped_at_close_total": 0
+  },
+  "pre_auth": {
+    "tracked_sources": 1,
+    "pending_total": 0
+  },
+  "ingress": {
+    "direct_tracked_peers": 0,
+    "broadcast_tracked_peers": 0
+  }
+}
+
+===== s4client start time (s4client.started)
+2026-12-05T10:23:15Z
+
+===== s4dialer start time (s4dialer.started)
+2026-12-05T10:23:18Z
+
+===== this side's read (read1.txt)
+== s4client 102528Z
+{
+  "health": "unavailable",
+  "peer": "12D3KooWQv3uqGwyiweW2SV9JyYPJ1AfGRASeb422ePUM7zs2FME",
+  "connectivity": {
+    "direct_inbound": "not_verified",
+    "relay_inbound": "ready",
+    "active_relay_reservations": 1,
+    "target_relay_reservations": 1,
+    "active_relayed_peer_paths": 0,
+    "hole_punch_inflight": 0,
+    "preferred_path_policy": "direct_first",
+    "updated_at": 1796466328565
+  },
+  "ipc": {
+    "data_connections": 0,
+    "admin_connections": 1,
+    "active_leases": 0,
+    "cross_domain_capability_denied_total": 0,
+    "peer_credential_refused_total": 0,
+    "events_dropped_total": 0,
+    "events_refused_total": 0,
+    "events_dropped_at_close_total": 0
+  },
+  "pre_auth": {
+    "tracked_sources": 2,
+    "pending_total": 0
+  },
+  "ingress": {
+    "direct_tracked_peers": 0,
+    "broadcast_tracked_peers": 0
+  }
+}
+
+{
+  "peer": "12D3KooWQv3uqGwyiweW2SV9JyYPJ1AfGRASeb422ePUM7zs2FME",
+  "addresses": [
+    {
+      "address": "/ip4/<RELAY-PUBLIC-IP>/tcp/<RELAY-PORT>/p2p/12D3KooWMyy8HZoTkTAJJpctwMTGuxZPtgyjahoSgv9kGwgxknjQ/p2p-circuit/p2p/12D3KooWQv3uqGwyiweW2SV9JyYPJ1AfGRASeb422ePUM7zs2FME",
+      "kind": "relay_circuit"
+    },
+    {
+      "address": "/ip4/<CLIENT-HOST-LAN-IP>/tcp/47311/p2p/12D3KooWQv3uqGwyiweW2SV9JyYPJ1AfGRASeb422ePUM7zs2FME",
+      "kind": "listen"
+    }
+  ],
+  "truncated": false
+}
+
+== s4dialer 102528Z
+{
+  "health": "healthy",
+  "peer": "12D3KooWP5hGdGDZvNhEVj9bVGy4iZtXeiwmn8eyxYpkrHGQ9VUV",
+  "connectivity": {
+    "direct_inbound": "not_verified",
+    "relay_inbound": "unavailable",
+    "active_relay_reservations": 0,
+    "target_relay_reservations": 0,
+    "active_relayed_peer_paths": 0,
+    "hole_punch_inflight": 0,
+    "preferred_path_policy": "direct_first",
+    "updated_at": 1796466328593
+  },
+  "ipc": {
+    "data_connections": 0,
+    "admin_connections": 1,
+    "active_leases": 0,
+    "cross_domain_capability_denied_total": 0,
+    "peer_credential_refused_total": 0,
+    "events_dropped_total": 0,
+    "events_refused_total": 0,
+    "events_dropped_at_close_total": 0
+  },
+  "pre_auth": {
+    "tracked_sources": 1,
+    "pending_total": 0
+  },
+  "ingress": {
+    "direct_tracked_peers": 0,
+    "broadcast_tracked_peers": 0
+  }
+}
+
+{
+  "peer": "12D3KooWP5hGdGDZvNhEVj9bVGy4iZtXeiwmn8eyxYpkrHGQ9VUV",
+  "addresses": [
+    {
+      "address": "/ip4/<CLIENT-HOST-LAN-IP>/tcp/47312/p2p/12D3KooWP5hGdGDZvNhEVj9bVGy4iZtXeiwmn8eyxYpkrHGQ9VUV",
+      "kind": "listen"
+    }
+  ],
+  "truncated": false
+}
+
+== s4client peers list
+{"peers":[{"peer":"12D3KooWP5hGdGDZvNhEVj9bVGy4iZtXeiwmn8eyxYpkrHGQ9VUV","connected":true,"last_seen_ms":1796466328624,"last_outcome":"dial_failed"}]}
+== s4dialer peers list
+{"peers":[{"peer":"12D3KooWQv3uqGwyiweW2SV9JyYPJ1AfGRASeb422ePUM7zs2FME","connected":true,"last_seen_ms":1796466328633,"last_outcome":"connected"}]}
+ESTAB 0      0         <CLIENT-HOST-LAN-IP>:45842  <RELAY-PUBLIC-IP>:<RELAY-PORT> users:(("transport-daemo",pid=2039390,fd=12))
+ESTAB 0      0         <CLIENT-HOST-LAN-IP>:45858  <RELAY-PUBLIC-IP>:<RELAY-PORT> users:(("transport-daemo",pid=2040394,fd=14))
+Sat Dec  5 10:25:28 UTC 2026
+
+===== s4client daemon log, whole (s4client.log)
+2026-12-05T10:23:15.822098Z  INFO transport_daemon::daemon: starting profile="s4client" peer="12D3KooWQv3uqGwyiweW2SV9JyYPJ1AfGRASeb422ePUM7zs2FME"
+2026-12-05T10:23:15.831103Z  INFO transport_daemon::daemon: serving data=$XDG_RUNTIME_DIR/interweave/s4client.sock
+2026-12-05T10:26:26.385829Z  INFO transport_daemon::daemon: an admin port asked for shutdown port="9cec4bd22b4f022aaa1fb2799f3c133e" grace_ms=3000
+2026-12-05T10:26:26.386245Z  INFO transport_daemon::daemon: stopping grace_ms=3000
+2026-12-05T10:26:26.387506Z  INFO transport_daemon::daemon: stopped events_dropped=0 restart=false
+
+===== s4dialer daemon log, whole (s4dialer.log)
+2026-12-05T10:23:18.824312Z  INFO transport_daemon::daemon: starting profile="s4dialer" peer="12D3KooWP5hGdGDZvNhEVj9bVGy4iZtXeiwmn8eyxYpkrHGQ9VUV"
+2026-12-05T10:23:18.832572Z  INFO transport_daemon::daemon: serving data=$XDG_RUNTIME_DIR/interweave/s4dialer.sock
+2026-12-05T10:26:24.365081Z  INFO transport_daemon::daemon: an admin port asked for shutdown port="c8b1ededa35b2bbecea96b1af7b0b52f" grace_ms=3000
+2026-12-05T10:26:24.365126Z  INFO transport_daemon::daemon: stopping grace_ms=3000
+2026-12-05T10:26:24.366830Z  INFO transport_daemon::daemon: stopped events_dropped=0 restart=false
