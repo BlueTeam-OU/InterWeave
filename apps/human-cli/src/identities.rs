@@ -912,7 +912,7 @@ pub(crate) enum AliasEnding {
 /// before `authored`. An outcome that is not known is read back from
 /// `admin.endpoints.list` and upgraded to [`AliasEnding::Renamed`] only
 /// when that list shows the endpoint with the new alias; it is never
-/// retried.
+/// retried (`an_unknown_set_alias_is_read_from_the_list`).
 pub(crate) async fn rename_alias<A: AdminBinding>(
     binding: &A,
     endpoint: &EndpointId,
@@ -1018,14 +1018,15 @@ where
     }
 }
 
-/// The token a rename's ending is printed by.
-pub(crate) const fn rename_token(ending: &RenameEnding) -> &'static str {
+/// The token a rename's ending is printed by. No daemon has none: like
+/// `identities create` and `remove`, it prints no line and exits 3
+/// (`each_rename_ending_prints_its_token_and_exits_by_its_class`).
+const fn rename_token(ending: &RenameEnding) -> &'static str {
     match ending {
         RenameEnding::Done { .. } => "renamed",
         RenameEnding::AliasStopped(AliasEnding::Refused(_) | AliasEnding::EndpointUnknown) => {
             "refused"
         }
-        RenameEnding::AliasStopped(AliasEnding::Unreachable) => "unreachable",
         RenameEnding::AliasStopped(AliasEnding::NotKnown) => "not_known",
         RenameEnding::AliasStopped(_) | RenameEnding::CardFailed(_) => "failed",
         RenameEnding::AliasOnly { .. } => "alias_only",

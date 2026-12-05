@@ -1606,7 +1606,9 @@ async fn a_card_failing_after_the_alias_is_its_own_ending() {
     );
 }
 
-/// No daemon: nothing was sent, exit 3. Other open failures, exit 1.
+/// No daemon: nothing was sent, exit 3. Other open failures are not
+/// asked, nothing sent, exit 1. Mutation: any other open failure read as
+/// `NotKnown` (exit 8) or as no daemon (exit 3).
 #[tokio::test]
 async fn a_rename_with_no_daemon_sends_nothing() {
     let device = Device::new();
@@ -1618,6 +1620,107 @@ async fn a_rename_with_no_daemon_sends_nothing() {
     assert!(device.admins.calls().is_empty());
     let printed = rename_outcome(&RenameEnding::AliasStopped(ending), &first(), false);
     assert_eq!(printed.result.unwrap_err().code(), 3);
+
+    let device = Device::new();
+    device
+        .admins
+        .with(|s| s.open_fails = Some(TransportError::Internal));
+    let ending = rename_alias(&device.admins, &first(), "x", &Ticks::new()).await;
+    assert_eq!(ending, AliasEnding::NotAsked);
+    assert!(device.admins.calls().is_empty());
+    let printed = rename_outcome(&RenameEnding::AliasStopped(ending), &first(), false);
+    assert_eq!(printed.result.unwrap_err().code(), 1);
+}
+
+/// Each rename ending prints its token and exits by its class: done 0;
+/// refused (by the daemon or an unknown endpoint), not asked and a card
+/// that failed alone 1; no daemon 3 with no line, as `identities create`
+/// and `remove` print none; alias not known 8; alias set and card not
+/// written 9. Mutation: `NotAsked` exiting 3, or no daemon printing a
+/// line.
+#[test]
+fn each_rename_ending_prints_its_token_and_exits_by_its_class() {
+    let id = endpoint_id("added");
+    let rows: [(RenameEnding, Option<&str>, u8); 10] = [
+        (
+            RenameEnding::Done {
+                alias: Some(AliasEnding::Renamed),
+                card: true,
+            },
+            Some("renamed"),
+            0,
+        ),
+        (
+            RenameEnding::Done {
+                alias: None,
+                card: true,
+            },
+            Some("renamed"),
+            0,
+        ),
+        (
+            RenameEnding::AliasStopped(AliasEnding::Refused(AliasRefusal::Authored)),
+            Some("refused"),
+            1,
+        ),
+        (
+            RenameEnding::AliasStopped(AliasEnding::EndpointUnknown),
+            Some("refused"),
+            1,
+        ),
+        (
+            RenameEnding::AliasStopped(AliasEnding::Unreachable),
+            None,
+            3,
+        ),
+        (
+            RenameEnding::AliasStopped(AliasEnding::NotAsked),
+            Some("failed"),
+            1,
+        ),
+        (
+            RenameEnding::AliasStopped(AliasEnding::NotKnown),
+            Some("not_known"),
+            8,
+        ),
+        (
+            RenameEnding::AliasStopped(AliasEnding::Renamed),
+            Some("failed"),
+            1,
+        ),
+        (
+            RenameEnding::CardFailed("no key".to_owned()),
+            Some("failed"),
+            1,
+        ),
+        (
+            RenameEnding::AliasOnly {
+                alias: AliasEnding::Renamed,
+                why: "no key".to_owned(),
+            },
+            Some("alias_only"),
+            9,
+        ),
+    ];
+    for (ending, token, code) in rows {
+        let printed = rename_outcome(&ending, &id, true);
+        assert_eq!(
+            printed
+                .result
+                .as_ref()
+                .map_or_else(crate::Failure::code, |()| 0),
+            code,
+            "{ending:?}"
+        );
+        match token {
+            Some(token) => {
+                let line: serde_json::Value = serde_json::from_str(&printed.out).expect("one line");
+                assert_eq!(line["ending"], token, "{ending:?}");
+                assert_eq!(line["endpoint"], id.as_str());
+            }
+            None => assert!(printed.out.is_empty(), "{ending:?}"),
+        }
+    }
 }
 
 /// Done prints its lines and JSON.
