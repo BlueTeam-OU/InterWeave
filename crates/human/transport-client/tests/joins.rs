@@ -459,7 +459,7 @@ async fn a_reopen_joins_the_rows_as_they_stand() {
     assert_eq!(c.join(ch("new"), 0), Ok(JoinStarted::Asked));
     c.tick(1).await;
     assert_eq!(c.take_join_answers(), vec![(ch("new"), Ok(()))]);
-    c.join_committed(&ch("new"));
+    c.join_committed(&ch("new"), 1);
     assert_eq!(c.leave(&ch("old"), 1), Ok(()));
     // The daemon restarts: the facade finds its session ended and opens
     // another on its timer.
@@ -476,6 +476,55 @@ async fn a_reopen_joins_the_rows_as_they_stand() {
     assert_eq!(c.drain_inbound(16, 3_600_001).await.len(), 1);
     assert_eq!(c.dropped_not_joined(), 0, "the reopen joined no left row");
     assert!(c.refused_rows().is_empty());
+}
+
+/// A Join answered joined whose row commits only after a reopen is
+/// joined by the session that reopen made: the session that answered it
+/// ended, its join with it, and the reopen did not ask a channel no row
+/// held yet. `a_reopen_joins_the_rows_as_they_stand` is the control, the
+/// same commit before the restart. Mutation: `join_committed` asking no
+/// join -- the post after the commit is not delivered.
+#[tokio::test]
+async fn a_join_committed_after_a_reopen_is_joined_by_the_new_session() {
+    let (mut c, publisher, script, node) = setup(&[], &[], Script::default()).await;
+    ready(&mut c, 0).await;
+    assert_eq!(c.join(ch("news"), 0), Ok(JoinStarted::Asked));
+    c.tick(1).await;
+    assert_eq!(c.take_join_answers(), vec![(ch("news"), Ok(()))]);
+    // The daemon restarts before the caller commits the row.
+    node.restart();
+    assert!(c.drain_inbound(16, 2).await.is_empty());
+    ready(&mut c, 3_600_000).await;
+    c.join_committed(&ch("news"), 3_600_001);
+    c.tick(3_600_002).await;
+    publish(&publisher, "news", 1).await;
+    assert_eq!(c.drain_inbound(16, 3_600_003).await.len(), 1);
+    assert_eq!(script.lock().unwrap().joins, vec![ch("news"), ch("news")]);
+    assert!(
+        c.take_join_answers().is_empty(),
+        "the Join was answered once"
+    );
+}
+
+/// The same Join whose row does not commit asks no leave: the session
+/// that held its join ended, and no later one joined it. Mutation:
+/// `join_not_committed` leaving whatever the join's session.
+#[tokio::test]
+async fn a_join_not_committed_after_a_reopen_asks_no_leave() {
+    let (mut c, publisher, script, node) = setup(&[], &[], Script::default()).await;
+    ready(&mut c, 0).await;
+    assert_eq!(c.join(ch("news"), 0), Ok(JoinStarted::Asked));
+    c.tick(1).await;
+    assert_eq!(c.take_join_answers(), vec![(ch("news"), Ok(()))]);
+    node.restart();
+    assert!(c.drain_inbound(16, 2).await.is_empty());
+    ready(&mut c, 3_600_000).await;
+    c.join_not_committed(&ch("news"), 3_600_001);
+    c.tick(3_600_002).await;
+    assert!(script.lock().unwrap().leaves.is_empty());
+    assert_eq!(script.lock().unwrap().joins, vec![ch("news")]);
+    publish(&publisher, "news", 1).await;
+    assert!(c.drain_inbound(16, 3_600_003).await.is_empty());
 }
 
 // --- 5. Try again on a refused row --------------------------------------
@@ -684,6 +733,6 @@ async fn a_leave_of_a_channel_only_a_join_holds_is_not_held() {
         Err(LeaveError::NotHeld),
         "answered, not committed"
     );
-    c.join_committed(&ch("news"));
+    c.join_committed(&ch("news"), 2);
     assert_eq!(c.leave(&ch("news"), 2), Ok(()));
 }

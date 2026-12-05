@@ -124,7 +124,10 @@ enum Joining {
         join: Membership,
     },
     /// Joined, waiting for the caller to say whether its row committed.
-    Answered,
+    /// `ended`: the session that made the join has ended since, and its
+    /// join with it; no open since asked the channel, which no row held,
+    /// so a commit owes it a join and a failed commit owes no leave.
+    Answered { ended: bool },
 }
 
 /// The facade's channel bookkeeping.
@@ -294,19 +297,28 @@ impl Channels {
     }
 
     /// The caller's row for an answered Join committed: it is a row now.
-    pub(crate) fn committed(&mut self, channel: &ChannelId) {
-        if matches!(self.joining.get(channel), Some(Joining::Answered)) {
+    /// Answers whether the held session is to be asked to join it: the
+    /// session that made the join ended before the commit
+    /// (`a_join_committed_after_a_reopen_is_joined_by_the_new_session`).
+    pub(crate) fn committed(&mut self, channel: &ChannelId) -> bool {
+        if let Some(Joining::Answered { ended }) = self.joining.get(channel) {
+            let ended = *ended;
             self.joining.remove(channel);
             self.rows.insert(channel.clone());
+            return ended;
         }
+        false
     }
 
     /// The caller's row for an answered Join did not commit: forgotten,
-    /// and the answer says whether its join is to be ended.
+    /// and the answer says whether its join is to be ended -- not when
+    /// its session's end ended it
+    /// (`a_join_not_committed_after_a_reopen_asks_no_leave`).
     pub(crate) fn not_committed(&mut self, channel: &ChannelId) -> bool {
-        if matches!(self.joining.get(channel), Some(Joining::Answered)) {
+        if let Some(Joining::Answered { ended }) = self.joining.get(channel) {
+            let ended = *ended;
             self.joining.remove(channel);
-            return true;
+            return !ended;
         }
         false
     }
@@ -403,7 +415,8 @@ impl Channels {
             match answer {
                 Ok(()) => match why {
                     Why::Person => {
-                        self.joining.insert(channel.clone(), Joining::Answered);
+                        self.joining
+                            .insert(channel.clone(), Joining::Answered { ended: false });
                         self.answers.push((channel, Ok(())));
                     }
                     Why::Row => {
@@ -460,17 +473,17 @@ impl Channels {
     /// The session ended: every command on its way is dropped with it,
     /// its joins ended by its end. A person's Join it held is answered
     /// [`JoinRefusal::Lost`]; one answered and waiting for its row's
-    /// commit stays, for the caller to settle.
+    /// commit stays, for the caller to settle, marked ended: its join
+    /// ended too, and the commit asks the next session's.
     pub(crate) fn session_ended(&mut self) {
         self.leaving.clear();
-        let asked: Vec<(ChannelId, Why)> = self
-            .joining
-            .iter()
-            .filter_map(|(c, j)| match j {
-                Joining::Asked { why, .. } => Some((c.clone(), *why)),
-                Joining::Answered => None,
-            })
-            .collect();
+        let mut asked: Vec<(ChannelId, Why)> = Vec::new();
+        for (channel, joining) in &mut self.joining {
+            match joining {
+                Joining::Asked { why, .. } => asked.push((channel.clone(), *why)),
+                Joining::Answered { ended } => *ended = true,
+            }
+        }
         for (channel, why) in asked {
             self.joining.remove(&channel);
             if why != Why::Row {

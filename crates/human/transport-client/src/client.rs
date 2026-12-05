@@ -1615,9 +1615,18 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
     }
 
     /// The caller committed the row of a Join answered joined: the
-    /// channel is a row from now, joined by every later open.
-    pub fn join_committed(&mut self, channel: &ChannelId) {
-        self.channels.committed(channel);
+    /// channel is a row from now, joined by every later open. If the
+    /// session that answered the Join has ended since, the session held
+    /// now, which no open asked to join it, is asked here; a refusal of
+    /// it is a refused row (`refused_rows`), as an open's is
+    /// (`a_join_committed_after_a_reopen_is_joined_by_the_new_session`).
+    pub fn join_committed(&mut self, channel: &ChannelId, now: u64) {
+        if self.channels.committed(channel)
+            && let Some(session) = self.session.as_ref()
+        {
+            self.channels
+                .ask_rows(vec![channel.clone()], |c| membership(session, c, true), now);
+        }
     }
 
     /// The caller could not commit the row of a Join answered joined: the
