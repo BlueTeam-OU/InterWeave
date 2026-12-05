@@ -287,10 +287,15 @@ pub enum LeaveEnding {
         /// The posts it cancelled.
         cancelled: Vec<CancelledPost>,
     },
-    /// Nothing was changed: the store refused, the act was taken up past
-    /// its bound, or more posts were pending than the person was told
-    /// of. `LeaveFailed`, with Try again.
+    /// Nothing was changed: the store refused or the act was taken up past
+    /// its bound. `LeaveFailed`, with Try again leaving again with the
+    /// count the person was told.
     Failed,
+    /// Nothing was changed: more posts were pending than the person was
+    /// told of. `LeaveFailed`, with Try again counting again, so the
+    /// person is told the new count before anything is cancelled
+    /// (`a_leave_refused_for_more_pending_counts_again_on_try_again`).
+    MorePending,
 }
 
 /// What the person did on the Join page, a channel's line or a channel
@@ -1287,6 +1292,8 @@ impl Channels {
                 );
             }
             LeaveEnding::Failed => self.leave_failed(channel, told),
+            // The told count is stale: Try again asks for the counts.
+            LeaveEnding::MorePending => self.leave_failed(channel, None),
         }
     }
 }

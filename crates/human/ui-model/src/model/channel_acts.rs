@@ -884,6 +884,50 @@ mod tests {
         assert!(input(&mut closed, ChannelsInput::SnackbarTryAgain(id_closed)).is_empty());
     }
 
+    /// STATE.md A 2026-12-05: a Leave refused because more posts were
+    /// pending than the person was told of changes nothing, and its Try
+    /// again counts again rather than resending the stale count; the new
+    /// count opens the dialog. Mutation: `MorePending` mapped as `Failed`
+    /// -- Try again resends `told_pending: 2`.
+    #[test]
+    fn a_leave_refused_for_more_pending_counts_again_on_try_again() {
+        let mut model = UiModel::new();
+        model.channels_listed(vec![(id("x"), 1)], Vec::new());
+        let counts = LeaveCounts {
+            pending: 2,
+            ..LeaveCounts::default()
+        };
+        confirmed(&mut model, "x", counts);
+        model.leave_ended(&id("x"), &LeaveEnding::MorePending);
+        assert_eq!(model.leave_dialog(), None);
+        let snack = model.channel_snackbar().unwrap();
+        assert_eq!(snack.said.text, UiText::LeaveFailed);
+        assert!(snack.try_again);
+        assert_eq!(
+            model.channel_standing(&id("x")),
+            Some(ChannelStanding::Joined)
+        );
+        assert_eq!(
+            input(&mut model, ChannelsInput::SnackbarTryAgain(snack.id)),
+            vec![ChannelAct::CountLeave(id("x"))]
+        );
+        model.leave_counted(
+            &id("x"),
+            Some(LeaveCounts {
+                pending: 3,
+                ..LeaveCounts::default()
+            }),
+        );
+        assert!(model.leave_dialog().is_some());
+        assert_eq!(
+            input(&mut model, ChannelsInput::ConfirmLeave),
+            vec![ChannelAct::Leave {
+                channel: id("x"),
+                told_pending: 3
+            }]
+        );
+    }
+
     /// STATE.md A 2026-12-05: counts that cannot be read open no dialog;
     /// the Leave is refused with `LeaveFailed` and nothing changed, and its
     /// Try again counts again. Mutation: an unread count passing as the
