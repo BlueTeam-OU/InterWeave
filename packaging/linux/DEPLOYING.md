@@ -336,8 +336,8 @@ journal.
   a private overlay (ADR-0055 decision 5b) or at a forwarded public
   address (decision 5c). The mechanism is proved between two network
   namespaces on one host, not two machines, and no test crosses a
-  public path; the one public-path measurement is SPIKE-004's
-  public-VM row, below. The two-host check's
+  public path; the one public-path measurement this
+  repository holds is SPIKE-004's public-VM row, below. The two-host check's
   first figures are the fabric's, carried into decision 5c with the
   measurements not run there named beside them (A 2026-12-04), and this
   repository did not repeat them. The owner's acceptance of SPIKE-004's
