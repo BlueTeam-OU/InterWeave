@@ -9746,7 +9746,8 @@ not what these cases show.
   (`focus_goes_to_the_pages_title_when_the_overflow_is_left_empty`,
   `crates/human/ui-model/src/identity_default.rs`); no phone shows
   either.
-- The Keystore alias's failed retirement (acceptance 13's last run):
+- The Keystore alias's failed retirement (acceptance 13's
+  Android-only run at the alias):
   no seam fails it.
 - TalkBack (acceptance 23): waits on the accessibility tree (§21).
 - All ten cases against the relay as `main` holds it, at a named
