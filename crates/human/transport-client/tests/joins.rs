@@ -385,8 +385,8 @@ async fn a_join_never_answered_is_lost_and_left_at_its_bound() {
 /// counted, as `JoinRefusal::Lost` says: the close ends the Join before
 /// it commits what it was handed. A row's post handed back by the same
 /// close is committed (the control: the handback carries the posts).
-/// Mutation: `session_ended` moved after the close's hold -- the Join's
-/// post is a row and nothing is dropped.
+/// Mutation: `session_ended` keeping the Join admitted, its future dropped,
+/// until after the hold -- the Join's post is a row and nothing is dropped.
 #[tokio::test]
 async fn a_post_of_a_join_unanswered_at_the_close_is_dropped() {
     let (mut c, publisher, _, _) = setup(
