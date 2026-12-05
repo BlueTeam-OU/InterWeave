@@ -9589,9 +9589,10 @@ by name and none run by this note's writer.
   process ended between the turning off and the mark,
   `a_cut_after_each_point_leaves_what_the_next_start_reads`. The
   pre-cut record of 2026-12-03 (iv) says schema 16 for the human
-  store; a release cut from `main` after this date writes 17, and a
-  build that writes 16 refuses a v17 store as it refuses any newer
-  one.
+  store. At #838's merge (3e37e22e3) `main` wrote 17. It writes 18
+  since #841 (10660b11c, an identity's joined channels), so a release
+  cut from `main` as this note lands writes 18, and a build that writes
+  16 refuses a v17 or a v18 store as it refuses any newer one.
 - **Six questions ruled before the engine was written (2026-12-04).**
   rust-ui-dev-02 read STATE.md's second-mark sentences against what
   they were about to build and found six places the text could not be
