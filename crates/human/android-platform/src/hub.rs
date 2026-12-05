@@ -564,6 +564,28 @@ impl Hub {
         };
     }
 
+    /// Count an arrival for `identity` as a received message's update
+    /// counts it ([`Self::update`]), with no message and no store row:
+    /// the debug build's adb hook (`ARRIVE`) for the notice cases of
+    /// identities acceptance 16 and 17 on a phone whose profile trusts no
+    /// peer, so the relay and the platform's posting are the real ones
+    /// while nothing crossed a network. DEBUG BUILDS ONLY.
+    #[cfg(feature = "dev-stand-ins")]
+    pub fn arrival_hook(&self, identity: &EndpointId) {
+        self.count_arrival(identity);
+    }
+
+    /// A received message for `identity` is read in the window only while
+    /// it has focus AND shows this identity; an arrival for another
+    /// identity, with no window focused or with no front known, is a
+    /// notice (`an_arrival_with_no_front_known_is_counted`).
+    fn count_arrival(&self, identity: &EndpointId) {
+        let read_here = self.focused() && self.front().is_some_and(|f| f == *identity);
+        if !read_here {
+            self.notices.received(identity.as_str());
+        }
+    }
+
     /// A read the hold counts from: asked now.
     #[cfg(feature = "dev-stand-ins")]
     fn read_asked(&self, command: &Command) {
@@ -1698,14 +1720,7 @@ impl Hub {
         #[cfg(feature = "dev-stand-ins")]
         std::thread::sleep(self.read_held(&update));
         if matches!(update, Update::Received(_)) {
-            // Read in the window only while it has focus AND shows this
-            // identity; an arrival for another identity, with no window
-            // focused or with no front known, is a notice
-            // (`an_arrival_with_no_front_known_is_counted`).
-            let read_here = self.focused() && self.front().is_some_and(|f| f == *identity);
-            if !read_here {
-                self.notices.received(identity.as_str());
-            }
+            self.count_arrival(identity);
         }
         let commands = self.commands();
         if !commands.current(generation) {
@@ -2701,6 +2716,21 @@ mod tests {
         let _ = waiting(&hub);
         hub.set_focused(true);
         assert_eq!(waiting(&hub), vec![(other().as_str().to_owned(), 2)]);
+    }
+
+    /// The debug build's arrival hook counts as a received update does:
+    /// read in a focused window showing its identity, a notice for the
+    /// identity behind. Mutation: `arrival_hook` calling
+    /// `notices.received` directly, past `count_arrival`, fails the first
+    /// assertion.
+    #[test]
+    fn the_arrival_hook_counts_as_a_received_update_counts() {
+        let (hub, _) = two_held();
+        hub.set_focused(true);
+        hub.arrival_hook(&me());
+        assert_eq!(hub.notices().wait_change(std::time::Duration::ZERO), None);
+        hub.arrival_hook(&other());
+        assert_eq!(waiting(&hub), vec![(other().as_str().to_owned(), 1)]);
     }
 
     /// A focused window shows the identity in front, so an arrival for

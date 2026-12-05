@@ -706,6 +706,39 @@ extern "system" fn Java_org_interweave_human_DebugHooks_refuseWrites<'caller>(
     .resolve::<ThrowRuntimeExAndDefault>();
 }
 
+/// `DebugHooks.arrive(identity)`, the debug build's adb hook for the
+/// notice cases of identities acceptance 16 and 17 on a phone: an arrival
+/// for the identity whose key `identity` names, counted as a received
+/// message is (the hub's `arrival_hook`), with no message. A text that is
+/// no derived key counts nothing and says so. Debug only, as
+/// [`Java_org_interweave_human_DebugHooks_refuseNextStoreOpen`].
+#[cfg(feature = "dev-stand-ins")]
+#[allow(
+    unsafe_code,
+    reason = "the JVM finds a native method by its unmangled name"
+)]
+#[unsafe(no_mangle)]
+extern "system" fn Java_org_interweave_human_DebugHooks_arrive<'caller>(
+    mut env: EnvUnowned<'caller>,
+    _class: JClass<'caller>,
+    identity: JString<'caller>,
+) {
+    env.with_env(|env| -> Result<(), jni::errors::Error> {
+        let identity = identity.try_to_string(env)?;
+        match interweave_transport_api::EndpointId::parse_derived(identity) {
+            Ok(id) => {
+                ServiceHost::global().hub().arrival_hook(&id);
+                log("arrival hook: an arrival counted");
+            }
+            Err(e) => log(&format!(
+                "arrival hook: no identity's key ({e}); nothing counted"
+            )),
+        }
+        Ok(())
+    })
+    .resolve::<ThrowRuntimeExAndDefault>();
+}
+
 /// `DebugHooks.refuseNextIdentity()`, the debug build's adb hook for K1
 /// raised over a screen (identity note section 10 item 15): the next
 /// start answers `RecoveryRequired` as for a key the platform invalidated,
