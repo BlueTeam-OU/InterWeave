@@ -103,7 +103,7 @@ first host's account, outside the repository.
 | 1. Declared only with the server role on, port compared, IP not | Exercised on its accepting side only: a declaration whose IP is the forward's and whose port is the listen port was accepted. The refusals are not exercised here; they are the tests #796 added. |
 | 2. Served: hop offered while held, a reservation carries it; never verified-public evidence; status names it declared | **Measured**: hop offered in B and not in A, the only difference the declaration; the reservation's circuit address is the declared one; the relay's `direct_inbound` stayed `unknown` for nine hours; status said `source: "declared"`. |
 | 3. Advertises nothing by itself | **Not measured.** The client and dialer were given the relay's address by configuration, so nothing here could tell whether the relay advertised it. |
-| 4. Withheld on its own fresh failure evidence while not verified | **Not exercised**: the relay ran no AutoNAT client and no outside probe server exists for it, so no evidence about the declared address existed to withhold on. `withheld: false` throughout is the absence of evidence, not a test of the rule. |
+| 4. Withheld on its own fresh failure evidence while not verified | **Not exercised**: the relay's AutoNAT client (always on) had no eligible server, since it dialled no peer offering the server protocol (AUTONAT.md §3), and no outside probe server exists for it, so no evidence about the declared address existed to withhold on. `withheld: false` throughout is the absence of evidence, not a test of the rule. |
 | 5. No admission change | **Not measured.** No unauthorized peer was tried, and the relay records no per-peer count, so nothing shows who else asked during nine hours on a public port, or what they were answered. |
 
 ## What was not measured
@@ -118,7 +118,7 @@ first host's account, outside the repository.
 - **AutoNAT, positively.** No public-addressed peer asked the relay's
   AutoNAT server, so its `verified` side was never reached. Both peers
   on the first host (behind NAT) asked: the client by its
-  `static_servers`, the dialer with no `autonat` block, its client being on by default
+  `static_servers`, the dialer with no `autonat` block, its client being always on
   (`autonat.client.enabled: literal[true]` in the config schema), because
   the crate asks any connection this profile dialled whose remote
   advertises the server protocol (AUTONAT.md §3), and the dialer
