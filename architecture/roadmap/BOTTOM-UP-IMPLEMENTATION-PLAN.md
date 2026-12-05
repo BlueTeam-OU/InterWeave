@@ -9708,9 +9708,15 @@ account had cancelled the identities' notifications under it
 (d97158827); a notification the relay
 cancelled is posted again, and a skip records what it skipped
 (0954c249d). `post()`'s doc on `main` states the rule as those left
-it; the wait is unchanged. The opening case gained the assertion that
-a tap on the summary cancels no identity's notification, the two
-alert cases another way of counting an alert from the log, and a tenth case was written,
+it; the wait is unchanged. The opening case gained a check that,
+once the window has focus again after the tap on the collapsed group,
+the other identity's notification, still counting one, and the summary
+are posted and the front identity's is gone. An assertion on what is
+posted between the tap and that read was added (d97158827) and then
+removed (8c25c63ac), so no case tells a tap that cancels the front
+identity's notification from the read that withdraws it. The two
+alert cases gained another way of counting an alert from the log, and
+a tenth case was written,
 `a_dismissed_childs_identity_stays_dismissed_until_its_own_news`.
 `post()`'s doc names those four as "Run on the A40 (2026-12-05)", and
 neither the tree nor #840's record says which commit that run
