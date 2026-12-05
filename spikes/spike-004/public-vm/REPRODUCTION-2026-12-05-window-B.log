@@ -1,5 +1,5 @@
 # Window B: the same relay restarted with its forward declared.
-# Pair 1 (listen 0.0.0.0): DCUtR upgraded the circuit to a same-host direct connection.
+# Pair 1 (listen 0.0.0.0): the peers ended on a same-host direct connection (attributed to DCUtR; not logged).
 
 ===== relay: window A second read, the swap, window B first read (relay-read-A2-B1.txt)
 ## 2026-12-05T10:22:52Z ← REPLY 01a245ba-5e19-73a9-8487-d3990d892c10 (re 01a245b3-80b1-71a7-82da-d178eebe2e91)

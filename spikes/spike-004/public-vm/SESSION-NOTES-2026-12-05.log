@@ -1,7 +1,7 @@
 # Reads taken in the session's console and not saved by side.sh; copied
 # here verbatim from the session's tool output, 2026-12-05.
 
-===== window A, ~10:15Z: TCP to the relay's forward (ss -tnp | grep <port>)
+===== window A, ~10:15Z: TCP to the relay's forward (ss -tnp | grep <RELAY-PORT>)
 ESTAB 0      0         <CLIENT-HOST-LAN-IP>:47312  <RELAY-PUBLIC-IP>:<RELAY-PORT> users:(("transport-daemo",pid=1911330,fd=14))
 ESTAB 0      0         <CLIENT-HOST-LAN-IP>:53578  <RELAY-PUBLIC-IP>:<RELAY-PORT> users:(("transport-daemo",pid=1910774,fd=14))
 (pid 1911330 is s4dialer, dialling from its listen port; pid 1910774 is s4client)

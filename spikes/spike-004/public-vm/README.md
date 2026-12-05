@@ -18,7 +18,10 @@ measured.
 transcript was redacted by placeholder before it was committed:
 `<RELAY-PUBLIC-IP>`, `<RELAY-PORT>`, `<CLIENT-HOST-LAN-IP>`,
 `<relay-host>`, `<client-host>`, `<throwaway-account>`,
-`<host-operator>`, `<client-account>`. PeerIds are kept: they are public, they tie the
+`<host-operator>`, `<client-account>`, and `<kit>` for the first
+host's directory of binaries and profiles; a home directory is shown
+as `~` and a runtime directory as `$XDG_RUNTIME_DIR`, including in
+lines a command printed with the path expanded. PeerIds are kept: they are public, they tie the
 transcripts together, and the relay's key was minted on the second
 host and deleted with the account's profile.
 
@@ -113,8 +116,13 @@ first host's account, outside the repository.
   built to refuse it. The wild hole-punch rate stays the phase-B
   deferral it was.
 - **AutoNAT, positively.** No public-addressed peer asked the relay's
-  AutoNAT server, so its `verified` side was never reached. The client
-  (behind NAT) asked: the relay's log holds
+  AutoNAT server, so its `verified` side was never reached. Both peers
+  on the first host (behind NAT) asked: the client by its
+  `static_servers`, the dialer with no `autonat` configuration, because
+  the crate asks any connection this profile dialled whose remote
+  advertises the server protocol (AUTONAT.md §3), and the dialer
+  dialled the relay. The relay's log names no peer, so its asks cannot
+  be split between the two. It holds
   `libp2p_autonat::v2::server::handler::dial_request: inbound request
   handle timed out` warnings (10 s, the crate's bound), ten in window A
   and eighteen in window B, in pairs at growing gaps, the last at
