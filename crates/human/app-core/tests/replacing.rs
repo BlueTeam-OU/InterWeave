@@ -1898,8 +1898,52 @@ async fn a_kept_settle_of_the_first_is_not_owed_again_by_a_list_this_run() {
     assert_eq!(adds(&device), 2, "a press settles it");
 }
 
+/// STATE.md A 2026-12-05 (ii): the exception lasts as long as the lack a
+/// kept settle left. It ends when a settle of the record answers `added`
+/// -- a Replace pressed here -- and when a list holds the new identity
+/// with nobody pressing; a later removal of the new identity outside the
+/// client is a new lack, which the next list moment owes its settle.
+/// Mutations: the pair not taken out at `added` -- the first case sends
+/// no add after the removal; the list not ending it -- the second case
+/// sends none.
+#[tokio::test]
+async fn a_kept_record_is_owed_again_once_its_lack_ended() {
+    for pressed in [true, false] {
+        let (device, mut roster, new, _, _) =
+            marked_settle(vec![Err(TransportError::Internal)]).await;
+        let c = device.added(0);
+        let adds = |device: &Device| {
+            device
+                .log
+                .count(|s| matches!(s, Step::Added { endpoint, .. } if endpoint == &new))
+        };
+        if pressed {
+            let told = act(&mut roster, replace(&human(), 0), 30).await;
+            assert_eq!(
+                states(&told, &human()).last(),
+                Some(&ReplaceState::ReplacedBy { new: new.clone() }),
+                "{told:?}"
+            );
+        } else {
+            // The add took effect after all: a list shows the identity.
+            device.script(|s| s.listed = listed_first(false, &[c.clone(), new.clone()]));
+            let _ = act(&mut roster, turn(&human(), true), 30).await;
+            let _ = turns(&mut roster, 60, 20).await;
+        }
+        // Removed outside the client: the list lacks it again.
+        device.script(|s| s.listed = listed_first(false, std::slice::from_ref(&c)));
+        let before = adds(&device);
+        let mut told = act(&mut roster, turn(&human(), true), 100).await;
+        told.extend(turns(&mut roster, 140, 20).await);
+        assert!(
+            adds(&device) > before,
+            "pressed {pressed}: the new lack's settle sent its add: {told:?}"
+        );
+    }
+}
+
 /// STATE.md A 2026-12-05 is per record ("unless a settle of that row has
-/// already ended in this run with the row kept"): after a kept settle of
+/// ended in this run of the app with the row kept"): after a kept settle of
 /// one record of the first identity, that record discarded by a press
 /// and the first identity replaced again, the new record -- never
 /// settled -- is owed its settle by a list that lacks its new identity.

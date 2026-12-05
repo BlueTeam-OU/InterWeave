@@ -189,11 +189,16 @@ pub(super) struct Replacing<A> {
     /// The first turn's settle moment is past.
     started: bool,
     /// Records, as their old and new identities, a settle of which ended
-    /// in this run with the record kept (its add not known). A list that
-    /// lacks the new identity owes that record of the first identity no
-    /// further settle in this run: only a Replace pressed and the app's
-    /// next open settle it (STATE.md A 2026-12-05;
+    /// with the record kept (its add not known), for as long as the lack
+    /// that settle left: while lists go on lacking the new identity, they
+    /// owe that record of the first identity no further settle, and a
+    /// Replace pressed and the app's next open settle it (STATE.md A
+    /// 2026-12-05 (ii);
     /// `a_kept_settle_of_the_first_is_not_owed_again_by_a_list_this_run`).
+    /// A record leaves the set when a settle of it ends otherwise --
+    /// added, the new key missing, or discarded -- and when a list holds
+    /// its new identity: a later lack is a new one, which a list owes its
+    /// settle (`a_kept_record_is_owed_again_once_its_lack_ended`).
     /// Keyed by the record, not the old identity: a later record of the
     /// same old identity, made after this one was discarded, has had no
     /// settle and is owed one
@@ -243,8 +248,14 @@ impl<A> Replacing<A> {
         }
     }
 
-    /// Whether a settle of the record of `old` by `new` ended in this
-    /// run with the record kept.
+    /// Every kept record whose new identity `listed` holds leaves the
+    /// set: its lack ended.
+    pub(super) fn listed_ends_kept(&mut self, listed: impl Fn(&EndpointId) -> bool) {
+        self.kept.retain(|(_, new)| !listed(new));
+    }
+
+    /// Whether a settle of the record of `old` by `new` ended with the
+    /// record kept, its lack not ended since.
     pub(super) fn kept(&self, old: &EndpointId, new: &EndpointId) -> bool {
         self.kept.contains(&(old.clone(), new.clone()))
     }
@@ -675,8 +686,17 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
                 if fresh && matches!(outcome, ReplaceOutcome::Registered { .. }) {
                     reached(ReplacePoint::Added);
                 }
-                if let (false, ReplaceOutcome::Unknown { new }) = (fresh, &outcome) {
-                    self.replacing.kept.insert((old.clone(), new.clone()));
+                if !fresh {
+                    match &outcome {
+                        ReplaceOutcome::Unknown { new } => {
+                            self.replacing.kept.insert((old.clone(), new.clone()));
+                        }
+                        ReplaceOutcome::Registered { new, .. }
+                        | ReplaceOutcome::NewKeyMissing { new } => {
+                            self.replacing.kept.remove(&(old.clone(), new.clone()));
+                        }
+                        ReplaceOutcome::Failed => self.replacing.kept.retain(|(o, _)| o != &old),
+                    }
                 }
                 if marked {
                     return self.settled_marked(&old, outcome);
