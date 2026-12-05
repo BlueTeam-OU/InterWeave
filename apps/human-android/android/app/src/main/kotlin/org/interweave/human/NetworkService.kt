@@ -587,7 +587,7 @@ class NetworkService : Service() {
             if (Native.noticesCurrent(relay)) {
                 for (tag in noticesPosted) {
                     manager.cancel(tag, MESSAGES_ID)
-                    noticesCancelled.add(tag)
+                    if (tag != SUMMARY_TAG) noticesCancelled.add(tag)
                 }
                 noticesPosted.clear()
                 noticesDrawn.clear()
@@ -681,7 +681,7 @@ class NetworkService : Service() {
         }
         for (tag in before - now) {
             manager.cancel(tag, MESSAGES_ID)
-            noticesCancelled.add(tag)
+            if (tag != SUMMARY_TAG) noticesCancelled.add(tag)
         }
         noticesPosted.clear()
         noticesPosted.addAll(now)
@@ -870,8 +870,9 @@ class NetworkService : Service() {
          * The identity notifications this process cancelled and has not
          * posted since: the system may still list one whose cancel is on
          * its way, which [post] then does not take as shown. One entry
-         * per tag this process withdrew and has not posted again (the
-         * identities' keys and the summary's); under [noticeLock].
+         * per identity's tag this process withdrew and has not posted
+         * again (the summary's is not compared as shown, so not kept); under
+         * [noticeLock].
          */
         private val noticesCancelled = HashSet<String>()
 
