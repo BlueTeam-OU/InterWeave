@@ -713,11 +713,17 @@ already knows**:
   starts, §5.4). A record that names the first identity, its second
   mark set or not, is also settled at any moment the app reads the
   endpoint list (its start, a reconnection, the list opened, the end
-  of a Turn on, a Turn off or a Make default), until a settle of that
-  record ends in this run of the app with the record kept. After that,
-  only Replace and the next open settle it, and a reconnection does
-  not start the count again (`STATE.md`, A 2026-12-05; architect-cto's
-  REPLY 01a24480-7424 to rust-ui-dev-02's QUESTION 01a2447e-47cf). A
+  of a Turn on, a Turn off or a Make default), except after a settle
+  of that record has ended in this run of the app with the record
+  kept, for as long as no list read since has held the new identity.
+  During that exception only Replace and the next open settle it, and
+  a reconnection does not end it. It ends once a settle ends with the
+  new identity added or a list holds the new identity, so a later
+  removal outside the app is seen by the next list moment: with no
+  press, at most one add is sent each time the list lacks the new
+  identity (`STATE.md`, A 2026-12-05 and A 2026-12-05 (ii);
+  architect-cto's REPLY 01a24480-7424 and INFO 01a24494-8d7d, on
+  rust-ui-dev-02's QUESTIONs 01a2447e-47cf and 01a24490-7a2a). A
   list moment is needed because a finished replacement's page offers
   no Replace, so a new identity removed outside the app while it runs
   is seen only by a list. A record that names an added identity keeps
@@ -1386,7 +1392,8 @@ make it (§11).
 record's second mark set, the new identity removed outside the app;
 `STATE.md`, A 2026-12-04; rust-ui-dev-02's QUESTION 01a241f4-a68f).
 At the moments §5.3 gives a record that names the first identity (a
-list moment, until a settle has kept the record in this run; the
+list moment, except while the list goes on lacking the new identity
+after a settle has kept the record; the
 app's next open; Replace pressed on the first identity), the record
 is settled as §5.3 settles any record whose new identity the list
 lacks. While it settles, the first identity's
@@ -1443,8 +1450,9 @@ decides what the first identity's page shows:
   names the old identity, Replace opens no dialog). Turn on stays offered while the
   identity is off, and Turn off keeps its Undo, as §5.4 offers them
   once the mark is set: neither depends on the new identity. A settle
-  withdraws that Undo (above); once a settle has kept the record, no
-  list moment starts another in this run (§5.3).
+  withdraws that Undo (above); while the list goes on lacking the new
+  identity after a settle has kept the record, no list moment starts
+  another (§5.3).
 
 This case does not cover a new identity that is in the list again
 but whose key file is missing (an add applied late): no settle runs,
@@ -2281,7 +2289,7 @@ blocked.
     again. Again with the first identity on: Turn off chosen in
     `KeyReplaceUnknown` shows `ConfirmIdentityOff` with no Undo, focus
     on the page title (§8), and no Turn on; that Turn off's end is a
-    list moment and no settle has kept the record in this run, so it
+    list moment and no settle has kept the record yet, so it
     settles the record (§5.3): the seam counts a second add, and the
     block shows `KeyReplacing` until the settle ends. With that add's
     answer lost too, `KeyReplaceUnknown` shows again, and a
