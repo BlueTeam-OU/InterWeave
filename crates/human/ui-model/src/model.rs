@@ -870,8 +870,9 @@ pub struct UiModel {
     bounds: Bounds,
     /// The user identities held and the one in front (plan §30 step 1).
     identities: Identities,
-    /// The channels this identity joined, and its Join and Leave.
-    channels: crate::channels::Channels,
+    /// The channels this identity joined, and its Join and Leave: boxed,
+    /// as a root holds the model inline in every future it awaits.
+    channels: Box<crate::channels::Channels>,
 }
 
 impl Default for UiModel {
@@ -924,7 +925,7 @@ impl UiModel {
             rows_not_shown: 0,
             bounds: Bounds::default(),
             identities: Identities::new(),
-            channels: crate::channels::Channels::default(),
+            channels: Box::default(),
         }
     }
 
