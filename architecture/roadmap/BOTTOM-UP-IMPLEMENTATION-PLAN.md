@@ -9037,7 +9037,8 @@ what the batch builds and what it leaves.
   for the first identity on the desktop until they land, and holds
   exit gate (a) open as step 2 says. (The first two landed with #830,
   on `main` at 587c92f95; the note of 2026-12-04 in the census below.
-  The first identity's arm of the replacement is still owed.)
+  The first identity's arm of the replacement was still owed then;
+  on the desktop it landed with #838, the note of 2026-12-05 below.)
 
 **2026-12-02, the close census: the exit gate read against `main` at
 74ecb54c8.** By architect-cto on the owner's word of that day, that
@@ -9451,7 +9452,8 @@ ports without a retry. The command line
 turning off an added identity that is not the default while another
 stays on is the rule, not a gap. *Still not built of the bullet's
 subject:* the first identity's arm of the replacement, which no
-longer waits on Turn off and is rust-ui-dev-02's next. As this note
+longer waits on Turn off and is rust-ui-dev-02's next (built on the
+desktop by #838, the note of 2026-12-05 below). As this note
 was written Turn off on Android was not built either
 (rust-ui-dev-01, the note of 2026-12-03).
 
@@ -9476,6 +9478,140 @@ a review of #837 found eight at bf4a5a28b, in `view_side.rs` and
 first identity turned off and never removed, listed as off" clause
 is unproved on Android, and built there by inheritance, not by a
 decision of that surface.
+
+**2026-12-05, the first identity's replacement is built on the
+desktop.** #838 (rust-ui-dev-02's j205, on `main` at 3e37e22e3)
+overtakes the last item of the "Owed before this stage closes" line in
+the note of 2026-12-02 on the replacement, that note's bullet "The
+first identity on the desktop: Replace is held", and the "Still not
+built" line of the note of 2026-12-04; each reads as history from this
+date, for the desktop. The records are STATE.md's replacement
+paragraph (A 2026-12-04, A 2026-12-04 (ii), A 2026-12-05 and
+A 2026-12-05 (ii)) and ADR-0067 decision 5 (A 2026-12-04); this note
+says what was built, what was ruled while it was built, and what it
+leaves. Read by architect-cto on `main` at 3e37e22e3, each test found
+by name and none run by this note's writer.
+
+- **What a person gets.** The first identity's page offers Replace,
+  where it is the one identity held as well. The replacement's last
+  step turns the first identity off and removes nothing; its page then
+  says which identity replaced it and offers Turn on, and no Replace
+  and no Finish. End to end over the shipped daemon:
+  `replacing_the_first_identity_turns_it_off_and_turn_on_brings_it_back`
+  (`tests/desktop-e2e/tests/human_app/replacing_first.rs`); headless,
+  `replacing_the_first_identity_alone_turns_it_off_and_switches_to_the_new_one`
+  and `a_desk_opened_after_it_shows_replaced_by_and_offers_turn_on`
+  (`apps/human-desktop/tests/replacing.rs`).
+- **The second mark is the store's column `turned_off`, schema v17.**
+  The mark the note of 2026-12-03 (iii) asked for: a column of every
+  replaces row, written unset by the migration and set by one call,
+  once the turning off is answered
+  (`crates/human/store/tests/replacement.rs`:
+  `a_v16_store_gains_the_second_mark_unset_and_keeps_its_records`,
+  `the_second_mark_holds_zero_or_one_and_nothing_else`,
+  `a_v16_store_read_only_reads_the_second_mark_unset`,
+  `the_second_mark_is_set_by_its_call_alone`). The engine's side, in
+  `crates/human/app-core/tests/replacing.rs`:
+  `replacing_the_first_turns_it_off_marks_and_keeps_the_record`,
+  `finish_of_the_first_by_its_three_cases` (STATE.md's three: found on
+  and marked, found on and unmarked, found off and unmarked),
+  `no_turn_on_of_the_first_while_its_record_is_unmarked`, and the
+  process ended between the turning off and the mark,
+  `a_cut_after_each_point_leaves_what_the_next_start_reads`. The
+  pre-cut record of 2026-12-03 (iv) says schema 16 for the human
+  store; a release cut from `main` after this date writes 17, and a
+  build that writes 16 refuses a v17 store as it refuses any newer
+  one.
+- **Six questions ruled before the engine was written (2026-12-04).**
+  rust-ui-dev-02 read STATE.md's second-mark sentences against what
+  they were about to build and found six places the text could not be
+  met (REPLY 01a23fd1-7f27); each is in the records above and none is
+  restated here. What they change for a reader of the earlier notes:
+  the new identity takes the default only where the first identity
+  holds it when that step runs
+  (`a_third_identity_stays_the_default_and_the_first_is_still_turned_off`),
+  where the note of 2026-12-03 (iii) says the new identity "keeps the
+  default" it means whatever default it has; a finished replacement
+  whose new identity was removed outside the client is settled as any
+  record is, and where the add is refused the record is discarded and
+  the first identity is offered Replace again, told of no failure
+  (`a_marked_record_whose_new_identity_is_gone_is_discarded_and_offered`);
+  a settle copies no trust; the new identity of a finished record may
+  itself be replaced, so "no second replacement" in that note holds
+  for the first identity and for the new identity of an unfinished
+  record alone; and an unset mark is not always an offer to finish.
+- **Two more, on its reviews (2026-12-05).** A record naming the first
+  identity whose new identity the list lacks is owed a settle at any
+  moment the client reads the endpoint list, an added identity's
+  record keeping its two moments; and that stops once a settle has
+  ended with the record kept, until the lack ends (the add answered,
+  a press, or a list that holds the identity), so that an add nobody
+  asked for is sent once for each lack and not after every Turn or
+  Make default
+  (`a_kept_settle_of_the_first_is_not_owed_again_by_a_list_this_run`,
+  `a_kept_record_is_owed_again_once_its_lack_ended`,
+  `a_list_that_holds_the_new_identity_ends_the_lack_whatever_the_store`).
+  The page of a kept record says the answer is not known and offers
+  Replace as the re-check
+  (`a_marked_settle_not_known_is_replaced_by_unknown_and_replace_settles_it`).
+- **Steps 4 and 5 refuse every other change, for an added identity's
+  replacement too.** While a replacement waits on its change of the
+  default (step 4) or on the first identity's turning off (step 5), a
+  Make default and a Turn on or off are refused for every identity,
+  one change at a time; a Turn of an identity the running replacement
+  names is refused at every step. This is new behaviour of the added
+  identity's replacement, which #838 did not otherwise change. A
+  Replace is not refused because a Turn runs: the first identity's
+  then ends unfinished at step 5
+  (`a_turn_or_make_default_is_refused_while_the_first_is_turned_off`,
+  `a_replace_of_the_first_while_its_turn_waits_ends_unfinished_at_step_five`).
+  The first case asks during step 5 and step 1; no case was found that
+  asks a Make default or a Turn while step 4 waits.
+- **A root says whether it replaces the first identity, and only the
+  desktop does.** The roster refuses the first identity's Replace
+  unless its composition root asked for it, and the model offers none
+  unless told (`a_root_that_does_not_replace_the_first_offers_it_no_replace`,
+  `crates/human/ui-model/src/identity_replace.rs`). Android's root
+  asks for neither, so on Android the first identity whose key is lost
+  keeps `KeyNoNewKey` and no action, by that switch and not by a gap.
+- **The confirmation's two channel clauses.** The one for the
+  configuration's channels (the note of 2026-12-03 (ii), as (iii)
+  reworded it) is built with this change
+  (`the_first_identitys_dialog_says_desired_only_with_channels`, the
+  same file). The one for the old identity's stored joins is not in
+  the tree as this note is written.
+
+*Not proved by these,* by #838's own account and found in no test
+here: a turning off that is refused or lost, end to end (the engine's
+`a_turning_off_refused_or_not_known_leaves_it_unfinished_and_unmarked`
+is its one case); the first identity turned off and on from outside
+the app between two runs of it; and anything on Android or with a
+screen reader, the end-to-end case driving the desktop's accessibility
+tree and no reader. *Carried from #838's reviews:* a re-check the
+person did not start closes a dialog open on an identity and asks for
+no focus, where focus goes being the design's to say; a new identity a
+list shows after a kept re-check is not held by the roster until the
+next start, the page naming it all the same; a Finish that ends with
+the new key missing and was never drawn as running moves no focus
+(older than #838). *Still owed before this stage closes:* the
+replacement on Android (the design's §5 offers it there once Add and
+Remove are built in the Android app, which they are since #811 and
+#836, and on the first identity once Turn off and a start with the
+first identity off are built there too; rust-ui-dev-01's surface,
+which this note assigns to no one). The first identity is offered
+none there, by the switch above. Whether an added identity's Replace
+reaches a person on Android was not read by this note's writer:
+#838's description says the replacement is refused there, Android's
+roster holds the add factory a replacement's first step needs, and no
+test under the Android crates names a replacement; asked of
+rust-ui-dev-01 with this note. Until it is built and tested there the
+§13 replacement bullet is met on the desktop alone. Also owed: the
+refused-replacement notice and the stored-joins clause, which
+ux-designer's open questions hold; and the design's own text, which
+`main` holds at an earlier state than the one #838 was built against
+(#835, open as this note is written), so that until it merges a
+reader of `design/2026-10-24-identity-key.md` §5 on `main` does not
+find what the build draws.
 
 ### Record
 
