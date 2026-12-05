@@ -9694,7 +9694,7 @@ its count on its one notification, and a switch to it clearing its
 notification and the summary (all three in the first case named
 below); news to the other with the first in front again after a
 switch back, read as three notifications posted, the shade holding
-focus as the news arrives (the third case);
+focus as the news arrives (the opening case, the third);
 the last one dismissed taking the summary;
 a notification opening its identity and the collapsed group opening
 the switcher
