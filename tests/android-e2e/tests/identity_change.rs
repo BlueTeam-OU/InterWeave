@@ -964,10 +964,14 @@ fn app_focused() -> bool {
         .any(|l| l.contains("mCurrentFocus") && l.contains(&format!("{PACKAGE}/")))
 }
 
-/// The shade's nodes by uiautomator, read through a file on the phone.
-/// The shade's nodes of InterWeave's own notifications, and no other
-/// app's: the shade holds the person's other notifications, whose text no
-/// case reads, matches or prints ([`ours`]).
+/// The shade's nodes of InterWeave's own notifications, read through a
+/// file on the phone by uiautomator. What reaches the host from the shade
+/// is the whole screen's nodes, read in this function and cut to
+/// InterWeave's own by [`ours`] before any case matches or prints them;
+/// the person's other notifications' text is never matched or printed.
+/// From the notification service only this app's records come
+/// ([`NOTICE_DUMP`]), so a dump cut short, whose panic prints all it got
+/// (`platform::dump_ended`, not this file's), holds no other app's text.
 fn shade_nodes() -> Vec<UiNode> {
     platform::shell(&["uiautomator", "dump", UI_DUMP]);
     let xml = platform::shell(&["cat", UI_DUMP]);
@@ -1037,24 +1041,56 @@ fn logcat() -> String {
 
 // --- the notification records -------------------------------------------
 
-/// The app's posted notices of waiting messages: from each
-/// `NotificationRecord(` to the next, by package and id.
+/// The app's posted notices of waiting messages, by package and id; only
+/// this app's records come off the phone ([`NOTICE_DUMP`]).
 fn notices() -> Vec<Notice> {
-    let dump = platform::dump(&["notification", "--noredact"]);
+    let dump = platform::dump(&NOTICE_DUMP);
     notice_records(&dump)
         .iter()
         .map(|r| parse_notice(r))
         .collect()
 }
 
-/// What `NotificationRecord.dump` prints, one record per element, the
-/// text after `NotificationRecord(`. A cut dump panics in `platform::dump`
-/// and never reads as no notice.
+/// The dump's arguments: `dumpsys notification --noredact p <package>`
+/// prints only that package's records, so no other app's notification
+/// text reaches the host, in a record read or in the panic of a dump cut
+/// short, which prints the whole of what came (measured on the A40,
+/// 2026-12-05: the filtered dump holds no other package).
+const NOTICE_DUMP: [&str; 4] = ["notification", "--noredact", "p", PACKAGE];
+
+/// What `NotificationRecord.dump` prints, one record per element: the
+/// text after `NotificationRecord(` up to the end of its own block. A
+/// record is this app's id-2 notice by its OWN first line (an archived
+/// `StatusBarNotification(` line or another record's text further down
+/// is not its), and its block ends at a blank line, a line that is not
+/// indented, a following `StatusBarNotification(` or `NotificationRecord(`
+/// or a section header (a line ending in `:` with no `=`). A cut dump
+/// panics in `platform::dump` and never reads as no notice.
 fn notice_records(dump: &str) -> Vec<String> {
+    let own = format!("pkg={PACKAGE} ");
     dump.split("NotificationRecord(")
         .skip(1)
-        .filter(|r| r.contains(&format!("pkg={PACKAGE} ")) && r.contains(NOTICE_ID))
-        .map(str::to_owned)
+        .filter_map(|chunk| {
+            let (first, rest) = chunk.split_once('\n').unwrap_or((chunk, ""));
+            if !(first.contains(&own) && first.contains(NOTICE_ID)) {
+                return None;
+            }
+            let mut record = first.to_owned();
+            for line in rest.lines() {
+                let trimmed = line.trim();
+                let header = trimmed.ends_with(':') && !trimmed.contains('=');
+                if trimmed.is_empty()
+                    || !line.starts_with(char::is_whitespace)
+                    || trimmed.starts_with("StatusBarNotification(")
+                    || header
+                {
+                    break;
+                }
+                record.push('\n');
+                record.push_str(line);
+            }
+            Some(record)
+        })
         .collect()
 }
 
@@ -1546,6 +1582,44 @@ fn a_notification_record_is_read_by_tag_visibility_title_and_subtext() {
     assert_eq!(summary.vis.as_deref(), Some("PUBLIC"));
     assert_eq!(summary.title.as_deref(), Some("New messages"));
     assert_eq!(summary.subtext, None, "the summary names no one");
+}
+
+/// A dump with another app's record last and an archived line naming this
+/// app's id-2 notice after it: the other app's record is not ours, and
+/// the archived line is no part of any record.
+#[test]
+fn another_apps_record_is_no_record_of_ours_whatever_follows_it() {
+    let dump = concat!(
+        "  Notification List:\n",
+        "    NotificationRecord(0x1: pkg=org.interweave.human user=UserHandle{0} id=2 tag=abc importance=3 key=k1: Notification(channel=messages vis=SECRET))\n",
+        "      extras={\n",
+        "        android.title=String (New message)\n",
+        "      }\n",
+        "    NotificationRecord(0x2: pkg=other.app user=UserHandle{0} id=7 tag=null importance=3 key=k2: Notification(channel=x vis=PRIVATE))\n",
+        "      extras={\n",
+        "        android.title=String (Private text)\n",
+        "      }\n",
+        "  Archived notifications:\n",
+        "    StatusBarNotification(pkg=org.interweave.human user=UserHandle{0} id=2 tag=old key=k3: Notification(channel=messages))\n",
+    );
+    let records = notice_records(dump);
+    assert_eq!(records.len(), 1, "{records:#?}");
+    assert!(records[0].contains("android.title=String (New message)"));
+    assert!(
+        !records[0].contains("Private text") && !records[0].contains("other.app"),
+        "another app's text is no part of ours: {records:#?}"
+    );
+    let last = "NotificationRecord(0x2: pkg=other.app user=0 id=7 tag=null key=k2: N())\n  extras={\n  }\nArchived notifications:\n  StatusBarNotification(pkg=org.interweave.human id=2 tag=old)\n";
+    assert!(notice_records(&format!("  {last}")).is_empty());
+}
+
+/// The dump asks the phone for this app's records alone.
+#[test]
+fn the_notification_dump_is_filtered_to_this_package() {
+    assert_eq!(
+        NOTICE_DUMP,
+        ["notification", "--noredact", "p", "org.interweave.human"]
+    );
 }
 
 #[test]
