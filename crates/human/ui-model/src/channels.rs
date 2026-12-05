@@ -4,7 +4,11 @@
 //! `architecture/clients/human/STATE.md`, "An identity's joined
 //! channels"): what the person typed on the Join page, read as a
 //! `ChannelId` the transport would take, or refused with the first fault
-//! the design names.
+//! the design names; and where each channel stands for the identity whose
+//! model this is, which the Chats list, a conversation's line in its
+//! composer's place, its overflow and its Details read.
+
+use std::collections::{BTreeMap, BTreeSet};
 
 use interweave_transport_api::ChannelId;
 use unicode_segmentation::UnicodeSegmentation;
@@ -134,6 +138,236 @@ pub fn typed(text: &str) -> Result<ChannelId, IdProblem> {
 /// A byte the grammar takes past the first.
 const fn allowed(b: u8) -> bool {
     b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b':' | b'/' | b'-')
+}
+
+/// Where a channel stands for the identity whose model this is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChannelStanding {
+    /// A stored join holds it, and the session did not refuse it.
+    Joined,
+    /// A stored join holds it, and the session refused it at its open or
+    /// after (§8): `ChannelNotJoinedNow` on its row.
+    NotJoinedNow,
+    /// The configuration's (`channels.desired`), the first identity's
+    /// alone: no Leave, also where a stored join names it too.
+    Settings,
+    /// Left in this run (§7.3): `ChannelLeftTag`.
+    Left,
+    /// Neither a stored join nor the configuration holds it and it was not
+    /// left in this run: a failed Join's posts, or a channel left before a
+    /// restart (§6.4; STATE.md, A 2026-12-05): `ChannelNotHeldTag`.
+    NotHeld,
+}
+
+impl ChannelStanding {
+    /// The words a Chats row ends its second line with, after the
+    /// preview: a left or a not-joined channel's tag.
+    #[must_use]
+    pub const fn row_tag(self) -> Option<UiText> {
+        match self {
+            Self::Left => Some(UiText::ChannelLeftTag),
+            Self::NotHeld => Some(UiText::ChannelNotHeldTag),
+            Self::Joined | Self::NotJoinedNow | Self::Settings => None,
+        }
+    }
+
+    /// The words a Chats row shows in its preview's place: a refused
+    /// stored join's `ChannelNotJoinedNow` (§8). A row with no post reads
+    /// `ChannelNoPostsYet` (§5.3) where this says nothing.
+    #[must_use]
+    pub const fn in_preview_place(self) -> Option<UiText> {
+        match self {
+            Self::NotJoinedNow => Some(UiText::ChannelNotJoinedNow),
+            Self::Joined | Self::Settings | Self::Left | Self::NotHeld => None,
+        }
+    }
+
+    /// Whether a post may be sent from its conversation: the composer
+    /// shows, rather than a line in its place.
+    const fn composes(self) -> bool {
+        matches!(self, Self::Joined | Self::Settings)
+    }
+
+    /// Whether it is listed only while it holds an unread or kept post
+    /// (STATE.md: "after a Leave the conversation stays listed while it
+    /// holds an unread or kept row and no longer").
+    pub(crate) const fn listed_while_held(self) -> bool {
+        matches!(self, Self::Left | Self::NotHeld)
+    }
+}
+
+/// What stands in a channel conversation's composer's place (§6.4, §7.3,
+/// §8).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChannelLineView {
+    /// `JoinRefusedLead` before `text` when the line's Join was refused;
+    /// no id follows it, the conversation names the channel.
+    pub lead: Option<UiText>,
+    /// The line: `ChannelLeftLine`, `ChannelNotHeldLine`,
+    /// `ChannelNotJoinedLine` (its `{reason}` filled from `reason`), or
+    /// the refusal's reason after `lead`.
+    pub text: Said,
+    /// `ChannelNotJoinedLine`'s `{reason}`, which a view fills from its
+    /// own rendering of this.
+    pub reason: Option<Said>,
+    /// The button at its end: `JoinAgain`, `JoinAction` or `TryAgain`.
+    pub button: UiText,
+    /// While its Join runs: the button's accessible name, `Joining`, and
+    /// the button inert with progress in it.
+    pub running: Option<Said>,
+}
+
+/// What the model knows of the identity whose model this is, for the
+/// texts and the checks here.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Ctx {
+    /// It is the first identity: the configuration's channels are its.
+    pub(crate) first: bool,
+    /// Its name, isolated, with two or more identities held.
+    pub(crate) name: Option<String>,
+}
+
+/// The channels of one identity, and the Join and Leave in hand.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Channels {
+    /// The root said what is joined: before it, nothing here changes what
+    /// a model shows, as for a root that names no channel.
+    told: bool,
+    /// The stored joins, with their `joined_at`.
+    joined: BTreeMap<ChannelId, u64>,
+    /// The configuration's channels, as the client read them at its start.
+    configured: BTreeSet<ChannelId>,
+    /// The stored joins the session does not hold now.
+    refused: BTreeSet<ChannelId>,
+    /// The channels left in this run, by the order of their Leave.
+    left: BTreeMap<ChannelId, u64>,
+}
+
+/// `one` with one identity held, `named` naming it with two or more.
+fn said_as(ctx: &Ctx, one: UiText, named: UiText) -> Said {
+    match &ctx.name {
+        Some(name) => Said::of(named).with("identity", name.clone()),
+        None => Said::of(one),
+    }
+}
+
+impl Channels {
+    pub(crate) fn listed(&mut self, joined: Vec<(ChannelId, u64)>, configured: Vec<ChannelId>) {
+        self.told = true;
+        self.joined = joined.into_iter().collect();
+        self.configured = configured.into_iter().collect();
+        self.refused.retain(|c| self.joined.contains_key(c));
+        // A channel joined again elsewhere -- another window, the command
+        // line -- is no longer the one left here.
+        self.left.retain(|c, _| !self.joined.contains_key(c));
+    }
+
+    pub(crate) fn refused_changed(&mut self, refused: Vec<ChannelId>) {
+        self.refused = refused.into_iter().collect();
+    }
+
+    pub(crate) fn standing(&self, ctx: &Ctx, channel: &ChannelId) -> Option<ChannelStanding> {
+        if !self.told {
+            return None;
+        }
+        Some(if ctx.first && self.configured.contains(channel) {
+            ChannelStanding::Settings
+        } else if self.joined.contains_key(channel) {
+            if self.refused.contains(channel) {
+                ChannelStanding::NotJoinedNow
+            } else {
+                ChannelStanding::Joined
+            }
+        } else if self.left.contains_key(channel) {
+            ChannelStanding::Left
+        } else {
+            ChannelStanding::NotHeld
+        })
+    }
+
+    /// Every channel listed before any post: the stored joins at their
+    /// `joined_at`, and for the first identity the configuration's, with
+    /// no time.
+    pub(crate) fn listed_before_posts(&self, ctx: &Ctx) -> Vec<(ChannelId, Option<u64>)> {
+        if !self.told {
+            return Vec::new();
+        }
+        let mut out: Vec<(ChannelId, Option<u64>)> = Vec::new();
+        if ctx.first {
+            out.extend(self.configured.iter().map(|c| (c.clone(), None)));
+        }
+        out.extend(
+            self.joined
+                .iter()
+                .filter(|(c, _)| !(ctx.first && self.configured.contains(*c)))
+                .map(|(c, at)| (c.clone(), Some(*at))),
+        );
+        out
+    }
+
+    /// The channel's Leave is offered: a stored join stands for it and the
+    /// configuration does not name it for this identity (§7.1).
+    pub(crate) fn leave_offered(&self, ctx: &Ctx, channel: &ChannelId) -> bool {
+        matches!(
+            self.standing(ctx, channel),
+            Some(ChannelStanding::Joined | ChannelStanding::NotJoinedNow)
+        )
+    }
+
+    pub(crate) fn details(&self, ctx: &Ctx, channel: &ChannelId) -> Option<Said> {
+        (self.standing(ctx, channel) == Some(ChannelStanding::Settings)).then(|| {
+            said_as(
+                ctx,
+                UiText::ChannelFromSettings,
+                UiText::ChannelFromSettingsAs,
+            )
+        })
+    }
+
+    pub(crate) fn line(&self, ctx: &Ctx, channel: &ChannelId) -> Option<ChannelLineView> {
+        let standing = self.standing(ctx, channel)?;
+        if standing.composes() {
+            return None;
+        }
+        let (text, reason, button) = match standing {
+            ChannelStanding::NotJoinedNow => (
+                Said::of(UiText::ChannelNotJoinedLine),
+                Some(said_as(
+                    ctx,
+                    UiText::ChannelNotJoinedReason,
+                    UiText::ChannelNotJoinedReasonAs,
+                )),
+                UiText::TryAgain,
+            ),
+            ChannelStanding::Left => (
+                said_as(ctx, UiText::ChannelLeftLine, UiText::ChannelLeftLineAs),
+                None,
+                UiText::JoinAgain,
+            ),
+            _ => (
+                said_as(
+                    ctx,
+                    UiText::ChannelNotHeldLine,
+                    UiText::ChannelNotHeldLineAs,
+                ),
+                None,
+                UiText::JoinAction,
+            ),
+        };
+        Some(ChannelLineView {
+            lead: None,
+            text,
+            reason,
+            button,
+            running: None,
+        })
+    }
+
+    /// A left channel's conversation closed with nothing unread or kept:
+    /// it leaves the list, and nothing of it need be remembered as left.
+    pub(crate) fn forget_left(&mut self, channel: &ChannelId) {
+        self.left.remove(channel);
+    }
 }
 
 #[cfg(test)]

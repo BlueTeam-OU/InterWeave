@@ -4330,6 +4330,7 @@ fn an_accept_snackbar_waits_on_a_gaps_try_again_after_its_row() {
     model.started(
         Vec::new(),
         vec![StoredSummary {
+            kept: 0,
             conversation: key.clone(),
             unread: 0,
             newest: Some(NewestRow {
@@ -4456,6 +4457,7 @@ fn a_fresh_model_is_told_the_open_conversation_and_avatars_again() {
         model.started(
             Vec::new(),
             vec![StoredSummary {
+                kept: 0,
                 conversation: direct(P),
                 unread: 1,
                 newest: Some(NewestRow {

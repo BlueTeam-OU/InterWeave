@@ -204,7 +204,7 @@ fn the_last_message_is_the_latest_held_received_or_sent_by_local_time() {
         ),
         listed(2, &peer, envelope(2, "second", Some(1)), NOW - MINUTE),
     ]);
-    let last = model.conversations()[0].last.clone();
+    let last = model.conversations()[0].last.clone().unwrap();
     assert_eq!(last.local_at, NOW - MINUTE);
     assert_eq!(last.direction, Direction::Inbound);
     assert_eq!(last.label, LabelKey::Unread);
@@ -226,7 +226,7 @@ fn the_last_message_is_the_latest_held_received_or_sent_by_local_time() {
         envelope(3, "mine", None),
         NOW,
     );
-    let last = model.conversations()[0].last.clone();
+    let last = model.conversations()[0].last.clone().unwrap();
     assert_eq!(last.direction, Direction::Outbound);
     assert_eq!(last.local_at, NOW);
 }
@@ -272,7 +272,7 @@ fn only_a_send_on_its_way_is_pending() {
         envelope(1, "mine", None),
         1,
     );
-    let last = |model: &UiModel| model.conversations()[0].last.clone();
+    let last = |model: &UiModel| model.conversations()[0].last.clone().unwrap();
     assert_eq!(last(&model).label, LabelKey::Sending);
     assert!(last(&model).pending());
     for (status, pending) in [

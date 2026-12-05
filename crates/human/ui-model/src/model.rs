@@ -34,6 +34,7 @@ use crate::trust::{TrustChange, TrustInput, TrustSettings};
 use crate::unlock::{UnlockFacts, UnlockLine};
 
 pub(crate) mod cards;
+mod channel_list;
 pub(crate) mod directory;
 pub(crate) mod replies;
 pub(crate) mod summaries;
@@ -315,12 +316,19 @@ pub struct ConversationSummary {
     /// Its avatar (design/2026-10-16-android-look.md section 5.1).
     pub avatar: Avatar,
     /// The last message it holds in this session, which the list
-    /// previews (section 5.2). There is always one: the list holds a
-    /// conversation only while it holds one of its messages. Previewing it
-    /// reads nothing: this is the model's state, handed out through
-    /// `&self`, and only a focused view of the conversation marks a
-    /// message read.
-    pub last: LastMessage,
+    /// previews (section 5.2). `None` only for a channel listed before any
+    /// post: one the identity joined, or for the first identity one of the
+    /// configuration (STATE.md, an identity's joined channels; its row
+    /// reads `ChannelNoPostsYet`); every other conversation is listed only
+    /// while it holds one of its messages
+    /// (`only_a_channel_is_listed_with_no_message`). Previewing it reads
+    /// nothing: this is the model's state, handed out through `&self`, and
+    /// only a focused view of the conversation marks a message read.
+    pub last: Option<LastMessage>,
+    /// Where a channel stands for this identity, once the root said what
+    /// it joined; `None` for a direct conversation, and for every channel
+    /// before the root said.
+    pub channel: Option<crate::channels::ChannelStanding>,
 }
 
 /// The last message of a conversation, as the list previews it.
@@ -857,6 +865,8 @@ pub struct UiModel {
     bounds: Bounds,
     /// The user identities held and the one in front (plan §30 step 1).
     identities: Identities,
+    /// The channels this identity joined, and its Join and Leave.
+    channels: crate::channels::Channels,
 }
 
 impl Default for UiModel {
@@ -909,6 +919,7 @@ impl UiModel {
             rows_not_shown: 0,
             bounds: Bounds::default(),
             identities: Identities::new(),
+            channels: crate::channels::Channels::default(),
         }
     }
 
@@ -1378,6 +1389,9 @@ impl UiModel {
     pub fn kept(&mut self, key: ItemKey, kept_row: RowId) {
         self.keep_answered(key);
         if let Some(item) = self.items.get_mut(&key) {
+            if let Some(windowed) = self.windowed.as_mut() {
+                windowed.kept_changed(&item.conversation, true);
+            }
             item.rows.push((Table::Kept, kept_row));
             self.by_row.insert((Table::Kept, kept_row), key);
             // A kept row keeps its stored copy at the time the message
@@ -1403,6 +1417,12 @@ impl UiModel {
     /// The root removed Keep from `kept_row`.
     pub fn unkept(&mut self, kept_row: RowId) {
         let key = self.by_row.get(&(Table::Kept, kept_row)).copied();
+        let conversation = key
+            .and_then(|k| self.items.get(&k))
+            .map(|i| i.conversation.clone());
+        if let (Some(windowed), Some(conversation)) = (self.windowed.as_mut(), conversation) {
+            windowed.kept_changed(&conversation, false);
+        }
         self.windows.forget(Table::Kept, kept_row);
         self.release(Table::Kept, kept_row);
         if let Some(key) = key {
@@ -1462,18 +1482,20 @@ impl UiModel {
 
     // --- outputs -----------------------------------------------------------
 
-    /// Every conversation, most recent activity first.
+    /// Every conversation, most recent activity first; a channel listed
+    /// before any post is placed by [`channel_list::chats_order`].
     #[must_use]
     pub fn conversations(&self) -> Vec<ConversationSummary> {
         let shared = self.peers_with_routes();
-        let row = |key: &ConversationKey, last: LastMessage| ConversationSummary {
+        let row = |key: &ConversationKey, last: Option<LastMessage>, at: u64| ConversationSummary {
             key: key.clone(),
             title: self.contact_title(key, &shared, Isolate::No),
             drawn_title: self.contact_title(key, &shared, Isolate::Yes),
             unread: 0,
-            last_activity: last.local_at,
+            last_activity: at,
             avatar: Avatar::of(key),
             last,
+            channel: None,
         };
         let mut by: BTreeMap<&ConversationKey, ConversationSummary> = BTreeMap::new();
         // The windowed mode lists every conversation the store shows a row
@@ -1482,7 +1504,9 @@ impl UiModel {
         if let Some(windowed) = &self.windowed {
             for stored in windowed.iter() {
                 if let Some(newest) = &stored.newest {
-                    let mut summary = row(&stored.conversation, newest.last());
+                    let last = newest.last();
+                    let at = last.local_at;
+                    let mut summary = row(&stored.conversation, Some(last), at);
                     summary.unread = usize::try_from(stored.unread).unwrap_or(usize::MAX);
                     by.insert(&stored.conversation, summary);
                 }
@@ -1503,23 +1527,23 @@ impl UiModel {
             };
             let summary = by
                 .entry(&item.conversation)
-                .or_insert_with(|| row(&item.conversation, last()));
+                .or_insert_with(|| row(&item.conversation, Some(last()), item.local_at));
             if self.windowed.is_none() && item.outbound.is_none() && item.has(Table::Unread) {
                 summary.unread += 1;
             }
             summary.last_activity = summary.last_activity.max(item.local_at);
             // The conversation's own order (`messages`): local time, then
             // key.
-            if (item.local_at, *key) > (summary.last.local_at, summary.last.key) {
-                summary.last = last();
+            if summary
+                .last
+                .as_ref()
+                .is_none_or(|l| (item.local_at, *key) > (l.local_at, l.key))
+            {
+                summary.last = Some(last());
             }
         }
         let mut list: Vec<_> = by.into_values().collect();
-        list.sort_by(|a, b| {
-            b.last_activity
-                .cmp(&a.last_activity)
-                .then_with(|| a.key.cmp(&b.key))
-        });
+        self.list_channels(&mut list, |key, at| row(key, None, at.unwrap_or(0)));
         list
     }
 
@@ -1743,7 +1767,9 @@ impl UiModel {
     /// The send intent for a conversation's draft, if there is one.
     #[must_use]
     pub fn send_draft(&self, key: &ConversationKey) -> Option<Intent> {
-        if !self.sending_offered() {
+        // A left, not-joined or refused channel shows a line in the
+        // composer's place, and nothing is sent to it from here.
+        if !self.sending_offered() || self.channel_line(key).is_some() {
             return None;
         }
         let draft = &self.composers.get(key)?.draft;

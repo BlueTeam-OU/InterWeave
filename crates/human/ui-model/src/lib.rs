@@ -41,7 +41,10 @@ mod trust;
 mod unlock;
 mod waiting;
 
-pub use channels::{IdProblem, trimmed as trimmed_channel_id, typed as typed_channel_id};
+pub use channels::{
+    ChannelLineView, ChannelStanding, IdProblem, trimmed as trimmed_channel_id,
+    typed as typed_channel_id,
+};
 pub use connect::{Connect, ConnectFocus, ConnectGate, ConnectInput, ConnectLine, ConnectPhase};
 pub use identities::{
     AddControl, AliasLine, Badge, ComposerLine, FrontOutcome, HeldChange, HeldIdentity,

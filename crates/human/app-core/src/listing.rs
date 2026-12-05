@@ -141,6 +141,10 @@ pub(crate) fn summaries(store: &HumanStore) -> Result<Summarised, StoreError> {
         });
         summaries.push(StoredSummary {
             unread: counts.get(&conversation).copied().unwrap_or(0),
+            // The store's kept counts are read with the channels' listing;
+            // until then no channel is told left or not joined, so none is
+            // listed by this count.
+            kept: 0,
             conversation: match conversation {
                 StoreConversation::Direct { peer, endpoint } => ConversationKey::Direct {
                     peer,

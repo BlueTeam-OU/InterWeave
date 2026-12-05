@@ -595,6 +595,7 @@ impl UiModel {
                     // opening.
                     self.let_go(&conversation);
                     self.cards.let_go_unread(&conversation);
+                    self.channel_closed(&conversation);
                 }
             }
             WindowInput::Reached { conversation, edge } => {

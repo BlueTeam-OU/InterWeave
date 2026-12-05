@@ -170,6 +170,7 @@ fn a_page_drawn_above_costs_its_own_rows_not_the_held_ones() {
     model.started(
         Vec::new(),
         vec![StoredSummary {
+            kept: 0,
             conversation: direct(&from),
             unread: 800,
             newest: Some(NewestRow {
