@@ -721,7 +721,9 @@ already knows**:
   list moment is needed because a finished replacement's page offers
   no Replace, so a new identity removed outside the app while it runs
   is seen only by a list. A record that names an added identity keeps
-  the two moments above. The add sent again makes its alias again, as step 1
+  the two moments above, except while the list lacks both its ids,
+  when identities §7's clean-up rule settles it at every list moment
+  (`STATE.md`, A 2026-12-05; item 38). The add sent again makes its alias again, as step 1
   made it, from the old identity's card name as it is then, since the
   record holds no alias (ADR-0061 decision 7, A 2026-11-26 (ii)).
   Two cases end in the `refused` item below, which discards the
@@ -1530,7 +1532,7 @@ be used" (not on a partly removed identity's row, §4.2). §4.3's sheet: title, 
 | Replace pressed while a record names the old identity (§5.3, settling), and not refused before the settle starts (the row above) | the block's progress line, as while `KeyReplacing` shows; then, for a finished first identity's record (second mark set, §5.4), as the row for that record's settle below; otherwise as `added`/`unchanged` (the `KeyReplaceUnfinished` row below), `refused` (as "the replacement failed") or kept (the next row) | keyboard; screen reader announces `KeyReplacing` once |
 | a settle started by Replace ended with the record kept | `KeyReplaceUnknown`, announced by being focused, not again; it is placed under the actions, so Shift+Tab reaches Replace and Tab the page's next control | keyboard; screen reader |
 | a settle of a finished first identity's record (second mark set, §5.4) ends | Started by Replace and ended with the record kept: `KeyReplacedByUnknown`, announced by being focused, not again; Shift+Tab reaches Replace and Tab the page's next control, as the row above. Started by Replace and ended `added` or `unchanged`: `KeyReplacedBy`, announced by being focused, not again, and not a Tab stop once focus leaves it; `KeyReplacedBy` sits above the block's actions (§5.4), so Shift+Tab reaches the `KeyDirUnsafePath` line where it is shown, else the page's control before the block, and Tab reaches Try again where the block draws it, else the page's next control. Started by Replace and ended `refused`: Replace, which the block draws again, announced by its name only, with no line saying that anything failed (`STATE.md` A 2026-12-04: the person is not told that a replacement failed). Started at the app's open, however it ended: as the row for the page opened while such a settle runs. Started at another list moment: as the next row | keyboard; screen reader |
-| a settle that a list moment started (§5.3: a record that names the first identity) ends, the old identity's page open | stays where it was, and the page shows what the settle left; its line is read in order, not focused | keyboard |
+| a settle that a list moment other than the app's start started (§5.3: a record that names the first identity) ends, the old identity's page open | stays where it was, and the page shows what the settle left; its line is read in order, not focused | keyboard |
 | the old identity's page opened while a settle at the app's open runs | the page title, as §4.1; the progress line is read in order and announced once when the settle ends, with the line it ends on | keyboard; screen reader |
 | the old identity's page with `KeyReplaceNewKeyMissing` opened, or Finish replacing pressed and ended in it | the page title when opened; after Finish replacing, `KeyReplaceNewKeyMissing`, announced by being focused, not again; Tab reaches Open {new} after it | keyboard; screen reader |
 | Open {new} pressed | the new identity's page title, as §4.1; `KeyReplaceNewRemove` read in order, then the page's controls; Back returns to the old identity's page, focus on Open {new} | keyboard |
@@ -1538,10 +1540,10 @@ be used" (not on a partly removed identity's row, §4.2). §4.3's sheet: title, 
 | a settle ends while that page is open (a list moment's settle, identities §7's clean-up rule) | stays where it was, and the page shows what the settle left (§5.3); where the record was discarded and the identity leaves Your identities, identities F22 | keyboard |
 | the new identity removed from its page while the replacement was unfinished | as identities §7's Remove done; on returning to the old identity's page, Replace with a new identity, in the block | keyboard |
 | the old identity's page with `KeyReplaceUnfinished` opened | the page title, as §4.1; Tab reaches Finish replacing after `KeyReplaceUnfinished` | keyboard |
-| Turn off chosen on a first identity that a record names with its second mark unset (`KeyReplaceUnfinished`, `KeyReplaceUnknown` or `KeyReplaceNewKeyMissing`, §5.3), the identity on | the overflow then holds no item (no Turn on while the mark is unset, no Make default on an identity that is off, no Remove on the first identity), so the overflow button is removed and focus moves to the page title, as cards' row for a change that leaves no button (identities F31; rust-ui-dev-02's Q7, REPLY 01a23fd1-8598); `ConfirmIdentityOff` has no Undo, so nothing in the snackbar takes focus; the page's block is unchanged | keyboard |
+| Turn off chosen on a first identity that a record names with its second mark unset (`KeyReplaceUnfinished`, `KeyReplaceUnknown` or `KeyReplaceNewKeyMissing`, §5.3), the identity on | the overflow then holds no item (no Turn on while the mark is unset, no Make default on an identity that is off, no Remove on the first identity), so the overflow button is removed and focus moves to the page title, as cards' row for a change that leaves no button (identities F31; rust-ui-dev-02's Q7, REPLY 01a23fd1-8598); `ConfirmIdentityOff` has no Undo, so nothing in the snackbar takes focus; the page's block is unchanged, unless the Turn off's end starts a settle (§5.3: a record the step itself kept with `KeyReplaceUnknown`, no settle having kept it since), when the block shows `KeyReplacing` and then what the settle left, as the row for a settle that a list moment started says | keyboard |
 | a replaced first identity's page opened, the record's second mark set, the identity off or turned on again (§5.4) | the page title, as §4.1; `KeyReplacedBy` is text, read in order after `KeyNoNewKey` where §3 shows it, else after `KeyCannotShare`, not a stop of its own; Tab from the block goes to Try again where §3 keeps it, else to the page's next control, never to a Replace or a Finish replacing | keyboard; desktop screen reader reads it once |
-| Turn on or Turn off chosen on that page, and the Undo of Turn off | stays on the overflow button, as cards §9 item 1's focus table; the block is unchanged, so nothing in it takes focus | keyboard |
-| a settle of that page's record starting at the end of a Turn off of it, or while that Turn off's snackbar shows (§5.4) | at the Turn off's end, `ConfirmIdentityOff` shows without Undo; later, the snackbar and its Undo close as the settle starts. Nothing in the snackbar takes focus, so its Undo going moves none: started by Replace, focus moves as the row "Replace pressed while a record names the old identity" says; started at a list moment, it stays on the overflow button, whose items are shown disabled | keyboard |
+| Turn on or Turn off chosen on that page, and the Undo of Turn off | stays on the overflow button, as cards §9 item 1's focus table; the block is unchanged, so nothing in it takes focus; where the Turn's end starts a settle (§5.3), as the next row | keyboard |
+| a settle of that page's record starting at the end of a Turn on or a Turn off of it, or while a Turn off's snackbar shows (§5.4) | at the Turn off's end, `ConfirmIdentityOff` shows without Undo (`ConfirmIdentityOn` has none); later, the snackbar and its Undo close as the settle starts. Nothing in the snackbar takes focus, so its Undo going moves none: started by Replace, focus moves as the row "Replace pressed while a record names the old identity" says; started at a list moment, it stays on the overflow button, whose items are shown disabled | keyboard |
 | Finish replacing pressed, and not refused before the settle starts (§5.4, "Refused before step 1") | the progress line, then as "replaced", or as one of the four stops below | keyboard; screen reader |
 | Finish replacing pressed with the list still to be written and over its bound (§5.3) | the dialog's Cancel | keyboard; screen reader reads `KeyReplaceFinishTitle`, then `KeyReplaceListOver` |
 | that dialog cancelled (Cancel, Back, Escape, scrim) | Finish replacing | keyboard |
@@ -2043,7 +2045,11 @@ blocked.
     `KeyReplaceUnknown`, not `KeyReplaceFailed`, focused, with Replace;
     the record is still stored; Replace opens no dialog, writes no new
     key file (the key directory listed before and after), and sends
-    the add again with the same key; (b) the seam lets that add
+    the add again with the same key; where the old identity is an added
+    one, a reconnection and Your identities opened while the record is
+    kept send no add (the client's log), since only the open and
+    Replace settle its record (§5.3; the first identity's list moments
+    are item 46(i)'s and 47(d)'s); (b) the seam lets that add
     answer `added`: `KeyReplaceUnfinished` and Finish replacing; before
     Finish the node lists the old identity and exactly one new one,
     and after it, when the old one was added, the new one alone; (c) the add left ahead (the
@@ -2274,7 +2280,13 @@ blocked.
     settle does): `KeyReplaceFailed` shows, and Turn on is offered
     again. Again with the first identity on: Turn off chosen in
     `KeyReplaceUnknown` shows `ConfirmIdentityOff` with no Undo, focus
-    on the page title (§8), and no Turn on. With item 40's set-up on
+    on the page title (§8), and no Turn on; that Turn off's end is a
+    list moment and no settle has kept the record in this run, so it
+    settles the record (§5.3): the seam counts a second add, and the
+    block shows `KeyReplacing` until the settle ends. With that add's
+    answer lost too, `KeyReplaceUnknown` shows again, and a
+    reconnection and Your identities opened then send no further add
+    (the seam's count). With item 40's set-up on
     the first identity (`KeyReplaceNewKeyMissing`): neither Turn on nor
     `IdentityDefaultNeedsOn`, and Turn off chosen while it is on shows
     `ConfirmIdentityOff` with no Undo and focus on the page title; Open
@@ -2341,7 +2353,13 @@ blocked.
     answer lost: `KeyReplacedByUnknown`, focus still on the overflow
     button; then Turn on, Turn off, a reconnection and the list opened
     send no further add (the seam counts one for this removal), and
-    that Turn off's snackbar keeps its Undo.
+    that Turn off's snackbar keeps its Undo;
+    (e) from (a)'s state, Turn on chosen, then Turn off chosen; while
+    its snackbar shows, the new identity's endpoint removed outside
+    the app and a reconnection made, the add answering `added`: the
+    snackbar and its Undo close as the settle starts, focus does not
+    move, and when the settle ends the page shows `KeyReplacedBy` with
+    Turn on offered.
     In no run is the second mark changed, and a restart after each
     leaves the page as the run ended. Waits for the first identity's
     replacement (§9's preamble).
