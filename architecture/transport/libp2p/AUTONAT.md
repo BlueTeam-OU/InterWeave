@@ -293,6 +293,40 @@ so that they could not drift. They now differ on purpose, and a shared
 constant would make the next change to one a silent change to the
 other.
 
+### Amendment 2026-12-05 — the schedule has no end while the candidate is tracked, and an observed one left early
+
+**What was found.** The re-test after a reported failure has a schedule
+and no end: 30 s, doubling, bounded by 5 minutes, for as long as the
+candidate is tracked. For an Identify-observed candidate "as long as it
+is tracked" was shorter than this section reads. Its claim aged from
+its last emission or its last accepted success, and `libp2p-identify`
+0.48.0 emits a candidate once per connection and again only when that
+connection's observed address changes. So an observed candidate whose
+probes kept failing was forgotten one evidence TTL after its
+connection's one claim, with the connection still open, and the
+schedule ended with it. SPIKE-004's public-VM run met it on 2026-12-05:
+the relay's AutoNAT server logged its last ask at 10:41:13Z and none
+in the 8.5 hours after
+([`spikes/spike-004/public-vm/README.md`](../../../spikes/spike-004/public-vm/README.md),
+"What was not measured"). In that pair both peers listened on loopback
+alone, so the observed address was their only candidate. p2p-network-dev
+reproduced the mechanism at the driver and brought its class before any
+fix.
+
+**What it cost.** A profile behind NAT stopped testing its observed
+address fifteen minutes after connecting to its servers, and its
+`direct_inbound` went to `unknown` when the failures aged out, where
+the paragraph below gives `not_verified` to a profile that holds
+evidence the threshold is not satisfied. A NAT that opened later was
+not learned until a new connection or a changed observed address. It
+sent fewer probes, never more, so it was no exposure.
+
+**What changed.** Nothing in this section's numbers. The candidate's
+life did, and it is §6's (Amendment 2026-12-05 there): an observed
+candidate stays tracked while a connection that reported it is open, so
+the schedule above runs for that long. A failure still refreshes
+nothing.
+
 `verified_public` requires fresh successful evidence from the configured number of **distinct authorized servers** for at least one advertised direct address.
 
 Do not count repeated probes from one server as distinct observers.
@@ -335,6 +369,86 @@ The address registry distinguishes:
 - active relay-derived addresses.
 
 Only verified direct and active relay-derived addresses are advertised as standard-v1 inbound routes by default. An operator-declared address of a relay server (ADR-0035, Amendment 2026-11-29; `RELAY.md` §8's note of that date) is not an exception to this sentence: until AutoNAT verifies it, it is served inside the reservations that relay grants and advertised as a direct route by nobody.
+
+### Amendment 2026-12-05 — how long an Identify-observed candidate lives
+
+**The rule (architect-cto, 2026-12-05, on p2p-network-dev's finding;
+§4's amendment of that date has what was found).** An
+Identify-observed candidate is live while at least one open connection
+that reported it holds it. When the last such connection closes, it
+ages by the evidence TTL of §4 and is forgotten once that TTL has
+passed with no fresh claim and no accepted success for it. A peer
+claiming it again refreshes it, and an accepted success for it
+refreshes it, as both did before. A failure refreshes nothing, whether
+a connection holds the claim or not. Until this amendment a claim aged
+from its last emission or accepted success alone, whatever its
+connection did.
+
+**Why the connection, and not the failure.** The observation is a fact
+about a connection, and Identify treats it as one. Refreshing on a
+failure was refused, also as a fallback for a claim no connection
+holds: a false claim that honest servers keep answering unreachable
+would then hold its place for the life of the process, with the peer
+that made it long gone, and enough of them would refuse the profile's
+true observed address. A claim that no open connection holds and no
+server confirms is what the ageing is for.
+
+**What it admits: nothing.** A connection's hold only keeps alive a
+claim the scope already admitted. Recording one creates no candidate,
+so the scope rule above and the bounds of §3's note of 2026-09-17 are
+as they were: `MAX_TRACKED_CANDIDATES` observed addresses at once,
+`MAX_OBSERVED_EVER` over the process's life, and a quota of its own for
+the addresses this profile binds. A connected peer could already keep a
+claim alive by reporting it again. §7's observed-source-IP equality
+still refuses a server's dial to an address that is not the requester's
+own, and §5's network-change row is unchanged.
+
+**Where it runs.** The Swarm's candidate event names no connection, so
+the driver reads Identify's `Received`, which does, and restates the
+candidates the pinned crate emits for that observation
+(`identify_candidates` in `crates/transport/libp2p/src/candidate_scope.rs`)
+against the listen addresses Identify was told, the ones ADR-0052
+rule 10 withholds left out. `ScopedCandidates` keeps, for each connection the
+runtime holds open, the latest such set: probeable strings alone, at
+most `MAX_HELD_PER_CONNECTION` of them, a later report replacing the
+earlier. The holders are bounded by the connections the runtime holds
+open. A connection stops holding at the Swarm's own `ConnectionClosed`
+and on no peer's word. The claims a connection holds are stamped again
+on the driver's tick, so a claim whose last holder closed ages from the
+last tick before the close: up to one tick, five seconds, sooner than
+the rule's words.
+
+**What it costs, stated.** A peer whose connections stay open keeps
+the quota its claims spent until it disconnects; before, that quota
+came back a TTL after the claims, connected or not. And one thing the
+rule does not recover: a claim refused because the observed set was
+full is not sent again by Identify when a place frees, so the profile
+does not probe that address on that connection's word until the
+connection's observed address changes or a new connection reports it.
+
+**Two limits, stated and not tested.** The driver reads the listen set
+when it handles `Received`, not when Identify computed its candidates;
+a listener change between the two can miss a hold or record a string
+that matches no claim, and cannot admit a candidate. And the
+restatement returns an observed address whose port is a listening port
+also where Identify emits nothing because the address is already
+external; that hold keeps alive a claim the scope had admitted and
+adds none.
+
+Pinned at the scope by
+`a_held_claim_outlives_the_ttl_and_ages_from_its_last_holders_close`,
+`a_holder_admits_nothing_and_a_connected_reporter_stays_inside_the_live_bound`
+and, against the crate's own emission over real sockets,
+`the_holder_set_is_what_identify_emits_for_the_connection`; at the
+driver by
+`an_observed_claim_that_keeps_failing_is_retested_past_the_ttl_while_its_connection_is_open`,
+`an_observed_claim_ages_out_a_ttl_after_its_connection_closes_and_a_failure_extends_nothing`,
+`two_connections_reporting_one_address_hold_it_until_the_second_closes`,
+`a_report_on_a_connection_not_held_open_records_no_holder` and
+`a_connected_reporter_cannot_exceed_the_live_bound_or_crowd_out_the_bound_listener`.
+No run over a public path has exercised it: this host has no probeable
+address, so the mechanism is the driver's tests and the wire evidence
+is the run that found the gap.
 
 ## 7. Server role
 
