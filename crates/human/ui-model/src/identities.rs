@@ -2332,10 +2332,7 @@ impl Identities {
         self.change.replace_asked.take_if(|k| k == key);
         let at = self.change.replace.iter().position(|(k, _)| k == key);
         let was = at.map(|i| self.change.replace[i].1.clone());
-        if let Some(to) = crate::identity_replace::focus_on_change(was.as_ref(), &standing) {
-            self.change.replace_page = Some(key.clone());
-            self.ask_focus(to);
-        }
+        let to = crate::identity_replace::focus_on_change(was.as_ref(), &standing);
         // A dialog asked of a replacement that runs now -- a settle at
         // the app's open -- has nothing left to confirm.
         if standing == ReplaceStanding::Running
@@ -2355,6 +2352,14 @@ impl Identities {
             (None, ReplaceStanding::Offered) => {}
             (None, standing) => self.change.replace.push((key.clone(), standing)),
         }
+        // Asked once the standing is stored, so that Replace focused as a
+        // run ends offered is a Replace the block draws: where it draws
+        // none (another change runs), focus goes to the page's title.
+        if let Some(to) = to {
+            let to = self.drawn_or_title(key, to);
+            self.change.replace_page = Some(key.clone());
+            self.ask_focus(to);
+        }
         // A Turn off's Undo still up is a Turn on, which the first
         // identity is not offered while a record names it with its mark
         // unset: it is withdrawn with its snackbar as the step starts, the
@@ -2370,6 +2375,17 @@ impl Identities {
                 .is_some_and(|u| &u.page == key && matches!(u.undoes, Undoes::TurnOff))
         {
             self.withdraw_undo();
+        }
+    }
+
+    /// `to`, unless it is the block's action and `key`'s block draws
+    /// none: then the page's title, the block holding no other stop.
+    fn drawn_or_title(&self, key: &IdentityKey, to: IdentityFocus) -> IdentityFocus {
+        let drawn = self.replace_block(key).is_some_and(|b| b.action.is_some());
+        if to == IdentityFocus::ReplaceAction && !drawn {
+            IdentityFocus::ReplaceTitle
+        } else {
+            to
         }
     }
 
@@ -2410,7 +2426,9 @@ impl Identities {
             let was = ReplaceStanding::Running;
             let now = self.standing(key).unwrap_or(&ReplaceStanding::Offered);
             crate::identity_replace::focus_on_change(Some(&was), now)
-                .unwrap_or(IdentityFocus::ReplaceTitle)
+                .map_or(IdentityFocus::ReplaceTitle, |to| {
+                    self.drawn_or_title(key, to)
+                })
         };
         self.change.replace_page = Some(key.clone());
         self.ask_focus(to);

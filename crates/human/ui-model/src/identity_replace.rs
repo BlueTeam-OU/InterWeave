@@ -562,8 +562,14 @@ pub(crate) fn block(
 /// The line of the block a change of standing focuses (§8): the progress
 /// line as a run starts; as one ends, the line it ends on -- the trust
 /// line where one shows, else `KeyReplaceUnfinished`; `KeyReplaceNewKeyMissing`;
-/// `KeyReplaceFailed`; `KeyReplaceUnknown`; `KeyReplacedByUnknown` -- and nothing where it ends
-/// offered again with no line.
+/// `KeyReplaceFailed`; `KeyReplaceUnknown`; `KeyReplacedByUnknown`. A
+/// marked record's settle (§5.4) that ends with the record kept and the
+/// new identity listed focuses `KeyReplacedBy`, and one that discards the
+/// record focuses Replace, drawn again with no line: the progress line
+/// that held focus is gone either way (§8, ux-designer-01's answer to
+/// rust-ui-dev-02's j205 question). A finished replacement tells
+/// `ReplacedBy` only after its result has let go of the run, so it moves
+/// nothing here: `KeyReplaced` takes focus on the new identity's page.
 pub(crate) fn focus_on_change(
     was: Option<&ReplaceStanding>,
     now: &ReplaceStanding,
@@ -575,9 +581,9 @@ pub(crate) fn focus_on_change(
         _ if !was_running => None,
         // A replacement done is told by `KeyReplaced` on the new
         // identity's page, which takes focus there.
-        ReplaceStanding::Running
-        | ReplaceStanding::Offered
-        | ReplaceStanding::ReplacedBy { .. } => None,
+        ReplaceStanding::Running => None,
+        ReplaceStanding::Offered => Some(IdentityFocus::ReplaceAction),
+        ReplaceStanding::ReplacedBy { .. } => Some(IdentityFocus::ReplaceBefore(0)),
         ReplaceStanding::Failed
         | ReplaceStanding::Unknown { .. }
         | ReplaceStanding::ReplacedByUnknown { .. } => Some(IdentityFocus::ReplaceAfter),
@@ -903,6 +909,50 @@ mod tests {
         assert_eq!(new.action.unwrap().kind, ReplaceActionKind::Replace);
     }
 
+    /// §8's row for a settle of a finished first identity's record, and
+    /// acceptance 47 (b): started by Replace and ended `added` or
+    /// `unchanged` (told `ReplacedBy` again), focus goes to `KeyReplacedBy`,
+    /// the block's first line before its actions; ended `refused` (the
+    /// record discarded, told `Offered`), to Replace, drawn again with no
+    /// line. The progress line that held focus is gone in both. A finished
+    /// replacement's own `ReplacedBy`, told after its result let go of the
+    /// run, moves nothing: `KeyReplaced` takes focus on the new identity's
+    /// page. Mutations: `ReplacedBy` after a run focusing nothing -- no
+    /// `ReplaceBefore(0)`; `Offered` after a run focusing nothing -- no
+    /// `ReplaceAction`.
+    #[test]
+    fn a_marked_settle_focuses_replaced_by_or_replace_as_it_ends() {
+        let b = name("b");
+        let mut m = first_lost(KeyProblem::Missing, &["a"]);
+        let asked = m.focus_request();
+        m.replace_told(&key("a"), ReplaceStanding::ReplacedBy { new: key("b") });
+        assert_eq!(
+            m.focus_request(),
+            asked,
+            "the result's ReplacedBy moves nothing"
+        );
+        m.replace_told(&key("a"), ReplaceStanding::Running);
+        assert_eq!(focus(&m), Some(IdentityFocus::ReplaceProgress));
+        m.replace_told(&key("a"), ReplaceStanding::ReplacedBy { new: key("b") });
+        let block = m.replace_block(&key("a")).unwrap();
+        assert_eq!(
+            block.before.first().map(|l| &l.said),
+            Some(&Said::of(UiText::KeyReplacedBy).with("new", b.clone()))
+        );
+        assert_eq!(focus(&m), Some(IdentityFocus::ReplaceBefore(0)));
+        assert_eq!(m.replace_focus_page(), Some(&key("a")));
+
+        let mut m = first_lost(KeyProblem::Missing, &["a"]);
+        m.replace_told(&key("a"), ReplaceStanding::ReplacedBy { new: key("b") });
+        m.replace_told(&key("a"), ReplaceStanding::Running);
+        m.replace_told(&key("a"), ReplaceStanding::Offered);
+        let block = m.replace_block(&key("a")).unwrap();
+        assert_eq!(block.action.unwrap().kind, ReplaceActionKind::Replace);
+        assert_eq!((block.before.len(), block.after), (0, None), "no line");
+        assert_eq!(focus(&m), Some(IdentityFocus::ReplaceAction));
+        assert_eq!(m.replace_focus_page(), Some(&key("a")));
+    }
+
     /// §5.4 ("A finished replacement whose new identity the list lacks"),
     /// §8 and acceptance 47 (b): a settle of the first identity's marked
     /// record that ends with the record kept draws the kind's lines, no
@@ -943,7 +993,7 @@ mod tests {
             assert_eq!(
                 after.said.english(),
                 format!(
-                    "{b} replaced this identity, but InterWeave could not check whether {b} is still on this device. Choose Replace with a new identity to check again. Checking again does not make a second new identity."
+                    "{b} has replaced this identity. InterWeave could not check whether {b} is still on this device. Choose Replace with a new identity to check again. Checking again does not make a second new identity."
                 )
             );
             assert_eq!(focus(&m), Some(IdentityFocus::ReplaceAfter), "off {off:?}");
@@ -1396,11 +1446,11 @@ mod tests {
         );
         assert_eq!(m.replace_dialog(), None);
 
-        // Offered again after a run: no line, focus not moved.
+        // Offered again after a run: no line, focus on Replace, drawn
+        // again (the progress line that held it is gone).
         m.replace_told(&key("b"), ReplaceStanding::Running);
-        let asked = m.focus_request();
         m.replace_told(&key("b"), ReplaceStanding::Offered);
-        assert_eq!(m.focus_request(), asked);
+        assert_eq!(focus(&m), Some(IdentityFocus::ReplaceAction));
         let block = m.replace_block(&key("b")).unwrap();
         assert_eq!((block.before.len(), block.after), (0, None));
     }
