@@ -1642,11 +1642,16 @@ async fn no_turn_on_of_the_first_while_its_record_is_unmarked() {
     assert_eq!(device.log.count(|s| *s == Step::Enabled(human(), true)), 0);
 }
 
-/// Replace and Finish replacing are refused while a Turn runs, of the
-/// first identity or of another. Mutation: the guard dropped -- the
-/// Replace of `a` mints a key.
+/// A Turn running is no cause of refusal before step 1 (identity-key
+/// §5.4, "Refused before step 1"): a Replace of an added identity while
+/// the first identity's Turn off waits is taken up as before the first
+/// identity could be replaced, and mints its key; the first identity's
+/// own step 5 waits on a Turn by ending unfinished
+/// (`a_replace_of_the_first_while_its_turn_waits_ends_unfinished_at_step_five`).
+/// Mutation: the Turn made a cause again -- the Replace is refused and
+/// mints nothing.
 #[tokio::test]
-async fn replace_and_finish_are_refused_while_a_turn_runs() {
+async fn a_replace_is_taken_up_while_a_turn_runs() {
     let device = Device::new(1);
     let a = device.added(0);
     device.script(|s| s.enables.push_back(Reply::Holds));
@@ -1655,19 +1660,44 @@ async fn replace_and_finish_are_refused_while_a_turn_runs() {
     roster.change(turn(&human(), false), 10, 10).await;
     let _ = roster.take_change_told();
     assert_eq!(first_offs(&device), 1, "the Turn runs");
-    for (asked, of) in [
-        (replace(&human(), 0), human()),
-        (finish(&human(), None), human()),
-        (replace(&a, 0), a.clone()),
-    ] {
-        let told = act(&mut roster, asked, 11).await;
-        assert!(
-            told.contains(&IdentityTold::ReplaceRefused(of.clone())),
-            "{told:?}"
-        );
-    }
-    assert_eq!(key_files(&device), 1, "no key minted");
-    assert!(records(&device).is_empty());
+    let told = act(&mut roster, replace(&a, 0), 11).await;
+    assert!(
+        !told.contains(&IdentityTold::ReplaceRefused(a.clone())),
+        "{told:?}"
+    );
+    assert_eq!(key_files(&device), 2, "the new key minted");
+}
+
+/// Step 5 of the first identity's replacement is one change at a time:
+/// while the person's Turn off of it waits, the replacement runs steps 1
+/// to 3 and ends unfinished at step 5, the record kept unmarked and no
+/// second turning off sent, so Finish replacing takes it up once the Turn
+/// ends. Mutation: step 5's wait on a running Turn dropped -- a second
+/// `set_enabled(false)` sent.
+#[tokio::test]
+async fn a_replace_of_the_first_while_its_turn_waits_ends_unfinished_at_step_five() {
+    let device = Device::new(1);
+    let a = device.added(0);
+    device.script(|s| {
+        s.trust = trust_of(Vec::new());
+        s.enables.push_back(Reply::Holds);
+    });
+    let mut roster = device.roster(Some(a.clone())).replacing_first();
+    started(&mut roster).await;
+    roster.change(turn(&human(), false), 10, 10).await;
+    let _ = roster.take_change_told();
+    let told = act(&mut roster, replace(&human(), 0), 11).await;
+    let new = records(&device)[0].1.clone();
+    assert_eq!(
+        states(&told, &human()).last(),
+        Some(&ReplaceState::Unfinished {
+            new: new.clone(),
+            trust_line: None
+        }),
+        "{told:?}"
+    );
+    assert_eq!(first_offs(&device), 1, "only the person's Turn off");
+    assert_eq!(marks(&device), [(human(), new, false)]);
 }
 
 /// While step 5 turns the first identity off, a Turn of another identity

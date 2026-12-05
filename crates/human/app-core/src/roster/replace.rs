@@ -403,7 +403,6 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
             || self.closed.contains(identity)
             || self.removal.is_some()
             || self.replacing.running()
-            || self.enabled_change.is_some()
             || self.store.health() == StorageHealth::Degraded
             || self.store.replaces().map_or(true, |records| {
                 records.iter().any(|r| {
