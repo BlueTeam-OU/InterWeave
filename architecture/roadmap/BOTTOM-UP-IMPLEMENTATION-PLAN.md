@@ -9677,7 +9677,7 @@ restart
 (`a_remove_on_the_phone_deletes_the_key_file_the_overlay_entry_and_the_keystore_alias`).
 Acceptance 14a's first half: the default written and the button gone
 (`make_default_on_the_phone_writes_the_default_and_takes_the_button_away`).
-Acceptance 16 in part (its clauses no case reaches are under "Not
+Acceptance 16 in part (its clauses no case asserts are under "Not
 run" below), as posted records and as the opening: one secret
 notification per identity with its name under one public summary that
 holds no count and no name, the last one dismissed taking the summary,
@@ -9752,9 +9752,9 @@ not what these cases show.
   the identity in front of a focused window raising no notification:
   every arrival a case makes is made with the shade holding focus, or
   for an identity not in front. A Remove clearing its identity's
-  shown notification and the summary: the cases that assert on
-  notifications Remove once none is left, and no other asserts on them
-  after its Remove. And the dismissed last one with the app in the
+  shown notification and the summary: the three relay cases Remove
+  an identity whose notification, by the relay's code, the system
+  still shows, and no case reads the notifications after a Remove. And the dismissed last one with the app in the
   background: the case runs with the app in front under the shade,
   as the file's own doc says every notice case does.
 - Make default's snackbar Undo by keys (acceptance 14a's second
