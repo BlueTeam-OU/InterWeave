@@ -85,7 +85,8 @@
 //!   records run here, polled at each turn and never awaited
 //!   ([`Roster::add`] has what each is held to and its test);
 //! - Replace with a new identity runs its five steps and the settle of
-//!   its record, one act at a time, never while a Remove or a Turn runs,
+//!   its record, one act at a time, never while a Remove runs (a Turn
+//!   running is no cause, `a_replace_is_taken_up_while_a_turn_runs`),
 //!   and on the first identity only on a roster that replaces it
 //!   ([`Roster::replacing_first`]), whose step 5 turns it off and marks
 //!   its record ([`replace`] has the steps, the stops and their tests;
