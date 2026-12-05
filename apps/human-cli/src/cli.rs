@@ -28,6 +28,8 @@ usage:
                    [--endpoint <endpoint>] [--json]
   interweave-human --profile <name> channels [--endpoint <endpoint>] [--json]
   interweave-human --profile <name> channels join <channel> [--endpoint <endpoint>] [--json]
+  interweave-human --profile <name> channels leave <channel> [--confirm leave]
+                   [--endpoint <endpoint>] [--json]
   interweave-human --profile <name> trust list [--json]
   interweave-human --profile <name> trust allow|revoke <peer>
   interweave-human --profile <name> identities list [--json]
@@ -82,8 +84,12 @@ kept), and with --alias renames its local alias first; the alias is
 never derived from the name, and an identity authored in config.yaml
 refuses --alias (`authored`) with nothing written.
 `channels` lists the channels of the identity --endpoint names, else of
-the first, and `channels join` joins one as that identity. A <channel>
-is a channel ID, with or without one leading #.
+the first, and `channels join` and `channels leave` join and leave one
+as that identity. A <channel> is a channel ID, with or without one
+leading #. `channels leave` without --confirm leave lists what Leave
+keeps and cancels, leaves nothing and exits 1; --confirm leave leaves
+a channel no post waits to be sent to, and refuses one that has some,
+since no count of them was confirmed.
 
 Exit codes:
   0  done
@@ -262,6 +268,14 @@ pub(crate) enum Verb {
     /// Join a channel as the identity the run speaks as: its session is
     /// asked, and the stored join committed on its answer.
     ChannelJoin(ChannelId),
+    /// Leave a channel as the identity the run speaks as: without
+    /// `confirm`, list what Leave keeps and cancels and leave nothing.
+    ChannelLeave {
+        /// The channel.
+        channel: ChannelId,
+        /// `--confirm leave` was given.
+        confirm: bool,
+    },
     /// The daemon's trust list.
     TrustList,
     /// Allow a peer, or revoke it.
@@ -635,6 +649,7 @@ pub(crate) fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Command, 
         ),
         ["channels"] => (Verb::Channels, true),
         ["channels", "join", c] => (Verb::ChannelJoin(channel_id(c)?), true),
+        ["channels", "leave", c] => (leave_of(c, flags.confirm.take().as_deref())?, true),
         ["trust", "list"] => (Verb::TrustList, true),
         ["trust", "allow", id] => (Verb::SetTrust(peer(id)?, true), false),
         ["trust", "revoke", id] => (Verb::SetTrust(peer(id)?, false), false),
@@ -777,7 +792,11 @@ pub(crate) fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Command, 
 const fn takes_endpoint(verb: &Verb) -> bool {
     matches!(
         verb,
-        Verb::Listen { .. } | Verb::Send { .. } | Verb::Channels | Verb::ChannelJoin(_)
+        Verb::Listen { .. }
+            | Verb::Send { .. }
+            | Verb::Channels
+            | Verb::ChannelJoin(_)
+            | Verb::ChannelLeave { .. }
     )
 }
 
@@ -842,6 +861,19 @@ fn wait_of(ms: Option<&str>) -> Result<Duration, String> {
     })
 }
 
+/// `channels leave <channel>` with its `--confirm`, which takes `leave`
+/// alone.
+fn leave_of(channel: &str, confirm: Option<&str>) -> Result<Verb, String> {
+    Ok(Verb::ChannelLeave {
+        channel: channel_id(channel)?,
+        confirm: match confirm {
+            None => false,
+            Some("leave") => true,
+            Some(_) => return Err("--confirm takes leave on channels leave".to_owned()),
+        },
+    })
+}
+
 /// `store discard`'s `--confirm`: the scope it names, if any.
 fn discard_scope(confirm: Option<&str>) -> Result<Option<DiscardScope>, String> {
     match confirm {
@@ -865,7 +897,10 @@ fn unused(flags: &Flags) -> Result<(), String> {
         return Err("--accept and --decline apply to proposals read only".to_owned());
     }
     if flags.confirm.is_some() {
-        return Err("--confirm applies to store discard and identities remove only".to_owned());
+        return Err(
+            "--confirm applies to store discard, identities remove and channels leave only"
+                .to_owned(),
+        );
     }
     if flags.photo.is_some() || flags.no_photo {
         return Err(
@@ -1594,6 +1629,47 @@ mod tests {
                 ..
             })
         ));
+    }
+
+    /// `channels leave` takes `--confirm leave` and no other value of it,
+    /// and `--endpoint`; `channels join` takes no `--confirm`. Mutation:
+    /// any `--confirm` value taken as leave.
+    #[test]
+    fn channels_leave_takes_confirm_leave_alone() {
+        let leave = |extra: &[&str]| {
+            let mut args = vec!["--profile", "p", "channels", "leave", "#news"];
+            args.extend_from_slice(extra);
+            run(&args)
+        };
+        let confirm = |extra: &[&str]| match leave(extra) {
+            Ok(Command::Run {
+                verb: Verb::ChannelLeave { confirm, .. },
+                ..
+            }) => Some(confirm),
+            _ => None,
+        };
+        assert_eq!(confirm(&[]), Some(false));
+        assert_eq!(confirm(&["--confirm", "leave"]), Some(true));
+        assert_eq!(confirm(&["--endpoint", "spare", "--json"]), Some(false));
+        for wrong in [
+            &["--confirm", "yes"][..],
+            &["--confirm", "remove"],
+            &["--confirm"],
+        ] {
+            assert!(leave(wrong).is_err(), "{wrong:?}");
+        }
+        assert!(
+            run(&[
+                "--profile",
+                "p",
+                "channels",
+                "join",
+                "news",
+                "--confirm",
+                "leave"
+            ])
+            .is_err()
+        );
     }
 
     /// cli.rs's rule, which a channel ID must keep too: a usage error

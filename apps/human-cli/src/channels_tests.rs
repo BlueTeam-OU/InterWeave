@@ -374,3 +374,166 @@ async fn the_65th_join_from_the_command_line_is_refused_by_name() {
         interweave_human_store::CHANNEL_JOIN_CAP
     );
 }
+
+// --- channels leave ------------------------------------------------------
+
+fn leave(channel: &str, confirm: bool) -> Verb {
+    Verb::ChannelLeave {
+        channel: ch(channel),
+        confirm,
+    }
+}
+
+/// The pending posts of the first identity in the store in `dir`.
+fn pending(dir: &Path) -> usize {
+    store(dir, &human())
+        .pending_outbound()
+        .expect("the pending rows")
+        .len()
+}
+
+/// A run over the store in `dir`, as `session`, with `posts` posts to
+/// `#news` committed pending before it starts, as an earlier run with no
+/// session leaves them: never attempted.
+async fn with_posts(node: &FakeNode, dir: &Path, posts: usize) -> Session<FakeNode, FakeNode> {
+    use interweave_human_app_core::Command;
+    let mut side = crate::side(
+        node.clone(),
+        node.clone(),
+        store(dir, &human()),
+        ClientConfig {
+            client_kind: "human-client".to_owned(),
+            endpoints: vec![human()],
+            channels: Vec::new(),
+            max_payload_bytes: 49_152,
+        },
+        &human(),
+    )
+    .expect("the side");
+    for _ in 0..posts {
+        side.execute(
+            Command::Send {
+                key: ConversationKey::Channel(ch("news")),
+                draft: "waiting".to_owned(),
+            },
+            0,
+        )
+        .await;
+    }
+    Session::new(side, || Some(true)).expect("a session")
+}
+
+/// A stored join of `#news` in a fresh store: its directory.
+fn joined_news() -> tempfile::TempDir {
+    let dir = private_dir();
+    store(dir.path(), &human())
+        .add_channel_join(&ch("news"), 1)
+        .expect("a row");
+    dir
+}
+
+/// Section 4: `channels leave` without `--confirm leave` prints what the
+/// Leave would do -- `would-leave`, the counts, naming the identity --
+/// leaves nothing and exits 1. Mutation: `confirm` not read -- the
+/// channel is left.
+#[tokio::test(flavor = "multi_thread")]
+async fn leave_without_confirm_lists_and_changes_nothing() {
+    let (_a, b) = FakeNetwork::pair(node(&[human()]), node(&[human()]));
+    let dir = joined_news();
+    let mut s = with_posts(&b, dir.path(), 0).await;
+    let (out, listed) = run(&mut s, leave("news", false), true).await;
+    assert!(matches!(listed, Err(Failure::Refused(_))), "{listed:?}");
+    let line = &lines(&out)[0];
+    assert_eq!(line["ending"], "would-leave", "{out}");
+    assert_eq!(line["identity"], human().as_str());
+    assert_eq!(
+        (
+            &line["unread"],
+            &line["kept"],
+            &line["pending"],
+            &line["left"]
+        ),
+        (
+            &Value::from(0),
+            &Value::from(0),
+            &Value::from(0),
+            &Value::from(false)
+        )
+    );
+    s.close().await;
+    assert_eq!(joined(dir.path(), &human()), vec![ch("news")], "kept");
+}
+
+/// STATE.md, A 2026-12-05: "the confirming run carries the count the
+/// person confirmed and is refused where the recount is higher". This
+/// command line carries no count, so with two posts waiting the
+/// confirming run prints the count, cancels nothing and leaves nothing.
+/// Mutation: the pending check dropped -- the dialog's own recount is
+/// confirmed and both posts are cancelled.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_confirmed_leave_with_posts_waiting_is_refused_and_changes_nothing() {
+    let (_a, b) = FakeNetwork::pair(node(&[human()]), node(&[human()]));
+    let dir = joined_news();
+    let mut s = with_posts(&b, dir.path(), 2).await;
+    assert_eq!(pending(dir.path()), 2, "the premise");
+    let (out, refused) = run(&mut s, leave("news", true), false).await;
+    assert!(matches!(refused, Err(Failure::Refused(_))), "{refused:?}");
+    assert!(
+        out.starts_with(&format!("would-leave #news as {}\n", human().as_str())),
+        "{out}"
+    );
+    assert!(out.contains("cancels 2 waiting to be sent"), "{out}");
+    s.close().await;
+    assert_eq!(pending(dir.path()), 2, "none cancelled");
+    assert_eq!(joined(dir.path(), &human()), vec![ch("news")], "kept");
+}
+
+/// Design §7.3: Leave needs no session. `--confirm leave` of a channel
+/// no post waits for deletes the stored join, prints `left` and
+/// `cancelled 0` naming the identity, and opens no session on the node;
+/// the next run lists nothing. Mutation: the Leave carried out by a full
+/// step, the facade turned -- a session opens.
+#[tokio::test(flavor = "multi_thread")]
+async fn leave_with_confirm_deletes_the_stored_join_and_opens_no_session() {
+    let (_a, b) = FakeNetwork::pair(node(&[human()]), node(&[human()]));
+    let dir = joined_news();
+    let mut s = with_posts(&b, dir.path(), 0).await;
+    let (out, left) = run(&mut s, leave("news", true), false).await;
+    left.expect("left");
+    assert_eq!(
+        out,
+        format!("left #news as {}\ncancelled 0\n", human().as_str())
+    );
+    assert_eq!(b.open_sessions(), 0, "no session opened");
+    s.close().await;
+    assert!(joined(dir.path(), &human()).is_empty(), "the row is gone");
+    let mut next = session(&b, dir.path(), &human(), Vec::new());
+    let (out, _) = run(&mut next, Verb::Channels, false).await;
+    assert!(out.is_empty(), "{out}");
+    next.close().await;
+}
+
+/// Section 4: the configuration's channel is refused by name,
+/// `settings`, though a stored join names it too -- the configuration
+/// decides, and the side refuses its Leave as well -- and a channel not
+/// joined is refused as `not-joined`; each exit 1, nothing changed.
+/// Mutation: the configuration's standing not checked -- the run asks for
+/// counts the side refuses and ends exit 5, no token.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_configurations_channel_and_one_not_joined_are_refused_by_name() {
+    let (_a, b) = FakeNetwork::pair(node(&[human()]), node(&[human()]));
+    let dir = private_dir();
+    store(dir.path(), &human())
+        .add_channel_join(&ch("room"), 1)
+        .expect("a row");
+    let mut s = session(&b, dir.path(), &human(), vec![ch("room")]);
+    let me = human();
+    let (out, settings) = run(&mut s, leave("room", true), false).await;
+    assert!(matches!(settings, Err(Failure::Refused(_))), "{settings:?}");
+    assert_eq!(out, format!("settings #room as {}\n", me.as_str()));
+    let (out, none) = run(&mut s, leave("other", true), true).await;
+    assert!(matches!(none, Err(Failure::Refused(_))), "{none:?}");
+    assert_eq!(lines(&out)[0]["ending"], "not-joined", "{out}");
+    s.close().await;
+    assert_eq!(joined(dir.path(), &me), vec![ch("room")], "kept");
+}

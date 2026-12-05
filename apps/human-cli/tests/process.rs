@@ -41,6 +41,7 @@ fn help_names_every_verb_and_every_exit_code() {
         "listen",
         "channels",
         "channels join",
+        "channels leave",
         "trust list",
         "trust allow|revoke",
         "identities list",
@@ -602,6 +603,40 @@ fn a_held_channel_and_the_65th_are_answered_with_no_daemon() {
         )),
         "{stdout}"
     );
+}
+
+/// `channels leave` opens no session (design §7.3): without `--confirm
+/// leave` it prints `would-leave` and exits 1, with it the stored join is
+/// deleted, `left`, exit 0 -- neither connecting to the daemon's socket.
+/// Mutation: the Leave carried out by a full step -- the run connects.
+#[test]
+fn a_leave_lists_then_leaves_with_no_socket() {
+    use std::sync::atomic::Ordering::SeqCst;
+    let xdg = private_dir();
+    let (paths, connections) = profile_with_a_listening_socket(xdg.path());
+    stored_joins(&paths, 1);
+    let out = human(&["--profile", "p", "channels", "leave", "c0"], xdg.path());
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    assert!(stdout.starts_with("would-leave #c0 as "), "{stdout}");
+    let out = human(
+        &[
+            "--profile",
+            "p",
+            "channels",
+            "leave",
+            "#c0",
+            "--confirm",
+            "leave",
+        ],
+        xdg.path(),
+    );
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    assert!(stdout.starts_with("left #c0 as "), "{stdout}");
+    assert!(stdout.ends_with("cancelled 0\n"), "{stdout}");
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    assert_eq!(connections.load(SeqCst), 0, "no socket");
 }
 
 /// A bad channel ID is a usage error, exit 2, naming the rule and the
