@@ -583,14 +583,15 @@ pub(crate) fn focus_on_change(
         // identity's page, which takes focus there.
         ReplaceStanding::Running => None,
         ReplaceStanding::Offered => Some(IdentityFocus::ReplaceAction),
-        ReplaceStanding::ReplacedBy { .. } => Some(IdentityFocus::ReplaceBefore(0)),
         ReplaceStanding::Failed
         | ReplaceStanding::Unknown { .. }
         | ReplaceStanding::ReplacedByUnknown { .. } => Some(IdentityFocus::ReplaceAfter),
         ReplaceStanding::Unfinished { trust, .. } => {
             Some(IdentityFocus::ReplaceBefore(usize::from(trust.is_some())))
         }
-        ReplaceStanding::NewKeyMissing { .. } => Some(IdentityFocus::ReplaceBefore(0)),
+        ReplaceStanding::NewKeyMissing { .. } | ReplaceStanding::ReplacedBy { .. } => {
+            Some(IdentityFocus::ReplaceBefore(0))
+        }
     }
 }
 
