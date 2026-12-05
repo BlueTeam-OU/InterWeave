@@ -380,6 +380,40 @@ async fn a_join_never_answered_is_lost_and_left_at_its_bound() {
     assert_eq!(unread_rows(c.store_mut()), 1, "what was taken for it stays");
 }
 
+/// A post of a person's Join still unanswered at the close, queued at the
+/// session and handed back by its close, is dropped uncommitted and
+/// counted, as `JoinRefusal::Lost` says: the close ends the Join before
+/// it commits what it was handed. A row's post handed back by the same
+/// close is committed (the control: the handback carries the posts).
+/// Mutation: `session_ended` moved after the close's hold -- the Join's
+/// post is a row and nothing is dropped.
+#[tokio::test]
+async fn a_post_of_a_join_unanswered_at_the_close_is_dropped() {
+    let (mut c, publisher, _, _) = setup(
+        &[],
+        &["news"],
+        Script {
+            unanswered: BTreeSet::from([ch("lost")]),
+            ..Script::default()
+        },
+    )
+    .await;
+    ready(&mut c, 0).await;
+    assert_eq!(c.join(ch("lost"), 0), Ok(JoinStarted::Asked));
+    c.tick(1).await;
+    assert!(c.take_join_answers().is_empty(), "no answer yet");
+    // Queued at the session, never drained: the close hands both back.
+    publish(&publisher, "news", 1).await;
+    publish(&publisher, "lost", 2).await;
+    c.close().await;
+    assert_eq!(
+        c.take_join_answers(),
+        vec![(ch("lost"), Err(JoinRefusal::Lost))]
+    );
+    assert_eq!(c.dropped_not_joined(), 1, "the Join's post, dropped");
+    assert_eq!(unread_rows(c.store_mut()), 1, "only the row's post");
+}
+
 /// A Join answered joined whose row the caller could not commit is left
 /// by the client. Mutation: `join_not_committed` asking no leave.
 #[tokio::test]
