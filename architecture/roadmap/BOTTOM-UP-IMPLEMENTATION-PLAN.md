@@ -9659,8 +9659,14 @@ by name and none run by this note's writer.
   configuration's channels (the note of 2026-12-03 (ii), as (iii)
   reworded it) is built with this change
   (`the_first_identitys_dialog_says_desired_only_with_channels`, the
-  same file). The one for the old identity's stored joins is not in
-  the tree as this note is written.
+  same file). The one for the old identity's stored joins was not in
+  the tree at #838's merge. Since #841 it is in the model
+  (`Identities::replace_count_joined`, label `KeyReplaceChannels`,
+  `the_replace_dialog_names_channels_only_where_a_join_was_read` in
+  `crates/human/ui-model/src/identity_replace.rs`) and passed by no
+  root: `crates/human/app-core/src/model_side.rs` calls
+  `replace_count`, which gives the model no answer about joins, so no
+  person sees the line.
 
 *Not proved by these,* by #838's own account and found in no test
 here: a turning off that is refused or lost, end to end (the engine's
