@@ -385,14 +385,44 @@ async fn one_status_reader_whatever_the_number_held() {
     }
 }
 
-/// The first identity's session joins the profile's channels and no other
-/// identity's joins any. Mutation: every client given the channels --
-/// three joins.
+fn ch(name: &str) -> ChannelId {
+    ChannelId::parse(name).expect("valid")
+}
+
+/// The joins the spy saw, in a set: the order the sessions opened in is
+/// another test's.
+fn joins(spy: &Spy) -> BTreeSet<(EndpointId, ChannelId)> {
+    spy.asked()
+        .into_iter()
+        .filter_map(|a| match a {
+            Asked::Join(e, c) => Some((e, c)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// STATE.md, "An identity's joined channels": each identity's session
+/// joins its own stored joins, and the first identity's the profile's
+/// channels as well; an added identity joins nothing of the
+/// configuration (ruling A2). The first with `room` configured and a row
+/// `x`, the second with a row `y`, the third with none: the joins are
+/// exactly those three. Mutations: every client given the configuration's
+/// channels -- `room` joined under the second and the third; the rows not
+/// read -- neither `x` nor `y` joined.
 #[tokio::test]
-async fn the_first_identity_alone_joins_the_channels() {
+async fn each_identity_joins_its_rows_and_the_first_the_configurations_too() {
     let (a, _b) = FakeNetwork::pair(node(&[human(), second(), third()]), node(&[human()]));
     let spy = Spy::new(a);
-    let mut roster = build(&spy, memory(), config(vec![second(), third()], None));
+    let store = memory();
+    store
+        .handle_speaking_as(human())
+        .add_channel_join(&ch("x"), 1)
+        .expect("a row");
+    store
+        .handle_speaking_as(second())
+        .add_channel_join(&ch("y"), 2)
+        .expect("a row");
+    let mut roster = build(&spy, store, config(vec![second(), third()], None));
     for now in 0..3 {
         roster.turn(now).await;
     }
@@ -402,12 +432,45 @@ async fn the_first_identity_alone_joins_the_channels() {
             "{e:?} is ready"
         );
     }
-    let joins: Vec<Asked> = spy
-        .asked()
-        .into_iter()
-        .filter(|a| matches!(a, Asked::Join(..)))
-        .collect();
-    assert_eq!(joins, [Asked::Join(human(), room())]);
+    assert_eq!(
+        joins(&spy),
+        BTreeSet::from([(human(), room()), (human(), ch("x")), (second(), ch("y"))])
+    );
+}
+
+/// A join table the store cannot read refuses the start, as the
+/// pending-add read does: joining nothing would drop a joined channel's
+/// posts uncommitted. A row whose channel is no `ChannelId` is one this
+/// build never writes. Mutation: the read's error ignored and no row
+/// joined -- the roster is built.
+#[tokio::test]
+async fn a_join_table_that_cannot_be_read_refuses_the_start() {
+    let dir = common::private_tempdir();
+    let path = dir.path().join("state").join("human.sqlite3");
+    let store = HumanStore::open(&path, &human(), StoreOptions::default()).expect("opens");
+    rusqlite::Connection::open(&path)
+        .expect("a second connection")
+        .execute(
+            "INSERT INTO channel_joins (local_endpoint_id, channel_id, joined_at)
+             VALUES (?1, 'not a channel', 1)",
+            [second().as_str()],
+        )
+        .expect("a row this build does not write");
+    let (a, _b) = FakeNetwork::pair(node(&[human(), second()]), node(&[human()]));
+    let spy = Spy::new(a);
+    let built = Roster::new(
+        config(vec![second()], None),
+        store,
+        |_| (spy.clone(), spy.clone()),
+        wall,
+        0,
+    );
+    assert!(
+        matches!(built, Err(RosterError::Store(_))),
+        "{:?}",
+        built.as_ref().err()
+    );
+    assert!(spy.opens().is_empty(), "nothing opened");
 }
 
 /// The held order: the first identity, then by own card's creation, an

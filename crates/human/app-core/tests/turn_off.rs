@@ -443,3 +443,52 @@ async fn a_turn_on_whose_end_is_unknown_reopens_once_the_list_names_it_on() {
     }
     assert!(device.leased(&human()).await, "leased once listed on");
 }
+
+/// STATE.md, "An identity's joined channels": the first identity turned
+/// off and on again joins, at its session's new open, its stored joins and
+/// the configuration's channels, from what the client read at its start
+/// (A 2026-12-03 (iii)). Mutation: the roster not reading the rows -- `x`
+/// is joined neither before nor after.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_identity_turned_on_again_joins_its_rows_and_the_configurations() {
+    let room = interweave_transport_api::ChannelId::parse("room").expect("valid");
+    let x = interweave_transport_api::ChannelId::parse("x").expect("valid");
+    let device = Device::new(1);
+    let a = device.added(0);
+    device
+        .open(StoreOptions::default())
+        .add_channel_join(&x, 1)
+        .expect("a row");
+    let mut roster = device.roster_desiring(Some(a.clone()), vec![room.clone()]);
+    started(&mut roster).await;
+    let joined = |device: &Device| {
+        let joins = device.joins_of(&human());
+        (
+            joins.iter().filter(|c| **c == room).count(),
+            joins.iter().filter(|c| **c == x).count(),
+        )
+    };
+    assert_eq!(joined(&device), (1, 1), "the premise: both at the start");
+
+    set(&mut roster, &human(), false, 10).await;
+    let mut now = 11;
+    for _ in 0..60 {
+        roster.turn(now).await;
+        now += 1_000;
+        if state_of(&mut roster, &human()) == Some(IdentityState::Unavailable) {
+            break;
+        }
+    }
+    assert!(!device.leased(&human()).await, "the premise: off");
+    set(&mut roster, &human(), true, now).await;
+    for _ in 0..60 {
+        roster.turn(now).await;
+        now += 1_000;
+        if device.leased(&human()).await && joined(&device) == (2, 2) {
+            break;
+        }
+    }
+    assert!(device.leased(&human()).await, "leased again");
+    assert_eq!(joined(&device), (2, 2), "both again at the new open");
+    assert!(device.joins_of(&a).is_empty(), "the added identity: none");
+}
