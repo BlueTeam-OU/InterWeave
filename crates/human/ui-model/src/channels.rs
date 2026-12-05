@@ -15,6 +15,7 @@ use unicode_segmentation::UnicodeSegmentation;
 
 use crate::identities::Said;
 use crate::labels::{UiText, visible_destination};
+use crate::model::ConversationKey;
 
 /// Why what was typed is not a channel ID, the first fault in the
 /// design's order (§5.1, steps 2 and 3). A position counts grapheme
@@ -140,6 +141,13 @@ const fn allowed(b: u8) -> bool {
     b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b':' | b'/' | b'-')
 }
 
+/// The stored joins one identity holds at most (STATE.md: "at most 64
+/// rows under each `local_endpoint_id`"): at this count the Join page
+/// opens with `JoinLimit` in Join's place (§6.2). The configuration's
+/// channels are not stored joins and do not count
+/// (`at_64_joins_the_page_opens_with_the_limit_in_joins_place`).
+pub const JOIN_CAP: usize = 64;
+
 /// Where a channel stands for the identity whose model this is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ChannelStanding {
@@ -196,6 +204,179 @@ impl ChannelStanding {
     }
 }
 
+/// How a Join the root carried out ended, as it tells it
+/// ([`crate::UiModel::join_ended`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum JoinOutcome {
+    /// The session joined, and the stored join committed at `at`, the
+    /// local time the list orders it by until a post arrives. For a
+    /// stored join the session had refused (§8's Try again) no row is
+    /// written, and the join keeps the time it has.
+    Joined {
+        /// The stored join's `joined_at`.
+        at: u64,
+    },
+    /// A stored join already held it, and the session holds it.
+    AlreadyJoined,
+    /// A stored join holds it that the session does not hold now: no
+    /// call was made (§5.1 step 4, acceptance 11b).
+    NotJoinedNow,
+    /// The configuration's, the first identity's: nothing was written.
+    Settings,
+    /// The identity's [`JOIN_CAP`] stored joins: refused before the
+    /// session was asked (§6.2).
+    Limit,
+    /// No session to ask: refused before the call (§6.1).
+    NoSession,
+    /// The session refused the join: `JoinRefusedSession` (§6.3).
+    Refused,
+    /// The answer was lost, or the stored join did not commit, and the
+    /// root ended the session's join: `JoinFailed` (§6.4), never
+    /// `JoinRefusedSession`'s text
+    /// (`each_outcome_shows_its_own_text_and_keeps_the_field`).
+    Failed,
+}
+
+/// What the person did on the Join page, a channel's line or a channel
+/// snackbar: the root passes it to [`crate::UiModel::channels_input`] and
+/// carries out the acts it returns.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ChannelsInput {
+    /// Join a channel, the Chats menu's first item: the page opens.
+    OpenJoin,
+    /// Back, Escape or the back arrow: the page closes with nothing
+    /// changed, except while its Join runs, when it does nothing.
+    CloseJoin,
+    /// The field as it now reads.
+    Field(String),
+    /// Join, or Enter in the field.
+    Join,
+    /// The button at the end of a channel's line: Join again, Join, or a
+    /// refused stored join's Try again.
+    LineAction(ChannelId),
+    /// The channel snackbar with this id closed: its timeout, a swipe
+    /// away, leaving the conversation.
+    SnackbarClosed(u64),
+}
+
+/// What the root carries out for the person.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ChannelAct {
+    /// Join the channel as the identity in front: the session is asked,
+    /// and the stored join committed on its answer. Told back by
+    /// [`crate::UiModel::join_ended`].
+    Join(ChannelId),
+    /// Ask the session again for a stored join it refused (§8's Try
+    /// again): no row is written. Told back by
+    /// [`crate::UiModel::join_ended`].
+    JoinAgain(ChannelId),
+}
+
+/// Join on the Join page.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum JoinControl {
+    /// It joins.
+    Enabled,
+    /// It does nothing: the identity holds no session (§6.1), or a
+    /// channel's line runs a Join.
+    Disabled,
+    /// The page's Join runs: progress in it, inert; `name` its accessible
+    /// name, `Joining` (§5.2).
+    Running {
+        /// `Joining {channel}`.
+        name: Said,
+    },
+    /// `JoinLimit` in its place (§6.2).
+    Limit(Said),
+}
+
+/// A refusal under the Join page's field (§5.1, §6).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct JoinRefusalView {
+    /// `JoinRefusedLead`, or `None` for `ChannelIdNeeded`, a line alone.
+    pub lead: Option<UiText>,
+    /// The id as typed, after the trim, in the code font as a
+    /// left-to-right run; `None` with no lead.
+    pub id: Option<String>,
+    /// Why.
+    pub reason: Said,
+}
+
+/// The Join page, top to bottom (§5).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct JoinPageView {
+    /// `JoinChannelTitle`.
+    pub title: UiText,
+    /// The back arrow's accessible name, `JoinClose`.
+    pub close: UiText,
+    /// `JoinAs` with two or more identities held, or in its place the
+    /// state's line while the identity holds no session (§6.1).
+    pub as_line: Option<Said>,
+    /// The field's label, `ChannelIdField`.
+    pub field_label: UiText,
+    /// The field's text.
+    pub field: String,
+    /// The field is read-only while the page's Join runs.
+    pub read_only: bool,
+    /// `ChannelIdHelp`.
+    pub help: UiText,
+    /// The refusal, when one shows.
+    pub refusal: Option<JoinRefusalView>,
+    /// Join, or `JoinLimit` in its place.
+    pub join: JoinControl,
+    /// Escape, Back, the back arrow and a tap outside close it: not while
+    /// its Join runs.
+    pub closes: bool,
+}
+
+/// A channel's snackbar: the one snackbar while it is up, closing any
+/// other as it opens, and closed by any other that opens.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChannelSnackbar {
+    /// Its identity: the view closes it by it, so an answer to one
+    /// already replaced does nothing.
+    pub id: u64,
+    /// What it says, announced politely as it opens.
+    pub said: Said,
+    /// The conversation it shows in.
+    pub conversation: ConversationKey,
+}
+
+/// Where focus goes (the design's §10 focus table, F1-F14). F3 and F12
+/// keep focus where it is, so ask nothing; F5 is the view's own, since a
+/// Join disabled under focus is what the view sees and the model does not.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ChannelFocus {
+    /// The Join page's field, the caret at the end (F1, F2).
+    Field,
+    /// The Join page's title, when `JoinLimit` stands in Join's place (F1).
+    PageTitle,
+    /// The conversation's composer field (F4, F8).
+    Composer(ConversationKey),
+    /// The button at the end of the conversation's line (F9, F14).
+    LineButton(ConversationKey),
+    /// The Chats menu's button, `AppOptions` (F11).
+    AppOptions,
+}
+
+/// A focus request, acted on once by its id.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChannelFocusAsk {
+    /// Its identity.
+    pub id: u64,
+    /// Where.
+    pub target: ChannelFocus,
+    /// What is announced once with it: a refusal's reason (F2, F9).
+    pub announce: Option<Said>,
+}
+
+/// A channel as a text names it, `{channel}`: `#` and its id, in an
+/// isolated left-to-right run (design §9).
+#[must_use]
+pub fn drawn_channel(channel: &ChannelId) -> String {
+    format!("\u{2066}#{}\u{2069}", channel.as_str())
+}
+
 /// What stands in a channel conversation's composer's place (§6.4, §7.3,
 /// §8).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -225,6 +406,25 @@ pub(crate) struct Ctx {
     pub(crate) first: bool,
     /// Its name, isolated, with two or more identities held.
     pub(crate) name: Option<String>,
+    /// It can send now: its composer's Send is enabled (identities §5.2).
+    pub(crate) session: bool,
+    /// The state's line its composer shows while it cannot send, which
+    /// the Join page shows in `JoinAs`'s place (§6.1).
+    pub(crate) state_line: Option<Said>,
+}
+
+/// A Join being carried out, and where it was pressed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Running {
+    channel: ChannelId,
+    from_page: bool,
+}
+
+/// The Join page's own state.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Page {
+    field: String,
+    refusal: Option<JoinRefusalView>,
 }
 
 /// The channels of one identity, and the Join and Leave in hand.
@@ -241,6 +441,19 @@ pub(crate) struct Channels {
     refused: BTreeSet<ChannelId>,
     /// The channels left in this run, by the order of their Leave.
     left: BTreeMap<ChannelId, u64>,
+    page: Option<Page>,
+    /// One Join at a time, from the page or a line.
+    running: Option<Running>,
+    /// A line's Join refused, shown in that line after `JoinRefusedLead`.
+    line_refusal: Option<(ChannelId, Said)>,
+    snack: Option<ChannelSnackbar>,
+    /// A snackbar opened since the model last looked: it closes the
+    /// model's other snackbar, the one snackbar there is.
+    snack_opened: bool,
+    focus: Option<ChannelFocusAsk>,
+    /// The conversation a Join from the page opens, by the request's id.
+    open: Option<(u64, ConversationKey)>,
+    seq: u64,
 }
 
 /// `one` with one identity held, `named` naming it with two or more.
@@ -329,6 +542,11 @@ impl Channels {
         if standing.composes() {
             return None;
         }
+        let running = self
+            .running
+            .as_ref()
+            .filter(|r| &r.channel == channel && !r.from_page)
+            .map(|_| Said::of(UiText::Joining).with("channel", drawn_channel(channel)));
         let (text, reason, button) = match standing {
             ChannelStanding::NotJoinedNow => (
                 Said::of(UiText::ChannelNotJoinedLine),
@@ -354,12 +572,28 @@ impl Channels {
                 UiText::JoinAction,
             ),
         };
-        Some(ChannelLineView {
-            lead: None,
-            text,
-            reason,
-            button,
-            running: None,
+        // A refused stored join's line stays as it is when its Try again is
+        // refused (§8): its own reason is read again, and no refusal
+        // replaces it.
+        let refusal = self
+            .line_refusal
+            .as_ref()
+            .filter(|(c, _)| c == channel && standing != ChannelStanding::NotJoinedNow);
+        Some(match refusal {
+            Some((_, refused)) => ChannelLineView {
+                lead: Some(UiText::JoinRefusedLead),
+                text: refused.clone(),
+                reason: None,
+                button,
+                running,
+            },
+            None => ChannelLineView {
+                lead: None,
+                text,
+                reason,
+                button,
+                running,
+            },
         })
     }
 
@@ -367,6 +601,325 @@ impl Channels {
     /// it leaves the list, and nothing of it need be remembered as left.
     pub(crate) fn forget_left(&mut self, channel: &ChannelId) {
         self.left.remove(channel);
+    }
+
+    fn next(&mut self) -> u64 {
+        self.seq += 1;
+        self.seq
+    }
+
+    fn ask_focus(&mut self, target: ChannelFocus, announce: Option<Said>) {
+        let id = self.next();
+        self.focus = Some(ChannelFocusAsk {
+            id,
+            target,
+            announce,
+        });
+    }
+
+    pub(crate) fn show_snackbar(&mut self, said: Said, channel: &ChannelId) {
+        let id = self.next();
+        self.snack = Some(ChannelSnackbar {
+            id,
+            said,
+            conversation: ConversationKey::Channel(channel.clone()),
+        });
+        self.snack_opened = true;
+    }
+
+    fn open_conversation(&mut self, channel: &ChannelId) {
+        let id = self.next();
+        self.open = Some((id, ConversationKey::Channel(channel.clone())));
+    }
+
+    /// Whether a snackbar opened here since the last ask, which closes
+    /// the model's other one.
+    pub(crate) const fn take_snack_opened(&mut self) -> bool {
+        std::mem::replace(&mut self.snack_opened, false)
+    }
+
+    /// Another snackbar opened: this one closes.
+    pub(crate) fn close_snack(&mut self) {
+        self.snack = None;
+    }
+
+    pub(crate) const fn snack(&self) -> Option<&ChannelSnackbar> {
+        self.snack.as_ref()
+    }
+
+    pub(crate) const fn focus(&self) -> Option<&ChannelFocusAsk> {
+        self.focus.as_ref()
+    }
+
+    pub(crate) fn open_request(&self) -> Option<(u64, &ConversationKey)> {
+        self.open.as_ref().map(|(id, k)| (*id, k))
+    }
+
+    fn at_limit(&self) -> bool {
+        self.joined.len() >= JOIN_CAP
+    }
+
+    fn page_runs(&self) -> bool {
+        self.running.as_ref().is_some_and(|r| r.from_page)
+    }
+
+    pub(crate) fn page(&self, ctx: &Ctx) -> Option<JoinPageView> {
+        let page = self.page.as_ref()?;
+        let join = match &self.running {
+            Some(r) if r.from_page => JoinControl::Running {
+                name: Said::of(UiText::Joining).with("channel", drawn_channel(&r.channel)),
+            },
+            _ if self.at_limit() => {
+                JoinControl::Limit(said_as(ctx, UiText::JoinLimit, UiText::JoinLimitAs))
+            }
+            None if ctx.session => JoinControl::Enabled,
+            // No session, or a line's Join runs.
+            _ => JoinControl::Disabled,
+        };
+        let as_line = if ctx.session {
+            ctx.name
+                .as_ref()
+                .map(|n| Said::of(UiText::JoinAs).with("identity", n.clone()))
+        } else {
+            ctx.state_line.clone()
+        };
+        Some(JoinPageView {
+            title: UiText::JoinChannelTitle,
+            close: UiText::JoinClose,
+            as_line,
+            field_label: UiText::ChannelIdField,
+            field: page.field.clone(),
+            read_only: self.page_runs(),
+            help: UiText::ChannelIdHelp,
+            refusal: page.refusal.clone(),
+            join,
+            closes: !self.page_runs(),
+        })
+    }
+
+    /// What the person did on the page, a line or a snackbar, and the
+    /// acts the root carries out for it.
+    pub(crate) fn input(&mut self, ctx: &Ctx, input: ChannelsInput) -> Vec<ChannelAct> {
+        match input {
+            ChannelsInput::OpenJoin => {
+                if self.page.is_none() {
+                    self.page = Some(Page {
+                        field: String::new(),
+                        refusal: None,
+                    });
+                    let target = if self.at_limit() {
+                        ChannelFocus::PageTitle
+                    } else {
+                        ChannelFocus::Field
+                    };
+                    self.ask_focus(target, None);
+                }
+            }
+            ChannelsInput::CloseJoin => {
+                if self.page.is_some() && !self.page_runs() {
+                    self.page = None;
+                    self.ask_focus(ChannelFocus::AppOptions, None);
+                }
+            }
+            ChannelsInput::Field(text) => {
+                let runs = self.page_runs();
+                if let Some(page) = self.page.as_mut().filter(|_| !runs) {
+                    page.field = text;
+                }
+            }
+            ChannelsInput::Join => return self.page_join(ctx),
+            ChannelsInput::LineAction(channel) => return self.line_join(ctx, channel),
+            ChannelsInput::SnackbarClosed(id) => {
+                if self.snack.as_ref().is_some_and(|s| s.id == id) {
+                    self.close_snack();
+                }
+            }
+        }
+        Vec::new()
+    }
+
+    /// Join on the page: §5.1's checks, in its order.
+    fn page_join(&mut self, ctx: &Ctx) -> Vec<ChannelAct> {
+        // Inert while a Join runs, absent at the limit, disabled with no
+        // session: a press of any of these does nothing
+        // (`a_second_press_and_a_close_do_nothing_while_a_join_runs`).
+        if self.running.is_some() || self.at_limit() || !ctx.session {
+            return Vec::new();
+        }
+        let Some(page) = self.page.as_mut() else {
+            return Vec::new();
+        };
+        match typed(&page.field) {
+            Ok(channel) => {
+                page.refusal = None;
+                self.press(ctx, channel, true)
+            }
+            Err(problem) => {
+                let reason = problem.reason();
+                page.refusal = Some(if problem == IdProblem::Needed {
+                    JoinRefusalView {
+                        lead: None,
+                        id: None,
+                        reason: reason.clone(),
+                    }
+                } else {
+                    JoinRefusalView {
+                        lead: Some(UiText::JoinRefusedLead),
+                        id: Some(trimmed(&page.field).to_owned()),
+                        reason: reason.clone(),
+                    }
+                });
+                self.ask_focus(ChannelFocus::Field, Some(reason));
+                Vec::new()
+            }
+        }
+    }
+
+    /// The button at the end of a channel's line: a refused stored join's
+    /// Try again asks the session again; Join again and Join run §5.1 from
+    /// step 4 (§6.4, §7.3).
+    fn line_join(&mut self, ctx: &Ctx, channel: ChannelId) -> Vec<ChannelAct> {
+        if self.running.is_some() {
+            return Vec::new();
+        }
+        match self.standing(ctx, &channel) {
+            Some(ChannelStanding::NotJoinedNow) => {
+                self.running = Some(Running {
+                    channel: channel.clone(),
+                    from_page: false,
+                });
+                vec![ChannelAct::JoinAgain(channel)]
+            }
+            Some(ChannelStanding::Left | ChannelStanding::NotHeld) => {
+                self.press(ctx, channel, false)
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    /// A Join pressed for `channel`, checked as §5.1 steps 4 to 6 check
+    /// it: answered here where the model knows the answer, else carried
+    /// out.
+    fn press(&mut self, ctx: &Ctx, channel: ChannelId, from_page: bool) -> Vec<ChannelAct> {
+        let known = if ctx.first && self.configured.contains(&channel) {
+            Some(JoinOutcome::Settings)
+        } else if self.joined.contains_key(&channel) {
+            Some(if self.refused.contains(&channel) {
+                JoinOutcome::NotJoinedNow
+            } else {
+                JoinOutcome::AlreadyJoined
+            })
+        } else if self.at_limit() {
+            Some(JoinOutcome::Limit)
+        } else if !ctx.session {
+            Some(JoinOutcome::NoSession)
+        } else {
+            None
+        };
+        self.running = Some(Running {
+            channel: channel.clone(),
+            from_page,
+        });
+        match known {
+            Some(outcome) => {
+                self.ended(ctx, &channel, outcome);
+                Vec::new()
+            }
+            None => vec![ChannelAct::Join(channel)],
+        }
+    }
+
+    /// How a Join of `channel` ended: what is joined changes, and the page
+    /// or line it was pressed on says so.
+    pub(crate) fn ended(&mut self, ctx: &Ctx, channel: &ChannelId, outcome: JoinOutcome) {
+        let before = self.standing(ctx, channel);
+        match outcome {
+            // A stored join keeps the time it was made: §8's Try again
+            // writes no row.
+            JoinOutcome::Joined { at } => {
+                self.joined.entry(channel.clone()).or_insert(at);
+                self.refused.remove(channel);
+                self.left.remove(channel);
+            }
+            JoinOutcome::NotJoinedNow => {
+                self.refused.insert(channel.clone());
+            }
+            _ => {}
+        }
+        let Some(running) = self.running.take_if(|r| &r.channel == channel) else {
+            return;
+        };
+        let conversation = ConversationKey::Channel(channel.clone());
+        let named =
+            |one, as_named| said_as(ctx, one, as_named).with("channel", drawn_channel(channel));
+        let joined = match outcome {
+            JoinOutcome::Joined { .. } => {
+                Some(Said::of(UiText::ConfirmJoined).with("channel", drawn_channel(channel)))
+            }
+            JoinOutcome::AlreadyJoined => {
+                Some(named(UiText::AlreadyJoined, UiText::AlreadyJoinedAs))
+            }
+            JoinOutcome::Settings => Some(named(
+                UiText::AlreadyJoinedSettings,
+                UiText::AlreadyJoinedSettingsAs,
+            )),
+            _ => None,
+        };
+        if let Some(said) = joined {
+            // F4, F8: the page closes and the conversation opens.
+            self.line_refusal = None;
+            if running.from_page {
+                self.page = None;
+                self.open_conversation(channel);
+            }
+            self.show_snackbar(said, channel);
+            self.ask_focus(ChannelFocus::Composer(conversation), None);
+            return;
+        }
+        if outcome == JoinOutcome::NotJoinedNow {
+            // F14, with no snackbar: "already joined" would contradict the
+            // line the conversation shows (§5.1 step 4).
+            self.line_refusal = None;
+            if running.from_page {
+                self.page = None;
+                self.open_conversation(channel);
+            }
+            self.ask_focus(ChannelFocus::LineButton(conversation), None);
+            return;
+        }
+        let reason = match outcome {
+            JoinOutcome::Limit => said_as(ctx, UiText::JoinLimit, UiText::JoinLimitAs),
+            JoinOutcome::NoSession => said_as(ctx, UiText::JoinNoSession, UiText::JoinNoSessionAs),
+            JoinOutcome::Refused => Said::of(UiText::JoinRefusedSession),
+            // A left channel's line names Join again, the only button
+            // there (§7.3); the page and a never-held channel's line name
+            // Join.
+            _ if before == Some(ChannelStanding::Left) && !running.from_page => {
+                Said::of(UiText::JoinAgainFailed)
+            }
+            _ => Said::of(UiText::JoinFailed),
+        };
+        if running.from_page {
+            // F2: the field keeps its text and takes focus.
+            if let Some(page) = self.page.as_mut() {
+                page.refusal = Some(JoinRefusalView {
+                    lead: Some(UiText::JoinRefusedLead),
+                    id: Some(trimmed(&page.field).to_owned()),
+                    reason: reason.clone(),
+                });
+            }
+            self.ask_focus(ChannelFocus::Field, Some(reason));
+            return;
+        }
+        // F9: focus stays on the button, the new reason read once. A
+        // refused stored join's line stays, and its own reason is read.
+        let announce = if before == Some(ChannelStanding::NotJoinedNow) {
+            self.line(ctx, channel).and_then(|l| l.reason)
+        } else {
+            self.line_refusal = Some((channel.clone(), reason.clone()));
+            Some(reason)
+        };
+        self.ask_focus(ChannelFocus::LineButton(conversation), announce);
     }
 }
 

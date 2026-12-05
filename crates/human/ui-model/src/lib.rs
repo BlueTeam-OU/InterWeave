@@ -42,8 +42,9 @@ mod unlock;
 mod waiting;
 
 pub use channels::{
-    ChannelLineView, ChannelStanding, IdProblem, trimmed as trimmed_channel_id,
-    typed as typed_channel_id,
+    ChannelAct, ChannelFocus, ChannelFocusAsk, ChannelLineView, ChannelSnackbar, ChannelStanding,
+    ChannelsInput, IdProblem, JOIN_CAP, JoinControl, JoinOutcome, JoinPageView, JoinRefusalView,
+    drawn_channel, trimmed as trimmed_channel_id, typed as typed_channel_id,
 };
 pub use connect::{Connect, ConnectFocus, ConnectGate, ConnectInput, ConnectLine, ConnectPhase};
 pub use identities::{

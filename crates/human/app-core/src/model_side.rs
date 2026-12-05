@@ -2260,6 +2260,9 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
                     }
                 }
             }
+            // No view sends it yet: the Join and the Leave it asks are
+            // carried out by the commands that land with them.
+            ViewEvent::Channels(_) => {}
             ViewEvent::Trust(input) => {
                 unrendered = true;
                 if input == TrustInput::Opened

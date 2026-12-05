@@ -34,6 +34,7 @@ use crate::trust::{TrustChange, TrustInput, TrustSettings};
 use crate::unlock::{UnlockFacts, UnlockLine};
 
 pub(crate) mod cards;
+mod channel_acts;
 mod channel_list;
 pub(crate) mod directory;
 pub(crate) mod replies;
@@ -152,6 +153,10 @@ pub enum ViewEvent {
     /// The person acted on onboarding's Connect: the root passes it to
     /// [`UiModel::connect_input`] and carries out the intents it returns.
     Connect(ConnectInput),
+    /// The person acted on the Join page, a channel's line, or a channel
+    /// snackbar: the root passes it to [`UiModel::channels_input`] and
+    /// carries out the acts it returns.
+    Channels(crate::channels::ChannelsInput),
     /// The person pressed the Undo of the snackbar with this id: the root
     /// passes it to [`UiModel::undo`] and carries out what it returns.
     Undo(u64),

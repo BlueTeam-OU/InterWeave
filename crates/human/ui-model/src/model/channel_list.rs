@@ -13,7 +13,7 @@ use interweave_transport_api::ChannelId;
 
 use super::{ConversationKey, ConversationSummary, Table, UiModel};
 use crate::channels::{ChannelLineView, ChannelStanding, Ctx};
-use crate::identities::Said;
+use crate::identities::{Said, SendControl};
 
 /// Where a Chats row goes against another: the newest activity first; a
 /// channel of the configuration with no post has no time and goes after
@@ -36,9 +36,26 @@ pub(super) fn chats_order(
 impl UiModel {
     /// What the channel texts and checks know of this model's identity.
     pub(crate) fn channel_ctx(&self) -> Ctx {
+        // Join waits exactly where Send does (§6.1): the composer's control
+        // of the identity in front, and with none named, the one a root
+        // that names none speaks as, which sends
+        // (`with_no_session_join_is_disabled_under_the_states_line`).
+        let composer = self
+            .identities
+            .front()
+            .and_then(|k| self.identities.composer(k));
+        let (sends, state_line) = match composer {
+            Some(c) => match c.send {
+                SendControl::Enabled { .. } => (true, None),
+                SendControl::Disabled { .. } => (false, c.line),
+            },
+            None => (true, None),
+        };
         Ctx {
             first: self.identities.front_is_first(),
             name: self.identities.front_shown_name(),
+            session: sends && self.sending_offered(),
+            state_line,
         }
     }
 
