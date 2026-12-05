@@ -118,7 +118,8 @@ first host's account, outside the repository.
 - **AutoNAT, positively.** No public-addressed peer asked the relay's
   AutoNAT server, so its `verified` side was never reached. Both peers
   on the first host (behind NAT) asked: the client by its
-  `static_servers`, the dialer with no `autonat` configuration, because
+  `static_servers`, the dialer with no `autonat` block, its client being on by default
+  (`autonat.client.enabled: literal[true]` in the config schema), because
   the crate asks any connection this profile dialled whose remote
   advertises the server protocol (AUTONAT.md §3), and the dialer
   dialled the relay. The relay's log names no peer, so its asks cannot
@@ -134,7 +135,7 @@ first host's account, outside the repository.
 - **Why the AutoNAT asks stopped.** AUTONAT.md §4 (Amendment
   2026-11-14) re-tests a failed candidate at 30 s doubling to at most
   5 minutes, with no end; the relay logged no ask for the last 8.5
-  hours. Either the client stopped asking, or later asks failed in a
+  hours. Either both peers stopped asking, or later asks failed in a
   way the server does not log. Not investigated; a follow-up, and no
   defect is claimed here.
 - **A wrong or stale declaration** (ADR-0035's Security implications):
