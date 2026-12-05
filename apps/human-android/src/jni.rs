@@ -710,7 +710,7 @@ extern "system" fn Java_org_interweave_human_DebugHooks_refuseWrites<'caller>(
 /// notice cases of identities acceptance 16 and 17 on a phone: an arrival
 /// for the identity whose key `identity` names, counted as a received
 /// message is (the hub's `arrival_hook`), with no message. A text that is
-/// no derived key counts nothing and says so. Debug only, as
+/// no derived key, and a key no held identity has, count nothing and say so. Debug only, as
 /// [`Java_org_interweave_human_DebugHooks_refuseNextStoreOpen`].
 #[cfg(feature = "dev-stand-ins")]
 #[allow(
@@ -723,12 +723,20 @@ extern "system" fn Java_org_interweave_human_DebugHooks_arrive<'caller>(
     _class: JClass<'caller>,
     identity: JString<'caller>,
 ) {
+    use interweave_human_android_platform::hub::ArrivalHook;
     env.with_env(|env| -> Result<(), jni::errors::Error> {
         let identity = identity.try_to_string(env)?;
         match interweave_transport_api::EndpointId::parse_derived(identity) {
             Ok(id) => {
-                ServiceHost::global().hub().arrival_hook(&id);
-                log("arrival hook: an arrival counted");
+                log(match ServiceHost::global().hub().arrival_hook(&id) {
+                    ArrivalHook::Counted => "arrival hook: an arrival counted",
+                    ArrivalHook::ReadInWindow => {
+                        "arrival hook: read in the window, nothing counted"
+                    }
+                    ArrivalHook::NotHeld => {
+                        "arrival hook: no identity held by that key, nothing counted"
+                    }
+                });
             }
             Err(e) => log(&format!(
                 "arrival hook: no identity's key ({e}); nothing counted"

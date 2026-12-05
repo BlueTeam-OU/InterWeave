@@ -82,8 +82,11 @@ import android.util.Log
  * `arrival_hook`): read if a focused window shows that identity, its
  * notice otherwise. Nothing crosses a network and no row is stored, so
  * the notice relay and the system's posting are what it exercises on a
- * profile that trusts no peer (identities acceptance 16 and 17). A key
- * that is not an identity's key is said in the log and counts nothing.
+ * profile that trusts no peer (identities acceptance 16 and 17). The log
+ * says which: "an arrival counted"; "read in the window, nothing counted"
+ * (a focused window shows that identity); "no identity held by that key,
+ * nothing counted" (a well-formed key the hub does not hold); or that the
+ * text is no derived key at all.
  *
  *     adb shell am broadcast -a org.interweave.human.debug.ARRIVE -p org.interweave.human --es identity <key>
  *

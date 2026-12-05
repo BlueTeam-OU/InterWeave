@@ -569,21 +569,37 @@ impl Hub {
     /// the debug build's adb hook (`ARRIVE`) for the notice cases of
     /// identities acceptance 16 and 17 on a phone whose profile trusts no
     /// peer, so the relay and the platform's posting are the real ones
-    /// while nothing crossed a network. DEBUG BUILDS ONLY.
+    /// while nothing crossed a network. An identity the hub does not hold
+    /// counts nothing ([`ArrivalHook::NotHeld`]): a well-formed key of no
+    /// identity would use up a count slot and could raise the summary's
+    /// alert for the others. DEBUG BUILDS ONLY.
     #[cfg(feature = "dev-stand-ins")]
-    pub fn arrival_hook(&self, identity: &EndpointId) {
-        self.count_arrival(identity);
+    pub fn arrival_hook(&self, identity: &EndpointId) -> ArrivalHook {
+        let held = self
+            .slot()
+            .held
+            .as_ref()
+            .is_some_and(|held| held.held.contains(identity));
+        if !held {
+            ArrivalHook::NotHeld
+        } else if self.count_arrival(identity) {
+            ArrivalHook::Counted
+        } else {
+            ArrivalHook::ReadInWindow
+        }
     }
 
     /// A received message for `identity` is read in the window only while
     /// it has focus AND shows this identity; an arrival for another
     /// identity, with no window focused or with no front known, is a
-    /// notice (`an_arrival_with_no_front_known_is_counted`).
-    fn count_arrival(&self, identity: &EndpointId) {
+    /// notice (`an_arrival_with_no_front_known_is_counted`). Whether it
+    /// was counted.
+    fn count_arrival(&self, identity: &EndpointId) -> bool {
         let read_here = self.focused() && self.front().is_some_and(|f| f == *identity);
         if !read_here {
             self.notices.received(identity.as_str());
         }
+        !read_here
     }
 
     /// A read the hold counts from: asked now.
@@ -1720,7 +1736,7 @@ impl Hub {
         #[cfg(feature = "dev-stand-ins")]
         std::thread::sleep(self.read_held(&update));
         if matches!(update, Update::Received(_)) {
-            self.count_arrival(identity);
+            let _ = self.count_arrival(identity);
         }
         let commands = self.commands();
         if !commands.current(generation) {
@@ -1733,6 +1749,18 @@ impl Hub {
             slot.viewer = None;
         }
     }
+}
+
+/// What [`Hub::arrival_hook`] did with an arrival.
+#[cfg(feature = "dev-stand-ins")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ArrivalHook {
+    /// A notice count for the identity went up.
+    Counted,
+    /// A focused window shows the identity: read there, nothing counted.
+    ReadInWindow,
+    /// The hub holds no identity by that key: nothing counted.
+    NotHeld,
 }
 
 /// A view's end of the hub.
@@ -2727,10 +2755,23 @@ mod tests {
     fn the_arrival_hook_counts_as_a_received_update_counts() {
         let (hub, _) = two_held();
         hub.set_focused(true);
-        hub.arrival_hook(&me());
+        assert_eq!(hub.arrival_hook(&me()), ArrivalHook::ReadInWindow);
         assert_eq!(hub.notices().wait_change(std::time::Duration::ZERO), None);
-        hub.arrival_hook(&other());
+        assert_eq!(hub.arrival_hook(&other()), ArrivalHook::Counted);
         assert_eq!(waiting(&hub), vec![(other().as_str().to_owned(), 1)]);
+    }
+
+    /// A key no held identity has counts nothing, and says so. Mutation:
+    /// `arrival_hook` without the held test fails it (the outcome would
+    /// be `Counted` and the notices would change).
+    #[test]
+    fn the_arrival_hook_counts_nothing_for_an_identity_not_held() {
+        let (hub, _) = two_held();
+        assert_eq!(hub.arrival_hook(&third()), ArrivalHook::NotHeld);
+        assert_eq!(hub.notices().wait_change(std::time::Duration::ZERO), None);
+        let bare = Hub::new();
+        assert_eq!(bare.arrival_hook(&me()), ArrivalHook::NotHeld, "no facade");
+        assert_eq!(bare.notices().wait_change(std::time::Duration::ZERO), None);
     }
 
     /// A focused window shows the identity in front, so an arrival for
