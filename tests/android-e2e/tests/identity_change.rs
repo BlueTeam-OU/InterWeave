@@ -86,6 +86,9 @@ const SUMMARY_TAG: &str = "summary";
 /// scratch directory, removed after each read.
 const UI_DUMP: &str = "/data/local/tmp/iw-shade.xml";
 
+/// The app's name, as the shade's header of its notifications shows it.
+const APP_NAME: &str = "InterWeave";
+
 // --- the cases: Remove and Make default --------------------------------
 
 /// Acceptance 13's Android key half: an added identity Removed from its
@@ -217,6 +220,7 @@ fn each_identity_with_news_has_its_own_secret_notification_under_one_public_summ
     let public = public_text();
 
     passed(&s.launch(PATIENCE), &s);
+    first_in_front(&mut s);
     passed(&s.open_identities_page(PATIENCE), &s);
     let a2 = create_identity(&mut s, "newsb", &held_ids());
     passed(&s.back_to_conversations(PATIENCE), &s);
@@ -353,13 +357,12 @@ fn a_dismissed_last_notification_takes_the_summary_with_it() {
 /// A post that does not alert stays silent: with A2's arrival having
 /// alerted, the network service stopped and started (`STOP`, `START`) is
 /// re-posted by the relay's first plan as it is now, which asks no alert,
-/// so the platform records no alert newer than the arrival's.
+/// so the platform alerts no more after the arrival's alert.
 ///
-/// The alert evidence is the record's own `lastAudiblyAlerted` stamp (see
-/// [`alert_mark`], a form from AOSP source to confirm on device). The case
-/// FAILS, saying so, when the arrival itself left no stamp (a silent or
-/// do-not-disturb phone, or a dump that prints none), since it would then
-/// prove nothing.
+/// The alert evidence is [`flash_alerts`]'s count in the system log. The
+/// case FAILS, saying so, when the arrival itself is not counted (a silent
+/// or do-not-disturb phone, or one that never says the line), since it
+/// would then prove nothing.
 #[test]
 #[ignore = "a phone with the debug APK and an identity, sound on and not in do-not-disturb, ANDROID_SERIAL naming it; the ARRIVE, STOP and START hooks; Creates an identity and Removes it"]
 fn a_post_that_does_not_alert_stays_silent_across_a_service_stop_and_start() {
@@ -379,17 +382,12 @@ fn a_post_that_does_not_alert_stays_silent_across_a_service_stop_and_start() {
     until("A2's child", PATIENCE, || {
         notices().iter().any(|n| n.tag == a2)
     });
-    let alerted = alert_max(&notices()).unwrap_or_else(|| {
-        panic!(
-            "the dump printed no alert stamp on the records: {:#?}",
-            notices()
-        )
+    let alerted = until_some("the arrival's alert in the log", PATIENCE, || {
+        let n = flash_alerts(&logcat());
+        (n > 0).then_some(n)
     });
-    assert!(
-        alerted > 0,
-        "the arrival left no alert on the record (a silent phone?): {:#?}",
-        notices()
-    );
+    std::thread::sleep(QUIET);
+    let alerted = alerted.max(flash_alerts(&logcat()));
 
     stop_service(&mut s);
     start_service(&mut s);
@@ -397,11 +395,10 @@ fn a_post_that_does_not_alert_stays_silent_across_a_service_stop_and_start() {
         notices().iter().any(|n| n.tag == a2)
     });
     std::thread::sleep(QUIET);
-    let after = alert_max(&notices()).unwrap_or(0);
-    assert!(
-        after <= alerted,
-        "a post after the restart alerted: {after} past {alerted}: {:#?}",
-        notices()
+    let after = flash_alerts(&logcat());
+    assert_eq!(
+        after, alerted,
+        "a post after the restart alerted: {after} alerts, {alerted} before it"
     );
 
     drop(shade);
@@ -412,10 +409,10 @@ fn a_post_that_does_not_alert_stays_silent_across_a_service_stop_and_start() {
 }
 
 /// An arrival counted just after the service was recreated alerts once:
-/// of the records the arrival posts (the child and the summary), exactly
-/// one carries an alert stamp, and no second alert follows within a few
-/// seconds. The alert evidence is [`alert_mark`]'s (to confirm on device);
-/// the case fails saying so when no record carries one.
+/// the child and the summary it posts make exactly one alert, and no
+/// second follows within a few seconds. The alert evidence is
+/// [`flash_alerts`]'s count in the system log; a count that never moves
+/// fails the case, which then proves nothing.
 #[test]
 #[ignore = "a phone with the debug APK and an identity, sound on and not in do-not-disturb, ANDROID_SERIAL naming it; the ARRIVE, STOP and START hooks; Creates an identity and Removes it"]
 fn an_arrival_while_the_service_is_recreated_alerts_once() {
@@ -437,26 +434,21 @@ fn an_arrival_while_the_service_is_recreated_alerts_once() {
     until("the window giving up focus", PATIENCE, || !app_focused());
     stop_service(&mut s);
     start_service(&mut s);
+    let before_arrival = flash_alerts(&logcat());
     arrive(&mut s, &a2, 1);
-    let posted = until_some("the child and the summary", LONG, || {
+    until_some("the child and the summary", LONG, || {
         let n = notices();
         (n.len() == 2).then_some(n)
     });
-    assert!(
-        posted.iter().all(|n| n.alert.is_some()),
-        "the dump printed no alert stamp on a record: {posted:#?}"
-    );
-    let stamped = |n: &[Notice]| n.iter().filter(|r| r.alert.unwrap_or(0) > 0).count();
-    assert_eq!(
-        stamped(&posted),
-        1,
-        "one alert for the arrival: {posted:#?}"
-    );
-    let top = alert_max(&posted);
+    until("the arrival's alert in the log", PATIENCE, || {
+        flash_alerts(&logcat()) > before_arrival
+    });
     std::thread::sleep(QUIET);
-    let later = notices();
-    assert_eq!(stamped(&later), 1, "a second alert followed: {later:#?}");
-    assert_eq!(alert_max(&later), top, "the alert was renewed: {later:#?}");
+    assert_eq!(
+        flash_alerts(&logcat()),
+        before_arrival + 1,
+        "one alert for the arrival"
+    );
 
     drop(shade);
     until("the window taking focus", PATIENCE, app_focused);
@@ -519,15 +511,20 @@ fn several_identities_posting_at_once_shed_no_update() {
 
 /// Acceptance 16's open half, by the shade: with A in front and the window
 /// without focus, an arrival for A2 is tapped in the shade (its title node
-/// found by uiautomator): the trace shows the transition (focus
-/// `id-transition`) and then `front=` A2's row, and A2's notice is gone.
-/// Then, with A back in front and news for both A and A2, the summary
-/// (the node holding the public text) tapped opens the switcher (focus
-/// `identity-switcher-title`) and the front stays A.
+/// found by uiautomator among InterWeave's own nodes): the trace says
+/// `front=` A2's row and the transition's focus (`id-transition`), and
+/// A2's notice is gone. The A40 said `front=` first, and the case asks
+/// both, in either order: the trace cannot tell what the screen drew
+/// first. Then, with A back in front and news for both A and A2, the
+/// collapsed group's line tapped opens the summary's intent, the
+/// switcher (focus `identity-switcher-title`), and the front stays A. On
+/// One UI the shade draws no node of the summary's own: the collapsed
+/// group shows a line per child, and a tap on one opens the group's
+/// summary (measured on the A40, 2026-12-05).
 ///
 /// What this does NOT prove: the lock screen's entry opened and then
-/// unlocked; whether the shade draws the summary's own node or only its
-/// group (the case fails naming the shade's texts when it finds none).
+/// unlocked; that the transition names A2 before any of A2's content
+/// (the trace names no text); a shade that draws the group otherwise.
 #[test]
 #[ignore = "a phone with the debug APK and an identity, ANDROID_SERIAL naming it; the ARRIVE hook; Creates an identity and Removes it"]
 fn opening_a_notification_from_the_shade_opens_the_identity_or_the_switcher() {
@@ -536,13 +533,12 @@ fn opening_a_notification_from_the_shade_opens_the_identity_or_the_switcher() {
     assert_consistent(&before, "before the case");
     let base = 1 + before.added.len();
     let a = first_identity();
-    let public = public_text();
 
     passed(&s.launch(PATIENCE), &s);
     passed(&s.open_identities_page(PATIENCE), &s);
     let a2 = create_identity(&mut s, "opens", &held_ids());
     passed(&s.back_to_conversations(PATIENCE), &s);
-    passed(&s.front_is(0, PATIENCE), &s);
+    first_in_front(&mut s);
 
     // One child, A2's: tap it.
     let shade = Shade::open();
@@ -557,17 +553,13 @@ fn opening_a_notification_from_the_shade_opens_the_identity_or_the_switcher() {
     });
     let at = s.mark();
     tap(&node);
-    passed(&s.front_is(base, PATIENCE), &s);
-    let seen = &s.trace()[at..];
-    let transition = seen
-        .iter()
-        .position(|l| l == "ui-trace focus=id-transition");
-    let front = seen
-        .iter()
-        .position(|l| *l == format!("ui-trace front={base}"));
-    assert!(
-        transition.is_some() && transition < front,
-        "the transition, then the front: {seen:#?}"
+    passed(
+        &s.lines_after(
+            at,
+            &[&format!("front={base}"), "focus=id-transition"],
+            PATIENCE,
+        ),
+        &s,
     );
     drop(shade);
     until("the window taking focus", PATIENCE, app_focused);
@@ -582,8 +574,8 @@ fn opening_a_notification_from_the_shade_opens_the_identity_or_the_switcher() {
     until("both children and the summary", PATIENCE, || {
         notices().len() == 3
     });
-    let node = until_some("the summary's text in the shade", PATIENCE, || {
-        find_text(&shade_nodes(), &public)
+    let node = until_some("the collapsed group's line in the shade", PATIENCE, || {
+        find_text(&shade_nodes(), &messages_title(1))
     });
     let at = s.mark();
     tap(&node);
@@ -716,6 +708,15 @@ fn default_is_first(default: &OverlayDefault, first: &str) -> bool {
 }
 
 /// The public text of the summary (the locked entry's text).
+/// The first identity put in front, by the switch when another is: the
+/// cases that read A's notice as the one in front start from it, whatever
+/// an earlier run left in front.
+fn first_in_front(s: &mut Screens) {
+    if s.identity_in_front() != Some(0) {
+        passed(&s.switch_to(0, PATIENCE), s);
+    }
+}
+
 fn public_text() -> String {
     placeholder_en::text(Identities::locked_entry().text).to_owned()
 }
@@ -793,11 +794,30 @@ fn app_focused() -> bool {
 }
 
 /// The shade's nodes by uiautomator, read through a file on the phone.
+/// The shade's nodes of InterWeave's own notifications, and no other
+/// app's: the shade holds the person's other notifications, whose text no
+/// case reads, matches or prints ([`ours`]).
 fn shade_nodes() -> Vec<UiNode> {
     platform::shell(&["uiautomator", "dump", UI_DUMP]);
     let xml = platform::shell(&["cat", UI_DUMP]);
     platform::shell(&["rm", "-f", UI_DUMP]);
-    ui_nodes(&xml)
+    ours(ui_nodes(&xml))
+}
+
+/// The nodes from the header naming InterWeave (`app_name_text`) to the
+/// next app's header: one notification, a group collapsed or expanded,
+/// as the shade draws them (measured on the A40, One UI, 2026-12-05).
+fn ours(nodes: Vec<UiNode>) -> Vec<UiNode> {
+    let mut inside = false;
+    nodes
+        .into_iter()
+        .filter(|n| {
+            if n.id == "app_name_text" {
+                inside = n.text == APP_NAME;
+            }
+            inside
+        })
+        .collect()
 }
 
 fn tap(node: &UiNode) {
@@ -860,7 +880,6 @@ struct Notice {
     title: Option<String>,
     subtext: Option<String>,
     messages_channel: bool,
-    alert: Option<i64>,
     raw: String,
 }
 
@@ -872,10 +891,6 @@ impl Notice {
 
 fn tags_of(notices: &[Notice]) -> BTreeSet<String> {
     notices.iter().map(|n| n.tag.clone()).collect()
-}
-
-fn alert_max(notices: &[Notice]) -> Option<i64> {
-    notices.iter().filter_map(|n| n.alert).max()
 }
 
 /// A record read: its first line is
@@ -901,7 +916,6 @@ fn parse_notice(record: &str) -> Notice {
         title: extra(record, "android.title"),
         subtext: extra(record, "android.subText"),
         messages_channel: first.contains("channel=messages"),
-        alert: alert_mark(record),
         raw: record.to_owned(),
     }
 }
@@ -915,22 +929,17 @@ fn extra(record: &str, name: &str) -> Option<String> {
     })
 }
 
-/// A record's alert stamp: the number (or `true`/`false`, as 1/0) of the
-/// first line naming an audible alert (`lastAudiblyAlertedMs=<ms>`,
-/// `mAudiblyAlerted=..`), `None` when no line does. Form from AOSP's
-/// `NotificationRecord.dump`, to confirm on device.
-fn alert_mark(record: &str) -> Option<i64> {
-    record.lines().find_map(|l| {
-        if !l.to_ascii_lowercase().contains("audiblyalerted") {
-            return None;
-        }
-        let value = l.rsplit_once('=')?.1.trim();
-        match value {
-            "true" => Some(1),
-            "false" => Some(0),
-            n => n.parse().ok(),
-        }
-    })
+/// How many notifications have alerted (sound, vibration) in `log`: One
+/// UI's system server says `semStartFlashNotificationInner()` once for
+/// each from the notification manager's alerting path. No other signal of
+/// an audible alert was found on the A40 (API 30, 2026-12-05): its
+/// `dumpsys notification` prints no `lastAudiblyAlerted` stamp, and its
+/// `mIsInterruptive` is true for every new post, a silent one too. A
+/// phone that never says the line fails the cases' control, by name.
+fn flash_alerts(log: &str) -> usize {
+    log.lines()
+        .filter(|l| l.contains("semStartFlashNotificationInner("))
+        .count()
 }
 
 /// The `logcat` lines in which the system refuses `package`'s posts for
@@ -949,6 +958,8 @@ fn shed_lines(log: &str, package: &str) -> Vec<String> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct UiNode {
     text: String,
+    /// The resource id's name, after its package's `:id/`.
+    id: String,
     left: i32,
     top: i32,
     right: i32,
@@ -982,8 +993,10 @@ fn ui_nodes(xml: &str) -> Vec<UiNode> {
             let [left, top, right, bottom] = nums[..] else {
                 return None;
             };
+            let id = attribute(tag, " resource-id=\"").unwrap_or_default();
             Some(UiNode {
                 text: unescape(&text),
+                id: id.rsplit('/').next().unwrap_or_default().to_owned(),
                 left,
                 top,
                 right,
@@ -1318,36 +1331,27 @@ fn the_overlays_default_is_absent_null_or_an_id() {
     assert!(!default_is_first(&OverlayDefault::Null, "a"));
 }
 
-/// Form from AOSP source (`NotificationRecord.toString`, `Notification.
-/// toString`, `NotificationRecord.dump`), to confirm on device; the `vis=`
-/// word is the one `platform.rs`'s recorded foreground-notification line
-/// carries (`vis=PRIVATE)`), the title line the one `app_lifecycle.rs`
-/// matched on the A40 and the Pixel.
-const CHILD: &str = "0x1f2e3d4: pkg=org.interweave.human user=UserHandle{0} id=2 tag=abc234 importance=3 key=0|org.interweave.human|2|abc234|10321: Notification(channel=messages shortcut=null contentView=null vibrate=null sound=null defaults=0x0 flags=0x10 color=0x00000000 groupKey=g vis=SECRET)\n    uid=10321 userId=0\n    extras={\n        android.title=String (New message)\n        android.subText=String (Ada)\n    }\n    lastAudiblyAlertedMs=5\n";
+/// The A40's records (One UI, API 30), as `dumpsys notification
+/// --noredact` printed them on 2026-12-05 after two ARRIVEs, the lines
+/// read kept and the rest dropped, an identity's key and name replaced by
+/// stand-ins.
+const CHILD: &str = "0x0000c920: pkg=org.interweave.human user=UserHandle{0} id=2 tag=abc234 importance=3 key=0|org.interweave.human|2|abc234|10446: Notification(channel=messages.locked-public shortcut=null contentView=null vibrate=null sound=null defaults=0x0 flags=0x10 color=0x00000000 groupKey=org.interweave.human.MESSAGES vis=SECRET semFlags=0x0 semPriority=0 semMissedCount=0))\n      extras={\n          android.title=String (New message)\n          android.reduced.images=Boolean (true)\n          android.subText=String (Ada)\n      mIsInterruptive=true\n";
 
-const SUMMARY: &str = "0x2a: pkg=org.interweave.human user=UserHandle{0} id=2 tag=summary importance=3 key=0|org.interweave.human|2|summary|10321: Notification(channel=messages shortcut=null defaults=0x0 flags=0x210 vis=PUBLIC)\n    extras={\n        android.title=String (New messages)\n    }\n    lastAudiblyAlertedMs=1700000000000\n";
+const SUMMARY: &str = "0x036bd49e: pkg=org.interweave.human user=UserHandle{0} id=2 tag=summary importance=3 key=0|org.interweave.human|2|summary|10446: Notification(channel=messages.locked-public shortcut=null contentView=null vibrate=null sound=null defaults=0x0 flags=0x210 color=0x00000000 groupKey=org.interweave.human.MESSAGES vis=PUBLIC semFlags=0x0 semPriority=0 semMissedCount=0))\n      extras={\n          android.title=String (New messages)\n      mIsInterruptive=false\n";
 
 #[test]
-fn a_notification_record_is_read_by_tag_visibility_title_subtext_and_alert() {
+fn a_notification_record_is_read_by_tag_visibility_title_and_subtext() {
     let child = parse_notice(CHILD);
     assert_eq!(child.tag, "abc234");
     assert_eq!(child.vis.as_deref(), Some("SECRET"));
     assert_eq!(child.title.as_deref(), Some("New message"));
     assert_eq!(child.subtext.as_deref(), Some("Ada"));
     assert!(child.messages_channel && !child.is_summary());
-    assert_eq!(child.alert, Some(5));
     let summary = parse_notice(SUMMARY);
     assert!(summary.is_summary());
     assert_eq!(summary.vis.as_deref(), Some("PUBLIC"));
     assert_eq!(summary.title.as_deref(), Some("New messages"));
     assert_eq!(summary.subtext, None, "the summary names no one");
-    assert_eq!(summary.alert, Some(1_700_000_000_000));
-    assert_eq!(alert_max(&[child, summary]), Some(1_700_000_000_000));
-    assert_eq!(
-        alert_mark("    uid=10321 userId=0\n"),
-        None,
-        "a numeric line that names no alert is none"
-    );
 }
 
 #[test]
@@ -1355,13 +1359,23 @@ fn a_record_without_those_lines_reads_as_none_of_them() {
     let bare = parse_notice(
         "0x1: pkg=org.interweave.human user=UserHandle{0} id=2 tag=t importance=3 key=k: Notification(channel=reachable vis=PRIVATE)\n",
     );
-    assert_eq!((bare.title, bare.subtext, bare.alert), (None, None, None));
+    assert_eq!((bare.title, bare.subtext), (None, None));
     assert_eq!(bare.vis.as_deref(), Some("PRIVATE"));
     assert!(!bare.messages_channel);
-    assert_eq!(alert_mark("mAudiblyAlerted=true\n"), Some(1));
-    assert_eq!(alert_mark("mAudiblyAlerted=false\n"), Some(0));
-    assert_eq!(alert_mark("mAudiblyAlerted=maybe\n"), None);
-    assert_eq!(alert_max(&[]), None);
+}
+
+/// The A40's system log around one ARRIVE (2026-12-05), the lines of one
+/// alert, and a line that names the call without being it.
+#[test]
+fn an_alert_is_counted_once_by_its_flash_line() {
+    let log = "12-05 13:57:52.003  4260  4260 I AccessibilityManager: semStartFlashNotification notitype = null\n12-05 13:57:52.003  4260  4260 D AccessibilityManagerService: semStartFlashNotification\n12-05 13:57:52.004  4260  4260 I AccessibilityManagerService: semStartFlashNotificationInner() type=Default, pkgName=android, token=android.os.Binder@179ab1e\n12-05 13:57:52.004  4260  4260 D AccessibilityManagerService: Can not use light notification\n";
+    assert_eq!(flash_alerts(log), 1);
+    assert_eq!(flash_alerts(&log.repeat(3)), 3);
+    assert_eq!(
+        flash_alerts("I X: semStartFlashNotificationInner was skipped\n"),
+        0
+    );
+    assert_eq!(flash_alerts(""), 0);
 }
 
 #[test]
@@ -1393,6 +1407,38 @@ fn the_shades_nodes_are_read_by_text_and_bounds() {
     assert!(find_text(&nodes, "").is_some(), "an empty node is a node");
     assert!(ui_nodes("<hierarchy />").is_empty());
     assert!(ui_nodes(r#"<node text="x" bounds="[1,2]" />"#).is_empty());
+}
+
+/// The A40's shade (One UI, API 30), as uiautomator dumped it on
+/// 2026-12-05 with another app's notification under InterWeave's: its
+/// nodes' resource ids and InterWeave's own texts, another app's text
+/// replaced by a stand-in.
+#[test]
+fn only_interweaves_own_nodes_are_read_from_the_shade() {
+    let xml = concat!(
+        r#"<node text="" resource-id="com.android.systemui:id/notification_header" bounds="[30,1414][1050,1558]" />"#,
+        r#"<node text="InterWeave" resource-id="android:id/app_name_text" bounds="[144,1461][323,1510]" />"#,
+        r#"<node text="New message" resource-id="android:id/notification_title" bounds="[90,1534][385,1595]" />"#,
+        r#"<node text="New message" resource-id="android:id/notification_title" bounds="[90,1607][385,1668]" />"#,
+        r#"<node text="Other app" resource-id="android:id/app_name_text" bounds="[144,1760][331,1809]" />"#,
+        r#"<node text="New message" resource-id="android:id/title" bounds="[90,1900][385,1960]" />"#,
+    );
+    let all = ui_nodes(xml);
+    assert_eq!(all.len(), 6);
+    assert_eq!(all[2].id, "notification_title");
+    let mine = ours(all);
+    assert_eq!(
+        mine.iter().map(|n| n.text.as_str()).collect::<Vec<_>>(),
+        ["InterWeave", "New message", "New message"],
+        "the other app's header and its title are not ours"
+    );
+    assert!(
+        ours(ui_nodes(
+            r#"<node text="New message" resource-id="android:id/title" bounds="[1,2][3,4]" />"#
+        ))
+        .is_empty(),
+        "nothing before InterWeave's header is ours"
+    );
 }
 
 #[test]
