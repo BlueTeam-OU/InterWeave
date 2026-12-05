@@ -139,20 +139,24 @@ fn a_remove_on_the_phone_deletes_the_key_file_the_overlay_entry_and_the_keystore
     );
 }
 
-/// Acceptance 14a: with the first identity the default and an added one
-/// held, on the added identity's page Make default from the overflow
-/// writes the overlay's `default` as that identity and puts focus on the
-/// page's title (`cards-title`); the snackbar's Undo, reached by keys
-/// (`identity-change-undo`), puts the default back -- the overlay's
-/// `default` absent or the first identity -- with focus on the overflow
-/// button (`own-options`). The identity is then Removed from its page.
+/// Acceptance 14a's first half on a phone: with the first identity the
+/// default and an added one held, on the added identity's page Make
+/// default from the overflow writes the overlay's `default` as that
+/// identity, puts focus on the page's title (`cards-title`), and the
+/// page's Tab ring holds no overflow button any more (F31). The default
+/// is then put back by Make default on the first identity's page, the
+/// same write the other way, and the added identity Removed.
 ///
-/// What this does NOT prove: the Undo whose write is made to fail (the
-/// second run of 14a), and the overflow button's absence while Make
-/// default holds (a trace names no control that is not a stop).
+/// What this does NOT prove: the snackbar's Undo (14a's second step) and
+/// the Undo whose write is made to fail (its second run). Each key over
+/// adb takes about 2.2 s on the A40 (measured 2026-12-05), and the
+/// snackbar lasts 6 s at the phone's accessibility timeout, so the run
+/// reached two stops before it went; the Undo's intent and focus are the
+/// view's (ui-slint
+/// `make_default_done_shows_its_undo_and_moves_focus_to_the_title`).
 #[test]
 #[ignore = "a phone with the debug APK and an identity as default, ANDROID_SERIAL naming it; Creates an identity and Removes it"]
-fn make_default_on_the_phone_writes_the_default_and_undo_restores_it() {
+fn make_default_on_the_phone_writes_the_default_and_takes_the_button_away() {
     let mut s = screens();
     let before = disk();
     assert_consistent(&before, "before the case");
@@ -178,23 +182,36 @@ fn make_default_on_the_phone_writes_the_default_and_undo_restores_it() {
     until("the overlay's default naming the identity", LONG, || {
         overlay_default(&run_as_cat(OVERLAY)) == Ok(OverlayDefault::Id(id.clone()))
     });
+    let ring = s.tab_cycle(40);
+    passed(&ring, &s);
+    let cycle = cycle_of(&ring);
+    assert!(
+        !cycle.contains(&"own-options"),
+        "F31: the default's page draws no overflow button: {cycle:?}"
+    );
 
+    // The first identity made the default again, from its own page.
+    to_list(&mut s);
+    open_row(&mut s, 0);
+    passed(&s.press_control("own-options", &[], PATIENCE), &s);
     passed(
-        &s.press_control("identity-change-undo", &["focus=own-options"], PATIENCE),
+        &s.press_control("own-make-default", &["focus=cards-title"], PATIENCE),
         &s,
     );
-    assert_eq!(s.focus(), "own-options", "focus on the overflow button");
-    until("the overlay's default restored", LONG, || {
-        overlay_default(&run_as_cat(OVERLAY)).is_ok_and(|d| default_is_first(&d, &first))
-    });
+    until(
+        "the overlay's default back on the first identity",
+        LONG,
+        || overlay_default(&run_as_cat(OVERLAY)).is_ok_and(|d| default_is_first(&d, &first)),
+    );
 
-    remove_on_page(&mut s, &id);
+    to_list(&mut s);
+    remove_from_list(&mut s, base, &id);
     assert_eq!(disk(), before, "the phone is as it was found");
 }
 
 // --- the cases: notices ------------------------------------------------
 
-/// Acceptance 16 and 17, the posted records. With the first identity A and
+/// Acceptance 16, the posted records. With the first identity A and
 /// a created A2 held and the window's focus taken by the shade, an
 /// arrival for each is counted by the `ARRIVE` hook. The records the
 /// system holds are then: one child per identity tagged by its key, each
@@ -202,10 +219,9 @@ fn make_default_on_the_phone_writes_the_default_and_undo_restores_it() {
 /// with `vis=PUBLIC`, the public text as its title, no sub-text and no
 /// count. The window taking focus (A in front) withdraws A's child and
 /// leaves A2's; another arrival for A2 leaves one child for it, counting
-/// two; a switch to A2 withdraws A2's child and the summary. With A2
-/// Removed and one identity held, an arrival for A posts one child naming
-/// no identity (no sub-text) and the same summary text (acceptance 17's
-/// posted half); the window taking focus clears it.
+/// two; a switch to A2 withdraws A2's child and the summary. A2 is then
+/// Removed (acceptance 17's one identity is
+/// [`with_one_identity_held_its_notification_names_none_under_the_same_summary`]).
 ///
 /// What this does NOT prove: what a lock screen draws, and the
 /// notification's look; those are the device check.
@@ -291,10 +307,33 @@ fn each_identity_with_news_has_its_own_secret_notification_under_one_public_summ
     });
     passed(&s.switch_to(0, PATIENCE), &s);
 
-    // A2 Removed: one identity held. An arrival names no identity.
     passed(&s.open_identities_page(PATIENCE), &s);
     remove_from_list(&mut s, base, &a2);
-    passed(&s.back_to_conversations(PATIENCE), &s);
+    assert_eq!(disk(), before, "the phone is as it was found");
+}
+
+/// Acceptance 17's posted half: with one identity held, an arrival posts
+/// one child naming no identity (no sub-text), `vis=SECRET`, under the
+/// same public summary as with several, and the window taking focus
+/// clears both. Run on a phone that holds its first identity alone.
+///
+/// What this does NOT prove: that the lock screen with one identity
+/// looks as it does with two (the side-by-side the acceptance asks), a
+/// person's comparison of the two screens.
+#[test]
+#[ignore = "a phone with the debug APK holding ONE identity, ANDROID_SERIAL naming it; the ARRIVE hook; changes nothing on the phone"]
+fn with_one_identity_held_its_notification_names_none_under_the_same_summary() {
+    let mut s = screens();
+    let before = disk();
+    assert_consistent(&before, "before the case");
+    assert!(
+        before.added.is_empty(),
+        "a phone holding its first identity alone: {:?} are added",
+        before.added
+    );
+    let a = first_identity();
+    let public = public_text();
+    passed(&s.launch(PATIENCE), &s);
     let shade = Shade::open();
     until("the window giving up focus", PATIENCE, || !app_focused());
     arrive(&mut s, &a, 1);
@@ -635,6 +674,16 @@ fn create_identity(s: &mut Screens, stem: &str, known: &BTreeSet<String>) -> Str
 }
 
 /// From Your identities, the identity at held place `row` opened.
+/// From an identity's page back to Your identities by its close control,
+/// focus on a row.
+fn to_list(s: &mut Screens) {
+    passed(&s.press_control("close-cards", &[], PATIENCE), s);
+    until("focus on a row of Your identities", PATIENCE, || {
+        refresh(s);
+        s.focus().starts_with("identities-row:")
+    });
+}
+
 fn open_row(s: &mut Screens, row: usize) {
     passed(
         &s.press_control(&format!("identities-row:{row}"), &[], PATIENCE),
@@ -1130,6 +1179,14 @@ fn alias_of(id: &str) -> String {
 
 fn screens() -> Screens {
     Screens::new(&std::env::var("ANDROID_SERIAL").expect("ANDROID_SERIAL names the phone"))
+}
+
+/// The focus keys a [`Screens::tab_cycle`] step visited, in order.
+fn cycle_of(step: &Step) -> Vec<&str> {
+    step.get("cycle")
+        .and_then(|v| v.as_str())
+        .map(|c| c.split(' ').collect())
+        .unwrap_or_default()
 }
 
 fn refresh(s: &mut Screens) {
