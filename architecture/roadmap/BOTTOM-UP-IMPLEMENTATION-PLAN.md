@@ -1519,6 +1519,56 @@ Stage 12's two preconditions (the DNS transport, MET 2026-09-20; the
 root address-class funnel, MET on #111) are met and its in-boundary
 learn command is still owed there.
 
+**The public-VM row ran on 2026-12-05 (architect-cto; the owner
+approves this reading by landing it).** The closing record above
+carries "a public VM" as one of four limits, to be re-examined when a
+public VM exists. One did for a day: p2p-network-dev ran the row on the
+owner's word of 2026-11-29 (#842, c70433c4d), and the record is
+[`spikes/spike-004/public-vm/README.md`](../../spikes/spike-004/public-vm/README.md)
+with its transcripts. That word covered a throwaway relay, removed
+after the run; it made no host a standing relay. **The reading: the
+limit is narrowed, and it is not discharged.**
+
+- *What the row shows.* A relay on one TCP port forwarded from a public
+  IPv4 address, declaring that address under ADR-0035's section "A
+  relay server on an operator-declared address", granted a reservation
+  to a client behind NAT on another host, and a dialer whose only route
+  to that client was the circuit connected through it: each peer one
+  relayed path, no socket between them, unchanged over 8 h 50 min, and
+  both reported the loss when the relay stopped. The control is the
+  same relay with nothing declared: reached by both peers, no hop
+  offered, no reservation, the circuit denied.
+- *ADR-0035's five rules.* Rule 2 measured. Rule 1 exercised on its
+  accepting side alone. Rules 3, 4 and 5 not measured: the peers were
+  given the relay's address by configuration (3), the relay had no
+  probe server to ask and so no evidence to withhold on (4), and no
+  unauthorized peer was tried (5). ADR-0035's amendment of 2026-12-05
+  restates its section to say so.
+- *What stays under the limit's name*, each from the record's "What was
+  not measured": UDP and QUIC; IPv6; hole punching across NATs (client
+  and dialer shared one host and one egress, so the one direct upgrade
+  seen was same-host and is no evidence); an AutoNAT positive control
+  (no public-addressed peer asked the relay's server, so a NAT'd
+  client's failure cannot be told from a server that fails everyone); a
+  wrong or stale declaration; application traffic over the circuit; a
+  public VM that is a provider's instance with its own public address,
+  where this was one forwarded port.
+- *What it does not touch.* The other three limits stand as carried:
+  the wild hole-punch population rate, a carrier's CGNAT, and
+  operationally independent relay and probe services (this was one
+  relay). `CONNECTIVITY.md` §25 items 1, 7 and 13's unrun halves stay
+  open, no node in the run having been verified public. ADR-0034 §7's
+  release gate is not taken; it consumes this row with the list above
+  stated.
+- *One follow-up, open.* The relay logged no AutoNAT ask after
+  10:41:13Z, for the run's last 8.5 hours, where `AUTONAT.md` §4
+  (Amendment 2026-11-14) re-tests a failed candidate at 30 s doubling
+  to at most 5 minutes with no end. Either both peers stopped asking or
+  later asks failed in a way the server does not log. The record claims
+  no defect and neither does this one. It is p2p-network-dev's to take
+  as **the AutoNAT re-test follow-up**, and as this is written it is
+  neither taken nor declined.
+
 The verdict and its binding findings are in
 [`SPIKES.md`](./SPIKES.md); the record is
 [`spikes/spike-004/`](../../spikes/spike-004/README.md), numbered F1

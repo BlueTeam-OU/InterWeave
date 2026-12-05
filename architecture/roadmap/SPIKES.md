@@ -1294,6 +1294,8 @@ The same clause's positive half is measured on the inbound side too: the destina
 
 **Stage 11 closed on this evidence (2026-09-27, on the owner's word; the record is the plan's §14, Prerequisite section and exit gate `Met.` block), the four limits carried by name, the fifth (interface change on hardware) carried open for the owner; ADR-0034 §7's release gate is a separate decision and consumes them with the limits stated; the connectivity contracts stay `approved` until the composition root serves them (they flipped to `active` at Stage 12's close, 2026-09-28).**
 
+**The public-VM row ran on 2026-12-05** (#842; `spikes/spike-004/public-vm/README.md`): a relay on a forwarded public TCP port, its address operator-declared under ADR-0035, served a reservation and a circuit to a client behind NAT. The plan's §14 reads it against the carried limit: narrowed, not discharged, with ADR-0035's rules 3, 4 and 5, UDP/QUIC, IPv6, hole punching across NATs, an AutoNAT positive control and a wrong declaration named as unmeasured, and the AutoNAT re-test follow-up open.
+
 ---
 
 ## SPIKE-005 — same-user IPC hardening (conditional)
