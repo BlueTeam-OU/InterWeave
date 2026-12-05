@@ -369,8 +369,9 @@ pub struct ClientConfig {
     /// decides it from configuration: a disabled one is the session's
     /// refusal.
     pub endpoints: Vec<EndpointId>,
-    /// The channels to join while the session is ready: the only ones a
-    /// broadcast may go to.
+    /// The channels to join while the session is ready, beside the
+    /// identity's rows ([`TransportClient::joining`]): a broadcast may go
+    /// to one of these or to a row, and to no other channel.
     pub channels: Vec<ChannelId>,
     /// The transport's effective payload limit for an outbound message.
     pub max_payload_bytes: usize,
@@ -1595,8 +1596,38 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
         Ok(JoinStarted::Asked)
     }
 
-    /// The answers to the person's Joins since the last call, oldest
-    /// first.
+    /// The person's Try again of a row whose join was refused
+    /// ([`Self::refused_rows`]): the session is asked to join that one
+    /// channel again, and the answer comes through
+    /// [`Self::take_join_answers`]. Joined, the channel leaves
+    /// `refused_rows` and owes no [`Self::join_committed`]: its row is
+    /// committed already. Refused or lost, it stays refused, to be tried
+    /// again by the next open or the next Try again.
+    ///
+    /// Answers [`JoinStarted::Held`] for a row not refused now (an open
+    /// joined it since), [`JoinStarted::Configured`] for a configured
+    /// channel, and [`JoinStarted::Asked`] without asking again while a
+    /// Try again of it is on its way.
+    ///
+    /// # Errors
+    /// [`JoinError::NotARow`] for a channel no row holds, and
+    /// [`JoinError::NoSession`] with no ready session: the session is not
+    /// asked.
+    pub fn join_again(&mut self, channel: &ChannelId, now: u64) -> Result<JoinStarted, JoinError> {
+        if let Some(answer) = self.channels.again(channel)? {
+            return Ok(answer);
+        }
+        let (Some(session), SessionState::Ready { .. }) = (self.session.as_ref(), &self.state)
+        else {
+            return Err(JoinError::NoSession);
+        };
+        let join = membership(session, channel.clone(), true);
+        self.channels.ask_again(channel.clone(), join, now);
+        Ok(JoinStarted::Asked)
+    }
+
+    /// The answers to the person's Joins and Try agains since the last
+    /// call, oldest first.
     pub fn take_join_answers(&mut self) -> Vec<(ChannelId, Result<(), JoinRefusal>)> {
         self.channels.take_answers()
     }
@@ -1623,7 +1654,8 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
     ///
     /// # Errors
     /// [`LeaveError::Configured`] for a channel the configuration names,
-    /// [`LeaveError::NotHeld`] for one no row holds.
+    /// [`LeaveError::NotHeld`] for one no row holds, a Join on its way
+    /// included.
     pub fn leave(&mut self, channel: &ChannelId, now: u64) -> Result<(), LeaveError> {
         self.channels.remove_row(channel)?;
         self.ask_leave(channel.clone(), now);

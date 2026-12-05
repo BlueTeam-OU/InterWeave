@@ -4,8 +4,9 @@
 //! identity's joined channels", A 2026-12-03 and A 2026-12-03 (ii)), on
 //! the facade shape agreed with the client lane by message (`01a23a49-8a7e`,
 //! `01a23a4a-b33e`, `01a23a4c-8458`): a refused row leaves the session open,
-//! a Join with no answer is ended by the client, and a post reaching the
-//! session after a Leave is dropped uncommitted. Each is read where the
+//! a Join with no answer is ended by the client, a Try again joins a
+//! refused row with no restart, and a post reaching the session after a
+//! Leave is dropped uncommitted. Each is read where the
 //! caller reads it -- the facade's answers, the store's unread rows -- and
 //! the fake's own membership, which is what decides whether a later post
 //! of the channel reaches the session at all.
@@ -75,6 +76,8 @@ struct Script {
     unanswered: BTreeSet<ChannelId>,
     /// Every leave asked, in order.
     leaves: Vec<ChannelId>,
+    /// Every join asked, in order.
+    joins: Vec<ChannelId>,
 }
 
 /// A binding over a fake node whose sessions follow a [`Script`].
@@ -107,7 +110,8 @@ impl DataSessionPort for ScriptedSession {
 
     async fn join(&self, channel: ChannelId) -> Result<(), TransportError> {
         let (refuse, unanswered) = {
-            let script = self.script.lock().unwrap();
+            let mut script = self.script.lock().unwrap();
+            script.joins.push(channel.clone());
             (
                 script.refuse.contains(&channel),
                 script.unanswered.contains(&channel),
@@ -472,4 +476,214 @@ async fn a_reopen_joins_the_rows_as_they_stand() {
     assert_eq!(c.drain_inbound(16, 3_600_001).await.len(), 1);
     assert_eq!(c.dropped_not_joined(), 0, "the reopen joined no left row");
     assert!(c.refused_rows().is_empty());
+}
+
+// --- 5. Try again on a refused row --------------------------------------
+
+/// A row refused at the open, then `full`'s table has room: Try again
+/// joins it with no restart, it leaves `refused_rows`, and its posts are
+/// committed. No `join_committed` is called: the row was committed
+/// already. Mutation: the Try again's join answered without leaving
+/// `refused` -- `refused_rows` still names it.
+#[tokio::test]
+async fn a_try_again_joins_a_refused_row() {
+    let (mut c, publisher, script, _) = setup(
+        &[],
+        &["kept", "full"],
+        Script {
+            refuse: BTreeSet::from([ch("full")]),
+            ..Script::default()
+        },
+    )
+    .await;
+    ready(&mut c, 0).await;
+    assert_eq!(c.refused_rows(), &BTreeSet::from([ch("full")]));
+    // The control: refused, the session does not hold the channel.
+    publish(&publisher, "full", 1).await;
+    assert!(c.drain_inbound(16, 1).await.is_empty());
+    script.lock().unwrap().refuse.clear();
+    assert_eq!(c.join_again(&ch("full"), 2), Ok(JoinStarted::Asked));
+    c.tick(3).await;
+    assert_eq!(c.take_join_answers(), vec![(ch("full"), Ok(()))]);
+    assert!(c.refused_rows().is_empty());
+    publish(&publisher, "full", 2).await;
+    assert_eq!(c.drain_inbound(16, 4).await.len(), 1);
+    assert_eq!(unread_rows(c.store_mut()), 1);
+    // Joined now, a second Try again asks nothing, and the row is a row:
+    // its Leave is answered.
+    assert_eq!(c.join_again(&ch("full"), 5), Ok(JoinStarted::Held));
+    assert_eq!(c.leave(&ch("full"), 5), Ok(()));
+}
+
+/// A Try again the session refuses again is answered `Refused`, and the
+/// row stays refused. Mutation: a refused Try again dropped from
+/// `refused` -- `refused_rows` is empty.
+#[tokio::test]
+async fn a_try_again_refused_again_stays_refused() {
+    let (mut c, _, _, _) = setup(
+        &[],
+        &["full"],
+        Script {
+            refuse: BTreeSet::from([ch("full")]),
+            ..Script::default()
+        },
+    )
+    .await;
+    ready(&mut c, 0).await;
+    assert_eq!(c.join_again(&ch("full"), 1), Ok(JoinStarted::Asked));
+    c.tick(2).await;
+    assert_eq!(
+        c.take_join_answers(),
+        vec![(ch("full"), Err(JoinRefusal::Refused))]
+    );
+    assert_eq!(c.refused_rows(), &BTreeSet::from([ch("full")]));
+}
+
+/// Try again's answers at once: a configured channel, a row joined, a
+/// channel no row holds, no session; and a second press while one is on
+/// its way asks the session nothing and is answered once. Mutation: a
+/// second press asking again -- two joins of `full` are asked.
+#[tokio::test]
+async fn a_try_again_answers_at_once_and_asks_once() {
+    let (mut c, _, script, _) = setup(
+        &["room"],
+        &["kept", "full"],
+        Script {
+            refuse: BTreeSet::from([ch("full")]),
+            ..Script::default()
+        },
+    )
+    .await;
+    assert_eq!(c.join_again(&ch("other"), 0), Err(JoinError::NotARow));
+    assert_eq!(c.join_again(&ch("room"), 0), Ok(JoinStarted::Configured));
+    ready(&mut c, 0).await;
+    assert_eq!(c.join_again(&ch("kept"), 1), Ok(JoinStarted::Held));
+    assert_eq!(c.join_again(&ch("other"), 1), Err(JoinError::NotARow));
+    let opened = script.lock().unwrap().joins.len();
+    {
+        let mut script = script.lock().unwrap();
+        script.refuse.clear();
+        script.unanswered.insert(ch("full"));
+    }
+    assert_eq!(c.join_again(&ch("full"), 1), Ok(JoinStarted::Asked));
+    c.tick(2).await;
+    assert_eq!(c.join_again(&ch("full"), 3), Ok(JoinStarted::Asked));
+    c.tick(4).await;
+    assert_eq!(
+        script.lock().unwrap().joins[opened..],
+        [ch("full")],
+        "the second press asked nothing"
+    );
+    c.tick(1 + JOIN_WAIT_MS).await;
+    assert_eq!(
+        c.take_join_answers(),
+        vec![(ch("full"), Err(JoinRefusal::Lost))],
+        "one answer for both presses"
+    );
+    assert_eq!(c.refused_rows(), &BTreeSet::from([ch("full")]));
+}
+
+/// A refused row's Try again with the session closed is refused
+/// unasked: the only join the session saw is the open's.
+#[tokio::test]
+async fn a_try_again_with_no_session_is_refused_unasked() {
+    let (mut c, _, script, _) = setup(
+        &[],
+        &["full"],
+        Script {
+            refuse: BTreeSet::from([ch("full")]),
+            ..Script::default()
+        },
+    )
+    .await;
+    ready(&mut c, 0).await;
+    c.close().await;
+    assert_eq!(c.refused_rows(), &BTreeSet::from([ch("full")]));
+    assert_eq!(c.join_again(&ch("full"), 1), Err(JoinError::NoSession));
+    assert_eq!(script.lock().unwrap().joins, vec![ch("full")]);
+}
+
+/// The caller deletes the row while its Try again is on its way: no post
+/// of the channel is committed from the Leave, and a join the Try again
+/// made is left. Mutation: the Try again left holding the channel as
+/// before -- the post is committed as a row's.
+#[tokio::test]
+async fn a_leave_during_a_try_again_commits_nothing_and_leaves() {
+    let (mut c, publisher, script, _) = setup(
+        &[],
+        &["full"],
+        Script {
+            refuse: BTreeSet::from([ch("full")]),
+            ..Script::default()
+        },
+    )
+    .await;
+    ready(&mut c, 0).await;
+    {
+        let mut script = script.lock().unwrap();
+        script.refuse.clear();
+        script.unanswered.insert(ch("full"));
+    }
+    assert_eq!(c.join_again(&ch("full"), 1), Ok(JoinStarted::Asked));
+    // The node makes the join, and the Try again stays unanswered.
+    c.tick(2).await;
+    assert_eq!(c.leave(&ch("full"), 3), Ok(()));
+    publish(&publisher, "full", 1).await;
+    assert!(c.drain_inbound(16, 3).await.is_empty());
+    assert_eq!(c.dropped_not_joined(), 1, "reached the session, dropped");
+    // A person's Join after the Leave is the session's to answer, not
+    // held by the orphaned Try again.
+    assert_eq!(c.join(ch("full"), 3), Ok(JoinStarted::Asked));
+}
+
+/// The orphaned Try again answered joined: answered `Lost`, and the join
+/// it made is left after the Leave's own. Mutation: no leave for it --
+/// one leave only.
+#[tokio::test]
+async fn a_try_again_joined_after_its_leave_is_lost_and_left() {
+    let (mut c, publisher, script, _) = setup(
+        &[],
+        &["full"],
+        Script {
+            refuse: BTreeSet::from([ch("full")]),
+            ..Script::default()
+        },
+    )
+    .await;
+    ready(&mut c, 0).await;
+    script.lock().unwrap().refuse.clear();
+    assert_eq!(c.join_again(&ch("full"), 1), Ok(JoinStarted::Asked));
+    // Deleted before any tick polls the join: the join is made after the
+    // Leave's leave is asked.
+    assert_eq!(c.leave(&ch("full"), 1), Ok(()));
+    c.tick(2).await;
+    assert_eq!(
+        c.take_join_answers(),
+        vec![(ch("full"), Err(JoinRefusal::Lost))]
+    );
+    c.tick(3).await;
+    assert_eq!(script.lock().unwrap().leaves, vec![ch("full"), ch("full")]);
+    publish(&publisher, "full", 1).await;
+    assert!(c.drain_inbound(16, 4).await.is_empty());
+    assert_eq!(c.dropped_not_joined(), 0, "the node holds no join of it");
+}
+
+/// A Leave of a channel only a person's Join on its way holds is
+/// `NotHeld`; once its row is committed, the Leave is answered (the
+/// control).
+#[tokio::test]
+async fn a_leave_of_a_channel_only_a_join_holds_is_not_held() {
+    let (mut c, _, _, _) = setup(&[], &[], Script::default()).await;
+    ready(&mut c, 0).await;
+    assert_eq!(c.join(ch("news"), 0), Ok(JoinStarted::Asked));
+    assert_eq!(c.leave(&ch("news"), 0), Err(LeaveError::NotHeld));
+    c.tick(1).await;
+    assert_eq!(c.take_join_answers(), vec![(ch("news"), Ok(()))]);
+    assert_eq!(
+        c.leave(&ch("news"), 1),
+        Err(LeaveError::NotHeld),
+        "answered, not committed"
+    );
+    c.join_committed(&ch("news"));
+    assert_eq!(c.leave(&ch("news"), 2), Ok(()));
 }
