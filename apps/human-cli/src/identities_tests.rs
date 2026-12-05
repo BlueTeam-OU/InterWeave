@@ -24,9 +24,9 @@ use interweave_human_store::identity_key::{self, FilesystemCustody};
 use interweave_human_store::{HumanStore, OwnCard, StoreError, StoreOptions};
 use interweave_human_transport_client::{ADD_WAIT_MS, Local, PendingAddStore};
 use interweave_local_client_api::{
-    AdminBinding, AdminCapability, AdminPort, AdminStatus, EndpointAddChange, EndpointAddRefusal,
-    EndpointAdminView, EndpointRemoveChange, EndpointSource, Generation, LocalAdminPort,
-    TrustAdminView, TrustChange, TrustSeed,
+    AdminBinding, AdminCapability, AdminPort, AdminStatus, AliasChange, EndpointAddChange,
+    EndpointAddRefusal, EndpointAdminView, EndpointRemoveChange, EndpointSource, Generation,
+    LocalAdminPort, TrustAdminView, TrustChange, TrustSeed,
 };
 use interweave_profile_config::{ProfilePaths, XdgRoots};
 use interweave_test_support::endpoint_keys::endpoint_id;
@@ -47,6 +47,7 @@ pub(crate) enum Call {
     Listed,
     Added(String),
     Removed(EndpointId),
+    Aliased(EndpointId, String),
 }
 
 /// How the next call of a kind is answered.
@@ -72,6 +73,12 @@ pub(crate) struct Script {
     pub(crate) adds: VecDeque<Reply<Result<EndpointAddChange, TransportError>>>,
     /// The next removes' answers; once empty, `Removed`.
     pub(crate) removes: VecDeque<Reply<Result<EndpointRemoveChange, TransportError>>>,
+    /// The next `set_alias` answers; once empty, `Renamed`. A `Renamed`
+    /// answer sets the alias on the listed row, as the daemon does.
+    pub(crate) aliases: VecDeque<Reply<Result<AliasChange, TransportError>>>,
+    /// Set the alias on the listed row whatever the answer: the daemon
+    /// applied it and the answer was lost.
+    pub(crate) alias_applied: bool,
     /// What a list answers.
     pub(crate) listed: Vec<EndpointAdminView>,
     /// Every id an add is asked for joins `listed`, whatever the add is
@@ -213,6 +220,26 @@ impl AdminPort for Port {
             s.seeds
                 .pop_front()
                 .unwrap_or(Reply::Now(Ok(TrustSeed::Seeded)))
+        });
+        reply(answer)
+    }
+    fn set_endpoint_alias(
+        &self,
+        endpoint: EndpointId,
+        alias: String,
+    ) -> impl Future<Output = Result<AliasChange, TransportError>> + Send {
+        let answer = self.admins.with(|s| {
+            s.calls.push(Call::Aliased(endpoint.clone(), alias.clone()));
+            let answer = s
+                .aliases
+                .pop_front()
+                .unwrap_or(Reply::Now(Ok(AliasChange::Renamed)));
+            if s.alias_applied || matches!(answer, Reply::Now(Ok(AliasChange::Renamed))) {
+                for row in s.listed.iter_mut().filter(|r| r.endpoint == endpoint) {
+                    row.alias = Some(alias.clone());
+                }
+            }
+            answer
         });
         reply(answer)
     }
@@ -1286,4 +1313,330 @@ fn the_list_counts_that_identitys_pending_messages_alone() {
     assert_eq!(line["pending"], 2);
     assert_eq!(line["may_have_reached"], 1);
     assert_eq!(line["removed"], false);
+}
+
+// ---- identities rename ----------------------------------------------------
+
+use crate::identities::{AliasEnding, RenameEnding, rename, rename_alias, rename_outcome};
+use interweave_local_client_api::AliasRefusal;
+
+/// One rename over `admins`: whether the card closure ran, and the ending.
+/// The card closure answers `card`.
+async fn renamed(
+    admins: &Admins,
+    id: &EndpointId,
+    alias: Option<&str>,
+    card: Option<Result<(), &'static str>>,
+) -> (RenameEnding, bool) {
+    let wrote = Cell::new(false);
+    let ending = rename(
+        admins,
+        id,
+        alias,
+        card.map(|answer| {
+            let wrote = &wrote;
+            move || async move {
+                wrote.set(true);
+                answer.map_err(str::to_owned)
+            }
+        }),
+        &Ticks::new(),
+    )
+    .await;
+    (ending, wrote.get())
+}
+
+fn alias_calls(admins: &Admins) -> usize {
+    admins
+        .calls()
+        .iter()
+        .filter(|c| matches!(c, Call::Aliased(..)))
+        .count()
+}
+
+/// `renamed` and `unchanged` both let the card be written, after the
+/// alias. Mutation: the card written before the alias call (the order
+/// check on `calls`), or `Unchanged` stopping the rename.
+#[tokio::test]
+async fn a_renamed_or_unchanged_alias_is_followed_by_the_card() {
+    for (answer, expected) in [
+        (AliasChange::Renamed, AliasEnding::Renamed),
+        (AliasChange::Unchanged, AliasEnding::Unchanged),
+    ] {
+        let mut device = Device::new();
+        let id = device.added(false);
+        device
+            .admins
+            .with(|s| s.aliases.push_back(Reply::Now(Ok(answer))));
+        let (ending, wrote) = renamed(&device.admins, &id, Some("ada2"), Some(Ok(()))).await;
+        assert_eq!(
+            ending,
+            RenameEnding::Done {
+                alias: Some(expected),
+                card: true
+            }
+        );
+        assert!(wrote);
+        assert_eq!(
+            device.admins.calls(),
+            [Call::Aliased(id.clone(), "ada2".to_owned())]
+        );
+        assert_eq!(
+            rename_outcome(&ending, &id, false).result.map_or(1, |()| 0),
+            0
+        );
+    }
+}
+
+/// Each refusal, in the contract's names, and an unknown endpoint, stop
+/// the rename with the card closure never run, and are exit 1 naming the
+/// reason. Mutation: the alias result ignored before the card.
+#[tokio::test]
+async fn a_refused_alias_leaves_the_card_unwritten() {
+    for reason in AliasRefusal::ALL {
+        let mut device = Device::new();
+        let id = device.added(false);
+        device.admins.with(|s| {
+            s.aliases.push_back(Reply::Now(Ok(AliasChange::Refused {
+                reason,
+                detail: String::new(),
+            })));
+        });
+        let (ending, wrote) = renamed(&device.admins, &id, Some("x"), Some(Ok(()))).await;
+        assert_eq!(
+            ending,
+            RenameEnding::AliasStopped(AliasEnding::Refused(reason))
+        );
+        assert!(!wrote, "{reason:?}");
+        let printed = rename_outcome(&ending, &id, false);
+        let failure = printed.result.unwrap_err();
+        assert_eq!(failure.code(), 1);
+        assert!(failure.message().contains(reason.as_str()), "{reason:?}");
+    }
+    let mut device = Device::new();
+    let id = device.added(false);
+    device.admins.with(|s| {
+        s.aliases
+            .push_back(Reply::Now(Err(TransportError::EndpointUnknown)));
+    });
+    let (ending, wrote) = renamed(&device.admins, &id, Some("x"), Some(Ok(()))).await;
+    assert_eq!(
+        ending,
+        RenameEnding::AliasStopped(AliasEnding::EndpointUnknown)
+    );
+    assert!(!wrote);
+    assert_eq!(
+        rename_outcome(&ending, &id, false)
+            .result
+            .unwrap_err()
+            .code(),
+        1
+    );
+}
+
+/// The first (authored) identity given an alias is SENT to the daemon,
+/// which answers `authored`: nothing is checked on this side, and the
+/// card is not written. Mutation: a client-side check skipping the call
+/// (the call count is then 0).
+#[tokio::test]
+async fn an_authored_first_identity_with_an_alias_is_refused_by_the_daemons_answer() {
+    let device = Device::new();
+    device.admins.with(|s| {
+        s.aliases.push_back(Reply::Now(Ok(AliasChange::Refused {
+            reason: AliasRefusal::Authored,
+            detail: String::new(),
+        })));
+    });
+    let (ending, wrote) = renamed(&device.admins, &first(), Some("home"), Some(Ok(()))).await;
+    assert_eq!(
+        ending,
+        RenameEnding::AliasStopped(AliasEnding::Refused(AliasRefusal::Authored))
+    );
+    assert!(!wrote);
+    assert_eq!(alias_calls(&device.admins), 1);
+}
+
+/// A name alone sends no alias call at all, and writes the card.
+/// Mutation: an alias derived from the name and sent.
+#[tokio::test]
+async fn a_name_alone_never_touches_the_alias() {
+    let mut device = Device::new();
+    let id = device.added(false);
+    let (ending, wrote) = renamed(&device.admins, &id, None, Some(Ok(()))).await;
+    assert_eq!(
+        ending,
+        RenameEnding::Done {
+            alias: None,
+            card: true
+        }
+    );
+    assert!(wrote);
+    assert!(device.admins.calls().is_empty());
+}
+
+/// An alias whose answer is not known (Internal, another error, no
+/// answer) is read back from the list: the new alias on this endpoint is
+/// `Renamed` (card then written); the old alias, the id missing from the
+/// list, a list that fails and a list that never answers all stay `NotKnown`
+/// with the card not written; the call is made once. Mutation: a missing
+/// id read as "not renamed" or as renamed; a retry of the call.
+#[tokio::test]
+async fn an_unknown_set_alias_is_read_from_the_list() {
+    let unknowns = [
+        Reply::Now(Err(TransportError::Internal)),
+        Reply::Now(Err(TransportError::Timeout)),
+        Reply::Holds,
+    ];
+    for unknown in unknowns {
+        // The daemon applied it and the answer was lost.
+        let mut device = Device::new();
+        let id = device.added(false);
+        device.admins.with(|s| {
+            s.aliases.push_back(unknown.clone());
+            s.alias_applied = true;
+        });
+        let (ending, wrote) = renamed(&device.admins, &id, Some("ada2"), Some(Ok(()))).await;
+        assert_eq!(
+            ending,
+            RenameEnding::Done {
+                alias: Some(AliasEnding::Renamed),
+                card: true
+            },
+            "{unknown:?}"
+        );
+        assert!(wrote);
+        assert_eq!(alias_calls(&device.admins), 1, "never retried");
+
+        // Not applied: the list shows the old alias.
+        let mut device = Device::new();
+        let id = device.added(false);
+        device.admins.with(|s| s.aliases.push_back(unknown.clone()));
+        let (ending, wrote) = renamed(&device.admins, &id, Some("ada2"), Some(Ok(()))).await;
+        assert_eq!(ending, RenameEnding::AliasStopped(AliasEnding::NotKnown));
+        assert!(!wrote);
+        assert_eq!(alias_calls(&device.admins), 1);
+        let printed = rename_outcome(&ending, &id, true);
+        assert_eq!(printed.result.unwrap_err().code(), 8);
+        let line: serde_json::Value = serde_json::from_str(&printed.out).expect("a line");
+        assert_eq!(line["ending"], "not_known");
+        assert_eq!(line["card"], "not_written");
+
+        // The list lacks the id: not known, never "not renamed".
+        let device = Device::new();
+        device.admins.with(|s| s.aliases.push_back(unknown.clone()));
+        let (ending, wrote) = renamed(
+            &device.admins,
+            &endpoint_id("gone"),
+            Some("ada2"),
+            Some(Ok(())),
+        )
+        .await;
+        assert_eq!(ending, RenameEnding::AliasStopped(AliasEnding::NotKnown));
+        assert!(!wrote);
+
+        // The list itself fails or never answers.
+        for list in [Reply::Now(Err(TransportError::Internal)), Reply::Holds] {
+            let mut device = Device::new();
+            let id = device.added(false);
+            device.admins.with(|s| {
+                s.aliases.push_back(unknown.clone());
+                s.alias_applied = true;
+                s.lists.push_back(list.clone());
+            });
+            let (ending, wrote) = renamed(&device.admins, &id, Some("ada2"), Some(Ok(()))).await;
+            assert_eq!(ending, RenameEnding::AliasStopped(AliasEnding::NotKnown));
+            assert!(!wrote);
+        }
+    }
+}
+
+/// A card that fails after the alias was renamed is its own ending and
+/// exit 9, saying the alias is set; a card that fails alone is a plain
+/// refusal, exit 1. Mutation: the failure after the alias reported as
+/// exit 1 or as done.
+#[tokio::test]
+async fn a_card_failing_after_the_alias_is_its_own_ending() {
+    let mut device = Device::new();
+    let id = device.added(false);
+    let (ending, wrote) = renamed(&device.admins, &id, Some("ada2"), Some(Err("no key"))).await;
+    assert!(wrote);
+    assert_eq!(
+        ending,
+        RenameEnding::AliasOnly {
+            alias: AliasEnding::Renamed,
+            why: "no key".to_owned()
+        }
+    );
+    let printed = rename_outcome(&ending, &id, true);
+    let failure = printed.result.unwrap_err();
+    assert_eq!(failure.code(), 9);
+    assert!(
+        failure.message().contains("renamed"),
+        "{}",
+        failure.message()
+    );
+    assert!(failure.message().contains("not written"));
+    let line: serde_json::Value = serde_json::from_str(&printed.out).expect("a line");
+    assert_eq!(line["ending"], "alias_only");
+    assert_eq!(line["alias"], "renamed");
+    assert_eq!(line["card"], "not_written");
+
+    // `unchanged` then a failing card: also its own ending.
+    device
+        .admins
+        .with(|s| s.aliases.push_back(Reply::Now(Ok(AliasChange::Unchanged))));
+    let (ending, _) = renamed(&device.admins, &id, Some("ada2"), Some(Err("no key"))).await;
+    assert!(matches!(
+        ending,
+        RenameEnding::AliasOnly {
+            alias: AliasEnding::Unchanged,
+            ..
+        }
+    ));
+
+    // A card alone failing never claims an alias.
+    let (ending, _) = renamed(&device.admins, &id, None, Some(Err("no key"))).await;
+    assert_eq!(ending, RenameEnding::CardFailed("no key".to_owned()));
+    assert_eq!(
+        rename_outcome(&ending, &id, false)
+            .result
+            .unwrap_err()
+            .code(),
+        1
+    );
+}
+
+/// No daemon: nothing was sent, exit 3. Other open failures, exit 1.
+#[tokio::test]
+async fn a_rename_with_no_daemon_sends_nothing() {
+    let device = Device::new();
+    device
+        .admins
+        .with(|s| s.open_fails = Some(TransportError::BackendUnavailable));
+    let ending = rename_alias(&device.admins, &first(), "x", &Ticks::new()).await;
+    assert_eq!(ending, AliasEnding::Unreachable);
+    assert!(device.admins.calls().is_empty());
+    let printed = rename_outcome(&RenameEnding::AliasStopped(ending), &first(), false);
+    assert_eq!(printed.result.unwrap_err().code(), 3);
+}
+
+/// Done prints its lines and JSON.
+#[test]
+fn a_done_rename_prints_its_halves() {
+    let id = endpoint_id("made");
+    let done = RenameEnding::Done {
+        alias: Some(AliasEnding::Unchanged),
+        card: true,
+    };
+    let text = rename_outcome(&done, &id, false);
+    assert_eq!(
+        text.out,
+        format!("renamed {}\nalias unchanged\ncard written\n", id.as_str())
+    );
+    let json = rename_outcome(&done, &id, true);
+    let line: serde_json::Value = serde_json::from_str(&json.out).expect("a line");
+    assert_eq!(line["ending"], "renamed");
+    assert_eq!(line["endpoint"], id.as_str());
+    assert_eq!(line["alias"], "unchanged");
+    assert_eq!(line["card"], "written");
 }

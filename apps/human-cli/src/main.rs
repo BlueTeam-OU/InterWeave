@@ -74,8 +74,12 @@ pub(crate) enum Failure {
     /// An identity's create or remove did not finish: run it again.
     /// Exit 7.
     Unfinished(String),
-    /// Whether an identity was created is not known. Exit 8.
+    /// Whether an identity was created, or an alias renamed, is not
+    /// known. Exit 8.
     Unknown(String),
+    /// `identities rename` set the alias and did not write the card: its
+    /// own exit, since a plain refusal (1) leaves nothing changed. Exit 9.
+    AliasOnly(String),
 }
 
 impl Failure {
@@ -89,6 +93,7 @@ impl Failure {
             Self::Pending(_) => 6,
             Self::Unfinished(_) => 7,
             Self::Unknown(_) => 8,
+            Self::AliasOnly(_) => 9,
         }
     }
 
@@ -101,7 +106,8 @@ impl Failure {
             | Self::Store(m)
             | Self::Pending(m)
             | Self::Unfinished(m)
-            | Self::Unknown(m) => m,
+            | Self::Unknown(m)
+            | Self::AliasOnly(m) => m,
         }
     }
 }
@@ -224,6 +230,127 @@ fn stopped() -> std::io::Result<impl std::future::Future<Output = ()>> {
     })
 }
 
+/// What `identities rename` does, resolved before the lock.
+struct Renaming {
+    id: interweave_transport_api::EndpointId,
+    alias: Option<String>,
+    card: Option<(String, Option<String>)>,
+}
+
+/// The admin side of the profile's daemon.
+fn admin_binding(profile: &startup::Profile) -> IpcBinding {
+    IpcBinding::new(
+        SocketPaths {
+            data: profile.data_socket.clone(),
+            admin: profile.admin_socket.clone(),
+        },
+        startup::CLIENT_KIND,
+    )
+}
+
+/// Resolve `identities rename`: the identity within the held list, and
+/// its card held to a card's bounds, before the lock, the store or any
+/// socket. The run then speaks as that identity, as `--endpoint` does:
+/// its store scope, its key and its card are the named one's, never the
+/// first's (`a_card_written_as_a_narrowed_identity_lands_under_it`).
+fn renaming_of(
+    profile: &mut startup::Profile,
+    verb: &cli::Verb,
+) -> Result<Option<Renaming>, Failure> {
+    let cli::Verb::IdentityRename {
+        endpoint,
+        card,
+        alias,
+    } = verb
+    else {
+        return Ok(None);
+    };
+    let id = startup::identity(profile, endpoint)?;
+    if let Some((name, surname)) = card {
+        identities::new_card(name, surname.as_deref(), &cli::PhotoArg::Keep)?;
+    }
+    profile.endpoints = vec![id.clone()];
+    Ok(Some(Renaming {
+        id,
+        alias: alias.clone(),
+        card: card.clone(),
+    }))
+}
+
+/// `identities rename` with a card: the alias first when given, then the
+/// card through the session by `card set`'s own verb, as the narrowed
+/// identity -- what the graphical editor's `SetOwnCard` writes.
+async fn rename_in(
+    session: &mut session::Session<IpcBinding, IpcBinding>,
+    profile: &startup::Profile,
+    renaming: &Renaming,
+    json: bool,
+) -> Outcome {
+    let binding = admin_binding(profile);
+    let ending = Box::pin(identities::rename(
+        &binding,
+        &renaming.id,
+        renaming.alias.as_deref(),
+        renaming.card.as_ref().map(|(name, surname)| {
+            move || async move {
+                let mut scratch = String::new();
+                cards::card_set(
+                    session,
+                    name,
+                    surname.as_deref(),
+                    &cli::PhotoArg::Keep,
+                    &mut scratch,
+                )
+                .await
+                .map_err(|f| f.message().to_owned())
+            }
+        }),
+        &identities::Monotonic::new(),
+    ))
+    .await;
+    identities::rename_outcome(&ending, &renaming.id, json)
+}
+
+/// `identities rename --alias <alias>` alone: the one admin call, no
+/// lock and no store.
+fn rename_alone(
+    runtime: &tokio::runtime::Runtime,
+    profile: &startup::Profile,
+    renaming: &Renaming,
+    json: bool,
+) -> Outcome {
+    let ending = runtime.block_on(identities::rename(
+        &admin_binding(profile),
+        &renaming.id,
+        renaming.alias.as_deref(),
+        None::<fn() -> std::future::Ready<Result<(), String>>>,
+        &identities::Monotonic::new(),
+    ));
+    identities::rename_outcome(&ending, &renaming.id, json)
+}
+
+/// The admin `identities` verb `verb` asks for, with its identity
+/// resolved within the held list, if it is one.
+fn identities_change(
+    profile: &startup::Profile,
+    verb: &cli::Verb,
+) -> Option<Result<admin::Identities, Failure>> {
+    match verb {
+        cli::Verb::IdentitiesList => Some(startup::held(profile).map(admin::Identities::List)),
+        cli::Verb::SetEnabled(selector, on) => Some(
+            startup::identity(profile, selector).map(|id| admin::Identities::SetEnabled(id, *on)),
+        ),
+        cli::Verb::SetDefault(selector) => Some(
+            selector
+                .as_ref()
+                .map(|s| startup::identity(profile, s))
+                .transpose()
+                .map(admin::Identities::SetDefault),
+        ),
+        _ => None,
+    }
+}
+
 fn run(
     profile: &str,
     verb: &cli::Verb,
@@ -251,6 +378,15 @@ fn run(
             Err(failure) => return failure.into(),
         },
         _ => None,
+    };
+    // The identity to rename resolves within the held list, and its card
+    // is held to a card's bounds, before the lock, the store or any
+    // socket. The run then speaks as that identity, as `--endpoint` does:
+    // its store scope, its key and its card are the named one's, never
+    // the first's (`a_card_written_as_a_narrowed_identity_lands_under_it`).
+    let renaming = match renaming_of(&mut profile, verb) {
+        Ok(renaming) => renaming,
+        Err(failure) => return failure.into(),
     };
     // The identity to remove resolves within the held list, and the
     // first is refused, before the lock, the store or any socket. An id
@@ -301,26 +437,17 @@ fn run(
     // plan §30's note of 2026-11-28). One limit stays (that note):
     // `identities default` on such an id makes the settle's remove answer
     // `default`.
-    let change = match verb {
-        cli::Verb::IdentitiesList => Some(startup::held(&profile).map(admin::Identities::List)),
-        cli::Verb::SetEnabled(selector, on) => Some(
-            startup::identity(&profile, selector).map(|id| admin::Identities::SetEnabled(id, *on)),
-        ),
-        cli::Verb::SetDefault(selector) => Some(
-            selector
-                .as_ref()
-                .map(|s| startup::identity(&profile, s))
-                .transpose()
-                .map(admin::Identities::SetDefault),
-        ),
-        _ => None,
-    };
+    let change = identities_change(&profile, verb);
     if let Some(change) = change {
         let result = match change {
             Ok(change) => runtime.block_on(admin::identities(&profile, &change, json, &mut out)),
             Err(failure) => Err(failure),
         };
         return Outcome { out, result };
+    }
+    // An alias alone is an admin call: no lease, no store row, no lock.
+    if let Some(renaming @ Renaming { card: None, .. }) = &renaming {
+        return rename_alone(&runtime, &profile, renaming, json);
     }
     if matches!(
         verb,
@@ -433,6 +560,12 @@ fn run(
             ))
         })?;
         let mut session = session::Session::new(facade, move || ProfileLock::is_held(&paths).ok())?;
+        if let Some(renaming) = &renaming {
+            let outcome = Box::pin(rename_in(&mut session, &profile, renaming, json)).await;
+            session.close().await;
+            out.push_str(&outcome.out);
+            return outcome.result;
+        }
         let result = if let Some(stop) = stop {
             let (input, consume, filter) = match verb {
                 cli::Verb::Listen {
@@ -715,6 +848,59 @@ mod tests {
             "{log:?}"
         );
         assert_eq!(a.operator_list(), [b.peer().clone()]);
+    }
+
+    /// A run narrowed to an added identity, as `identities rename` narrows
+    /// it, writes `card set`'s save under THAT identity's id and leaves
+    /// the first identity with no card: the rows are the same ones the
+    /// graphical editor's `SetOwnCard` writes for it. Mutation: the rename
+    /// not narrowing `profile.endpoints` -- the card lands under the
+    /// first identity.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_card_written_as_a_narrowed_identity_lands_under_it() {
+        let (_dir, mut profile) = super::startup::tests::resolved(&[]);
+        super::startup::tests::add_identity(&profile, "added");
+        let added = interweave_test_support::endpoint_keys::endpoint_id("added");
+        let first = profile.store_identity.clone();
+        assert_ne!(added, first);
+        let selector = super::EndpointSelector::parse(added.as_str()).expect("a selector");
+        let verb = super::cli::Verb::IdentityRename {
+            endpoint: selector,
+            card: Some(("Ada".to_owned(), Some("Lovelace".to_owned()))),
+            alias: None,
+        };
+        let renaming = super::renaming_of(&mut profile, &verb)
+            .expect("resolved")
+            .expect("a rename");
+        assert_eq!(renaming.id, added);
+        let store = super::startup::open_store(&profile).expect("store");
+        let facade = super::facade(&profile, store).expect("facade");
+        let mut session = super::session::Session::new(facade, || Some(false)).expect("a session");
+        let mut out = String::new();
+        // The card's save is the verb's; its echo needs the identity's key,
+        // which this profile does not hold, so its result is not the test.
+        let _ = super::cards::card_set(
+            &mut session,
+            "Ada",
+            Some("Lovelace"),
+            &super::cli::PhotoArg::Keep,
+            &mut out,
+        )
+        .await;
+        session.close().await;
+        let store = super::startup::open_store_at(
+            &profile.paths,
+            &profile.store_identity,
+            &super::FilesystemCustody,
+        )
+        .map_err(|(_, f)| f)
+        .expect("reopened");
+        let card = store.own_card(&added).expect("read").expect("a card");
+        assert_eq!(
+            (card.name.as_str(), card.surname.as_deref()),
+            ("Ada", Some("Lovelace"))
+        );
+        assert!(store.own_card(&first).expect("read").is_none());
     }
 
     #[tokio::test]
