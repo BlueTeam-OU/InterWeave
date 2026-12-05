@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Andrea Benetton
 //! An identity's channels, drawn (design/2026-12-03-channel-join-leave.md):
-//! the Join page the Chats menu's first item opens, the channel snackbars,
-//! and the focus each case asks, from `ui-model`'s channel views. Every
+//! the Join page the Chats menu's first item opens, a channel's words on
+//! its Chats row, the line in its composer's place, its empty state and
+//! its Details' line, the channel snackbars, and the focus each case asks,
+//! from `ui-model`'s channel views. Every
 //! word is a label's; every press goes back through the queue as a
 //! [`ChannelsInput`], judged by the model when it is taken.
 
@@ -11,12 +13,13 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use interweave_human_ui_model::{
-    ChannelFocus, ChannelFocusAsk, ChannelsInput, ConversationKey, JoinControl, JoinPageView, Said,
-    UiModel, UiText, placeholder_en,
+    ChannelFocus, ChannelFocusAsk, ChannelLineView, ChannelStanding, ChannelsInput,
+    ConversationKey, ConversationSummary, JoinControl, JoinPageView, Said, UiModel, UiText, fill,
+    placeholder_en,
 };
 use slint::SharedString;
 
-use crate::generated::{AppWindow, JoinPageShown};
+use crate::generated::{AppWindow, ChannelLineShown, JoinPageShown};
 use crate::{Input, Shared, View, enqueue};
 
 fn text(t: UiText) -> &'static str {
@@ -34,6 +37,8 @@ pub(crate) const ACTION_FOCUS: &str = "join-action";
 /// The composer's field (app.slint's `composer`), focused once a Join is
 /// done (F4).
 const COMPOSER_FOCUS: &str = "composer";
+/// The button at the end of a channel's line (F7, F9, F14).
+const LINE_BUTTON_FOCUS: &str = "channel-line-button";
 
 /// The Join page's callbacks and the channel snackbar's: each becomes an
 /// input, taken as the others are.
@@ -54,6 +59,14 @@ pub(crate) fn wire(window: &AppWindow, shared: &Rc<RefCell<Shared>>) {
     window.on_chan_snack_pressed(move |id| {
         if let Ok(id) = u64::try_from(id) {
             enqueue(&s, Input::Channels(ChannelsInput::SnackbarTryAgain(id)));
+        }
+    });
+    // The line's button names the channel shown, as rendered.
+    let s = Rc::clone(shared);
+    window.on_chan_line_pressed(move || {
+        let selected = s.borrow().selected.clone();
+        if let Some(ConversationKey::Channel(channel)) = selected {
+            enqueue(&s, Input::Channels(ChannelsInput::LineAction(channel)));
         }
     });
     let s = Rc::clone(shared);
@@ -81,6 +94,49 @@ pub(crate) struct ChannelViews {
     /// A focus request in a conversation not drawn yet: its key and the
     /// control.
     focus_waits: Option<(ConversationKey, &'static str)>,
+}
+
+/// The line in a channel's composer's place as the window draws it; none
+/// for `None`.
+fn line_shown(line: Option<&ChannelLineView>) -> ChannelLineShown {
+    let Some(line) = line else {
+        return ChannelLineShown::default();
+    };
+    // `ChannelNotJoinedLine` nests its reason, which the view fills.
+    let words = match &line.reason {
+        Some(reason) => {
+            let reason = reason.english();
+            let mut values: Vec<(&str, &str)> = line
+                .text
+                .values
+                .iter()
+                .map(|(n, v)| (*n, v.as_str()))
+                .collect();
+            values.push(("reason", &reason));
+            fill(text(line.text.text), &values)
+        }
+        None => line.text.english(),
+    };
+    let lead = line.lead.map(text).unwrap_or_default();
+    ChannelLineShown {
+        shown: true,
+        said: if lead.is_empty() {
+            words.clone()
+        } else {
+            format!("{lead} {words}")
+        }
+        .into(),
+        lead: lead.into(),
+        text: words.into(),
+        button: text(line.button).into(),
+        button_name: line
+            .running
+            .as_ref()
+            .map(Said::english)
+            .unwrap_or_default()
+            .into(),
+        running: line.running.is_some(),
+    }
 }
 
 /// The Join page as the window draws it; closed for `None`.
@@ -191,7 +247,7 @@ impl View {
         let said = self.render_channel_snack(model);
         let announce = self.channel_focus(model);
         match (said, announce) {
-            (Some(first), Some(rest)) => Some(interweave_human_ui_model::fill(
+            (Some(first), Some(rest)) => Some(fill(
                 text(UiText::AnnounceBoth),
                 &[("first", &first), ("rest", &rest)],
             )),
@@ -278,12 +334,70 @@ impl View {
             ChannelFocus::PageTitle => self.focus_new_control(TITLE_FOCUS.to_owned(), true),
             ChannelFocus::Composer(key) => self.focus_in(&key, COMPOSER_FOCUS),
             ChannelFocus::AppOptions => self.window.invoke_focus_app_options(),
-            // Drawn by the views of the Leave dialog and the line, which
-            // later batches add.
-            ChannelFocus::LineButton(_) | ChannelFocus::LeaveCancel | ChannelFocus::Overflow(_) => {
-            }
+            ChannelFocus::LineButton(key) => self.focus_in(&key, LINE_BUTTON_FOCUS),
+            // Drawn by the Leave dialog's view, which a later batch adds.
+            ChannelFocus::LeaveCancel | ChannelFocus::Overflow(_) => {}
         }
         announce.map(|a| a.english())
+    }
+
+    /// A Chats row's second line: the preview, or for a channel the words
+    /// in its place -- `ChannelNotJoinedNow` for a stored join the session
+    /// refused (§8), `ChannelNoPostsYet` with no post (§5.3) -- and a left
+    /// or not-joined channel's tag to end it (§6.4, §7.3).
+    pub(crate) fn channel_preview(
+        &mut self,
+        summary: &ConversationSummary,
+    ) -> (String, Option<String>) {
+        let standing = summary.channel;
+        let tag = standing
+            .and_then(ChannelStanding::row_tag)
+            .map(|t| text(t).to_owned());
+        let preview = match standing.and_then(ChannelStanding::in_preview_place) {
+            Some(words) => text(words).to_owned(),
+            None if summary.last.is_none() => text(UiText::ChannelNoPostsYet).to_owned(),
+            None => self.preview(summary),
+        };
+        (preview, tag)
+    }
+
+    /// What an open channel shows in place of what it cannot do: the line
+    /// in the composer's place (§6.4, §7.3, §8), its empty state with no
+    /// post (§5.3), and its Details' line when the configuration joins it
+    /// (§7.1). True when the line stands in the composer's place.
+    pub(crate) fn render_channel_place(
+        &self,
+        model: &UiModel,
+        key: Option<&ConversationKey>,
+    ) -> bool {
+        let window = &self.window;
+        let line = key.and_then(|k| model.channel_line(k));
+        let shown = line_shown(line.as_ref());
+        if window.get_chan_line() != shown {
+            window.set_chan_line(shown);
+        }
+        let empty = key.is_some_and(|k| {
+            matches!(k, ConversationKey::Channel(_))
+                && model
+                    .conversations()
+                    .iter()
+                    .any(|s| &s.key == k && s.last.is_none())
+        });
+        window.set_empty_text(
+            if empty {
+                text(UiText::ChannelNoPostsYet)
+            } else {
+                ""
+            }
+            .into(),
+        );
+        window.set_details_channel(
+            key.and_then(|k| model.channel_details(k))
+                .map(|s| s.english())
+                .unwrap_or_default()
+                .into(),
+        );
+        line.is_some()
     }
 
     /// Focus `target` in conversation `key`, which a take may still be

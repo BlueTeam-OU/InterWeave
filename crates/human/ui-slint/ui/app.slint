@@ -142,6 +142,24 @@ export struct JoinPageShown {
     closes: bool,
 }
 
+// What stands in a channel conversation's composer's place when the
+// identity cannot post to it (channel join sections 6.4, 7.3 and 8): the
+// line, and the button at its end that joins.
+export struct ChannelLineShown {
+    shown: bool,
+    // The line as one sentence, as a screen reader is given it.
+    said: string,
+    // JoinRefusedLead when the line's Join was refused, drawn before
+    // `text`; empty otherwise.
+    lead: string,
+    text: string,
+    button: string,
+    // The button's accessible name while its Join runs, Joining; empty
+    // before.
+    button-name: string,
+    running: bool,
+}
+
 // A line of the key block read before the replacement's action: a stop
 // of its own where focus may be put on it (section 8), text otherwise.
 // `focus-only` is a line focus is put on as a settle ends (announced by
@@ -292,8 +310,14 @@ export struct ConversationRow {
     // 1 amber, 2 navy.
     avatar-letters: string,
     avatar-hue: int,
-    // The last message's first line, as plain text (section 5.2).
+    // The last message's first line, as plain text (section 5.2); for a
+    // channel with no post, or one a session refused, the words in its
+    // place (channel join sections 5.3 and 8).
     preview: string,
+    // Words that end the second line after the preview: a left or a
+    // not-joined channel's tag (channel join sections 6.4 and 7.3); empty
+    // for none.
+    tag: string,
     // The last message's time, as the list shows it.
     time: string,
     // The unread count's digits; empty when nothing is unread, and then
@@ -5391,6 +5415,15 @@ export component AppWindow inherits Window {
     in property <string> chan-snack-action;
     callback chan-snack-pressed(int);
     callback chan-snack-closed(int);
+    // The open channel's line in the composer's place, and its button.
+    in property <ChannelLineShown> chan-line;
+    callback chan-line-pressed();
+    // The open conversation's empty state: ChannelNoPostsYet for a channel
+    // with no post (section 5.3); empty for none.
+    in property <string> empty-text;
+    // A configuration's channel's Details: why it has no Leave
+    // (ChannelFromSettings, section 7.1); empty for none.
+    in property <string> details-channel;
     // Focus back on the Chats menu's button, as the menu's closing puts it
     // (F11).
     public function focus-app-options() {
@@ -7035,11 +7068,34 @@ export component AppWindow inherits Window {
                                         ink: Palette.on-surface;
                                         horizontal-alignment: root.rtl ? TextHorizontalAlignment.right : TextHorizontalAlignment.left;
                                     }
-                                    OneLine {
-                                        text: row.preview;
-                                        font-size: Type.body-medium;
-                                        ink: Palette.on-surface-variant;
-                                        horizontal-alignment: root.rtl ? TextHorizontalAlignment.right : TextHorizontalAlignment.left;
+                                    // The preview, cut to its line, and a
+                                    // channel's tag after it, whole, in words
+                                    // (channel join section 7.3).
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        if root.rtl && row.tag != "": Text {
+                                            text: row.tag;
+                                            font-size: Type.body-medium;
+                                            font-weight: 700;
+                                            color: Palette.on-surface-variant;
+                                            horizontal-stretch: 0;
+                                            accessible-role: none;
+                                        }
+                                        OneLine {
+                                            horizontal-stretch: 1;
+                                            text: row.preview;
+                                            font-size: Type.body-medium;
+                                            ink: Palette.on-surface-variant;
+                                            horizontal-alignment: root.rtl ? TextHorizontalAlignment.right : TextHorizontalAlignment.left;
+                                        }
+                                        if !root.rtl && row.tag != "": Text {
+                                            text: row.tag;
+                                            font-size: Type.body-medium;
+                                            font-weight: 700;
+                                            color: Palette.on-surface-variant;
+                                            horizontal-stretch: 0;
+                                            accessible-role: none;
+                                        }
                                     }
                                 }
                                 if !root.rtl: VerticalLayout {
@@ -9600,6 +9656,22 @@ export component AppWindow inherits Window {
                             accessible-label: Drawn.spoken(self.text);
                         }
                     }
+                // The empty state of a channel with no post (channel join
+                // section 5.3): placed over the empty list, so it costs the
+                // pane no row.
+                if root.empty-text != "": Text {
+                    x: 16px;
+                    y: 24px;
+                    width: parent.width - 32px;
+                    text: root.empty-text;
+                    font-size: Type.body-large;
+                    wrap: word-wrap;
+                    min-height: self.preferred-height;
+                    horizontal-alignment: center;
+                    color: Palette.on-surface-variant;
+                    accessible-role: text;
+                    accessible-label: Drawn.spoken(self.text);
+                }
                 // A long conversation scrolls; the composer stays in view. The
                 // built-in Flickable, not std-widgets' ScrollView, whose icons
                 // need an image feature the graph does not carry: it scrolls
@@ -10581,6 +10653,36 @@ export component AppWindow inherits Window {
                         accessible-role: text;
                         accessible-label: Drawn.spoken(self.text);
                         accessible-live-region: polite;
+                    }
+                    // A channel the identity cannot post to: the line that
+                    // says why stands in the composer's place, the button
+                    // that joins at its end (channel join sections 6.4, 7.3
+                    // and 8). Rust shows it only with the composer gone.
+                    if root.chan-line.shown: VerticalLayout {
+                        padding-top: FocusMode.ring-reach;
+                        spacing: 8px + FocusMode.ring-reach;
+                        FocusNote {
+                            text: root.chan-line.said;
+                            refused-head: root.chan-line.lead;
+                            refused-tail: root.chan-line.text;
+                            rtl: root.rtl;
+                            focus-key: "channel-line";
+                            focused(k) => { root.focus-id = k; }
+                        }
+                        HorizontalLayout {
+                            alignment: end;
+                            CreateButton {
+                                text: root.chan-line.button;
+                                name: root.chan-line.button-name;
+                                running: root.chan-line.running;
+                                reduced-motion: root.reduced-motion;
+                                focus-key: "channel-line-button";
+                                focus-seq: root.focus-seq;
+                                focus-wanted: root.focus-target == "channel-line-button";
+                                pressed => { root.chan-line-pressed(); }
+                                focused(k) => { root.focus-id = k; }
+                            }
+                        }
                     }
                     // The identity it sends as, directly above Send (cards
                     // section 5.7.2 N2), or why it cannot send now.
@@ -12583,6 +12685,16 @@ export component AppWindow inherits Window {
                         font-size: Type.body-medium;
                         wrap: word-wrap;
                         min-height: self.preferred-height;
+                        color: Palette.on-surface-variant;
+                        accessible-role: text;
+                        accessible-label: Drawn.spoken(self.text);
+                    }
+                    if root.details-channel != "": Text {
+                        text: root.details-channel;
+                        font-size: Type.body-medium;
+                        wrap: word-wrap;
+                        min-height: self.preferred-height;
+                        min-width: 0px;
                         color: Palette.on-surface-variant;
                         accessible-role: text;
                         accessible-label: Drawn.spoken(self.text);

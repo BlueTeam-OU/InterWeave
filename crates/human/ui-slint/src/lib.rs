@@ -3424,19 +3424,25 @@ impl View {
                     ConversationKey::Direct { .. } => UiText::DirectConversation,
                     ConversationKey::Channel(_) => UiText::ChannelConversation,
                 });
-                let preview = self.preview(summary);
+                let (preview, tag) = self.channel_preview(summary);
                 let time = summary
                     .last
                     .as_ref()
                     .map(|l| self.clock.list_time(l.local_at))
                     .unwrap_or_default();
+                // A channel's tag is said where it is drawn, after the
+                // preview: in words, never seen alone.
+                let said_preview = match &tag {
+                    Some(tag) => format!("{preview} {tag}"),
+                    None => preview.clone(),
+                };
                 // A count of zero is read aloud on every row and says
                 // nothing, so a row with nothing unread has its own
                 // template, without one.
                 let description = if summary.unread == 0 {
                     fill(
                         placeholder_en::text(UiText::ConversationDescriptionRead),
-                        &[("kind", kind), ("preview", &preview), ("time", &time)],
+                        &[("kind", kind), ("preview", &said_preview), ("time", &time)],
                     )
                 } else {
                     let count = summary.unread.to_string();
@@ -3449,7 +3455,7 @@ impl View {
                         &[
                             ("kind", kind),
                             ("unread", &unread),
-                            ("preview", &preview),
+                            ("preview", &said_preview),
                             ("time", &time),
                         ],
                     )
@@ -3466,6 +3472,7 @@ impl View {
                     avatar_letters: summary.avatar.letters.as_str().into(),
                     avatar_hue: hue_index(summary.avatar.hue),
                     preview: preview.into(),
+                    tag: tag.unwrap_or_default().into(),
                     time: time.into(),
                     unread: if summary.unread == 0 {
                         SharedString::new()
@@ -5014,6 +5021,7 @@ impl View {
                 window.set_header_avatar_letters(SharedString::new());
                 window.set_composer_enabled(false);
                 window.set_refused(SharedString::new());
+                self.render_channel_place(model, None);
             }
             Some(key) => {
                 let title = model.drawn_title(key);
@@ -5041,8 +5049,11 @@ impl View {
                 window.set_header_avatar_letters(avatar.letters.as_str().into());
                 window.set_header_avatar_hue(hue_index(avatar.hue));
                 // No composer while nothing can be sent: without network
-                // access, reading and keeping go on and sending does not.
-                window.set_composer_enabled(model.sending_offered());
+                // access, reading and keeping go on and sending does not;
+                // and none in a channel the identity cannot post to, whose
+                // line stands in its place.
+                let line = self.render_channel_place(model, Some(key));
+                window.set_composer_enabled(model.sending_offered() && !line);
                 let composer = model.composer(key);
                 // Never over typing the model has not had yet -- an edit
                 // still queued (review F4, rust-ui-dev F2), which, never

@@ -17,14 +17,19 @@
 use std::time::Duration;
 
 use i_slint_backend_testing::ElementHandle;
+use interweave_human_chat_protocol::{HumanChatV2, MessageKind};
+use interweave_human_client_api::{Origin, Received};
+use interweave_human_core::RowId;
 use interweave_human_ui_model::{
     ChannelAct, ChannelsInput, ConversationKey, HeldIdentity, IdentityKey, IdentityState,
-    JoinOutcome, RuntimeHost, UiModel, UiText, drawn_channel, placeholder_en,
+    JoinOutcome, LeaveCounts, LeaveEnding, RuntimeHost, UiModel, UiText, drawn_channel,
+    placeholder_en,
 };
 use interweave_human_ui_slint::{View, ViewEvent};
+use interweave_profile_identity::ProfileIdentity;
 use interweave_transport_api::ChannelId;
-use slint::ComponentHandle as _;
 use slint::platform::{Key, WindowEvent};
+use slint::{ComponentHandle as _, Model as _};
 
 mod common;
 
@@ -517,4 +522,208 @@ fn the_channel_snackbar_closes_when_its_conversation_is_left() {
     turn(&mut view, &mut model);
     assert!(model.channel_snackbar().is_none(), "closed in the model");
     assert!(!view.window().get_chan_snack_shown());
+}
+
+/// A channel post, unread, as the drain hands one over.
+fn post(model: &mut UiModel, row: i64, channel: &str) {
+    model.received(Received {
+        row: RowId::from_stored(row),
+        origin: Origin::Channel {
+            channel: ch(channel),
+            publisher: ProfileIdentity::generate()
+                .transport_identity()
+                .expect("peer id"),
+        },
+        envelope: HumanChatV2 {
+            v: 2,
+            kind: MessageKind::Text,
+            app_message_id: format!("{:032x}", row + 1_000),
+            text: format!("post {row}"),
+            reply_to: None,
+            sent_at_ms: None,
+            from_endpoint: None,
+        },
+        received_at: u64::try_from(row).expect("positive") + 10,
+    });
+}
+
+/// The Chats row of `channel` as drawn: its preview, its tag and its
+/// description.
+fn row_of(view: &View, channel: &str) -> (String, String, String) {
+    let rows = view.window().get_conversations();
+    let title = format!("#{channel}");
+    let Some(row) = (0..rows.row_count())
+        .filter_map(|i| rows.row_data(i))
+        .find(|r| r.title.as_str().contains(&title) && !r.leaving)
+    else {
+        panic!("a row of {title}");
+    };
+    (
+        row.preview.to_string(),
+        row.tag.to_string(),
+        row.description.to_string(),
+    )
+}
+
+/// The conversation of `channel` opened, as a pick from the list.
+fn open(view: &mut View, model: &mut UiModel, channel: &str) {
+    view.select(ConversationKey::Channel(ch(channel)));
+    turn(view, model);
+}
+
+/// `channel` left, as the root tells a Leave done.
+fn left(model: &mut UiModel, channel: &str) {
+    model.channels_input(ChannelsInput::OpenLeave(ch(channel)));
+    model.leave_counted(&ch(channel), Some(LeaveCounts::default()));
+    model.channels_input(ChannelsInput::ConfirmLeave);
+    model.leave_ended(
+        &ch(channel),
+        &LeaveEnding::Done {
+            cancelled: Vec::new(),
+        },
+    );
+}
+
+/// Design §7.3 and §6.4: a left channel's Chats row ends its second line
+/// with `ChannelLeftTag`, in words drawn after the preview and said in its
+/// description; a channel never held ends it with `ChannelNotHeldTag`.
+/// Mutation: the tag drawn and not said -- the description lacks it.
+#[test]
+fn a_left_row_ends_with_its_tag_in_words() {
+    let mut view = view();
+    let mut model = UiModel::new();
+    model.channels_listed(vec![(ch("gone"), 1)], Vec::new());
+    post(&mut model, 1, "gone");
+    post(&mut model, 2, "never");
+    left(&mut model, "gone");
+    turn(&mut view, &mut model);
+    for (channel, tag) in [
+        ("gone", UiText::ChannelLeftTag),
+        ("never", UiText::ChannelNotHeldTag),
+    ] {
+        let (preview, drawn, description) = row_of(&view, channel);
+        assert_eq!(drawn, en(tag), "{channel}");
+        assert!(
+            description.contains(&format!("{preview} {}", en(tag))),
+            "{channel}: said after the preview: {description:?}"
+        );
+        assert!(preview.contains("post"), "{channel}: the preview kept");
+    }
+}
+
+/// Design §5.3: a joined channel with no post is listed, its second line
+/// `ChannelNoPostsYet`, and its open conversation's empty state reads the
+/// same, the composer under it; a post takes both away. Mutation: the
+/// empty state left out -- the conversation shows nothing.
+#[test]
+fn an_empty_channel_reads_no_posts_yet_on_its_row_and_in_its_conversation() {
+    let mut view = view();
+    let mut model = UiModel::new();
+    model.channels_listed(vec![(ch("news"), 5)], Vec::new());
+    turn(&mut view, &mut model);
+    let (preview, tag, description) = row_of(&view, "news");
+    assert_eq!(preview, en(UiText::ChannelNoPostsYet));
+    assert!(tag.is_empty());
+    assert!(description.contains(en(UiText::ChannelNoPostsYet)));
+    assert!(
+        labelled(&view, en(UiText::ChannelNoPostsYet)).is_empty(),
+        "no empty state before it is open"
+    );
+    open(&mut view, &mut model, "news");
+    one_labelled(&view, en(UiText::ChannelNoPostsYet));
+    assert!(view.window().get_composer_enabled(), "the composer stays");
+    post(&mut model, 1, "news");
+    turn(&mut view, &mut model);
+    assert!(labelled(&view, en(UiText::ChannelNoPostsYet)).is_empty());
+    assert_eq!(row_of(&view, "news").0, "post 1");
+}
+
+/// Design §8, F8 and F9: a stored join the session refused reads
+/// `ChannelNotJoinedNow` on its row; its conversation shows
+/// `ChannelNotJoinedLine`, its reason filled, and Try again in the
+/// composer's place. Try again asks the session again, read as `Joining`
+/// while it runs; refused again, the line stays and focus stays on the
+/// button, the reason said again; done, the composer comes back with
+/// `ConfirmJoined`, focus on the field. A left channel's line offers Join
+/// again, and a refused Join again shows "Not joined:" and
+/// `JoinAgainFailed` in the line's place (acceptance 8). Mutation: the
+/// line's reason not filled -- the line reads "{reason}".
+#[test]
+fn the_not_joined_line_and_try_again_stand_in_the_composers_place() {
+    let mut view = view();
+    let mut model = UiModel::new();
+    model.channels_listed(vec![(ch("x"), 1), (ch("gone"), 2)], Vec::new());
+    model.channels_refused(vec![ch("x")]);
+    post(&mut model, 1, "gone");
+    left(&mut model, "gone");
+    turn(&mut view, &mut model);
+    assert_eq!(row_of(&view, "x").0, en(UiText::ChannelNotJoinedNow));
+
+    open(&mut view, &mut model, "x");
+    assert!(!view.window().get_composer_enabled(), "no composer");
+    let reason = en(UiText::ChannelNotJoinedReason);
+    let said = en(UiText::ChannelNotJoinedLine).replace("{reason}", reason);
+    assert_eq!(view.window().get_chan_line().said.as_str(), said);
+    one_labelled(&view, &said);
+    one_labelled(&view, en(UiText::TryAgain)).invoke_accessible_default_action();
+    let (_, acts) = turn(&mut view, &mut model);
+    assert_eq!(acts, [ChannelAct::JoinAgain(ch("x"))]);
+    let joining = format!("Joining {}", drawn_channel(&ch("x")));
+    one_labelled(&view, &joining);
+    model.join_ended(&ch("x"), JoinOutcome::Refused);
+    turn(&mut view, &mut model);
+    assert_eq!(view.window().get_chan_line().said.as_str(), said, "stays");
+    assert_eq!(focus_id(&view), "channel-line-button", "F9");
+    one_labelled(&view, en(UiText::TryAgain)).invoke_accessible_default_action();
+    turn(&mut view, &mut model);
+    model.join_ended(&ch("x"), JoinOutcome::Joined { at: 9 });
+    turn(&mut view, &mut model);
+    turn(&mut view, &mut model);
+    assert!(!view.window().get_chan_line().shown, "the line gone");
+    assert!(view.window().get_composer_enabled(), "the composer back");
+    assert!(view.window().get_chan_snack_shown(), "ConfirmJoined");
+    assert_eq!(focus_id(&view), "composer", "F8");
+
+    open(&mut view, &mut model, "gone");
+    let line = view.window().get_chan_line();
+    assert_eq!(line.said.as_str(), en(UiText::ChannelLeftLine));
+    assert_eq!(line.button.as_str(), en(UiText::JoinAgain));
+    one_labelled(&view, en(UiText::JoinAgain)).invoke_accessible_default_action();
+    let (_, acts) = turn(&mut view, &mut model);
+    assert_eq!(acts, [ChannelAct::Join(ch("gone"))]);
+    model.join_ended(&ch("gone"), JoinOutcome::Failed);
+    turn(&mut view, &mut model);
+    let line = view.window().get_chan_line();
+    assert_eq!(line.lead.as_str(), en(UiText::JoinRefusedLead));
+    assert_eq!(line.text.as_str(), en(UiText::JoinAgainFailed));
+    assert_eq!(focus_id(&view), "channel-line-button", "F9");
+}
+
+/// Design §7.1 and acceptance 10: a configuration's channel's Details say
+/// it is joined by this device's settings and cannot be left here --
+/// `ChannelFromSettings` with one identity held, `ChannelFromSettingsAs`
+/// naming the first identity with two -- and a stored join's say nothing
+/// of it. Mutation: the line not handed to Details -- nothing is drawn.
+#[test]
+fn details_say_a_settings_channel_cannot_be_left_here() {
+    for (mut model, words) in [
+        (one(), en(UiText::ChannelFromSettings).to_owned()),
+        (
+            two("a"),
+            en(UiText::ChannelFromSettingsAs)
+                .replace("{identity}", &interweave_human_ui_model::isolated("Ann a")),
+        ),
+    ] {
+        model.channels_listed(vec![(ch("mine"), 1)], vec![ch("room")]);
+        let mut view = view();
+        open(&mut view, &mut model, "room");
+        view.window().invoke_open_overflow_menu();
+        settle();
+        one_labelled(&view, en(UiText::Details)).invoke_accessible_default_action();
+        settle();
+        assert_eq!(view.window().get_details_channel().as_str(), words);
+        one_labelled(&view, &words);
+        open(&mut view, &mut model, "mine");
+        assert!(view.window().get_details_channel().is_empty());
+    }
 }
