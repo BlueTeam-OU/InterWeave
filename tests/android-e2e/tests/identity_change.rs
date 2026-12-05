@@ -18,7 +18,8 @@
 //! background, so the window stays and the network service, whose debug
 //! receiver the `ARRIVE` hook needs, keeps running on a profile that is
 //! not Stay reachable. They read the records the system HOLDS
-//! (`dumpsys notification --noredact`, through `platform::dump`) and the
+//! (`dumpsys notification --noredact p <package>`, this app's alone,
+//! through `platform::dump`) and the
 //! shade's own nodes (uiautomator); they do NOT read what a lock screen
 //! draws. That the secret children are hidden there and the public
 //! summary is the one entry is read here only as the visibility each
@@ -1203,12 +1204,21 @@ fn extra(record: &str, name: &str) -> Option<String> {
 }
 
 /// How far from a flash line, either side, a line naming this package may
-/// stand to attribute the alert to it. On the A40 (2026-12-05) the lines
-/// of one post came 4 ms before the flash line one time and 15 ms after
-/// it another (the launcher's listener, which hears the post
-/// asynchronously), and the system UI's lines naming the post's key 40 ms
-/// after.
+/// stand to attribute the alert to it. On the A40 (2026-12-05) the
+/// launcher's lines of one post (its listener hears the post
+/// asynchronously) came 4 ms before the flash line one time and 14 and
+/// 16 ms after it another; the host test carries both.
 const ATTRIBUTION_MS: u32 = 100;
+
+/// Whether `line` names this app's package itself: not as the start of a
+/// longer name (the debug hooks' `org.interweave.human.debug.<HOOK>`
+/// actions, which the app logs as its service starts).
+fn names_package(line: &str) -> bool {
+    line.match_indices(PACKAGE).any(|(at, _)| {
+        !line[at + PACKAGE.len()..]
+            .starts_with(|c: char| c == '.' || c == '_' || c.is_ascii_alphanumeric())
+    })
+}
 
 /// The alerts of this app in `log` (sound, vibration): One UI's system
 /// server says `semStartFlashNotificationInner()` once for each from the
@@ -1225,16 +1235,6 @@ const ATTRIBUTION_MS: u32 = 100;
 /// phone that never says the line fails the cases' control, by name.
 /// An alert of another app within the window of one of this app's own
 /// posts is attributed to this app: the attribution is by time.
-/// Whether `line` names this app's package itself: not as the start of a
-/// longer name (the debug hooks' `org.interweave.human.debug.<HOOK>`
-/// actions, which the app logs as its service starts).
-fn names_package(line: &str) -> bool {
-    line.match_indices(PACKAGE).any(|(at, _)| {
-        !line[at + PACKAGE.len()..]
-            .starts_with(|c: char| c == '.' || c == '_' || c.is_ascii_alphanumeric())
-    })
-}
-
 fn alerts_in(log: &str) -> Result<usize, Vec<String>> {
     const FLASH: &str = "semStartFlashNotificationInner(";
     let ours: Vec<u32> = log
@@ -1743,11 +1743,8 @@ fn a_record_without_those_lines_reads_as_none_of_them() {
     assert!(!bare.messages_channel);
 }
 
-/// The A40's system log around one ARRIVE (2026-12-05, measured): this
-/// app's post line 3 ms before the flash line is its alert and counts
-/// once; a flash line after another package's line is unattributed; one
-/// too far after this app's post is unattributed; a line that names the
-/// call without being it is no alert.
+/// A window is the log's lines after the last line equal to its mark,
+/// and none once the mark has rotated out.
 #[test]
 fn a_window_is_the_log_after_its_mark_and_none_once_the_mark_rotated_out() {
     let log = "--------- beginning of main\n12-05 10:00:00.000 a\n12-05 10:00:01.000 b\n12-05 10:00:02.000 c\n";
@@ -1767,6 +1764,12 @@ fn a_window_is_the_log_after_its_mark_and_none_once_the_mark_rotated_out() {
     assert_eq!(after_mark("xb\nc\n", "b"), None, "not a line's end");
 }
 
+/// The A40's system log around ARRIVEs (2026-12-05, measured): this
+/// app's post line 4 ms before the flash line is its alert and counts
+/// once, and so are its post lines 14 and 16 ms after one; a flash line
+/// near another package's line, or 150 ms from this app's, is
+/// unattributed; a longer name starting with the package's is not the
+/// package; a line that names the call without being it is no alert.
 #[test]
 fn an_alert_counts_as_this_apps_only_near_a_line_naming_it() {
     let mine = "12-05 13:57:52.000  5186  5324 I Launcher.NotificationListener: notificationIsValidForUI : org.interweave.human missingTitleAndText : false isGroupHeader : false\n12-05 13:57:52.003  4260  4260 I AccessibilityManager: semStartFlashNotification notitype = null\n12-05 13:57:52.003  4260  4260 D AccessibilityManagerService: semStartFlashNotification\n12-05 13:57:52.004  4260  4260 I AccessibilityManagerService: semStartFlashNotificationInner() type=Default, pkgName=android, token=android.os.Binder@179ab1e\n12-05 13:57:52.004  4260  4260 D AccessibilityManagerService: Can not use light notification\n";
@@ -1782,7 +1785,7 @@ fn an_alert_counts_as_this_apps_only_near_a_line_naming_it() {
     );
     assert_eq!(alerts_in(&late).expect_err("150 ms is too far").len(), 1);
     // The A40's run of 17:16 (2026-12-05): the flash line first, the
-    // launcher's lines of the post 16 ms after it.
+    // launcher's lines of the post 14 and 16 ms after it.
     let before = "12-05 17:16:41.931  4260  4260 I AccessibilityManagerService: semStartFlashNotificationInner() type=Default, pkgName=android, token=android.os.Binder@179ab1e\n12-05 17:16:41.945  5186  5186 I Launcher.NotificationListener: onNotificationPosted : org.interweave.human number : 0\n12-05 17:16:41.947  5186  5324 I Launcher.NotificationListener: notificationIsValidForUI : org.interweave.human missingTitleAndText : false isGroupHeader : false\n";
     assert_eq!(alerts_in(before), Ok(1), "a post logged after its flash");
     let hooks = "12-05 17:16:41.900  5137  5137 I interweave: debug hooks: listening for org.interweave.human.debug.RESTART and org.interweave.human.debug.ARRIVE\n12-05 17:16:41.931  4260  4260 I AccessibilityManagerService: semStartFlashNotificationInner() type=Default, pkgName=android, token=android.os.Binder@179ab1e\n";
