@@ -188,13 +188,17 @@ pub(super) struct Replacing<A> {
     owed: VecDeque<EndpointId>,
     /// The first turn's settle moment is past.
     started: bool,
-    /// Old identities a settle of whose record ended in this run with
-    /// the record kept (its add not known). A list that lacks the new
-    /// identity owes the first identity's record no further settle in
-    /// this run: only a Replace pressed and the app's next open settle it
-    /// (architect-cto's ruling on #838's review risk 2, 2026-12-05;
+    /// Records, as their old and new identities, a settle of which ended
+    /// in this run with the record kept (its add not known). A list that
+    /// lacks the new identity owes that record of the first identity no
+    /// further settle in this run: only a Replace pressed and the app's
+    /// next open settle it (STATE.md A 2026-12-05;
     /// `a_kept_settle_of_the_first_is_not_owed_again_by_a_list_this_run`).
-    kept: BTreeSet<EndpointId>,
+    /// Keyed by the record, not the old identity: a later record of the
+    /// same old identity, made after this one was discarded, has had no
+    /// settle and is owed one
+    /// (`a_later_record_of_the_first_is_owed_its_settle_after_one_was_kept`).
+    kept: BTreeSet<(EndpointId, EndpointId)>,
     /// Each old identity's state as last told; `Offered` is not kept.
     states: BTreeMap<EndpointId, ReplaceState>,
     /// What step 3's withdrawals told the old identity's model, routed at
@@ -239,10 +243,10 @@ impl<A> Replacing<A> {
         }
     }
 
-    /// Whether a settle of `old`'s record ended in this run with the
-    /// record kept.
-    pub(super) fn kept(&self, old: &EndpointId) -> bool {
-        self.kept.contains(old)
+    /// Whether a settle of the record of `old` by `new` ended in this
+    /// run with the record kept.
+    pub(super) fn kept(&self, old: &EndpointId, new: &EndpointId) -> bool {
+        self.kept.contains(&(old.clone(), new.clone()))
     }
 
     /// Forget what was told of `old`, which left.
@@ -671,8 +675,8 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
                 if fresh && matches!(outcome, ReplaceOutcome::Registered { .. }) {
                     reached(ReplacePoint::Added);
                 }
-                if !fresh && matches!(outcome, ReplaceOutcome::Unknown { .. }) {
-                    self.replacing.kept.insert(old.clone());
+                if let (false, ReplaceOutcome::Unknown { new }) = (fresh, &outcome) {
+                    self.replacing.kept.insert((old.clone(), new.clone()));
                 }
                 if marked {
                     return self.settled_marked(&old, outcome);

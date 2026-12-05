@@ -1898,6 +1898,58 @@ async fn a_kept_settle_of_the_first_is_not_owed_again_by_a_list_this_run() {
     assert_eq!(adds(&device), 2, "a press settles it");
 }
 
+/// STATE.md A 2026-12-05 is per record ("unless a settle of that row has
+/// already ended in this run with the row kept"): after a kept settle of
+/// one record of the first identity, that record discarded by a press
+/// and the first identity replaced again, the new record -- never
+/// settled -- is owed its settle by a list that lacks its new identity.
+/// Mutation: the kept set keyed by the old identity alone -- no list
+/// moment sends the second record's add again.
+#[tokio::test]
+async fn a_later_record_of_the_first_is_owed_its_settle_after_one_was_kept() {
+    let (device, mut roster, first_new, _, _) = marked_settle(vec![
+        Err(TransportError::Internal),
+        Ok(EndpointAddChange::Refused {
+            reason: EndpointAddRefusal::KeyMissing,
+            detail: String::new(),
+        }),
+    ])
+    .await;
+    let told = act(&mut roster, replace(&human(), 0), 30).await;
+    assert_eq!(
+        states(&told, &human()).last(),
+        Some(&ReplaceState::Offered),
+        "the kept record discarded: {told:?}"
+    );
+    let told = act(&mut roster, replace(&human(), 0), 50).await;
+    let second = records(&device)
+        .into_iter()
+        .map(|(_, new, _)| new)
+        .next()
+        .expect("the second record");
+    assert_ne!(second, first_new);
+    assert_eq!(
+        states(&told, &human()).last(),
+        Some(&ReplaceState::ReplacedBy {
+            new: second.clone()
+        }),
+        "{told:?}"
+    );
+    let adds = |device: &Device| {
+        device
+            .log
+            .count(|s| matches!(s, Step::Added { endpoint, .. } if endpoint == &second))
+    };
+    let before = adds(&device);
+    // A list moment -- a Turn on's end -- with the list still lacking it.
+    let mut told = act(&mut roster, turn(&human(), true), 100).await;
+    told.extend(turns(&mut roster, 140, 20).await);
+    assert!(
+        adds(&device) > before,
+        "the second record's settle sent its add: {told:?}"
+    );
+}
+
 /// Identity-key §5.4 ("A finished replacement whose new identity the
 /// list lacks") and acceptance 47 (b): the settle of a marked record
 /// whose add is not known keeps the record, `ReplacedByUnknown`, the mark

@@ -1140,9 +1140,10 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
         // run with the record kept: then a Replace pressed and the next
         // open settle it, and no list sends its add again
         // (`a_kept_settle_of_the_first_is_not_owed_again_by_a_list_this_run`).
-        if records.iter().any(|r| r.old == first && !listed(&r.new))
+        if records
+            .iter()
+            .any(|r| r.old == first && !listed(&r.new) && !self.replacing.kept(&first, &r.new))
             && !self.replacing.names(&first)
-            && !self.replacing.kept(&first)
         {
             owed.push(first.clone());
         }
