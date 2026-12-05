@@ -104,6 +104,44 @@ export struct ReplaceDialogShown {
     danger: bool,
 }
 
+// The Join page (design/2026-12-03-channel-join-leave.md section 5), top
+// to bottom, every string from Rust. A dialog over a scrim on a wide
+// window, the whole window on a narrow one.
+export struct JoinPageShown {
+    open: bool,
+    title: string,
+    // The back arrow's accessible name, JoinClose.
+    close: string,
+    // JoinAs, or in its place the identity's state line (section 6.1);
+    // empty for none.
+    as-line: string,
+    field-label: string,
+    // The field takes no edit while the page's Join runs (section 5.2).
+    read-only: bool,
+    help: string,
+    // A refusal under the field: `needed` alone (ChannelIdNeeded), or
+    // three texts -- the lead, the id as typed in the code font, the
+    // reason -- which `refusal` says as one sentence. Empty for none.
+    needed: string,
+    lead: string,
+    id: string,
+    reason: string,
+    refusal: string,
+    // Join's label, and its accessible name while it runs (Joining),
+    // empty before.
+    join: string,
+    join-name: string,
+    // Join can be chosen; disabled it keeps its stop (section 6.1).
+    join-enabled: bool,
+    // The page's Join runs: progress in it, inert.
+    running: bool,
+    // JoinLimit in Join's place (section 6.2); empty for none.
+    limit: string,
+    // Escape, the back arrow and the scrim close it: not while its Join
+    // runs (section 5.2).
+    closes: bool,
+}
+
 // A line of the key block read before the replacement's action: a stop
 // of its own where focus may be put on it (section 8), text otherwise.
 // `focus-only` is a line focus is put on as a settle ends (announced by
@@ -4240,8 +4278,15 @@ component CreateButton inherits FocusScope {
     // A destructive action, filled in `error` with an `on-error` label and
     // ring: the identity Remove dialog's Remove (identities section 7).
     in property <bool> danger;
+    // Disabled: drawn at 38 %, marked disabled, and a press of any kind
+    // does nothing, while it keeps its stop (the Join page's Join with no
+    // session, channel join section 6.1).
+    in property <bool> inactive;
     callback pressed();
     callback focused(string);
+    function press() {
+        if (!root.inactive) { root.pressed(); }
+    }
     changed focus-seq => {
         if (root.focus-wanted) { root.focus(); }
     }
@@ -4259,10 +4304,11 @@ component CreateButton inherits FocusScope {
     out property <bool> progress: root.running || (root.waiting && root.late);
     accessible-role: button;
     accessible-label: Drawn.spoken(root.name != "" ? root.name : root.text);
-    accessible-action-default => { root.pressed(); }
+    accessible-enabled: !root.inactive;
+    accessible-action-default => { root.press(); }
     key-pressed(event) => {
         if (event.text == Key.Return || event.text == " ") {
-            root.pressed();
+            root.press();
             return accept;
         }
         reject
@@ -4273,6 +4319,7 @@ component CreateButton inherits FocusScope {
     min-height: 48px;
     min-width: label.preferred-width + 48px + (root.progress ? 28px : 0px);
     Rectangle {
+        opacity: root.inactive ? 0.38 : 1;
         background: root.danger ? Palette.error : Palette.primary;
         border-radius: self.height / 2;
         HorizontalLayout {
@@ -4299,7 +4346,7 @@ component CreateButton inherits FocusScope {
         }
     }
     TapArea {
-        tapped => { root.pressed(); }
+        tapped => { root.press(); }
     }
     FocusRing {
         x: -5px;
@@ -5323,6 +5370,32 @@ export component AppWindow inherits Window {
     // rather than in Chats' pane (cards section 5.2: "its snackbar shown
     // on the screen in front").
     in property <bool> id-snack-on-cards;
+    // Join a channel, the Chats menu's first item, and the page it opens
+    // (design/2026-12-03-channel-join-leave.md sections 4 and 5).
+    in property <string> join-channel-label;
+    in property <JoinPageShown> join-page;
+    in-out property <string> join-field;
+    // Where the caret goes when focus is put on the field: its end
+    // (section 10, F2), in bytes as the field counts them.
+    in property <int> join-caret;
+    callback join-open();
+    callback join-close();
+    callback join-edited(string);
+    callback join-pressed();
+    // A channel's snackbar (sections 5.3, 7.3), in its conversation where
+    // the conversation's own snackbar goes; one at a time with it. Its
+    // action, when it has one, is Try again.
+    in property <bool> chan-snack-shown;
+    in property <int> chan-snack-id;
+    in property <string> chan-snack-text;
+    in property <string> chan-snack-action;
+    callback chan-snack-pressed(int);
+    callback chan-snack-closed(int);
+    // Focus back on the Chats menu's button, as the menu's closing puts it
+    // (F11).
+    public function focus-app-options() {
+        root.chats-menu-closed-seq += 1;
+    }
     // Its action can be chosen: an Undo is disabled while a change runs.
     in property <bool> id-snack-action-enabled: true;
     // A switcher row the window asks focus for, "row:<n>" (identities
@@ -10473,6 +10546,23 @@ export component AppWindow inherits Window {
                     dismissed(id) => { root.snack-closed(id); }
                     focused(k) => { root.focus-id = k; }
                 }
+                // A channel's snackbar, in the same place (channel join
+                // sections 5.3 and 7.3): Rust draws it only while its
+                // conversation is the one on screen (tests/channels.rs
+                // the_channel_snackbar_closes_when_its_conversation_is_left).
+                if root.chan-snack-shown && !root.reader-open: Snackbar {
+                    text: root.chan-snack-text;
+                    undo: root.chan-snack-action != "";
+                    undo-label: root.chan-snack-action;
+                    snack-id: root.chan-snack-id;
+                    action-key: "channel-snack-action";
+                    focus-seq: root.focus-seq;
+                    action-focus-wanted: root.focus-target == "channel-snack-action";
+                    rtl: root.rtl;
+                    undo-pressed(id) => { root.chan-snack-pressed(id); }
+                    dismissed(id) => { root.chan-snack-closed(id); }
+                    focused(k) => { root.focus-id = k; }
+                }
                 // The refused line and the composer are one row of the pane, so an
                 // empty line costs no spacing either: with the keyboard up in
                 // landscape its 25 px were most of the strip left to the messages
@@ -11326,10 +11416,24 @@ export component AppWindow inherits Window {
             chats-menu-items := VerticalLayout {
                 padding-top: 8px;
                 padding-bottom: 8px;
+                // First, above Trust, with one identity held or several:
+                // the one item that adds a row to the list the menu sits
+                // over (channel join section 4). Its page takes focus.
+                MenuItem {
+                    text: root.join-channel-label;
+                    focus-key: "app-join";
+                    first: true;
+                    rtl: root.rtl;
+                    pressed => {
+                        root.chats-menu-open = false;
+                        root.join-open();
+                    }
+                    closed => { root.close-chats-menu(); }
+                    focused(k) => { root.focus-id = k; }
+                }
                 MenuItem {
                     text: root.trust-heading;
                     focus-key: "app-trust";
-                    first: true;
                     rtl: root.rtl;
                     pressed => {
                         root.chats-menu-open = false;
@@ -12095,6 +12199,280 @@ export component AppWindow inherits Window {
                             pressed => { root.trust-cancel(); }
                             focused(k) => { root.focus-id = k; }
                             init => { self.focus(); }
+                        }
+                    }
+                }
+            }
+        }
+        // The Join page (channel join section 5): a dialog over a scrim on
+        // a wide window, the whole window on a narrow one. Top to bottom:
+        // the back arrow and the title, JoinAs or the state's line, the
+        // field, its helper, the refusal when one shows, and Join or
+        // JoinLimit in its place -- the Tab order of section 10, which goes
+        // round inside the page. Enter in the field presses Join; Escape,
+        // the back arrow and the scrim close it, except while its Join
+        // runs, when the model keeps it open. Focus is asked by Rust.
+        if root.join-page.open && !root.narrow: TouchArea {
+            x: 0;
+            y: 0;
+            width: root.width;
+            height: root.height;
+            clicked => {
+                FocusMode.keyboard = false;
+                if (root.join-page.closes) { root.join-close(); }
+            }
+            Rectangle { background: #00000052; }
+        }
+        if root.join-page.open: join-box := FocusScope {
+            focus-on-click: false;
+            focus-on-tab-navigation: false;
+            x: root.narrow ? 0px : (root.width - self.width) / 2;
+            y: root.narrow ? 0px : (root.height - self.height) / 2;
+            width: root.narrow ? root.width : min(root.width - 48px, 560px);
+            height: root.narrow ? root.height
+                : min(join-bar.preferred-height + join-lines.preferred-height + 48px, root.height - 48px);
+            // The last stop: Join, or JoinLimit in its place.
+            property <string> last-stop: root.join-page.limit != "" ? "join-limit" : "join-action";
+            key-pressed(event) => {
+                if (event.text == Key.Escape) {
+                    if (root.join-page.closes) { root.join-close(); }
+                    return accept;
+                }
+                if (FocusMode.navigates(event)) {
+                    FocusMode.keyboard = true;
+                    if (event.text == Key.Tab && root.focus-id == self.last-stop) {
+                        root.focus-target = "join-back";
+                        root.focus-seq += 1;
+                        return accept;
+                    }
+                    if (event.text == Key.Backtab && root.focus-id == "join-back") {
+                        root.focus-target = self.last-stop;
+                        root.focus-seq += 1;
+                        return accept;
+                    }
+                }
+                reject
+            }
+            Rectangle {
+                background: root.narrow ? Palette.surface : Palette.surface-container-high;
+                border-radius: root.narrow ? 0px : 28px;
+                clip: true;
+                // A press on the page is the page's, not the scrim's.
+                TouchArea {}
+                VerticalLayout {
+                    padding-top: root.narrow ? root.safe-area-insets.top : 12px;
+                    padding-bottom: root.narrow ? root.safe-area-insets.bottom + 12px : 12px;
+                    padding-left: root.narrow ? root.safe-area-insets.left + 12px : 12px;
+                    padding-right: root.narrow ? root.safe-area-insets.right + 12px : 12px;
+                    spacing: 8px;
+                    // The top bar: the back arrow at the line's start, then
+                    // the title, which wraps rather than being cut.
+                    join-bar := HorizontalLayout {
+                        min-height: 64px;
+                        spacing: 8px;
+                        if !root.rtl: VerticalLayout {
+                            alignment: center;
+                            IconButton {
+                                glyph: Glyph.back;
+                                rtl: root.rtl;
+                                ink: Palette.on-surface;
+                                label: root.join-page.close;
+                                active: root.join-page.closes;
+                                focus-key: "join-back";
+                                focus-seq: root.focus-seq;
+                                focus-wanted: root.focus-target == "join-back";
+                                pressed => { root.join-close(); }
+                                focused(k) => { root.focus-id = k; }
+                            }
+                        }
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            alignment: center;
+                            FocusHeading {
+                                text: root.join-page.title;
+                                font-size: Type.title-large;
+                                font-weight: 400;
+                                wraps: true;
+                                rtl: root.rtl;
+                                focus-key: "join-title";
+                                focus-seq: root.focus-seq;
+                                focus-wanted: root.focus-target == "join-title";
+                                focused(k) => { root.focus-id = k; }
+                            }
+                        }
+                        if root.rtl: VerticalLayout {
+                            alignment: center;
+                            IconButton {
+                                glyph: Glyph.back;
+                                rtl: root.rtl;
+                                ink: Palette.on-surface;
+                                label: root.join-page.close;
+                                active: root.join-page.closes;
+                                focus-key: "join-back";
+                                focus-seq: root.focus-seq;
+                                focus-wanted: root.focus-target == "join-back";
+                                pressed => { root.join-close(); }
+                                focused(k) => { root.focus-id = k; }
+                            }
+                        }
+                    }
+                    join-flick := Flickable {
+                        vertical-stretch: 1;
+                        min-height: 0px;
+                        content-height: join-lines.preferred-height;
+                        interactive: join-lines.preferred-height > self.height;
+                        // A stop taking focus is shown with its ring's reach of
+                        // room around it, as the Remove dialog's lines are.
+                        function reveal(y: length, h: length) {
+                            if (y + h + FocusMode.ring-reach > self.height - self.content-y) {
+                                self.content-y = max(self.height - self.content-height,
+                                    self.height - y - h - FocusMode.ring-reach);
+                            }
+                            if (y - FocusMode.ring-reach < -self.content-y) {
+                                self.content-y = min(0px, FocusMode.ring-reach - y);
+                            }
+                        }
+                        // Padded by the rings' reach, so the scroll cuts none.
+                        join-lines := VerticalLayout {
+                            width: parent.width;
+                            padding: FocusMode.ring-reach;
+                            padding-left: 12px;
+                            padding-right: 12px;
+                            spacing: 8px + FocusMode.ring-reach;
+                            if root.join-page.as-line != "": FocusNote {
+                                text: root.join-page.as-line;
+                                rtl: root.rtl;
+                                focus-key: "join-as";
+                                focused(k) => {
+                                    root.focus-id = k;
+                                    join-flick.reveal(self.y, self.height);
+                                }
+                            }
+                            VerticalLayout {
+                                spacing: FocusMode.ring-reach;
+                                Text {
+                                    text: root.join-page.field-label;
+                                    font-size: Type.body-small;
+                                    color: Palette.on-surface-variant;
+                                    horizontal-alignment: root.rtl ? TextHorizontalAlignment.right : TextHorizontalAlignment.left;
+                                    accessible-role: none;
+                                }
+                                // One line in the code font: a channel id
+                                // is ASCII and case matters (section 5).
+                                join-field-box := Rectangle {
+                                    height: max(56px, join-input.preferred-height + 24px);
+                                    border-width: join-input.has-focus || root.join-page.refusal != "" || root.join-page.needed != "" ? 2px : 1px;
+                                    border-color: root.join-page.refusal != "" || root.join-page.needed != "" ? Palette.error
+                                        : join-input.has-focus ? Palette.primary : Palette.outline;
+                                    border-radius: 4px;
+                                    join-input := TextInput {
+                                        x: 16px;
+                                        width: parent.width - 32px;
+                                        height: self.preferred-height;
+                                        y: (parent.height - self.height) / 2;
+                                        single-line: true;
+                                        font-family: root.code-font;
+                                        font-size: Type.body-large;
+                                        color: Palette.on-surface;
+                                        vertical-alignment: center;
+                                        text <=> root.join-field;
+                                        read-only: root.join-page.read-only;
+                                        accessible-label: Drawn.spoken(root.join-page.field-label);
+                                        accessible-description: Drawn.spoken(root.join-page.needed != "" ? root.join-page.needed : root.join-page.refusal);
+                                        edited => {
+                                            if (Drawn.drawable(self.text) != self.text) { self.text = Drawn.drawable(self.text); }
+                                            root.join-edited(self.text);
+                                        }
+                                        // Enter presses Join (section 5).
+                                        accepted => { root.join-pressed(); }
+                                        changed has-focus => {
+                                            if (self.has-focus) {
+                                                root.focus-id = "join-field";
+                                                join-flick.reveal(join-field-box.y, join-field-box.height);
+                                            }
+                                        }
+                                        property <int> focus-seq: root.focus-seq;
+                                        changed focus-seq => {
+                                            if (root.focus-target == "join-field") {
+                                                self.focus();
+                                                self.set-selection-offsets(root.join-caret, root.join-caret);
+                                            }
+                                        }
+                                    }
+                                    FocusRing {
+                                        x: -5px;
+                                        y: -5px;
+                                        width: join-field-box.width + 10px;
+                                        height: join-field-box.height + 10px;
+                                        shown: join-input.has-focus;
+                                    }
+                                }
+                            }
+                            FocusNote {
+                                text: root.join-page.help;
+                                ink: Palette.on-surface-variant;
+                                font-size: Type.body-small;
+                                rtl: root.rtl;
+                                focus-key: "join-help";
+                                focused(k) => {
+                                    root.focus-id = k;
+                                    join-flick.reveal(self.y, self.height);
+                                }
+                            }
+                            if root.join-page.needed != "": FocusNote {
+                                text: root.join-page.needed;
+                                ink: Palette.error;
+                                rtl: root.rtl;
+                                focus-key: "join-refusal";
+                                focused(k) => {
+                                    root.focus-id = k;
+                                    join-flick.reveal(self.y, self.height);
+                                }
+                            }
+                            // Three texts, the id between the lead and the
+                            // reason in the code font, broken at any
+                            // character and never cut (section 3;
+                            // tests/join_long_id.rs).
+                            if root.join-page.refusal != "": FocusNote {
+                                text: root.join-page.refusal;
+                                refused-head: root.join-page.lead;
+                                refused-line: root.join-page.id;
+                                refused-tail: root.join-page.reason;
+                                code-font: root.code-font;
+                                ink: Palette.error;
+                                rtl: root.rtl;
+                                focus-key: "join-refusal";
+                                focused(k) => {
+                                    root.focus-id = k;
+                                    join-flick.reveal(self.y, self.height);
+                                }
+                            }
+                            if root.join-page.limit != "": FocusNote {
+                                text: root.join-page.limit;
+                                rtl: root.rtl;
+                                focus-key: "join-limit";
+                                focus-seq: root.focus-seq;
+                                focus-wanted: root.focus-target == "join-limit";
+                                focused(k) => {
+                                    root.focus-id = k;
+                                    join-flick.reveal(self.y, self.height);
+                                }
+                            }
+                            if root.join-page.limit == "": HorizontalLayout {
+                                alignment: end;
+                                CreateButton {
+                                    text: root.join-page.join;
+                                    name: root.join-page.join-name;
+                                    running: root.join-page.running;
+                                    inactive: !root.join-page.join-enabled;
+                                    reduced-motion: root.reduced-motion;
+                                    focus-key: "join-action";
+                                    focus-seq: root.focus-seq;
+                                    focus-wanted: root.focus-target == "join-action";
+                                    pressed => { root.join-pressed(); }
+                                    focused(k) => { root.focus-id = k; }
+                                }
+                            }
                         }
                     }
                 }

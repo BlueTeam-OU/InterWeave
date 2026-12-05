@@ -2847,10 +2847,11 @@ fn the_apps_options_name_trust_and_hand_focus_back() {
         1,
         "Trust is one of the menu's entries"
     );
-    // The first entry takes focus once it is in the window.
+    // The first entry takes focus once it is in the window: Join a
+    // channel, above Trust (channel join section 4).
     i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(2));
     slint::platform::update_timers_and_animations();
-    assert_eq!(view.window().get_focus_id(), "app-trust");
+    assert_eq!(view.window().get_focus_id(), "app-join");
     let key: slint::SharedString = Key::Escape.into();
     view.window()
         .window()

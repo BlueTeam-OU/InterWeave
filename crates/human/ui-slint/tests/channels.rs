@@ -1,0 +1,520 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Andrea Benetton
+//! Join a channel, drawn (design/2026-12-03-channel-join-leave.md §4, §5,
+//! §6 and §10), through Slint's testing backend.
+//!
+//! These hand the model what the root would tell it and apply the view's
+//! channel inputs as a root would, the root's acts recorded rather than
+//! carried out (apps/human-desktop's `tests/channels.rs` drives the whole
+//! root through the facade thread). What is proved is the view's half:
+//! what the Chats menu, the Join page and the channel snackbar draw, name,
+//! focus and hand back for a press. NOT proved here: a screen reader's
+//! reading, the rendered look (`join_long_id.rs` draws one case), and a
+//! run against a daemon (the desktop e2e's).
+
+#![allow(clippy::expect_used, clippy::panic, clippy::unwrap_used)]
+
+use std::time::Duration;
+
+use i_slint_backend_testing::ElementHandle;
+use interweave_human_ui_model::{
+    ChannelAct, ChannelsInput, ConversationKey, HeldIdentity, IdentityKey, IdentityState,
+    JoinOutcome, RuntimeHost, UiModel, UiText, drawn_channel, placeholder_en,
+};
+use interweave_human_ui_slint::{View, ViewEvent};
+use interweave_transport_api::ChannelId;
+use slint::ComponentHandle as _;
+use slint::platform::{Key, WindowEvent};
+
+mod common;
+
+fn en(t: UiText) -> &'static str {
+    placeholder_en::text(t)
+}
+
+fn ch(name: &str) -> ChannelId {
+    ChannelId::parse(name).expect("valid")
+}
+
+thread_local! {
+    static PLATFORM: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// A window `width` by `height`, shown.
+fn view_sized(width: f32, height: f32) -> View {
+    if !PLATFORM.replace(true) {
+        i_slint_backend_testing::init_no_event_loop();
+    }
+    let view = View::new(RuntimeHost::Daemon).expect("a window");
+    view.window()
+        .window()
+        .set_size(slint::LogicalSize::new(width, height));
+    view.window().show().expect("shown");
+    view
+}
+
+fn view() -> View {
+    view_sized(1000.0, 1200.0)
+}
+
+fn held(tag: &str, first: bool) -> HeldIdentity {
+    HeldIdentity {
+        key: IdentityKey::new(tag),
+        card_name: Some(format!("Ann {tag}")),
+        alias: String::new(),
+        state: IdentityState::Ready,
+        is_first: first,
+        is_default: first,
+        unread: 0,
+        not_sent: false,
+        key_problem: None,
+    }
+}
+
+/// A model of one identity, its channels told: none joined.
+fn one() -> UiModel {
+    let mut model = UiModel::new();
+    model.channels_listed(Vec::new(), Vec::new());
+    model
+}
+
+/// A model of identity `front` among `a` (the first) and `b`, its
+/// channels told: none joined.
+fn two(front: &str) -> UiModel {
+    let mut model = UiModel::new();
+    let ids = model.identities_mut();
+    ids.held_changed(vec![held("a", true), held("b", false)])
+        .expect("held");
+    ids.start(Some(IdentityKey::new(front)));
+    model.channels_listed(Vec::new(), Vec::new());
+    model
+}
+
+fn elapse(ms: u64) {
+    i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(ms));
+    slint::platform::update_timers_and_animations();
+}
+
+/// Time for a focus request's retries to land.
+fn settle() {
+    for _ in 0..12 {
+        elapse(35);
+    }
+}
+
+/// Every press since the last turn applied as a root would, then a
+/// render: the channel inputs the view handed over, and the acts the model
+/// returned for them, which this root does not carry out.
+fn turn(view: &mut View, model: &mut UiModel) -> (Vec<ChannelsInput>, Vec<ChannelAct>) {
+    let (mut inputs, mut acts) = (Vec::new(), Vec::new());
+    for _ in 0..16 {
+        let events = view.take_events(model);
+        if events.is_empty() {
+            break;
+        }
+        for event in events {
+            match event {
+                ViewEvent::Channels(input) => {
+                    acts.extend(model.channels_input(input.clone()));
+                    inputs.push(input);
+                }
+                ViewEvent::SnackbarClosed(id) => model.snackbar_closed(id),
+                _ => {}
+            }
+        }
+        view.render(model);
+    }
+    view.render(model);
+    settle();
+    (inputs, acts)
+}
+
+fn press_key(view: &View, key: Key) {
+    let text: slint::SharedString = key.into();
+    let window = view.window().window();
+    window.dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+    window.dispatch_event(WindowEvent::KeyReleased { text });
+}
+
+/// Type `typed` into the focused field, a key at a time.
+fn type_text(view: &View, typed: &str) {
+    for c in typed.chars() {
+        let text: slint::SharedString = c.to_string().into();
+        let window = view.window().window();
+        window.dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+        window.dispatch_event(WindowEvent::KeyReleased { text });
+    }
+}
+
+fn focus_id(view: &View) -> String {
+    view.window().get_focus_id().to_string()
+}
+
+fn labelled(view: &View, label: &str) -> Vec<ElementHandle> {
+    ElementHandle::find_by_accessible_label(view.window(), label).collect()
+}
+
+fn one_labelled(view: &View, label: &str) -> ElementHandle {
+    let found = labelled(view, label);
+    assert_eq!(found.len(), 1, "one element labelled {label:?}");
+    found.into_iter().next().unwrap()
+}
+
+/// The Chats menu opened by its button, as a press does, its first item
+/// focused once it is in the window.
+fn open_chats_menu(view: &View) {
+    one_labelled(view, en(UiText::AppOptions)).invoke_accessible_default_action();
+    settle();
+}
+
+/// The Join page opened from the Chats menu and drawn.
+fn open_join(view: &mut View, model: &mut UiModel) {
+    view.render(model);
+    open_chats_menu(view);
+    one_labelled(view, en(UiText::JoinChannelTitle)).invoke_accessible_default_action();
+    turn(view, model);
+    assert!(view.window().get_join_page().open, "the page is open");
+}
+
+/// `typed` typed into the page's field and Join pressed by Enter.
+fn type_and_enter(view: &mut View, model: &mut UiModel, typed: &str) -> Vec<ChannelAct> {
+    assert_eq!(
+        focus_id(view),
+        "join-field",
+        "the premise: the field focused"
+    );
+    type_text(view, typed);
+    press_key(view, Key::Return);
+    turn(view, model).1
+}
+
+/// Design §4 and acceptance 1: Join a channel is the Chats menu's first
+/// item, above Trust, with one identity held and with two, and takes the
+/// menu's first focus. Mutation: Trust left first -- focus opens on
+/// `app-trust`.
+#[test]
+fn join_a_channel_is_the_first_item_of_the_chats_menu_with_one_identity_and_with_two() {
+    for mut model in [one(), two("a")] {
+        let mut view = view();
+        view.render(&model);
+        open_chats_menu(&view);
+        let join = one_labelled(&view, en(UiText::JoinChannelTitle));
+        let trust = one_labelled(&view, en(UiText::TrustHeading));
+        assert!(
+            join.absolute_position().y < trust.absolute_position().y,
+            "Join above Trust"
+        );
+        assert_eq!(focus_id(&view), "app-join", "the first item focused");
+        join.invoke_accessible_default_action();
+        let (inputs, _) = turn(&mut view, &mut model);
+        assert_eq!(inputs, [ChannelsInput::OpenJoin]);
+        assert!(view.window().get_join_page().open);
+        assert_eq!(focus_id(&view), "join-field", "F1: the field");
+    }
+}
+
+/// Design §5: a dialog on a wide window, the whole window on a narrow one;
+/// a scrim behind the dialog only. Mutation: the page drawn at the
+/// dialog's width on a narrow window -- its title starts inside the
+/// window, not at its edge.
+#[test]
+fn the_join_page_is_a_dialog_when_wide_and_a_page_when_narrow() {
+    for (width, dialog) in [(1000.0, true), (360.0, false)] {
+        let mut view = view_sized(width, 800.0);
+        let mut model = one();
+        open_join(&mut view, &mut model);
+        let field = one_labelled(&view, en(UiText::ChannelIdField));
+        let (left, right) = (
+            field.absolute_position().x,
+            field.absolute_position().x + field.size().width,
+        );
+        if dialog {
+            // A dialog at most 560 wide, centred: room either side.
+            assert!(right - left <= 560.0, "{left}..{right}");
+            assert!(left > 200.0 && right < width - 200.0, "{left}..{right}");
+        } else {
+            // The page's own margins only.
+            assert!(left < 48.0 && right > width - 48.0, "{left}..{right}");
+        }
+        let title = one_labelled(&view, en(UiText::JoinChannelTitle));
+        assert!(title.absolute_position().x >= left - 64.0);
+    }
+}
+
+/// Design §5: Enter in the field presses Join, carried out with what was
+/// typed, trimmed of its spaces and one leading `#` (§5.1, acceptance 2).
+/// Mutation: the field's `accepted` left unwired -- no Join is handed
+/// over.
+#[test]
+fn enter_in_the_field_presses_join() {
+    let mut view = view();
+    let mut model = one();
+    open_join(&mut view, &mut model);
+    let acts = type_and_enter(&mut view, &mut model, " #test.one ");
+    assert_eq!(acts, [ChannelAct::Join(ch("test.one"))]);
+}
+
+/// Design §5 and §5.2: Escape closes the page with nothing changed, focus
+/// back on the Chats menu's button (F11); while its Join runs, Escape and
+/// the back arrow do nothing and the page stays as it was. Mutation: the
+/// page's Escape not handed over -- the page stays open after it.
+#[test]
+fn escape_does_nothing_while_a_join_runs() {
+    let mut view = view();
+    let mut model = one();
+    open_join(&mut view, &mut model);
+    press_key(&view, Key::Escape);
+    turn(&mut view, &mut model);
+    assert!(!view.window().get_join_page().open, "closed by Escape");
+    assert_eq!(focus_id(&view), "app-options", "F11");
+
+    open_join(&mut view, &mut model);
+    let acts = type_and_enter(&mut view, &mut model, "news");
+    assert_eq!(acts, [ChannelAct::Join(ch("news"))]);
+    assert!(
+        view.window().get_join_page().running,
+        "the premise: it runs"
+    );
+    for _ in 0..2 {
+        press_key(&view, Key::Escape);
+        turn(&mut view, &mut model);
+        assert!(view.window().get_join_page().open, "Escape changed nothing");
+    }
+    one_labelled(&view, en(UiText::JoinClose)).invoke_accessible_default_action();
+    turn(&mut view, &mut model);
+    assert!(view.window().get_join_page().open, "the back arrow neither");
+    assert!(view.window().get_join_page().read_only, "the field held");
+}
+
+/// Design §5.1 step 3 and acceptance 3: a refusal shows as three texts --
+/// the lead, the id as typed in the code font as an isolated left-to-right
+/// run, the reason -- read as one sentence, and focus goes to the field
+/// (F2), the reason announced. Mutation: the id handed over without its
+/// isolates.
+#[test]
+fn the_refusal_is_three_texts_with_the_id_in_the_code_font_as_a_left_to_right_run() {
+    let mut view = view();
+    let mut model = one();
+    open_join(&mut view, &mut model);
+    let acts = type_and_enter(&mut view, &mut model, "Test One");
+    assert!(acts.is_empty(), "nothing sent");
+    let page = view.window().get_join_page();
+    assert_eq!(page.lead.as_str(), en(UiText::JoinRefusedLead));
+    assert_eq!(page.id.as_str(), "\u{2066}Test One\u{2069}");
+    let reason = "A space at position 5 is not allowed in a channel ID.";
+    assert_eq!(page.reason.as_str(), reason);
+    let sentence = format!("{} Test One {reason}", en(UiText::JoinRefusedLead));
+    assert_eq!(page.refusal.as_str(), sentence);
+    one_labelled(&view, &sentence);
+    assert_eq!(focus_id(&view), "join-field", "F2");
+    assert_eq!(view.window().get_join_field().as_str(), "Test One", "kept");
+
+    // An empty field is one line alone, with no lead and no id.
+    view.window().set_join_field("".into());
+    view.window().invoke_join_edited("".into());
+    view.window().invoke_join_pressed();
+    turn(&mut view, &mut model);
+    let page = view.window().get_join_page();
+    assert_eq!(page.needed.as_str(), en(UiText::ChannelIdNeeded));
+    assert!(page.lead.is_empty() && page.id.is_empty() && page.refusal.is_empty());
+}
+
+/// Design §10's Tab order on the Join page: the back arrow, the title,
+/// `JoinAs`, the field, the helper, the refusal, Join -- and round inside
+/// the page, Shift+Tab from the back arrow to Join. Every stop a ring
+/// whole inside its scroll. Mutation: the page's Tab round left out --
+/// Tab from Join leaves the page.
+#[test]
+fn the_join_pages_tab_order_is_the_designs() {
+    let mut view = view();
+    let mut model = two("b");
+    open_join(&mut view, &mut model);
+    type_and_enter(&mut view, &mut model, ".x");
+    assert!(
+        !view.window().get_join_page().refusal.is_empty(),
+        "the premise: a refusal shows"
+    );
+    let window = view.window();
+    window.set_focus_target("join-back".into());
+    window.set_focus_seq(window.get_focus_seq() + 1);
+    settle();
+    assert_eq!(focus_id(&view), "join-back");
+    let mut stops = vec![focus_id(&view)];
+    for _ in 0..7 {
+        press_key(&view, Key::Tab);
+        settle();
+        if let Some(cut) = common::ring_cut(view.window()) {
+            assert!(cut.is_empty(), "{cut:?}");
+        }
+        stops.push(focus_id(&view));
+    }
+    assert_eq!(
+        stops,
+        [
+            "join-back",
+            "join-title",
+            "join-as",
+            "join-field",
+            "join-help",
+            "join-refusal",
+            "join-action",
+            "join-back",
+        ]
+    );
+    press_key(&view, Key::Backtab);
+    settle();
+    assert_eq!(focus_id(&view), "join-action");
+}
+
+/// Design §5.2 and F3: while its Join runs, Join is read as `Joining`
+/// with the channel, inert with its progress, and keeps focus; done, the
+/// page closes and the conversation opens, `ConfirmJoined` shows in it
+/// and is said, focus on the composer (F4). Mutation: the running name
+/// not handed to the button -- it is still read "Join".
+#[test]
+fn join_reads_as_joining_while_it_runs() {
+    let mut view = view();
+    let mut model = one();
+    open_join(&mut view, &mut model);
+    one_labelled(&view, en(UiText::ChannelIdField));
+    type_text(&view, "news");
+    let window = view.window();
+    window.set_focus_target("join-action".into());
+    window.set_focus_seq(window.get_focus_seq() + 1);
+    settle();
+    press_key(&view, Key::Return);
+    let (_, acts) = turn(&mut view, &mut model);
+    assert_eq!(acts, [ChannelAct::Join(ch("news"))]);
+    let joining = format!("Joining {}", drawn_channel(&ch("news")));
+    let button = one_labelled(&view, &joining);
+    assert!(view.window().get_join_page().running);
+    assert!(
+        labelled(&view, en(UiText::JoinAction)).is_empty(),
+        "no Join"
+    );
+    assert_eq!(focus_id(&view), "join-action", "F3: focus stays");
+    button.invoke_accessible_default_action();
+    let (_, acts) = turn(&mut view, &mut model);
+    assert!(acts.is_empty(), "a second press does nothing");
+
+    model.join_ended(&ch("news"), JoinOutcome::Joined { at: 5 });
+    turn(&mut view, &mut model);
+    turn(&mut view, &mut model);
+    assert!(!view.window().get_join_page().open, "closed");
+    assert!(view.window().get_chan_snack_shown(), "the snackbar shows");
+    let confirm = format!("Joined {}", drawn_channel(&ch("news")));
+    assert_eq!(view.window().get_chan_snack_text().as_str(), confirm);
+    assert!(
+        view.window().get_chan_snack_action().is_empty(),
+        "no action"
+    );
+    assert_eq!(focus_id(&view), "composer", "F4");
+    // The snackbar times out as an Undo snackbar does, and the model is
+    // told.
+    elapse(10_000);
+    turn(&mut view, &mut model);
+    assert!(model.channel_snackbar().is_none());
+    assert!(!view.window().get_chan_snack_shown());
+    let key = ConversationKey::Channel(ch("news"));
+    assert!(
+        model.conversations().iter().any(|s| s.key == key),
+        "the channel listed"
+    );
+}
+
+/// The queue's rule for the field: an edit replaces a queued edit only
+/// while no channel input follows it, so a Join reads what was typed
+/// before it, and what is typed after waits behind it. A render never
+/// writes over typing the model has not had. Mutation: an edit folded
+/// into one queued before the Join -- the Join reads "abc".
+#[test]
+fn a_join_reads_what_was_typed_before_it() {
+    let mut view = view();
+    let mut model = one();
+    open_join(&mut view, &mut model);
+    type_text(&view, "ab");
+    view.window().invoke_join_pressed();
+    type_text(&view, "c");
+    view.render(&model);
+    assert_eq!(
+        view.window().get_join_field().as_str(),
+        "abc",
+        "the render left the typing alone"
+    );
+    let (inputs, acts) = turn(&mut view, &mut model);
+    assert_eq!(
+        inputs,
+        [
+            ChannelsInput::Field("ab".to_owned()),
+            ChannelsInput::Join,
+            ChannelsInput::Field("abc".to_owned()),
+        ]
+    );
+    assert_eq!(acts, [ChannelAct::Join(ch("ab"))]);
+}
+
+/// Design §6.1, F5 and acceptance 6: the identity losing its session
+/// while the page is open puts the state's line in `JoinAs`'s place and
+/// disables Join -- still a stop, read as disabled, and a press of it
+/// hands nothing over -- while the field stays editable; Join had focus,
+/// so focus goes to the field. Mutations: the button's own guard dropped
+/// -- the press is handed over as a Join; F5 left out -- focus stays on
+/// the disabled Join.
+#[test]
+fn with_no_session_join_is_disabled_and_a_press_hands_nothing_over() {
+    let mut view = view();
+    let mut model = UiModel::new();
+    let ids = model.identities_mut();
+    ids.held_changed(vec![held("a", true)]).expect("held");
+    ids.start(Some(IdentityKey::new("a")));
+    model.channels_listed(Vec::new(), Vec::new());
+    open_join(&mut view, &mut model);
+    assert!(view.window().get_join_page().join_enabled, "the premise");
+    let window = view.window();
+    window.set_focus_target("join-action".into());
+    window.set_focus_seq(window.get_focus_seq() + 1);
+    settle();
+    assert_eq!(focus_id(&view), "join-action");
+    let mut a = held("a", true);
+    a.state = IdentityState::Starting {
+        after_try_again: false,
+    };
+    model.identities_mut().held_changed(vec![a]).expect("held");
+    turn(&mut view, &mut model);
+    assert_eq!(focus_id(&view), "join-field", "F5");
+    let page = view.window().get_join_page();
+    assert!(!page.join_enabled, "disabled");
+    assert!(!page.as_line.is_empty(), "the state's line in its place");
+    assert!(!page.read_only, "the field editable");
+    let join = one_labelled(&view, en(UiText::JoinAction));
+    assert!(
+        !join.accessible_enabled().unwrap_or(true),
+        "read as disabled"
+    );
+    join.invoke_accessible_default_action();
+    let (inputs, _) = turn(&mut view, &mut model);
+    assert!(inputs.is_empty(), "nothing handed over: {inputs:?}");
+}
+
+/// A channel's snackbar is never left up while its conversation is not on
+/// screen: leaving the conversation for the list closes it, and the model
+/// is told. Mutation: the take's check left out -- the snackbar stays the
+/// model's.
+#[test]
+fn the_channel_snackbar_closes_when_its_conversation_is_left() {
+    let mut view = view_sized(360.0, 800.0);
+    let mut model = one();
+    open_join(&mut view, &mut model);
+    type_and_enter(&mut view, &mut model, "news");
+    model.join_ended(&ch("news"), JoinOutcome::Joined { at: 5 });
+    turn(&mut view, &mut model);
+    turn(&mut view, &mut model);
+    assert!(
+        view.window().get_chan_snack_shown(),
+        "the premise: it shows"
+    );
+    view.show_chats();
+    turn(&mut view, &mut model);
+    assert!(model.channel_snackbar().is_none(), "closed in the model");
+    assert!(!view.window().get_chan_snack_shown());
+}

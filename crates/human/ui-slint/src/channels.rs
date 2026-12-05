@@ -1,0 +1,317 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Andrea Benetton
+//! An identity's channels, drawn (design/2026-12-03-channel-join-leave.md):
+//! the Join page the Chats menu's first item opens, the channel snackbars,
+//! and the focus each case asks, from `ui-model`'s channel views. Every
+//! word is a label's; every press goes back through the queue as a
+//! [`ChannelsInput`], judged by the model when it is taken.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::time::Duration;
+
+use interweave_human_ui_model::{
+    ChannelFocus, ChannelFocusAsk, ChannelsInput, ConversationKey, JoinControl, JoinPageView, Said,
+    UiModel, UiText, placeholder_en,
+};
+use slint::SharedString;
+
+use crate::generated::{AppWindow, JoinPageShown};
+use crate::{Input, Shared, View, enqueue};
+
+fn text(t: UiText) -> &'static str {
+    placeholder_en::text(t)
+}
+
+/// The Join page's field (app.slint's `join-field`), its first focus (F1)
+/// and where a refusal puts focus (F2).
+pub(crate) const FIELD_FOCUS: &str = "join-field";
+/// The Join page's title, focused when `JoinLimit` stands in Join's place
+/// (F1).
+pub(crate) const TITLE_FOCUS: &str = "join-title";
+/// The Join page's Join.
+pub(crate) const ACTION_FOCUS: &str = "join-action";
+/// The composer's field (app.slint's `composer`), focused once a Join is
+/// done (F4).
+const COMPOSER_FOCUS: &str = "composer";
+
+/// The Join page's callbacks and the channel snackbar's: each becomes an
+/// input, taken as the others are.
+pub(crate) fn wire(window: &AppWindow, shared: &Rc<RefCell<Shared>>) {
+    window.set_join_channel_label(text(UiText::JoinChannelTitle).into());
+    let on = |s: &Rc<RefCell<Shared>>, input: ChannelsInput| {
+        let s = Rc::clone(s);
+        move || enqueue(&s, Input::Channels(input.clone()))
+    };
+    window.on_join_open(on(shared, ChannelsInput::OpenJoin));
+    window.on_join_close(on(shared, ChannelsInput::CloseJoin));
+    window.on_join_pressed(on(shared, ChannelsInput::Join));
+    let s = Rc::clone(shared);
+    window.on_join_edited(move |typed| {
+        enqueue(&s, Input::Channels(ChannelsInput::Field(typed.to_string())));
+    });
+    let s = Rc::clone(shared);
+    window.on_chan_snack_pressed(move |id| {
+        if let Ok(id) = u64::try_from(id) {
+            enqueue(&s, Input::Channels(ChannelsInput::SnackbarTryAgain(id)));
+        }
+    });
+    let s = Rc::clone(shared);
+    window.on_chan_snack_closed(move |id| {
+        if let Ok(id) = u64::try_from(id) {
+            enqueue(&s, Input::Channels(ChannelsInput::SnackbarClosed(id)));
+        }
+    });
+}
+
+/// What of the channel views the window last drew and carried out.
+#[derive(Default)]
+pub(crate) struct ChannelViews {
+    /// The model's focus request last carried out, by its id.
+    focus_seen: Option<u64>,
+    /// The model's open request last carried out, by its id.
+    open_seen: Option<u64>,
+    /// The channel snackbar whose timeout runs, by its id.
+    snack_timed: Option<u64>,
+    /// The channel snackbar last announced, by its id.
+    snack_announced: Option<u64>,
+    /// Join could be chosen at the last render: one disabled under focus
+    /// sends focus to the field (F5).
+    join_enabled: bool,
+    /// A focus request in a conversation not drawn yet: its key and the
+    /// control.
+    focus_waits: Option<(ConversationKey, &'static str)>,
+}
+
+/// The Join page as the window draws it; closed for `None`.
+fn page_shown(page: Option<&JoinPageView>) -> JoinPageShown {
+    let Some(page) = page else {
+        return JoinPageShown::default();
+    };
+    let said = |s: &Said| SharedString::from(s.english());
+    let mut shown = JoinPageShown {
+        open: true,
+        title: text(page.title).into(),
+        close: text(page.close).into(),
+        as_line: page.as_line.as_ref().map(said).unwrap_or_default(),
+        field_label: text(page.field_label).into(),
+        read_only: page.read_only,
+        help: text(page.help).into(),
+        join: text(UiText::JoinAction).into(),
+        join_enabled: matches!(page.join, JoinControl::Enabled),
+        closes: page.closes,
+        ..JoinPageShown::default()
+    };
+    match &page.join {
+        JoinControl::Running { name } => {
+            shown.running = true;
+            shown.join_name = said(name);
+        }
+        JoinControl::Limit(limit) => shown.limit = said(limit),
+        JoinControl::Enabled | JoinControl::Disabled => {}
+    }
+    if let Some(refusal) = &page.refusal {
+        let reason = refusal.reason.english();
+        match (refusal.lead, &refusal.id) {
+            (Some(lead), Some(id)) => {
+                let lead = text(lead);
+                // The id as typed, an isolated left-to-right run in any
+                // layout (design §3), in the code font the window draws
+                // it in.
+                shown.lead = lead.into();
+                shown.id = format!("\u{2066}{id}\u{2069}").into();
+                shown.refusal = format!("{lead} {id} {reason}").into();
+                shown.reason = reason.into();
+            }
+            (Some(lead), None) => {
+                shown.lead = text(lead).into();
+                shown.refusal = format!("{} {reason}", text(lead)).into();
+                shown.reason = reason.into();
+            }
+            (None, _) => shown.needed = reason.into(),
+        }
+    }
+    shown
+}
+
+impl View {
+    /// Draw the channel views from `model`: the Join page, the channel
+    /// snackbar, and the conversation and focus the model asks for. What
+    /// to announce is returned: a snackbar as it opens, and a refusal's
+    /// reason with the focus it moves (F2, F9).
+    pub(crate) fn render_channels(&mut self, model: &UiModel) -> Option<String> {
+        self.channel_focus_waiting();
+        let page = model.join_page();
+        let shown = page_shown(page.as_ref());
+        // Compared first, as the identity dialogs are: a render that changes
+        // nothing sets nothing.
+        if self.window.get_join_page() != shown {
+            self.window.set_join_page(shown);
+        }
+        if let Some(page) = &page {
+            // Never over typing the model has not had yet
+            // (`a_join_reads_what_was_typed_before_it`).
+            let typing = self
+                .shared
+                .borrow()
+                .inputs
+                .iter()
+                .any(|i| matches!(i, Input::Channels(ChannelsInput::Field(_))));
+            if !typing && self.window.get_join_field().as_str() != page.field {
+                self.window.set_join_field(page.field.as_str().into());
+            }
+            self.window
+                .set_join_caret(i32::try_from(page.field.len()).unwrap_or(i32::MAX));
+        }
+        // F5: Join disabled under focus sends focus to the field, which
+        // stays editable
+        // (`with_no_session_join_is_disabled_and_a_press_hands_nothing_over`).
+        let enabled = page
+            .as_ref()
+            .is_some_and(|p| matches!(p.join, JoinControl::Enabled));
+        let was = std::mem::replace(&mut self.channels.join_enabled, enabled);
+        if page.is_some()
+            && was
+            && !enabled
+            && page
+                .as_ref()
+                .is_some_and(|p| !matches!(p.join, JoinControl::Running { .. }))
+            && self.window.get_focus_id() == ACTION_FOCUS
+        {
+            self.focus_key_after_draw(FIELD_FOCUS.to_owned());
+        }
+
+        if self.channel_open(model) {
+            let wake = self.shared.borrow().wake.clone();
+            if let Some(wake) = wake {
+                wake();
+            }
+        }
+
+        let said = self.render_channel_snack(model);
+        let announce = self.channel_focus(model);
+        match (said, announce) {
+            (Some(first), Some(rest)) => Some(interweave_human_ui_model::fill(
+                text(UiText::AnnounceBoth),
+                &[("first", &first), ("rest", &rest)],
+            )),
+            (said, announce) => said.or(announce),
+        }
+    }
+
+    /// The conversation a Join from the page opens (§5.3), once by the
+    /// request's id: queued as a pick of it from the list is, shown in the
+    /// pane or full screen. Asked by a render and by a take, whichever
+    /// comes first after the root told the model, so its snackbar is never
+    /// judged off screen before the conversation is shown
+    /// (`join_reads_as_joining_while_it_runs`, whose root takes before it
+    /// renders). True when it queued the pick.
+    pub(crate) fn channel_open(&mut self, model: &UiModel) -> bool {
+        let Some((id, key)) = model.channel_open_request() else {
+            return false;
+        };
+        if self.channels.open_seen == Some(id) {
+            return false;
+        }
+        self.channels.open_seen = Some(id);
+        self.window.set_list_shown(false);
+        let _ = self.shared.borrow_mut().push(Input::Select(key.clone()));
+        true
+    }
+
+    /// The channel snackbar, drawn while its conversation is the one on
+    /// screen, and its timeout: its text once, as it opens.
+    fn render_channel_snack(&mut self, model: &UiModel) -> Option<String> {
+        let snack = model.channel_snackbar();
+        let closing = snack.as_ref().is_some_and(|s| {
+            self.shared
+                .borrow()
+                .inputs
+                .iter()
+                .any(|i| *i == Input::Channels(ChannelsInput::SnackbarClosed(s.id)))
+        });
+        let on_screen = snack
+            .as_ref()
+            .is_some_and(|s| self.shown.as_ref() == Some(&s.conversation));
+        let window = &self.window;
+        window.set_chan_snack_shown(snack.is_some() && on_screen && !closing);
+        let snack = snack?;
+        window.set_chan_snack_id(i32::try_from(snack.id).unwrap_or(i32::MAX));
+        window.set_chan_snack_text(snack.said.english().into());
+        window.set_chan_snack_action(
+            if snack.try_again {
+                text(UiText::TryAgain)
+            } else {
+                ""
+            }
+            .into(),
+        );
+        if self.channels.snack_timed != Some(snack.id) {
+            self.channels.snack_timed = Some(snack.id);
+            let (shared, id) = (Rc::clone(&self.shared), snack.id);
+            let ms = self.shared.borrow().touch.snackbar_ms;
+            slint::Timer::single_shot(Duration::from_millis(ms), move || {
+                enqueue(&shared, Input::Channels(ChannelsInput::SnackbarClosed(id)));
+            });
+        }
+        if self.channels.snack_announced == Some(snack.id) {
+            return None;
+        }
+        self.channels.snack_announced = Some(snack.id);
+        Some(snack.said.english())
+    }
+
+    /// The model's focus request, once by its id: what it announces with
+    /// it is returned.
+    fn channel_focus(&mut self, model: &UiModel) -> Option<String> {
+        let ChannelFocusAsk {
+            id,
+            target,
+            announce,
+        } = model.channel_focus()?.clone();
+        if self.channels.focus_seen == Some(id) {
+            return None;
+        }
+        self.channels.focus_seen = Some(id);
+        match target {
+            ChannelFocus::Field => self.focus_new_control(FIELD_FOCUS.to_owned(), true),
+            ChannelFocus::PageTitle => self.focus_new_control(TITLE_FOCUS.to_owned(), true),
+            ChannelFocus::Composer(key) => self.focus_in(&key, COMPOSER_FOCUS),
+            ChannelFocus::AppOptions => self.window.invoke_focus_app_options(),
+            // Drawn by the views of the Leave dialog and the line, which
+            // later batches add.
+            ChannelFocus::LineButton(_) | ChannelFocus::LeaveCancel | ChannelFocus::Overflow(_) => {
+            }
+        }
+        announce.map(|a| a.english())
+    }
+
+    /// Focus `target` in conversation `key`, which a take may still be
+    /// opening: the request waits for the render that draws it there,
+    /// and is dropped once another conversation is shown.
+    fn focus_in(&mut self, key: &ConversationKey, target: &'static str) {
+        self.channels.focus_waits = Some((key.clone(), target));
+        self.channel_focus_waiting();
+    }
+
+    /// The focus request waiting for its conversation, asked once it is
+    /// the one drawn.
+    fn channel_focus_waiting(&mut self) {
+        let Some((key, target)) = self.channels.focus_waits.clone() else {
+            return;
+        };
+        let opening = self
+            .shared
+            .borrow()
+            .inputs
+            .iter()
+            .any(|i| *i == Input::Select(key.clone()));
+        if opening || self.selection_unrendered {
+            return;
+        }
+        self.channels.focus_waits = None;
+        if self.shown.as_ref() == Some(&key) {
+            self.focus_new_control(target.to_owned(), true);
+        }
+    }
+}
