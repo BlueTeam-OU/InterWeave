@@ -35,8 +35,9 @@ pub struct Replacement {
     /// turning off was answered: set by [`HumanStore::mark_turned_off`]
     /// and by nothing else (`the_second_mark_is_set_by_its_call_alone`).
     /// The client sets it for its first identity alone, which a
-    /// replacement turns off and never removes; the store does not know
-    /// which identity that is.
+    /// replacement turns off and never removes (app-core's
+    /// `replacing_the_first_turns_it_off_marks_and_keeps_the_record`); the
+    /// store does not know which identity that is.
     pub turned_off: bool,
 }
 

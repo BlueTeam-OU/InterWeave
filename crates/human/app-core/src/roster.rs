@@ -956,7 +956,8 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
     /// The roster, able to replace the first identity (ADR-0067 decision
     /// 5; identity-key §5.3): its step 5 turns the first identity off and
     /// never removes it, and the record naming it carries the second mark
-    /// ([`replace`]). The desktop asks it; Android does not, and on a
+    /// ([`replace`]; `replacing_the_first_turns_it_off_marks_and_keeps_the_record`).
+    /// The desktop asks it; Android does not, and on a
     /// roster not asked a Replace or Finish replacing of the first
     /// identity is refused with nothing touched
     /// (`replace_is_refused_on_the_first_identity_and_while_a_remove_runs`).

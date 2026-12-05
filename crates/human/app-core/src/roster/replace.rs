@@ -113,9 +113,11 @@ enum StepFive {
     /// runs it.
     Remove,
     /// The first identity, which is turned off and never removed
-    /// (ADR-0061 decision 7): `set_enabled(false)`, sent whether or not
-    /// the list shows it off -- a value in effect is answered made with
-    /// nothing written -- then the record's second mark.
+    /// (ADR-0061 decision 7;
+    /// `replacing_the_first_turns_it_off_marks_and_keeps_the_record`):
+    /// `set_enabled(false)`, sent whether or not the list shows it off --
+    /// a value in effect is answered made with nothing written -- then the
+    /// record's second mark.
     TurnOff,
 }
 
@@ -488,7 +490,8 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
     /// on to steps 2 to 5 once it registers. Nothing starts where no
     /// record names `old`. A marked record's settle never finishes: its
     /// replacement is finished, and the settle runs no step 2 to 5 and
-    /// restores no default.
+    /// restores no default
+    /// (`a_marked_settle_not_known_is_replaced_by_unknown_and_replace_settles_it`).
     fn start_settle(&mut self, old: &EndpointId, finish: bool, told: Option<u64>)
     where
         A: AssertingBinding,
