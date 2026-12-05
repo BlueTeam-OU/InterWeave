@@ -172,6 +172,10 @@ impl<S: Surface, O: Opener> App<S, O> {
         // Remove and Make default are drawn on an identity's page, and
         // their acts reach the roster, stamped as each pump takes them.
         side.can_change(true);
+        // And its roster replaces the first identity, its step 5 a turning
+        // off (`ipc.rs`, `Roster::replacing_first`): the first identity's
+        // page offers Replace. Android's root does not say so.
+        side.can_replace_first(true);
         // Each pump ends with `page_turn` (below), which draws the page of
         // an identity behind the front and carries out what is done on it.
         side.carries_pages(true);

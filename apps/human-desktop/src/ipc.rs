@@ -15,7 +15,9 @@
 //! same binding, the profile's `endpoint-keys/` and the filesystem
 //! custody each held identity's key opens under (`Roster::adding`); and it
 //! removes one, changes the default and lets an identity that cannot come
-//! back leave, over the same binding (`Roster::change`, `Roster::cleaning`).
+//! back leave, over the same binding (`Roster::change`, `Roster::cleaning`);
+//! and it replaces one whose key cannot be used, the first identity
+//! included (`Roster::replacing_first`).
 //!
 //! Every admin connection of all of it shares one budget ([`IpcSides`]).
 
@@ -154,7 +156,11 @@ pub fn facade_over_sides(
             // endpoint list at its moments and applies the rule "An identity
             // that cannot come back leaves with nothing of it left" (ADR-0061
             // decision 7); Android's does too (Q-N5; android-platform's `service.rs`).
-            .cleaning();
+            .cleaning()
+            // The desktop replaces the first identity too, its step 5 a
+            // turning off (ADR-0067 decision 5, A 2026-12-03); Android's
+            // roster does not yet, and refuses it.
+            .replacing_first();
         // A file this build refuses is named on stderr by its kind, never
         // its content, and the identity's page says so and offers what it
         // can.

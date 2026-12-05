@@ -463,7 +463,7 @@ pub fn pending_adds_read_only(
     )
 }
 
-/// The replaces record (schema v16), read as [`pending_adds_read_only`]
+/// The replaces record (schema v16, its second mark v17), read as [`pending_adds_read_only`]
 /// reads the pending-add record, by the same steps and with the same
 /// answers: no store, a store from before the record's table (v15), a
 /// store not yet encrypted or whose rewrite a crash stopped, are no
@@ -510,7 +510,8 @@ fn record_read_only<T>(
         // HOLDS NO PENDING-ADD OR REPLACES ROW, so it is no record and
         // nothing is opened: a row is written only through a keyed open,
         // which finishes the rewrite before it hands out a store;
-        // migrations 15 and 16 make the tables empty and nothing writes a row before the
+        // migrations 15 and 16 make the tables empty, 17 adds a column to an empty table, and
+        // nothing writes a row before the
         // rewrite, whose copy -- the `.encrypted` of the last two states
         // -- is of that empty table. A plaintext from before the table
         // has none at all. Reading one would answer a key it never had,

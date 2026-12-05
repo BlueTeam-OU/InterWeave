@@ -40,16 +40,33 @@ pub(crate) fn private_tempdir_in(dir: impl AsRef<Path>) -> tempfile::TempDir {
     temp
 }
 
+/// What v17 added (the replaces record's second mark: STATE.md's
+/// replacement paragraph), undone on a file this build made, back at v16.
+/// A macro, so every earlier undo begins with the same text.
+macro_rules! undo_v17 {
+    () => {
+        "ALTER TABLE replaces DROP COLUMN turned_off;
+     PRAGMA user_version = 16;
+     "
+    };
+}
+
+/// [`undo_v17!`] as a string: a file this build made, back at v16.
+pub(crate) const UNDO_V17: &str = undo_v17!();
+
 /// What v16 added (a replacement's two records: STATE.md's replacement
 /// paragraph), undone on a file this build made, back at v15. A macro, so
 /// every earlier undo begins with the same text: a file faked at v14 that
 /// kept v16's tables would refuse the migration that builds them.
 macro_rules! undo_v16 {
     () => {
-        "DROP TABLE replaces;
+        concat!(
+            undo_v17!(),
+            "DROP TABLE replaces;
      DROP TABLE share_again;
      PRAGMA user_version = 15;
      "
+        )
     };
 }
 

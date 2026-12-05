@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Andrea Benetton
-//! "Replace with a new identity" for an added identity, the roster's half
+//! "Replace with a new identity", the roster's half
 //! (`design/2026-10-24-identity-key.md` §5.3 and §5.4; ADR-0067 decision
 //! 5; ADR-0061 decision 7; `STATE.md`'s replacement paragraph;
 //! architect-cto's rulings Q1 to Q8 of 2026-12-02): the five steps, the
@@ -19,11 +19,13 @@
 //!    peer by peer;
 //! 3. the old identity's own card rows its client holds and the transport
 //!    has not taken are withdrawn ([`FacadeSide::withdraw_own_cards`]);
-//! 4. the new identity is made the default where the old one was;
-//! 5. the old identity is removed by Remove's own order ([`Roster::remove`];
-//!    Q1). This build replaces an added identity alone: the first one is
-//!    refused (Q6), and step 5 is [`StepFive`], a seam a Turn-off arm can
-//!    be added to.
+//! 4. the new identity is made the default where the old one is the
+//!    default when the step runs (ADR-0067 decision 5, A 2026-12-04);
+//! 5. by its arm ([`StepFive`]): an added identity is removed by Remove's
+//!    own order ([`Roster::remove`]; Q1); the first identity, on a roster
+//!    that replaces it ([`Roster::replacing_first`]), is turned off as
+//!    Turn off turns it off, and once that is answered the record's
+//!    second mark is set and the record kept (A 2026-12-03, 2026-12-04).
 //!
 //! The states told ([`ReplaceState`]): `Failed` only where no record is
 //! left (`a_refused_add_ends_failed_with_no_record_left`,
@@ -32,17 +34,25 @@
 //! step 1 registered the new identity and before step 5 is done; and
 //! after step 5's rows' delete the result, whatever the administrative
 //! remove answers: an unfinished one is Remove's own state on the old
-//! identity, told after the result (Q1).
+//! identity, told after the result (Q1). For the first identity step 5
+//! is done once the mark is set: the result, then `ReplacedBy`, which a
+//! marked record is told from the store at the first turn with no call;
+//! a marked record whose settle discards it tells `Offered`, never
+//! `Failed`, the person having seen that replacement finish, and one
+//! whose settle's add is not known `ReplacedByUnknown`, whose Replace
+//! settles it again.
 //!
 //! [`FacadeSide::withdraw_own_cards`]: crate::FacadeSide
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
 
-use interweave_human_store::{Carried, OwnCard, SHARE_AGAIN_CAP, StorageHealth, identity_key};
+use interweave_human_store::{
+    Carried, OwnCard, Replacement, SHARE_AGAIN_CAP, StorageHealth, identity_key,
+};
 use interweave_human_transport_client::{
-    AssertingBinding, CopyEnd, DefaultChange, DefaultEnd, Local, ReadingOthers, RemoveEnd, Replace,
-    ReplaceOutcome, SessionBinding, TrustCopy, TrustFullLine, which_line,
+    AssertingBinding, CopyEnd, DefaultChange, DefaultEnd, EnabledChange, Local, ReadingOthers,
+    RemoveEnd, Replace, ReplaceOutcome, SessionBinding, TrustCopy, TrustFullLine, which_line,
 };
 use interweave_human_ui_model::RemoveEnding;
 use interweave_local_client_api::AdminBinding;
@@ -76,6 +86,9 @@ pub enum ReplacePoint {
     OldKeyTaken,
     /// Step 5: the old identity's rows deleted, no remove sent.
     OldRowsDeleted,
+    /// Step 5 of the first identity: its turning off answered, the
+    /// record's second mark not yet set.
+    TurnedOff,
 }
 
 /// Where a cut may end the process; nothing without the `test-hooks`
@@ -92,12 +105,20 @@ pub(super) fn reached(point: ReplacePoint) {
 /// roster's type does not name.
 type CopyPoll = Box<dyn FnMut(u64) -> Option<CopyEnd> + Send>;
 
-/// How the old identity leaves in step 5. A Turn off of the first
-/// identity is a second arm, not built (Q6).
+/// How the old identity leaves in step 5, chosen by whether it is the
+/// first identity.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum StepFive {
-    /// Remove's own order, as identities §7's Remove runs it.
+    /// An added identity: Remove's own order, as identities §7's Remove
+    /// runs it.
     Remove,
+    /// The first identity, which is turned off and never removed
+    /// (ADR-0061 decision 7;
+    /// `replacing_the_first_turns_it_off_marks_and_keeps_the_record`):
+    /// `set_enabled(false)`, sent whether or not the list shows it off --
+    /// a value in effect is answered made with nothing written -- then the
+    /// record's second mark.
+    TurnOff,
 }
 
 /// Where a running act is.
@@ -109,6 +130,11 @@ enum Phase<A> {
         replace: Replace<A>,
         finish: bool,
         fresh: bool,
+        /// The settle of a first identity's record whose second mark is
+        /// set: a finished replacement, told `ReplacedBy` while its record
+        /// stays -- `ReplacedByUnknown` where the add is not known -- and
+        /// `Offered` once it is discarded.
+        marked: bool,
     },
     /// Step 2's trust copy.
     Copying { new: EndpointId, copy: CopyPoll },
@@ -127,6 +153,12 @@ enum Phase<A> {
     /// Step 5: the administrative remove sent, its answer waited for
     /// ([`Roster::poll_removal`]).
     Removing { new: EndpointId },
+    /// Step 5 of the first identity: its turning off sent, its answer
+    /// waited for.
+    TurningOff {
+        new: EndpointId,
+        change: EnabledChange<A>,
+    },
 }
 
 /// The one act running: whose, the count the person was told, where.
@@ -156,6 +188,22 @@ pub(super) struct Replacing<A> {
     owed: VecDeque<EndpointId>,
     /// The first turn's settle moment is past.
     started: bool,
+    /// Records, as their old and new identities, a settle of which ended
+    /// with the record kept (its add not known), for as long as the lack
+    /// that settle left: while lists go on lacking the new identity, they
+    /// owe that record of the first identity no further settle, and a
+    /// Replace pressed and the app's next open settle it (STATE.md A
+    /// 2026-12-05 (ii);
+    /// `a_kept_settle_of_the_first_is_not_owed_again_by_a_list_this_run`).
+    /// A record leaves the set when a settle of it ends otherwise --
+    /// added, the new key missing, or discarded -- and when a list holds
+    /// its new identity: a later lack is a new one, which a list owes its
+    /// settle (`a_kept_record_is_owed_again_once_its_lack_ended`).
+    /// Keyed by the record, not the old identity: a later record of the
+    /// same old identity, made after this one was discarded, has had no
+    /// settle and is owed one
+    /// (`a_later_record_of_the_first_is_owed_its_settle_after_one_was_kept`).
+    kept: BTreeSet<(EndpointId, EndpointId)>,
     /// Each old identity's state as last told; `Offered` is not kept.
     states: BTreeMap<EndpointId, ReplaceState>,
     /// What step 3's withdrawals told the old identity's model, routed at
@@ -169,6 +217,7 @@ impl<A> Replacing<A> {
             run: None,
             owed: VecDeque::new(),
             started: false,
+            kept: BTreeSet::new(),
             states: BTreeMap::new(),
             updates: Vec::new(),
         }
@@ -179,11 +228,30 @@ impl<A> Replacing<A> {
         self.run.is_some()
     }
 
+    /// Whether the act running waits for a change of the default (step
+    /// 4) or for the first identity's turning off (step 5): no other
+    /// change is asked meanwhile, one at a time.
+    pub(super) const fn changing(&self) -> bool {
+        matches!(
+            self.run,
+            Some(Run {
+                phase: Phase::Defaulting { .. } | Phase::TurningOff { .. },
+                ..
+            })
+        )
+    }
+
     /// Owe a settle of the record naming `old`, once.
     pub(super) fn owe(&mut self, old: EndpointId) {
         if !self.owed.contains(&old) {
             self.owed.push_back(old);
         }
+    }
+
+    /// Whether a settle of the record of `old` by `new` ended with the
+    /// record kept, its lack not ended since.
+    pub(super) fn kept(&self, old: &EndpointId, new: &EndpointId) -> bool {
+        self.kept.contains(&(old.clone(), new.clone()))
     }
 
     /// Forget what was told of `old`, which left.
@@ -205,7 +273,8 @@ impl<A: AssertingBinding> Replacing<A> {
                     | Phase::Reading { new, .. }
                     | Phase::Defaulting { new, .. }
                     | Phase::Leaving { new }
-                    | Phase::Removing { new, .. } => new == endpoint,
+                    | Phase::Removing { new, .. }
+                    | Phase::TurningOff { new, .. } => new == endpoint,
                 }
         })
     }
@@ -248,7 +317,7 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
         match act {
             IdentityAct::ReplaceAsked(identity) => self.replace_asked(identity),
             IdentityAct::Replace { identity, told } => {
-                if self.replace_refused(&identity) {
+                if self.replace_refused(&identity, false) {
                     self.change_told
                         .push(IdentityTold::ReplaceRefused(identity));
                     return;
@@ -266,7 +335,7 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
                 }
             }
             IdentityAct::FinishReplacing { identity, told } => {
-                if self.replace_refused(&identity) {
+                if self.replace_refused(&identity, true) {
                     self.change_told
                         .push(IdentityTold::ReplaceRefused(identity));
                     return;
@@ -329,28 +398,58 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
     }
 
     /// Whether a Replace or Finish replacing of `identity` is refused with
-    /// nothing touched: no factory, not held, the first identity (Q6),
-    /// partly removed, the new identity of a record, a Remove or another
-    /// replacement running, or a store that cannot write
+    /// nothing touched: no factory, not held, the first identity on a
+    /// roster that does not replace it, partly removed, a Remove or another
+    /// replacement running, a store that cannot write or a record that
+    /// cannot be read
     /// (`replace_is_refused_on_the_first_identity_and_while_a_remove_runs`).
-    fn replace_refused(&self, identity: &EndpointId) -> bool {
+    /// A Turn running is no cause (`a_replace_is_taken_up_while_a_turn_runs`):
+    /// the first identity's step 5 waits on it by ending unfinished
+    /// (`a_replace_of_the_first_while_its_turn_waits_ends_unfinished_at_step_five`).
+    /// And by the
+    /// records (A 2026-12-04): an old identity whose record has its
+    /// second mark set, its replacement finished, which is neither
+    /// replaced again nor finished, on or off
+    /// (`no_second_replacement_of_the_first_while_a_record_names_it`),
+    /// except a Replace (never a Finish replacing, `finishing`) while it
+    /// stands `ReplacedByUnknown`, which settles the record and mints
+    /// nothing (§5.4;
+    /// `a_marked_settle_not_known_is_replaced_by_unknown_and_replace_settles_it`);
+    /// and the new identity of an unmarked record, while the record names
+    /// it. The new identity of a marked record is an added identity and
+    /// may be replaced, a replacement being a lost key's one way out.
+    fn replace_refused(&self, identity: &EndpointId, finishing: bool) -> bool {
+        let settles = !finishing
+            && matches!(
+                self.replacing.states.get(identity),
+                Some(ReplaceState::ReplacedByUnknown { .. })
+            );
         self.factory.is_none()
-            || self.index(identity).is_none_or(|i| i == 0)
+            || self
+                .index(identity)
+                .is_none_or(|i| i == 0 && !self.replacing_first)
             || self.closed.contains(identity)
             || self.removal.is_some()
             || self.replacing.running()
             || self.store.health() == StorageHealth::Degraded
-            || self
-                .store
-                .replaces()
-                .map_or(true, |records| records.iter().any(|r| &r.new == identity))
+            || self.store.replaces().map_or(true, |records| {
+                records.iter().any(|r| {
+                    (&r.old == identity && r.turned_off && !settles)
+                        || (&r.new == identity && !r.turned_off)
+                })
+            })
     }
 
     /// The new identity the record naming `old` names, if one does.
     fn record_of(&self, old: &EndpointId) -> Result<Option<EndpointId>, ()> {
+        self.replacement_of(old).map(|r| r.map(|r| r.new))
+    }
+
+    /// The record naming `old`, if one does.
+    fn replacement_of(&self, old: &EndpointId) -> Result<Option<Replacement>, ()> {
         self.store
             .replaces()
-            .map(|records| records.into_iter().find(|r| &r.old == old).map(|r| r.new))
+            .map(|records| records.into_iter().find(|r| &r.old == old))
             .map_err(|_| ())
     }
 
@@ -408,20 +507,28 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
                 replace,
                 finish: true,
                 fresh: true,
+                marked: false,
             },
         });
     }
 
     /// Start the settle of the record naming `old` (§5.3): `finish` goes
     /// on to steps 2 to 5 once it registers. Nothing starts where no
-    /// record names `old`.
+    /// record names `old`. A marked record's settle never finishes: its
+    /// replacement is finished, and the settle runs no step 2 to 5 and
+    /// restores no default
+    /// (`a_marked_settle_not_known_is_replaced_by_unknown_and_replace_settles_it`).
     fn start_settle(&mut self, old: &EndpointId, finish: bool, told: Option<u64>)
     where
         A: AssertingBinding,
     {
-        let Ok(Some(new)) = self.record_of(old) else {
+        let Ok(Some(Replacement {
+            new, turned_off, ..
+        })) = self.replacement_of(old)
+        else {
             return;
         };
+        let finish = finish && !turned_off;
         let Some(factory) = self.factory.as_ref() else {
             return;
         };
@@ -440,8 +547,39 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
                 replace,
                 finish,
                 fresh: false,
+                marked: turned_off,
             },
         });
+    }
+
+    /// A list was read (STATE.md A 2026-12-05 (ii)): every kept record
+    /// whose new identity it holds leaves the kept set, its lack ended,
+    /// and a first identity told `ReplacedByUnknown` whose new identity it
+    /// holds is a finished replacement again, `ReplacedBy`, offering no
+    /// Replace. It needs the list alone, so a store that cannot be read at
+    /// that moment does not keep it from ending a lack
+    /// (`a_list_that_holds_the_new_identity_ends_the_lack_whatever_the_store`).
+    pub(super) fn list_holds(&mut self, listed: &dyn Fn(&EndpointId) -> bool)
+    where
+        A: AssertingBinding,
+    {
+        self.replacing.kept.retain(|(_, new)| !listed(new));
+        let back: Vec<(EndpointId, EndpointId)> = self
+            .replacing
+            .states
+            .iter()
+            .filter_map(|(old, state)| match state {
+                ReplaceState::ReplacedByUnknown { new } if listed(new) => {
+                    Some((old.clone(), new.clone()))
+                }
+                _ => None,
+            })
+            .collect();
+        for (old, new) in back {
+            if !self.replacing.names(&old) {
+                self.tell_replace(&old, ReplaceState::ReplacedBy { new });
+            }
+        }
     }
 
     /// Tell `old`'s state, kept as last told.
@@ -477,7 +615,11 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
 
     /// The replacement and the settles owed, as far as they go without
     /// waiting; the first turn owes a settle of every record whose old
-    /// identity is held (§5.3, "at the app's next open").
+    /// identity is held (§5.3, "at the app's next open"), but tells a
+    /// record whose second mark is set `ReplacedBy` from the store, with
+    /// no call: its replacement is finished, and only a list that lacks
+    /// its new identity owes it a settle ([`Roster::listed`];
+    /// `a_marked_record_is_told_replaced_by_at_the_first_turn_with_no_call`).
     pub(super) async fn poll_replace(&mut self, now: u64)
     where
         A: AssertingBinding,
@@ -489,7 +631,15 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
             self.replacing.started = true;
             if let Ok(records) = self.store.replaces() {
                 for record in records {
-                    if self.index(&record.old).is_some_and(|i| i > 0) {
+                    if self.index(&record.old).is_none() {
+                        continue;
+                    }
+                    if record.turned_off {
+                        self.tell_replace(
+                            &record.old,
+                            ReplaceState::ReplacedBy { new: record.new },
+                        );
+                    } else {
                         self.replacing.owe(record.old);
                     }
                 }
@@ -505,8 +655,10 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
             // factory and the old card's name from the store. Its outcome
             // is told of an identity no model holds, and the next list's
             // rule ends the state
-            // (`an_owed_settle_runs_for_an_old_identity_not_held`).
-            if self.index(&old) != Some(0) && !self.closed.contains(&old) {
+            // (`an_owed_settle_runs_for_an_old_identity_not_held`). The
+            // first identity's record is settled as any is
+            // (`a_marked_record_whose_new_identity_is_gone_is_discarded_and_offered`).
+            if !self.closed.contains(&old) {
                 self.start_settle(&old, false, None);
             }
         }
@@ -533,6 +685,7 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
                 mut replace,
                 finish,
                 fresh,
+                marked,
             } => {
                 let Some(factory) = self.factory.as_ref() else {
                     return Went::Ended;
@@ -550,11 +703,27 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
                             replace,
                             finish,
                             fresh,
+                            marked,
                         },
                     });
                 };
                 if fresh && matches!(outcome, ReplaceOutcome::Registered { .. }) {
                     reached(ReplacePoint::Added);
+                }
+                if !fresh {
+                    match &outcome {
+                        ReplaceOutcome::Unknown { new } => {
+                            self.replacing.kept.insert((old.clone(), new.clone()));
+                        }
+                        ReplaceOutcome::Registered { new, .. }
+                        | ReplaceOutcome::NewKeyMissing { new } => {
+                            self.replacing.kept.remove(&(old.clone(), new.clone()));
+                        }
+                        ReplaceOutcome::Failed => self.replacing.kept.retain(|(o, _)| o != &old),
+                    }
+                }
+                if marked {
+                    return self.settled_marked(&old, outcome);
                 }
                 self.minted(old, told, outcome, finish, now)
             }
@@ -625,6 +794,79 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
             Phase::Leaving { new } => self.step_five(old, told, new, now).await,
             // Its end comes from the remove's poll.
             phase @ Phase::Removing { .. } => Went::Wait(Run { old, told, phase }),
+            Phase::TurningOff { new, mut change } => match change.poll(now) {
+                None => Went::Wait(Run {
+                    old,
+                    told,
+                    phase: Phase::TurningOff { new, change },
+                }),
+                Some(end) => self.turned_off(&old, new, end, now),
+            },
+        }
+    }
+
+    /// Step 5's turning off of the first identity ended. Made -- answered
+    /// so, or an answer lost and read back from the list as off -- it
+    /// applies as Turn off's does, and then, and only then, the record's
+    /// second mark is set: a mark set before the answer would call a
+    /// replacement finished whose first identity may still be on
+    /// (`replacing_the_first_turns_it_off_marks_and_keeps_the_record`).
+    /// Refused or not known, or a mark that cannot be written, the act is
+    /// unfinished with the mark unset
+    /// (`a_turning_off_refused_or_not_known_leaves_it_unfinished_and_unmarked`).
+    fn turned_off(
+        &mut self,
+        old: &EndpointId,
+        new: EndpointId,
+        end: DefaultEnd,
+        now: u64,
+    ) -> Went<A>
+    where
+        A: AssertingBinding,
+    {
+        if self.enabled_ended(old, false, end, now)
+            != interweave_human_ui_model::DefaultEnding::Done
+        {
+            return self.unfinished(old, new);
+        }
+        reached(ReplacePoint::TurnedOff);
+        if self.store.mark_turned_off(old).is_err() {
+            return self.unfinished(old, new);
+        }
+        self.replaced(old, &new);
+        // After the result, whose own telling lets go of the run's
+        // standing in every model: the first identity stays, replaced.
+        self.tell_replace(old, ReplaceState::ReplacedBy { new });
+        Went::Ended
+    }
+
+    /// The settle of a marked record ended: its replacement is finished.
+    /// Registered, or the new identity listed with its key missing, the
+    /// record kept is `ReplacedBy`; an add not known keeps it as
+    /// `ReplacedByUnknown`, whose Replace settles it again
+    /// ([`Roster::replace_refused`]); a record discarded -- the add
+    /// refused, the new identity's key gone -- is `Offered`, never
+    /// `Failed` (A 2026-12-04, §5.4). Nothing goes on to steps 2 to 5, no
+    /// default is restored, and no trust is copied to a new identity the
+    /// add gives back with its set empty: a settle copies no trust
+    /// (`STATE.md`, architect-cto's Q-settle-trust;
+    /// `a_marked_settle_not_known_is_replaced_by_unknown_and_replace_settles_it`).
+    fn settled_marked(&mut self, old: &EndpointId, outcome: ReplaceOutcome) -> Went<A>
+    where
+        A: AssertingBinding,
+    {
+        match outcome {
+            ReplaceOutcome::Registered { new, alias } => {
+                self.hold_told(new.clone(), alias);
+                self.stop(old, ReplaceState::ReplacedBy { new })
+            }
+            ReplaceOutcome::NewKeyMissing { new } => {
+                self.stop(old, ReplaceState::ReplacedBy { new })
+            }
+            ReplaceOutcome::Unknown { new } => {
+                self.stop(old, ReplaceState::ReplacedByUnknown { new })
+            }
+            ReplaceOutcome::Failed => self.stop(old, ReplaceState::Offered),
         }
     }
 
@@ -654,7 +896,7 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
                 self.stop(&old, ReplaceState::NewKeyMissing { new })
             }
             ReplaceOutcome::Failed => self.stop(&old, ReplaceState::Failed),
-            ReplaceOutcome::Unknown { .. } => self.stop(&old, ReplaceState::Unknown),
+            ReplaceOutcome::Unknown { new } => self.stop(&old, ReplaceState::Unknown { new }),
         }
     }
 
@@ -830,10 +1072,13 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
         })
     }
 
-    /// Step 5 by its arm. The remove sent, the run waits for its answer;
-    /// stopped before it, the old identity's rows there, the act is
-    /// unfinished; stopped with its rows gone, the result is told and then
-    /// Remove's own state (Q1).
+    /// Step 5 by its arm, the first identity's chosen by its place. The
+    /// remove sent, the run waits for its answer; stopped before it, the
+    /// old identity's rows there, the act is unfinished; stopped with its
+    /// rows gone, the result is told and then Remove's own state (Q1).
+    /// The first identity's turning off is sent unless a change of the
+    /// default or a Turn runs, which leaves the act unfinished: one change
+    /// at a time.
     async fn step_five(
         &mut self,
         old: EndpointId,
@@ -844,8 +1089,27 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
     where
         A: AssertingBinding,
     {
-        let how = StepFive::Remove;
+        let how = if self.index(&old) == Some(0) {
+            StepFive::TurnOff
+        } else {
+            StepFive::Remove
+        };
         match how {
+            StepFive::TurnOff => {
+                if self.default_change.is_some() || self.enabled_change.is_some() {
+                    return self.unfinished(&old, new);
+                }
+                let Some(factory) = self.factory.as_ref() else {
+                    return Went::Ended;
+                };
+                let change =
+                    EnabledChange::new(Arc::clone(&factory.admin), old.clone(), false, now);
+                Went::Next(Run {
+                    old,
+                    told,
+                    phase: Phase::TurningOff { new, change },
+                })
+            }
             StepFive::Remove => match self.remove(&old, now, now, true).await {
                 None => Went::Wait(Run {
                     old,

@@ -956,6 +956,16 @@ struct ChangeState {
     replace: Vec<(IdentityKey, ReplaceStanding)>,
     /// The Replace or Finish dialog, from its asking until it closes.
     replace_dialog: Option<ReplaceDialog>,
+    /// The profile's `channels.desired` names at least one channel, as
+    /// the root last told it: the first identity's Replace dialog then
+    /// says `KeyReplaceDesired`.
+    desired_channels: bool,
+    /// The root carries out the first identity's replacement, its step 5
+    /// a turning off (identity-key §5.1): false until it says so, so a
+    /// root whose roster refuses it -- Android's, until Turn off and a
+    /// start with the first identity off are built there -- offers none
+    /// (`a_root_that_does_not_replace_the_first_offers_it_no_replace`).
+    replaces_first: bool,
     /// The page a replacement's focus request is about.
     replace_page: Option<IdentityKey>,
     /// A Replace or Finish replacing asked of the root -- confirmed in its
@@ -964,6 +974,14 @@ struct ChangeState {
     /// focus a control the block still draws
     /// (`a_refusal_after_the_confirm_lands_focus_on_the_block`).
     replace_asked: Option<IdentityKey>,
+    /// The identity whose replacement or settle runs because the person
+    /// asked for it ([`Self::replace_asked`] when the root told it
+    /// running). Focus follows such a run alone: a settle at the app's
+    /// open keeps focus where the page put it, and its progress line is
+    /// read in order (identity-key §8, "the old identity's page opened
+    /// while a settle at the app's open runs";
+    /// `a_settle_at_the_open_moves_no_focus_as_it_starts_or_ends`).
+    replace_pressed: Option<IdentityKey>,
     /// `KeyReplaced`, this session's, on the new identity's page until
     /// that page is left: the new identity and the old one's name.
     replaced: Option<(IdentityKey, String)>,
@@ -1657,6 +1675,13 @@ impl Identities {
         self.changes = changes;
     }
 
+    /// The root says whether it replaces the first identity (identity-key
+    /// §5.1): until it does, the first identity's page offers no Replace
+    /// and keeps part 1's interim, `KeyNoNewKey` with no action.
+    pub const fn set_replaces_first(&mut self, replaces: bool) {
+        self.change.replaces_first = replaces;
+    }
+
     /// The items of `key`'s overflow on a root that changes identities,
     /// in cards §5.2's order: Make default where it is offered
     /// ([`Self::can_make_default`]), with one identity held as with two;
@@ -1739,13 +1764,39 @@ impl Identities {
     /// Whether Turn on is offered on `key`: on any identity held that the
     /// newest endpoint list names off, with two or more held, however it
     /// came to be off (cards §5.2); never on a partly removed one, whose
-    /// page is Remove alone (`turn_on_is_offered_on_any_identity_that_is_off`).
+    /// page is Remove alone (`turn_on_is_offered_on_any_identity_that_is_off`),
+    /// nor on a first identity whose replacement is unfinished, which
+    /// Finish replacing would turn off again (identity-key §5.3;
+    /// `an_unfinished_first_identity_is_offered_no_turn_on`).
     #[must_use]
     pub fn can_turn_on(&self, key: &IdentityKey) -> bool {
         self.shows_identity()
-            && self
-                .get(key)
-                .is_some_and(|h| h.state != IdentityState::PartlyRemoved && self.listed_off(h))
+            && self.get(key).is_some_and(|h| {
+                h.state != IdentityState::PartlyRemoved
+                    && self.listed_off(h)
+                    && !self.first_unfinished(h)
+            })
+    }
+
+    /// Whether `h` is the first identity and a record names it as the old
+    /// one with its second mark unset -- the step or a settle running,
+    /// its add not known, unfinished, or its new key missing (identity-key
+    /// §5.3, rust-ui-dev-02's Q8): no Turn on, no `IdentityDefaultNeedsOn`,
+    /// and a Turn off with no Undo. Once the mark is set
+    /// ([`ReplaceStanding::ReplacedBy`], or
+    /// [`ReplaceStanding::ReplacedByUnknown`] after a settle that kept
+    /// the record) or the record goes, none of this holds.
+    fn first_unfinished(&self, h: &HeldIdentity) -> bool {
+        h.is_first
+            && matches!(
+                self.standing(&h.key),
+                Some(
+                    ReplaceStanding::Running
+                        | ReplaceStanding::Unknown { .. }
+                        | ReplaceStanding::Unfinished { .. }
+                        | ReplaceStanding::NewKeyMissing { .. }
+                )
+            )
     }
 
     /// Turn off or Turn on chosen on `key`: it runs at once, with no
@@ -1894,11 +1945,18 @@ impl Identities {
         let one_held = self.held.len() == 1;
         if let Some(said) = change.end_said(ending, one_held) {
             self.show_change(said);
+            // A Turn off's Undo is a Turn on, which an unfinished first
+            // identity is not offered (identity-key §5.3): its snackbar
+            // carries none
+            // (`a_turn_off_of_an_unfinished_first_identity_has_no_undo`).
+            let unfinished = self
+                .get(&change.page)
+                .is_some_and(|h| self.first_unfinished(h));
             let undoes = match (ending, &change.kind) {
                 (DefaultEnding::Done, ChangeKind::Make { previous: Some(p) }) => {
                     Some(Undoes::Default(p.clone()))
                 }
-                (DefaultEnding::Done, ChangeKind::TurnOff) => Some(Undoes::TurnOff),
+                (DefaultEnding::Done, ChangeKind::TurnOff) if !unfinished => Some(Undoes::TurnOff),
                 _ => None,
             };
             if let Some(undoes) = undoes {
@@ -2150,15 +2208,16 @@ impl Identities {
     }
 
     /// Whether Replace with a new identity is offered on `h` by what it
-    /// is (identity-key §5.1): on a root that changes identities, an
-    /// added identity -- never the first, which this build does not
-    /// replace (ruling 6; `the_first_identity_is_offered_no_replace`) --
+    /// is (identity-key §5.1): on a root that changes identities, any
+    /// identity -- the first among them where the root replaces it, also
+    /// held alone, its page then the one Your card opens
+    /// (`the_first_identity_is_offered_replace_alone_or_among_others`;
+    /// `a_root_that_does_not_replace_the_first_offers_it_no_replace`) --
     /// whose key cannot be used, that has a card's name for the new card
     /// and the new alias to take, and is not partly removed.
     fn offers_replace(&self, h: &HeldIdentity) -> bool {
         self.changes
-            && self.shows_identity()
-            && !h.is_first
+            && (!h.is_first || self.change.replaces_first)
             && h.state != IdentityState::PartlyRemoved
             && h.key_problem.is_some()
             && h.card_name.as_deref().is_some_and(|n| !n.is_empty())
@@ -2171,13 +2230,14 @@ impl Identities {
             .map_or_else(|| isolated(&key.short()), |h| isolated(&h.name()))
     }
 
-    /// The old identity whose record names `key` as its new one, if any.
-    fn replaced_by_record(&self, key: &IdentityKey) -> Option<&IdentityKey> {
+    /// The old identity whose record names `key` as its new one, if any,
+    /// with where that record stands.
+    fn replaced_by_record(&self, key: &IdentityKey) -> Option<(&IdentityKey, &ReplaceStanding)> {
         self.change
             .replace
             .iter()
             .find(|(_, s)| s.new_identity() == Some(key))
-            .map(|(old, _)| old)
+            .map(|(old, s)| (old, s))
     }
 
     /// What a replacement adds to `key`'s key block, while its key cannot
@@ -2189,14 +2249,14 @@ impl Identities {
         let problem = h.key_problem.as_ref()?;
         let new_of = self
             .replaced_by_record(key)
-            .map(|old| self.isolated_name(old));
+            .map(|(old, s)| (self.isolated_name(old), s.new_page_line()));
         Some(crate::identity_replace::block(
             problem,
             &isolated(&h.name()),
             self.offers_replace(h),
             self.replace_held_off(),
             self.standing(key),
-            new_of.as_deref(),
+            new_of.as_ref().map(|(old, line)| (old.as_str(), *line)),
             &|k| self.isolated_name(k),
         ))
     }
@@ -2215,17 +2275,24 @@ impl Identities {
         self.change.replace_page = Some(key.clone());
         match action.kind {
             ReplaceActionKind::Replace => {
-                if self.standing(&key) == Some(&ReplaceStanding::Unknown) {
+                if matches!(
+                    self.standing(&key),
+                    Some(
+                        ReplaceStanding::Unknown { .. } | ReplaceStanding::ReplacedByUnknown { .. }
+                    )
+                ) {
                     // A record is kept: Replace settles it, no dialog and
-                    // no second key (§5.3).
+                    // no second key (§5.3, §5.4).
                     self.change.replace_asked = Some(key.clone());
                     return FrontOutcome::Replacing { key, told: 0 };
                 }
                 let newer = self
                     .get(&key)
                     .is_some_and(|h| matches!(h.key_problem, Some(KeyProblem::NewerVersion)));
+                let first = self.get(&key).is_some_and(|h| h.is_first);
                 let name = self.isolated_name(&key);
-                self.change.replace_dialog = Some(ReplaceDialog::replace(key.clone(), name, newer));
+                self.change.replace_dialog =
+                    Some(ReplaceDialog::replace(key.clone(), name, newer, first));
                 FrontOutcome::ReplaceAsked(key)
             }
             ReplaceActionKind::Finish => {
@@ -2247,7 +2314,10 @@ impl Identities {
     /// The Replace or Finish dialog, once its count is told.
     #[must_use]
     pub fn replace_dialog(&self) -> Option<ReplaceDialogView> {
-        self.change.replace_dialog.as_ref()?.view()
+        self.change
+            .replace_dialog
+            .as_ref()?
+            .view(self.change.desired_channels)
     }
 
     /// The Replace dialog's counts for `key`, as the root read them:
@@ -2280,6 +2350,14 @@ impl Identities {
         self.ask_focus(IdentityFocus::ReplaceCancel);
     }
 
+    /// What a Replace, Finish replacing or a dialog's confirm leaves for
+    /// the root's next telling: a run the person asked for. Tests that
+    /// tell a run without driving its press use it.
+    #[cfg(any(test, feature = "test-hooks"))]
+    pub fn replace_pressed_for_test(&mut self, key: &IdentityKey) {
+        self.change.replace_asked = Some(key.clone());
+    }
+
     /// Where a replacement of `key` stands now, as the root tells it at
     /// each change. Focus moves as §8 says
     /// ([`crate::identity_replace::focus_on_change`]).
@@ -2287,12 +2365,17 @@ impl Identities {
         if self.get(key).is_none() {
             return;
         }
-        self.change.replace_asked.take_if(|k| k == key);
+        let asked = self.change.replace_asked.take_if(|k| k == key).is_some();
         let at = self.change.replace.iter().position(|(k, _)| k == key);
         let was = at.map(|i| self.change.replace[i].1.clone());
-        if let Some(to) = crate::identity_replace::focus_on_change(was.as_ref(), &standing) {
-            self.change.replace_page = Some(key.clone());
-            self.ask_focus(to);
+        if standing == ReplaceStanding::Running && asked {
+            self.change.replace_pressed = Some(key.clone());
+        }
+        let pressed = self.change.replace_pressed.as_ref() == Some(key);
+        let to =
+            crate::identity_replace::focus_on_change(was.as_ref(), &standing).filter(|_| pressed);
+        if standing != ReplaceStanding::Running {
+            self.change.replace_pressed.take_if(|k| k == key);
         }
         // A dialog asked of a replacement that runs now -- a settle at
         // the app's open -- has nothing left to confirm.
@@ -2313,6 +2396,49 @@ impl Identities {
             (None, ReplaceStanding::Offered) => {}
             (None, standing) => self.change.replace.push((key.clone(), standing)),
         }
+        // Asked once the standing is stored, so that Replace focused as a
+        // run ends offered is a Replace the block draws: where it draws
+        // none (another change runs), focus goes to the page's title.
+        if let Some(to) = to {
+            let to = self.drawn_or_title(key, to);
+            self.change.replace_page = Some(key.clone());
+            self.ask_focus(to);
+        }
+        // A Turn off's Undo still up is a Turn on, which the first
+        // identity is not offered while a record names it with its mark
+        // unset: it is withdrawn with its snackbar as the step starts, the
+        // Turn off stands, and focus, which was never in the snackbar,
+        // does not move (identity-key §5.3, Q12;
+        // `a_turn_offs_undo_is_withdrawn_when_the_replacement_starts`).
+        let unfinished = self.get(key).is_some_and(|h| self.first_unfinished(h));
+        if unfinished
+            && self
+                .change
+                .undo
+                .as_ref()
+                .is_some_and(|u| &u.page == key && matches!(u.undoes, Undoes::TurnOff))
+        {
+            self.withdraw_undo();
+        }
+    }
+
+    /// `to`, unless it is the block's action and `key`'s block draws
+    /// none: then the page's title, the block holding no other stop.
+    fn drawn_or_title(&self, key: &IdentityKey, to: IdentityFocus) -> IdentityFocus {
+        let drawn = self.replace_block(key).is_some_and(|b| b.action.is_some());
+        if to == IdentityFocus::ReplaceAction && !drawn {
+            IdentityFocus::ReplaceTitle
+        } else {
+            to
+        }
+    }
+
+    /// Whether the profile's `channels.desired` names at least one
+    /// channel, as the root reads it: the first identity's Replace dialog
+    /// then says `KeyReplaceDesired` (identity-key §5.2;
+    /// `the_first_identitys_dialog_says_desired_only_with_channels`).
+    pub const fn set_desired_channels(&mut self, any: bool) {
+        self.change.desired_channels = any;
     }
 
     /// A Replace pressed on `key` was not taken up: nothing changed, and
@@ -2344,7 +2470,9 @@ impl Identities {
             let was = ReplaceStanding::Running;
             let now = self.standing(key).unwrap_or(&ReplaceStanding::Offered);
             crate::identity_replace::focus_on_change(Some(&was), now)
-                .unwrap_or(IdentityFocus::ReplaceTitle)
+                .map_or(IdentityFocus::ReplaceTitle, |to| {
+                    self.drawn_or_title(key, to)
+                })
         };
         self.change.replace_page = Some(key.clone());
         self.ask_focus(to);
@@ -2407,6 +2535,7 @@ impl Identities {
     /// (`a_replacement_done_with_its_old_identity_held_lets_go_of_it`).
     pub fn replace_done(&mut self, old: &IdentityKey) {
         self.change.replace.retain(|(k, _)| k != old);
+        self.change.replace_pressed.take_if(|k| k == old);
     }
 
     /// `KeyReplaced` on `key`'s page, this session, until the page is
@@ -3151,13 +3280,17 @@ impl Identities {
 
     /// `IdentityDefaultNeedsOn` on the page of an identity that is turned
     /// off, on a root that changes identities: never a partly removed
-    /// one's, whose page is Remove alone.
+    /// one's, whose page is Remove alone, nor an unfinished first
+    /// identity's, whose "turn it on first" would point to a Turn on the
+    /// page does not offer (identity-key §5.3;
+    /// `an_unfinished_first_identity_is_offered_no_turn_on`).
     fn needs_on_line(&self, h: &HeldIdentity) -> Option<UiText> {
         (self.changes
             && self.shows_identity()
             && h.state != IdentityState::PartlyRemoved
             && !h.is_default
-            && !self.is_on(h))
+            && !self.is_on(h)
+            && !self.first_unfinished(h))
         .then_some(UiText::IdentityDefaultNeedsOn)
     }
 }

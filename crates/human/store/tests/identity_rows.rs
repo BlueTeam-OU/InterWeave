@@ -502,7 +502,12 @@ fn the_ids_with_rows_are_each_named_once_and_a_record_names_none() {
 }
 
 fn replacement(old: EndpointId, new: EndpointId, carried: bool) -> Replacement {
-    Replacement { old, new, carried }
+    Replacement {
+        old,
+        new,
+        carried,
+        turned_off: false,
+    }
 }
 
 /// Removing an identity takes the replaces row naming it as the NEW id

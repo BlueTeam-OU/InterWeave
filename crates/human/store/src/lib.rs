@@ -292,7 +292,8 @@ pub enum StoreError {
     /// the list's insert below the carry that answers it.
     ShareAgainBound,
     /// A carry for an old and a new identity that no replaces row names
-    /// together: nothing written.
+    /// together, or a mark for an old identity no row names: nothing
+    /// written.
     NoReplacement,
     /// The share-again list of this identity was already written (its
     /// record is carried, or rows are held): the list is written once, and
@@ -451,8 +452,7 @@ impl core::fmt::Display for StoreError {
                  {SHARE_AGAIN_CAP}; nothing was written"
             ),
             Self::NoReplacement => f.write_str(
-                "no replacement in the store names this identity as the new one; nothing was \
-                 written",
+                "no replacement in the store names this identity; nothing was written",
             ),
             Self::ShareAgainWritten => f.write_str(
                 "the list of conversations to share the new card on was already written; \

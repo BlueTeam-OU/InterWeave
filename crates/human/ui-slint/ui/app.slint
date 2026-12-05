@@ -106,9 +106,12 @@ export struct ReplaceDialogShown {
 
 // A line of the key block read before the replacement's action: a stop
 // of its own where focus may be put on it (section 8), text otherwise.
+// `focus-only` is a line focus is put on as a settle ends (announced by
+// being focused) that Tab passes once focus has left it: KeyReplacedBy.
 export struct KeyLineShown {
     text: string,
     stop: bool,
+    focus-only: bool,
 }
 
 // The add form as drawn (identities section 6.2), every string from Rust.
@@ -9079,7 +9082,8 @@ export component AppWindow inherits Window {
                                 // KeyReplaceUnfinished and its trust line, or
                                 // KeyReplaceNewKeyMissing (section 5.3).
                                 for line[i] in root.own-key-before: VerticalLayout {
-                                    if line.stop: FocusLine {
+                                    if line.stop || line.focus-only: FocusLine {
+                                        focus-on-tab-navigation: !line.focus-only;
                                         text: line.text;
                                         font-size: Type.body-medium;
                                         rtl: root.rtl;
@@ -9088,7 +9092,7 @@ export component AppWindow inherits Window {
                                         focus-wanted: root.focus-target == "own-key-before:" + i;
                                         focused(k) => { root.focus-id = k; }
                                     }
-                                    if !line.stop: Text {
+                                    if !line.stop && !line.focus-only: Text {
                                         text: line.text;
                                         font-size: Type.body-medium;
                                         wrap: word-wrap;

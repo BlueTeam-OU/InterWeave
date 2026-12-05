@@ -645,6 +645,31 @@ impl Device {
         default: Option<EndpointId>,
         cipher: Arc<dyn KeyCipher + Send + Sync>,
     ) -> Roster<Data, Admins> {
+        self.roster_over(store, default, cipher, Vec::new())
+    }
+
+    /// [`Self::roster`] with the profile's `channels.desired` as
+    /// `channels`.
+    pub(crate) fn roster_desiring(
+        &self,
+        default: Option<EndpointId>,
+        channels: Vec<ChannelId>,
+    ) -> Roster<Data, Admins> {
+        self.roster_over(
+            self.open(StoreOptions::default()),
+            default,
+            Arc::new(FilesystemCustody),
+            channels,
+        )
+    }
+
+    fn roster_over(
+        &self,
+        store: HumanStore,
+        default: Option<EndpointId>,
+        cipher: Arc<dyn KeyCipher + Send + Sync>,
+        channels: Vec<ChannelId>,
+    ) -> Roster<Data, Admins> {
         self.log
             .with(|s| s.probe = Some(store.handle_speaking_as(human())));
         let data = Data {
@@ -668,7 +693,7 @@ impl Device {
             RosterConfig {
                 client_kind: "human-client".to_owned(),
                 endpoints,
-                channels: Vec::new(),
+                channels,
                 max_payload_bytes: 49_152,
                 others: self.added.clone(),
                 default,

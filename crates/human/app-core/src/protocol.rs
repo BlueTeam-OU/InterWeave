@@ -433,7 +433,10 @@ pub enum ReplaceState {
     Failed,
     /// A record is kept whose add is not known: `KeyReplaceUnknown`,
     /// Replace offered, which settles it and opens no dialog.
-    Unknown,
+    Unknown {
+        /// The new identity the kept record names.
+        new: EndpointId,
+    },
     /// Step 1 registered `new` and steps 2 to 5 have not all run:
     /// `KeyReplaceUnfinished` and Finish replacing, with the line
     /// `trust_line` names under it where step 2 stopped at the trust
@@ -448,6 +451,24 @@ pub enum ReplaceState {
     /// Open {new}, no Finish replacing and no Replace.
     NewKeyMissing {
         /// The new identity.
+        new: EndpointId,
+    },
+    /// The first identity's replacement is finished: the record naming it
+    /// has its second mark set, step 5 having turned it off (§5.4).
+    /// `KeyReplacedBy`, no Replace and no Finish replacing, whether it is
+    /// on or off; the record stays while `new` exists.
+    ReplacedBy {
+        /// The new identity.
+        new: EndpointId,
+    },
+    /// The first identity's replacement is finished, and a settle of its
+    /// record -- the list lacking `new` -- could not tell whether `new`
+    /// is still on the device, so the record is kept (§5.4, "A finished
+    /// replacement whose new identity the list lacks"):
+    /// `KeyReplacedByUnknown`, Replace offered, which settles the record
+    /// again with no dialog and no key. The mark stays set.
+    ReplacedByUnknown {
+        /// The new identity the kept record names.
         new: EndpointId,
     },
 }
@@ -572,9 +593,10 @@ pub enum IdentityTold {
         state: ReplaceState,
     },
     /// A Replace pressed was not taken up, nothing changed: the first
-    /// identity (which this build does not replace), an identity not
-    /// held or partly removed, a Remove or another Replace running, or a
-    /// roster that changes no identity.
+    /// identity on a roster that does not replace it, or one a record
+    /// names as replaced, an identity not held or partly removed, a
+    /// Remove, another Replace or a Turn running, or a roster that
+    /// changes no identity.
     ReplaceRefused(EndpointId),
     /// The replacement is done (§5.4, `KeyReplaced`): the session's line,
     /// stored nowhere. Told after the held list without `old`, and the
@@ -592,6 +614,10 @@ pub enum IdentityTold {
         /// Its rows.
         rows: Vec<ShareAgainRow>,
     },
+    /// The profile's `channels.desired` names a channel: the first
+    /// identity's Replace dialog says `KeyReplaceDesired` (identity-key
+    /// §5.2). Told once, by a roster that replaces the first identity.
+    DesiredChannels,
 }
 
 impl IdentityTold {
@@ -635,13 +661,18 @@ impl IdentityTold {
                 ReplaceState::Offered => "replace offered",
                 ReplaceState::Running => "replace running",
                 ReplaceState::Failed => "replace failed, no record left",
-                ReplaceState::Unknown => "replace not known, the record kept",
+                ReplaceState::Unknown { .. } => "replace not known, the record kept",
                 ReplaceState::Unfinished { .. } => "replace not finished",
                 ReplaceState::NewKeyMissing { .. } => "replace cannot finish, the new key missing",
+                ReplaceState::ReplacedBy { .. } => "replaced, the first identity kept",
+                ReplaceState::ReplacedByUnknown { .. } => {
+                    "replaced, the new identity not known, the record kept"
+                }
             },
             Self::ReplaceRefused(_) => "replace refused, nothing changed",
             Self::Replaced { .. } => "replaced",
             Self::ShareAgain { .. } => "the share-again list was read",
+            Self::DesiredChannels => "the profile desires channels",
         }
     }
 }
@@ -1146,12 +1177,14 @@ mod tests {
             replace(super::ReplaceState::Offered),
             replace(super::ReplaceState::Running),
             replace(super::ReplaceState::Failed),
-            replace(super::ReplaceState::Unknown),
+            replace(super::ReplaceState::Unknown { new: id.clone() }),
             replace(super::ReplaceState::Unfinished {
                 new: id.clone(),
                 trust_line: None,
             }),
             replace(super::ReplaceState::NewKeyMissing { new: id.clone() }),
+            replace(super::ReplaceState::ReplacedBy { new: id.clone() }),
+            replace(super::ReplaceState::ReplacedByUnknown { new: id.clone() }),
             IdentityTold::ReplaceRefused(id.clone()),
             IdentityTold::Replaced {
                 new: id.clone(),
@@ -1161,6 +1194,7 @@ mod tests {
                 new: id.clone(),
                 rows: Vec::new(),
             },
+            IdentityTold::DesiredChannels,
         ];
         let planted = [
             id.as_str().to_lowercase(),

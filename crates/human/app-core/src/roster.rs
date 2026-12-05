@@ -84,10 +84,11 @@
 //! - an add form's Create, its leaving and the settle of pending-add
 //!   records run here, polled at each turn and never awaited
 //!   ([`Roster::add`] has what each is held to and its test);
-//! - Replace with a new identity of an added identity runs its five steps
-//!   and the settle of its record, one act at a time, never on the first
-//!   identity and never while a Remove runs ([`replace`] has the steps,
-//!   the stops and their tests;
+//! - Replace with a new identity runs its five steps and the settle of
+//!   its record, one act at a time, never while a Remove or a Turn runs,
+//!   and on the first identity only on a roster that replaces it
+//!   ([`Roster::replacing_first`]), whose step 5 turns it off and marks
+//!   its record ([`replace`] has the steps, the stops and their tests;
 //!   `replace_is_refused_on_the_first_identity_and_while_a_remove_runs`);
 //! - what each identity's row says is told at start and when it changes
 //!   (`the_held_identities_are_told_at_start_and_on_change_alone`), in
@@ -361,6 +362,11 @@ pub struct Roster<B: SessionBinding, A: AdminBinding> {
     /// Replace with a new identity: the act running, the settles owed and
     /// each old identity's state as told ([`replace`]).
     replacing: replace::Replacing<A>,
+    /// The root asked that the first identity may be replaced
+    /// ([`Self::replacing_first`]); false until it does.
+    replacing_first: bool,
+    /// The profile's `channels.desired` names a channel.
+    desired_channels: bool,
 }
 
 /// What an open add form leaves for the roster that follows it
@@ -774,6 +780,7 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
         W: Fn() -> u64 + Clone + Send + Sync + 'static,
     {
         let first = store.identity().clone();
+        let desired_channels = !config.channels.is_empty();
         // Read before anything is built: a record that cannot be read
         // refuses the start rather than holding an id it may name.
         let pending = store.pending_adds()?;
@@ -877,6 +884,8 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
             default_ends: 0,
             migrated_acknowledged: false,
             replacing: replace::Replacing::new(),
+            replacing_first: false,
+            desired_channels,
         };
         // An unreadable row is read as no row, so a start is not refused
         // over it (`the_front_at_start_is_the_last_held_else_the_default_else_the_first`);
@@ -941,6 +950,27 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
     pub const fn cleaning(mut self) -> Self {
         self.cleaning = true;
         self.list_owed = true;
+        self
+    }
+
+    /// The roster, able to replace the first identity (ADR-0067 decision
+    /// 5; identity-key §5.3): its step 5 turns the first identity off and
+    /// never removes it, and the record naming it carries the second mark
+    /// ([`replace`]; `replacing_the_first_turns_it_off_marks_and_keeps_the_record`).
+    /// The desktop asks it; Android does not, and on a
+    /// roster not asked a Replace or Finish replacing of the first
+    /// identity is refused with nothing touched
+    /// (`replace_is_refused_on_the_first_identity_and_while_a_remove_runs`).
+    /// Where the profile's `channels.desired` names a channel, the model
+    /// side is told so ([`IdentityTold::DesiredChannels`]), for the first
+    /// identity's dialog
+    /// (`a_roster_replacing_the_first_tells_the_desired_channels`).
+    #[must_use]
+    pub fn replacing_first(mut self) -> Self {
+        self.replacing_first = true;
+        if self.desired_channels {
+            self.change_told.push(IdentityTold::DesiredChannels);
+        }
         self
     }
 
@@ -1046,6 +1076,7 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
         };
         self.facts = Some(facts.clone());
         self.change_told.push(IdentityTold::Profile(facts));
+        self.list_holds(&|id: &EndpointId| views.iter().any(|v| &v.endpoint == id));
         let Some(factory) = self.factory.as_ref() else {
             return;
         };
@@ -1101,6 +1132,25 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
                 true
             })
             .collect();
+        // The first identity is listed and never the rule's, so `waits`
+        // never meets it: a record naming it whose new identity the list
+        // lacks is owed its settle here, marked or not (A 2026-12-04;
+        // `a_marked_record_whose_new_identity_is_gone_is_discarded_and_offered`),
+        // unless the act running is its own, whose new identity is
+        // added by its own step 1, or a settle of it ended with the record
+        // kept and no list since has held its new identity: then a Replace
+        // pressed and the next open settle it, and no list sends its add
+        // again until that lack ends
+        // (`a_kept_settle_of_the_first_is_not_owed_again_by_a_list_this_run`,
+        // `a_kept_record_is_owed_again_once_its_lack_ended`); the lack ended
+        // above (`list_holds`), before any store read.
+        if records
+            .iter()
+            .any(|r| r.old == first && !listed(&r.new) && !self.replacing.kept(&first, &r.new))
+            && !self.replacing.names(&first)
+        {
+            owed.push(first.clone());
+        }
         for old in owed {
             self.replacing.owe(old);
         }
@@ -2168,7 +2218,9 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
     /// Refused with nothing asked of the device: an endpoint that is
     /// neither a held identity nor a route the newest list named, a
     /// partly removed identity -- its page offers Remove alone -- and a
-    /// change asked while one runs, a Turn off or Turn on included
+    /// change asked while one runs, a Turn off or Turn on included, and a
+    /// replacement's own step 4 or step 5's turning off
+    /// (`a_turn_or_make_default_is_refused_while_the_first_is_turned_off`)
     /// (`make_default_is_refused_on_an_identity_not_held_or_partly_removed`,
     /// `a_second_change_while_one_runs_is_refused`,
     /// `one_change_at_a_time_across_make_default_and_turn`). The change
@@ -2184,7 +2236,11 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
         } else {
             self.listed.contains(to)
         };
-        if !known || self.default_change.is_some() || self.enabled_change.is_some() {
+        if !known
+            || self.default_change.is_some()
+            || self.enabled_change.is_some()
+            || self.replacing.changing()
+        {
             return Some(DefaultEnding::Refused);
         }
         let Some(factory) = self.factory.as_ref() else {
@@ -2249,7 +2305,15 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
     /// stay on, so that none leaves a default that is off or no identity
     /// on (`no_identity_is_turned_off_where_none_would_stay_on`); and a
     /// change asked while one runs, a change of the default included
-    /// (`one_change_at_a_time_across_make_default_and_turn`). The change
+    /// (`one_change_at_a_time_across_make_default_and_turn`), and a
+    /// replacement's own step 4 or step 5's turning off
+    /// (`a_turn_or_make_default_is_refused_while_the_first_is_turned_off`).
+    /// A replacement adds two more: no turn of an identity the running
+    /// replacement names, and no Turn on of the first identity while a
+    /// record names it with its second mark unset, or while the record
+    /// cannot be read (identity-key §5.3; ADR-0067 decision 5, A
+    /// 2026-12-03; `no_turn_on_of_the_first_while_its_record_is_unmarked`):
+    /// finishing would turn it off again. The change
     /// goes on a connection of its own, polled at each turn and never
     /// awaited, as the default's does
     /// (`a_list_read_before_a_turn_ended_keeps_the_turned_value`, whose
@@ -2266,7 +2330,19 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
                     .held
                     .iter()
                     .any(|h| &h.endpoint != identity && self.identity_on(&h.endpoint)));
-        if !held || !allowed || self.default_change.is_some() || self.enabled_change.is_some() {
+        let unfinished_first = on
+            && identity == self.first()
+            && self.store.replaces().map_or(true, |records| {
+                records.iter().any(|r| &r.old == identity && !r.turned_off)
+            });
+        if !held
+            || !allowed
+            || unfinished_first
+            || self.replacing.names(identity)
+            || self.replacing.changing()
+            || self.default_change.is_some()
+            || self.enabled_change.is_some()
+        {
             return Some(DefaultEnding::Refused);
         }
         let Some(factory) = self.factory.as_ref() else {
@@ -2304,50 +2380,72 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
         let identity = change.endpoint().clone();
         let on = change.on();
         self.enabled_change = None;
-        self.enabled_ends += 1;
-        self.stale = true;
-        self.list_moment();
-        let ending = match end {
-            DefaultEnd::Set => {
-                self.turned
-                    .insert(identity.clone(), (on, self.enabled_ends));
-                if on {
-                    self.listed_off.remove(&identity);
-                    if let Some(i) = self.index(&identity) {
-                        self.held[i].side.reopen(now);
-                    }
-                } else {
-                    self.listed_off.insert(identity.clone());
-                }
-                let key = IdentityKey::new(identity.as_str());
-                let mut facts = self.facts.clone().unwrap_or_else(|| ProfileFacts {
-                    endpoints: self
-                        .held
-                        .iter()
-                        .map(|h| ProfileEndpoint {
-                            key: IdentityKey::new(h.endpoint.as_str()),
-                            on: !self.listed_off.contains(&h.endpoint),
-                        })
-                        .collect(),
-                    default: self.default.as_ref().map(|e| IdentityKey::new(e.as_str())),
-                });
-                for endpoint in &mut facts.endpoints {
-                    if endpoint.key == key {
-                        endpoint.on = on;
-                    }
-                }
-                self.facts = Some(facts.clone());
-                self.change_told.push(IdentityTold::Profile(facts));
-                DefaultEnding::Done
-            }
-            DefaultEnd::Refused => DefaultEnding::Refused,
-            DefaultEnd::Unknown => DefaultEnding::Unknown,
-        };
+        let ending = self.enabled_ended(&identity, on, end, now);
         self.change_told.push(IdentityTold::EnabledEnded {
             identity,
             on,
             ending,
         });
+    }
+
+    /// What a Turn off or Turn on that ended does, whoever asked it: the
+    /// person, or a replacement's step 5 turning the first identity off,
+    /// which applies as Turn off does and tells no `EnabledEnded` of its
+    /// own ([`replace`]). Made, the facts last told are told again with
+    /// the identity's `on` changed, and a Turn on re-opens its session;
+    /// either way its end is a list moment.
+    fn enabled_ended(
+        &mut self,
+        identity: &EndpointId,
+        on: bool,
+        end: DefaultEnd,
+        now: u64,
+    ) -> DefaultEnding {
+        self.enabled_ends += 1;
+        self.stale = true;
+        self.list_moment();
+        match end {
+            DefaultEnd::Set => {
+                self.enabled_made(identity, on, now);
+                DefaultEnding::Done
+            }
+            DefaultEnd::Refused => DefaultEnding::Refused,
+            DefaultEnd::Unknown => DefaultEnding::Unknown,
+        }
+    }
+
+    /// A turn made: `identity`'s value kept against older lists, its
+    /// session re-opened when on, and the facts told again with it.
+    fn enabled_made(&mut self, identity: &EndpointId, on: bool, now: u64) {
+        self.turned
+            .insert(identity.clone(), (on, self.enabled_ends));
+        if on {
+            self.listed_off.remove(identity);
+            if let Some(i) = self.index(identity) {
+                self.held[i].side.reopen(now);
+            }
+        } else {
+            self.listed_off.insert(identity.clone());
+        }
+        let key = IdentityKey::new(identity.as_str());
+        let mut facts = self.facts.clone().unwrap_or_else(|| ProfileFacts {
+            endpoints: self
+                .held
+                .iter()
+                .map(|h| ProfileEndpoint {
+                    key: IdentityKey::new(h.endpoint.as_str()),
+                    on: !self.listed_off.contains(&h.endpoint),
+                })
+                .collect(),
+            default: self.default.as_ref().map(|e| IdentityKey::new(e.as_str())),
+        });
+        for endpoint in &mut facts.endpoints {
+            if endpoint.key == key {
+                endpoint.on = on;
+            }
+        }
+        self.facts = Some(facts.clone());
+        self.change_told.push(IdentityTold::Profile(facts));
     }
 
     /// Remove's local steps, up to the remove sent: how it ended when it

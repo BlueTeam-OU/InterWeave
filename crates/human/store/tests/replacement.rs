@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Andrea Benetton
-//! A replacement's two records (schema v16; STATE.md's replacement
+//! A replacement's two records (schema v16, the replaces record's second
+//! mark v17; STATE.md's replacement
 //! paragraph, ADR-0067 decision 5, ADR-0061 decision 7): the replaces
 //! record, one row naming an old identity and the new one that replaces
 //! it, and the share-again list, the old identity's remote routes stored
@@ -58,15 +59,15 @@ fn count(path: &std::path::Path, table: &str) -> i64 {
         .expect("a count")
 }
 
-// ----- schema v16 -----
+// ----- schemas v16 and v17 -----
 
 /// The version this build writes.
 #[test]
-fn this_build_writes_v16() {
-    assert_eq!(SCHEMA_VERSION, 16);
+fn this_build_writes_v17() {
+    assert_eq!(SCHEMA_VERSION, 17);
 }
 
-/// A store at v15 opens at v16 with both tables, empty, and keeps the
+/// A store at v15 opens at v17 with both tables, empty, and keeps the
 /// rows it held. Mutation: `run_migrations` without `migration_16` -- the
 /// open is refused, "table `replaces` is missing".
 #[test]
@@ -85,7 +86,7 @@ fn a_v15_store_gains_the_replacement_tables_empty_and_keeps_its_rows() {
     assert_eq!(version(&path), 15);
 
     let store = open(&path);
-    assert_eq!(version(&path), 16);
+    assert_eq!(version(&path), 17);
     assert_eq!(count(&path, "replaces"), 0, "no row written");
     assert_eq!(count(&path, "share_again"), 0, "no row written");
     assert_eq!(
@@ -95,11 +96,11 @@ fn a_v15_store_gains_the_replacement_tables_empty_and_keeps_its_rows() {
     );
 }
 
-/// A store already at v16 is opened as it is: the same schema text and
-/// the same rows. Mutation: `migrate` running `migration_16` at v16 --
-/// the open fails, the tables already existing.
+/// A store already at v17 is opened as it is: the same schema text and
+/// the same rows. Mutation: `migrate` running `migration_17` at v17 --
+/// the open fails, the column already existing.
 #[test]
-fn a_v16_store_opens_unchanged() {
+fn a_v17_store_opens_unchanged() {
     let dir = common::private_tempdir();
     let path = path_in(&dir);
     drop(open(&path));
@@ -112,7 +113,7 @@ fn a_v16_store_opens_unchanged() {
         .expect("a row");
     let before = schema_text(&path);
     drop(open(&path));
-    assert_eq!(version(&path), 16);
+    assert_eq!(version(&path), 17);
     assert_eq!(schema_text(&path), before, "the schema unchanged");
     assert_eq!(count(&path, "replaces"), 1, "the row kept");
 }
@@ -143,6 +144,87 @@ fn the_replacement_tables_hold_their_columns_and_nothing_else() {
     }
 }
 
+/// A store at v16 opens at v17 with every row it held, each with the
+/// second mark unset, and its first mark as it was. Mutations:
+/// `run_migrations` without `migration_17` -- the open is refused, "column
+/// `turned_off`" missing; the column's `DEFAULT 1` -- the rows read marked.
+#[test]
+fn a_v16_store_gains_the_second_mark_unset_and_keeps_its_records() {
+    let dir = common::private_tempdir();
+    let path = path_in(&dir);
+    drop(open(&path));
+    let conn = rusqlite::Connection::open(&path).expect("a second connection");
+    conn.execute_batch(common::UNDO_V17).expect("back to v16");
+    conn.execute(
+        "INSERT INTO replaces (old_endpoint_id, new_endpoint_id, carried) VALUES (?1, ?2, 1)",
+        [endpoint_id("old").as_str(), endpoint_id("new").as_str()],
+    )
+    .expect("a carried row v16 holds");
+    conn.execute(
+        "INSERT INTO replaces (old_endpoint_id, new_endpoint_id) VALUES (?1, ?2)",
+        [endpoint_id("b-old").as_str(), endpoint_id("b-new").as_str()],
+    )
+    .expect("an uncarried row v16 holds");
+    drop(conn);
+    assert_eq!(version(&path), 16);
+
+    let store = open(&path);
+    assert_eq!(version(&path), 17);
+    assert_eq!(
+        store.replaces().expect("read"),
+        [
+            replacement("old", "new", true),
+            replacement("b-old", "b-new", false)
+        ],
+        "both rows kept, the second mark unset on each"
+    );
+}
+
+/// The second mark holds 0 or 1 and nothing else: a 2 written by hand is
+/// refused by the table. Mutation: the column's `CHECK` dropped -- the
+/// write is accepted.
+#[test]
+fn the_second_mark_holds_zero_or_one_and_nothing_else() {
+    let dir = common::private_tempdir();
+    let path = path_in(&dir);
+    drop(open(&path));
+    let refused = rusqlite::Connection::open(&path)
+        .expect("a second connection")
+        .execute(
+            "INSERT INTO replaces (old_endpoint_id, new_endpoint_id, turned_off) \
+             VALUES (?1, ?2, 2)",
+            [endpoint_id("old").as_str(), endpoint_id("new").as_str()],
+        );
+    assert!(refused.is_err(), "a mark of 2 is refused: {refused:?}");
+}
+
+/// A v16 file read read-only, before any open migrated it, reads each row
+/// with the second mark unset, as migration 17 would write it, and is left
+/// at v16. Mutation: the read selecting `turned_off` unconditionally --
+/// `no such column: turned_off`.
+#[test]
+fn a_v16_store_read_only_reads_the_second_mark_unset() {
+    let (_dir, paths) = profile();
+    let mut store = open_profile(&paths);
+    store
+        .write_replaces(&endpoint_id("old"), &endpoint_id("new"))
+        .expect("written");
+    drop(store);
+    at_rest::open_writable_for_tests(&paths, &FilesystemCustody)
+        .expect("a writer")
+        .execute_batch(common::UNDO_V17)
+        .expect("back to v16");
+    assert_eq!(
+        at_rest::replaces_read_only(&paths, &FilesystemCustody).expect("a v16 store"),
+        [replacement("old", "new", false)]
+    );
+    let version: i64 = at_rest::open_read_only(&paths, &FilesystemCustody)
+        .expect("a reader")
+        .query_row("PRAGMA user_version", [], |r| r.get(0))
+        .expect("the version");
+    assert_eq!(version, 16, "left at v16");
+}
+
 // ----- the replaces record -----
 
 fn memory() -> HumanStore {
@@ -154,6 +236,7 @@ fn replacement(old: &str, new: &str, carried: bool) -> Replacement {
         old: endpoint_id(old),
         new: endpoint_id(new),
         carried,
+        turned_off: false,
     }
 }
 
@@ -308,6 +391,114 @@ fn a_chain_of_replacements_is_accepted_both_ways() {
             replacement("z", "a", false),
         ]
     );
+}
+
+// ----- the second mark -----
+
+fn marked(store: &HumanStore, old: &str) -> bool {
+    store
+        .replaces()
+        .expect("read")
+        .iter()
+        .find(|r| r.old == endpoint_id(old))
+        .expect("the record")
+        .turned_off
+}
+
+/// Written unset; set by `mark_turned_off` on its row alone, the ids and
+/// the first mark as they were; marking again is accepted and changes
+/// nothing; the same pair written again leaves it set. Mutations: the
+/// `INSERT` writing 1 -- set before the call; the `UPDATE` by no row --
+/// still unset; `write_replaces` of the same pair resetting it -- unset
+/// after the write.
+#[test]
+fn the_second_mark_is_set_by_its_call_alone() {
+    let mut store = memory();
+    store
+        .write_replaces(&endpoint_id("old"), &endpoint_id("new"))
+        .expect("written");
+    store
+        .write_replaces(&endpoint_id("b-old"), &endpoint_id("b-new"))
+        .expect("written");
+    assert!(!marked(&store, "old"), "written unset");
+
+    store.mark_turned_off(&endpoint_id("old")).expect("marked");
+    let mut want = replacement("old", "new", false);
+    want.turned_off = true;
+    assert_eq!(
+        store.replaces().expect("read"),
+        [want.clone(), replacement("b-old", "b-new", false)],
+        "that row alone, nothing else of it changed"
+    );
+    store
+        .mark_turned_off(&endpoint_id("old"))
+        .expect("marked again");
+    store
+        .write_replaces(&endpoint_id("old"), &endpoint_id("new"))
+        .expect("the same pair again");
+    assert_eq!(
+        store.replaces().expect("read"),
+        [want, replacement("b-old", "b-new", false)],
+        "still set, still one row"
+    );
+    assert_eq!(store.health(), StorageHealth::Healthy);
+}
+
+/// A mark for an old identity no row names -- an unknown id, and the new
+/// id of a row -- is refused by its own error and writes no row: the mark
+/// is never an upsert. Mutation: `INSERT OR REPLACE` in place of the
+/// `UPDATE` -- a row is written.
+#[test]
+fn marking_a_record_no_row_names_writes_nothing() {
+    let mut store = replaced();
+    for asked in ["nobody", "new"] {
+        assert!(
+            matches!(
+                store.mark_turned_off(&endpoint_id(asked)),
+                Err(StoreError::NoReplacement)
+            ),
+            "{asked}: refused"
+        );
+    }
+    assert_eq!(
+        store.replaces().expect("read"),
+        [replacement("old", "new", false)],
+        "no row written, the row there unmarked"
+    );
+    assert_eq!(store.health(), StorageHealth::Healthy, "not degraded");
+}
+
+/// A carry sets the first mark and leaves the second as it was, set or
+/// unset. Mutation: the carry's `UPDATE` also setting `turned_off` -- the
+/// unset row reads marked.
+#[test]
+fn a_carry_leaves_the_second_mark_as_it_was() {
+    let mut store = replaced();
+    store
+        .write_replaces(&endpoint_id("b-old"), &endpoint_id("b-new"))
+        .expect("written");
+    store
+        .mark_turned_off(&endpoint_id("b-old"))
+        .expect("marked");
+    carry_list(&mut store, "old", "new", &[route(PEER_A, "a")]).expect("carried");
+    carry_list(&mut store, "b-old", "b-new", &[route(PEER_B, "b")]).expect("carried");
+    assert!(carried(&store), "the first mark set");
+    assert!(!marked(&store, "old"), "an unset second mark stays unset");
+    assert!(marked(&store, "b-old"), "a set second mark stays set");
+}
+
+/// A store that refuses writes refuses the mark and leaves the row
+/// unmarked. Mutation: the error swallowed as `Ok` -- the call answers
+/// success with the row unmarked.
+#[test]
+fn a_store_refusing_writes_refuses_the_mark() {
+    let mut store = replaced();
+    store.refuse_writes().expect("the hook runs");
+    assert!(
+        store.mark_turned_off(&endpoint_id("old")).is_err(),
+        "refused"
+    );
+    assert!(!marked(&store, "old"), "the row unmarked");
 }
 
 // ----- the read-only read (`at_rest::replaces_read_only`) -----
