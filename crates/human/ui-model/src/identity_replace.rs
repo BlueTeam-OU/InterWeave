@@ -718,13 +718,6 @@ mod tests {
         m.identity_page().unwrap()
     }
 
-    /// §5.1 and acceptance 46 (k): the first identity is offered Replace
-    /// as an added one is -- after `KeyNoNewKey`, filled tonal -- among
-    /// others and held alone, where its page is the one Your card opens
-    /// and the dialog opens over it; without a saved card name, held
-    /// alone too, it is offered none. Mutations: `!h.is_first` back in
-    /// the offer; `shows_identity()` back in it -- the first held alone
-    /// offered none.
     /// §5.1, "Where a client cannot yet finish a replacement, it does not
     /// offer one": a root that changes identities but does not say it
     /// replaces the first one (Android's, whose roster refuses it) offers
@@ -754,6 +747,13 @@ mod tests {
         }
     }
 
+    /// §5.1 and acceptance 46 (k): the first identity is offered Replace
+    /// as an added one is -- after `KeyNoNewKey`, filled tonal -- among
+    /// others and held alone, where its page is the one Your card opens
+    /// and the dialog opens over it; without a saved card name, held
+    /// alone too, it is offered none. Mutations: `!h.is_first` back in
+    /// the offer; `shows_identity()` back in it -- the first held alone
+    /// offered none.
     #[test]
     fn the_first_identity_is_offered_replace_alone_or_among_others() {
         let m = model(
