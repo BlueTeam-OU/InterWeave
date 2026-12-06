@@ -971,8 +971,9 @@ fn closed_every_one(daemon: &Counting, before: (usize, usize, usize), what: &str
 /// The identity acts' calls (`admin_call.rs`: the endpoint list, the
 /// default's change, an endpoint turned on or off; `identity_add.rs`: the
 /// add form's seed) close their connection, answered or failed.
-/// Mutations: `admin_call::closed` dropping its port; `SeedAsk`'s call
-/// dropping its port (each: a connection dropped unclosed).
+/// Mutations: `Keep::closing` dropping its port rather than closing it;
+/// `SeedAsk`'s call dropping its port rather than `keep.closing` it
+/// (each: a connection dropped unclosed).
 #[test]
 fn the_identity_acts_calls_close_their_connection_answered_or_failed() {
     let daemon = counting();
@@ -1078,7 +1079,8 @@ async fn the_facades_admin_calls_close_their_connection_answered_or_failed() {
 /// every connection opened is closed, none dropped unclosed. Mutations:
 /// the failed read handing its connection back unclosed (dropped by the
 /// tick); `close_finally` dropping the standing connection; the
-/// assertion's `closed` taken out (each: a connection dropped unclosed).
+/// assertion dropping its port rather than `keep.closing` it (each: a
+/// connection dropped unclosed).
 #[tokio::test]
 async fn the_status_reader_and_the_final_close_close_their_connection() {
     let daemon = counting();
