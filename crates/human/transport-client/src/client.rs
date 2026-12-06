@@ -49,6 +49,7 @@ use interweave_transport_api::{
     TransportIdentity,
 };
 
+use crate::admin_call::closed;
 use crate::backoff::{RECHECK, REOPEN, SEND};
 use crate::joins::{Channels, JoinError, JoinRefusal, JoinStarted, LeaveError, Membership};
 use crate::problem::{
@@ -215,7 +216,7 @@ enum Hiding {
 
 /// Assert `endpoint` unadvertised over a connection of its own holding
 /// `admin.endpoints` alone, never the standing status connection: the
-/// port is dropped with the answer, which closes it.
+/// port is closed before the answer is given, whatever the close answers.
 async fn assert_hidden<A: AdminBinding>(
     binding: &A,
     endpoint: EndpointId,
@@ -223,7 +224,8 @@ async fn assert_hidden<A: AdminBinding>(
     let admin = binding
         .admin(BTreeSet::from([AdminCapability::Endpoints]))
         .await?;
-    admin.set_endpoint_advertise(endpoint, false).await
+    let answer = admin.set_endpoint_advertise(endpoint, false).await;
+    closed(admin, answer).await
 }
 
 /// How often a healthy admin connection is asked for status.
@@ -246,9 +248,10 @@ pub const OPEN_WAIT_MS: u64 = 30_000;
 
 /// A status read on its way: the standing admin connection -- opened in
 /// it when none is held -- asked `admin.status`, and handed back beside
-/// the answer for the next read to ask on. Owned, so a tick that finds it
-/// unanswered leaves it held and returns; dropped at [`STATUS_WAIT_MS`],
-/// which closes the connection with it.
+/// a status for the next read to ask on, or closed before an error is
+/// given. Owned, so a tick that finds it unanswered leaves it held and
+/// returns; dropped at [`STATUS_WAIT_MS`] with the connection, whose
+/// budget slot is then kept for the budget's close wait.
 type Reading<P> =
     Pin<Box<dyn Future<Output = (Option<P>, Result<AdminStatus, TransportError>)> + Send>>;
 
@@ -257,7 +260,9 @@ type Reading<P> =
 type ReadStatus<P> = Box<dyn Fn(Option<P>) -> Reading<P> + Send + Sync>;
 
 /// The status reader over `binding`: each read asks on the connection it
-/// is given, or opens one holding `admin.status` alone.
+/// is given, or opens one holding `admin.status` alone. A read that
+/// answered hands the connection back to be held; one that failed closes
+/// it before it answers, and the next read opens anew.
 fn status_reader<A: AssertingBinding>(binding: &Arc<A>) -> ReadStatus<A::Admin> {
     let binding = Arc::clone(binding);
     Box::new(move |held| {
@@ -274,7 +279,10 @@ fn status_reader<A: AssertingBinding>(binding: &Arc<A>) -> ReadStatus<A::Admin> 
                 },
             };
             let answer = admin.status().await;
-            (Some(admin), answer)
+            if answer.is_ok() {
+                return (Some(admin), answer);
+            }
+            closed(admin, (None, answer)).await
         })
     })
 }
@@ -1249,7 +1257,8 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
     /// `Internal`.
     pub async fn identity_trust(&self) -> Result<TrustList, TrustProblem> {
         let port = self.identity_trust_port().await?;
-        let (_, rows) = port.read().await;
+        let (port, rows) = port.read().await;
+        port.close().await;
         Ok(self.trust_list(rows.map_err(classify_trust)?))
     }
 
@@ -1275,8 +1284,12 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
             .await
             .map_err(TrustSetFailure::NotMade)?;
         let (port, change) = port.set(peer, allowed).await;
-        trust_set_answer(change)?;
-        let (_, rows) = port.read().await;
+        if let Err(failure) = trust_set_answer(change) {
+            port.close().await;
+            return Err(failure);
+        }
+        let (port, rows) = port.read().await;
+        port.close().await;
         let rows = rows.map_err(|error| TrustSetFailure::MadeNotReadBack(classify_trust(error)))?;
         Ok(self.trust_list(rows))
     }
@@ -1309,7 +1322,8 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
     /// The failure's class.
     pub async fn addresses(&self) -> Result<AddressList, AddressProblem> {
         let admin = self.peers_port().await?;
-        address_list(admin.bootstrap_addresses().await)
+        let answer = admin.bootstrap_addresses().await;
+        closed(admin, address_list(answer)).await
     }
 
     /// Add `address` as typed, then read the list back. The runtime
@@ -1355,13 +1369,17 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
             .peers_port()
             .await
             .map_err(AddressChangeFailure::NotMade)?;
-        let change = admin
-            .add_bootstrap_addresses(lines.clone())
-            .await
-            .map_err(change_failure)?;
-        let outcome = lines_outcome(change, &lines);
-        let list = address_list(admin.bootstrap_addresses().await);
-        Ok(AddressAnswer { outcome, list })
+        let answer = async {
+            let change = admin
+                .add_bootstrap_addresses(lines.clone())
+                .await
+                .map_err(change_failure)?;
+            let outcome = lines_outcome(change, &lines);
+            let list = address_list(admin.bootstrap_addresses().await);
+            Ok(AddressAnswer { outcome, list })
+        }
+        .await;
+        closed(admin, answer).await
     }
 
     /// This device's own addresses for the show screen (ADR-0062 decision
@@ -1372,7 +1390,8 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
     /// The failure's class: `Incompatible` below 2.8, nothing sent.
     pub async fn own_addresses(&self) -> Result<ShowAddresses, AddressProblem> {
         let admin = self.peers_port().await?;
-        own_address_list(admin.own_addresses().await)
+        let answer = admin.own_addresses().await;
+        closed(admin, own_address_list(answer)).await
     }
 
     /// Remove `address`, then read the list back. A configuration entry
@@ -1396,14 +1415,18 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
             .peers_port()
             .await
             .map_err(AddressChangeFailure::NotMade)?;
-        let change = if add {
-            admin.add_bootstrap_address(address).await
-        } else {
-            admin.remove_bootstrap_address(address).await
-        };
-        let outcome = line_outcome(&change.map_err(change_failure)?);
-        let list = address_list(admin.bootstrap_addresses().await);
-        Ok(AddressAnswer { outcome, list })
+        let answer = async {
+            let change = if add {
+                admin.add_bootstrap_address(address).await
+            } else {
+                admin.remove_bootstrap_address(address).await
+            };
+            let outcome = line_outcome(&change.map_err(change_failure)?);
+            let list = address_list(admin.bootstrap_addresses().await);
+            Ok(AddressAnswer { outcome, list })
+        }
+        .await;
+        closed(admin, answer).await
     }
 
     /// [`Self::identity_trust`] as an owned act, held across the caller's
@@ -1746,7 +1769,9 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
         let _ = self.finish_opening(remainder).await;
         let _ = self.close_session(None, remainder).await;
         self.reading = None;
-        self.admin = None;
+        if let Some(admin) = self.admin.take() {
+            let _ = admin.close().await;
+        }
         self.set_state(SessionState::Closed);
     }
 
@@ -2044,7 +2069,7 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
             return;
         };
         self.reading = None;
-        // A read that failed drops its connection; the next opens anew.
+        // A read that failed closed its connection; the next opens anew.
         let Ok(status) = answer else {
             self.admin_failed(now);
             return;

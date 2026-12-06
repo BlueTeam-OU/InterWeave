@@ -604,12 +604,15 @@ fn one_status_port_stands_and_a_second_reads_transiently() {
 
 /// The facade's own status reader at a budget of one: it reads status,
 /// and between reads holds no connection, so another call of the same
-/// client opens at once. Mutation: as above, a status port allowed to
-/// stand at one (a connection held between reads).
+/// client opens at once, however long the budget's close wait: each
+/// read's connection was closed, not dropped. Mutations: as above, a
+/// status port allowed to stand at one (a connection held between
+/// reads); a transient connection dropped rather than closed (its slot
+/// held for the close wait, so the other call waits).
 #[tokio::test]
 async fn the_clients_status_reader_at_one_holds_no_connection_between_reads() {
     let daemon = counting();
-    let budget = AdminBudget::new(daemon.clone(), 1, NO_CLOSE_WAIT);
+    let budget = AdminBudget::new(daemon.clone(), 1, Duration::from_secs(600));
     let mut client = TransportClient::new(
         daemon.node.clone(),
         budget.clone(),
@@ -870,4 +873,118 @@ fn the_identity_acts_calls_close_their_connection_answered_or_failed() {
         );
         closed_every_one(&daemon, before, &format!("seed, failing {fail}"));
     }
+}
+
+fn client_over(daemon: &Counting) -> TransportClient<FakeNode, Counting> {
+    TransportClient::new(
+        daemon.node.clone(),
+        daemon.clone(),
+        HumanStore::open_in_memory(&human(), StoreOptions::default()).expect("store"),
+        ClientConfig {
+            client_kind: "human-client".to_owned(),
+            endpoints: vec![human()],
+            channels: Vec::new(),
+            max_payload_bytes: 49_152,
+        },
+        Box::new(|| 1_786_600_000_000),
+        0,
+    )
+    .expect("an empty store")
+}
+
+fn stranger() -> TransportIdentity {
+    ProfileIdentity::generate()
+        .transport_identity()
+        .expect("peer id")
+}
+
+const ADDRESS: &str = "/ip4/203.0.113.7/tcp/4001";
+const ANOTHER: &str = "/ip4/203.0.113.8/tcp/4001";
+
+/// The facade's awaited admin calls -- the address list, the own
+/// addresses, an address added, several added, one removed, the trust
+/// read and its change -- close their connection, answered or failed.
+/// Mutation: each call's `closed` (or the trust port's close) taken out
+/// (a connection dropped unclosed).
+#[tokio::test]
+async fn the_facades_admin_calls_close_their_connection_answered_or_failed() {
+    let daemon = counting();
+    let client = client_over(&daemon);
+    for fail in [false, true] {
+        daemon.count.fail_calls.store(fail, Ordering::SeqCst);
+        let before = ends(&daemon);
+        assert_eq!(client.addresses().await.is_ok(), !fail);
+        closed_every_one(&daemon, before, &format!("addresses, failing {fail}"));
+        let before = ends(&daemon);
+        assert_eq!(client.own_addresses().await.is_ok(), !fail);
+        closed_every_one(&daemon, before, &format!("own, failing {fail}"));
+        let before = ends(&daemon);
+        let _ = client.add_address(ADDRESS.to_owned()).await;
+        closed_every_one(&daemon, before, &format!("add one, failing {fail}"));
+        let before = ends(&daemon);
+        let _ = client
+            .add_addresses(vec![ADDRESS.to_owned(), ANOTHER.to_owned()])
+            .await;
+        closed_every_one(&daemon, before, &format!("add two, failing {fail}"));
+        let before = ends(&daemon);
+        let _ = client.remove_address(ADDRESS.to_owned()).await;
+        closed_every_one(&daemon, before, &format!("remove, failing {fail}"));
+        let before = ends(&daemon);
+        assert_eq!(client.identity_trust().await.is_ok(), !fail);
+        closed_every_one(&daemon, before, &format!("trust, failing {fail}"));
+        let before = ends(&daemon);
+        assert_eq!(
+            client.set_identity_trust(stranger(), true).await.is_ok(),
+            !fail
+        );
+        closed_every_one(&daemon, before, &format!("trust set, failing {fail}"));
+    }
+}
+
+/// The facade's status reader and its final close: a read that failed
+/// closes the connection it asked on before the next read opens anew,
+/// and the final close closes the standing connection it holds; the
+/// advertise assertion before the lease closes its own. Over the run,
+/// every connection opened is closed, none dropped unclosed. Mutations:
+/// the failed read handing its connection back unclosed (dropped by the
+/// tick); `close_finally` dropping the standing connection; the
+/// assertion's `closed` taken out (each: a connection dropped unclosed).
+#[tokio::test]
+async fn the_status_reader_and_the_final_close_close_their_connection() {
+    let daemon = counting();
+    let mut client = client_over(&daemon);
+    let mut now = 0;
+    while client.connectivity() == Connectivity::Unknown {
+        client.tick(now).await;
+        now += 100;
+        assert!(now < 10_000, "status read");
+    }
+    assert!(
+        daemon.asked().contains(&endpoints()),
+        "the premise: the advertise assertion was made"
+    );
+    assert_eq!(daemon.live(), 1, "the premise: a status connection stands");
+    daemon.count.fail_calls.store(true, Ordering::SeqCst);
+    let before = ends(&daemon);
+    while client.connectivity() != Connectivity::Unknown {
+        client.tick(now).await;
+        now += 100;
+        assert!(now < 60_000, "a failed status read");
+    }
+    let (_, closed, unclosed) = ends(&daemon);
+    assert!(closed > before.1, "the failed read closed its connection");
+    assert_eq!(unclosed, before.2, "none dropped unclosed");
+    assert_eq!(daemon.live(), 0, "no status connection is held");
+    daemon.count.fail_calls.store(false, Ordering::SeqCst);
+    while client.connectivity() == Connectivity::Unknown {
+        client.tick(now).await;
+        now += 100;
+        assert!(now < 120_000, "status read again");
+    }
+    assert_eq!(daemon.live(), 1, "the premise: a status connection stands");
+    client.close().await;
+    let (opened, closed, unclosed) = ends(&daemon);
+    assert_eq!(daemon.live(), 0, "the final close closed it");
+    assert_eq!(closed, opened, "every connection opened was closed");
+    assert_eq!(unclosed, 0, "none dropped unclosed");
 }
