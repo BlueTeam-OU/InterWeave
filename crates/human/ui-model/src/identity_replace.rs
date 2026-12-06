@@ -200,11 +200,13 @@ pub struct ReplaceBlockView {
     /// replacing form: under the actions, before [`Self::after`]; the
     /// block's last line where it draws neither action, or no `after`
     /// (§5.4, "Refused before step 1"). A text line, never a Tab stop,
-    /// that takes focus as it shows (§8).
+    /// that takes focus as it shows (§8; the view's
+    /// `a_refusal_draws_its_line_under_the_action_and_focuses_it`).
     pub refused: Option<BlockLine>,
     /// The line under the actions: `KeyReplaceFailed`,
     /// `KeyReplaceUnknown` or `KeyReplacedByUnknown`. Never
-    /// `KeyReplaceFailed` beside [`Self::refused`], which takes its place.
+    /// `KeyReplaceFailed` beside [`Self::refused`], which takes its place
+    /// (`a_refusal_shows_its_line_and_focuses_it`).
     pub after: Option<BlockLine>,
 }
 

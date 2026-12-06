@@ -2389,7 +2389,8 @@ impl Identities {
         self.change.replace_page = Some(key.clone());
         // The next press of Replace or Finish replacing removes
         // `KeyReplaceRefused` before it runs: gone as the dialog opens,
-        // and never under `KeyReplacing` (identity-key §5.4).
+        // and never under `KeyReplacing` (identity-key §5.4;
+        // `a_refusal_line_goes_with_the_next_press_a_standing_or_the_page`).
         if matches!(
             action.kind,
             ReplaceActionKind::Replace | ReplaceActionKind::Finish
