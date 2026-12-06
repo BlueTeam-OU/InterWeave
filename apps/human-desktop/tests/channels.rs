@@ -31,6 +31,7 @@ mod common;
 
 use std::cell::RefCell;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use changes::{Device, human};
@@ -84,6 +85,9 @@ struct Desk {
     app: Window,
     device: Device,
     faults: Arc<StoreFaults>,
+    /// How many times the facade thread asked the window for a turn:
+    /// the only thing that wakes a quiet window.
+    wakes: Arc<AtomicUsize>,
 }
 
 impl Desk {
@@ -98,8 +102,17 @@ impl Desk {
             .expect("held")
             .lay_store_faults(Arc::clone(&faults));
         LINES.with(|lines| lines.borrow_mut().clear());
-        let thread = FacadeThread::spawn(move || Ok(roster), || Ok(true), Arc::new(|| {}), |_| {})
-            .expect("the facade thread");
+        let wakes = Arc::new(AtomicUsize::new(0));
+        let woken = Arc::clone(&wakes);
+        let thread = FacadeThread::spawn(
+            move || Ok(roster),
+            || Ok(true),
+            Arc::new(move || {
+                woken.fetch_add(1, Ordering::SeqCst);
+            }),
+            |_| {},
+        )
+        .expect("the facade thread");
         thread_local! {
             static PLATFORM: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
         }
@@ -115,6 +128,7 @@ impl Desk {
             app,
             device,
             faults,
+            wakes,
         };
         let held = added + 1;
         desk.until("every identity leased and its channels told", |d| {
@@ -355,6 +369,62 @@ fn a_switch_shows_the_other_identitys_channels_and_none_of_this_ones() {
         desk.rows()
     );
     no_line_names(&["alphaone", "betatwo"]);
+    desk.close();
+}
+
+/// A Leave's acts are made by the turn (the view's channel input, taken
+/// there), not ahead of it, and the window pumps only when something wakes
+/// it: the press's own pump must hand them to the facade thread. Driven as
+/// a quiet window is: Leave channel pressed, then a pump only on the facade
+/// thread's wake -- its answer with the counts opens the dialog; Leave
+/// pressed, then no pump at all -- the stored join is deleted and the
+/// session leaves. The other cases here pump in a loop (`Desk::until`),
+/// whose next pump takes what the last one's turn left, so they cannot see
+/// it. Mutation: the pump not taking the change acts after its turn --
+/// no wake comes, and the Leave is never carried out.
+#[test]
+fn a_leave_pressed_reaches_the_facade_in_the_same_pump() {
+    let news = ch("quietleave");
+    let mut desk = Desk::open(0, |device| {
+        device
+            .open(StoreOptions::default())
+            .add_channel_join(&news, 1)
+            .expect("a row");
+    });
+    desk.until("listed", |d| {
+        d.rows().iter().any(|r| r.contains("#quietleave"))
+    });
+    desk.open_channel(&news);
+    desk.window().invoke_open_overflow_menu();
+    desk.turn();
+
+    // Leave channel, one pump; then pumps only as the facade wakes it.
+    let mut seen = desk.wakes.load(Ordering::SeqCst);
+    desk.press(text(UiText::LeaveChannel));
+    let wait = common::Wait::on("the Leave dialog opened by the facade's wake alone");
+    while !desk.window().get_leave_dialog().open {
+        wait.check_showing(|| format!("wakes {seen}, log {:?}", lines()));
+        let now = desk.wakes.load(Ordering::SeqCst);
+        if now > seen {
+            seen = now;
+            desk.app.pump();
+        } else {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    // Leave, one pump; then none: the facade carries it out unwoken.
+    desk.press(text(UiText::LeaveAction));
+    let wait = common::Wait::on("the Leave carried out with no pump after the press's");
+    while !(desk.joined(&human()).is_empty()
+        && desk.asked(&human()).1.contains(&"quietleave".to_owned()))
+    {
+        wait.check_showing(|| format!("joined {:?}, log {:?}", desk.joined(&human()), lines()));
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let left = format!("Left {}", drawn_channel(&news));
+    desk.until("ConfirmLeft", |d| d.snack() == left);
+    no_line_names(&["quietleave"]);
     desk.close();
 }
 
