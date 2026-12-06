@@ -63,6 +63,11 @@ struct Count {
     /// While set, every call on an open port answers `BackendUnavailable`
     /// (its close still answers).
     fail_calls: AtomicBool,
+    /// Calls made on open ports, counted from zero.
+    calls: AtomicUsize,
+    /// When set, every call from this one on (by `calls`) answers
+    /// `BackendUnavailable`, as `fail_calls` does.
+    fail_from: Mutex<Option<usize>>,
 }
 
 /// The fake node's admin side, counted.
@@ -97,7 +102,9 @@ struct Port {
 impl Port {
     /// A call's first step: refused while the daemon fails calls.
     fn answering(&self) -> Result<(), TransportError> {
-        if self.count.fail_calls.load(Ordering::SeqCst) {
+        let call = self.count.calls.fetch_add(1, Ordering::SeqCst);
+        let from = *self.count.fail_from.lock().unwrap();
+        if self.count.fail_calls.load(Ordering::SeqCst) || from.is_some_and(|from| call >= from) {
             return Err(TransportError::BackendUnavailable);
         }
         Ok(())
@@ -1042,10 +1049,11 @@ fn the_settings_acts_close_their_connection_answered_or_failed() {
 
 /// A Replace's trust copy and the read of the other identities close
 /// their one connection, however the copy ends: copied with nothing to
-/// write, copied after its last write, stopped by a failed read; and
-/// the read answered or failed. Mutations: the plan's, the last write's
-/// or the failed read's close taken out; the others' read's close taken
-/// out (a connection dropped unclosed).
+/// write, copied after its last write, stopped by the old identity's
+/// failed read, stopped by the new identity's failed read after the old
+/// one's answered; and the read answered or failed. Mutations: the
+/// plan's, the last write's or either failed read's close taken out; the
+/// others' read's close taken out (a connection dropped unclosed).
 #[test]
 fn a_trust_copy_and_the_others_read_close_their_connection_however_they_end() {
     let config = |endpoints| FakeConfig {
@@ -1108,6 +1116,24 @@ fn a_trust_copy_and_the_others_read_close_their_connection_however_they_end() {
         "{stopped:?}"
     );
     closed_every_one(&daemon, before, "stopped by a failed read");
+
+    // The old identity's two reads answer, the new one's first fails.
+    daemon.count.fail_calls.store(false, Ordering::SeqCst);
+    daemon.count.calls.store(0, Ordering::SeqCst);
+    *daemon.count.fail_from.lock().unwrap() = Some(2);
+    let before = ends(&daemon);
+    let stopped = TrustCopy::new(&binding, human(), human(), None, 0).poll(0);
+    assert!(
+        matches!(stopped, Some(CopyEnd::Stopped { .. })),
+        "{stopped:?}"
+    );
+    assert_eq!(
+        daemon.count.calls.load(Ordering::SeqCst),
+        3,
+        "the premise: the old identity read, the new one's read failed"
+    );
+    closed_every_one(&daemon, before, "stopped by the new identity's failed read");
+    *daemon.count.fail_from.lock().unwrap() = None;
 
     for fail in [false, true] {
         daemon.count.fail_calls.store(fail, Ordering::SeqCst);
