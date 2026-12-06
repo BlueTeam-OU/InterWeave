@@ -824,13 +824,17 @@ impl Root {
             log("an identity add found no running network service");
         }
         // After the form's acts, as the desktop's pump takes them: what
-        // changes an identity (app-core's `IdentityAct`), stamped by the hub with the press's moment. One no facade took
-        // is dropped, said below by class.
+        // changes an identity (app-core's `IdentityAct`), stamped by the
+        // hub with the press's moment. One no facade took is dropped,
+        // said by class. The acts the turn itself makes (a channel's
+        // Leave) the rules' turn hands over after it, in this same turn.
         let _ = self
             .side
             .take_identity_change_acts(|act| hub.identity_act(act));
         let held = crate::onboard::held_start().is_some();
-        let turned = rules().turn(&mut self.side, held, opened, now);
+        let turned = rules().turn(&mut self.side, held, opened, now, |act| {
+            hub.identity_act(act)
+        });
         if turned.started {
             #[cfg(feature = "ui-trace")]
             log(&interweave_human_ui_slint::start_line(
