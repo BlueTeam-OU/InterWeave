@@ -357,9 +357,11 @@ fn the_budget_follows_the_profiles_limit() {
 /// A held port's close awaits the close of the port it holds and answers
 /// what that close answered, and its slot is given back only after: while
 /// the held port's close runs, an open waits for the one slot. A
-/// transient port's close answers `Ok` and closes nothing. Mutation: the
-/// trait's default close (`Ok` at once, the held port's close never
-/// asked).
+/// transient port's close answers `Ok` and closes nothing once its first
+/// read took the opening's connection, and closes that connection when
+/// no read has. Mutations: the trait's default close (`Ok` at once, the
+/// held port's close never asked); a transient port's close closing
+/// nothing whatever it holds (the unread one's count falls short).
 #[tokio::test]
 async fn a_held_ports_close_awaits_the_port_it_holds() {
     let daemon = counting();
@@ -387,19 +389,28 @@ async fn a_held_ports_close_awaits_the_port_it_holds() {
     let budget = AdminBudget::new(daemon.clone(), 2, NO_CLOSE_WAIT);
     let standing = budget.admin(status()).await.expect("the standing port");
     let transient = budget.admin(status()).await.expect("a transient port");
+    transient.status().await.expect("its first read");
     let before = daemon.count.closes.load(Ordering::SeqCst);
     assert_eq!(transient.close().await, Ok(()));
     assert_eq!(
         daemon.count.closes.load(Ordering::SeqCst),
         before,
-        "a transient port closes nothing"
+        "a transient port closes nothing after its first read"
+    );
+    let unread = budget.admin(status()).await.expect("a transient port");
+    let before = daemon.count.closes.load(Ordering::SeqCst);
+    assert_eq!(unread.close().await, Ok(()));
+    assert_eq!(
+        daemon.count.closes.load(Ordering::SeqCst),
+        before + 1,
+        "one closed before any read closes the opening's connection"
     );
     assert_eq!(
         standing.close().await,
         Ok(()),
         "the control: a held one does"
     );
-    assert_eq!(daemon.count.closes.load(Ordering::SeqCst), before + 1);
+    assert_eq!(daemon.count.closes.load(Ordering::SeqCst), before + 2);
 }
 
 /// Many opens at once, each holding its port across several polls: no
@@ -542,10 +553,11 @@ fn a_failed_open_gives_its_slot_back() {
 }
 
 /// At a budget of one the status port holds no slot between reads: its
-/// opening hands back a port whose connection is closed already, another
-/// call opens meanwhile, and a read waits for that call's slot, then
-/// opens, asks and closes. Mutation: a status port allowed to stand at a
-/// budget of one (the other call waits, and a connection stays open).
+/// opening keeps its connection for the first read, which asks on it and
+/// closes it; then another call opens meanwhile, and a later read waits
+/// for that call's slot, then opens, asks and closes. Mutation: a status
+/// port allowed to stand at a budget of one (the other call waits, and a
+/// connection stays open).
 #[test]
 fn at_one_the_status_port_holds_no_slot_between_reads() {
     let daemon = counting();
@@ -555,6 +567,13 @@ fn at_one_the_status_port_holds_no_slot_between_reads() {
         .expect("a free slot")
         .expect("opened");
     assert_eq!(reader.port().capabilities(), &status(), "its own identity");
+    assert_eq!(daemon.live(), 1, "the opening's connection kept for a read");
+    reader
+        .status()
+        .now_or_never()
+        .expect("asked on the kept connection, no slot waited for")
+        .expect("answered");
+    assert_eq!(daemon.opened(), 1, "the first read opened nothing");
     assert_eq!(daemon.live(), 0, "no connection held between reads");
     let other = open(&budget, endpoints())
         .now_or_never()
@@ -598,7 +617,13 @@ fn one_status_port_stands_and_a_second_reads_transiently() {
         .now_or_never()
         .expect("a free slot")
         .expect("opened");
-    assert_eq!(daemon.live(), 1, "the second holds none");
+    assert_eq!(daemon.live(), 2, "the second's opening kept for its read");
+    second
+        .status()
+        .now_or_never()
+        .expect("asked on the kept connection")
+        .expect("answered");
+    assert_eq!(daemon.live(), 1, "the second holds none between reads");
     let other = open(&budget, endpoints())
         .now_or_never()
         .expect("the last slot is the others'")
@@ -613,10 +638,14 @@ fn one_status_port_stands_and_a_second_reads_transiently() {
     assert_eq!(daemon.live(), 1, "the second read closed with its answer");
     drop(standing);
     assert_eq!(daemon.live(), 0);
-    let _next = open(&budget, status())
+    let next = open(&budget, status())
         .now_or_never()
         .expect("a free slot")
         .expect("opened");
+    next.status()
+        .now_or_never()
+        .expect("answered")
+        .expect("answered");
     assert_eq!(daemon.live(), 1, "the next stands once the first is gone");
 }
 
@@ -740,11 +769,13 @@ async fn a_port_dropped_unclosed_holds_its_slot_for_the_close_wait() {
     let dropped = Instant::now();
     drop(standing);
     let during = budget.admin(status()).await.expect("opened in the wait");
+    during.status().await.expect("its first read");
     assert!(dropped.elapsed() < CLOSE_WAIT, "the premise: in the wait");
     assert_eq!(daemon.live(), 0, "the mark is kept: this one is transient");
     drop(during);
     tokio::time::sleep(CLOSE_WAIT * 2).await;
     let after = budget.admin(status()).await.expect("opened after the wait");
+    after.status().await.expect("its first read");
     assert_eq!(daemon.live(), 1, "the mark given back with the slot");
     assert_eq!(after.close().await, Ok(()));
 }
@@ -778,21 +809,26 @@ async fn a_completed_close_gives_the_slot_back_at_once() {
 }
 
 /// A transient status port closes every connection it opens -- the one
-/// its opening opens to answer its identity, and each read's -- and,
-/// the close answered, gives the slot back at once, however long the
-/// close wait. Mutations: the opening's port dropped rather than
-/// closed; the read's port dropped rather than closed (in both, the
-/// close count falls short and the next open waits out the close wait).
+/// its opening opens to answer its identity, which its first read asks
+/// on, and each later read's -- and, the close answered, gives the slot
+/// back at once, however long the close wait. One dropped before any
+/// read drops the opening's connection, its slot kept for the close
+/// wait. Mutations: the first read's port dropped rather than closed;
+/// a later read's port dropped rather than closed (in both, the close
+/// count falls short and the next open waits out the close wait).
 #[tokio::test]
 async fn a_transient_port_closes_what_it_opens() {
     let daemon = counting();
     let budget = AdminBudget::new(daemon.clone(), 1, Duration::from_secs(600));
     let reader = budget.admin(status()).await.expect("opened");
     assert_eq!(daemon.opened(), 1);
+    assert_eq!(daemon.count.closes.load(Ordering::SeqCst), 0);
+    reader.status().await.expect("answered");
+    assert_eq!(daemon.opened(), 1, "the first read asks on the opening's");
     assert_eq!(
         daemon.count.closes.load(Ordering::SeqCst),
         1,
-        "the opening's connection closed"
+        "the opening's connection closed with the first read"
     );
     let other = open(&budget, endpoints())
         .now_or_never()
@@ -804,25 +840,33 @@ async fn a_transient_port_closes_what_it_opens() {
     assert_eq!(
         daemon.count.closes.load(Ordering::SeqCst),
         3,
-        "the read's connection closed"
+        "the later read's connection closed"
     );
     let other = open(&budget, endpoints())
         .now_or_never()
         .expect("the slot is free at once after the read")
         .expect("opened");
     assert_eq!(other.close().await, Ok(()));
+
+    let unread = budget.admin(status()).await.expect("opened");
+    drop(unread);
+    assert!(
+        open(&budget, endpoints()).now_or_never().is_none(),
+        "dropped before any read: its slot kept for the close wait"
+    );
 }
 
 /// The budget's own closes are not waited for: a transient status port's
-/// opening and its read each answer as soon as they have their answer,
-/// against a daemon that never ends a closed stream, and the slot stays
-/// with the parked close -- not lent while its connection is open. The
-/// facade's status reader at a budget of one, whose read's close never
-/// answers, reads connectivity inside its bound. Mutations: the
-/// opening's close awaited in line (it never answers); the read's close
-/// awaited in line (the read never answers, connectivity stays
-/// unknown); the parked close's slot given back at once (the waiter
-/// opens).
+/// first read asks on the opening's connection and answers as soon as
+/// the daemon has, against a daemon that never ends a closed stream, and
+/// the slot stays with the parked close -- not lent while its connection
+/// is open. The facade's status reader at a budget of one, whose first
+/// read's close never answers, reads connectivity inside its bound.
+/// Mutations: the opening's close parked and the first read opening a
+/// connection of its own (it waits for the parked close's slot, and
+/// connectivity stays unknown); the read's close awaited in line (the
+/// read never answers); the parked close's slot given back at once (the
+/// waiter opens).
 #[tokio::test]
 async fn a_transient_status_read_answers_before_its_close_does() {
     let daemon = counting();
@@ -831,8 +875,13 @@ async fn a_transient_status_read_answers_before_its_close_does() {
     let budget = AdminBudget::new(daemon.clone(), 1, Duration::from_secs(600));
     let reader = open(&budget, status())
         .now_or_never()
-        .expect("answered with its close parked")
+        .expect("a free slot")
         .expect("opened");
+    reader
+        .status()
+        .now_or_never()
+        .expect("answered with its close parked")
+        .expect("answered");
     assert_eq!(
         daemon.count.closes.load(Ordering::SeqCst),
         1,
@@ -852,9 +901,9 @@ async fn a_transient_status_read_answers_before_its_close_does() {
 
     let daemon = counting();
     *daemon.count.hold_close.lock().unwrap() = Some(Arc::clone(&never));
-    // Closes in order: the advertise assertion's, the status port's
-    // opening's, then the read's -- held from there on.
-    daemon.count.hold_from.store(2, Ordering::SeqCst);
+    // Closes in order: the advertise assertion's, then the first read's
+    // on the opening's connection -- held from there on.
+    daemon.count.hold_from.store(1, Ordering::SeqCst);
     let budget = AdminBudget::new(daemon.clone(), 1, Duration::from_secs(600));
     let mut client = TransportClient::new(
         daemon.node.clone(),
@@ -882,7 +931,7 @@ async fn a_transient_status_read_answers_before_its_close_does() {
     );
     assert_eq!(
         daemon.count.closes.load(Ordering::SeqCst),
-        3,
+        2,
         "the premise: the read's close was asked, and never answers"
     );
 }

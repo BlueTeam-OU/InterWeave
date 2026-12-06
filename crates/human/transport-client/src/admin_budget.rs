@@ -43,19 +43,27 @@
 //! (`at_one_the_status_port_holds_no_slot_between_reads`,
 //! `the_clients_status_reader_at_one_holds_no_connection_between_reads`).
 //! At a budget of one the opening of a status-only port still opens a
-//! connection, to answer the port's identity, and closes it: its first
-//! read opens another. Both close the connection they opened under its
-//! slot (`a_transient_port_closes_what_it_opens`).
+//! connection, to answer the port's identity, and keeps it, under its
+//! slot, for the port's first read: one slot and one connection serve the
+//! opening and that read. Each later read opens a connection of its own.
+//! Every read closes the connection it asked on
+//! (`a_transient_port_closes_what_it_opens`); a transient port dropped
+//! before its first read drops the connection it kept, its slot
+//! following [`Held`]'s drop.
 //!
-//! Those two closes are the budget's own, and neither the opening nor
-//! the read waits for its close: each answers as soon as it has its
-//! answer, so a daemon slow to end a closed stream does not hold a status
-//! read past its caller's bound
-//! (`a_transient_status_read_answers_before_its_close_does`). The close is
-//! parked in the gate still holding its slot, which it gives back when it
-//! answers; a parked close is driven by whoever asks for a slot -- each
-//! waiter polls the parked closes with its own waker before it looks at
-//! the queue, and parking one wakes every waiter so each does
+//! Those closes are the budget's own, and a read does not wait for its
+//! close: it answers as soon as the daemon has. So the FIRST read of a
+//! transient port, which asks on the opening's connection and needs no
+//! slot of its own, answers inside its caller's bound against a daemon
+//! that never ends a closed stream
+//! (`a_transient_status_read_answers_before_its_close_does`). A LATER read
+//! needs the slot the earlier read's close still holds, and waits until
+//! that close gives it back.
+//!
+//! The close is parked in the gate still holding its slot, which it gives
+//! back when it answers; a parked close is driven by whoever asks for a
+//! slot -- each waiter polls the parked closes with its own waker before
+//! it looks at the queue, and parking one wakes every waiter so each does
 //! (`a_waiter_behind_a_parked_close_gets_the_slot_when_it_answers`). Over
 //! IPC a parked close the daemon never answers ends at the port's own
 //! close wait once polled. A [`BudgetedPort`]'s own close is not parked:
@@ -451,13 +459,16 @@ where
             let transient = status_only && standing.is_none();
             let held = Held::new(port, slot, standing);
             if transient {
-                // Transient: the identity kept and the port handed out
-                // holding nothing; its connection's close parked under
-                // its slot, which it gives back when it answers.
+                // Transient: the opening's connection kept, under its
+                // slot, for the port's first read.
                 let local = held.local.clone();
-                park(&gate, held).await;
                 return Ok(BudgetedPort {
-                    kind: Kind::Transient { local, inner, gate },
+                    kind: Kind::Transient {
+                        local,
+                        inner,
+                        gate,
+                        first: Mutex::new(Some(held)),
+                    },
                 });
             }
             Ok(BudgetedPort {
@@ -524,11 +535,16 @@ impl<P> Drop for Held<P> {
 
 enum Kind<A: AdminBinding> {
     Held(Held<A::Admin>),
-    /// A status-only port holding no connection: each read opens one.
+    /// A status-only port holding no connection between reads: its first
+    /// read asks on the opening's connection, kept for it, and each later
+    /// read opens one of its own.
     Transient {
         local: LocalAdminPort,
         inner: Arc<A>,
         gate: Arc<Gate>,
+        /// The opening's connection and its slot, until the first read
+        /// takes them.
+        first: Mutex<Option<Held<A::Admin>>>,
     },
 }
 
@@ -552,19 +568,28 @@ async fn park<P: AdminPort + Send + 'static>(gate: &Gate, held: Held<P>) {
     .await;
 }
 
-/// One status read on a connection of its own, under a slot; its close
+/// One status read, on `first` -- the opening's connection, kept for the
+/// first read -- or on a connection of its own under a slot; its close
 /// parked ([`park`]), so the read answers as soon as the daemon has.
 /// Dropped before then, the slot follows [`Held`]'s drop.
-async fn read_status_once<A>(inner: Arc<A>, gate: Arc<Gate>) -> Result<AdminStatus, TransportError>
+async fn read_status_once<A>(
+    inner: Arc<A>,
+    gate: Arc<Gate>,
+    first: Option<Held<A::Admin>>,
+) -> Result<AdminStatus, TransportError>
 where
     A: AdminBinding + Send + Sync,
     A::Admin: Send + 'static,
 {
-    let slot = Gate::acquire(&gate).await;
-    let port = inner
-        .admin(BTreeSet::from([AdminCapability::Status]))
-        .await?;
-    let held = Held::new(port, slot, None);
+    let held = if let Some(held) = first {
+        held
+    } else {
+        let slot = Gate::acquire(&gate).await;
+        let port = inner
+            .admin(BTreeSet::from([AdminCapability::Status]))
+            .await?;
+        Held::new(port, slot, None)
+    };
     let answer = match held.port() {
         Some(port) => port.status().await,
         None => Err(TransportError::BackendUnavailable),
@@ -612,12 +637,18 @@ where
     /// lends a place the daemon may still count (`LOCAL-CLIENT.md` §5,
     /// A 2026-12-02; `a_held_ports_close_awaits_the_port_it_holds`); a
     /// close dropped before it answered gives it back after the close
-    /// wait ([`Closing`]). A transient port holds no connection: `Ok` at
-    /// once.
+    /// wait ([`Closing`]). A transient port closes the opening's
+    /// connection if no read has taken it, as a held one does, and
+    /// otherwise holds none: `Ok` at once.
     async fn close(self) -> Result<(), TransportError> {
         match self.kind {
             Kind::Held(held) => held.close().await,
-            Kind::Transient { .. } => Ok(()),
+            Kind::Transient { first, .. } => {
+                match first.into_inner().unwrap_or_else(PoisonError::into_inner) {
+                    Some(held) => held.close().await,
+                    None => Ok(()),
+                }
+            }
         }
     }
 
@@ -627,8 +658,11 @@ where
                 Some(port) => Either::Left(port.status()),
                 None => Either::Right(std::future::ready(Err(TransportError::BackendUnavailable))),
             }),
-            Kind::Transient { inner, gate, .. } => {
-                Either::Right(read_status_once(Arc::clone(inner), Arc::clone(gate)))
+            Kind::Transient {
+                inner, gate, first, ..
+            } => {
+                let first = first.lock().unwrap_or_else(PoisonError::into_inner).take();
+                Either::Right(read_status_once(Arc::clone(inner), Arc::clone(gate), first))
             }
         }
     }
