@@ -1657,7 +1657,11 @@ pub(crate) async fn listen<
                 read.push(row);
             }
         }
-        if !read.is_empty() || !decline.is_empty() {
+        // Reads and declines queued this turn: the next step carries them
+        // out, and listen never ends before it has
+        // (`a_printed_message_is_read_before_listen_ends`).
+        let owed = !read.is_empty() || !decline.is_empty();
+        if owed {
             let intents: Vec<ViewEvent> = read
                 .into_iter()
                 .map(Intent::MarkRead)
@@ -1665,16 +1669,11 @@ pub(crate) async fn listen<
                 .map(ViewEvent::Intent)
                 .collect();
             s.will(move |_| intents);
-            // Carried out in the step that follows at once, before a stop
-            // or the end is looked at: a line written is a row read
-            // (`a_printed_message_is_read_before_listen_ends`).
-            if let Some(ended) = ended {
-                s.step().await;
-                return ended;
-            }
-            continue;
         }
         if let Some(ended) = ended {
+            if owed {
+                s.step().await;
+            }
             return ended;
         }
         // One input send at a time: the next is issued once this one is
@@ -1714,8 +1713,20 @@ pub(crate) async fn listen<
         // answered in the step that issues it, over the daemon as over the
         // fake, so no test reaches this select with a line waiting.
         let take = waiting.is_none();
+        // Every turn reaches this select, a drain's too: one that went
+        // round again while reads were queued left the input and the stop
+        // unlooked at for the whole drain, and a carrier whose stdin goes
+        // unread that long is killed as wedged
+        // (`listen_consume_takes_input_and_a_stop_during_its_drain`). A
+        // turn with work in hand only yields; an idle one waits a step.
+        let busy = owed || drain.is_some();
         tokio::select! {
-            () = &mut stop => return Ok(()),
+            () = &mut stop => {
+                if owed {
+                    s.step().await;
+                }
+                return Ok(());
+            }
             line = async {
                 match input.as_mut() {
                     Some(lines) if take => lines.recv().await,
@@ -1726,7 +1737,13 @@ pub(crate) async fn listen<
                 // EOF: no more input; listen goes on.
                 None => input = None,
             },
-            () = tokio::time::sleep(STEP) => {}
+            () = async {
+                if busy {
+                    tokio::task::yield_now().await;
+                } else {
+                    tokio::time::sleep(STEP).await;
+                }
+            } => {}
         }
     }
 }

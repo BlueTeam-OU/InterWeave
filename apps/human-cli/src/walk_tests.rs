@@ -781,3 +781,95 @@ async fn read_prints_a_row_arriving_during_its_own_step_last_and_unread() {
     assert_eq!(last["status"], "unread", "{last}");
     assert_eq!(count(dir_a.path(), "unread_inbound"), 1, "left unread");
 }
+
+/// What `listen` writes, handing `line` to its input once the first
+/// `message` line is out -- the drain under way -- and stopping it once
+/// the input's answer is out.
+struct MidDrain {
+    out: Vec<u8>,
+    input: Option<(
+        tokio::sync::mpsc::Sender<crate::verbs::InputLine>,
+        crate::verbs::InputLine,
+    )>,
+    stop: Option<tokio::sync::oneshot::Sender<()>>,
+}
+
+impl std::io::Write for MidDrain {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.out.extend_from_slice(buf);
+        let has = |what: &[u8]| buf.windows(what.len()).any(|w| w == what);
+        if has(br#""event":"message""#)
+            && let Some((lines, line)) = self.input.take()
+        {
+            lines.try_send(line).expect("room for one line");
+        }
+        if has(br#""event":"input-refused""#)
+            && let Some(stop) = self.stop.take()
+        {
+            let _ = stop.send(());
+        }
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// j224: `listen --consume --input` takes its input, and looks at its
+/// stop, while the drain of what the store held unread at open is under
+/// way, not once it ends: a carrier whose stdin goes unread for the
+/// whole drain is killed as wedged. A line handed over once the first
+/// message line is out is answered, and the stop that answer brings ends
+/// `listen`, with rows of the backlog still unread; every row printed is
+/// read, and no row unprinted. Mutation: a turn that queues reads goes
+/// round again before the input and the stop are looked at -- the answer
+/// comes after the last row, and nothing is left unread.
+#[tokio::test]
+async fn listen_consume_takes_input_and_a_stop_during_its_drain() {
+    const BACKLOG: usize = 320;
+    let (a, b) = FakeNetwork::pair(node(), node());
+    let dir = private_dir();
+    seed(dir.path(), b.peer(), &rows(BACKLOG, 0));
+    let mut s = session(&a, dir.path(), None);
+    let (lines, input) = tokio::sync::mpsc::channel(crate::verbs::INPUT_QUEUE);
+    let (stop, stopped) = tokio::sync::oneshot::channel();
+    let mut out = MidDrain {
+        out: Vec::new(),
+        input: Some((lines, Ok("not json".to_owned()))),
+        stop: Some(stop),
+    };
+    crate::verbs::listen(
+        &mut s,
+        crate::verbs::ListenMode {
+            filter: crate::cli::ListenFilter::default(),
+            json: true,
+            consume: true,
+            input: Some(input),
+        },
+        &mut out,
+        crate::listen_stops::on("the input line's answer", stopped),
+    )
+    .await
+    .expect("listened");
+    let out = String::from_utf8(out.out).expect("utf-8");
+    let events: Vec<serde_json::Value> = out
+        .lines()
+        .map(|l| serde_json::from_str(l).expect("a JSON line"))
+        .collect();
+    let printed = events.iter().filter(|e| e["event"] == "message").count();
+    assert!(
+        events.iter().any(|e| e["event"] == "input-refused"),
+        "answered: {out}"
+    );
+    assert!(
+        printed < BACKLOG,
+        "the stop ended listen before the drain did: {printed} of {BACKLOG} printed"
+    );
+    s.close().await;
+    assert_eq!(
+        count(dir.path(), "unread_inbound"),
+        i64::try_from(BACKLOG - printed).expect("small"),
+        "every row printed read, none unprinted"
+    );
+}
