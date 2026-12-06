@@ -9114,7 +9114,8 @@ what the batch builds and what it leaves.
   identity, so the held case is the common one. (Overtaken on the
   desktop by #838, on `main` at 3e37e22e3: the first identity is
   offered Replace there; the note of 2026-12-05 in the census below.
-  On Android it still kept `KeyNoNewKey` and no action at that date.)
+  On Android it still kept `KeyNoNewKey` and no action at that date,
+  and is offered Replace since #851, the note of 2026-12-06 (iii).)
 - **Owed before this stage closes:** Turn off from the client, and a
   desktop start with the first identity off (the explicit switch),
   then the first identity's arm of the replacement on them.
@@ -9711,6 +9712,8 @@ by name and none run by this note's writer.
   `crates/human/ui-model/src/identity_replace.rs`). Android's root
   asks for neither, so on Android the first identity whose key is lost
   keeps `KeyNoNewKey` and no action, by that switch and not by a gap.
+  (Overtaken by #851: Android's root asks for it too; the note of
+  2026-12-06 (iii) below.)
 - **The confirmation's two channel clauses.** The one for the
   configuration's channels (the note of 2026-12-03 (ii), as (iii)
   reworded it) is built with this change
@@ -9766,7 +9769,9 @@ on a phone for an added identity, then the first identity's
 replacement there on Turn off and a start with the first identity off.
 Until then the §13 replacement bullet is met on the desktop alone, and
 built on Android for an added identity by inheritance, not by a
-decision of that surface. Also owed: the
+decision of that surface. (Overtaken by #851, on `main` at ea0d61dbc:
+both replacements are tested on Android and run on one phone; the
+note of 2026-12-06 (iii) below.) Also owed: the
 refused-replacement notice and the stored-joins clause, which
 ux-designer's open questions hold (the clause is built on the desktop
 since #844, under a placeholder text, the note of 2026-12-06 below;
@@ -9967,7 +9972,8 @@ two; this note is the record it may name in its place.
 above; Turn off, Turn on and a start with the first identity off
 (rust-ui-dev-01's j359, the note of 2026-12-04; overtaken on one phone
 by #849, the note of 2026-12-06 (ii) below); and the replacement
-(the note of 2026-12-05). Until the Pixel runs, every device clause
+(the note of 2026-12-05; overtaken on one phone by #851, the note of
+2026-12-06 (iii) below). Until the Pixel runs, every device clause
 that ran here ran on one phone and one API level, and six of the nine
 cases against a relay the reviews then changed.
 
@@ -10214,6 +10220,102 @@ that never joined a channel shows no row of it, every clause of a
 post unrun on Android; of the second, a Join, a Leave and a Remove by
 the focus trace. On the desktop and the command line both bullets
 stand as the notes above say.
+(Overtaken for the first identity's replacement on one phone, and for
+rename on the host, by #851; the note of 2026-12-06 (iii) below.)
+
+**2026-12-06 (iii), the replacement is run on Android, for an added
+identity and for the first, on one phone.** #851 (rust-ui-dev-01's
+j364, on `main` at ea0d61dbc) overtakes the note of 2026-12-05's
+"Still owed before this stage closes: the replacement on Android", its
+bullet "A root says whether it replaces the first identity, and only
+the desktop does", and for the replacement the owed lines of the notes
+of 2026-12-05 (ii) and 2026-12-06 (ii). Read by this note's writer on
+`main` at ea0d61dbc, each case found by its name and the switch by its
+call; nothing was run for it, and every device result and every
+mutation below is their author's record (#851's description): a
+Samsung A40, API 30, 2026-12-06.
+
+- **An added identity.** No change of the program was needed: the act
+  ran as `main` already offered it, so what the note of 2026-12-05
+  read as built by inheritance is now driven there. Over the real
+  embedded host, store, roster and facade thread
+  (`crates/human/android-platform/tests/replacing.rs`):
+  `an_added_identitys_replace_crosses_the_hub_and_the_new_identity_is_held_in_front`.
+  On the phone, passed:
+  `replace_on_the_phone_makes_one_new_identity_and_takes_the_old_ones_key_and_entry`
+  (`tests/android-e2e/tests/identity_change.rs`), the old identity's
+  key file, overlay entry and Keystore alias gone after it.
+- **A replacement stopped by the service's end,** which that note left
+  untraced:
+  `a_replace_stopped_by_the_services_end_is_told_at_the_next_start_and_finished_there`
+  (the same host file). The stop it holds is one point, after the new
+  key is sealed and before its add is sent; the next start tells the
+  replacement as not finished with the new identity held beside the
+  old, and Finish replacing makes no second key. On no phone.
+- **The first identity.** Android's root now asks for the first
+  identity's replacement as the desktop's does: both of the service's
+  rosters, with the network and offline, are built with
+  `Roster::replacing_first()` (`crates/human/android-platform/src/service.rs`),
+  and `ViewSide::replacing_first()` tells every model it makes
+  (`crates/human/android-platform/src/view_side.rs`, called from
+  `apps/human-android/src/activity.rs`;
+  `every_model_made_offers_the_first_replace_once_the_root_says_it_replaces_it`).
+  Host:
+  `the_first_identitys_replace_turns_it_off_marks_it_and_a_start_tells_it_replaced_by`,
+  which also holds a second Replace and a Finish replacing refused.
+  On the phone, passed twice:
+  `replace_of_the_first_on_the_phone_turns_it_off_and_makes_the_new_one_the_default`.
+  So neither program that draws the page refuses the first identity's
+  replacement any more, the roster's switch standing with both setting
+  it.
+- **Rename,** of the note of 2026-12-06 (ii)'s owed list: a host case,
+  `a_card_saved_after_the_switch_renames_the_identity_in_front_and_no_other`
+  (`crates/human/android-platform/tests/changing.rs`). On no phone.
+
+*Found by the phone's run: a first identity made at Android's
+onboarding has no card, and is offered no Replace until a name is
+saved on its page.* The model offers Replace only where the old card
+has a name to make the new card from (`offers_replace`,
+`crates/human/ui-model/src/identities.rs`), on any identity. The
+design says so of an added identity alone
+(`design/2026-10-24-identity-key.md` §5.1 and acceptance 21, whose
+three ways to no card are all an added identity's) and names no first
+identity without a card; Android's onboarding makes one. So a person
+there who never opened Your card and whose key is lost reads
+`KeyNoNewKey` with no action, as before #851, and nothing on that page
+says that saving a name brings Replace. The build's rule is the
+design's rule carried over, not a decision of this case. ux-designer's
+to say: whether that page tells the person, or the replacement of a
+first identity with no card takes a name another way. Both passing
+runs of the first identity's case found the card already named, an
+earlier failed run having saved it, so "after a Save of a name,
+Replace shows" is passed by no run on the phone, for the first
+identity or an added one. Whether a first identity on the desktop can
+stand without a card was not read for this note.
+
+*Not proved by these,* by #851's own account: any text a person reads,
+the dialog and the progress line being traced by focus key and not
+inspected, their draw being the shared view's at 1000 px
+(`crates/human/ui-slint/tests/replacing.rs`); TalkBack (identity-key
+§8); a stop at any other point and a process death mid-replacement on
+Android, the cuts at every point being app-core's over its scripted
+device (`a_cut_after_each_point_leaves_what_the_next_start_reads`);
+the carry of contacts, trusted peers and the share-again list, and the
+confirmation's stored-joins line, no run having a peer or a join; the
+Pixel.
+
+*Left on the A40 by the runs:* the first identity's own card carries a
+name it did not have, `first` and six digits. A device run that
+expects a first identity with no card does not find one there.
+
+*Still owed on Android before this stage closes:* the Pixel's run of
+these cases and of #849's; rename on a phone; Move with the
+route-delete control; the placement of the Join page and the Leave
+dialog by ux-designer; the first identity with no card, above. With
+this note the §13 replacement bullet is met on Android on one phone
+and one API level for what a focus trace and the app's files show,
+and for the carry and for every text by the desktop's cases and the
+shared code alone.
 
 ### Record
 
