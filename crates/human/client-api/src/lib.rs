@@ -364,8 +364,9 @@ pub struct Diagnostics {
     /// Inbound taken from the binding and lost because the store could
     /// not hold it: the bounded handoff window `STATE.md` names.
     pub dropped_unstored: u64,
-    /// Reads of the pending rows that failed: retries were skipped that
-    /// time, and are counted rather than stalling silently.
+    /// Reads of a pending row a retry was about to send that failed: that
+    /// row's conversation was skipped that time, and is counted rather
+    /// than stalling silently.
     pub pending_unreadable: u64,
     /// Committed inbound past the hand-over queue's cap: unread in the
     /// store, shown from there rather than from `drain`.
