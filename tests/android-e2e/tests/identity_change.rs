@@ -2,11 +2,12 @@
 // Copyright 2026 Andrea Benetton
 //! Changing and ending an identity on a phone, and the notices of the
 //! identities that have news (plan section 30 step 3, android holds;
-//! design/2026-11-04-identities.md acceptance 13, 14a, 16, 17 and 25),
+//! design/2026-11-04-identities.md acceptance 13, 14a, 16 and 17; cards
+//! acceptance 25),
 //! for what only the OS proves: a Remove that takes the key file, the
 //! overlay entry and the Keystore alias with it across a process death, a
 //! Make default and its Undo written to the overlay, a Turn off and a Turn
-//! on written there and the front a start with the first off chooses, the
+//! on written there and the first kept in front across a start, the
 //! notification records the system holds for a group of identities, and
 //! what opening one does.
 //!
@@ -213,25 +214,29 @@ fn make_default_on_the_phone_writes_the_default_and_takes_the_button_away() {
     assert_eq!(disk(), before, "the phone is as it was found");
 }
 
-/// Cards §5.2 and acceptance 25 on a phone (plan section 30, the Android
+/// Cards §5.2 and cards acceptance 25 on a phone (plan section 30, the Android
 /// Turn off): with an added identity made the default, Turn off on the
 /// first identity's page writes the overlay's `enabled` as `false` for
 /// it, focus staying on `own-options`; Turn on takes that back; turned
 /// off again, a process death (a force-stop and a launch, so the service
-/// starts from the overlay) puts the added identity in front, and the
-/// first stays off. The first is then turned on and made the default
-/// again, and the added identity Removed.
+/// starts from the overlay) leaves the first, which was in front, in
+/// front and off (acceptance 25: Turn off "leaves it in front if it
+/// was"; the roster's start puts the last held in front, off or not).
+/// The first is then turned on and made the default again, and the added
+/// identity Removed.
 ///
 /// What this does NOT prove: the list row's drawn off state and the
 /// snackbar's text, which ui-slint asserts in
 /// `turn_off_and_turn_on_are_drawn_on_the_first_and_ask_their_acts`, and
 /// the row state over the real embedded host, which android-platform
 /// asserts in
-/// `the_first_turned_off_is_listed_off_and_a_start_with_it_off_puts_the_added_in_front`;
-/// nor that the runtime stops serving the first's endpoint (no peer here).
+/// `the_first_turned_off_is_listed_off_and_a_start_with_no_front_recorded_puts_the_default_in_front`,
+/// which also proves the start with no front recorded puts the default
+/// in front; nor that the runtime stops serving the first's endpoint (no
+/// peer here).
 #[test]
 #[ignore = "a phone with the debug APK and an identity as default, ANDROID_SERIAL naming it; Creates an identity and Removes it"]
-fn turn_off_on_the_phone_writes_enabled_and_a_start_with_the_first_off_puts_the_added_in_front() {
+fn turn_off_on_the_phone_writes_enabled_and_the_first_stays_in_front_across_a_start() {
     let mut s = screens();
     let before = disk();
     assert_consistent(&before, "before the case");
@@ -249,9 +254,14 @@ fn turn_off_on_the_phone_writes_enabled_and_a_start_with_the_first_off_puts_the_
     );
 
     passed(&s.launch(PATIENCE), &s);
-    first_in_front(&mut s);
     passed(&s.open_identities_page(PATIENCE), &s);
     let id = create_identity(&mut s, "off", &held_ids());
+    // The first recorded in front by a switch away and back, so the start
+    // below reads a recorded front rather than falling to the default.
+    passed(&s.launch(PATIENCE), &s);
+    passed(&s.switch_to(base, PATIENCE), &s);
+    passed(&s.switch_to(0, PATIENCE), &s);
+    passed(&s.open_identities_page(PATIENCE), &s);
 
     // The added identity made the default: the first may then be turned
     // off (never the default, cards §5.2).
@@ -273,7 +283,7 @@ fn turn_off_on_the_phone_writes_enabled_and_a_start_with_the_first_off_puts_the_
 
     // A process death: the service starts from what the overlay holds.
     passed(&s.launch(PATIENCE), &s);
-    passed(&s.front_is(base, PATIENCE), &s);
+    passed(&s.front_is(0, PATIENCE), &s);
     assert_eq!(
         overlay_enabled(&run_as_cat(OVERLAY), &first),
         Ok(Some(false)),

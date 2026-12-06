@@ -292,15 +292,22 @@ fn the_endpoint_list_names_an_added_identity_and_no_longer_a_removed_one() {
 /// its row reads Unavailable; turned on it is told Done, listed on and
 /// ready. Then, turned off again and the service started again -- the
 /// exit gate's "first identity turned off and never removed, listed as
-/// off" on Android -- the start is not refused, the added identity is in
-/// front and ready, and the first is held, its row Unavailable and the
-/// list naming it off. An added identity's Turn off is refused with
+/// off" on Android -- the start is not refused, the first is held, its
+/// row Unavailable and the list naming it off. No switch ran, so the
+/// store records no identity in front, and the start puts the default
+/// (the added identity) in front, ready: the roster's "the last held in
+/// front, else the default, else the first". Being off moves no front:
+/// a start whose recorded front is the first, off, keeps it in front
+/// (cards acceptance 25, "leaves it in front if it was"), which
+/// android-e2e's `turn_off_on_the_phone_writes_enabled_and_the_first_stays_in_front_across_a_start`
+/// proves on a phone. An added identity's Turn off is refused with
 /// nothing changed, as the roster's rule says (cards section 11).
 /// Mutation (as run): `roster_config` in `service.rs` handing the roster
 /// no default -- the start puts the first, off, in front and the wait for
 /// the added identity in front times out.
 #[test]
-fn the_first_turned_off_is_listed_off_and_a_start_with_it_off_puts_the_added_in_front() {
+fn the_first_turned_off_is_listed_off_and_a_start_with_no_front_recorded_puts_the_default_in_front()
+{
     let app = app();
     let (service, mut view, first, made) = two_identities(&app);
     assert_eq!(service.hub().add(AddAct::ListOpened), Ok(()));
