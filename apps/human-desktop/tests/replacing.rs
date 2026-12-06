@@ -594,8 +594,9 @@ impl Desk {
 /// opens, then shown and focused again. The page left and opened again
 /// shows no line. Mutations: `page_turn` not handing the front's line to
 /// the page's model -- the page behind the front never draws it; the
-/// line not cleared on `ClosePage` -- it is drawn on the page opened
-/// again.
+/// line not dropped once its page is left
+/// (`Identities::keep_refused_on_its_page` emptied) -- it is drawn on
+/// the page opened again.
 #[test]
 fn a_refusal_on_a_page_behind_the_front_shows_and_goes_with_the_page() {
     let mut desk = Desk::open_degraded();
