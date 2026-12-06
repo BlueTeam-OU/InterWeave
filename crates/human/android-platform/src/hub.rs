@@ -75,8 +75,8 @@ pub enum ToFacade {
     /// carried out in the order it was sent among the commands and
     /// switches (`Facade::add`).
     Add(AddAct),
-    /// What the person did that changes an identity -- the Remove
-    /// dialog's opening, its Remove, Make default or its Undo -- and when
+    /// What the person did that changes an identity ([`IdentityAct`]),
+    /// and when
     /// the hub took it from the view, which is the press's moment: the
     /// roster judges how long the act waited in this queue from it
     /// (`Roster::change`), so it is stamped here and never when the
@@ -120,9 +120,7 @@ pub enum ToView {
     /// What came of the add form's acts and of the settles
     /// ([`AddTold`]), in the order the facade told it.
     Add(AddTold),
-    /// What came of the identity acts ([`IdentityTold`]: a Remove's
-    /// count and end, a default set, an identity that left, the profile's
-    /// facts), in the order the facade told it, after the held list of
+    /// What came of the identity acts ([`IdentityTold`]), in the order the facade told it, after the held list of
     /// the same turn ([`ToView::Identities`]).
     Identity(IdentityTold),
     /// The held identities as their rows read now -- name, alias, state,
@@ -987,8 +985,7 @@ impl Hub {
         }
     }
 
-    /// Hand an identity act -- Remove, Make default, their dialogs and
-    /// Undo -- to the facade that takes commands, in the order sent among
+    /// Hand an identity act ([`IdentityAct`]) to the facade that takes commands, in the order sent among
     /// the commands, switches and add acts, stamped with the moment it is
     /// taken (the press's, [`ToFacade::Identity`]).
     ///
