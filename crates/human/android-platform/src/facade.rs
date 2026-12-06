@@ -174,8 +174,8 @@ async fn carry<F: Facade>(
 
 /// Tell the hub the held identities' rows when the facade says they
 /// changed since it last told them, then what came of the identity acts
-/// since last asked: after the list, so a Remove done, an identity that
-/// left and a default set land on the list as it now is
+/// since last asked: after the list, so an act's end lands on the list
+/// as it now is
 /// (`ModelSide::change_told`;
 /// `what_came_of_an_identity_act_is_told_after_the_held_list`).
 ///

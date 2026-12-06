@@ -637,7 +637,8 @@ class NetworkService : Service() {
      * counted between a new process's start and the relay's first post
      * (the counts start empty, so without one that post withdraws the
      * leftover), which no case can time. Both rest on the reasoning
-     * here and on the review of #840 (round 2's risk and F7).
+     * here and on the plan's section 30 note "2026-12-05 (ii), step 3
+     * on Android: the device cases ran on one phone, the A40".
      *
      * The summary is posted with every plan that has one: it carries
      * the alert. A first post the system shed without showing is not
