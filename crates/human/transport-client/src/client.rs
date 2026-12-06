@@ -3056,18 +3056,20 @@ mod tests {
 
     /// Heads come oldest first across conversations, not in `Order`'s own
     /// order: a peer's named endpoint written first goes before its
-    /// default, whose `Order` sorts first. Mutation: the sort in `heads`
-    /// removed -- the default comes first.
+    /// default, whose `Order` sorts first and whose row id is lower.
+    /// Mutations: the sort in `heads` removed, or its key the row id
+    /// alone -- the default comes first.
     #[test]
     fn heads_come_in_the_stores_order_across_conversations() {
         let named = Order::Conversation(peer(0), Some(endpoint_id("human")));
         let default = Order::Conversation(peer(0), None);
         assert!(default < named, "the case needs the map's order reversed");
         let mut rows = BTreeMap::new();
-        rows.insert(RowId::from_stored(2), row(&default, 11, Some(0)));
-        rows.insert(RowId::from_stored(1), row(&named, 10, Some(0)));
+        // The older row has the higher id, as a restored row does.
+        rows.insert(RowId::from_stored(1), row(&default, 11, Some(0)));
+        rows.insert(RowId::from_stored(2), row(&named, 10, Some(0)));
         let order: Vec<RowId> = heads(&rows).into_iter().map(|(id, _)| id).collect();
-        assert_eq!(order, vec![RowId::from_stored(1), RowId::from_stored(2)]);
+        assert_eq!(order, vec![RowId::from_stored(2), RowId::from_stored(1)]);
     }
 
     /// A runtime that is there and gave no summary leaves the indicator as
