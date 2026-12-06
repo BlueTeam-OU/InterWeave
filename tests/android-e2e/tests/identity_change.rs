@@ -3,11 +3,12 @@
 //! Changing and ending an identity on a phone, and the notices of the
 //! identities that have news (plan section 30 step 3, android holds;
 //! design/2026-11-04-identities.md acceptance 13, 14a, 16 and 17; cards
-//! acceptance 25),
+//! acceptance 25; design/2026-10-24-identity-key.md acceptance 21 to 23),
 //! for what only the OS proves: a Remove that takes the key file, the
 //! overlay entry and the Keystore alias with it across a process death, a
 //! Make default and its Undo written to the overlay, a Turn off and a Turn
-//! on written there and the first kept in front across a start, the
+//! on written there and the first kept in front across a start, Replace
+//! with a new identity of an added identity and of the first, the
 //! notification records the system holds for a group of identities, and
 //! what opening one does.
 //!
@@ -43,7 +44,9 @@
 //! changes a system setting. Each case Creates the identities it needs
 //! beyond the first, and Removes them before it ends, so the phone is left
 //! as found; a case that fails midway leaves its identities (the next run
-//! sees them in its `before`).
+//! sees them in its `before`). The first identity's Replace case moves
+//! the first's key file aside, puts it back by a guard however the case
+//! ends, and leaves a name on the first's card where it had none.
 //!
 //! Every case is `#[ignore]`d: it needs the debug APK, the androidTest APK
 //! (`INTERWEAVE_ANDROID_INSTRUMENTATION`, for the Keystore's aliases),
@@ -344,7 +347,8 @@ fn turn_off_on_the_phone_writes_enabled_and_the_first_stays_in_front_across_a_st
 /// old identity carried and the share-again list (no peer here;
 /// app-core's `an_added_identity_is_replaced_whole` and the desktop's
 /// window test); a replacement cut short on the phone (acceptance 24:
-/// one stop, after step 1, over the embedded host in android-platform's
+/// one stop, after the key is sealed and before the add, over the
+/// embedded host in android-platform's
 /// `tests/replacing.rs`; every cut point over app-core's scripted device
 /// in `a_cut_after_each_point_leaves_what_the_next_start_reads`); the
 /// first identity's replacement, a case of
@@ -454,6 +458,30 @@ fn replace_on_the_phone_makes_one_new_identity_and_takes_the_old_ones_key_and_en
     }
 }
 
+/// The first identity's key file moved back from where the case kept it,
+/// when the case ends with it still kept: a failure after the move leaves
+/// the phone's first identity with its key, as found. Nothing here
+/// panics, since it runs in a failing case's unwind.
+struct KeyPutBack {
+    kept: &'static str,
+    file: String,
+}
+
+impl Drop for KeyPutBack {
+    fn drop(&mut self) {
+        // One argument: `adb shell` joins its words into one command line,
+        // so the script is quoted for the phone's shell here.
+        let _ = platform::adb()
+            .args(["shell", "-T"])
+            .arg(format!(
+                "run-as {PACKAGE} sh -c 'test -e {kept} && mv {kept} {file}'",
+                kept = self.kept,
+                file = self.file
+            ))
+            .output();
+    }
+}
+
 /// Where [`replace_of_the_first_on_the_phone_turns_it_off_and_makes_the_new_one_the_default`]
 /// keeps the first identity's key file while the case runs: outside
 /// `endpoint-keys/`, so the app reads the key "missing", and in the app's
@@ -517,14 +545,23 @@ fn replace_of_the_first_on_the_phone_turns_it_off_and_makes_the_new_one_the_defa
     );
 
     run_as(&["mv", &first_file, FIRST_KEY_KEPT]);
+    // From here on a failure puts the key file back as it unwinds.
+    let _key_back = KeyPutBack {
+        kept: FIRST_KEY_KEPT,
+        file: first_file.clone(),
+    };
     // A process death: the start reads the first's key "missing".
     passed(&s.launch(PATIENCE), &s);
-    passed(&s.open_identities_page(PATIENCE), &s);
     // Held alone, the first's own card is the page Your identities opens
-    // (cards section 4); among others, its row opens its page.
-    if base > 1 {
-        open_row(&mut s, 0);
-    }
+    // (cards section 4); among others, its row on that list opens its
+    // page. Either way the case stands on the first's page.
+    let open_first = |s: &mut Screens| {
+        passed(&s.open_identities_page(PATIENCE), s);
+        if base > 1 {
+            open_row(s, 0);
+        }
+    };
+    open_first(&mut s);
     // A first identity made at onboarding has no card, and an identity
     // with no card's name is offered no Replace (identity-key 5.1 and
     // acceptance 21): a name saved on the page offers it.
@@ -532,24 +569,42 @@ fn replace_of_the_first_on_the_phone_turns_it_off_and_makes_the_new_one_the_defa
     passed(&ring, &s);
     if !cycle_of(&ring).contains(&"own-key-replace") {
         passed(&s.type_into("own-given", &unique_name("first")), &s);
-        // A valid Save closes the editor (contact-cards design, "A valid
-        // Save closes the editor"), to Chats here.
-        passed(
-            &s.press_control("own-save", &["page=conversations"], PATIENCE),
-            &s,
-        );
-        until("Replace offered after the Save", LONG, || {
-            if s.open_identities_page(PATIENCE)
-                .get(keys::RESULT)
-                .and_then(|v| v.as_str())
-                != Some(keys::PASS)
-            {
-                return false;
+        // A valid Save closes the page: Your card opened from the app's
+        // options to Chats, an identity's page to its row of Your
+        // identities (ui-slint `cards.rs`'s `save_own`).
+        passed(&s.press_control("own-save", &[], PATIENCE), &s);
+        let deadline = Instant::now() + LONG;
+        loop {
+            until("the page closed after the Save", PATIENCE, || {
+                refresh(&mut s);
+                if base > 1 {
+                    s.focus().starts_with("identities-row:")
+                } else {
+                    s.trace()
+                        .iter()
+                        .rev()
+                        .find(|l| l.starts_with("ui-trace page="))
+                        == Some(&"ui-trace page=conversations".to_owned())
+                }
+            });
+            if base > 1 {
+                open_row(&mut s, 0);
+            } else {
+                passed(&s.open_identities_page(PATIENCE), &s);
             }
             let ring = s.tab_cycle(40);
-            ring.get(keys::RESULT).and_then(|v| v.as_str()) == Some(keys::PASS)
-                && cycle_of(&ring).contains(&"own-key-replace")
-        });
+            passed(&ring, &s);
+            if cycle_of(&ring).contains(&"own-key-replace") {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "Replace offered after the Save: not within {LONG:?}: {:?}",
+                cycle_of(&ring)
+            );
+            // Not yet: back where the Save landed, and look again.
+            passed(&s.press_control("close-cards", &[], PATIENCE), &s);
+        }
     }
     passed(
         &s.press_control("own-key-replace", &["focus=id-replace-cancel"], PATIENCE),
