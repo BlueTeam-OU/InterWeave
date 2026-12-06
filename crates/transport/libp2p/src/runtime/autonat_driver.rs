@@ -967,35 +967,33 @@ pub(super) fn handle_autonat(
                 state.unclassified(server, address, detail.unwrap_or_default(), out);
                 return AutonatHandled::Consumed;
             };
-            let connected_servers = state.connected_servers(open);
-            let result = state.record(&address, &server, outcome, connected_servers, now_ms);
-            // A failure that changes no verdict can still withhold a
-            // declared address, so this is not left to `publish`.
-            sync_withheld(state, swarm, now_ms);
-            // AN ACCEPTED SUCCESS IS A FRESH CLAIM on the wrapper's side
-            // too: Identify re-emits an observed address only when it
-            // changes, so a verified observed-only address would
-            // otherwise age out of the wrapper at the TTL while its
-            // probes kept succeeding. Review finding on PR #89.
-            if matches!((&result, outcome), (Ok(_), ProbeOutcome::Reachable))
-                && let Some(client) = swarm.autonat_client_mut()
-            {
-                client.touch_observed(&address, now_ms);
-            }
-            match result {
-                Ok(Some(change)) => publish(state, swarm, &change, now_ms, out),
-                Ok(None) => {}
-                Err(reason) => out.push(SwarmEvent::ReachabilityReportRefused {
-                    server,
-                    address,
-                    reason,
-                }),
-            }
+            outcome_arrived(state, swarm, open, server, address, outcome, now_ms, out);
             AutonatHandled::Consumed
         }
         Libp2pSwarmEvent::Behaviour(SubstrateBehaviourEvent::Identify(
-            identify::Event::Received { peer_id, info, .. },
+            identify::Event::Received {
+                connection_id,
+                peer_id,
+                info,
+            },
         )) => {
+            // A CONNECTION HOLDS THE CLAIMS ITS IDENTIFY PRODUCED, for as
+            // long as it is open (`candidate_scope`'s module note): the
+            // candidates the crate emits for this observation are
+            // restated from the observation and the listen set the crate
+            // holds, since the Swarm's candidate event names no
+            // connection. Only a connection the runtime holds open is
+            // recorded, so a `Received` handled after its connection's
+            // close records nothing that close would have to release.
+            if open.contains_key(connection_id) {
+                let held = crate::candidate_scope::identify_candidates(
+                    &info.observed_addr,
+                    swarm.identify_mut().told(),
+                );
+                if let Some(client) = swarm.autonat_client_mut() {
+                    client.hold(*connection_id, held);
+                }
+            }
             if let Ok(peer) = TransportIdentity::parse(peer_id.to_base58()) {
                 let _ = state.offer_server(&peer, &info.protocols, open);
                 let _ = state.learn_server(
@@ -1016,6 +1014,51 @@ pub(super) fn handle_autonat(
             AutonatHandled::Passed(Box::new(event))
         }
         _ => AutonatHandled::Passed(Box::new(event)),
+    }
+}
+
+/// A classified outcome, folded in: recorded, the declared addresses
+/// re-synced, an accepted success refreshing its observed claim, the
+/// verdict published or the refusal reported. The event path's tail,
+/// apart so the tests can hand it a failure the vendored crate's event
+/// type cannot be built with outside the crate.
+#[allow(clippy::too_many_arguments)]
+fn outcome_arrived(
+    state: &mut AutonatState,
+    swarm: &mut GatedSwarm,
+    open: &HashMap<ConnectionId, OpenConnection>,
+    server: TransportIdentity,
+    address: String,
+    outcome: ProbeOutcome,
+    now_ms: u64,
+    out: &mut Vec<SwarmEvent>,
+) {
+    let connected_servers = state.connected_servers(open);
+    let result = state.record(&address, &server, outcome, connected_servers, now_ms);
+    // A failure that changes no verdict can still withhold a
+    // declared address, so this is not left to `publish`.
+    sync_withheld(state, swarm, now_ms);
+    // AN ACCEPTED SUCCESS IS A FRESH CLAIM on the wrapper's side too: a
+    // verified observed-only address whose connections have all closed
+    // would otherwise age out of the wrapper a TTL later while its
+    // probes kept succeeding (review finding on PR #89, when the claim's
+    // only life was its last emission). A FAILURE REFRESHES NOTHING,
+    // open or closed: it is no word that this profile is seen there.
+    // Pinned by `an_accepted_success_keeps_an_observed_claim_fresh_past_the_ttl`
+    // and `an_observed_claim_ages_out_a_ttl_after_its_connection_closes_and_a_failure_extends_nothing`.
+    if matches!((&result, outcome), (Ok(_), ProbeOutcome::Reachable))
+        && let Some(client) = swarm.autonat_client_mut()
+    {
+        client.touch_observed(&address, now_ms);
+    }
+    match result {
+        Ok(Some(change)) => publish(state, swarm, &change, now_ms, out),
+        Ok(None) => {}
+        Err(reason) => out.push(SwarmEvent::ReachabilityReportRefused {
+            server,
+            address,
+            reason,
+        }),
     }
 }
 
@@ -1074,11 +1117,13 @@ pub(super) struct AutonatTick<'a> {
 /// sweep them again, and an earlier version left a reachable profile
 /// `unknown` for the rest of its life after one interface flap (PR
 /// #89). The wrapper's listener set starts over too, so the old bound
-/// addresses stop being offered; its observed set is pruned by age on
-/// the tick rather than reset, since a peer's claim outlives the
-/// interface it was made on. A candidate that left the bound set is
-/// pruned from the schedule on the next tick before its re-test can
-/// fire, so no server is asked to dial an address this profile no
+/// addresses stop being offered; its observed set is not reset but
+/// left to its life rule on the tick, since a peer's claim outlives the
+/// interface it was made on: it stays live while a connection that
+/// reported it is open, and a connection that ran from an IP the change
+/// took off the host is closed by the runtime, which releases it. A
+/// candidate that left the bound set is pruned from the schedule on the
+/// next tick before its re-test can fire, so no server is asked to dial an address this profile no
 /// longer holds; the listeners still bound are offered again HERE, not
 /// on the next tick, so no peer's claim about one lands in the gap as
 /// an observation and spends a slot (PR #104 round 1). Pinned by
@@ -1171,8 +1216,9 @@ pub(super) fn reconcile(
         }
     }
     // THE MANAGER COUNTS WHAT THE WRAPPER FORWARDED, and nothing else;
-    // a peer's claim older than the evidence TTL leaves the wrapper's
-    // set first, so a quota one peer spent is not spent forever.
+    // a peer's claim that no open connection holds and that is older
+    // than the evidence TTL leaves the wrapper's set first, so a quota
+    // a peer spent is free again a TTL after its connections closed.
     let ttl = state.settings.success_evidence_ttl_ms;
     let (candidates, truncated): (Vec<String>, usize) = swarm
         .autonat_client_mut()
@@ -2923,8 +2969,9 @@ mod tests {
         let s2 = TransportIdentity::parse(S2).expect("valid");
         let mut manager = trusting(&s1, &s2);
         assert!(state.manager.add_server(s1.clone(), ServerSource::Static));
-        // An observed-only claim; the bound listener is private and so
-        // never a candidate.
+        // An observed-only claim no open connection holds -- the case a
+        // success's refresh is for, once its connections have closed;
+        // the bound listener is private and so never a candidate.
         let c = "/ip4/1.1.1.1/tcp/4001";
         claim(&mut swarm, &c.parse().expect("a literal"));
         let private = "/ip4/10.0.0.1/tcp/4001";
@@ -2959,6 +3006,421 @@ mod tests {
             "the control: gone once silent for a TTL"
         );
     }
+
+    /// Identify's `Received` on `connection`, the peer having seen this
+    /// profile at `observed` -- the event the runtime hands the driver.
+    fn received(
+        connection: ConnectionId,
+        observed: &str,
+    ) -> Libp2pSwarmEvent<SubstrateBehaviourEvent> {
+        let key = libp2p::identity::Keypair::generate_ed25519();
+        Libp2pSwarmEvent::Behaviour(SubstrateBehaviourEvent::Identify(
+            identify::Event::Received {
+                connection_id: connection,
+                peer_id: key.public().to_peer_id(),
+                info: identify::Info {
+                    public_key: key.public(),
+                    protocol_version: "/interweave-test/1".to_owned(),
+                    agent_version: "test".to_owned(),
+                    listen_addrs: Vec::new(),
+                    protocols: Vec::new(),
+                    observed_addr: observed.parse().expect("a literal"),
+                    signed_peer_record: None,
+                },
+            },
+        ))
+    }
+
+    /// `connection` reports `observed` through the event path.
+    fn report(
+        swarm: &mut GatedSwarm,
+        state: &mut AutonatState,
+        open: &HashMap<ConnectionId, OpenConnection>,
+        connection: ConnectionId,
+        observed: &str,
+        now_ms: u64,
+    ) {
+        let _ = handle_autonat(
+            received(connection, observed),
+            swarm,
+            state,
+            &nobody(),
+            open,
+            now_ms,
+            &mut Vec::new(),
+        );
+    }
+
+    /// The Swarm reports `addr` bound, as its `NewListenAddr` reaches
+    /// Identify.
+    fn identify_listens(swarm: &mut GatedSwarm, addr: &str) {
+        let addr: Multiaddr = addr.parse().expect("a literal");
+        swarm
+            .identify_mut()
+            .on_swarm_event(libp2p::swarm::FromSwarm::NewListenAddr(
+                libp2p::swarm::NewListenAddr {
+                    listener_id: libp2p::core::transport::ListenerId::next(),
+                    addr: &addr,
+                },
+            ));
+    }
+
+    /// The Swarm establishes `connection` to `peer`: its
+    /// `ConnectionEstablished` reaches the wrapper, and the runtime's
+    /// open map holds it.
+    fn open_to(
+        swarm: &mut GatedSwarm,
+        open: &mut HashMap<ConnectionId, OpenConnection>,
+        connection_id: ConnectionId,
+        peer: &TransportIdentity,
+    ) {
+        open.insert(connection_id, connection(peer.clone(), None));
+        let endpoint = libp2p::core::ConnectedPoint::Dialer {
+            address: "/ip4/9.9.9.9/tcp/4001".parse().expect("a literal"),
+            role_override: libp2p::core::Endpoint::Dialer,
+            port_use: libp2p::core::transport::PortUse::New,
+        };
+        swarm.autonat_client_mut().expect("client").on_swarm_event(
+            libp2p::swarm::FromSwarm::ConnectionEstablished(
+                libp2p::swarm::behaviour::ConnectionEstablished {
+                    peer_id: PeerId::random(),
+                    connection_id,
+                    endpoint: &endpoint,
+                    failed_addresses: &[],
+                    other_established: 0,
+                },
+            ),
+        );
+    }
+
+    /// The Swarm closes `connection`: its `ConnectionClosed` reaches the
+    /// wrapper, and the runtime's open map forgets it.
+    fn close(
+        swarm: &mut GatedSwarm,
+        open: &mut HashMap<ConnectionId, OpenConnection>,
+        connection: ConnectionId,
+    ) {
+        open.remove(&connection);
+        let endpoint = libp2p::core::ConnectedPoint::Dialer {
+            address: "/ip4/9.9.9.9/tcp/4001".parse().expect("a literal"),
+            role_override: libp2p::core::Endpoint::Dialer,
+            port_use: libp2p::core::transport::PortUse::New,
+        };
+        swarm.autonat_client_mut().expect("client").on_swarm_event(
+            libp2p::swarm::FromSwarm::ConnectionClosed(libp2p::swarm::ConnectionClosed {
+                peer_id: PeerId::random(),
+                connection_id: connection,
+                endpoint: &endpoint,
+                cause: None,
+                remaining_established: 0,
+            }),
+        );
+    }
+
+    /// SPIKE-004's peers listened on loopback and dialled out from an
+    /// ephemeral port, so Identify translated what the relay observed
+    /// onto the listen port: the claim is `CLAIM`, the observation
+    /// `/ip4/1.1.1.1/tcp/<ephemeral>`.
+    const SPIKE_LISTEN: &str = "/ip4/127.0.0.1/tcp/47311";
+    const CLAIM: &str = "/ip4/1.1.1.1/tcp/47311";
+
+    #[tokio::test]
+    async fn an_observed_claim_that_keeps_failing_is_retested_past_the_ttl_while_its_connection_is_open()
+     {
+        // SPIKE-004's public-VM run (2026-12-05, window B pair 2): two
+        // NAT'd peers asked the relay's server on the 30 s doubling
+        // ladder for fifteen minutes and then never again, their
+        // connection to the relay still open. The shape: an
+        // observed-only candidate, claimed once by Identify -- which
+        // re-emits only on a change -- and failing at every re-test. The
+        // claim now lives while the connection that reported it is
+        // open, so it is re-tested past the TTL exactly as a bound
+        // public listener failing on the same ladder -- the control.
+        let settings = settings();
+        let mut swarm = swarm_with_client(&settings);
+        let mut state = AutonatState::new(&settings).expect("builds");
+        let s1 = TransportIdentity::parse(S1).expect("valid");
+        let s2 = TransportIdentity::parse(S2).expect("valid");
+        let mut manager = trusting(&s1, &s2);
+        assert!(state.manager.add_server(s1.clone(), ServerSource::Static));
+        identify_listens(&mut swarm, SPIKE_LISTEN);
+        let bound = "/ip4/8.8.8.8/tcp/4001";
+        let reporter = ConnectionId::new_unchecked(7);
+        let mut open = HashMap::new();
+        open_to(&mut swarm, &mut open, reporter, &s1);
+        // The crate's order: `Received` first, then the candidate.
+        report(
+            &mut swarm,
+            &mut state,
+            &open,
+            reporter,
+            "/ip4/1.1.1.1/tcp/50123",
+            0,
+        );
+        claim(&mut swarm, &CLAIM.parse().expect("a literal"));
+        let _ = tick(&mut state, &mut swarm, &mut manager, bound, 0);
+        let mut counted = state.manager.candidates().to_vec();
+        counted.sort();
+        assert_eq!(counted, [CLAIM.to_owned(), bound.to_owned()]);
+        let ttl = settings.success_evidence_ttl_ms;
+        // Production's shape: the runtime ticks every crate tick, and a
+        // re-test's failure arrives before the next one.
+        let mut observed_asks: Vec<u64> = Vec::new();
+        let mut bound_asks: Vec<u64> = Vec::new();
+        let mut now = 0;
+        while now < ttl + 10 * RETEST_CEILING_MS {
+            now += CRATE_TICK_MS;
+            for a in [CLAIM, bound] {
+                if state.schedule.get(a).is_some_and(|t| t.due.is_none()) {
+                    tested(&mut swarm, a);
+                    let _ = rec(&mut state, a, &s1, ProbeOutcome::Unreachable, now);
+                }
+            }
+            now += CRATE_TICK_MS;
+            let due = |state: &AutonatState, a: &str| {
+                state
+                    .schedule
+                    .get(a)
+                    .and_then(|t| t.due)
+                    .is_some_and(|(at, _)| at <= now)
+            };
+            let (observed_due, bound_due) = (due(&state, CLAIM), due(&state, bound));
+            let _ = tick(&mut state, &mut swarm, &mut manager, bound, now);
+            let asked = |state: &AutonatState, a: &str| {
+                state.schedule.get(a).is_some_and(|t| t.due.is_none())
+            };
+            if observed_due && asked(&state, CLAIM) {
+                observed_asks.push(now);
+            }
+            if bound_due && asked(&state, bound) {
+                bound_asks.push(now);
+            }
+        }
+        assert!(state.manager.candidates().contains(&CLAIM.to_owned()));
+        assert!(state.schedule.contains_key(CLAIM));
+        let after: Vec<_> = observed_asks.iter().filter(|at| **at > ttl).collect();
+        assert!(after.len() >= 9, "re-tests after the TTL: {after:?}");
+        assert_eq!(observed_asks, bound_asks, "the same ladder as the control");
+    }
+
+    /// The SPIKE shape again, now closed: the claim is held past the TTL
+    /// while open; after the close it is present one millisecond short
+    /// of a TTL from the last tick before the close and gone at it -- and
+    /// a failure recorded after the close, inside that TTL, does not
+    /// extend it.
+    #[tokio::test]
+    async fn an_observed_claim_ages_out_a_ttl_after_its_connection_closes_and_a_failure_extends_nothing()
+     {
+        let settings = settings();
+        let mut swarm = swarm_with_client(&settings);
+        let mut state = AutonatState::new(&settings).expect("builds");
+        let s1 = TransportIdentity::parse(S1).expect("valid");
+        let s2 = TransportIdentity::parse(S2).expect("valid");
+        let mut manager = trusting(&s1, &s2);
+        assert!(state.manager.add_server(s1.clone(), ServerSource::Static));
+        identify_listens(&mut swarm, SPIKE_LISTEN);
+        // The bound listener is private and so never a candidate.
+        let private = "/ip4/10.0.0.1/tcp/4001";
+        let reporter = ConnectionId::new_unchecked(7);
+        let mut open = HashMap::new();
+        open_to(&mut swarm, &mut open, reporter, &s1);
+        report(
+            &mut swarm,
+            &mut state,
+            &open,
+            reporter,
+            "/ip4/1.1.1.1/tcp/50123",
+            0,
+        );
+        claim(&mut swarm, &CLAIM.parse().expect("a literal"));
+        let _ = tick(&mut state, &mut swarm, &mut manager, private, 0);
+        assert_eq!(state.manager.candidates(), [CLAIM.to_owned()]);
+        let ttl = settings.success_evidence_ttl_ms;
+        let last_open_tick = 2 * ttl;
+        let _ = tick(
+            &mut state,
+            &mut swarm,
+            &mut manager,
+            private,
+            last_open_tick,
+        );
+        assert_eq!(
+            state.manager.candidates(),
+            [CLAIM.to_owned()],
+            "held while open"
+        );
+        close(&mut swarm, &mut open, reporter);
+        // A failure after the close, recorded and accepted.
+        tested(&mut swarm, CLAIM);
+        let mut out = Vec::new();
+        outcome_arrived(
+            &mut state,
+            &mut swarm,
+            &open,
+            s1.clone(),
+            CLAIM.to_owned(),
+            ProbeOutcome::Unreachable,
+            last_open_tick + ttl - 1,
+            &mut out,
+        );
+        assert!(
+            out.iter()
+                .all(|e| !matches!(e, SwarmEvent::ReachabilityReportRefused { .. })),
+            "the failure was accepted: {out:?}"
+        );
+        let _ = tick(
+            &mut state,
+            &mut swarm,
+            &mut manager,
+            private,
+            last_open_tick + ttl - 1,
+        );
+        assert_eq!(
+            state.manager.candidates(),
+            [CLAIM.to_owned()],
+            "just before"
+        );
+        let _ = tick(
+            &mut state,
+            &mut swarm,
+            &mut manager,
+            private,
+            last_open_tick + ttl,
+        );
+        assert!(
+            state.manager.candidates().is_empty(),
+            "a TTL after the close"
+        );
+        assert!(!state.schedule.contains_key(CLAIM));
+    }
+
+    /// Two connections whose observations translate onto one claim --
+    /// two ephemeral ports, one listen port: the first close leaves it
+    /// held, the second starts its TTL.
+    #[tokio::test]
+    async fn two_connections_reporting_one_address_hold_it_until_the_second_closes() {
+        let settings = settings();
+        let mut swarm = swarm_with_client(&settings);
+        let mut state = AutonatState::new(&settings).expect("builds");
+        let s1 = TransportIdentity::parse(S1).expect("valid");
+        let s2 = TransportIdentity::parse(S2).expect("valid");
+        let mut manager = trusting(&s1, &s2);
+        identify_listens(&mut swarm, SPIKE_LISTEN);
+        let private = "/ip4/10.0.0.1/tcp/4001";
+        let (c1, c2) = (
+            ConnectionId::new_unchecked(1),
+            ConnectionId::new_unchecked(2),
+        );
+        let mut open = HashMap::new();
+        open_to(&mut swarm, &mut open, c1, &s1);
+        open_to(&mut swarm, &mut open, c2, &s2);
+        report(
+            &mut swarm,
+            &mut state,
+            &open,
+            c1,
+            "/ip4/1.1.1.1/tcp/50123",
+            0,
+        );
+        claim(&mut swarm, &CLAIM.parse().expect("a literal"));
+        report(
+            &mut swarm,
+            &mut state,
+            &open,
+            c2,
+            "/ip4/1.1.1.1/tcp/50999",
+            0,
+        );
+        let _ = tick(&mut state, &mut swarm, &mut manager, private, 0);
+        let ttl = settings.success_evidence_ttl_ms;
+        let _ = tick(&mut state, &mut swarm, &mut manager, private, 2 * ttl);
+        close(&mut swarm, &mut open, c1);
+        let _ = tick(&mut state, &mut swarm, &mut manager, private, 4 * ttl);
+        assert_eq!(
+            state.manager.candidates(),
+            [CLAIM.to_owned()],
+            "the second connection holds it"
+        );
+        close(&mut swarm, &mut open, c2);
+        let _ = tick(&mut state, &mut swarm, &mut manager, private, 5 * ttl - 1);
+        assert_eq!(state.manager.candidates(), [CLAIM.to_owned()]);
+        let _ = tick(&mut state, &mut swarm, &mut manager, private, 5 * ttl);
+        assert!(state.manager.candidates().is_empty());
+    }
+
+    /// A `Received` for a connection the runtime does not hold open --
+    /// handled after its close -- records no holder, so nothing is left
+    /// for a close to release; the same report on an open connection is
+    /// the control.
+    #[tokio::test]
+    async fn a_report_on_a_connection_not_held_open_records_no_holder() {
+        let settings = settings();
+        let mut swarm = swarm_with_client(&settings);
+        let mut state = AutonatState::new(&settings).expect("builds");
+        let s1 = TransportIdentity::parse(S1).expect("valid");
+        let mut open = HashMap::new();
+        let gone = ConnectionId::new_unchecked(1);
+        report(&mut swarm, &mut state, &open, gone, CLAIM, 0);
+        let client = swarm.autonat_client_mut().expect("client");
+        assert_eq!(client.holding_connections(), 0);
+        let live = ConnectionId::new_unchecked(2);
+        open_to(&mut swarm, &mut open, live, &s1);
+        report(&mut swarm, &mut state, &open, live, CLAIM, 0);
+        let client = swarm.autonat_client_mut().expect("client");
+        assert_eq!(client.holding_connections(), 1);
+    }
+
+    /// A reporter that stays connected cannot raise the live bound or
+    /// crowd out the bound listener: one more connection than the bound
+    /// each reports a distinct address, every one held across several
+    /// TTLs, and the one refused at the send stays refused, the listener
+    /// counted first, the counted set at its bound. Closing them all
+    /// frees the quota a TTL later.
+    #[tokio::test]
+    async fn a_connected_reporter_cannot_exceed_the_live_bound_or_crowd_out_the_bound_listener() {
+        let settings = settings();
+        let mut swarm = swarm_with_client(&settings);
+        let mut state = AutonatState::new(&settings).expect("builds");
+        let s1 = TransportIdentity::parse(S1).expect("valid");
+        let s2 = TransportIdentity::parse(S2).expect("valid");
+        let mut manager = trusting(&s1, &s2);
+        let listener = "/ip4/8.8.8.8/tcp/4001";
+        let mut open = HashMap::new();
+        for i in 1..=MAX_TRACKED_CANDIDATES + 1 {
+            let id = ConnectionId::new_unchecked(i);
+            open_to(&mut swarm, &mut open, id, &s1);
+            // No listen address: Identify emits the observation itself.
+            report(
+                &mut swarm,
+                &mut state,
+                &open,
+                id,
+                &nth_claim(i).to_string(),
+                0,
+            );
+            claim(&mut swarm, &nth_claim(i));
+        }
+        let refused = nth_claim(MAX_TRACKED_CANDIDATES + 1).to_string();
+        let ttl = settings.success_evidence_ttl_ms;
+        for round in 0..4 {
+            let _ = tick(&mut state, &mut swarm, &mut manager, listener, round * ttl);
+            let client = swarm.autonat_client_mut().expect("client");
+            assert_eq!(client.holding_connections(), MAX_TRACKED_CANDIDATES + 1);
+            let offered: Vec<String> = client.candidates().map(str::to_owned).collect();
+            assert_eq!(offered.len(), MAX_TRACKED_CANDIDATES + 1, "round {round}");
+            assert_eq!(offered[0], listener);
+            assert!(!offered.contains(&refused));
+            assert_eq!(state.manager.candidates().len(), MAX_TRACKED_CANDIDATES);
+            assert!(state.manager.candidates().contains(&listener.to_owned()));
+        }
+        let ids: Vec<ConnectionId> = open.keys().copied().collect();
+        for id in ids {
+            close(&mut swarm, &mut open, id);
+        }
+        let _ = tick(&mut state, &mut swarm, &mut manager, listener, 4 * ttl);
+        assert_eq!(state.manager.candidates(), [listener.to_owned()]);
+    }
+
     #[tokio::test]
     async fn a_refusal_at_the_send_is_reported_after_the_overflow_at_the_count_shrank() {
         // The round-3 shape: the count's overflow is this tick's, the
