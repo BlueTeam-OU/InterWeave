@@ -718,11 +718,10 @@ already knows**:
   kept, for as long as no list read since has held the new identity.
   During that exception only Replace and the next open settle the
   record, and a reconnection whose list still lacks the new identity
-does not end the exception. It ends once
-  a settle ends with the new identity added or a list holds the new
-  identity, so a later removal outside the app is seen by the next
-  list moment: when no action is pressed, at most one add is sent each
-  time the list lacks the new identity (`STATE.md`, A 2026-12-05 and A
+  does not end the exception. It ends once a settle ends with the new
+  identity added or a list holds the new identity, so a later removal
+  outside the app is seen by the next list moment: when no action is
+  pressed, at most one add is sent each time the list lacks the new identity (`STATE.md`, A 2026-12-05 and A
   2026-12-05 (ii);
   architect-cto's REPLY 01a24480-7424 and INFO 01a24494-8d7d, on
   rust-ui-dev-02's QUESTIONs 01a2447e-47cf and 01a24490-7a2a). A
@@ -1416,13 +1415,14 @@ showing when a later settle starts (Replace pressed, or another list
 moment), the snackbar
 and its Undo are withdrawn when the settle starts, as §5.3 withdraws
 them when the step starts (Q12). Nothing in the snackbar takes focus,
-so its going moves none: a settle started at a list moment leaves
-focus where it was, and one started by Replace moves it as §8's row
-for Replace pressed says (§8). The way back is the overflow's Turn on, which is offered again
-however the settle ends: as below for `added`, `unchanged` and a kept
-record, and after `refused` as cards §5.2 offers it on any identity
-that is off (rust-ui-dev-02's QUESTIONs 01a2447e-469d and
-01a2447e-47cf). How the settle ends
+so withdrawing the snackbar moves no focus: a settle started at a
+list moment leaves focus where it was, and a settle started by
+Replace moves focus as §8's row "Replace pressed while a record
+names the old identity" says. The way back is the overflow's Turn
+on, which is offered again however the settle ends: as below for
+`added`, `unchanged` and a kept record, and after `refused` as cards
+§5.2 offers it on any identity that is off (rust-ui-dev-02's
+QUESTIONs 01a2447e-469d and 01a2447e-47cf). How the settle ends
 decides what the first identity's page shows:
 
 - `added` or `unchanged`: the page as it was before the new identity
