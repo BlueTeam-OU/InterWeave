@@ -307,6 +307,16 @@ fn turn_off_on_the_phone_writes_enabled_and_the_first_stays_in_front_across_a_st
     to_list(&mut s);
     remove_from_list(&mut s, base, &id);
     assert_eq!(disk(), before, "the phone is as it was found");
+    assert_eq!(
+        overlay_default(&run_as_cat(OVERLAY)),
+        Ok(start),
+        "the overlay's default as it was found"
+    );
+    assert_eq!(
+        overlay_enabled(&run_as_cat(OVERLAY), &first),
+        Ok(None),
+        "the overlay's enabled as it was found"
+    );
 }
 
 // --- the cases: notices ------------------------------------------------
@@ -960,7 +970,8 @@ fn remove_on_page(s: &mut Screens, id: &str) {
 /// On the first identity's page: `own-options`, then Turn off (`on`
 /// false) or Turn on, focus staying on `own-options` (cards §5.2); waits
 /// for the overlay's `enabled` to say it: `false` for off, and for on
-/// either no entry (as configured) or `true`.
+/// no entry, the overlay holding only what differs from the
+/// configuration, which turns the first on.
 fn turn_first(s: &mut Screens, first: &str, on: bool) {
     let item = if on { "own-turn-on" } else { "own-turn-off" };
     passed(&s.press_control("own-options", &[], PATIENCE), s);
@@ -969,7 +980,7 @@ fn turn_first(s: &mut Screens, first: &str, on: bool) {
         &format!("the overlay's enabled saying {first} on={on}"),
         LONG,
         || match overlay_enabled(&run_as_cat(OVERLAY), first) {
-            Ok(Some(said)) => said == on,
+            Ok(Some(said)) => !on && !said,
             Ok(None) => on,
             Err(e) => panic!("{e}"),
         },
