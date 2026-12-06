@@ -9184,9 +9184,10 @@ through its `human-client-ui.md` §13 bullet.
 - Rename of an identity, on every surface.
   (Overtaken on the command line by #841, on `main` at 70e15d6ce:
   `identities rename` names its identity and writes its alias, then
-  its card's name; `a_renamed_or_unchanged_alias_is_followed_by_the_card`
-  and `each_rename_ending_prints_its_token_and_exits_by_its_class`,
-  unit cases over a scripted admin port in
+  its card's name; `a_renamed_or_unchanged_alias_is_followed_by_the_card`,
+  a unit case over a scripted admin port, and
+  `each_rename_ending_prints_its_token_and_exits_by_its_class`, a unit
+  case over a table of endings with no port behind it, both in
   `apps/human-cli/src/identities_tests.rs`, and no case found that
   runs the verb against a daemon. #841's description says the
   desktop's rename is its card editor, built before it; that and
@@ -9597,6 +9598,7 @@ a review of #837 found eight at bf4a5a28b, in `view_side.rs` and
 first identity turned off and never removed, listed as off" clause
 is unproved on Android, and built there by inheritance, not by a
 decision of that surface.
+(Overtaken by #849 on one phone; the note of 2026-12-06 (ii) below.)
 
 **2026-12-05, the first identity's replacement is built on the
 desktop.** #838 (rust-ui-dev-02's j205, on `main` at 3e37e22e3)
@@ -9962,7 +9964,8 @@ two; this note is the record it may name in its place.
 
 *Still owed for step 3 on Android before this stage closes:* the items
 above; Turn off, Turn on and a start with the first identity off
-(rust-ui-dev-01's j359, the note of 2026-12-04); and the replacement
+(rust-ui-dev-01's j359, the note of 2026-12-04; overtaken on one phone
+by #849, the note of 2026-12-06 (ii) below); and the replacement
 (the note of 2026-12-05). Until the Pixel runs, every device clause
 that ran here ran on one phone and one API level, and six of the nine
 cases against a relay the reviews then changed.
@@ -10012,8 +10015,10 @@ unless another file is named):
 named in #844's own account as not verified end to end, with the layer
 of the case each rests on. "Over the fake" is a crate's own test of
 its public surface with a scripted session or device in the daemon's
-place, the store a real one on disk in app-core's; "headless" is the desktop program's engine and model with no
-window and no daemon; "unit" is a test beside the source.
+place, the store a real one on disk in app-core's; "headless" is the
+desktop program's engine, model and view, the view built with no
+window of the operating system, and no daemon; "unit" is a test beside
+the source.
 
 - A Join whose answer is lost: over the fake,
   `a_join_whose_answer_is_lost_writes_no_row_is_left_and_what_it_took_stays_unread`
@@ -10131,6 +10136,77 @@ Leave run on a phone, and their placement by ux-designer (j359, item
 5). Until then both §13 channel bullets are met on the desktop and the
 command line alone, and a release cut before item 5 lands ships a Join
 and a Leave on Android that no device has run.
+(Overtaken for the drain and for Join and Leave on one phone by #849;
+the note of 2026-12-06 (ii) below.)
+
+**2026-12-06 (ii), Turn off, the Leave drain and a Join and a Leave
+are run on Android, on one phone.** #849 (rust-ui-dev-01's j359 and
+j365, on `main` at c7ac04022) overtakes three "owed on Android" lines
+above: the note of 2026-12-04's on Turn off, the note of 2026-12-06's
+on the drain and on Join and Leave run on a phone, and for those items
+the "Still owed for step 3 on Android" line. Read by this note's
+writer on `main` at c7ac04022, each case found by its name; nothing
+was run for it, and every device result below is their author's record
+(#849's description): a Samsung A40, API 30, 2026-12-06.
+
+- Turn off and Turn on crossing the hub to the roster, over the real
+  embedded host:
+  `the_first_turned_off_is_listed_off_and_a_start_with_no_front_recorded_puts_the_default_in_front`
+  (`crates/human/android-platform/tests/changing.rs`), which also holds
+  an added identity's Turn off refused. On the phone:
+  `turn_off_on_the_phone_writes_enabled_and_the_first_stays_in_front_across_a_start`
+  (`tests/android-e2e/tests/identity_change.rs`), passed there, as did
+  the Make default case beside it.
+- The drain: `a_leave_pressed_reaches_the_hub_in_the_same_turn`, a
+  unit case in `crates/human/android-platform/src/start_rules.rs`
+  (49de65107). The device's Leave cases pass with it, and nothing in
+  them shows the window was quiet when Leave was pressed, so on a
+  device the fix is unproved by itself.
+- Join and Leave on the phone, by keys and with no peer, five cases in
+  `tests/android-e2e/tests/channel_join.rs`, each passed there:
+  `chats_menu_opens_on_join_a_channel_with_one_identity_and_with_two`,
+  `a_join_under_the_second_identity_is_its_row_and_its_alone_across_a_restart`,
+  `each_grammar_refusal_leaves_the_page_and_the_chats_rows_as_they_were`,
+  `leave_under_the_second_identity_takes_the_empty_channels_row_away`
+  and `removing_the_identity_that_joined_a_channel_leaves_the_phone_as_found`.
+  So the Join page is drawn on Android, reached from the Chats menu's
+  first item, which the note above left untraced.
+- The Android crates' comments on the identity acts name the act by
+  its type (3f859c845); the eight the note of 2026-12-04 counted were
+  not each read for this mark.
+
+*What those device cases read, and what they do not.* A case reads the
+debug build's trace of the page and the focus key, and files of the
+app's own directory; it reads no text, Slint's Android backend having
+no accessibility tree. Not proved by them, by the files' own accounts:
+any label, snackbar, refusal reason or count a person sees; the stored
+join itself, the store being encrypted, the Chats row after a restart
+standing for it; that a refused Join sends nothing; an id typed with
+`#` or a capital, and the 65-character refusal, which `adb` cannot
+type; a Leave of a channel that holds a post; a post arriving or
+sent, the session's refusal and everything else that needs a peer;
+that the runtime stops serving an identity turned off.
+
+*A defect of `main` between #844 and #849, for the pre-cut record of
+2026-12-03 (iv).* From 62b658961 the Chats menu opens on Join a
+channel, and the device driver's step into that menu waited for its
+former first item, so every android-e2e case that goes through the
+menu (Peers, Trust, Your identities) failed on `main` until adc11232c.
+A device run for the release is taken at c7ac04022 or later.
+
+*Still owed on Android before this stage closes* (rust-ui-dev-01's
+j359, by #849's own list): the Pixel's run of these cases, no address
+of it having answered on 2026-12-06, so every clause above ran on one
+phone and one API level; rename; Move with the route-delete control,
+whose shared half is not on `main`. And from the notes above, in no
+list of #849's: the placement of the Join page and the Leave dialog by
+ux-designer, and the first identity's replacement there (the note of
+2026-12-05), whose two waits, Turn off and a start with the first
+identity off, are on `main` with this.
+Until the Pixel runs, gate (b)'s "listed as off" clause and both §13
+channel bullets are met on Android as far as one phone's focus trace
+reads them, and on the desktop and the command line as the notes
+above say.
 
 ### Record
 
