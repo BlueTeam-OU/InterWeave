@@ -8,7 +8,7 @@
 
 use std::fmt::Write as _;
 use std::future::Future;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use interweave_human_app_core::{Command, Failure as Why, Problem, Update};
 use interweave_human_client_api::{ClientEvent, OutboundStatus, SessionState, TrustProblem};
@@ -1148,11 +1148,18 @@ pub(crate) fn read_input_under(
     }
 }
 
+/// The longest `wait_ms` an input line may give a `"pending": false`
+/// send: one day.
+pub(crate) const MAX_INPUT_WAIT: Duration = Duration::from_hours(24);
+
 /// One input line `listen --input` sends, as read.
 struct InputSend {
     conversation: ConversationKey,
     text: String,
     reference: serde_json::Value,
+    /// `"pending": false`: how long the send may take to be accepted
+    /// before its cancel is asked. `None` leaves it pending, as `send`.
+    unpending: Option<Duration>,
 }
 
 /// An input line read, or why it is refused with the `ref` it carried.
@@ -1194,10 +1201,27 @@ fn input_send<B: interweave_human_transport_client::SessionBinding, A: AdminBind
             return Err(refused("this listen holds another endpoint"));
         }
     }
+    let pending = match send.get("pending") {
+        None => true,
+        Some(v) => v
+            .as_bool()
+            .ok_or_else(|| refused("\"pending\" is neither true nor false"))?,
+    };
+    // Checked whether or not it is used, so a line that is refused with
+    // `"pending": false` is refused without it too.
+    let wait = match send.get("wait_ms") {
+        None => crate::cli::DEFAULT_WAIT,
+        Some(v) => v
+            .as_u64()
+            .map(Duration::from_millis)
+            .filter(|wait| *wait <= MAX_INPUT_WAIT)
+            .ok_or_else(|| refused("\"wait_ms\" is not a count of milliseconds up to a day"))?,
+    };
     Ok(InputSend {
         conversation,
         text: text.to_owned(),
         reference,
+        unpending: (!pending).then_some(wait),
     })
 }
 
@@ -1362,17 +1386,177 @@ fn next_walk<B: interweave_human_transport_client::SessionBinding, A: AdminBindi
     }
 }
 
+/// A send an `--input` line made with `"pending": false`, by its row
+/// (`send --no-pending`'s rule, kept per row while listen goes on): its
+/// cancel is asked once it needs attention, once its wait ends while it
+/// is not yet accepted, or when listen ends. Rows this run's input lines
+/// made are held here, each until it is terminal or its cancel is answered.
+struct Unpending {
+    /// Its status as last reported: the model's when its send was
+    /// answered, then each outbound event's of its row, noted before the
+    /// step's problems are looked at ([`note_statuses`]). Kept here rather
+    /// than read from the model, which rebuilds the whole conversation to
+    /// show one row, and would every turn for every held row.
+    status: Option<OutboundStatus>,
+    /// Its item, once the model holds it: its cancel is offered there.
+    item: Option<ItemKey>,
+    /// The line's `ref`, which a refused cancel's `failed` line names.
+    reference: serde_json::Value,
+    deadline: Instant,
+    /// Its cancel was asked: it is not asked again.
+    asked: bool,
+}
+
+type Unpendings = std::collections::HashMap<RowId, Unpending>;
+
+/// A `"pending": false` row's failure, `failed p<row>`, with the `ref` of
+/// the line that made the row, so a program waiting on that send settles
+/// it.
+fn unpending_failed(row: RowId, reference: &serde_json::Value, reason: &str, json: bool) -> String {
+    let id = format!("p{}", row.get());
+    if json {
+        output::json_line(&json!({
+            "event": "failed",
+            "id": id,
+            "ref": reference,
+            "reason": reason,
+        }))
+    } else {
+        format!("failed {id} {}\n", output::one_line(reason))
+    }
+}
+
+/// Each held `"pending": false` row's status, as `updates` report it: noted
+/// before the step's problems are said, so a cancel refused because the
+/// send was accepted in that step is told apart by the status it was
+/// accepted with.
+fn note_statuses(updates: &[Update], unpending: &mut Unpendings) {
+    for update in updates {
+        if let Update::Client(ClientEvent::Outbound(o)) = update
+            && let Some(u) = unpending.get_mut(&o.row)
+        {
+            u.status = Some(o.status.clone());
+        }
+    }
+}
+
+/// Ask the cancel of each held `"pending": false` row that is due --
+/// held for attention, past its deadline, or any at all when `at_end` --
+/// once each; forget one that is terminal, whose outbound event answers
+/// it. A row whose cancel the model does not offer is said in `lines` as
+/// staying pending, and forgotten. Whether a cancel was asked: the next
+/// step carries it out.
+fn ask_cancels<B: interweave_human_transport_client::SessionBinding, A: AdminBinding>(
+    s: &mut Session<B, A>,
+    unpending: &mut Unpendings,
+    at_end: bool,
+    json: bool,
+    lines: &mut Vec<String>,
+) -> bool {
+    let now = Instant::now();
+    let mut cancels: Vec<ViewEvent> = Vec::new();
+    let mut gone: Vec<RowId> = Vec::new();
+    for (row, u) in unpending.iter_mut().filter(|(_, u)| !u.asked) {
+        let due = match &u.status {
+            Some(o) if o.is_terminal() => {
+                gone.push(*row);
+                continue;
+            }
+            Some(OutboundStatus::NeedsAttention { .. }) => true,
+            _ => at_end || now >= u.deadline,
+        };
+        if !due {
+            continue;
+        }
+        u.asked = true;
+        if u.item.is_none() {
+            u.item = s.model().item_named(&format!("p{}", row.get()));
+        }
+        let cancel = u.item.and_then(|item| {
+            s.model()
+                .actions(item)
+                .into_iter()
+                .find(|i| matches!(i, Intent::Cancel(_)))
+        });
+        if let Some(cancel) = cancel {
+            cancels.push(ViewEvent::Intent(cancel));
+        } else {
+            gone.push(*row);
+            lines.push(unpending_failed(
+                *row,
+                &u.reference,
+                "it could not be cancelled: it stays pending in the message store",
+                json,
+            ));
+        }
+    }
+    for row in gone {
+        unpending.remove(&row);
+    }
+    let asked = !cancels.is_empty();
+    if asked {
+        s.will(move |_| cancels);
+    }
+    asked
+}
+
+/// `problem`, if it is the refusal of a cancel this listen asked for a
+/// `"pending": false` row: the row forgotten -- it stays pending, and its
+/// cancel is not asked again -- and the line that says so, or none when
+/// the transport accepted it meanwhile, which its `accepted` line says.
+/// Any other problem is handed back.
+fn refused_cancel(
+    unpending: &mut Unpendings,
+    problem: Problem,
+    json: bool,
+) -> Result<Option<String>, Problem> {
+    let Problem::Command {
+        command: Command::Cancel(row),
+        ..
+    } = &problem
+    else {
+        return Err(problem);
+    };
+    let row = *row;
+    if !unpending.get(&row).is_some_and(|u| u.asked) {
+        return Err(problem);
+    }
+    let Some(u) = unpending.remove(&row) else {
+        return Err(problem);
+    };
+    if matches!(
+        u.status,
+        Some(OutboundStatus::Accepted { .. } | OutboundStatus::Published)
+    ) {
+        return Ok(None);
+    }
+    let reason = problem_failure(problem).map_or_else(
+        || "the cancel was refused".to_owned(),
+        |failure| failure.message().to_owned(),
+    );
+    Ok(Some(unpending_failed(row, &u.reference, &reason, json)))
+}
+
+/// An outbound event's JSON line with the `ref` of the input line that
+/// made its row; a text line as it is.
+fn with_ref(line: String, reference: &serde_json::Value, json: bool) -> String {
+    if !json {
+        return line;
+    }
+    let mut value: serde_json::Value = serde_json::from_str(&line).unwrap_or_default();
+    value["ref"] = reference.clone();
+    output::json_line(&value)
+}
+
 /// Hold the session open and print one line (one JSON object with
 /// `--json`) per event, until `stop`. Received messages stay unread unless
-/// `--consume`; `--input` sends each line it reads.
+/// `--consume`; `--input` sends each line it reads, and a line's
+/// `"pending": false` send not yet accepted when listen ends is cancelled
+/// before it returns (`a_no_pending_input_send_is_cancelled_when_listen_ends`).
 ///
 /// # Errors
 /// [`Failure::Refused`] when stdout cannot be written; a reader that went
 /// away ends it as `stop` does.
-#[allow(
-    clippy::too_many_lines,
-    reason = "one loop: what is printed, consumed and sent each step, in order"
-)]
 pub(crate) async fn listen<
     B: interweave_human_transport_client::SessionBinding,
     A: AdminBinding,
@@ -1381,6 +1565,159 @@ pub(crate) async fn listen<
     mode: ListenMode,
     out: &mut dyn std::io::Write,
     stop: impl Future<Output = ()>,
+) -> Result<(), Failure> {
+    let json = mode.json;
+    let mut unpending = Unpendings::new();
+    let ended = listen_turns(s, mode, out, stop, &mut unpending).await;
+    if !unpending.is_empty() {
+        // Whatever ended listen, stdout failing included: the lines are
+        // best effort, the cancels are not.
+        let mut lines = Vec::new();
+        // What a turn ended by stdout left untaken is noted first: the
+        // cancels are asked by the statuses it reports, and the next step
+        // drops it.
+        note_statuses(&s.take_updates(), &mut unpending);
+        ask_cancels(s, &mut unpending, true, json, &mut lines);
+        s.step().await;
+        let updates = s.take_updates();
+        note_statuses(&updates, &mut unpending);
+        for problem in s.side().take_problems() {
+            if let Ok(Some(line)) = refused_cancel(&mut unpending, problem, json) {
+                lines.push(line);
+            }
+        }
+        for update in updates {
+            let Update::Client(ClientEvent::Outbound(o)) = &update else {
+                continue;
+            };
+            let Some(u) = unpending.get(&o.row) else {
+                continue;
+            };
+            if let Some(line) = event_line(s, &update, json) {
+                lines.push(with_ref(line, &u.reference, json));
+            }
+        }
+        for line in lines {
+            if !matches!(put(out, &line), Ok(true)) {
+                break;
+            }
+        }
+    }
+    ended
+}
+
+/// Each command the model side could not carry out in the step just
+/// taken, said: `Ok(false)` once the reader is gone.
+///
+/// A read or a decline `--consume` asked is said, never dropped: its row
+/// stays unread in the store. Each one, by the row it was for: a drain's
+/// reads and declines run in one step, and every one refused leaves its
+/// row unread (`every_read_the_store_refuses_is_said_by_its_row`). That
+/// holds under a filter too, which drops only the failures that are not
+/// of a row this run printed or asked to decline: those say a consumption
+/// the program was told of did not happen
+/// (`a_refused_read_of_a_printed_message_is_said_whatever_the_filter`).
+fn say_problems<B: interweave_human_transport_client::SessionBinding, A: AdminBinding>(
+    s: &mut Session<B, A>,
+    unpending: &mut Unpendings,
+    consumed: &Consumed,
+    filter: &crate::cli::ListenFilter,
+    json: bool,
+    out: &mut dyn std::io::Write,
+) -> Result<bool, Failure> {
+    for problem in s.side().take_problems() {
+        // A `"pending": false` send's cancel refused: said by its row and
+        // its line's `ref` whatever the filter, since the program waits
+        // on that send
+        // (`a_no_pending_input_send_whose_cancel_the_store_refuses_fails_with_its_ref`).
+        let problem = match refused_cancel(unpending, problem, json) {
+            Ok(line) => {
+                if let Some(line) = line
+                    && !put(out, &line)?
+                {
+                    return Ok(false);
+                }
+                continue;
+            }
+            Err(problem) => problem,
+        };
+        let refused = match &problem {
+            Problem::Command {
+                command: Command::MarkRead(row) | Command::DeclineCard(row),
+                ..
+            } => Some(*row),
+            _ => None,
+        };
+        let ours = refused.is_some_and(|row| {
+            consumed.printed.contains(&row) || consumed.declining.contains_key(&row)
+        });
+        if !ours && !filter.passes("failed", None) {
+            continue;
+        }
+        let row = refused.map(|row| format!("u{}", row.get()));
+        let Some(failure) = problem_failure(problem) else {
+            continue;
+        };
+        let line = if json {
+            output::json_line(&json!({ "event": "failed", "id": row, "reason": failure.message() }))
+        } else {
+            format!(
+                "failed {}{}\n",
+                row.map(|row| format!("{row} ")).unwrap_or_default(),
+                output::one_line(failure.message())
+            )
+        };
+        if !put(out, &line)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// The line of `update`, an outbound event of a row an `--input` line
+/// made, with that line's `ref`; none when it repeats the answer already
+/// printed. A terminal one is the row's last: its `ref` and its
+/// `"pending": false` hold are forgotten.
+fn answer_line<B: interweave_human_transport_client::SessionBinding, A: AdminBinding>(
+    s: &Session<B, A>,
+    update: &Update,
+    refs: &mut std::collections::HashMap<RowId, serde_json::Value>,
+    answered: &mut std::collections::HashMap<RowId, serde_json::Value>,
+    unpending: &mut Unpendings,
+    json: bool,
+) -> Option<String> {
+    let Update::Client(ClientEvent::Outbound(o)) = update else {
+        return None;
+    };
+    let reference = if o.status.is_terminal() {
+        unpending.remove(&o.row);
+        refs.remove(&o.row)
+    } else {
+        refs.get(&o.row).cloned()
+    };
+    let already = answered.remove(&o.row);
+    event_line(s, update, json).and_then(|line| {
+        let mut value: serde_json::Value = serde_json::from_str(&line).unwrap_or_default();
+        if already == Some(json!([value["status"], value["problem"]])) {
+            return None;
+        }
+        value["ref"] = reference.unwrap_or_default();
+        Some(output::json_line(&value))
+    })
+}
+
+/// [`listen`]'s turns, until it ends; the `"pending": false` sends not
+/// yet terminal are left in `unpending`, for it to cancel.
+#[allow(
+    clippy::too_many_lines,
+    reason = "one loop: what is printed, consumed and sent each step, in order"
+)]
+async fn listen_turns<B: interweave_human_transport_client::SessionBinding, A: AdminBinding>(
+    s: &mut Session<B, A>,
+    mode: ListenMode,
+    out: &mut dyn std::io::Write,
+    stop: impl Future<Output = ()>,
+    unpending: &mut Unpendings,
 ) -> Result<(), Failure> {
     let ListenMode {
         json,
@@ -1397,6 +1734,8 @@ pub(crate) async fn listen<
         std::collections::HashMap::new();
     // The input line whose send was issued and is not yet answered.
     let mut issued: Option<serde_json::Value> = None;
+    // Its wait when it was sent with `"pending": false`.
+    let mut issued_unpending: Option<Duration> = None;
     // The status and problem each answer printed, by row, until the row's
     // first outbound event: the facade reports the new row in the step
     // that answered it, and that report is the answer already printed, so
@@ -1431,48 +1770,9 @@ pub(crate) async fn listen<
         } else {
             None
         };
-        // A command the model side could not carry out -- a read or a
-        // decline `--consume` asked -- is said, never dropped: its row
-        // stays unread in the store.
-        // Each one, by the row it was for: a drain's reads and declines run
-        // in one step, and every one refused leaves its row unread
-        // (`every_read_the_store_refuses_is_said_by_its_row`). That holds
-        // under a filter too, which drops only the failures that are not
-        // of a row this run printed or asked to decline: those say a
-        // consumption the program was told of did not happen
-        // (`a_refused_read_of_a_printed_message_is_said_whatever_the_filter`).
-        for problem in s.side().take_problems() {
-            let refused = match &problem {
-                Problem::Command {
-                    command: Command::MarkRead(row) | Command::DeclineCard(row),
-                    ..
-                } => Some(*row),
-                _ => None,
-            };
-            let ours = refused.is_some_and(|row| {
-                consumed.printed.contains(&row) || consumed.declining.contains_key(&row)
-            });
-            if !ours && !filter.passes("failed", None) {
-                continue;
-            }
-            let row = refused.map(|row| format!("u{}", row.get()));
-            let Some(failure) = problem_failure(problem) else {
-                continue;
-            };
-            let line = if json {
-                output::json_line(
-                    &json!({ "event": "failed", "id": row, "reason": failure.message() }),
-                )
-            } else {
-                format!(
-                    "failed {}{}\n",
-                    row.map(|row| format!("{row} ")).unwrap_or_default(),
-                    output::one_line(failure.message())
-                )
-            };
-            if !put(out, &line)? {
-                return Ok(());
-            }
+        note_statuses(&updates, unpending);
+        if !say_problems(s, unpending, &consumed, &filter, json, out)? {
+            return Ok(());
         }
         let mut read: Vec<RowId> = Vec::new();
         let mut decline: Vec<RowId> = Vec::new();
@@ -1530,23 +1830,39 @@ pub(crate) async fn listen<
                 Update::Sent { row, .. } if issued.is_some() => {
                     let reference = issued.take().unwrap_or(serde_json::Value::Null);
                     refs.insert(*row, reference.clone());
-                    let status = s
-                        .model()
-                        .item_named(&format!("p{}", row.get()))
-                        .and_then(|item| {
-                            s.model().conversations().into_iter().find_map(|c| {
-                                s.model()
-                                    .messages(&c.key)
-                                    .into_iter()
-                                    .find(|m| m.key == item)
-                                    .map(|m| m.status)
-                            })
+                    let item = s.model().item_named(&format!("p{}", row.get()));
+                    let held = item.and_then(|item| {
+                        s.model().conversations().into_iter().find_map(|c| {
+                            s.model()
+                                .messages(&c.key)
+                                .into_iter()
+                                .find(|m| m.key == item)
+                                .map(|m| (c.key, m.status))
                         })
-                        .unwrap_or(ItemStatus::Outbound(OutboundStatus::Sending {
+                    });
+                    if let Some(wait) = issued_unpending.take() {
+                        unpending.insert(
+                            *row,
+                            Unpending {
+                                status: match &held {
+                                    Some((_, ItemStatus::Outbound(o))) => Some(o.clone()),
+                                    _ => None,
+                                },
+                                item,
+                                reference: reference.clone(),
+                                deadline: Instant::now() + wait,
+                                asked: false,
+                            },
+                        );
+                    }
+                    let status = held.map_or(
+                        ItemStatus::Outbound(OutboundStatus::Sending {
                             attempts: 0,
                             next_retry_at: None,
                             last_problem: None,
-                        }));
+                        }),
+                        |(_, status)| status,
+                    );
                     let mut value = outbound_fields(*row, &status);
                     value["event"] = json!("outbound");
                     value["ref"] = reference;
@@ -1555,6 +1871,7 @@ pub(crate) async fn listen<
                 }
                 Update::SendRefused { error, .. } if issued.is_some() => {
                     let reference = issued.take().unwrap_or(serde_json::Value::Null);
+                    issued_unpending = None;
                     Some(output::json_line(&json!({
                         "event": "input-refused",
                         "ref": reference,
@@ -1562,21 +1879,7 @@ pub(crate) async fn listen<
                     })))
                 }
                 Update::Client(ClientEvent::Outbound(o)) if refs.contains_key(&o.row) => {
-                    let reference = if o.status.is_terminal() {
-                        refs.remove(&o.row)
-                    } else {
-                        refs.get(&o.row).cloned()
-                    };
-                    let already = answered.remove(&o.row);
-                    event_line(s, &update, json).and_then(|line| {
-                        let mut value: serde_json::Value =
-                            serde_json::from_str(&line).unwrap_or_default();
-                        if already == Some(json!([value["status"], value["problem"]])) {
-                            return None;
-                        }
-                        value["ref"] = reference.unwrap_or_default();
-                        Some(output::json_line(&value))
-                    })
+                    answer_line(s, &update, &mut refs, &mut answered, unpending, json)
                 }
                 _ => event_line(s, &update, json),
             };
@@ -1657,7 +1960,11 @@ pub(crate) async fn listen<
                 read.push(row);
             }
         }
-        if !read.is_empty() || !decline.is_empty() {
+        // Reads and declines queued this turn: the next step carries them
+        // out, and listen never ends before it has
+        // (`a_printed_message_is_read_before_listen_ends`).
+        let owed = !read.is_empty() || !decline.is_empty();
+        if owed {
             let intents: Vec<ViewEvent> = read
                 .into_iter()
                 .map(Intent::MarkRead)
@@ -1665,17 +1972,22 @@ pub(crate) async fn listen<
                 .map(ViewEvent::Intent)
                 .collect();
             s.will(move |_| intents);
-            // Carried out in the step that follows at once, before a stop
-            // or the end is looked at: a line written is a row read
-            // (`a_printed_message_is_read_before_listen_ends`).
-            if let Some(ended) = ended {
-                s.step().await;
-                return ended;
-            }
-            continue;
         }
         if let Some(ended) = ended {
+            if owed {
+                s.step().await;
+            }
             return ended;
+        }
+        // A `"pending": false` send due its cancel has it asked here; the
+        // next step carries it out, and its outbound event answers its
+        // line through `refs`.
+        let mut said = Vec::new();
+        let cancelling = ask_cancels(s, unpending, false, json, &mut said);
+        for line in said {
+            if !put(out, &line)? {
+                return Ok(());
+            }
         }
         // One input send at a time: the next is issued once this one is
         // answered, sent or refused, so each answer names its own line.
@@ -1695,6 +2007,7 @@ pub(crate) async fn listen<
                     }
                 }
                 Ok(send) => {
+                    issued_unpending = send.unpending;
                     let (typed, pressed) = (send.conversation.clone(), send.conversation);
                     let draft = send.text;
                     s.will(move |_| vec![ViewEvent::DraftChanged { key: typed, draft }]);
@@ -1714,8 +2027,50 @@ pub(crate) async fn listen<
         // answered in the step that issues it, over the daemon as over the
         // fake, so no test reaches this select with a line waiting.
         let take = waiting.is_none();
+        // Every turn reaches this select, a drain's too: one that went
+        // round again while reads were queued left the input and the stop
+        // unlooked at for the whole drain, and a carrier whose stdin goes
+        // unread that long is killed as wedged
+        // (`listen_consume_takes_input_and_a_stop_during_its_drain`). A
+        // turn with work in hand only yields; an idle one waits a step, and
+        // one holding `"pending": false` sends that wait on their deadlines
+        // is idle: a step between looks at them is soon enough.
+        let busy = owed || drain.is_some() || cancelling;
         tokio::select! {
-            () = &mut stop => return Ok(()),
+            () = &mut stop => {
+                if owed {
+                    s.step().await;
+                    // That step's results are said before listen ends, as
+                    // a next turn would have said them: a read or decline
+                    // the store refused, a decline done, and an input
+                    // line's answer -- taken here, so the caller cancelling
+                    // `"pending": false` sends sees none of them
+                    // (`a_refused_read_of_a_message_printed_as_listen_stops_is_said`,
+                    // `a_card_declined_as_listen_stops_is_said_declined`).
+                    // The store's work is done: what fails to be written
+                    // ends the saying, never the work.
+                    let updates = s.take_updates();
+                    note_statuses(&updates, unpending);
+                    if !say_problems(s, unpending, &consumed, &filter, json, out)? {
+                        return Ok(());
+                    }
+                    for update in updates {
+                        let line = match &update {
+                            Update::CardResolved { row, .. } => consumed.declining.remove(row),
+                            Update::Client(ClientEvent::Outbound(o)) if refs.contains_key(&o.row) => {
+                                answer_line(s, &update, &mut refs, &mut answered, unpending, json)
+                            }
+                            _ => None,
+                        };
+                        if let Some(line) = line
+                            && !put(out, &line)?
+                        {
+                            return Ok(());
+                        }
+                    }
+                }
+                return Ok(());
+            }
             line = async {
                 match input.as_mut() {
                     Some(lines) if take => lines.recv().await,
@@ -1726,7 +2081,13 @@ pub(crate) async fn listen<
                 // EOF: no more input; listen goes on.
                 None => input = None,
             },
-            () = tokio::time::sleep(STEP) => {}
+            () = async {
+                if busy {
+                    tokio::task::yield_now().await;
+                } else {
+                    tokio::time::sleep(STEP).await;
+                }
+            } => {}
         }
     }
 }

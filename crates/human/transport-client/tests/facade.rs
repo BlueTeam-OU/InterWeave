@@ -1681,6 +1681,180 @@ async fn a_pending_row_that_no_longer_reads_is_counted_not_silently_stalled() {
     assert_eq!(sender.diagnostics().pending_unreadable, 1, "counted");
 }
 
+/// The facade over a store file at `path`, ready, its node, and its peer's
+/// node with a raw session for its `human` endpoint.
+async fn on_file(
+    path: &std::path::Path,
+) -> (
+    Client,
+    FakeNode,
+    FakeNode,
+    interweave_local_client_fake::FakeSession,
+) {
+    let (a, b) = FakeNetwork::pair(node_config(), node_config());
+    let held = raw(&b, Some(human())).await;
+    let mut sender = client(
+        &a,
+        agent(),
+        HumanStore::open(
+            path,
+            &interweave_test_support::endpoint_keys::endpoint_id("human"),
+            StoreOptions::default(),
+        )
+        .expect("store"),
+    );
+    ready(&mut sender, 0).await;
+    (sender, a, b, held)
+}
+
+/// Corrupt the oldest pending row on disk, behind the facade's back.
+fn corrupt_the_oldest(path: &std::path::Path) {
+    let changed = rusqlite::Connection::open(path)
+        .expect("raw")
+        .execute(
+            "UPDATE pending_outbound SET destination_peer = 'not a peer id'
+              WHERE row_id = (SELECT MIN(row_id) FROM pending_outbound)",
+            [],
+        )
+        .expect("corrupt");
+    assert_eq!(changed, 1);
+}
+
+/// A row held for the person's attention is not read again by a tick:
+/// the row behind it goes, read by its own id, while the held row no
+/// longer reads. Mutation: the pass walking the store from its start
+/// again -- the held row's read fails, the row behind is not attempted
+/// and every tick counts one (the j161 observation: every held row
+/// re-read each tick, one row settled per tick). Control: the corrupted
+/// row is read when it is a head,
+/// `a_pending_row_that_no_longer_reads_is_counted_not_silently_stalled`.
+#[tokio::test]
+async fn a_row_held_for_attention_is_not_read_again_each_tick() {
+    let dir = common::private_tempdir();
+    let path = dir.path().join("state").join("human.sqlite3");
+    let (mut sender, a, b, held) = on_file(&path).await;
+    a.inject_send(TransportError::UnauthorizedPeer);
+    a.inject_send(TransportError::Overloaded);
+    let first = sender
+        .send(to(b.peer()), &envelope("held"), 0)
+        .await
+        .expect("row");
+    let second = sender
+        .send(to(b.peer()), &envelope("behind"), 0)
+        .await
+        .expect("row");
+    sender.tick(0).await;
+    sender.tick(1).await;
+    let statuses: std::collections::BTreeMap<_, _> = events(&mut sender)
+        .into_iter()
+        .filter_map(|e| match e {
+            ClientEvent::Outbound(u) => Some((u.row, u.status)),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        matches!(
+            statuses.get(&first),
+            Some(OutboundStatus::NeedsAttention { .. })
+        ),
+        "{statuses:?}"
+    );
+    assert!(
+        matches!(
+            statuses.get(&second),
+            Some(OutboundStatus::Sending { attempts: 1, .. } | OutboundStatus::Unconfirmed { .. })
+        ),
+        "the row behind was attempted and backs off: {statuses:?}"
+    );
+    corrupt_the_oldest(&path);
+    for now in [100_000, 200_000, 400_000] {
+        sender.tick(now).await;
+    }
+    assert_eq!(sender.diagnostics().pending_unreadable, 0, "never read");
+    assert_eq!(raw_direct_ids(&held).await.len(), 1, "the row behind went");
+}
+
+/// A head removed from the store behind the facade holds nothing behind
+/// it: the row after it in its conversation goes, and nothing is counted.
+/// Mutation: the vanished head left as the head -- the row behind is
+/// never attempted.
+#[tokio::test]
+async fn a_head_gone_from_the_store_holds_nothing_behind_it() {
+    let dir = common::private_tempdir();
+    let path = dir.path().join("state").join("human.sqlite3");
+    let (mut sender, a, b, held) = on_file(&path).await;
+    a.inject_send(TransportError::Overloaded);
+    sender
+        .send(to(b.peer()), &envelope("removed"), 0)
+        .await
+        .expect("row");
+    sender
+        .send(to(b.peer()), &envelope("behind"), 0)
+        .await
+        .expect("row");
+    sender.tick(0).await;
+    assert!(
+        raw_direct_ids(&held).await.is_empty(),
+        "the head backed off"
+    );
+    let removed = rusqlite::Connection::open(&path)
+        .expect("raw")
+        .execute(
+            "DELETE FROM pending_outbound
+              WHERE row_id = (SELECT MIN(row_id) FROM pending_outbound)",
+            [],
+        )
+        .expect("delete");
+    assert_eq!(removed, 1);
+    for now in [100_000, 200_000] {
+        sender.tick(now).await;
+    }
+    assert_eq!(sender.diagnostics().pending_unreadable, 0);
+    assert_eq!(raw_direct_ids(&held).await.len(), 1, "the row behind went");
+}
+
+/// A conversation's head that no longer reads is counted and holds only
+/// its own conversation: another conversation with the same peer goes.
+/// Mutation: the pass ending at the failed read -- the other
+/// conversation's row is not sent.
+#[tokio::test]
+async fn a_head_that_no_longer_reads_holds_only_its_conversation() {
+    let dir = common::private_tempdir();
+    let path = dir.path().join("state").join("human.sqlite3");
+    let (mut sender, a, b, held) = on_file(&path).await;
+    a.inject_send(TransportError::Overloaded);
+    a.inject_send(TransportError::Overloaded);
+    // The peer's default, and its `human` endpoint: two conversations.
+    sender
+        .send(to(b.peer()), &envelope("default"), 0)
+        .await
+        .expect("row");
+    sender
+        .send(
+            Destination::Direct {
+                peer: b.peer().clone(),
+                endpoint: Some(human()),
+            },
+            &envelope("named"),
+            0,
+        )
+        .await
+        .expect("row");
+    // One attempt per peer at a time: the first tick sends the default's,
+    // the next the named one's; both back off.
+    sender.tick(0).await;
+    sender.tick(1).await;
+    assert!(raw_direct_ids(&held).await.is_empty(), "both backed off");
+    corrupt_the_oldest(&path);
+    sender.tick(100_000).await;
+    assert_eq!(sender.diagnostics().pending_unreadable, 1, "counted");
+    assert_eq!(
+        raw_direct_ids(&held).await.len(),
+        1,
+        "the other conversation went"
+    );
+}
+
 /// Every unread row, a page at a time.
 fn unread_rows(store: &mut HumanStore) -> usize {
     let mut n = 0;
