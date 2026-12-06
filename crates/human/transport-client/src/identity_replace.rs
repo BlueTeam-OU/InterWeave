@@ -646,7 +646,9 @@ impl<A: AssertingBinding> TrustCopy<A> {
             }
             (Some(port), Some(peer)) => (port, peer),
             // Not reached: a stage closes the connection only when the
-            // copy ends with its answer, so a peer left has a connection.
+            // copy ends with its answer, so a peer left has a connection
+            // (a copy of several peers stops here otherwise:
+            // `the_copy_writes_the_peers_both_old_lists_hold_in_the_inbound_order_on_one_connection`).
             (None, Some(_)) => {
                 return Some(self.stopped(CopyStop::Error(TransportError::Internal)));
             }

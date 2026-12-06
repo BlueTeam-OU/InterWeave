@@ -21,9 +21,10 @@ use std::time::{Duration, Instant};
 use futures::FutureExt as _;
 use interweave_human_store::{HumanStore, StoreOptions};
 use interweave_human_transport_client::{
-    ADD_WAIT_MS, AdminBudget, BUDGET_WHEN_UNKNOWN, ClientConfig, Connectivity, CopyEnd,
-    DefaultChange, EnabledChange, EndpointsRead, FirstSeed, OPEN_WAIT_MS, ReadingOthers,
-    STATUS_WAIT_MS, SeedAsk, SessionState, TransportClient, TrustCopy, budget_for,
+    ADD_WAIT_MS, AddressChangeFailure, AdminBudget, BUDGET_WHEN_UNKNOWN, ClientConfig,
+    Connectivity, CopyEnd, DefaultChange, EnabledChange, EndpointsRead, FirstSeed, OPEN_WAIT_MS,
+    ReadingOthers, STATUS_WAIT_MS, SeedAsk, SessionState, TransportClient, TrustCopy,
+    TrustSetFailure, budget_for,
 };
 use interweave_local_client_api::{
     AddressChange, AddressesChange, AdminBinding, AdminCapability, AdminPort, AdminStatus,
@@ -1349,5 +1350,38 @@ async fn an_assertion_answered_before_its_bound_whose_close_never_answers_is_its
         matches!(client.session_state(), SessionState::Ready { .. }),
         "the lease taken on the kept Ok: {:?}",
         client.session_state()
+    );
+}
+
+/// A trust change or an address change that was not made ends with its
+/// own failure: its read-back -- a placeholder that would answer
+/// `Internal` -- is never asked. Mutation: the trust act going on to its
+/// read-back after a failed change (it answers `MadeNotReadBack`).
+#[test]
+fn a_change_not_made_asks_no_read_back() {
+    let daemon = counting();
+    let client = client_over(&daemon);
+    daemon.count.fail_calls.store(true, Ordering::SeqCst);
+    let mut set = client.start_set_identity_trust(stranger(), true, 0);
+    let answer = client.poll_set_identity_trust(&mut set, 0);
+    assert!(
+        matches!(
+            answer,
+            Some(Err(
+                TrustSetFailure::NotMade(_) | TrustSetFailure::Unconfirmed(_)
+            ))
+        ),
+        "the change's own failure: {answer:?}"
+    );
+    let mut change = client.start_add_addresses(vec![ADDRESS.to_owned()], 0);
+    let answer = change.poll(0);
+    assert!(
+        matches!(
+            answer,
+            Some(Err(
+                AddressChangeFailure::NotMade(_) | AddressChangeFailure::Unconfirmed(_)
+            ))
+        ),
+        "the change's own failure: {answer:?}"
     );
 }

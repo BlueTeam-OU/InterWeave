@@ -81,8 +81,8 @@ type AddressChanged = (Result<AddressOutcome, TransportError>, Answering<Listed>
 
 /// The read-back of a change that failed, which closed its connection:
 /// never asked, since the act ends with the change's failure
-/// ([`SettingTrust::poll`], [`ChangingAddresses::poll`]), and `Internal`
-/// were it asked.
+/// ([`SettingTrust::poll`], [`ChangingAddresses::poll`];
+/// `a_change_not_made_asks_no_read_back`), and `Internal` were it asked.
 fn not_read_back<T: Send + 'static, E: Send + 'static>(internal: E) -> Answering<Result<T, E>> {
     Answering::plain(std::future::ready(Err(internal)))
 }
@@ -102,7 +102,8 @@ pub(crate) enum AddressAsk {
 /// methods that start them ask no more of their binding than the rest.
 /// A stage that closes the connection keeps its answer before the close
 /// (`admin_call::Answering`), so a slow close never turns an answer the
-/// act has into none at its bound.
+/// act has into none at its bound
+/// (`a_call_answered_before_its_bound_whose_close_never_answers_is_its_answer`).
 pub(crate) trait StartActs: Send + Sync {
     /// The identity's trust set read's first stage: the connection and the
     /// seed if given, handing over the read.
