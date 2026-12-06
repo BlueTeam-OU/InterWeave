@@ -58,16 +58,25 @@
 //! that never ends a closed stream
 //! (`a_transient_status_read_answers_before_its_close_does`). A LATER read
 //! needs the slot the earlier read's close still holds, and waits until
-//! that close gives it back.
+//! that close answers or its close wait is out, below. With the facade's
+//! five-second status interval and a ten-second close wait, a read that
+//! starts five seconds after the last waits about five seconds for the
+//! slot, inside its own ten-second bound
+//! (`a_later_status_read_lands_behind_a_parked_close_that_never_answers`).
 //!
 //! The close is parked in the gate still holding its slot, which it gives
 //! back when it answers; a parked close is driven by whoever asks for a
 //! slot -- each waiter polls the parked closes with its own waker before
 //! it looks at the queue, and parking one wakes every waiter so each does
-//! (`a_waiter_behind_a_parked_close_gets_the_slot_when_it_answers`). Over
-//! IPC a parked close the daemon never answers ends at the port's own
-//! close wait once polled. A [`BudgetedPort`]'s own close is not parked:
-//! its caller awaits it, as its contract says.
+//! (`a_waiter_behind_a_parked_close_gets_the_slot_when_it_answers`). A
+//! parked close has the budget's close wait from its park: a waiter that
+//! finds it past that drops it, and its slot comes back, as for any close
+//! dropped mid-way (`a_parked_close_past_the_close_wait_gives_its_slot_back`).
+//! Nothing wakes a waiter at that moment, so the slot comes back at the
+//! next poll after it; the facade polls on every tick. Over IPC the
+//! port's own close wait ends such a close at about the same time. A
+//! [`BudgetedPort`]'s own close is not parked: its caller awaits it, as
+//! its contract says.
 //!
 //! The command-line client, the channel bridge and `transportctl` do not
 //! use this; nor does Android, whose admin side is in-process. An
@@ -123,10 +132,11 @@ struct Gate {
     /// call waits for: driven by the waiters ([`Gate::drive_parked`]).
     /// Locked before `queue` whenever both are, never after it: a close
     /// that answers gives its slot back, which takes `queue`.
-    parked: Mutex<Vec<ParkedClose>>,
+    parked: Mutex<Vec<(Instant, ParkedClose)>>,
 }
 
-/// A close the budget parked: it owns the port and its place.
+/// A close the budget parked: it owns the port and its place. Kept beside
+/// when it was parked.
 type ParkedClose = Pin<Box<dyn Future<Output = ()> + Send>>;
 
 struct Queue {
@@ -172,23 +182,29 @@ impl Gate {
     }
 
     /// Poll every parked close with `cx`, dropping each that answered --
-    /// which gave its slot back. Called with no lock of the gate held.
+    /// which gave its slot back -- and each parked longer than the close
+    /// wait, which gives its slot back then: its [`Closing`] dropped, the
+    /// wait measured from the close's start, which was its park. Called
+    /// with no lock of the gate held.
     fn drive_parked(&self, cx: &mut Context<'_>) {
         let mut parked = self.parked.lock().unwrap_or_else(PoisonError::into_inner);
-        parked.retain_mut(|close| close.as_mut().poll(cx).is_pending());
+        parked.retain_mut(|(since, close)| {
+            close.as_mut().poll(cx).is_pending() && since.elapsed() < self.close_wait
+        });
     }
 
     /// Park `close`: polled once with `cx`, kept if it has not answered,
     /// and every waiter woken so each polls it with its own waker
     /// ([`Acquire`]) and is woken when it answers.
     fn park(&self, mut close: ParkedClose, cx: &mut Context<'_>) {
+        let since = Instant::now();
         if close.as_mut().poll(cx).is_ready() {
             return;
         }
         self.parked
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .push(close);
+            .push((since, close));
         let waiting: Vec<Waker> = self.lock().waiting.iter().map(|(_, w)| w.clone()).collect();
         for waker in waiting {
             waker.wake();

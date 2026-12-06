@@ -34,7 +34,7 @@ use interweave_local_client_api::{
 use interweave_local_client_fake::{FakeAdmin, FakeConfig, FakeEndpoint, FakeNetwork, FakeNode};
 use interweave_profile_identity::ProfileIdentity;
 use interweave_test_support::endpoint_keys::endpoint_id;
-use interweave_transport_api::{EndpointId, TransportError, TransportIdentity};
+use interweave_transport_api::{EndpointId, Health, TransportError, TransportIdentity};
 
 fn human() -> EndpointId {
     endpoint_id("human")
@@ -1435,4 +1435,97 @@ fn a_change_not_made_asks_no_read_back() {
         ),
         "the change's own failure: {answer:?}"
     );
+}
+
+/// A parked close the daemon never answers keeps its slot only for the
+/// budget's close wait from its park: a waiter that polls after that gets
+/// the slot -- a slot is never lost for good. Before the wait is out the
+/// waiter waits. Mutation: `drive_parked` keeping a parked close past
+/// the close wait (the waiter never gets the slot).
+#[tokio::test]
+async fn a_parked_close_past_the_close_wait_gives_its_slot_back() {
+    let daemon = counting();
+    let never = Arc::new(tokio::sync::Notify::new());
+    *daemon.count.hold_close.lock().unwrap() = Some(Arc::clone(&never));
+    let budget = AdminBudget::new(daemon.clone(), 1, CLOSE_WAIT);
+    let reader = budget.admin(status()).await.expect("opened");
+    let parked = Instant::now();
+    reader.status().await.expect("answered, its close parked");
+    let mut next = open(&budget, endpoints());
+    assert!(
+        next.as_mut().now_or_never().is_none(),
+        "the slot stays with the parked close inside the wait"
+    );
+    tokio::time::sleep(CLOSE_WAIT * 2).await;
+    let port = next
+        .as_mut()
+        .now_or_never()
+        .expect("polled past the wait: the slot is back")
+        .expect("opened");
+    assert!(parked.elapsed() >= CLOSE_WAIT);
+    drop(port);
+}
+
+/// The facade's status reader at a budget of one against a daemon that
+/// never ends a closed stream: after the first read lands, a later read
+/// -- which needs the slot the earlier read's parked close holds -- lands
+/// inside its own bound once that close's wait is out, so connectivity
+/// keeps following the daemon. Mutation: as above, a parked close kept
+/// past the close wait (the later read never lands; connectivity stays
+/// as first read).
+#[tokio::test]
+async fn a_later_status_read_lands_behind_a_parked_close_that_never_answers() {
+    let daemon = counting();
+    let never = Arc::new(tokio::sync::Notify::new());
+    *daemon.count.hold_close.lock().unwrap() = Some(Arc::clone(&never));
+    // Closes in order: the advertise assertion's, then every read's --
+    // held from the first read on.
+    daemon.count.hold_from.store(1, Ordering::SeqCst);
+    let budget = AdminBudget::new(daemon.clone(), 1, CLOSE_WAIT);
+    let mut client = client_over_budget(&daemon, budget);
+    let mut now = 0;
+    while client.connectivity() == Connectivity::Unknown {
+        client.tick(now).await;
+        now += 100;
+        assert!(now < STATUS_WAIT_MS, "the first read inside its bound");
+    }
+    assert_ne!(client.connectivity(), Connectivity::Offline);
+    daemon.node.set_health(Health::Unavailable);
+    let first = now;
+    // A tick every 100 ms of the caller's clock, 10 ms of the wall's: the
+    // close wait (300 ms) is out well inside the read's bound.
+    while client.connectivity() != Connectivity::Offline {
+        client.tick(now).await;
+        now += 100;
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        assert!(
+            now - first < 5_000 + STATUS_WAIT_MS,
+            "a later read inside its bound: {:?}",
+            client.connectivity()
+        );
+    }
+    assert!(
+        daemon.count.closes.load(Ordering::SeqCst) >= 2,
+        "the premise: the later read's close parked too"
+    );
+}
+
+fn client_over_budget(
+    daemon: &Counting,
+    budget: AdminBudget<Counting>,
+) -> TransportClient<FakeNode, AdminBudget<Counting>> {
+    TransportClient::new(
+        daemon.node.clone(),
+        budget,
+        HumanStore::open_in_memory(&human(), StoreOptions::default()).expect("store"),
+        ClientConfig {
+            client_kind: "human-client".to_owned(),
+            endpoints: vec![human()],
+            channels: Vec::new(),
+            max_payload_bytes: 49_152,
+        },
+        Box::new(|| 1_786_600_000_000),
+        0,
+    )
+    .expect("an empty store")
 }
