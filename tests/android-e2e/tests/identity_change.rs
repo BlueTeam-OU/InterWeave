@@ -532,8 +532,20 @@ fn replace_of_the_first_on_the_phone_turns_it_off_and_makes_the_new_one_the_defa
     passed(&ring, &s);
     if !cycle_of(&ring).contains(&"own-key-replace") {
         passed(&s.type_into("own-given", &unique_name("first")), &s);
-        passed(&s.press_control("own-save", &[], PATIENCE), &s);
+        // A valid Save closes the editor (contact-cards design, "A valid
+        // Save closes the editor"), to Chats here.
+        passed(
+            &s.press_control("own-save", &["page=conversations"], PATIENCE),
+            &s,
+        );
         until("Replace offered after the Save", LONG, || {
+            if s.open_identities_page(PATIENCE)
+                .get(keys::RESULT)
+                .and_then(|v| v.as_str())
+                != Some(keys::PASS)
+            {
+                return false;
+            }
             let ring = s.tab_cycle(40);
             ring.get(keys::RESULT).and_then(|v| v.as_str()) == Some(keys::PASS)
                 && cycle_of(&ring).contains(&"own-key-replace")
