@@ -13,7 +13,7 @@ use interweave_human_store::at_rest::{
     self, AtRestReport, DiscardPlan, DiscardScope, KeyPresence, StoreFiles,
 };
 use interweave_human_store::key_custody::{Custody, KeyCipher};
-use interweave_human_store::{HumanStore, StorageHealth, StoreError};
+use interweave_human_store::{Cursor, HumanStore, Page, PageLimits, StorageHealth, StoreError};
 use interweave_profile_config::ProfilePaths;
 use interweave_transport_api::EndpointId;
 use serde_json::json;
@@ -113,11 +113,29 @@ pub(crate) fn health(
     }
 }
 
+/// What the store holds, counted page by page: the whole-table reads
+/// refuse a table past one page, and a store that holds that much is the
+/// one whose health is asked (j224: 1962 pending was exit 5,
+/// `health_counts_a_store_past_one_page`).
 fn counts(store: &mut HumanStore) -> Result<(usize, usize, usize), Failure> {
+    fn paged<T>(
+        mut page: impl FnMut(Option<Cursor>) -> Result<Page<T>, StoreError>,
+    ) -> Result<usize, Failure> {
+        let mut total = 0;
+        let mut after = None;
+        loop {
+            let read = page(after).map_err(|e| unavailable(&e))?;
+            total += read.items.len();
+            match read.next {
+                Some(next) => after = Some(next),
+                None => return Ok(total),
+            }
+        }
+    }
     Ok((
-        store.pending_outbound().map_err(|e| unavailable(&e))?.len(),
-        store.unread_inbound().map_err(|e| unavailable(&e))?.len(),
-        store.kept_inbound().map_err(|e| unavailable(&e))?.len(),
+        paged(|after| store.pending_outbound_page(after, PageLimits::default()))?,
+        paged(|after| store.unread_inbound_page(after, PageLimits::default()))?,
+        paged(|after| store.kept_inbound_page(after, PageLimits::default()))?,
     ))
 }
 
@@ -513,5 +531,40 @@ mod tests {
         let (report, result) = health_json(&paths);
         result.expect("healthy");
         assert_eq!(report["unread"], 1);
+    }
+
+    /// j224: a store holding more than one page of a table is counted
+    /// whole and reported healthy, not refused. Mutation: the counts read
+    /// through the whole-table reads -- exit 5, no counts.
+    #[test]
+    fn health_counts_a_store_past_one_page() {
+        const ROWS: usize = 300;
+        let (_dir, paths) = profile();
+        let mut store = open_store_at(&paths, &me(), &FilesystemCustody)
+            .map_err(|(_, f)| f)
+            .expect("opens");
+        for n in 0..ROWS {
+            store
+                .commit_unread_inbound(&NewInbound {
+                    app_message_id: AppMessageId::parse(format!("{n:032x}")).expect("id"),
+                    origin: InboundOrigin {
+                        peer: TransportIdentity::parse(PEER).expect("peer"),
+                        endpoint: None,
+                        channel: None,
+                    },
+                    media_type: None,
+                    payload: b"one of many".to_vec(),
+                    received_at: 1_000,
+                    kind: interweave_human_store::InboundKind::Text,
+                })
+                .expect("commits");
+        }
+        drop(store);
+        let (report, result) = health_json(&paths);
+        result.expect("healthy");
+        assert_eq!(report["health"], "healthy");
+        assert_eq!(report["unread"], ROWS);
+        assert_eq!(report["pending"], 0);
+        assert_eq!(report["kept"], 0);
     }
 }
