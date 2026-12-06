@@ -406,11 +406,14 @@ fn an_added_identitys_replace_crosses_the_hub_and_the_new_identity_is_held_in_fr
 /// A replacement stopped by the service's end is told at the next start
 /// as not finished, and Finish replacing there ends it with no second
 /// key. The turns of the facade held (a stop on a device that lands
-/// between two turns), Replace pressed carries step 1 alone: the record
-/// and the new identity's key are written and its add made, nothing
-/// after. The service stopped, the profile holds two keys (the first's,
-/// the new one's) and no `Replaced` was told. The next start settles the
-/// record -- told Running -- and tells the old identity
+/// between two turns), Replace pressed is polled once, at its act: step
+/// 1 writes the record and seals the new identity's key and asks the
+/// endpoint list, whose answer no turn takes, so no add is sent before
+/// the stop (identity-key acceptance 24's "after the key is sealed but
+/// before the administrative add"; read from the code, not asserted
+/// here). The service stopped, the profile holds two keys (the first's,
+/// the new one's) and no `Replaced` was told. The next start's settle
+/// of the record sends the add and tells the old identity
 /// `Unfinished { new }` with the new identity held beside the first and
 /// the old, three rows, no second key minted; the person's Finish
 /// replacing then ends `Replaced { old, new }`, the held rows are the
@@ -418,8 +421,8 @@ fn an_added_identitys_replace_crosses_the_hub_and_the_new_identity_is_held_in_fr
 /// old one's none.
 /// Observed over 10 runs of the stop (5 of them waiting for the new key
 /// file before the stop, 5 not): the same state every time, the key
-/// being written within the one poll a held turn leaves, so no run
-/// stopped before the record.
+/// being sealed within the one poll the act gets, so no run stopped
+/// before the record.
 /// Not proved: a stop at any other point of the five steps (app-core's
 /// `ReplacePoint` cuts do that, by process kill), a screen, a device, the
 /// Keystore (every key TEST-ONLY). Mutation (as run): the roster's
