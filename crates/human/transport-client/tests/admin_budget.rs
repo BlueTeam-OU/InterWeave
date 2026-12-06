@@ -21,8 +21,9 @@ use std::time::{Duration, Instant};
 use futures::FutureExt as _;
 use interweave_human_store::{HumanStore, StoreOptions};
 use interweave_human_transport_client::{
-    AdminBudget, BUDGET_WHEN_UNKNOWN, ClientConfig, Connectivity, DefaultChange, EnabledChange,
-    EndpointsRead, FirstSeed, SeedAsk, TransportClient, budget_for,
+    AdminBudget, BUDGET_WHEN_UNKNOWN, ClientConfig, Connectivity, CopyEnd, DefaultChange,
+    EnabledChange, EndpointsRead, FirstSeed, ReadingOthers, SeedAsk, TransportClient, TrustCopy,
+    budget_for,
 };
 use interweave_local_client_api::{
     AddressChange, AddressesChange, AdminBinding, AdminCapability, AdminPort, AdminStatus,
@@ -987,4 +988,132 @@ async fn the_status_reader_and_the_final_close_close_their_connection() {
     assert_eq!(daemon.live(), 0, "the final close closed it");
     assert_eq!(closed, opened, "every connection opened was closed");
     assert_eq!(unclosed, 0, "none dropped unclosed");
+}
+
+/// The settings acts, owned and polled, close their connection,
+/// answered or failed, in the stage that answers. Mutations: each stage's
+/// close taken out (a connection dropped unclosed).
+#[test]
+fn the_settings_acts_close_their_connection_answered_or_failed() {
+    let daemon = counting();
+    let client = client_over(&daemon);
+    for fail in [false, true] {
+        daemon.count.fail_calls.store(fail, Ordering::SeqCst);
+        let before = ends(&daemon);
+        assert!(client.start_addresses(0).poll(0).is_some());
+        closed_every_one(&daemon, before, &format!("addresses, failing {fail}"));
+        let before = ends(&daemon);
+        assert!(client.start_own_addresses(0).poll(0).is_some());
+        closed_every_one(&daemon, before, &format!("own, failing {fail}"));
+        for lines in [
+            vec![ADDRESS.to_owned()],
+            vec![ADDRESS.to_owned(), ANOTHER.to_owned()],
+        ] {
+            let before = ends(&daemon);
+            assert!(client.start_add_addresses(lines, 0).poll(0).is_some());
+            closed_every_one(&daemon, before, &format!("add, failing {fail}"));
+        }
+        let before = ends(&daemon);
+        assert!(
+            client
+                .start_remove_address(ADDRESS.to_owned(), 0)
+                .poll(0)
+                .is_some()
+        );
+        closed_every_one(&daemon, before, &format!("remove, failing {fail}"));
+        let before = ends(&daemon);
+        let mut read = client.start_identity_trust(0);
+        assert_eq!(
+            client.poll_identity_trust(&mut read, 0).map(|r| r.is_ok()),
+            Some(!fail)
+        );
+        closed_every_one(&daemon, before, &format!("trust, failing {fail}"));
+        let before = ends(&daemon);
+        let mut set = client.start_set_identity_trust(stranger(), true, 0);
+        assert_eq!(
+            client
+                .poll_set_identity_trust(&mut set, 0)
+                .map(|r| r.is_ok()),
+            Some(!fail)
+        );
+        closed_every_one(&daemon, before, &format!("trust set, failing {fail}"));
+    }
+}
+
+/// A Replace's trust copy and the read of the other identities close
+/// their one connection, however the copy ends: copied with nothing to
+/// write, copied after its last write, stopped by a failed read; and
+/// the read answered or failed. Mutations: the plan's, the last write's
+/// or the failed read's close taken out; the others' read's close taken
+/// out (a connection dropped unclosed).
+#[test]
+fn a_trust_copy_and_the_others_read_close_their_connection_however_they_end() {
+    let config = |endpoints| FakeConfig {
+        peer: ProfileIdentity::generate()
+            .transport_identity()
+            .expect("peer id"),
+        endpoints,
+        default_endpoint: Some(human()),
+        queue_bound: 16,
+    };
+    let second = endpoint_id("second");
+    let node = FakeNetwork::pair(
+        config(vec![
+            FakeEndpoint::open(human(), false),
+            FakeEndpoint::open(second.clone(), false),
+        ]),
+        config(vec![FakeEndpoint::open(human(), false)]),
+    )
+    .0;
+    let daemon = Counting {
+        node,
+        count: Arc::default(),
+    };
+    let binding = Arc::new(daemon.clone());
+
+    let before = ends(&daemon);
+    let copied = TrustCopy::new(&binding, human(), human(), None, 0).poll(0);
+    assert_eq!(copied, Some(CopyEnd::Copied { copied: 0 }));
+    closed_every_one(&daemon, before, "nothing to copy");
+
+    let port = AdminBinding::admin(&daemon, BTreeSet::from([AdminCapability::Trust]))
+        .now_or_never()
+        .expect("answered")
+        .expect("opened");
+    for endpoint in [human(), second.clone()] {
+        assert!(
+            port.seed_endpoint_trust(endpoint)
+                .now_or_never()
+                .expect("answered")
+                .is_ok()
+        );
+    }
+    assert_eq!(
+        port.set_endpoint_trust(human(), stranger(), true)
+            .now_or_never()
+            .expect("answered"),
+        Ok(TrustChange::Set)
+    );
+    assert_eq!(port.close().now_or_never().expect("answered"), Ok(()));
+    let before = ends(&daemon);
+    let copied = TrustCopy::new(&binding, human(), second, None, 0).poll(0);
+    assert_eq!(copied, Some(CopyEnd::Copied { copied: 1 }));
+    closed_every_one(&daemon, before, "copied after its last write");
+
+    daemon.count.fail_calls.store(true, Ordering::SeqCst);
+    let before = ends(&daemon);
+    let stopped = TrustCopy::new(&binding, human(), human(), None, 0).poll(0);
+    assert!(
+        matches!(stopped, Some(CopyEnd::Stopped { .. })),
+        "{stopped:?}"
+    );
+    closed_every_one(&daemon, before, "stopped by a failed read");
+
+    for fail in [false, true] {
+        daemon.count.fail_calls.store(fail, Ordering::SeqCst);
+        let before = ends(&daemon);
+        let read = ReadingOthers::new(&binding, vec![(human(), true)], None, 0).poll(0);
+        assert_eq!(read.map(|r| r.is_some()), Some(!fail));
+        closed_every_one(&daemon, before, &format!("others, failing {fail}"));
+    }
 }

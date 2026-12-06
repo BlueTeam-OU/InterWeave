@@ -13,7 +13,10 @@
 //! from its start, across all its stages: a daemon stopped with its
 //! socket open, which takes a call and never answers, ends the act at the
 //! first poll at or past it, and dropping the act -- at the bound, or by
-//! its holder -- drops its connection (`tests/silent_settings.rs`:
+//! its holder -- drops its connection, whose budget slot is then kept for
+//! the budget's close wait (`admin_budget.rs`); an act that ends with an
+//! answer closes its connection in the stage that answers, before the
+//! answer is read (`tests/silent_settings.rs`:
 //! `a_trust_read_never_answered_holds_no_poll_and_is_unavailable_at_its_bound`,
 //! `an_act_dropped_while_waited_for_drops_its_connection`). In the trust
 //! read and the changes, a stage that answers at or past the bound starts
@@ -49,7 +52,7 @@ use interweave_transport_api::{EndpointId, TransportError, TransportIdentity};
 
 use std::collections::BTreeSet;
 
-use crate::admin_call::{ADD_WAIT_MS, Answered, Call};
+use crate::admin_call::{ADD_WAIT_MS, Answered, Call, closed};
 use crate::client::{
     AssertingBinding, added_with_peer, address_list, change_failure, line_outcome, lines_outcome,
     own_address_list, trust_set_answer,
@@ -63,16 +66,26 @@ type Boxed<T> = Pin<Box<dyn Future<Output = T> + Send>>;
 type Rows = Result<Vec<TrustedPeer>, TransportError>;
 
 /// A trust set's change, answered, and the read-back on the same
-/// connection, not yet asked: dropped unpolled when the change is not
-/// read back, which closes the connection.
+/// connection, not yet asked. A change that was not made closed the
+/// connection in its stage, and its read-back is never asked
+/// ([`not_read_back`]); one made at the bound is dropped unpolled, the
+/// connection with it.
 type TrustSetAnswered = (Result<TrustChange, TransportError>, Boxed<Rows>);
 
 /// The list read back after an address change.
 type Listed = Result<AddressList, AddressProblem>;
 
 /// An address change, answered, and the read-back on the same
-/// connection, not yet asked.
+/// connection, not yet asked, as [`TrustSetAnswered`] is.
 type AddressChanged = (Result<AddressOutcome, TransportError>, Boxed<Listed>);
+
+/// The read-back of a change that failed, which closed its connection:
+/// never asked, since the act ends with the change's failure
+/// ([`SettingTrust::poll`], [`ChangingAddresses::poll`]), and `Internal`
+/// were it asked.
+fn not_read_back<T: Send + 'static, E: Send + 'static>(internal: E) -> Boxed<Result<T, E>> {
+    Box::pin(std::future::ready(Err(internal)))
+}
 
 /// What an address change asks.
 pub(crate) enum AddressAsk {
@@ -128,7 +141,11 @@ impl<A: AssertingBinding> StartActs for Over<A> {
         let binding = Arc::clone(&self.0);
         Box::pin(async move {
             let port = IdentityTrustPort::open(&*binding, endpoint, seed.as_ref()).await?;
-            let read: Boxed<Rows> = Box::pin(async move { port.read().await.1 });
+            let read: Boxed<Rows> = Box::pin(async move {
+                let (port, rows) = port.read().await;
+                port.close().await;
+                rows
+            });
             Ok(read)
         })
     }
@@ -145,7 +162,15 @@ impl<A: AssertingBinding> StartActs for Over<A> {
             let port = IdentityTrustPort::open(&*binding, endpoint, seed.as_ref()).await?;
             let set: Boxed<TrustSetAnswered> = Box::pin(async move {
                 let (port, change) = port.set(peer, allowed).await;
-                let back: Boxed<Rows> = Box::pin(async move { port.read().await.1 });
+                if trust_set_answer(change).is_err() {
+                    port.close().await;
+                    return (change, not_read_back(TransportError::Internal));
+                }
+                let back: Boxed<Rows> = Box::pin(async move {
+                    let (port, rows) = port.read().await;
+                    port.close().await;
+                    rows
+                });
                 (change, back)
             });
             Ok(set)
@@ -159,7 +184,8 @@ impl<A: AssertingBinding> StartActs for Over<A> {
                 .admin(BTreeSet::from([AdminCapability::Peers]))
                 .await
                 .map_err(classify_address)?;
-            address_list(port.bootstrap_addresses().await)
+            let answer = port.bootstrap_addresses().await;
+            closed(port, address_list(answer)).await
         })
     }
 
@@ -170,7 +196,8 @@ impl<A: AssertingBinding> StartActs for Over<A> {
                 .admin(BTreeSet::from([AdminCapability::Peers]))
                 .await
                 .map_err(classify_address)?;
-            own_address_list(port.own_addresses().await)
+            let answer = port.own_addresses().await;
+            closed(port, own_address_list(answer)).await
         })
     }
 
@@ -200,8 +227,14 @@ impl<A: AssertingBinding> StartActs for Over<A> {
                         .await
                         .map(|change| line_outcome(&change)),
                 };
-                let back: Boxed<Listed> =
-                    Box::pin(async move { address_list(port.bootstrap_addresses().await) });
+                if outcome.is_err() {
+                    let _ = port.close().await;
+                    return (outcome, not_read_back(AddressProblem::Internal));
+                }
+                let back: Boxed<Listed> = Box::pin(async move {
+                    let answer = port.bootstrap_addresses().await;
+                    closed(port, address_list(answer)).await
+                });
                 (outcome, back)
             });
             Ok(change)
