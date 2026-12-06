@@ -79,8 +79,8 @@ fn snapshot<B: SessionBinding, A: AdminBinding>(
 pub enum SpawnError {
     /// Its thread could not be started.
     Thread(std::io::Error),
-    /// Its store could not be read: the pending rows, or a card's
-    /// creation time.
+    /// Its store could not be read at start: the pending rows, a card's
+    /// creation time, or an identity's stored joins.
     Store(StoreError),
     /// More identities than a client holds (`RosterError::OverBound`).
     OverBound,
