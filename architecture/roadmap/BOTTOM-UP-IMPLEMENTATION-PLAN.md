@@ -9114,8 +9114,9 @@ what the batch builds and what it leaves.
   identity, so the held case is the common one. (Overtaken on the
   desktop by #838, on `main` at 3e37e22e3: the first identity is
   offered Replace there; the note of 2026-12-05 in the census below.
-  On Android it still kept `KeyNoNewKey` and no action at that date,
-  and is offered Replace since #851, the note of 2026-12-06 (iii).)
+  On Android it still kept `KeyNoNewKey` and no action at that date;
+  since #851 it is offered Replace there where its card has a name,
+  which one made at onboarding has not, the note of 2026-12-06 (iii).)
 - **Owed before this stage closes:** Turn off from the client, and a
   desktop start with the first identity off (the explicit switch),
   then the first identity's arm of the replacement on them.
@@ -10249,7 +10250,9 @@ Samsung A40, API 30, 2026-12-06.
   untraced:
   `a_replace_stopped_by_the_services_end_is_told_at_the_next_start_and_finished_there`
   (the same host file). The stop it holds is one point, after the new
-  key is sealed and before its add is sent; the next start tells the
+  key is sealed, which the case asserts, and before its add is sent,
+  which its doc gives as read from the code and the case does not
+  assert; the next start tells the
   replacement as not finished with the new identity held beside the
   old, and Finish replacing makes no second key. On no phone.
 - **The first identity.** Android's root now asks for the first
@@ -10308,10 +10311,24 @@ Pixel.
 name it did not have, `first` and six digits. A device run that
 expects a first identity with no card does not find one there.
 
-*Still owed on Android before this stage closes:* the Pixel's run of
-these cases and of #849's; rename on a phone; Move with the
-route-delete control; the placement of the Join page and the Leave
-dialog by ux-designer; the first identity with no card, above. With
+*Still owed on Android before this stage closes,* of this note's
+subject and the note of 2026-12-06 (ii)'s: the Pixel's run of these
+cases and of #849's; rename on a phone; Move with the route-delete
+control; the placement of the Join page and the Leave dialog by
+ux-designer; the first identity with no card, above. The stopped
+replacement ran on no phone, and no one is asked for that run as this
+note is written. This list is not the whole of what Android owes, and
+neither was the note of 2026-12-06 (ii)'s: the items the note of
+2026-12-05 (ii) carries by name to this stage's close stand unmarked
+(the Pixel's run of its cases, the lock screen's draw and its two
+settings, the seven clauses of acceptance 16, the two smaller reads,
+Make default's Undo, the Keystore alias's failed retirement, TalkBack,
+the relay cases at a named commit, the focus seen once), and so does
+the switch's device case, which the note of 2026-12-02 records as run
+on neither phone
+(`the_switch_to_the_added_identity_and_back_is_taken_on_every_acting_screen`).
+The refused-replacement notice of the note of 2026-12-05 is owed on
+every surface, built on none. With
 this note the §13 replacement bullet is met on Android on one phone
 and one API level for what a focus trace and the app's files show,
 and for the carry and for every text by the desktop's cases and the
