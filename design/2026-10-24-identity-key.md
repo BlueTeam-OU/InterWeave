@@ -1325,9 +1325,9 @@ line and below every other line of the block. Where neither
 `KeyReplaceUnknown` nor `KeyReplacedByUnknown` shows, the line is the
 block's last line. This keeps the line in the same place whether or
 not the actions are drawn (rust-ui-dev-02's QUESTION 01a24c31-af24,
-Q1 (a)). It takes focus, and Tab and Shift+Tab
-move from it as §8 says. `KeyReplacing` is not shown, and the
-actions stay as they were. The block's other lines stay too: `KeyReplaceUnfinished`,
+Q1 (a)). It takes focus, and Tab and Shift+Tab move from it as §8
+says. `KeyReplacing` is not shown, and the actions stay as they
+were. The block's other lines stay too: `KeyReplaceUnfinished`,
 `KeyReplaceTrustFull` and its kin, `KeyReplaceUnknown` and
 `KeyReplacedByUnknown` are still true, since nothing was written. The
 new line is placed before `KeyReplaceUnknown` or
