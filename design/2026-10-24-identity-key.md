@@ -344,15 +344,16 @@ while it has no card to take a name from, because its card was never saved
 (rust-ui-dev-02's Q10, REPLY 01a23fd1-8598); on Android
 that is a first identity made at onboarding whose card page has not
 been saved since (#851's phone run, QUESTION 01a24d57-073c). Such a
-page shows the block with `KeyNoNewKey` and no action, as part 1 does,
+page shows the block as part 1 does, with `KeyNoNewKey` (for
+"temporarily unusable", Try again and no `KeyNoNewKey`) and no Replace,
 and, where the page allows Save, a line in Replace's place saying
 that a saved name brings Replace (`KeyReplaceNeedsName`, 2026-12-07,
 j258): text, not a stop of its own, after `KeyNoNewKey`, or after Try
 again for "temporarily unusable", where Replace would be. The line
 shows exactly where the card has no name and this client would offer
-Replace on this page if the card had a name. Once a name is saved,
-Replace takes the line's place, and focus stays on Save, which the
-person just pressed. Where Replace is held back because the client
+Replace on this page if the card had a name. A Save of a name closes
+the page as any valid Save does, with focus where cards §5.2 puts it;
+when the page is opened again, Replace takes the line's place. Where Replace is held back because the client
 cannot yet finish a replacement (below), the page shows no such line,
 and a page in the span of a Remove, where Save is not allowed, shows
 none either. Without the line, the page reads as a dead end while a
