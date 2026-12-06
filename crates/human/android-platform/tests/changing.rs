@@ -3,7 +3,8 @@
 //! Changing an identity through the embedded host (plan section 30,
 //! Stage 22 step 3; ADR-0061 decision 7, A 2026-11-24 part 3; identities
 //! sections 5 and 7): Make default, Remove, Turn off and Turn on reach the
-//! Service's roster through the hub, and the roster that cleans reads the profile's
+//! Service's roster through the hub, a card saved after a switch renames
+//! the identity in front, and the roster that cleans reads the profile's
 //! endpoint list from the embedded host's administrative port at its
 //! moments and tells the view the list as it is.
 //!
@@ -30,11 +31,11 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use interweave_human_android_platform::{ServiceHost, ServiceLaunch, ToView, ViewLink};
-use interweave_human_app_core::{AddAct, AddTold, IdentityAct, IdentityTold};
+use interweave_human_app_core::{AddAct, AddTold, Command, Crossing, IdentityAct, IdentityTold};
 use interweave_human_store::identity_key;
 use interweave_human_store::key_custody::FilesystemCustody;
 use interweave_human_ui_model::{
-    DefaultEnding, HeldIdentity, IdentityState, ProfileFacts, RemoveEnding,
+    DefaultEnding, HeldIdentity, IdentityState, PhotoEdit, ProfileFacts, RemoveEnding,
 };
 use interweave_profile_config::{ProfilePaths, TrustBoundary};
 use interweave_transport_api::EndpointId;
@@ -78,6 +79,8 @@ struct View {
     rows: Vec<EndpointId>,
     /// Each held row's state, as last told.
     states: Vec<(EndpointId, IdentityState)>,
+    /// Each held row's card name, as last told.
+    names: Vec<(EndpointId, Option<String>)>,
     /// The identity in front, as the newest held list names it.
     front: Option<EndpointId>,
 }
@@ -94,6 +97,7 @@ impl View {
                     };
                     self.rows = rows.iter().map(id).collect();
                     self.states = rows.iter().map(|r| (id(r), r.state)).collect();
+                    self.names = rows.iter().map(|r| (id(r), r.card_name.clone())).collect();
                 }
                 ToView::Held(held) | ToView::HeldAt(held, _) => self.front = Some(held.front),
                 _ => {}
@@ -150,6 +154,15 @@ impl View {
         self.states.iter().find(|(e, _)| e == id).map(|(_, s)| *s)
     }
 
+    /// The card name of `id`'s held row, as last told: `None` with no row
+    /// or no card.
+    fn name(&self, id: &EndpointId) -> Option<&str> {
+        self.names
+            .iter()
+            .find(|(e, _)| e == id)
+            .and_then(|(_, n)| n.as_deref())
+    }
+
     /// Whether turning `id` on or off ended as `ending`.
     fn enabled_ended(&self, id: &EndpointId, on: bool, ending: DefaultEnding) -> bool {
         self.told.iter().any(|t| {
@@ -190,6 +203,7 @@ fn two_identities(app: &App) -> (ServiceHost, View, EndpointId, EndpointId) {
         add_told: Vec::new(),
         rows: Vec::new(),
         states: Vec::new(),
+        names: Vec::new(),
         front: None,
     };
     view.until("the first identity's rows", |v| !v.rows.is_empty());
@@ -389,5 +403,62 @@ fn the_first_turned_off_is_listed_off_and_a_start_with_no_front_recorded_puts_th
     view.until("a list naming the first off", |v| {
         v.on(&first) == Some(false)
     });
+    let _ = service.stop(GRACE);
+}
+
+/// The rename of an identity on Android (plan section 30, step 1's
+/// rename bullet): the graphical clients rename an identity by its own
+/// card's editor, so the person switches to the added identity and saves
+/// its card under a new name. The Save runs as the identity in front --
+/// the view sends every command with no identity named -- and the held
+/// rows name the added identity by the new name while the first keeps its
+/// own; a start again reads the same names from the store. Mutation (as
+/// run): the `Crossing::Front` below left out -- the card is the first's,
+/// and the wait for the added identity named "Studio" times out.
+#[test]
+fn a_card_saved_after_the_switch_renames_the_identity_in_front_and_no_other() {
+    let app = app();
+    let (service, mut view, first, made) = two_identities(&app);
+    view.until("both rows named", |v| v.names.len() == 2);
+    let first_name = view.name(&first).map(str::to_owned);
+    assert_eq!(view.name(&made), Some("Work"), "Create named it");
+
+    // A switch the view started is not told back to it (the view moved
+    // its own front); the facade carries it before the Save sent after
+    // it, on the one queue of commands.
+    assert!(service.hub().cross(Crossing::Front(made.clone())).is_ok());
+    assert!(
+        service
+            .hub()
+            .command(
+                None,
+                Command::SetOwnCard {
+                    name: "Studio".to_owned(),
+                    surname: None,
+                    photo: PhotoEdit::Keep,
+                },
+            )
+            .is_ok()
+    );
+    view.until("the added identity renamed", |v| {
+        v.name(&made) == Some("Studio")
+    });
+    assert_eq!(
+        view.name(&first).map(str::to_owned),
+        first_name,
+        "the first keeps its name"
+    );
+
+    service.stop(GRACE).expect("it ran");
+    view.take();
+    view.names.clear();
+    start(&app, &service);
+    view.until("the start's rows naming both", |v| v.names.len() == 2);
+    assert_eq!(view.name(&made), Some("Studio"), "kept across a start");
+    assert_eq!(
+        view.name(&first).map(str::to_owned),
+        first_name,
+        "the first's name across a start"
+    );
     let _ = service.stop(GRACE);
 }

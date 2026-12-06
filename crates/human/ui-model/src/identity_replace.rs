@@ -765,8 +765,9 @@ mod tests {
 
     /// §5.1, "Where a client cannot yet finish a replacement, it does not
     /// offer one": a root that changes identities but does not say it
-    /// replaces the first one (Android's, whose roster refuses it) offers
-    /// the first identity part 1's interim, `KeyNoNewKey` and no action,
+    /// replaces the first one (as Android's root did, before it replaced
+    /// the first) offers the first identity part 1's interim,
+    /// `KeyNoNewKey` and no action,
     /// held alone or among others, while an added identity is still
     /// offered Replace. Mutation: `offers_replace` without the root's
     /// word -- the first identity offered Replace.
