@@ -46,7 +46,7 @@ What part 2 adds and changes (§10): added `KeyReplace`,
 `KeyReplaceUnfinished`, `KeyReplaceTrustFull`, `KeyReplaceTrustFullRemove`,
 `KeyReplaceTrustFullOutside`, `KeyReplaceTrustFullInherited`, `KeyReplaceFinish`,
 `KeyReplaceFinishTitle`, `KeyReplaceUnknown`, `KeyReplaceNewKeyMissing`, `KeyReplaceOpenNew`,
-`KeyReplaceNewRemove`, `KeyReplaceNewUnknown`, `KeyReplaceRefused`, `KeyShareAgainDone`; brought back changed: `KeyShareAgainTitle`; reused
+`KeyReplaceNewRemove`, `KeyReplaceNewUnknown`, `KeyReplaceRefused`, `KeyReplaceNeedsName`, `KeyShareAgainDone`; brought back changed: `KeyShareAgainTitle`; reused
 unchanged from `design/2026-11-04-identities.md` §7: `IdentityRemoveLoses`,
 `IdentityRemoveKey`, `IdentityRemoveMayHaveReached`,
 `IdentityRemoveOthersKeep`. The other retired keys stay retired.
@@ -1566,7 +1566,7 @@ be used" (not on a partly removed identity's row, §4.2). §4.3's sheet: title, 
 | §4.1 opened | the page title (focusable heading), as cards §9's table for Your card | keyboard |
 | the share sheet opens in this state | Open your card (cards §9's "Share, else Add your name" has neither here) | keyboard |
 | §4.1, a kind with `KeyNoNewKey` | the page title, as above; `KeyNoNewKey` is text, read in order, not a stop of its own; Tab from the block goes to Replace with a new identity where §5.1 offers it, otherwise to the page's next control | keyboard; desktop screen reader reads it once, after `KeyCannotShare` |
-| §4.1 with `KeyReplaceNeedsName` (§5.1, a page whose card has no name) | the page title, as above; `KeyReplaceNeedsName` is text, read in order after `KeyNoNewKey` (after Try again for "temporarily unusable"), not a stop of its own; Tab from the block goes to the page's next control. After a Save of a name, focus stays on Save and Replace takes the line's place as a stop of the block, as the row above says | keyboard; desktop screen reader reads it once, after `KeyNoNewKey` (after Try again for "temporarily unusable") |
+| §4.1 with `KeyReplaceNeedsName` (§5.1, a page whose card has no name) | the page title, as above; `KeyReplaceNeedsName` is text, read in order after `KeyNoNewKey` (after Try again for "temporarily unusable"), not a stop of its own; Tab from the block goes to the page's next control. A Save of a name closes the page, focus where cards §5.2 puts it after a valid Save; opened again, the page shows Replace in the line's place, a Tab stop of the block, as the row above says | keyboard; desktop screen reader reads it once, after `KeyNoNewKey` (after Try again for "temporarily unusable") |
 | Replace with a new identity pressed | the dialog's Cancel | keyboard; screen reader reads the title, then the body in §5.2's order |
 | the dialog cancelled (Cancel, Back, Escape, scrim) | Replace with a new identity | keyboard |
 | Replace confirmed, while `KeyReplacing` shows | the block's progress line (the button that held focus is gone) | keyboard; screen reader announces `KeyReplacing` once |
@@ -1585,7 +1585,7 @@ be used" (not on a partly removed identity's row, §4.2). §4.3's sheet: title, 
 | the new identity's page opened while a record that names it is kept with `KeyReplaceUnknown` (§5.3) | the page title, as §4.1; `KeyReplaceNewUnknown` is text, read in order where `KeyNoNewKey` would be, not a stop of its own; Tab from the block goes to Try again where §3 keeps it, else to the page's next control, never to a Replace | keyboard; desktop screen reader reads it once, after `KeyCannotShare` |
 | a settle ends while that page is open (a list moment's settle, identities §7's clean-up rule) | stays where it was, and the page shows what the settle left (§5.3); where the record was discarded and the identity leaves Your identities, identities F22 | keyboard |
 | the new identity removed from its page while the replacement was unfinished | as identities §7's Remove done; on returning to the old identity's page, Replace with a new identity, in the block | keyboard |
-| the old identity's page with `KeyReplaceUnfinished` opened | the page title, as §4.1; Tab reaches Finish replacing after `KeyReplaceUnfinished` | keyboard |
+| the old identity's page with `KeyReplaceUnfinished` opened | the page title, as §4.1; Tab reaches `KeyReplaceUnfinished`, then the trust line under it where one shows, each a Tab stop of its own, then Finish replacing | keyboard |
 | Turn off chosen on a first identity that a record names with its second mark unset (`KeyReplaceUnfinished`, `KeyReplaceUnknown` or `KeyReplaceNewKeyMissing`, §5.3), the identity on | the overflow then holds no item (no Turn on while the mark is unset, no Make default on an identity that is off, no Remove on the first identity), so the overflow button is removed and focus moves to the page title, as cards' row for a change that leaves no button (identities F31; rust-ui-dev-02's Q7, REPLY 01a23fd1-8598); `ConfirmIdentityOff` has no Undo, so nothing in the snackbar takes focus; the page's block is unchanged, unless the Turn off's end is a list moment at which §5.3 settles the record, when the block shows `KeyReplacing` and then what the settle left, as the row for a settle started by a list moment says | keyboard |
 | a replaced first identity's page opened, the record's second mark set, and the record not kept by a settle, or kept but with the new identity held by a list since, the identity off or turned on again (§5.4) | the page title, as §4.1; `KeyReplacedBy` is text, read in order after `KeyNoNewKey` where §3 shows it, else after `KeyCannotShare`, not a stop of its own; Tab from the block goes to Try again where §3 keeps it, else to the page's next control, never to a Replace or a Finish replacing | keyboard; desktop screen reader reads it once |
 | a replaced first identity's page opened while a settle has left its record kept and no list since has held the new identity (`KeyReplacedByUnknown`, §5.4) | the page title, as §4.1; `KeyReplacedByUnknown` is text, read in order after the block's actions, not a stop of its own; Tab from the block reaches Try again where §3 keeps it, then Replace, then the page's next control | keyboard; desktop screen reader reads it once |
@@ -1596,10 +1596,10 @@ be used" (not on a partly removed identity's row, §4.2). §4.3's sheet: title, 
 | Finish replacing pressed with the list still to be written and over its bound (§5.3) | the dialog's Cancel | keyboard; screen reader reads `KeyReplaceFinishTitle`, then `KeyReplaceListOver` |
 | that dialog cancelled (Cancel, Back, Escape, scrim) | Finish replacing | keyboard |
 | that dialog confirmed | as "Finish replacing pressed" | keyboard; screen reader |
-| steps 2 to 5 refused for another reason (the list's count risen at the write among them, §5.3 step 2), or step 2 stopped at a refusal the client cannot take as the row bound, or at the row bound with the read of "Which line shows" not answered (§5.3), under Replace or Finish replacing | `KeyReplaceUnfinished`, announced by being focused, not again; Tab reaches Finish replacing after it | keyboard; screen reader |
-| step 2 stopped at the trust overlay's row bound with an identity of this client other than this one and {new}, with its own set, trusting someone in both its lists (§5.3, "Which line shows"), under Replace or Finish replacing | `KeyReplaceTrustFull`, announced by being focused, not again; `KeyReplaceTrustFullRemove`, where shown, is text, read in order after it, not a stop of its own; Tab reaches Finish replacing after it | keyboard; screen reader reads `KeyReplaceTrustFullRemove` once, after `KeyReplaceTrustFull` |
-| step 2 stopped at the trust overlay's row bound with no identity of this client other than this one and {new}, with its own set, trusting anyone in both its lists, and with the first identity, where it is not this one and has no own set, showing no peer as trusted (§5.3, "Which line shows"), under Replace or Finish replacing | `KeyReplaceTrustFullOutside`, announced by being focused, not again; Tab reaches Finish replacing after it | keyboard; screen reader reads `KeyReplaceTrustFullOutside` once, and no `KeyReplaceTrustFullRemove` |
-| step 2 stopped at the trust overlay's row bound with no identity of this client other than this one and {new}, with its own set, trusting anyone in both its lists, and with the first identity not this one, without its own set, and showing trusted peers (§5.3, "Which line shows"), under Replace or Finish replacing | `KeyReplaceTrustFullInherited`, announced by being focused, not again; Tab reaches Finish replacing after it | keyboard; screen reader reads `KeyReplaceTrustFullInherited` once, and no `KeyReplaceTrustFullRemove` |
+| steps 2 to 5 refused for another reason (the list's count risen at the write among them, §5.3 step 2), or step 2 stopped at a refusal the client cannot take as the row bound, or at the row bound with the read of "Which line shows" not answered (§5.3), under Replace or Finish replacing | `KeyReplaceUnfinished`, announced by being focused, not again, and a Tab stop of its own while it shows; Tab reaches Finish replacing after it | keyboard; screen reader |
+| step 2 stopped at the trust overlay's row bound with an identity of this client other than this one and {new}, with its own set, trusting someone in both its lists (§5.3, "Which line shows"), under Replace or Finish replacing | `KeyReplaceTrustFull`, announced by being focused, not again, and a Tab stop of its own while it shows; `KeyReplaceTrustFullRemove`, where shown, is text, read in order after it, not a stop of its own; Tab reaches Finish replacing after it | keyboard; screen reader reads `KeyReplaceTrustFullRemove` once, after `KeyReplaceTrustFull` |
+| step 2 stopped at the trust overlay's row bound with no identity of this client other than this one and {new}, with its own set, trusting anyone in both its lists, and with the first identity, where it is not this one and has no own set, showing no peer as trusted (§5.3, "Which line shows"), under Replace or Finish replacing | `KeyReplaceTrustFullOutside`, announced by being focused, not again, and a Tab stop of its own while it shows; Tab reaches Finish replacing after it | keyboard; screen reader reads `KeyReplaceTrustFullOutside` once, and no `KeyReplaceTrustFullRemove` |
+| step 2 stopped at the trust overlay's row bound with no identity of this client other than this one and {new}, with its own set, trusting anyone in both its lists, and with the first identity not this one, without its own set, and showing trusted peers (§5.3, "Which line shows"), under Replace or Finish replacing | `KeyReplaceTrustFullInherited`, announced by being focused, not again, and a Tab stop of its own while it shows; Tab reaches Finish replacing after it | keyboard; screen reader reads `KeyReplaceTrustFullInherited` once, and no `KeyReplaceTrustFullRemove` |
 | a row under `KeyShareAgainTitle` | the conversation's share sheet, as cards §5.3 opens it | keyboard |
 | back on the new identity's card page from a row's conversation, the card shared | the next row of the list, else Done | keyboard |
 | back on the new identity's card page from a row's conversation, not shared | the row that opened it | keyboard |
@@ -1796,12 +1796,13 @@ blocked.
     that has no card (§5.1): an added identity whose card write was
     refused (`IdentityCardNotSaved`, identities §6.2, by a seam) and
     whose key file is then removed shows `KeyNoNewKey`, then
-    `KeyReplaceNeedsName`, and no Replace; after a Save of a name on
-    its page, Replace shows in that line's place and focus stays on
-    Save; the same with the first identity whose card was never saved
+    `KeyReplaceNeedsName`, and no Replace; a Save of a name on its
+    page closes the page as cards §5.2 says, and the page opened again
+    shows Replace in that line's place; the same with the first identity whose card was never saved
     (on Android, one made at onboarding) and whose key file is
     removed: `KeyNoNewKey`, `KeyReplaceNeedsName` and no Replace,
-    then, after a Save of a name on its page, Replace (Q10, j258);
+    then, after a Save of a name, the page opened again shows Replace
+    (Q10, j258);
     with the key made "temporarily unusable" instead (item 10's seam),
     such a page shows Try again, then `KeyReplaceNeedsName`. On a
     client that does not yet offer Replace on the first identity
@@ -1868,7 +1869,7 @@ blocked.
     REPLY 01a237a6-be74), its page showing `KeyNoNewKey` and
     `KeyReplaceNeedsName` with no Replace, since it has no card
     (§5.1), and Remove; after a Save of
-    a name on that page, Replace shows and, when pressed, opens §5.2's
+    a name on that page, the page opened again shows Replace and, when pressed, opens §5.2's
     dialog for a new replacement; after, as item 23. In the run that cuts
     the step between the record and the seal, no key file is at the
     new id's key path before the settle. One more run: the add is left
@@ -2242,7 +2243,14 @@ blocked.
       dialog confirmed after the held settle starts: Shift+Tab from
       the line reaches `KeyReplaceUnfinished`, or the trust line under
       it where one shows (item 33), never the page's control before
-      the block;
+      the block; and, from the page title, Tab reaches
+      `KeyReplaceUnfinished`, then that trust line where it shows;
+    - on the desktop, the third run's held settle, with the third
+      run's page being item 47(b)'s replaced first identity showing
+      `KeyReplacedByUnknown`, and Replace sent by the seam, because
+      the block draws no Replace while the held settle runs: the
+      line, directly before `KeyReplacedByUnknown`, and
+      `KeyReplacedByUnknown` still shown;
     - fourth run, with the new identity's key file removed so that its
       page draws §4.1's block: the block's last line, after
       `KeyReplaceNewRemove` where that shows; no Replace offered,
