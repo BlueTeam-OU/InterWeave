@@ -392,7 +392,9 @@ impl View {
             ChannelFocus::Composer(key) => self.focus_in(&key, COMPOSER_FOCUS),
             ChannelFocus::AppOptions => self.window.invoke_focus_app_options(),
             ChannelFocus::LineButton(key) => self.focus_in(&key, LINE_BUTTON_FOCUS),
-            // Drawn by the Leave dialog's view, which a later batch adds.
+            // The Leave dialog's Cancel, drawn by app.slint's Leave dialog
+            // under that focus key
+            // (`the_leave_dialog_focuses_cancel_and_draws_leave_in_the_error_role`).
             ChannelFocus::LeaveCancel => {
                 self.focus_new_control(LEAVE_CANCEL_FOCUS.to_owned(), true);
             }
