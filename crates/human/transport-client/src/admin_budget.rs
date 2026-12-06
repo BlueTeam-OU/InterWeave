@@ -43,9 +43,23 @@
 //! (`at_one_the_status_port_holds_no_slot_between_reads`,
 //! `the_clients_status_reader_at_one_holds_no_connection_between_reads`).
 //! At a budget of one the opening of a status-only port still opens a
-//! connection, to answer the port's identity, and closes it before it
-//! answers: its first read opens another. Both close the connection they
-//! opened under its slot (`a_transient_port_closes_what_it_opens`).
+//! connection, to answer the port's identity, and closes it: its first
+//! read opens another. Both close the connection they opened under its
+//! slot (`a_transient_port_closes_what_it_opens`).
+//!
+//! Those two closes are the budget's own, and neither the opening nor
+//! the read waits for its close: each answers as soon as it has its
+//! answer, so a daemon slow to end a closed stream does not hold a status
+//! read past its caller's bound
+//! (`a_transient_status_read_answers_before_its_close_does`). The close is
+//! parked in the gate still holding its slot, which it gives back when it
+//! answers; a parked close is driven by whoever asks for a slot -- each
+//! waiter polls the parked closes with its own waker before it looks at
+//! the queue, and parking one wakes every waiter so each does
+//! (`a_waiter_behind_a_parked_close_gets_the_slot_when_it_answers`). Over
+//! IPC a parked close the daemon never answers ends at the port's own
+//! close wait once polled. A [`BudgetedPort`]'s own close is not parked:
+//! its caller awaits it, as its contract says.
 //!
 //! The command-line client, the channel bridge and `transportctl` do not
 //! use this; nor does Android, whose admin side is in-process. An
@@ -97,7 +111,15 @@ struct Gate {
     budget: usize,
     close_wait: Duration,
     queue: Mutex<Queue>,
+    /// The budget's own closes, each still holding its place, that no
+    /// call waits for: driven by the waiters ([`Gate::drive_parked`]).
+    /// Locked before `queue` whenever both are, never after it: a close
+    /// that answers gives its slot back, which takes `queue`.
+    parked: Mutex<Vec<ParkedClose>>,
 }
+
+/// A close the budget parked: it owns the port and its place.
+type ParkedClose = Pin<Box<dyn Future<Output = ()> + Send>>;
 
 struct Queue {
     free: usize,
@@ -137,6 +159,31 @@ impl Gate {
                 granted: Vec::new(),
                 standing: false,
             }),
+            parked: Mutex::new(Vec::new()),
+        }
+    }
+
+    /// Poll every parked close with `cx`, dropping each that answered --
+    /// which gave its slot back. Called with no lock of the gate held.
+    fn drive_parked(&self, cx: &mut Context<'_>) {
+        let mut parked = self.parked.lock().unwrap_or_else(PoisonError::into_inner);
+        parked.retain_mut(|close| close.as_mut().poll(cx).is_pending());
+    }
+
+    /// Park `close`: polled once with `cx`, kept if it has not answered,
+    /// and every waiter woken so each polls it with its own waker
+    /// ([`Acquire`]) and is woken when it answers.
+    fn park(&self, mut close: ParkedClose, cx: &mut Context<'_>) {
+        if close.as_mut().poll(cx).is_ready() {
+            return;
+        }
+        self.parked
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(close);
+        let waiting: Vec<Waker> = self.lock().waiting.iter().map(|(_, w)| w.clone()).collect();
+        for waker in waiting {
+            waker.wake();
         }
     }
 
@@ -264,6 +311,10 @@ impl Future for Acquire {
 
     fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Slot> {
         let this = &mut *self;
+        // First the parked closes, with this waiter's waker: one that
+        // answers gives its slot back, maybe to this waiter, and one that
+        // has not will wake this waiter when it can go on.
+        this.gate.drive_parked(cx);
         let mut queue = this.gate.lock();
         match this.ticket {
             None => {
@@ -400,12 +451,11 @@ where
             let transient = status_only && standing.is_none();
             let held = Held::new(port, slot, standing);
             if transient {
-                // Transient: the identity kept, the port closed and its
-                // slot given back before the port is handed out. The
-                // close's answer changes nothing here: the slot follows
-                // it either way, and the port handed out holds nothing.
+                // Transient: the identity kept and the port handed out
+                // holding nothing; its connection's close parked under
+                // its slot, which it gives back when it answers.
                 let local = held.local.clone();
-                let _ = held.close().await;
+                park(&gate, held).await;
                 return Ok(BudgetedPort {
                     kind: Kind::Transient { local, inner, gate },
                 });
@@ -487,14 +537,28 @@ pub struct BudgetedPort<A: AdminBinding> {
     kind: Kind<A>,
 }
 
-/// One status read on a connection of its own, under a slot, closed
-/// before the read answers; the read's answer whatever the close
-/// answered. Dropped before then, the slot follows [`Held`]'s drop or
-/// [`Closing`]'s.
+/// `held`'s close parked in `gate` ([`Gate::park`]): this returns at
+/// once, and the close goes on under its place.
+async fn park<P: AdminPort + Send + 'static>(gate: &Gate, held: Held<P>) {
+    let mut close: Option<ParkedClose> = Some(Box::pin(async move {
+        let _ = held.close().await;
+    }));
+    std::future::poll_fn(|cx| {
+        if let Some(close) = close.take() {
+            gate.park(close, cx);
+        }
+        Poll::Ready(())
+    })
+    .await;
+}
+
+/// One status read on a connection of its own, under a slot; its close
+/// parked ([`park`]), so the read answers as soon as the daemon has.
+/// Dropped before then, the slot follows [`Held`]'s drop.
 async fn read_status_once<A>(inner: Arc<A>, gate: Arc<Gate>) -> Result<AdminStatus, TransportError>
 where
     A: AdminBinding + Send + Sync,
-    A::Admin: Send,
+    A::Admin: Send + 'static,
 {
     let slot = Gate::acquire(&gate).await;
     let port = inner
@@ -505,7 +569,7 @@ where
         Some(port) => port.status().await,
         None => Err(TransportError::BackendUnavailable),
     };
-    let _ = held.close().await;
+    park(&gate, held).await;
     answer
 }
 

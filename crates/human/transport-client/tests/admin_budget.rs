@@ -22,7 +22,7 @@ use futures::FutureExt as _;
 use interweave_human_store::{HumanStore, StoreOptions};
 use interweave_human_transport_client::{
     ADD_WAIT_MS, AdminBudget, BUDGET_WHEN_UNKNOWN, ClientConfig, Connectivity, CopyEnd,
-    DefaultChange, EnabledChange, EndpointsRead, FirstSeed, ReadingOthers, SeedAsk,
+    DefaultChange, EnabledChange, EndpointsRead, FirstSeed, ReadingOthers, STATUS_WAIT_MS, SeedAsk,
     TransportClient, TrustCopy, budget_for,
 };
 use interweave_local_client_api::{
@@ -58,6 +58,11 @@ struct Count {
     hold_close: Mutex<Option<Arc<tokio::sync::Notify>>>,
     /// When set, a port's close answers `Ok` after this long.
     close_late: Mutex<Option<Duration>>,
+    /// `hold_close` holds only the closes from this one on, counted by
+    /// `closes` from zero.
+    hold_from: AtomicUsize,
+    /// When set, a status read waits for it before it answers.
+    hold_status: Mutex<Option<Arc<tokio::sync::Notify>>>,
     /// Ports dropped without their close.
     unclosed: AtomicUsize,
     /// While set, every call on an open port answers `BackendUnavailable`
@@ -153,6 +158,10 @@ impl AdminPort for Port {
     }
     async fn status(&self) -> Result<AdminStatus, TransportError> {
         self.answering()?;
+        let hold = self.count.hold_status.lock().unwrap().clone();
+        if let Some(hold) = hold {
+            hold.notified().await;
+        }
         self.inner.status().await
     }
     async fn leases(&self) -> Result<Vec<EndpointAdminView>, TransportError> {
@@ -250,9 +259,9 @@ impl AdminPort for Port {
     }
     async fn close(mut self) -> Result<(), TransportError> {
         self.closed = true;
-        self.count.closes.fetch_add(1, Ordering::SeqCst);
+        let this = self.count.closes.fetch_add(1, Ordering::SeqCst);
         let hold = self.count.hold_close.lock().unwrap().clone();
-        if let Some(hold) = hold {
+        if let Some(hold) = hold.filter(|_| this >= self.count.hold_from.load(Ordering::SeqCst)) {
             hold.notified().await;
             return Err(TransportError::Timeout);
         }
@@ -770,8 +779,7 @@ async fn a_completed_close_gives_the_slot_back_at_once() {
 /// A transient status port closes every connection it opens -- the one
 /// its opening opens to answer its identity, and each read's -- and,
 /// the close answered, gives the slot back at once, however long the
-/// close wait. A read dropped while its close runs keeps the slot for
-/// the close wait. Mutations: the opening's port dropped rather than
+/// close wait. Mutations: the opening's port dropped rather than
 /// closed; the read's port dropped rather than closed (in both, the
 /// close count falls short and the next open waits out the close wait).
 #[tokio::test]
@@ -802,16 +810,129 @@ async fn a_transient_port_closes_what_it_opens() {
         .expect("the slot is free at once after the read")
         .expect("opened");
     assert_eq!(other.close().await, Ok(()));
+}
 
-    let budget = AdminBudget::new(daemon.clone(), 1, CLOSE_WAIT);
-    let reader = budget.admin(status()).await.expect("opened");
+/// The budget's own closes are not waited for: a transient status port's
+/// opening and its read each answer as soon as they have their answer,
+/// against a daemon that never ends a closed stream, and the slot stays
+/// with the parked close -- not lent while its connection is open. The
+/// facade's status reader at a budget of one, whose read's close never
+/// answers, reads connectivity inside its bound. Mutations: the
+/// opening's close awaited in line (it never answers); the read's close
+/// awaited in line (the read never answers, connectivity stays
+/// unknown); the parked close's slot given back at once (the waiter
+/// opens).
+#[tokio::test]
+async fn a_transient_status_read_answers_before_its_close_does() {
+    let daemon = counting();
     let never = Arc::new(tokio::sync::Notify::new());
     *daemon.count.hold_close.lock().unwrap() = Some(Arc::clone(&never));
-    let began = Instant::now();
-    let mut read = Box::pin(reader.status());
-    assert!(read.as_mut().now_or_never().is_none(), "closing");
-    drop(read);
-    slot_given_back_after_the_close_wait(&budget, began).await;
+    let budget = AdminBudget::new(daemon.clone(), 1, Duration::from_secs(600));
+    let reader = open(&budget, status())
+        .now_or_never()
+        .expect("answered with its close parked")
+        .expect("opened");
+    assert_eq!(
+        daemon.count.closes.load(Ordering::SeqCst),
+        1,
+        "its close asked"
+    );
+    assert_eq!(
+        daemon.live(),
+        1,
+        "the premise: its connection is still open"
+    );
+    let mut other = open(&budget, endpoints());
+    assert!(
+        other.as_mut().now_or_never().is_none(),
+        "the slot stays with the parked close"
+    );
+    drop((other, reader));
+
+    let daemon = counting();
+    *daemon.count.hold_close.lock().unwrap() = Some(Arc::clone(&never));
+    // Closes in order: the advertise assertion's, the status port's
+    // opening's, then the read's -- held from there on.
+    daemon.count.hold_from.store(2, Ordering::SeqCst);
+    let budget = AdminBudget::new(daemon.clone(), 1, Duration::from_secs(600));
+    let mut client = TransportClient::new(
+        daemon.node.clone(),
+        budget,
+        HumanStore::open_in_memory(&human(), StoreOptions::default()).expect("store"),
+        ClientConfig {
+            client_kind: "human-client".to_owned(),
+            endpoints: vec![human()],
+            channels: Vec::new(),
+            max_payload_bytes: 49_152,
+        },
+        Box::new(|| 1_786_600_000_000),
+        0,
+    )
+    .expect("an empty store");
+    let mut now = 0;
+    while client.connectivity() == Connectivity::Unknown {
+        client.tick(now).await;
+        now += 100;
+        assert!(now < STATUS_WAIT_MS, "status read inside its bound");
+    }
+    assert!(
+        daemon.asked().contains(&endpoints()),
+        "the premise: the assertion's close came first"
+    );
+    assert_eq!(
+        daemon.count.closes.load(Ordering::SeqCst),
+        3,
+        "the premise: the read's close was asked, and never answers"
+    );
+}
+
+/// A waiter queued while a transient read holds the slot is woken when
+/// the read parks its close, polls that close with its own waker, does
+/// not get the slot while the close has not answered, and gets it when
+/// the close answers -- under an executor that runs each only when woken.
+/// Mutations: `Acquire` not driving the parked closes; parking not
+/// waking the waiters; the parked close's slot given back at once (in
+/// the first two the waiter is never woken, in the third it opens early).
+#[tokio::test]
+async fn a_waiter_behind_a_parked_close_gets_the_slot_when_it_answers() {
+    let daemon = counting();
+    let budget = AdminBudget::new(daemon.clone(), 1, Duration::from_secs(600));
+    let reader = budget.admin(status()).await.expect("opened");
+    let answer = Arc::new(tokio::sync::Notify::new());
+    let close = Arc::new(tokio::sync::Notify::new());
+    *daemon.count.hold_status.lock().unwrap() = Some(Arc::clone(&answer));
+    *daemon.count.hold_close.lock().unwrap() = Some(Arc::clone(&close));
+    let read = tokio::spawn(async move { reader.status().await.is_ok() });
+    for _ in 0..4 {
+        tokio::task::yield_now().await;
+    }
+    let waiter = {
+        let budget = budget.clone();
+        tokio::spawn(async move { budget.admin(endpoints()).await.is_ok() })
+    };
+    for _ in 0..4 {
+        tokio::task::yield_now().await;
+    }
+    assert!(
+        !waiter.is_finished(),
+        "the premise: it waits behind the read"
+    );
+    answer.notify_one();
+    let read = tokio::time::timeout(GIVEN_BACK_WITHIN, read)
+        .await
+        .expect("the read answers with its close parked")
+        .expect("joined");
+    assert!(read, "the status it read");
+    for _ in 0..4 {
+        tokio::task::yield_now().await;
+    }
+    assert!(!waiter.is_finished(), "no slot while the parked close runs");
+    close.notify_one();
+    let opened = tokio::time::timeout(GIVEN_BACK_WITHIN, waiter)
+        .await
+        .expect("woken when the parked close answered")
+        .expect("joined");
+    assert!(opened);
 }
 
 // Every caller closes the connection it opened.
