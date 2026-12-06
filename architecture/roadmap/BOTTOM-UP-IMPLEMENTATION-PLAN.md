@@ -8803,7 +8803,11 @@ From there the row is not attempted again, holds nothing behind it in
 its conversation
 (`a_head_gone_from_the_store_holds_nothing_behind_it`), and is left
 out of the count the Remove dialog tells as may have reached unless an
-attempt of it is on the wire (`may_have_reached_count`). No event
+attempt of it is on the wire (`may_have_reached_count`;
+`a_row_gone_from_the_store_is_not_counted_as_may_have_reached` for a
+row a raw delete removed and
+`a_row_a_leave_through_another_handle_removed_is_not_counted` for a
+post a Leave removed, both in the crate's `tests/facade.rs`). No event
 follows the mark, so the view goes on showing Sending or Unconfirmed
 for a row nothing sends; the next start of the client reads its rows
 from the store and does not list it. That is the limit, not a
@@ -8817,9 +8821,10 @@ it waits on two live processes of the client on one store being a
 state the client reflects, which no accepted text makes it
 (`STATE.md`, "One client process, several identities"; ADR-0061's
 history, the note of 2026-11-26 (iii), on what a second process holds
-open) and which is not decided before this stage closes. As this was
-written the Leave route was traced from the code, and no run had two
-processes of the client on one store.
+open) and which is not decided before this stage closes. The Leave
+route is pinned through a second handle on the store file inside one
+process, the test's stand-in for the other holder; no run had two
+processes of the client on one store as this was written.
 
 **2026-11-26 (iii), the first identity's seed is asked at each trust
 connection, and the Add gate is each client's own.** Ruled for
