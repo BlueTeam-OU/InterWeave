@@ -161,8 +161,8 @@ pub fn facade_over_sides(
             // decision 7); Android's does too (Q-N5; android-platform's `service.rs`).
             .cleaning()
             // The desktop replaces the first identity too, its step 5 a
-            // turning off (ADR-0067 decision 5, A 2026-12-03); Android's
-            // roster does not yet, and refuses it.
+            // turning off (ADR-0067 decision 5, A 2026-12-03); so does
+            // Android's (android-platform's `service.rs`).
             .replacing_first();
         // A file this build refuses is named on stderr by its kind, never
         // its content, and the identity's page says so and offers what it
