@@ -9176,8 +9176,9 @@ through its `human-client-ui.md` §13 bullet.
   while another identity is enabled" is held by nothing.
   (Overtaken on the desktop and the command line by #830, on `main`
   at 587c92f95; Turn off on Android stood as not built as that mark
-  was written, and from #836 a person reaches it there, untested;
-  the note of 2026-12-04 below.)
+  was written, and from #836 a person reached it there, untested;
+  the note of 2026-12-04 below. Tested from #849, over the embedded
+  host and on one phone; the note of 2026-12-06 (ii) below.)
 - Move of a route between two contacts, on every surface, and the
   route-delete control in the view (the store, the model and the
   command line have the delete).
@@ -10050,9 +10051,11 @@ the source.
   nothing to be unsent: the Leave dialog's line for one is read by a
   unit case of the model, `each_count_line_shows_only_when_not_zero`
   (`crates/human/ui-model/src/model/channel_acts.rs`), and the count
-  comes from the facade's last status of each post, over the fake
-  (`the_rows_that_may_have_reached_are_the_attempted_and_the_flying`,
-  `crates/human/transport-client/tests/flights.rs`); no case was
+  is the facade side's `leave_counts`, which reads each waiting row as
+  in flight, else by its last reported status, else by the store's
+  attempt, over the fake
+  (`leave_cancels_the_pending_posts_in_the_facade_too`,
+  `crates/human/app-core/tests/channels.rs`); no case was
   found that reads the dialog's or the snackbar's words for one
   against a session.
 - A Leave held past its bound: over the fake,
@@ -10182,8 +10185,8 @@ no accessibility tree. Not proved by them, by the files' own accounts:
 any label, snackbar, refusal reason or count a person sees; the stored
 join itself, the store being encrypted, the Chats row after a restart
 standing for it; that a refused Join sends nothing; an id typed with
-`#` or a capital, and the 65-character refusal, which `adb` cannot
-type; a Leave of a channel that holds a post; a post arriving or
+`#` or a capital, and the refusal of 65 "é" for its character, none
+of which `adb` can type; a Leave of a channel that holds a post; a post arriving or
 sent, the session's refusal and everything else that needs a peer;
 that the runtime stops serving an identity turned off.
 
@@ -10203,10 +10206,14 @@ list of #849's: the placement of the Join page and the Leave dialog by
 ux-designer, and the first identity's replacement there (the note of
 2026-12-05), whose two waits, Turn off and a start with the first
 identity off, are on `main` with this.
-Until the Pixel runs, gate (b)'s "listed as off" clause and both §13
-channel bullets are met on Android as far as one phone's focus trace
-reads them, and on the desktop and the command line as the notes
-above say.
+Until the Pixel runs, one phone shows this much and no more: Turn off
+written to the overlay and the first identity kept in front across a
+start, gate (b)'s "listed as off" resting on Android on the host case
+and on no phone; of the first §13 channel bullet, that an identity
+that never joined a channel shows no row of it, every clause of a
+post unrun on Android; of the second, a Join, a Leave and a Remove by
+the focus trace. On the desktop and the command line both bullets
+stand as the notes above say.
 
 ### Record
 
