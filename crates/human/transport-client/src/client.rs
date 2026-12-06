@@ -158,7 +158,9 @@ impl Order {
 /// order, `(created_at, row_id)`, read from the facade's own rows: the
 /// store is asked only for a head a pass is about to attempt, never
 /// walked past the rows held for attention
-/// (`a_row_held_for_attention_is_not_read_again_each_tick`).
+/// (`a_row_held_for_attention_is_not_read_again_each_tick`). The order
+/// across conversations is the sort below, not the map's
+/// (`heads_come_in_the_stores_order_across_conversations`).
 fn heads(rows: &BTreeMap<RowId, Row>) -> Vec<(RowId, &Order)> {
     let mut heads: BTreeMap<&Order, (u64, RowId)> = BTreeMap::new();
     for (row_id, row) in rows {
@@ -2100,7 +2102,7 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
     }
 
     /// Attempt each conversation's head that can go, oldest first, reading
-    /// from the store the heads it attempts and no other row. A
+    /// from the store only the heads it is about to attempt. A
     /// conversation whose head this pass did not attempt -- on the wire,
     /// waiting out its backoff, or its peer's slot taken -- takes no later
     /// row of its own (`Order`): only heads are attempted. A row held for
@@ -2968,7 +2970,7 @@ mod tests {
     use interweave_human_store::{AppMessageId, RowId};
     use interweave_transport_api::TransportIdentity;
 
-    use super::{Flight, Order, Row, attemptable, connectivity_of};
+    use super::{Flight, Order, Row, attemptable, connectivity_of, heads};
 
     fn peer(seed: u8) -> TransportIdentity {
         // A fixed Ed25519 public key's PeerId per seed is not needed: any
@@ -3050,6 +3052,22 @@ mod tests {
         );
         assert!(attemptable(&one, &BTreeMap::new(), 100), "the control");
         assert!(!attemptable(&one, &full, 100), "the cap");
+    }
+
+    /// Heads come oldest first across conversations, not in `Order`'s own
+    /// order: a peer's named endpoint written first goes before its
+    /// default, whose `Order` sorts first. Mutation: the sort in `heads`
+    /// removed -- the default comes first.
+    #[test]
+    fn heads_come_in_the_stores_order_across_conversations() {
+        let named = Order::Conversation(peer(0), Some(endpoint_id("human")));
+        let default = Order::Conversation(peer(0), None);
+        assert!(default < named, "the case needs the map's order reversed");
+        let mut rows = BTreeMap::new();
+        rows.insert(RowId::from_stored(2), row(&default, 11, Some(0)));
+        rows.insert(RowId::from_stored(1), row(&named, 10, Some(0)));
+        let order: Vec<RowId> = heads(&rows).into_iter().map(|(id, _)| id).collect();
+        assert_eq!(order, vec![RowId::from_stored(1), RowId::from_stored(2)]);
     }
 
     /// A runtime that is there and gave no summary leaves the indicator as
