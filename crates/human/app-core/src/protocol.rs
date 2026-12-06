@@ -641,8 +641,16 @@ pub enum IdentityTold {
     /// names as replaced, an identity not held or partly removed, a
     /// Remove or another Replace running, or a roster that changes no
     /// identity. A Turn running is no cause
-    /// (`a_replace_is_taken_up_while_a_turn_runs`).
-    ReplaceRefused(EndpointId),
+    /// (`a_replace_is_taken_up_while_a_turn_runs`). It names the action
+    /// refused, since `KeyReplaceRefused` has one form for each, also for
+    /// a press the model did not ask (identity-key §5.4, "Refused before
+    /// step 1"; `a_refusal_names_the_action_refused`).
+    ReplaceRefused {
+        /// The identity the press was on.
+        identity: EndpointId,
+        /// Finish replacing was refused, not Replace.
+        finishing: bool,
+    },
     /// The replacement is done (§5.4, `KeyReplaced`): the session's line,
     /// stored nowhere. Told after the held list without `old`, and the
     /// roster has brought `new` in front.
@@ -739,7 +747,12 @@ impl IdentityTold {
                     "replaced, the new identity not known, the record kept"
                 }
             },
-            Self::ReplaceRefused(_) => "replace refused, nothing changed",
+            Self::ReplaceRefused {
+                finishing: false, ..
+            } => "replace refused, nothing changed",
+            Self::ReplaceRefused {
+                finishing: true, ..
+            } => "finish replacing refused, nothing changed",
             Self::Replaced { .. } => "replaced",
             Self::ShareAgain { .. } => "the share-again list was read",
             Self::DesiredChannels => "the profile desires channels",
@@ -1309,7 +1322,14 @@ mod tests {
             replace(super::ReplaceState::NewKeyMissing { new: id.clone() }),
             replace(super::ReplaceState::ReplacedBy { new: id.clone() }),
             replace(super::ReplaceState::ReplacedByUnknown { new: id.clone() }),
-            IdentityTold::ReplaceRefused(id.clone()),
+            IdentityTold::ReplaceRefused {
+                identity: id.clone(),
+                finishing: false,
+            },
+            IdentityTold::ReplaceRefused {
+                identity: id.clone(),
+                finishing: true,
+            },
             IdentityTold::Replaced {
                 new: id.clone(),
                 old: id.clone(),
