@@ -541,10 +541,14 @@ pub enum IdentityFocus {
     /// The block's line under the actions: a run ended failed or not
     /// known.
     ReplaceAfter,
-    /// The title of the page of [`Identities::replace_focus_page`]: a
-    /// Replace confirmed was refused while its block draws no action and
-    /// no line that takes focus (`KeyNoNewKey` is text, not a stop, §8),
-    /// so focus goes where §4.1's page opens it.
+    /// `KeyReplaceRefused` ([`ReplaceBlockView::refused`]): a Replace or
+    /// Finish replacing was refused before step 1 or a settle started,
+    /// the line announced by being focused (identity-key §8).
+    ReplaceRefused,
+    /// The title of the page of [`Identities::replace_focus_page`]: a run
+    /// the person asked for ended offered while its block draws no action
+    /// (another change runs) and no line that takes focus (`KeyNoNewKey`
+    /// is text, not a stop, §8), so focus goes where §4.1's page opens it.
     ReplaceTitle,
     /// `KeyReplaced` on the new identity's card page: the replacement is
     /// done (§5.4).
@@ -970,10 +974,16 @@ struct ChangeState {
     replace_page: Option<IdentityKey>,
     /// A Replace or Finish replacing asked of the root -- confirmed in its
     /// dialog, or pressed where none opens -- until the root tells where
-    /// it stands, asks its count, or refuses it: a refusal then finds
-    /// focus a control the block still draws
-    /// (`a_refusal_after_the_confirm_lands_focus_on_the_block`).
+    /// it stands, asks its count, or refuses it.
     replace_asked: Option<IdentityKey>,
+    /// `KeyReplaceRefused` on the page of the identity it names, its
+    /// Finish replacing form where the bool is set (identity-key §5.4,
+    /// "Refused before step 1"): until the next press of Replace or Finish
+    /// replacing, until that page is left, or until a told standing
+    /// changes the block. Stored nowhere else, so a page opened again
+    /// does not show it
+    /// (`a_refusal_line_goes_with_the_next_press_a_standing_or_the_page`).
+    replace_refused: Option<(IdentityKey, bool)>,
     /// The identity whose replacement or settle runs because the person
     /// asked for it ([`Self::replace_asked`] when the root told it
     /// running). Focus follows such a run alone: a settle at the app's
@@ -1281,6 +1291,7 @@ impl Identities {
         self.change.undo = None;
         self.change.replace_dialog = None;
         self.change.replaced = None;
+        self.change.replace_refused = None;
         self.change.opened_new_from = None;
         self.front.as_ref()
     }
@@ -1318,6 +1329,7 @@ impl Identities {
         // left (identity-key §5.4).
         self.page = None;
         self.change.replaced = None;
+        self.change.replace_refused = None;
         self.change.opened_new_from = None;
         // Whatever was held is answered by the switch made: the change it
         // was held for was the old front's
@@ -1366,6 +1378,12 @@ impl Identities {
     /// and the root opens a row's page or the add form, or runs the
     /// retry.
     pub fn act(&mut self, intent: IdentityIntent, unsaved_edit: bool) -> FrontOutcome {
+        let outcome = self.act_now(intent, unsaved_edit);
+        self.keep_refused_on_its_page();
+        outcome
+    }
+
+    fn act_now(&mut self, intent: IdentityIntent, unsaved_edit: bool) -> FrontOutcome {
         match intent {
             IdentityIntent::OpenSwitcher => {
                 if self.shows_identity() && self.opening.is_none() && !self.switcher_open {
@@ -1501,6 +1519,7 @@ impl Identities {
                 self.list_open = false;
                 self.page = None;
                 self.change.replaced = None;
+                self.change.replace_refused = None;
                 self.change.opened_new_from = None;
                 FrontOutcome::Unchanged
             }
@@ -1518,6 +1537,7 @@ impl Identities {
                 // `KeyReplaced` is the page's until it is left (§5.4).
                 if self.page.is_some() {
                     self.change.replaced = None;
+                    self.change.replace_refused = None;
                 }
                 // Back from the page Open {new} opened: the old identity's
                 // page again, focus on Open {new} (identity-key §8).
@@ -2172,6 +2192,24 @@ impl Identities {
             self.change.focus_from = Some(gone.key);
             self.ask_focus(IdentityFocus::RowIfOnLeft);
         }
+        self.keep_refused_on_its_page();
+    }
+
+    /// The card page shown, as far as this model knows it: the page
+    /// opened over Your identities, else the card of the identity in
+    /// front.
+    fn shown_page(&self) -> Option<&IdentityKey> {
+        self.page.as_ref().or(self.front.as_ref())
+    }
+
+    /// `KeyReplaceRefused` is its page's until the page is left
+    /// (identity-key §5.4): dropped once another page shows, so that the
+    /// page opened again does not show it.
+    fn keep_refused_on_its_page(&mut self) {
+        let shown = self.shown_page().cloned();
+        self.change
+            .replace_refused
+            .take_if(|(k, _)| shown.as_ref() != Some(k));
     }
 
     /// Where a replacement of `key` stands, as last told; `None` for
@@ -2250,15 +2288,51 @@ impl Identities {
         let new_of = self
             .replaced_by_record(key)
             .map(|(old, s)| (self.isolated_name(old), s.new_page_line()));
-        Some(crate::identity_replace::block(
+        let name = isolated(&h.name());
+        let view = crate::identity_replace::block(
             problem,
-            &isolated(&h.name()),
+            &name,
             self.offers_replace(h),
             self.replace_held_off(),
             self.standing(key),
             new_of.as_ref().map(|(old, line)| (old.as_str(), *line)),
             &|k| self.isolated_name(k),
-        ))
+        );
+        Some(match self.refused_shown(key) {
+            Some(finishing) => view.with_refused(&name, finishing),
+            None => view,
+        })
+    }
+
+    /// Whether `KeyReplaceRefused` shows on `key`'s page now, and in which
+    /// form (`true` for Finish replacing's): only while that page is the
+    /// one shown.
+    fn refused_shown(&self, key: &IdentityKey) -> Option<bool> {
+        self.change
+            .replace_refused
+            .as_ref()
+            .filter(|(k, _)| k == key && self.shown_page() == Some(k))
+            .map(|(_, finishing)| *finishing)
+    }
+
+    /// `KeyReplaceRefused` as this model holds it: the identity it is on
+    /// and whether it is the Finish replacing form. A root that draws an
+    /// identity's page from another model -- the desktop's, for an
+    /// identity behind the front -- hands it on with
+    /// [`Self::set_replace_refused`].
+    #[must_use]
+    pub fn replace_refused_line(&self) -> Option<(&IdentityKey, bool)> {
+        self.change
+            .replace_refused
+            .as_ref()
+            .map(|(k, finishing)| (k, *finishing))
+    }
+
+    /// Hold `KeyReplaceRefused` as another model holds it
+    /// ([`Self::replace_refused_line`]), moving no focus: the model that
+    /// was told the refusal asked focus already.
+    pub fn set_replace_refused(&mut self, line: Option<(IdentityKey, bool)>) {
+        self.change.replace_refused = line;
     }
 
     /// The block's action on `key`, as the block offers it now: Replace
@@ -2273,6 +2347,15 @@ impl Identities {
             return FrontOutcome::Unchanged;
         }
         self.change.replace_page = Some(key.clone());
+        // The next press of Replace or Finish replacing removes
+        // `KeyReplaceRefused` before it runs: gone as the dialog opens,
+        // and never under `KeyReplacing` (identity-key §5.4).
+        if matches!(
+            action.kind,
+            ReplaceActionKind::Replace | ReplaceActionKind::Finish
+        ) {
+            self.change.replace_refused = None;
+        }
         match action.kind {
             ReplaceActionKind::Replace => {
                 if matches!(
@@ -2387,6 +2470,12 @@ impl Identities {
         let asked = self.change.replace_asked.take_if(|k| k == key).is_some();
         let at = self.change.replace.iter().position(|(k, _)| k == key);
         let was = at.map(|i| self.change.replace[i].1.clone());
+        // The block shows another state: `KeyReplaceRefused` answered the
+        // one before it (identity-key §5.4). The same standing told again
+        // changes nothing the line stands beside.
+        if was.as_ref().unwrap_or(&ReplaceStanding::Offered) != &standing {
+            self.change.replace_refused.take_if(|(k, _)| k == key);
+        }
         if standing == ReplaceStanding::Running && asked {
             self.change.replace_pressed = Some(key.clone());
         }
@@ -2460,15 +2549,19 @@ impl Identities {
         self.change.desired_channels = any;
     }
 
-    /// A Replace pressed on `key` was not taken up: nothing changed, and
-    /// a dialog still waiting for its count is dropped. One refused after
-    /// it was confirmed -- its dialog gone, the control that held focus
-    /// with it -- puts focus on what the block draws now: its action,
-    /// else the line a run ending in its standing focuses, else the page's
-    /// title, the block holding no other stop (identity-key §8). It never
-    /// leaves focus where the dialog was
-    /// (`a_refusal_after_the_confirm_lands_focus_on_the_block`).
-    pub fn replace_refused(&mut self, key: &IdentityKey) {
+    /// A Replace (`finishing` false) or Finish replacing pressed on `key`
+    /// was refused before step 1 or a settle started: nothing changed,
+    /// and a dialog still waiting for its count is dropped. Where `key`'s
+    /// page is the one shown, its block shows `KeyReplaceRefused` in the
+    /// action's form and focus moves to it, again on a press refused
+    /// again, whether or not this model asked the press -- a press that
+    /// reaches the root by another way is answered too, never with
+    /// silence (identity-key §5.4, "Refused before step 1", and §8;
+    /// `a_refusal_shows_its_line_and_focuses_it`). Where another page is
+    /// shown it shows nothing: the line is its page's until that page is
+    /// left, so it is not kept for a page that is not open
+    /// (`a_refusal_for_a_page_not_shown_shows_nothing_there`).
+    pub fn replace_refused(&mut self, key: &IdentityKey, finishing: bool) {
         if self
             .change
             .replace_dialog
@@ -2477,24 +2570,13 @@ impl Identities {
         {
             self.change.replace_dialog = None;
         }
-        if self.change.replace_asked.take_if(|k| k == key).is_none() {
+        self.change.replace_asked.take_if(|k| k == key);
+        if self.shown_page() != Some(key) || self.replace_block(key).is_none() {
             return;
         }
-        let Some(block) = self.replace_block(key) else {
-            return;
-        };
-        let to = if block.action.is_some() {
-            IdentityFocus::ReplaceAction
-        } else {
-            let was = ReplaceStanding::Running;
-            let now = self.standing(key).unwrap_or(&ReplaceStanding::Offered);
-            crate::identity_replace::focus_on_change(Some(&was), now)
-                .map_or(IdentityFocus::ReplaceTitle, |to| {
-                    self.drawn_or_title(key, to)
-                })
-        };
+        self.change.replace_refused = Some((key.clone(), finishing));
         self.change.replace_page = Some(key.clone());
-        self.ask_focus(to);
+        self.ask_focus(IdentityFocus::ReplaceRefused);
     }
 
     /// The replacement of `old` by `new` is done (§5.4), told after the
@@ -2518,6 +2600,7 @@ impl Identities {
         self.change.replace_dialog = None;
         self.change.opened_new_from = None;
         self.change.replaced = Some((new.clone(), old_name));
+        self.change.replace_refused = None;
         self.change.replace_page = Some(new.clone());
         self.ask_focus(IdentityFocus::KeyReplaced);
     }
@@ -2857,6 +2940,7 @@ impl Identities {
         self.previous = Some(previous.clone());
         self.switcher_open = false;
         self.page = None;
+        self.change.replace_refused = None;
         self.opening = Some(Opening {
             to: to.clone(),
             previous,

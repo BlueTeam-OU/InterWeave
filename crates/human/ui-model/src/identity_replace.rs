@@ -173,7 +173,7 @@ pub struct ReplaceAction {
 pub struct BlockLine {
     /// The words.
     pub said: Said,
-    /// Drawn in `error`: `KeyReplaceFailed` alone.
+    /// Drawn in `error`: `KeyReplaceFailed` and `KeyReplaceRefused`.
     pub error: bool,
 }
 
@@ -196,9 +196,39 @@ pub struct ReplaceBlockView {
     /// `KeyReplacing`, with its progress indicator, in place of every
     /// action of the block (Try again included).
     pub progress: Option<Said>,
+    /// `KeyReplaceRefused`, in `error`, its Replace or its Finish
+    /// replacing form: under the actions, before [`Self::after`]; the
+    /// block's last line where it draws neither action, or no `after`
+    /// (§5.4, "Refused before step 1"). A text line, never a Tab stop,
+    /// that takes focus as it shows (§8).
+    pub refused: Option<BlockLine>,
     /// The line under the actions: `KeyReplaceFailed`,
-    /// `KeyReplaceUnknown` or `KeyReplacedByUnknown`.
+    /// `KeyReplaceUnknown` or `KeyReplacedByUnknown`. Never
+    /// `KeyReplaceFailed` beside [`Self::refused`], which takes its place.
     pub after: Option<BlockLine>,
+}
+
+impl ReplaceBlockView {
+    /// The block with `KeyReplaceRefused` on `name`'s page: its Finish
+    /// replacing form where `finishing`, else its Replace form. It takes
+    /// the place of `KeyReplaceFailed` alone -- both answer Replace, and
+    /// it answers the later press -- and every other line and the
+    /// actions stay as they were, since nothing was written (§5.4).
+    #[must_use]
+    pub(crate) fn with_refused(mut self, name: &str, finishing: bool) -> Self {
+        let text = if finishing {
+            UiText::KeyReplaceRefusedFinish
+        } else {
+            UiText::KeyReplaceRefused
+        };
+        self.refused = Some(BlockLine {
+            said: Said::of(text).with("identity", name.to_owned()),
+            error: true,
+        });
+        self.after
+            .take_if(|l| l.said.text == UiText::KeyReplaceFailed);
+        self
+    }
 }
 
 /// Which dialog is open.
@@ -1523,7 +1553,7 @@ mod tests {
         // A refusal drops a dialog still waiting.
         let mut m = lost_b();
         act(&mut m, IdentityIntent::ReplaceAction(key("b")));
-        m.replace_refused(&key("b"));
+        m.replace_refused(&key("b"), false);
         m.replace_count(&key("b"), Some(1), false);
         assert_eq!(m.replace_dialog(), None);
     }
@@ -2123,63 +2153,264 @@ mod tests {
         assert_eq!(kind(&m, "b"), None, "not while the Remove runs");
     }
 
-    /// §8: a Replace refused after its confirm -- the dialog and the
-    /// control that held focus gone -- puts focus on what the block draws
-    /// now: its action where it offers one, else the line its standing
-    /// shows, else the page's title (`KeyNoNewKey` is no stop). A refusal
-    /// of nothing confirmed moves no focus. Mutations: the focus request
-    /// dropped -- focus stays on the dialog's Cancel; `ReplaceAction` asked
-    /// whatever the block draws -- a control that is not there.
+    /// `KeyReplaceRefused` as `b`'s block holds it: its text and whether
+    /// it is drawn in `error`.
+    fn refused_line(m: &Identities, tag: &str) -> Option<(UiText, bool)> {
+        m.replace_block(&key(tag))
+            .unwrap()
+            .refused
+            .map(|l| (l.said.text, l.error))
+    }
+
+    /// §5.4, "Refused before step 1", and §8: a Replace refused after its
+    /// confirm shows `KeyReplaceRefused`'s Replace form, in `error`, the
+    /// dialog gone, Replace still offered, no `KeyReplacing`, and focus on
+    /// the line; refused again, focus moves to it again. Finish
+    /// replacing refused shows the Finish replacing form, with
+    /// `KeyReplaceUnfinished` and the trust lines still read and Finish
+    /// replacing still offered. The line takes `KeyReplaceFailed`'s place
+    /// alone: `KeyReplaceUnknown` and `KeyReplacedByUnknown` stay, under
+    /// it. Where the block draws no action -- another replacement runs, or
+    /// on a record's new identity -- it is the block's last line. A
+    /// refusal the model did not ask is answered the same way. Mutations:
+    /// the focus request dropped; the form ignoring `finishing`;
+    /// `KeyReplaceFailed` kept beside the line; `KeyReplaceUnknown` taken
+    /// with it.
     #[test]
-    fn a_refusal_after_the_confirm_lands_focus_on_the_block() {
+    fn a_refusal_shows_its_line_and_focuses_it() {
         let lost = [("b", KeyProblem::Missing), ("c", KeyProblem::Missing)];
-        // Refused for what else runs: a settle of `c` began meanwhile,
-        // and `b` offers no action and shows no line that takes focus.
+        let replace_form = Some((UiText::KeyReplaceRefused, true));
+        let finish_form = Some((UiText::KeyReplaceRefusedFinish, true));
+
+        // Confirmed, then refused: the Replace form, naming `b`.
         let mut m = model(&["a", "b", "c"], &lost);
+        page_of(&mut m, "b");
         opened(&mut m, Some(1), false);
-        m.replace_pressed_for_test(&key("c"));
-        m.replace_told(&key("c"), ReplaceStanding::Running);
-        assert!(matches!(
-            act(&mut m, IdentityIntent::ReplaceConfirm),
-            FrontOutcome::Replacing { .. }
-        ));
-        m.replace_refused(&key("b"));
+        act(&mut m, IdentityIntent::ReplaceConfirm);
+        m.replace_refused(&key("b"), false);
         assert_eq!(m.replace_dialog(), None);
-        assert_eq!(m.replace_block(&key("b")).unwrap().action, None);
-        assert_eq!(focus(&m), Some(IdentityFocus::ReplaceTitle));
+        let block = m.replace_block(&key("b")).unwrap();
+        let line = block.refused.clone().expect("the line");
+        assert_eq!(
+            line.said.english(),
+            format!("Could not replace {}. Nothing was changed.", name("b"))
+        );
+        assert!(line.error, "in error");
+        assert_eq!(
+            block.action.map(|a| a.kind),
+            Some(ReplaceActionKind::Replace)
+        );
+        assert_eq!(block.progress, None, "no KeyReplacing");
+        assert_eq!(block.after, None);
+        assert_eq!(focus(&m), Some(IdentityFocus::ReplaceRefused));
         assert_eq!(m.replace_focus_page(), Some(&key("b")));
+        // Refused again -- a press the model did not ask, as one sent to
+        // the root directly: shown again, focused again.
+        let (seq, _) = m.focus_request().unwrap();
+        m.replace_refused(&key("b"), false);
+        assert_eq!(refused_line(&m, "b"), replace_form);
+        let (again, to) = m.focus_request().unwrap();
+        assert!(again != seq && to == IdentityFocus::ReplaceRefused, "again");
 
-        // The same with `KeyReplaceFailed` under the block: that line.
+        // `KeyReplaceFailed` shown before the press: the line in its place.
         let mut m = model(&["a", "b", "c"], &lost);
+        page_of(&mut m, "b");
         m.replace_told(&key("b"), ReplaceStanding::Failed);
+        m.replace_refused(&key("b"), false);
+        let block = m.replace_block(&key("b")).unwrap();
+        assert_eq!(block.after, None, "KeyReplaceFailed gone");
+        assert_eq!(refused_line(&m, "b"), replace_form);
+
+        // A record kept: `KeyReplaceUnknown` stays, under the line.
+        let mut m = model(&["a", "b", "c"], &lost);
+        page_of(&mut m, "b");
+        m.replace_told(&key("b"), ReplaceStanding::Unknown { new: key("n") });
+        assert_eq!(
+            act(&mut m, IdentityIntent::ReplaceAction(key("b"))),
+            FrontOutcome::Replacing {
+                key: key("b"),
+                told: 0
+            }
+        );
+        m.replace_refused(&key("b"), false);
+        let block = m.replace_block(&key("b")).unwrap();
+        assert_eq!(refused_line(&m, "b"), replace_form);
+        assert_eq!(block.after.unwrap().said.text, UiText::KeyReplaceUnknown);
+        assert_eq!(
+            focus(&m),
+            Some(IdentityFocus::ReplaceRefused),
+            "never progress"
+        );
+
+        // Finish replacing refused: its form, the lines before it and
+        // Finish replacing stay.
+        let mut m = model(&["a", "b", "c"], &lost);
+        page_of(&mut m, "b");
+        m.replace_told(
+            &key("b"),
+            ReplaceStanding::Unfinished {
+                new: key("n"),
+                trust: Some(TrustLineKind::Full { remove_line: false }),
+            },
+        );
+        assert_eq!(
+            act(&mut m, IdentityIntent::ReplaceAction(key("b"))),
+            FrontOutcome::Finishing {
+                key: key("b"),
+                told: None
+            }
+        );
+        m.replace_refused(&key("b"), true);
+        let block = m.replace_block(&key("b")).unwrap();
+        assert_eq!(refused_line(&m, "b"), finish_form);
+        assert_eq!(
+            block.refused.unwrap().said.english(),
+            format!(
+                "Could not finish replacing {}. Nothing was changed.",
+                name("b")
+            )
+        );
+        let before: Vec<UiText> = block.before.iter().map(|l| l.said.text).collect();
+        assert_eq!(
+            before,
+            [UiText::KeyReplaceUnfinished, UiText::KeyReplaceTrustFull]
+        );
+        assert_eq!(
+            block.action.map(|a| a.kind),
+            Some(ReplaceActionKind::Finish)
+        );
+        assert_eq!(block.progress, None);
+        assert_eq!(focus(&m), Some(IdentityFocus::ReplaceRefused));
+
+        // Another replacement runs: no action drawn, the line the last.
+        let mut m = model(&["a", "b", "c"], &lost);
+        page_of(&mut m, "b");
         opened(&mut m, Some(1), false);
         m.replace_pressed_for_test(&key("c"));
         m.replace_told(&key("c"), ReplaceStanding::Running);
         act(&mut m, IdentityIntent::ReplaceConfirm);
-        m.replace_refused(&key("b"));
-        assert_eq!(focus(&m), Some(IdentityFocus::ReplaceAfter));
+        m.replace_refused(&key("b"), false);
+        let block = m.replace_block(&key("b")).unwrap();
+        assert_eq!(
+            (block.action, block.progress, block.after),
+            (None, None, None)
+        );
+        assert_eq!(refused_line(&m, "b"), replace_form);
+        assert_eq!(focus(&m), Some(IdentityFocus::ReplaceRefused));
 
-        // Refused for another reason, nothing else running: the action.
+        // The new identity of a record, which no page offers Replace: its
+        // record's line in `KeyNoNewKey`'s place, then the line.
         let mut m = model(&["a", "b", "c"], &lost);
-        opened(&mut m, Some(1), false);
-        act(&mut m, IdentityIntent::ReplaceConfirm);
-        m.replace_refused(&key("b"));
-        assert_eq!(focus(&m), Some(IdentityFocus::ReplaceAction));
-        assert_eq!(m.replace_focus_page(), Some(&key("b")));
+        m.replace_told(
+            &key("b"),
+            ReplaceStanding::Unfinished {
+                new: key("c"),
+                trust: None,
+            },
+        );
+        page_of(&mut m, "c");
+        m.replace_refused(&key("c"), false);
+        let block = m.replace_block(&key("c")).unwrap();
+        assert_eq!(
+            block.no_new_key.map(|s| s.text),
+            Some(UiText::KeyReplaceNewRemove)
+        );
+        assert_eq!((block.action, block.after), (None, None));
+        assert_eq!(refused_line(&m, "c"), replace_form);
+        assert_eq!(focus(&m), Some(IdentityFocus::ReplaceRefused));
 
-        // Nothing confirmed: a refusal moves no focus, and one answered
-        // already (told running) is no longer awaited.
-        let mut m = model(&["a", "b", "c"], &lost);
-        act(&mut m, IdentityIntent::ReplaceAction(key("b")));
-        let before = m.focus_request();
-        m.replace_refused(&key("b"));
-        assert_eq!(m.focus_request(), before, "a dialog not yet shown");
-        opened(&mut m, Some(1), false);
+        // A replaced first identity kept not known: `KeyReplacedByUnknown`
+        // stays, under the line.
+        let mut m = model(&["a", "b"], &[("a", KeyProblem::Missing)]);
+        page_of(&mut m, "a");
+        m.replace_told(
+            &key("a"),
+            ReplaceStanding::ReplacedByUnknown { new: key("n") },
+        );
+        m.replace_refused(&key("a"), false);
+        let block = m.replace_block(&key("a")).unwrap();
+        assert_eq!(refused_line(&m, "a"), replace_form);
+        assert_eq!(block.after.unwrap().said.text, UiText::KeyReplacedByUnknown);
+    }
+
+    /// §5.4: the line is shown until the next press of Replace or Finish
+    /// replacing (gone as that press runs: no line when the dialog opens,
+    /// none beside `KeyReplacing` after the confirm), until the block
+    /// shows another state (a settle told), or until the page is left;
+    /// nothing keeps it, so the page opened again does not show it. The
+    /// same standing told again changes nothing. Mutations: the press not
+    /// clearing it; a told standing not clearing it; the page's leaving
+    /// not clearing it (`ClosePage`, `CloseIdentities` and the check after
+    /// each act) -- the page opened again shows it.
+    #[test]
+    fn a_refusal_line_goes_with_the_next_press_a_standing_or_the_page() {
+        let shown = |m: &mut Identities| {
+            page_of(m, "b");
+            m.replace_refused(&key("b"), false);
+            assert!(refused_line(m, "b").is_some(), "control: shown");
+        };
+        // The next press: gone before the dialog is drawn, and not under
+        // `KeyReplacing` after the confirm.
+        let mut m = lost_b();
+        shown(&mut m);
+        assert_eq!(
+            act(&mut m, IdentityIntent::ReplaceAction(key("b"))),
+            FrontOutcome::ReplaceAsked(key("b"))
+        );
+        assert_eq!(refused_line(&m, "b"), None, "gone as the press runs");
+        m.remove_count(&key("b"), 0);
+        m.replace_count(&key("b"), Some(1), false);
+        assert!(m.replace_dialog().is_some());
         act(&mut m, IdentityIntent::ReplaceConfirm);
-        m.replace_pressed_for_test(&key("b"));
         m.replace_told(&key("b"), ReplaceStanding::Running);
-        let running = m.focus_request();
-        m.replace_refused(&key("b"));
-        assert_eq!(m.focus_request(), running, "told running: not awaited");
+        let block = m.replace_block(&key("b")).unwrap();
+        assert!(block.progress.is_some() && block.refused.is_none());
+
+        // Another state told: a settle of the record runs and ends.
+        let mut m = lost_b();
+        m.replace_told(&key("b"), ReplaceStanding::Unknown { new: key("n") });
+        shown(&mut m);
+        m.replace_told(&key("b"), ReplaceStanding::Unknown { new: key("n") });
+        assert!(refused_line(&m, "b").is_some(), "the same standing again");
+        m.replace_told(&key("b"), ReplaceStanding::Running);
+        m.replace_told(&key("b"), ReplaceStanding::Unknown { new: key("n") });
+        assert_eq!(refused_line(&m, "b"), None, "the settle's outcome alone");
+
+        // The page left and opened again.
+        let mut m = lost_b();
+        shown(&mut m);
+        act(&mut m, IdentityIntent::ClosePage);
+        act(&mut m, IdentityIntent::OpenRow(key("b")));
+        assert_eq!(m.identity_page().map(|p| p.key), Some(key("b")));
+        assert_eq!(refused_line(&m, "b"), None);
+        // And Your identities closed from it.
+        let mut m = lost_b();
+        shown(&mut m);
+        act(&mut m, IdentityIntent::CloseIdentities);
+        page_of(&mut m, "b");
+        assert_eq!(refused_line(&m, "b"), None);
+    }
+
+    /// The line is its page's (§5.4, "until the page is left"): a refusal
+    /// of `b` while another page is shown shows nothing and moves no
+    /// focus, and `b`'s page opened afterwards does not show it; a dialog
+    /// still waiting for its count is dropped all the same. Mutation: the
+    /// shown-page check dropped from `replace_refused` -- focus is asked
+    /// for a line on a page that is not open.
+    #[test]
+    fn a_refusal_for_a_page_not_shown_shows_nothing_there() {
+        let mut m = lost_b();
+        page_of(&mut m, "b");
+        act(&mut m, IdentityIntent::ReplaceAction(key("b")));
+        act(&mut m, IdentityIntent::ClosePage);
+        act(&mut m, IdentityIntent::OpenRow(key("a")));
+        let before = m.focus_request();
+        m.replace_refused(&key("b"), false);
+        assert_eq!(m.focus_request(), before, "no focus moved");
+        m.replace_count(&key("b"), Some(1), false);
+        assert_eq!(m.replace_dialog(), None, "the waiting dialog dropped");
+        act(&mut m, IdentityIntent::ClosePage);
+        act(&mut m, IdentityIntent::OpenRow(key("b")));
+        assert_eq!(refused_line(&m, "b"), None);
     }
 }
