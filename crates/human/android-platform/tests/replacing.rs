@@ -78,6 +78,8 @@ struct View {
     front: Option<EndpointId>,
     /// Each held row's key problem, as last told.
     problems: Vec<(EndpointId, bool)>,
+    /// The held rows told as the first identity.
+    firsts: Vec<EndpointId>,
 }
 
 impl View {
@@ -91,6 +93,7 @@ impl View {
                         EndpointId::parse_derived(r.key.as_str()).expect("an id")
                     };
                     self.rows = rows.iter().map(id).collect();
+                    self.firsts = rows.iter().filter(|r| r.is_first).map(id).collect();
                     self.states = rows.iter().map(|r| (id(r), r.state)).collect();
                     self.names = rows.iter().map(|r| (id(r), r.card_name.clone())).collect();
                     self.problems = rows
@@ -172,6 +175,25 @@ impl View {
         })
     }
 
+    /// How many times a Replace of `id` was told refused.
+    fn refusals(&self, id: &EndpointId) -> usize {
+        self.told
+            .iter()
+            .filter(|t| matches!(t, IdentityTold::ReplaceRefused(i) if i == id))
+            .count()
+    }
+
+    /// Whether the newest list names `id` turned on.
+    fn on(&self, id: &EndpointId) -> Option<bool> {
+        self.profile().and_then(|facts| {
+            facts
+                .endpoints
+                .iter()
+                .find(|e| e.key.as_str() == id.as_str())
+                .map(|e| e.on)
+        })
+    }
+
     fn refused(&self) -> bool {
         self.told
             .iter()
@@ -188,6 +210,7 @@ impl View {
         self.states.clear();
         self.names.clear();
         self.problems.clear();
+        self.firsts.clear();
         self.front = None;
     }
 
@@ -226,6 +249,7 @@ fn two_identities(app: &App) -> (ServiceHost, View, EndpointId, EndpointId) {
         names: Vec::new(),
         front: None,
         problems: Vec::new(),
+        firsts: Vec::new(),
     };
     view.until("the first identity's rows", |v| !v.rows.is_empty());
     assert_eq!(service.hub().add(AddAct::Opened), Ok(()));
@@ -462,5 +486,128 @@ fn a_replace_stopped_by_the_services_end_is_told_at_the_next_start_and_finished_
     );
     assert!(!view.refused(), "no refusal: {:?}", view.told);
     assert_eq!(key_files(&app, &first).len(), 2, "no second key minted");
+    let _ = service.stop(GRACE);
+}
+
+/// The first identity's Replace on Android (ADR-0061 decision 7, ADR-0067
+/// decision 5; the roster built `.replacing_first()` in `service.rs`): the
+/// first identity held alone, its key file lost (the first row reads a
+/// key problem and is told `is_first`), Replace crosses the hub and ends
+/// `Replaced { old: first, new }` with no refusal. The first is KEPT, never
+/// removed: the held rows are [first, new], the new one in front, a fresh
+/// list names the first off and the new one the default, the first's row
+/// reads Unavailable, one key was minted. The record's second mark then
+/// refuses a second Replace and a Finish replacing of the first
+/// (`ReplaceRefused(first)` each), and after a stop and a start the first
+/// is told `ReplacedBy { new }` with no act, still held and off, the new
+/// one still the default and in front.
+/// Not proved: a screen, a device, the Keystore (every key TEST-ONLY), the
+/// roster's steps 2 to 4 beyond the held rows and the list (app-core's
+/// `replacing_the_first_turns_it_off_marks_and_keeps_the_record` has the
+/// store's side). Mutation (as run): `.replacing_first()` taken off the
+/// network roster in `service.rs` -- the Replace is not taken up and the
+/// wait for `Replaced` times out.
+#[test]
+fn the_first_identitys_replace_turns_it_off_marks_it_and_a_start_tells_it_replaced_by() {
+    let app = app();
+    let first = common::provision_first_identity(&app.dir, PROFILE);
+    let key = identity_key::key_path(&paths(&app), &first);
+    assert!(key.exists(), "the first's key lives at its key path");
+    std::fs::remove_file(&key).expect("its key file");
+    assert!(key_files(&app, &first).is_empty());
+
+    let service = ServiceHost::new();
+    start(&app, &service);
+    let mut view = View {
+        link: service.hub().attach(Arc::new(|| {})),
+        told: Vec::new(),
+        add_told: Vec::new(),
+        rows: Vec::new(),
+        states: Vec::new(),
+        names: Vec::new(),
+        front: None,
+        problems: Vec::new(),
+        firsts: Vec::new(),
+    };
+    view.until("the first alone, reading a key problem", |v| {
+        v.rows == std::slice::from_ref(&first) && v.problem(&first) == Some(true)
+    });
+    assert_eq!(
+        view.firsts,
+        std::slice::from_ref(&first),
+        "its row is the first's"
+    );
+
+    let told = ask(&service, &mut view, &first);
+    press(&service, &first, told);
+    view.until("Replaced", |v| v.replaced(&first).is_some());
+    let new = view.replaced(&first).expect("told");
+    assert_ne!(new, first);
+    assert_eq!(view.refusals(&first), 0, "no refusal: {:?}", view.told);
+    assert!(
+        view.told.iter().any(|t| matches!(
+            t,
+            IdentityTold::Replace { identity, state: ReplaceState::Running } if *identity == first
+        )),
+        "told Running: {:?}",
+        view.told
+    );
+
+    view.until("the held rows, the first kept", |v| {
+        v.rows.len() == 2 && v.rows.contains(&first) && v.rows.contains(&new)
+    });
+    view.until("the new identity in front", |v| {
+        v.front.as_ref() == Some(&new)
+    });
+    view.until("the first's row unavailable", |v| {
+        v.state(&first) == Some(IdentityState::Unavailable)
+    });
+    view.until("replaced by", |v| {
+        v.replace_state(&first) == Some(&ReplaceState::ReplacedBy { new: new.clone() })
+    });
+    assert_eq!(key_files(&app, &first), [format!("{}.key", new.as_str())]);
+    assert_eq!(view.refusals(&first), 0);
+
+    view.take();
+    view.told.retain(|t| !matches!(t, IdentityTold::Profile(_)));
+    assert_eq!(service.hub().add(AddAct::ListOpened), Ok(()));
+    view.until("a list", |v| v.profile().is_some());
+    assert_eq!(view.on(&first), Some(false), "the first is listed off");
+    assert_eq!(view.on(&new), Some(true), "the new is listed on");
+    assert!(view.default_is(&new), "the new is the default");
+
+    press(&service, &first, 0);
+    view.until("a second Replace refused", |v| v.refusals(&first) == 1);
+    assert_eq!(
+        service.hub().identity_act(IdentityAct::FinishReplacing {
+            identity: first.clone(),
+            told: None,
+        }),
+        Ok(())
+    );
+    view.until("a Finish replacing refused", |v| v.refusals(&first) == 2);
+    assert_eq!(view.rows.len(), 2, "nothing changed");
+    assert_eq!(key_files(&app, &first).len(), 1, "no second key");
+
+    service.stop(GRACE).expect("it ran");
+    view.forget();
+    start(&app, &service);
+    view.until("the start's rows", |v| v.rows.len() == 2);
+    view.until("told replaced by with no act", |v| {
+        v.replace_state(&first) == Some(&ReplaceState::ReplacedBy { new: new.clone() })
+    });
+    assert!(view.replaced(&first).is_none(), "no result told again");
+    assert!(view.rows.contains(&first) && view.rows.contains(&new));
+    view.until("the new identity in front", |v| {
+        v.front.as_ref() == Some(&new)
+    });
+    view.until("the first unavailable", |v| {
+        v.state(&first) == Some(IdentityState::Unavailable)
+    });
+    assert_eq!(service.hub().add(AddAct::ListOpened), Ok(()));
+    view.until("a list", |v| v.profile().is_some());
+    assert_eq!(view.on(&first), Some(false), "the first is still off");
+    assert!(view.default_is(&new), "the new is still the default");
+    assert_eq!(key_files(&app, &first).len(), 1, "still one key");
     let _ = service.stop(GRACE);
 }
