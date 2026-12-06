@@ -9216,6 +9216,10 @@ through its `human-client-ui.md` §13 bullet.
   an acting command that names no identity with two held is not
   refused (§13). "Every action of steps 1–3 from a shell with no
   display" is not met.
+  (Overtaken in part by #844, on `main` at 62b658961: the three
+  channel verbs take `--endpoint` and are refused where they name no
+  identity with two held; every other verb stands as this bullet
+  says. The note of 2026-12-06 below.)
 - The card that may have left this device (step 2, carried from
   §29): no column, not assigned.
 - `labels.rs` still says the 64 endpoints are counted "for all its
@@ -9274,7 +9278,13 @@ the first identity's session joins the profile's channels (the ruling
 of 2026-11-25, `the_first_identity_alone_joins_the_channels`), so the
 §13 bullet's first clause has no path in a client until a
 per-identity join exists, which no step of this section names; its
-store half and its not-joined half are tested. Taken: by
+store half and its not-joined half are tested. (Overtaken on the
+desktop and the command line by #841 and #844, the note of 2026-12-06
+below: the join per identity is built there and the bullet's first
+clause has a path and a case; the test named here is no longer in the
+tree, its place taken by
+`each_identity_joins_its_rows_and_the_first_the_configurations_too`,
+`crates/human/app-core/tests/roster.rs`.) Taken: by
 p2p-network-dev-02 the trusted querier on the served runtime and the
 composition case with the authored entry disabled and an added one
 enabled; by rust-ui-dev-02, after the replacement, Turn off with the
@@ -9697,7 +9707,9 @@ by name and none run by this note's writer.
   `crates/human/ui-model/src/identity_replace.rs`) and passed by no
   root: `crates/human/app-core/src/model_side.rs` calls
   `replace_count`, which gives the model no answer about joins, so no
-  person sees the line.
+  person sees the line. (Overtaken on the desktop by #844, on `main`
+  at 62b658961, where the roster reads the old identity's joins and
+  the root passes the answer; the note of 2026-12-06 below.)
 
 *Not proved by these,* by #838's own account and found in no test
 here: a turning off that is refused or lost, end to end (the engine's
@@ -9741,7 +9753,9 @@ Until then the §13 replacement bullet is met on the desktop alone, and
 built on Android for an added identity by inheritance, not by a
 decision of that surface. Also owed: the
 refused-replacement notice and the stored-joins clause, which
-ux-designer's open questions hold; and the design's own text, which
+ux-designer's open questions hold (the clause is built on the desktop
+since #844, under a placeholder text, the note of 2026-12-06 below;
+the notice stands as owed); and the design's own text, which
 `main` holds at an earlier state than the one #838 was built against
 (#835, open as this note is written), so that until it merges a
 reader of `design/2026-10-24-identity-key.md` §5 on `main` does not
@@ -9940,6 +9954,144 @@ above; Turn off, Turn on and a start with the first identity off
 (the note of 2026-12-05). Until the Pixel runs, every device clause
 that ran here ran on one phone and one API level, and six of the nine
 cases against a relay the reviews then changed.
+
+**2026-12-06, the join of a channel per identity is built on the
+desktop and the command line.** The fourth of the items the owner's
+word of 2026-12-03 ordered built. #841 (rust-ui-dev-02's j219, on
+`main` at 70e15d6ce) holds the store's table at schema v18, the
+session's join facade (p2p-network-dev-02's supply, folded there) and
+the model; #844 (on `main` at 62b658961) carries Join and Leave out in
+the engine, draws them on the desktop, and gives the command line
+`channels`, `channels join` and `channels leave`. Read by this note's
+writer on `main` at 62b658961, each case found by its name; nothing
+was run for it. By their author's record (INFO 01a249ec-0269) the
+desktop end-to-end suite passed against the shipped daemon on #844's
+head, ffc702fd0, 151 cases.
+
+*What `human-client-ui.md` §13's two channel bullets rest on, end to
+end against the shipped daemon* (`tests/desktop-e2e/tests/human_app/channels.rs`
+unless another file is named):
+
+- Two identities that each joined one channel:
+  `a_post_is_committed_once_under_each_joined_identity_and_read_and_kept_apart`.
+- A Join under B held by B's session and by no other, and joined again
+  by B's session alone after a restart:
+  `a_join_under_b_is_bs_alone_and_b_joins_it_again_after_a_restart`.
+- A Join the session refuses:
+  `a_join_the_session_refuses_stores_nothing_and_is_not_tried_again`
+  (the profile's `max_subscriptions` at 1; "not tried again" is read
+  as no post reaching B for 60 s after the refusal, once there is
+  room). A stored join refused when its session opens stays a row, the
+  session open:
+  `a_stored_join_refused_at_the_open_leaves_the_session_open`.
+- Leave: `leave_under_b_keeps_its_posts_cancels_the_waiting_one_and_takes_no_later_post`,
+  which also reads the left channel as not joined after a restart.
+- The configuration's channel:
+  `the_configurations_channel_is_the_first_identitys_with_no_leave`.
+- Remove: `remove_of_b_leaves_no_row_of_its_joins`.
+- The command line:
+  `the_command_lines_join_and_leave_as_b_are_what_the_desktop_shows_next`,
+  and in `tests/desktop-e2e/tests/human_cli.rs`
+  `the_channel_verbs_name_their_identity_and_join_list_and_leave_as_it`
+  and `the_configurations_channel_is_the_first_identitys_on_the_command_line`.
+
+*Clauses of those bullets that rest on a case below the process, and
+on none end to end,* each named in #844's own account as not verified
+end to end:
+
+- A Join whose answer is lost:
+  `a_join_whose_answer_is_lost_writes_no_row_is_left_and_what_it_took_stays_unread`
+  (`crates/human/app-core/tests/channels.rs`, as the next three), and
+  the session's side in `crates/human/transport-client/tests/joins.rs`,
+  with `a_post_of_a_join_unanswered_at_the_close_is_dropped`.
+- The 65th: `the_65th_join_is_refused_before_the_session_is_asked`,
+  and from a shell `the_65th_join_from_the_command_line_is_refused_by_name`
+  (`apps/human-cli/src/channels_tests.rs`).
+- A Leave whose count cannot be read or whose recount is higher:
+  `counts_that_cannot_be_read_refuse_the_leave`,
+  `a_leave_with_more_pending_than_told_deletes_nothing`; on the
+  command line `a_leave_whose_recount_is_higher_than_confirmed_is_refused_and_changes_nothing`
+  (the same command-line file).
+- A channel verb that names no identity with two held is in the
+  end-to-end command-line case above, and as a process with no daemon
+  in `a_channel_verb_naming_no_identity_with_two_held_is_refused`
+  (`apps/human-cli/tests/process.rs`): listed here for its second
+  case, not for a lack.
+- A waiting post whose attempt may have reached the channel, said by
+  nothing to be unsent: no case was found that reads the Leave
+  dialog's or the snackbar's words for one against a session; the
+  count comes from the facade's last status of each post
+  (`the_rows_that_may_have_reached_are_the_attempted_and_the_flying`,
+  `crates/human/transport-client/tests/flights.rs`).
+- A Leave held past its bound:
+  `a_leave_taken_up_past_its_bound_deletes_nothing_and_ends_failed`,
+  and on the desktop's queue
+  `a_leave_held_on_the_queue_past_five_seconds_ends_failed_and_changed_nothing`
+  (`apps/human-desktop/tests/channels.rs`).
+
+*The replacement's stored-joins clause reaches a person on the
+desktop.* The roster reads whether the old identity holds a join and
+the root passes the answer to the model
+(`the_replace_count_says_whether_the_old_identity_holds_a_join`,
+`a_join_table_that_cannot_be_read_says_nothing_and_refuses_no_replacement`,
+`a_replacement_identity_holds_no_join_row_and_joins_nothing_of_the_configuration`,
+`crates/human/app-core/tests/replacing.rs`; drawn,
+`the_replace_dialog_says_the_new_identity_joins_none_of_the_old_ones_channels`,
+`crates/human/ui-slint/tests/replacing.rs`). No end-to-end case of a
+replacement holds a join, and the doc of
+`tests/desktop-e2e/tests/human_app/replacing_first.rs` still lists
+`KeyReplaceChannels` as not built. A first identity turned on again
+joins its rows and the configuration's
+(`an_identity_turned_on_again_joins_its_rows_and_the_configurations`,
+`crates/human/app-core/tests/turn_off.rs`).
+
+*A defect the end-to-end cases found, fixed in #844.* The desktop's
+pump took the identity change acts before the model's turn alone, and
+a Leave's two acts are made in that turn, so on a quiet window Leave
+channel opened no dialog and a confirmed Leave stayed at Leaving
+(cc1a2ad48; `a_leave_pressed_reaches_the_facade_in_the_same_pump`
+timed out on the old pump).
+
+*Not proved by these,* by #844's account and found in no test here:
+anything on Android; a screen reader's speech, the end-to-end cases
+reading the accessibility tree's names and no reader; right-to-left
+layout and text at 200 %. *Not built:* the line of the command line's
+`identities remove` listing that names the channels joined (the design
+has no key or text for it), and a `channel` field in `conversations
+--json`. Every text of the Join page, the Leave dialog and the three
+verbs is a placeholder, ux-designer's to place and language-culture's
+to read. The command line's other acting verbs still run as the first
+identity where none is named (the census's bullet, rust-ui-dev-02's
+j198 item 6). #844's description names six choices no ruling covers,
+among them a Leave whose row is already gone counting as done and the
+shape `--pending <n>`; they stand as the build's and are ruled by
+nothing here.
+
+*For the pre-cut record of 2026-12-03 (iv):* `conversations --json`
+lists a joined channel before any post, its `last_id` null, which a
+reader of that output written against `v0.4.0` has not met; and the
+command line gains the three verbs.
+
+*Android: owed before this stage closes, and what a person may reach
+there before it is built.* Join and Leave on Android are
+rust-ui-dev-01's (their j359, item 5), with the drain of the change
+acts after the turn that cc1a2ad48 gave the desktop. #844 says no Join
+or Leave is drawn on Android. Read on `main` at 62b658961, not run and
+on no phone: the Chats menu's first item, Join a channel, stands in
+the view both programs draw under no condition
+(`crates/human/ui-slint/ui/app.slint`), its inputs are wired where
+every screen's are (`wire_screens`, `crates/human/ui-slint/src/lib.rs`),
+the model side both programs share turns them into the Join's command
+and the Leave's acts, and the engine both share carries them out. So
+the reading here is that a Join reaches a person on Android as an
+added identity's Replace did (the note of 2026-12-05), by inheritance
+and with no test there, and that a Leave pressed on a quiet window
+there waits as the desktop's did before cc1a2ad48. Not traced: that
+the Android program hands the start its stored joins, how the Join
+page is drawn at a phone's width with the keyboard up, and what the
+service's stop leaves of a Join in flight. Sent to rust-ui-dev-01 as
+an observation with this note. Until Android is built and run, both
+§13 channel bullets are met on the desktop and the command line alone.
 
 ### Record
 
