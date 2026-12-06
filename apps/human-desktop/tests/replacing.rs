@@ -376,7 +376,7 @@ fn replace_the_first_alone(desk: &mut Desk) -> EndpointId {
 /// the new identity, in front, whose page shows `KeyReplaced` naming the
 /// first, focused. The first identity is kept, reads off, and the log
 /// names classes, never an id or the card's name. Mutation: the roster
-/// built without `replacing_first` (Android's) -- the confirm is refused,
+/// built without `replacing_first` -- the confirm is refused,
 /// nothing is sent and the front never changes.
 #[test]
 fn replacing_the_first_identity_alone_turns_it_off_and_switches_to_the_new_one() {

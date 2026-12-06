@@ -125,6 +125,9 @@ pub struct ViewSide<S: Surface, O: Opener> {
     /// Whether this root carries out the identity acts
     /// ([`Self::changing`]): every model made here is told.
     changes: Changes,
+    /// Whether this root's roster replaces the first identity
+    /// ([`Self::replacing_first`]): every model made here is told.
+    replaces_first: bool,
     /// What the identity acts came to, as classes for the platform log,
     /// until the root takes them ([`Self::take_change_classes`]); at most
     /// [`ADD_CLASS_CAP`], the oldest going.
@@ -164,6 +167,7 @@ impl<S: Surface, O: Opener> ViewSide<S, O> {
             add_classes: Vec::new(),
             adds: Adds::Not,
             changes: Changes::Not,
+            replaces_first: false,
             change_classes: Vec::new(),
             left_owed: false,
             photo_owed: None,
@@ -196,6 +200,19 @@ impl<S: Surface, O: Opener> ViewSide<S, O> {
         self
     }
 
+    /// This root's roster replaces the first identity, its step 5 a
+    /// turning off (app-core's `Roster::replacing_first`), as the
+    /// desktop's does (`ModelSide::can_replace_first`): the model now
+    /// shown and every model made after it offers the first identity
+    /// Replace where its key cannot be used, as it offers an added one
+    /// (`every_model_made_offers_the_first_replace_once_the_root_says_it_replaces_it`).
+    #[must_use]
+    pub fn replacing_first(mut self) -> Self {
+        self.replaces_first = true;
+        self.side.can_replace_first(true);
+        self
+    }
+
     fn told_adds(side: &mut ModelSide<S, O>) {
         side.can_add(true);
         side.carries_pages(true);
@@ -219,6 +236,9 @@ impl<S: Surface, O: Opener> ViewSide<S, O> {
         }
         if self.changes == Changes::Yes {
             side.can_change(true);
+        }
+        if self.replaces_first {
+            side.can_replace_first(true);
         }
         if let Some(held) = &self.held {
             side.hold(&held.held, &held.front);
@@ -2735,6 +2755,55 @@ mod tests {
                 ],
                 "running {running}"
             );
+        }
+    }
+
+    /// Every model made -- at a start, a stop, a start again -- offers the
+    /// first identity Replace once the root says its roster replaces it:
+    /// with the first's key missing and a card's name, its Replace sends
+    /// the dialog's opening for it after each; a root that changes
+    /// identities and does not say so sends none. Mutation (as run):
+    /// `made` not telling the model it makes -- the first round, a model
+    /// made at the start, sends nothing.
+    #[test]
+    fn every_model_made_offers_the_first_replace_once_the_root_says_it_replaces_it() {
+        let lost = || {
+            let mut rows = rows(&[(me(), "mine"), (other(), "work")]);
+            rows[0].card_name = Some("Mine".to_owned());
+            rows[0].key_problem = Some(interweave_human_ui_model::KeyProblem::Missing);
+            rows
+        };
+        let replace = |pressed: &Pressed| {
+            let key = interweave_human_ui_model::IdentityKey::new(me().as_str());
+            pressed
+                .borrow_mut()
+                .0
+                .push(IdentityIntent::ReplaceAction(key));
+        };
+        for replaces in [false, true] {
+            let hub = crate::Hub::new();
+            let mut rx = hub_holding_two(&hub);
+            let (side, pressed) = forming_with(true, true);
+            let mut side = if replaces {
+                side.replacing_first()
+            } else {
+                side
+            };
+            for running in [true, false, true] {
+                side.apply(ToView::Running(running)).expect("applied");
+                side.apply(ToView::Identities(lost())).expect("applied");
+                replace(&pressed);
+                let want = if replaces {
+                    vec![IdentityAct::ReplaceAsked(me())]
+                } else {
+                    Vec::new()
+                };
+                assert_eq!(
+                    sent_changes(&mut side, &hub, &mut rx),
+                    want,
+                    "replaces {replaces}, running {running}"
+                );
+            }
         }
     }
 

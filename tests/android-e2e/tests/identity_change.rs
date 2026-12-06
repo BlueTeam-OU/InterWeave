@@ -3,11 +3,12 @@
 //! Changing and ending an identity on a phone, and the notices of the
 //! identities that have news (plan section 30 step 3, android holds;
 //! design/2026-11-04-identities.md acceptance 13, 14a, 16 and 17; cards
-//! acceptance 25),
+//! acceptance 25; design/2026-10-24-identity-key.md acceptance 21 to 23),
 //! for what only the OS proves: a Remove that takes the key file, the
 //! overlay entry and the Keystore alias with it across a process death, a
 //! Make default and its Undo written to the overlay, a Turn off and a Turn
-//! on written there and the first kept in front across a start, the
+//! on written there and the first kept in front across a start, Replace
+//! with a new identity of an added identity and of the first, the
 //! notification records the system holds for a group of identities, and
 //! what opening one does.
 //!
@@ -43,7 +44,14 @@
 //! changes a system setting. Each case Creates the identities it needs
 //! beyond the first, and Removes them before it ends, so the phone is left
 //! as found; a case that fails midway leaves its identities (the next run
-//! sees them in its `before`).
+//! sees them in its `before`). The first identity's Replace case moves
+//! the first's key file aside, puts it back by a guard however the case
+//! ends, and leaves a name on the first's card where it had none; a
+//! failure after its Replace is confirmed also leaves the first turned off,
+//! the new identity the default and held, which a person puts back by hand
+//! (Turn on and Make default on the first's page, then Remove the new
+//! identity) before either Replace case runs again: both refuse to start
+//! from a phone whose default is not the first identity.
 //!
 //! Every case is `#[ignore]`d: it needs the debug APK, the androidTest APK
 //! (`INTERWEAVE_ANDROID_INSTRUMENTATION`, for the Keystore's aliases),
@@ -316,6 +324,373 @@ fn turn_off_on_the_phone_writes_enabled_and_the_first_stays_in_front_across_a_st
         overlay_enabled(&run_as_cat(OVERLAY), &first),
         Ok(None),
         "the overlay's enabled as it was found"
+    );
+}
+
+// --- the case: Replace with a new identity -----------------------------
+
+/// identity-key acceptance 21 to 23 for an ADDED identity on a phone
+/// (plan section 30, the Android replacement): an added identity whose
+/// key file is removed (`run-as rm`, then a process death so the start
+/// reads it "missing") offers `own-key-replace` on its page. Pressed, the
+/// dialog opens with focus on `id-replace-cancel`, and Enter there
+/// cancels, focus back on `own-key-replace`. Pressed again and
+/// confirmed, the replacement runs (`identity change: replace running`)
+/// and ends (`identity change: replaced`) on the new identity's page,
+/// focus on `own-key-replaced`, the new identity in front at the old
+/// one's held place. On the phone's files: the runtime's audit records
+/// an `admin.endpoints.add` of one new id answered `added` and an
+/// `admin.endpoints.remove` of the old id answered `removed`; the
+/// overlay lists the new identity and not the old, a key file is at the
+/// new id's place and none at the old's. After a process death the new
+/// identity's page does not show `own-key-replaced` (acceptance 23,
+/// "after a restart, `KeyReplaced` is not shown"). The new identity is
+/// then Removed, leaving the phone as found, and last the Keystore holds
+/// no alias of either (reading it restarts the app).
+///
+/// What this does NOT prove: the conversations, contacts and trust the
+/// old identity carried and the share-again list (no peer here;
+/// app-core's `an_added_identity_is_replaced_whole` and the desktop's
+/// window test); a replacement cut short on the phone (acceptance 24:
+/// one stop, after the key is sealed and before the add, over the
+/// embedded host in android-platform's
+/// `tests/replacing.rs`; every cut point over app-core's scripted device
+/// in `a_cut_after_each_point_leaves_what_the_next_start_reads`); the
+/// first identity's replacement, a case of
+/// its own; what a screen reader reads (Android's screen-reader checks
+/// are blocked, identity-key §8).
+#[test]
+#[ignore = "a phone with the debug APK and an identity as default, ANDROID_SERIAL and INTERWEAVE_ANDROID_INSTRUMENTATION naming it; Creates an identity, Replaces it and Removes the new one"]
+fn replace_on_the_phone_makes_one_new_identity_and_takes_the_old_ones_key_and_entry() {
+    let mut s = screens();
+    let before = disk();
+    assert_consistent(&before, "before the case");
+    let base = 1 + before.added.len();
+    let first = first_identity();
+    assert!(
+        overlay_default(&run_as_cat(OVERLAY)).is_ok_and(|d| default_is_first(&d, &first)),
+        "the case starts from a phone whose default is the first identity"
+    );
+
+    passed(&s.launch(PATIENCE), &s);
+    passed(&s.open_identities_page(PATIENCE), &s);
+    let old = create_identity(&mut s, "rplc", &held_ids());
+    let old_file = format!("{KEY_DIR}/{old}.key");
+    run_as(&["rm", &old_file]);
+    assert!(
+        !key_file_ids(&run_as_ls(KEY_DIR)).contains(&old),
+        "the old key file is gone"
+    );
+    // A process death: the start reads the key "missing".
+    passed(&s.launch(PATIENCE), &s);
+    passed(&s.open_identities_page(PATIENCE), &s);
+    open_row(&mut s, base);
+
+    // Acceptance 22: the dialog opens on Cancel, and Enter cancels.
+    passed(
+        &s.press_control("own-key-replace", &["focus=id-replace-cancel"], PATIENCE),
+        &s,
+    );
+    assert_eq!(s.focus(), "id-replace-cancel", "the dialog's first focus");
+    passed(
+        &s.press_control("id-replace-cancel", &["focus=own-key-replace"], PATIENCE),
+        &s,
+    );
+
+    let known = held_ids();
+    let replaced = count(&s, "identity change: replaced");
+    passed(
+        &s.press_control("own-key-replace", &["focus=id-replace-cancel"], PATIENCE),
+        &s,
+    );
+    passed(&s.press_control("id-replace-confirm", &[], LONG), &s);
+    wait_count(&mut s, "identity change: replaced", replaced + 1, LONG);
+    until("focus on KeyReplaced", LONG, || {
+        refresh(&mut s);
+        s.focus() == "own-key-replaced"
+    });
+    assert!(
+        count(&s, "identity change: replace running") > 0,
+        "the run was told: {:?}",
+        s.app_log()
+    );
+    let (new, added) = s
+        .app_log()
+        .iter()
+        .filter_map(|l| audit_record(l, "admin.endpoints.add"))
+        .find(|(id, _)| !known.contains(id))
+        .expect("the replacement's add of a new id");
+    assert_eq!(added, "added", "the add's outcome: {:?}", s.app_log());
+    let removed = until_some("the old identity's remove", LONG, || {
+        refresh(&mut s);
+        s.app_log()
+            .iter()
+            .find_map(|l| audit_record(l, "admin.endpoints.remove").filter(|(e, _)| *e == old))
+    });
+    assert_eq!(removed.1, "removed", "the remove: {:?}", s.app_log());
+    passed(&s.front_is(base, PATIENCE), &s);
+
+    let after = disk();
+    assert_consistent(&after, "after the replacement");
+    let mut expected = before.added.clone();
+    expected.insert(new.clone());
+    assert_eq!(after.added, expected, "the new listed, the old not");
+
+    // Acceptance 23: after a restart `KeyReplaced` is not shown.
+    passed(&s.launch(PATIENCE), &s);
+    passed(&s.open_identities_page(PATIENCE), &s);
+    open_row(&mut s, base);
+    let ring = s.tab_cycle(40);
+    passed(&ring, &s);
+    assert!(
+        !cycle_of(&ring).contains(&"own-key-replaced"),
+        "KeyReplaced after a restart: {:?}",
+        cycle_of(&ring)
+    );
+
+    to_list(&mut s);
+    remove_from_list(&mut s, base, &new);
+    assert_eq!(disk(), before, "the phone is as it was found");
+
+    // Last: reading the Keystore restarts the app.
+    let aliases = keystore_aliases();
+    for id in [&old, &new] {
+        let mine = alias_of(id);
+        assert!(
+            !aliases.iter().any(|(a, _)| *a == mine),
+            "the Keystore still holds {mine:?}: {aliases:?}"
+        );
+    }
+}
+
+/// The first identity's key file moved back from where the case kept it,
+/// when the case ends with it still kept: a failure after the move leaves
+/// the phone's first identity with its key, as found. Nothing here
+/// panics, since it runs in a failing case's unwind.
+struct KeyPutBack {
+    kept: &'static str,
+    file: String,
+}
+
+impl Drop for KeyPutBack {
+    fn drop(&mut self) {
+        // One argument: `adb shell` joins its words into one command line,
+        // so the script is quoted for the phone's shell here.
+        let _ = platform::adb()
+            .args(["shell", "-T"])
+            .arg(format!(
+                "run-as {PACKAGE} sh -c 'test -e {kept} && mv {kept} {file}'",
+                kept = self.kept,
+                file = self.file
+            ))
+            .output();
+    }
+}
+
+/// Where [`replace_of_the_first_on_the_phone_turns_it_off_and_makes_the_new_one_the_default`]
+/// keeps the first identity's key file while the case runs: outside
+/// `endpoint-keys/`, so the app reads the key "missing", and in the app's
+/// own state so `run-as` moves it back.
+const FIRST_KEY_KEPT: &str = "interweave/state/profiles/human-android/case-first-key.kept";
+
+/// identity-key acceptance 21 to 23 for the FIRST identity on a phone
+/// (ADR-0067 decision 5, A 2026-12-03; plan section 30, the Android
+/// replacement): with the first identity the default and its key file
+/// moved out of `endpoint-keys/` (then a process death, so the start
+/// reads it "missing"), its page offers `own-key-replace`; the dialog
+/// opens on `id-replace-cancel`; confirmed, the replacement ends
+/// (`identity change: replaced`) on the new identity's page, focus on
+/// `own-key-replaced`, the new identity in front at the next held place.
+/// On the phone's files: one `admin.endpoints.add` of a new id answered
+/// `added` and NO `admin.endpoints.remove` of the first; the overlay
+/// lists the new identity, names it the default, and names the first
+/// `enabled: false` -- turned off, never removed. After a process death
+/// the first identity's page offers no second `own-key-replace`. The
+/// phone is then put back: the first turned on and made the default
+/// from its page, the new identity Removed, the first's key file moved
+/// back, and a launch; the overlay and key files are as found. A first
+/// identity with no card (one made at onboarding) is given a name on its
+/// page first, which Replace needs and which stays on the phone
+/// (acceptance 21: "after a Save of a name on its page, Replace shows").
+///
+/// What this does NOT prove: that the first's conversations stay
+/// readable and its trusted peers and contacts are carried (no peer
+/// here; app-core's `replacing_the_first_turns_it_off_marks_and_keeps_the_record`);
+/// `KeyReplacedBy` drawn on the first's page (a line, not a focus stop,
+/// so the trace does not name it; ui-slint's
+/// `a_replaced_first_identitys_block_reads_replaced_by_and_offers_nothing`);
+/// the record's second mark, which the store holds encrypted (android-platform's
+/// `tests/replacing.rs`); what a screen reader reads (identity-key §8).
+#[test]
+#[ignore = "a phone with the debug APK and an identity as default, ANDROID_SERIAL naming it; Replaces the first identity, then turns it back on, makes it the default, Removes the new one and restores the first's key file"]
+fn replace_of_the_first_on_the_phone_turns_it_off_and_makes_the_new_one_the_default() {
+    let mut s = screens();
+    let before = disk();
+    assert_consistent(&before, "before the case");
+    let base = 1 + before.added.len();
+    let first = first_identity();
+    let start = overlay_default(&run_as_cat(OVERLAY)).unwrap_or_else(|e| panic!("{e}"));
+    assert!(
+        default_is_first(&start, &first),
+        "the case starts from a phone whose default is the first identity: {start:?}"
+    );
+    assert_eq!(
+        overlay_enabled(&run_as_cat(OVERLAY), &first),
+        Ok(None),
+        "the case starts from a phone whose first identity is as configured"
+    );
+    let first_file = format!("{KEY_DIR}/{first}.key");
+    assert!(
+        key_file_ids(&run_as_ls(KEY_DIR)).contains(&first),
+        "the first identity's key file is at {first_file}"
+    );
+    assert!(
+        run_as_cat(FIRST_KEY_KEPT).is_empty(),
+        "no key kept by an earlier run at {FIRST_KEY_KEPT}: put it back first"
+    );
+
+    run_as(&["mv", &first_file, FIRST_KEY_KEPT]);
+    // From here on a failure puts the key file back as it unwinds.
+    let _key_back = KeyPutBack {
+        kept: FIRST_KEY_KEPT,
+        file: first_file.clone(),
+    };
+    // A process death: the start reads the first's key "missing".
+    passed(&s.launch(PATIENCE), &s);
+    // Held alone, the first's own card is the page Your identities opens
+    // (cards section 4); among others, its row on that list opens its
+    // page. Either way the case stands on the first's page.
+    passed(&s.open_identities_page(PATIENCE), &s);
+    if base > 1 {
+        open_row(&mut s, 0);
+    }
+    // A first identity made at onboarding has no card, and an identity
+    // with no card's name is offered no Replace (identity-key 5.1 and
+    // acceptance 21): a name saved on the page offers it.
+    let ring = s.tab_cycle(40);
+    passed(&ring, &s);
+    if !cycle_of(&ring).contains(&"own-key-replace") {
+        passed(&s.type_into("own-given", &unique_name("first")), &s);
+        // A valid Save closes the page: Your card opened from the app's
+        // options to Chats, an identity's page to its row of Your
+        // identities (ui-slint `cards.rs`'s `save_own`).
+        passed(&s.press_control("own-save", &[], PATIENCE), &s);
+        let deadline = Instant::now() + LONG;
+        loop {
+            until("the page closed after the Save", PATIENCE, || {
+                refresh(&mut s);
+                if base > 1 {
+                    s.focus().starts_with("identities-row:")
+                } else {
+                    s.trace()
+                        .iter()
+                        .rev()
+                        .find(|l| l.starts_with("ui-trace page="))
+                        == Some(&"ui-trace page=conversations".to_owned())
+                }
+            });
+            if base > 1 {
+                open_row(&mut s, 0);
+            } else {
+                passed(&s.open_identities_page(PATIENCE), &s);
+            }
+            let ring = s.tab_cycle(40);
+            passed(&ring, &s);
+            if cycle_of(&ring).contains(&"own-key-replace") {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "Replace offered after the Save: not within {LONG:?}: {:?}",
+                cycle_of(&ring)
+            );
+            // Not yet: back where the Save landed, and look again.
+            passed(&s.press_control("close-cards", &[], PATIENCE), &s);
+        }
+    }
+    passed(
+        &s.press_control("own-key-replace", &["focus=id-replace-cancel"], PATIENCE),
+        &s,
+    );
+    assert_eq!(s.focus(), "id-replace-cancel", "the dialog's first focus");
+    let known = held_ids();
+    let replaced = count(&s, "identity change: replaced");
+    passed(&s.press_control("id-replace-confirm", &[], LONG), &s);
+    wait_count(&mut s, "identity change: replaced", replaced + 1, LONG);
+    until("focus on KeyReplaced", LONG, || {
+        refresh(&mut s);
+        s.focus() == "own-key-replaced"
+    });
+    let (new, added) = s
+        .app_log()
+        .iter()
+        .filter_map(|l| audit_record(l, "admin.endpoints.add"))
+        .find(|(id, _)| !known.contains(id))
+        .expect("the replacement's add of a new id");
+    assert_eq!(added, "added", "the add's outcome: {:?}", s.app_log());
+    passed(&s.front_is(base, PATIENCE), &s);
+    until("the overlay naming the first off", LONG, || {
+        overlay_enabled(&run_as_cat(OVERLAY), &first) == Ok(Some(false))
+    });
+    assert_eq!(
+        overlay_default(&run_as_cat(OVERLAY)),
+        Ok(OverlayDefault::Id(new.clone())),
+        "the new identity is the default"
+    );
+    assert!(
+        !s.app_log()
+            .iter()
+            .filter_map(|l| audit_record(l, "admin.endpoints.remove"))
+            .any(|(id, _)| id == first),
+        "the first identity is never removed: {:?}",
+        s.app_log()
+    );
+    let mut expected = before.added.clone();
+    expected.insert(new.clone());
+    assert_eq!(
+        disk().added,
+        expected,
+        "the new one listed beside the first"
+    );
+
+    // No second replacement of the first across a start.
+    passed(&s.launch(PATIENCE), &s);
+    passed(&s.open_identities_page(PATIENCE), &s);
+    open_row(&mut s, 0);
+    let ring = s.tab_cycle(40);
+    passed(&ring, &s);
+    let cycle = cycle_of(&ring);
+    assert!(
+        !cycle.contains(&"own-key-replace"),
+        "a second Replace offered on the replaced first: {cycle:?}"
+    );
+
+    // Put back: the first on and the default, the new one Removed, the
+    // first's key file where it was.
+    turn_first(&mut s, &first, true);
+    passed(&s.press_control("own-options", &[], PATIENCE), &s);
+    passed(
+        &s.press_control("own-make-default", &["focus=cards-title"], PATIENCE),
+        &s,
+    );
+    until(
+        "the overlay's default back on the first identity",
+        LONG,
+        || overlay_default(&run_as_cat(OVERLAY)).is_ok_and(|d| default_is_first(&d, &first)),
+    );
+    to_list(&mut s);
+    remove_from_list(&mut s, base, &new);
+    run_as(&["mv", FIRST_KEY_KEPT, &first_file]);
+    passed(&s.launch(PATIENCE), &s);
+    assert_eq!(disk(), before, "the phone's identities are as found");
+    assert_eq!(
+        overlay_enabled(&run_as_cat(OVERLAY), &first),
+        Ok(None),
+        "the overlay's enabled as it was found"
+    );
+    assert!(
+        key_file_ids(&run_as_ls(KEY_DIR)).contains(&first),
+        "the first's key file is back"
     );
 }
 

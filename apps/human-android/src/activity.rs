@@ -650,9 +650,12 @@ impl Root {
             // and carries the pages behind the front
             // (`ViewSide::adding`), and the identity acts, which the
             // same roster carries out (`Roster::change`,
-            // `ViewSide::changing`).
+            // `ViewSide::changing`), the first identity's replacement
+            // among them (`Roster::replacing_first`,
+            // `ViewSide::replacing_first`).
             .adding()
-            .changing(),
+            .changing()
+            .replacing_first(),
             view,
             link,
             #[cfg(feature = "ui-trace")]

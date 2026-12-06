@@ -161,9 +161,8 @@ impl StartRules {
     /// its count and its confirmation, made there from the view's channel
     /// input -- to `send_change` (the hub's
     /// [`identity_act`](crate::Hub::identity_act)), in this same turn and
-    /// after the commands, as the desktop's pump sends them: a post taken
-    /// in the turn that also opened a Leave is in the Leave's count. The
-    /// root takes the acts pressed before the turn ahead of it, and an act
+    /// after the commands, as the desktop's pump sends them, so the facade
+    /// queue holds them in that order. The root takes the acts pressed before the turn ahead of it, and an act
     /// left for the next turn would wait for whatever next wakes a quiet
     /// window (`a_leave_pressed_reaches_the_hub_in_the_same_turn`,
     /// `the_turns_commands_reach_the_hub_before_the_acts_it_made`).
