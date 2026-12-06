@@ -278,7 +278,7 @@ impl<S: Surface, O: Opener> App<S, O> {
                     log("the message store could not be listed");
                 }
                 FromFacade::FacadeFailed(FacadeFault::Store) => {
-                    log("the message store's pending rows could not be read");
+                    log("the message store could not be read at start");
                 }
                 FromFacade::FacadeFailed(FacadeFault::OverBound) => {
                     log("more identities are held than a client holds");
