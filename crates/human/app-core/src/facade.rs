@@ -869,7 +869,7 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
     /// The identity's channels for a start: its stored joins, the
     /// configuration's channels, and the stored joins the session does
     /// not hold now, which the turns tell again only once they change
-    /// (`a_row_refused_after_the_open_is_told_by_the_turn_that_reads_it`).
+    /// (`a_row_refused_at_an_open_is_told_by_the_turn_and_untold_at_the_next_open`).
     fn channels_start(&mut self) -> Result<crate::protocol::ChannelsStart, StoreError> {
         let joined = self
             .client
