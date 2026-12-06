@@ -1724,9 +1724,10 @@ fn corrupt_the_oldest(path: &std::path::Path) {
 /// the row behind it goes, read by its own id, while the held row no
 /// longer reads. Mutation: the pass walking the store from its start
 /// again -- the held row's read fails, the row behind is not attempted
-/// and the count is 1 (the j161 observation: every held row re-read each
-/// tick, one row settled per tick). Control: the corrupted row is read
-/// when it is a head, `a_pending_row_that_no_longer_reads_is_counted_not_silently_stalled`.
+/// and every tick counts one (the j161 observation: every held row
+/// re-read each tick, one row settled per tick). Control: the corrupted
+/// row is read when it is a head,
+/// `a_pending_row_that_no_longer_reads_is_counted_not_silently_stalled`.
 #[tokio::test]
 async fn a_row_held_for_attention_is_not_read_again_each_tick() {
     let dir = common::private_tempdir();
