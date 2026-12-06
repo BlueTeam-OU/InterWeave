@@ -38,8 +38,9 @@
 //! most one status-only port stands, and only when the budget is two or
 //! more, so the other calls always keep at least one
 //! (`one_status_port_stands_and_a_second_reads_transiently`); otherwise a
-//! status-only port is transient, and each of its reads opens, asks and
-//! closes a connection of its own under a slot
+//! status-only port is transient: its first read asks on the connection
+//! its opening kept, and each later read opens, asks and closes one of
+//! its own under a slot
 //! (`at_one_the_status_port_holds_no_slot_between_reads`,
 //! `the_clients_status_reader_at_one_holds_no_connection_between_reads`).
 //! At a budget of one the opening of a status-only port still opens a
@@ -653,8 +654,9 @@ macro_rules! held {
 }
 
 impl<A: AdminBinding> BudgetedPort<A> {
-    /// The port held, if any: a transient port holds none, and a held one
-    /// has one until its close takes it.
+    /// The port held for these calls, if any: a transient port holds none
+    /// for them (the connection its opening kept serves its first status
+    /// read alone), and a held one has one until its close takes it.
     fn held_port(&self) -> Option<&A::Admin> {
         match &self.kind {
             Kind::Held(held) => held.port(),
