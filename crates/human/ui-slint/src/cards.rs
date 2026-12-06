@@ -2028,6 +2028,11 @@ impl View {
         let after = block.and_then(|b| b.after.as_ref());
         window.set_own_key_after(said(after.map(|l| &l.said)).into());
         window.set_own_key_after_error(after.is_some_and(|l| l.error));
+        // `KeyReplaceRefused`, in `error`, drawn under the actions and
+        // before `own-key-after` (identity-key §5.4).
+        window.set_own_key_refused(
+            said(block.and_then(|b| b.refused.as_ref()).map(|l| &l.said)).into(),
+        );
         // `KeyReplaceTrustFullRemove` and `KeyReplacedBy` are read in order
         // after the line they follow and are no stop of their own; every
         // other line is focused when its stop ends there (section 8;

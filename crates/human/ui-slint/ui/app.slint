@@ -6208,11 +6208,15 @@ export component AppWindow inherits Window {
     // offered, drawn a text button where `own-key-replace-text`; the lines
     // read before it; `KeyReplacing` with its progress in place of every
     // action while a replacement runs; the line under the actions,
-    // `KeyReplaceFailed` (in `error`) or `KeyReplaceUnknown`.
+    // `KeyReplaceFailed` (in `error`) or `KeyReplaceUnknown`; and before
+    // it `KeyReplaceRefused` (in `error`), which a refused press shows
+    // under the actions, or as the block's last line where it draws
+    // none (section 5.4).
     in property <string> own-key-replace;
     in property <bool> own-key-replace-text;
     in property <[KeyLineShown]> own-key-before;
     in property <string> own-key-progress;
+    in property <string> own-key-refused;
     in property <string> own-key-after;
     in property <bool> own-key-after-error;
     callback own-key-replace-pressed();
@@ -9336,6 +9340,23 @@ export component AppWindow inherits Window {
                                     focus-key: "own-key-failure";
                                     focus-seq: root.focus-seq;
                                     focus-wanted: root.focus-target == "own-key-failure";
+                                    focused(k) => { root.focus-id = k; }
+                                }
+                                // KeyReplaceRefused (section 5.4): under the
+                                // actions, before KeyReplaceUnknown; focused as
+                                // it shows and announced so, but text, no Tab
+                                // stop of its own, so Shift+Tab from it reaches
+                                // the action pressed, or where none is drawn the
+                                // stop before the block (section 8).
+                                if root.own-key-refused != "": FocusLine {
+                                    focus-on-tab-navigation: false;
+                                    text: root.own-key-refused;
+                                    font-size: Type.body-medium;
+                                    ink: Palette.error;
+                                    rtl: root.rtl;
+                                    focus-key: "own-key-refused";
+                                    focus-seq: root.focus-seq;
+                                    focus-wanted: root.focus-target == "own-key-refused";
                                     focused(k) => { root.focus-id = k; }
                                 }
                                 // Under the actions (section 5.4): in `error`

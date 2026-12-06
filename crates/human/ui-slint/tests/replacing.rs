@@ -398,22 +398,122 @@ fn while_another_replacement_runs_replace_is_not_drawn() {
     assert!(shows(&view, en(UiText::KeyReplace)), "offered again");
 }
 
-/// §8: a Replace confirmed and then refused -- a settle of `c` began
-/// while the dialog was open -- leaves focus on the page's title, the
-/// block drawing no action and no line that is a stop; refused with
-/// nothing else running, focus goes to Replace. Never on the dialog,
-/// which is gone. Mutation: the refusal's focus request not mapped by the
-/// view -- focus left where the dialog's confirm was.
+/// The dialog's Replace pressed from the keyboard: the dialog gone.
+fn confirm(view: &mut View, model: &mut UiModel) {
+    press(view, Key::Tab);
+    slint::platform::update_timers_and_animations();
+    assert_eq!(focus_id(view), "id-replace-confirm");
+    press(view, Key::Return);
+    assert_eq!(turn(view, model), [IdentityIntent::ReplaceConfirm]);
+    assert!(!view.window().get_id_replace().open, "the dialog gone");
+}
+
+/// `KeyReplaceRefused`'s Replace form on `b`'s page.
+fn refused_text() -> String {
+    format!("Could not replace {}. Nothing was changed.", name("b"))
+}
+
+/// §5.4, "Refused before step 1", and §8 (acceptance 44's page half): a
+/// Replace confirmed and then refused draws `KeyReplaceRefused` under
+/// Replace, which stays drawn, with no `KeyReplacing`; the line takes
+/// focus -- never the dialog, which is gone -- and Shift+Tab from it
+/// reaches Replace, Tab passing it as text; refused again with focus
+/// elsewhere, it is focused again. Mutations: the line drawn as a Tab
+/// stop -- Tab from Replace lands on it; the focus request not mapped by
+/// the view -- focus left on the page.
 #[test]
-fn a_refusal_after_the_confirm_lands_focus_on_the_page() {
-    let confirm = |view: &mut View, model: &mut UiModel| {
-        press(view, Key::Tab);
-        slint::platform::update_timers_and_animations();
-        assert_eq!(focus_id(view), "id-replace-confirm");
-        press(view, Key::Return);
-        assert_eq!(turn(view, model), [IdentityIntent::ReplaceConfirm]);
-        assert!(!view.window().get_id_replace().open, "the dialog gone");
-    };
+fn a_refusal_draws_its_line_under_the_action_and_focuses_it() {
+    let (mut view, mut model) = lost_b(KeyProblem::Missing);
+    open_dialog(&mut view, &mut model, Some(1));
+    confirm(&mut view, &mut model);
+    model.identities_mut().replace_refused(&key("b"), false);
+    turn(&mut view, &mut model);
+    let line = one(&view, &refused_text());
+    assert_eq!(focus_id(&view), "own-key-refused");
+    assert_eq!(view.window().get_own_key_refused().as_str(), refused_text());
+    let replace = one(&view, en(UiText::KeyReplace));
+    assert!(
+        line.absolute_position().y > replace.absolute_position().y,
+        "under the action"
+    );
+    assert!(!shows(&view, &format!("Replacing {}…", name("b"))));
+    press(&view, Key::Backtab);
+    assert_eq!(focus_id(&view), "own-key-replace", "Shift+Tab: Replace");
+    press(&view, Key::Tab);
+    assert_ne!(focus_id(&view), "own-key-refused", "text, no stop");
+    let window = view.window();
+    window.set_focus_target("cards-title".into());
+    window.set_focus_seq(window.get_focus_seq() + 1);
+    settle();
+    model.identities_mut().replace_refused(&key("b"), false);
+    turn(&mut view, &mut model);
+    assert_eq!(focus_id(&view), "own-key-refused", "focused again");
+
+    // Finish replacing refused: its form, under Finish replacing, the
+    // unfinished line still drawn.
+    let (mut view, mut model) = lost_b(KeyProblem::Missing);
+    model.identities_mut().replace_told(
+        &key("b"),
+        ReplaceStanding::Unfinished {
+            new: key("c"),
+            trust: None,
+        },
+    );
+    turn(&mut view, &mut model);
+    one(&view, en(UiText::KeyReplaceFinish)).invoke_accessible_default_action();
+    assert_eq!(
+        turn(&mut view, &mut model),
+        [IdentityIntent::ReplaceAction(key("b"))]
+    );
+    model.identities_mut().replace_refused(&key("b"), true);
+    turn(&mut view, &mut model);
+    let finish = format!(
+        "Could not finish replacing {}. Nothing was changed.",
+        name("b")
+    );
+    let line = one(&view, &finish);
+    assert_eq!(focus_id(&view), "own-key-refused");
+    let unfinished = en(UiText::KeyReplaceUnfinished).replace("{new}", &name("c"));
+    assert!(shows(&view, &unfinished));
+    let action = one(&view, en(UiText::KeyReplaceFinish));
+    assert!(line.absolute_position().y > action.absolute_position().y);
+    press(&view, Key::Backtab);
+    assert_eq!(focus_id(&view), "own-key-replace", "Shift+Tab: Finish");
+}
+
+/// §5.4: with a record kept, Replace pressed (no dialog) and refused
+/// draws the line before `KeyReplaceUnknown`, which stays; focus on the
+/// line, never on a progress line. Mutation: the line drawn after
+/// `own-key-after`.
+#[test]
+fn a_refusal_is_drawn_before_key_replace_unknown() {
+    let (mut view, mut model) = lost_b(KeyProblem::Missing);
+    model
+        .identities_mut()
+        .replace_told(&key("b"), ReplaceStanding::Unknown { new: key("n") });
+    turn(&mut view, &mut model);
+    one(&view, en(UiText::KeyReplace)).invoke_accessible_default_action();
+    assert_eq!(
+        turn(&mut view, &mut model),
+        [IdentityIntent::ReplaceAction(key("b"))]
+    );
+    model.identities_mut().replace_refused(&key("b"), false);
+    turn(&mut view, &mut model);
+    let unknown = en(UiText::KeyReplaceUnknown).replace("{identity}", &name("b"));
+    let line = one(&view, &refused_text()).absolute_position().y;
+    let after = one(&view, &unknown).absolute_position().y;
+    assert!(line < after, "before KeyReplaceUnknown");
+    assert_eq!(focus_id(&view), "own-key-refused");
+}
+
+/// §5.4 and §8: refused while another identity's settle runs, the block
+/// draws no action and the line is its last; Shift+Tab from it reaches
+/// the page's stop before the block, never `KeyNoNewKey` (text) and no
+/// line of the block. Mutations: the line drawn as a Tab stop; the
+/// refusal on a block with no action not focused (the old landing on
+/// the page's title).
+#[test]
+fn a_refusal_with_no_action_drawn_is_the_last_line() {
     let (mut view, mut model) = lost_b(KeyProblem::Missing);
     open_dialog(&mut view, &mut model, Some(1));
     model.identities_mut().replace_pressed_for_test(&key("c"));
@@ -422,17 +522,21 @@ fn a_refusal_after_the_confirm_lands_focus_on_the_page() {
         .replace_told(&key("c"), ReplaceStanding::Running);
     turn(&mut view, &mut model);
     confirm(&mut view, &mut model);
-    model.identities_mut().replace_refused(&key("b"));
+    model.identities_mut().replace_refused(&key("b"), false);
     turn(&mut view, &mut model);
     assert!(!shows(&view, en(UiText::KeyReplace)), "none while c runs");
-    assert_eq!(focus_id(&view), "cards-title");
-
-    let (mut view, mut model) = lost_b(KeyProblem::Missing);
-    open_dialog(&mut view, &mut model, Some(1));
-    confirm(&mut view, &mut model);
-    model.identities_mut().replace_refused(&key("b"));
-    turn(&mut view, &mut model);
-    assert_eq!(focus_id(&view), "own-key-replace");
+    let line = one(&view, &refused_text()).absolute_position().y;
+    let no_new_key = one(&view, en(UiText::KeyNoNewKey)).absolute_position().y;
+    assert!(line > no_new_key, "after the block's lines");
+    assert_eq!(focus_id(&view), "own-key-refused");
+    press(&view, Key::Backtab);
+    let before = focus_id(&view);
+    assert!(
+        before != "own-key-refused" && !before.starts_with("own-key") && !before.is_empty(),
+        "the stop before the block: {before:?}"
+    );
+    press(&view, Key::Tab);
+    assert_ne!(focus_id(&view), "own-key-refused", "text, no stop");
 }
 
 /// §5.3, §5.4, §8: each way a run ends draws its line where the design

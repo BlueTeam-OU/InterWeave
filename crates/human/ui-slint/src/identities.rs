@@ -68,6 +68,7 @@ fn replace_focus_key(to: IdentityFocus) -> Option<String> {
         IdentityFocus::ReplaceProgress => "own-key-progress".to_owned(),
         IdentityFocus::ReplaceBefore(at) => format!("own-key-before:{at}"),
         IdentityFocus::ReplaceAfter => "own-key-after".to_owned(),
+        IdentityFocus::ReplaceRefused => "own-key-refused".to_owned(),
         IdentityFocus::KeyReplaced => "own-key-replaced".to_owned(),
         _ => return None,
     })
@@ -547,13 +548,14 @@ impl IdentityViews {
             | IdentityFocus::ReplaceProgress
             | IdentityFocus::ReplaceBefore(_)
             | IdentityFocus::ReplaceAfter
+            | IdentityFocus::ReplaceRefused
             | IdentityFocus::KeyReplaced
                 if Self::replace_page_shown(window, model) =>
             {
                 Some((replace_focus_key(to)?, true))
             }
-            // A Replace refused after its confirm, on a block that draws no
-            // stop: the page's title, where §4.1's page opens focus.
+            // A run ended offered on a block that draws no stop: the page's
+            // title, where §4.1's page opens focus.
             IdentityFocus::ReplaceTitle if Self::replace_page_shown(window, model) => {
                 Some((crate::cards::CARDS_TITLE_FOCUS.to_owned(), false))
             }
