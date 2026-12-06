@@ -1271,10 +1271,10 @@ async fn listen_consume_drains_what_the_store_held_unread_at_open() {
 /// What `put` is handed, failing every write once `messages` message
 /// lines are written with a broken pipe, and stopping `listen` once a
 /// `message` line is written.
-struct Tap {
-    out: Vec<u8>,
-    messages: Option<usize>,
-    stop: Option<tokio::sync::oneshot::Sender<()>>,
+pub(crate) struct Tap {
+    pub(crate) out: Vec<u8>,
+    pub(crate) messages: Option<usize>,
+    pub(crate) stop: Option<tokio::sync::oneshot::Sender<()>>,
 }
 
 impl std::io::Write for Tap {
@@ -1421,6 +1421,51 @@ async fn every_read_the_store_refuses_is_said_by_its_row() {
     printed.sort_by_key(|id| id.as_str().map(str::to_owned));
     assert_eq!(printed.len(), 2, "{out}");
     assert_eq!(failed, printed, "each read refused, by its row: {out}");
+}
+
+/// A read the store refuses for a message whose line went out as the
+/// stop came is said by its row before `listen` ends: the step that
+/// carried the read out is the last, and no later turn says it.
+/// Mutation: the stop's last step leaving its problems untaken.
+#[tokio::test]
+async fn a_refused_read_of_a_message_printed_as_listen_stops_is_said() {
+    let (b, dir_b, bob, _dir_a) = Box::pin(unread_at_open(&["last words"])).await;
+    bob.close().await;
+    let mut bob = refusing(&b, dir_b.path());
+    let (stop, stopped) = tokio::sync::oneshot::channel();
+    let mut tap = Tap {
+        out: Vec::new(),
+        messages: None,
+        stop: Some(stop),
+    };
+    verbs::listen(
+        &mut bob,
+        verbs::ListenMode {
+            filter: crate::cli::ListenFilter::default(),
+            json: true,
+            consume: true,
+            input: None,
+        },
+        &mut tap,
+        crate::listen_stops::on("its first message line", stopped),
+    )
+    .await
+    .expect("listened");
+    let out = String::from_utf8(tap.out).expect("utf-8");
+    let events = lines(&out);
+    let printed = &events
+        .iter()
+        .find(|e| e["event"] == "message")
+        .unwrap_or_else(|| panic!("a message line: {out}"))["id"];
+    assert!(
+        events.iter().any(|e| e["event"] == "failed"
+            && &e["id"] == printed
+            && e["reason"].as_str().is_some_and(|r| !r.is_empty())),
+        "the refused read said by its row: {out}"
+    );
+    bob.close().await;
+    let unread = store(dir_b.path()).unread_inbound().expect("read");
+    assert_eq!(unread.len(), 1, "left unread: {unread:?}");
 }
 
 /// A send the facade refuses before any row is made answers its own line

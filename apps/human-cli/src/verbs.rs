@@ -1598,6 +1598,106 @@ pub(crate) async fn listen<
     ended
 }
 
+/// Each command the model side could not carry out in the step just
+/// taken, said: `Ok(false)` once the reader is gone.
+///
+/// A read or a decline `--consume` asked is said, never dropped: its row
+/// stays unread in the store. Each one, by the row it was for: a drain's
+/// reads and declines run in one step, and every one refused leaves its
+/// row unread (`every_read_the_store_refuses_is_said_by_its_row`). That
+/// holds under a filter too, which drops only the failures that are not
+/// of a row this run printed or asked to decline: those say a consumption
+/// the program was told of did not happen
+/// (`a_refused_read_of_a_printed_message_is_said_whatever_the_filter`).
+fn say_problems<B: interweave_human_transport_client::SessionBinding, A: AdminBinding>(
+    s: &mut Session<B, A>,
+    unpending: &mut Unpendings,
+    consumed: &Consumed,
+    filter: &crate::cli::ListenFilter,
+    json: bool,
+    out: &mut dyn std::io::Write,
+) -> Result<bool, Failure> {
+    for problem in s.side().take_problems() {
+        // A `"pending": false` send's cancel refused: said by its row and
+        // its line's `ref` whatever the filter, since the program waits
+        // on that send
+        // (`a_no_pending_input_send_whose_cancel_the_store_refuses_fails_with_its_ref`).
+        let problem = match refused_cancel(s, unpending, problem, json) {
+            Ok(line) => {
+                if let Some(line) = line
+                    && !put(out, &line)?
+                {
+                    return Ok(false);
+                }
+                continue;
+            }
+            Err(problem) => problem,
+        };
+        let refused = match &problem {
+            Problem::Command {
+                command: Command::MarkRead(row) | Command::DeclineCard(row),
+                ..
+            } => Some(*row),
+            _ => None,
+        };
+        let ours = refused.is_some_and(|row| {
+            consumed.printed.contains(&row) || consumed.declining.contains_key(&row)
+        });
+        if !ours && !filter.passes("failed", None) {
+            continue;
+        }
+        let row = refused.map(|row| format!("u{}", row.get()));
+        let Some(failure) = problem_failure(problem) else {
+            continue;
+        };
+        let line = if json {
+            output::json_line(&json!({ "event": "failed", "id": row, "reason": failure.message() }))
+        } else {
+            format!(
+                "failed {}{}\n",
+                row.map(|row| format!("{row} ")).unwrap_or_default(),
+                output::one_line(failure.message())
+            )
+        };
+        if !put(out, &line)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// The line of `update`, an outbound event of a row an `--input` line
+/// made, with that line's `ref`; none when it repeats the answer already
+/// printed. A terminal one is the row's last: its `ref` and its
+/// `"pending": false` hold are forgotten.
+fn answer_line<B: interweave_human_transport_client::SessionBinding, A: AdminBinding>(
+    s: &Session<B, A>,
+    update: &Update,
+    refs: &mut std::collections::HashMap<RowId, serde_json::Value>,
+    answered: &mut std::collections::HashMap<RowId, serde_json::Value>,
+    unpending: &mut Unpendings,
+    json: bool,
+) -> Option<String> {
+    let Update::Client(ClientEvent::Outbound(o)) = update else {
+        return None;
+    };
+    let reference = if o.status.is_terminal() {
+        unpending.remove(&o.row);
+        refs.remove(&o.row)
+    } else {
+        refs.get(&o.row).cloned()
+    };
+    let already = answered.remove(&o.row);
+    event_line(s, update, json).and_then(|line| {
+        let mut value: serde_json::Value = serde_json::from_str(&line).unwrap_or_default();
+        if already == Some(json!([value["status"], value["problem"]])) {
+            return None;
+        }
+        value["ref"] = reference.unwrap_or_default();
+        Some(output::json_line(&value))
+    })
+}
+
 /// [`listen`]'s turns, until it ends; the `"pending": false` sends not
 /// yet terminal are left in `unpending`, for it to cancel.
 #[allow(
@@ -1662,63 +1762,8 @@ async fn listen_turns<B: interweave_human_transport_client::SessionBinding, A: A
         } else {
             None
         };
-        // A command the model side could not carry out -- a read or a
-        // decline `--consume` asked -- is said, never dropped: its row
-        // stays unread in the store.
-        // Each one, by the row it was for: a drain's reads and declines run
-        // in one step, and every one refused leaves its row unread
-        // (`every_read_the_store_refuses_is_said_by_its_row`). That holds
-        // under a filter too, which drops only the failures that are not
-        // of a row this run printed or asked to decline: those say a
-        // consumption the program was told of did not happen
-        // (`a_refused_read_of_a_printed_message_is_said_whatever_the_filter`).
-        for problem in s.side().take_problems() {
-            // A `"pending": false` send's cancel refused: said by its row
-            // and its line's `ref` whatever the filter, since the program
-            // waits on that send
-            // (`a_no_pending_input_send_whose_cancel_the_store_refuses_fails_with_its_ref`).
-            let problem = match refused_cancel(s, unpending, problem, json) {
-                Ok(line) => {
-                    if let Some(line) = line
-                        && !put(out, &line)?
-                    {
-                        return Ok(());
-                    }
-                    continue;
-                }
-                Err(problem) => problem,
-            };
-            let refused = match &problem {
-                Problem::Command {
-                    command: Command::MarkRead(row) | Command::DeclineCard(row),
-                    ..
-                } => Some(*row),
-                _ => None,
-            };
-            let ours = refused.is_some_and(|row| {
-                consumed.printed.contains(&row) || consumed.declining.contains_key(&row)
-            });
-            if !ours && !filter.passes("failed", None) {
-                continue;
-            }
-            let row = refused.map(|row| format!("u{}", row.get()));
-            let Some(failure) = problem_failure(problem) else {
-                continue;
-            };
-            let line = if json {
-                output::json_line(
-                    &json!({ "event": "failed", "id": row, "reason": failure.message() }),
-                )
-            } else {
-                format!(
-                    "failed {}{}\n",
-                    row.map(|row| format!("{row} ")).unwrap_or_default(),
-                    output::one_line(failure.message())
-                )
-            };
-            if !put(out, &line)? {
-                return Ok(());
-            }
+        if !say_problems(s, unpending, &consumed, &filter, json, out)? {
+            return Ok(());
         }
         let mut read: Vec<RowId> = Vec::new();
         let mut decline: Vec<RowId> = Vec::new();
@@ -1826,22 +1871,7 @@ async fn listen_turns<B: interweave_human_transport_client::SessionBinding, A: A
                     })))
                 }
                 Update::Client(ClientEvent::Outbound(o)) if refs.contains_key(&o.row) => {
-                    let reference = if o.status.is_terminal() {
-                        unpending.remove(&o.row);
-                        refs.remove(&o.row)
-                    } else {
-                        refs.get(&o.row).cloned()
-                    };
-                    let already = answered.remove(&o.row);
-                    event_line(s, &update, json).and_then(|line| {
-                        let mut value: serde_json::Value =
-                            serde_json::from_str(&line).unwrap_or_default();
-                        if already == Some(json!([value["status"], value["problem"]])) {
-                            return None;
-                        }
-                        value["ref"] = reference.unwrap_or_default();
-                        Some(output::json_line(&value))
-                    })
+                    answer_line(s, &update, &mut refs, &mut answered, unpending, json)
                 }
                 _ => event_line(s, &update, json),
             };
@@ -2002,6 +2032,32 @@ async fn listen_turns<B: interweave_human_transport_client::SessionBinding, A: A
             () = &mut stop => {
                 if owed {
                     s.step().await;
+                    // That step's results are said before listen ends, as
+                    // a next turn would have said them: a read or decline
+                    // the store refused, a decline done, and an input
+                    // line's answer -- taken here, so the caller cancelling
+                    // `"pending": false` sends sees none of them
+                    // (`a_refused_read_of_a_message_printed_as_listen_stops_is_said`,
+                    // `a_card_declined_as_listen_stops_is_said_declined`).
+                    // The store's work is done: what fails to be written
+                    // ends the saying, never the work.
+                    if !say_problems(s, unpending, &consumed, &filter, json, out)? {
+                        return Ok(());
+                    }
+                    for update in s.take_updates() {
+                        let line = match &update {
+                            Update::CardResolved { row, .. } => consumed.declining.remove(row),
+                            Update::Client(ClientEvent::Outbound(o)) if refs.contains_key(&o.row) => {
+                                answer_line(s, &update, &mut refs, &mut answered, unpending, json)
+                            }
+                            _ => None,
+                        };
+                        if let Some(line) = line
+                            && !put(out, &line)?
+                        {
+                            return Ok(());
+                        }
+                    }
                 }
                 return Ok(());
             }

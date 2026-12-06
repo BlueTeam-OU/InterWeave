@@ -1013,6 +1013,70 @@ async fn listen_consume_declines_a_card_held_at_open() {
     assert!(out.is_empty(), "none held: {out}");
 }
 
+/// A card declined in the step a stop ends `listen` on is said
+/// `declined` before it ends: its conversation's message line, drained
+/// beside it, is the one the stop comes on, so no later turn says it.
+/// Mutation: the stop's last step leaving its updates untaken.
+#[tokio::test]
+async fn a_card_declined_as_listen_stops_is_said_declined() {
+    let (alice, bob, mut b_run) = Box::pin(shared()).await;
+    let mut a_run = alice.session();
+    run(
+        &mut a_run,
+        Verb::Send {
+            conversation: bob.route(),
+            text: Some("and a word".to_owned()),
+            pending: true,
+        },
+        false,
+    )
+    .await
+    .1
+    .expect("sent");
+    a_run.close().await;
+    // Both committed unread by runs that read nothing.
+    let (out, _) = run(&mut b_run, Verb::Proposals, true).await;
+    assert_eq!(lines(&out).len(), 1, "held: {out}");
+    run(&mut b_run, Verb::Conversations, true)
+        .await
+        .1
+        .expect("listed");
+    b_run.close().await;
+    let mut b_run = bob.session();
+    let (stop, stopped) = tokio::sync::oneshot::channel();
+    let mut tap = crate::verbs_tests::Tap {
+        out: Vec::new(),
+        messages: None,
+        stop: Some(stop),
+    };
+    verbs::listen(
+        &mut b_run,
+        verbs::ListenMode {
+            filter: crate::cli::ListenFilter::default(),
+            json: true,
+            consume: true,
+            input: None,
+        },
+        &mut tap,
+        crate::listen_stops::on("its first message line", stopped),
+    )
+    .await
+    .expect("listened");
+    let out = String::from_utf8(tap.out).expect("utf-8");
+    assert!(
+        lines(&out).iter().any(|e| e["event"] == "message"),
+        "the message line the stop came on: {out}"
+    );
+    let cards: Vec<Value> = lines(&out)
+        .into_iter()
+        .filter(|e| e["event"] == "proposal")
+        .collect();
+    assert_eq!(cards.len(), 1, "said once: {out}");
+    assert_eq!(cards[0]["status"], "declined", "{out}");
+    let (out, _) = run(&mut b_run, Verb::Proposals, true).await;
+    assert!(out.is_empty(), "none held: {out}");
+}
+
 /// A decline the store refuses for a proposal this listen said it would
 /// decline is said, by its row, though `failed` is not among the events
 /// named: the proposal it named is not declined (#508 review F5).
