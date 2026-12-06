@@ -3317,6 +3317,7 @@ mod tests {
                             identity: None,
                             migrated: Some(COUNTS),
                             migrated_unread: None,
+                            channels: interweave_human_app_core::ChannelsStart::default(),
                         },
                     ))),
                 )

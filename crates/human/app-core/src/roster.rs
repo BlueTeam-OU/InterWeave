@@ -15,8 +15,13 @@
 //!   every other is built `without_status`, and the first's connectivity
 //!   is what every identity is told
 //!   (`one_status_reader_whatever_the_number_held`);
-//! - the first identity's session joins the profile's channels, the
-//!   others join none (`the_first_identity_alone_joins_the_channels`);
+//! - each identity's session joins that identity's stored joins, read
+//!   from its store handle as its client is built, and the first
+//!   identity's joins the profile's channels too, no other's
+//!   (`each_identity_joins_its_rows_and_the_first_the_configurations_too`);
+//!   a join table that cannot be read refuses the start, since joining
+//!   nothing would drop a joined channel's posts uncommitted
+//!   (`a_join_table_that_cannot_be_read_refuses_the_start`);
 //! - the open order: the identity in front, then the default, then the
 //!   rest in held order (`sessions_open_front_then_default_then_held_order`);
 //! - an identity whose open is answered `Overloaded` retries at the pace
@@ -184,7 +189,8 @@ pub struct RosterConfig {
 #[derive(Debug)]
 pub enum RosterError {
     /// The store could not be read: the pending rows a client reads at
-    /// construction, or a card's creation time.
+    /// construction, a card's creation time, or an identity's stored
+    /// joins.
     Store(StoreError),
     /// More identities than a client holds ([`IDENTITY_CAP`]).
     OverBound,
@@ -229,8 +235,9 @@ pub enum HoldRefused {
     Pending,
     /// As many identities are held as a client holds ([`IDENTITY_CAP`]).
     OverBound,
-    /// The store could not be read: the pending-add record, or the
-    /// pending rows a new client reads at construction.
+    /// The store could not be read: the pending-add record, the pending
+    /// rows a new client reads at construction, or the identity's stored
+    /// joins.
     Store(StoreError),
 }
 
@@ -821,6 +828,16 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
         ));
         for (endpoint, handle) in order {
             let is_first = endpoint == first;
+            // Read before the client is built: a read that fails refuses
+            // the start, as the pending-add read does.
+            let rows = handle.channel_joins()?;
+            // The first identity's alone (ruling A2): the client joins
+            // them and the side answers a Join of one as the configuration's.
+            let configured = if is_first {
+                config.channels.clone()
+            } else {
+                Vec::new()
+            };
             let (binding, admin) = bindings(&endpoint);
             let client = TransportClient::new(
                 binding,
@@ -829,11 +846,7 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
                 ClientConfig {
                     client_kind: config.client_kind.clone(),
                     endpoints: config.endpoints.clone(),
-                    channels: if is_first {
-                        config.channels.clone()
-                    } else {
-                        Vec::new()
-                    },
+                    channels: configured.clone(),
                     max_payload_bytes: config.max_payload_bytes,
                 },
                 Box::new(wall.clone()),
@@ -841,13 +854,14 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
             )?;
             let client = client
                 .seeding(seed.clone())
-                .sharing_node_peer(node_peer.clone());
+                .sharing_node_peer(node_peer.clone())
+                .joining(rows.into_iter().map(|row| row.channel));
             let client = if is_first {
                 client
             } else {
                 client.without_status()
             };
-            let side = FacadeSide::new(client, wall.clone());
+            let side = FacadeSide::new(client, wall.clone()).with_configured_channels(configured);
             held.push(Held { endpoint, side });
         }
         let mut roster = Self {
@@ -1175,7 +1189,8 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
     /// Create, or found by a settle -- at once and with no restart, named
     /// by `alias` until its card is read. Its client is built as a held
     /// identity's is ([`TransportClient::new`], `without_status`, the
-    /// first's seed, the node's `PeerId` cell, no channel), so its
+    /// first's seed, the node's `PeerId` cell, its stored joins and no
+    /// channel of the configuration), so its
     /// unadvertised assertion runs before its lease; its key is opened
     /// under the factory's custody, and one that cannot be is leased as
     /// any other with no key, until a Remove of it deletes its rows
@@ -1184,7 +1199,8 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
     ///
     /// # Errors
     /// [`HoldRefused`]: no factory, held already, named by a pending-add
-    /// record, the bound reached, or the store unread. Nothing is held.
+    /// record, the bound reached, or the store unread -- its stored joins
+    /// among the reads. Nothing is held.
     pub fn hold_added(
         &mut self,
         endpoint: EndpointId,
@@ -1214,12 +1230,16 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
         if !endpoints.contains(&endpoint) {
             endpoints.push(endpoint.clone());
         }
+        // An identity found by a settle may hold stored joins already: its
+        // session joins them, as a held one's does.
+        let handle = self.store.handle_speaking_as(endpoint.clone());
+        let rows = handle.channel_joins().map_err(HoldRefused::Store)?;
         let (binding, admin) = (factory.bindings)(&endpoint);
         let wall = Arc::clone(&self.wall);
         let client = TransportClient::new(
             binding,
             admin,
-            self.store.handle_speaking_as(endpoint.clone()),
+            handle,
             ClientConfig {
                 client_kind: self.client_kind.clone(),
                 endpoints: endpoints.clone(),
@@ -1232,6 +1252,7 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
         .map_err(HoldRefused::Store)?
         .seeding(self.seed.clone())
         .sharing_node_peer(self.node_peer.clone())
+        .joining(rows.into_iter().map(|row| row.channel))
         .without_status();
         let wall = Arc::clone(&self.wall);
         let mut side = FacadeSide::new(client, move || wall());
@@ -2156,6 +2177,12 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
     /// A Remove pressed while a replacement runs is refused with nothing
     /// touched. The replacement's acts -- its dialog's counts, Replace,
     /// Finish replacing and the share-again list -- are [`replace`]'s.
+    ///
+    /// [`IdentityAct::LeaveAsked`] and [`IdentityAct::LeaveChannel`] are
+    /// the identity's side's ([`FacadeSide::change_alone`]); a Leave taken
+    /// up at or past [`CHANGE_QUEUE_WAIT_MS`] from the press deletes
+    /// nothing and ends `Failed`
+    /// (`a_leave_taken_up_past_its_bound_deletes_nothing_and_ends_failed`).
     pub async fn change(&mut self, act: IdentityAct, asked_at: u64, now: u64)
     where
         A: AssertingBinding,
@@ -2210,8 +2237,47 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
                 self.replace_act(act, now).await;
                 self.poll_removal(now);
             }
+            act @ (IdentityAct::LeaveAsked { .. } | IdentityAct::LeaveChannel { .. }) => {
+                self.leave_act(act, asked_at, now);
+            }
         }
         self.poll_list(now);
+    }
+
+    /// A Leave's counts or its Leave, carried out by the identity's side
+    /// ([`FacadeSide::change_alone`]: the bound from the press, the one
+    /// transaction, the cancels, then the session's leave). For an
+    /// identity not held, or one whose rows a Remove deleted, nothing is
+    /// counted and nothing deleted: told `None` and `Failed`, so no dialog
+    /// waits on an answer that is not coming.
+    fn leave_act(&mut self, act: IdentityAct, asked_at: u64, now: u64) {
+        let identity = match &act {
+            IdentityAct::LeaveAsked { identity, .. }
+            | IdentityAct::LeaveChannel { identity, .. } => identity.clone(),
+            _ => return,
+        };
+        let open = !self.closed.contains(&identity);
+        if let Some(side) = self.side_mut(&identity).filter(|_| open) {
+            side.change_alone(act, asked_at, now);
+            let told = side.take_change_told();
+            self.change_told.extend(told);
+            return;
+        }
+        self.change_told.push(match act {
+            IdentityAct::LeaveAsked { identity, channel } => IdentityTold::LeaveCount {
+                identity,
+                channel,
+                counts: None,
+            },
+            IdentityAct::LeaveChannel {
+                identity, channel, ..
+            } => IdentityTold::LeaveEnded {
+                identity,
+                channel,
+                ending: interweave_human_ui_model::LeaveEnding::Failed,
+            },
+            _ => return,
+        });
     }
 
     /// Start making `to` the default (cards §5.2, Make default and its

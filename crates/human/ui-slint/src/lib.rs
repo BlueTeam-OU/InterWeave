@@ -38,6 +38,7 @@ use slint::{Model as _, ModelRc, SharedString, VecModel};
 use interweave_human_ui_model::{body, cluster, cut};
 mod add_form;
 mod cards;
+mod channels;
 #[cfg(all(feature = "desktop", target_os = "linux"))]
 mod clipboard;
 mod clock;
@@ -127,7 +128,7 @@ pub use generated::Palette;
 /// The start-up refusal screen's window, for a test that reads its tree.
 pub use generated::RefusalWindow;
 use generated::{ActionRow, BodyLine, ConversationRow, LineKind, LinkRow, TrustRow};
-use interweave_human_ui_model::{ConnectInput, PeersInput};
+use interweave_human_ui_model::{ChannelsInput, ConnectInput, PeersInput};
 
 /// The view's window, to run the event loop on: shows it, and returns
 /// once the person closes it or [`quit_event_loop`] is called.
@@ -442,6 +443,10 @@ enum Input {
     Cards(cards::CardsInput),
     /// What the person did on onboarding's Connect.
     Connect(ConnectInput),
+    /// What the person did on the Join page, a channel's line, the Leave
+    /// dialog or a channel snackbar, judged by the model when the root
+    /// applies it.
+    Channels(ChannelsInput),
     /// The root's: Chats, with nothing open over it ([`View::show_chats`]).
     Chats,
 }
@@ -474,6 +479,7 @@ fn handed_over(input: Input) -> Result<ViewEvent, Input> {
         Input::Trust(input) => Ok(ViewEvent::Trust(input)),
         Input::Peers(input) => Ok(ViewEvent::Peers(input)),
         Input::Connect(input) => Ok(ViewEvent::Connect(input)),
+        Input::Channels(input) => Ok(ViewEvent::Channels(input)),
         other => Err(other),
     }
 }
@@ -768,6 +774,31 @@ impl Shared {
             }
             return self.wake.clone();
         }
+        // The Join page's field is state as the add page's is, by the same
+        // rule: it replaces a queued edit of the field only while no later
+        // channel input follows it, so a Join reads what was typed before
+        // it (tests/channels.rs `a_join_reads_what_was_typed_before_it`).
+        if let Input::Channels(ChannelsInput::Field(typed)) = &input {
+            let last = self
+                .inputs
+                .iter_mut()
+                .rev()
+                .find(|i| matches!(i, Input::Channels(_)));
+            if let Some(Input::Channels(ChannelsInput::Field(queued))) = last {
+                queued.clone_from(typed);
+            } else {
+                self.inputs.push_back(input);
+            }
+            return self.wake.clone();
+        }
+        // A channel snackbar's closing is state, as the conversation's is:
+        // refused, its Try again would stay offered after it had gone.
+        if let Input::Channels(ChannelsInput::SnackbarClosed(_)) = input {
+            if !self.inputs.contains(&input) {
+                self.inputs.push_back(input);
+            }
+            return self.wake.clone();
+        }
         // The root's Chats is not a press: a discard's restart that the
         // cap refused would leave the person in a conversation whose data
         // is gone. One waits at a time.
@@ -831,6 +862,9 @@ impl Shared {
                         | Input::Trust(TrustInput::EntryChanged(_))
                         | Input::Peers(PeersInput::FieldChanged(_))
                         | Input::PeersSnackClosed(_)
+                        | Input::Channels(
+                            ChannelsInput::Field(_) | ChannelsInput::SnackbarClosed(_)
+                        )
                         | Input::SnackClosed(_)
                         | Input::Left
                         | Input::Chats
@@ -885,6 +919,40 @@ fn wire_migrated(window: &AppWindow, shared: &Rc<RefCell<Shared>>) {
     });
 }
 
+/// The window's fixed words, set once as it is made, and its code font.
+fn set_labels(window: &AppWindow) {
+    let text = |t| SharedString::from(placeholder_en::text(t));
+    window.set_window_title(text(UiText::AppTitle));
+    window.set_conversations_heading(text(UiText::Conversations));
+    window.set_messages_heading(text(UiText::Messages));
+    window.set_close_label(text(UiText::Close));
+    window.set_composer_label(text(UiText::Composer));
+    window.set_send_label(text(UiText::Send));
+    window.set_show_source_label(text(UiText::ShowSource));
+    window.set_card_sent_label(text(UiText::CardSentLabel));
+    window.set_show_formatted_label(text(UiText::ShowFormatted));
+    window.set_open_whole_label(text(UiText::OpenWholeMessage));
+    window.set_copy_message_label(text(UiText::CopyMessage));
+    window.set_reader_opening_label(text(UiText::ReaderOpening));
+    window.set_code_font(code_font());
+    window.set_app_options_label(text(UiText::AppOptions));
+    window.set_back_label(text(UiText::BackToConversations));
+    window.set_trust_heading(text(UiText::TrustHeading));
+    window.set_show_phrase_label(text(UiText::IdShowPhraseItem));
+    window.set_trust_explanation(text(UiText::TrustExplanation));
+    window.set_own_peer_id_label(text(UiText::OwnPeerId));
+    window.set_trusted_heading(text(UiText::TrustedPeers));
+    window.set_remove_label(text(UiText::RemoveTrust));
+    window.set_entry_label(text(UiText::PeerIdToTrust));
+    window.set_add_label(text(UiText::TrustPeer));
+    window.set_confirm_label(text(UiText::ConfirmChange));
+    window.set_cancel_label(text(UiText::CancelChange));
+    window.set_undo_label(text(UiText::Undo));
+    window.set_hide_conversation_label(text(UiText::HideConversation));
+    window.set_more_options_label(text(UiText::MoreOptions));
+    window.set_details_label(text(UiText::Details));
+}
+
 /// The composer's edits, each one queued as the draft it leaves.
 fn wire_draft(window: &AppWindow, shared: &Rc<RefCell<Shared>>) {
     // The field has replaced a character past the cluster bound in its own
@@ -934,6 +1002,7 @@ fn wire_swipe(window: &AppWindow, shared: &Rc<RefCell<Shared>>) {
 /// settings'.
 fn wire_screens(window: &AppWindow, shared: &Rc<RefCell<Shared>>) {
     wire_trust(window, shared);
+    channels::wire(window, shared);
     window_marks::wire(window, shared);
     peers::wire(window, shared);
     connect::wire(window, shared);
@@ -1252,6 +1321,8 @@ pub struct View {
     identities: identities::IdentityViews,
     /// The add form's acts and what it last drew.
     add_forms: add_form::AddForms,
+    /// What of the channel views the window last drew.
+    channels: channels::ChannelViews,
 }
 
 /// What showing `key` reads: its unread messages, and the card
@@ -1486,36 +1557,7 @@ impl View {
         window.set_conversations(ModelRc::from(Rc::clone(&conversations)));
         window.set_messages(ModelRc::from(Rc::clone(&messages)));
         window.set_trusted(ModelRc::from(Rc::clone(&trusted)));
-        let text = |t| SharedString::from(placeholder_en::text(t));
-        window.set_window_title(text(UiText::AppTitle));
-        window.set_conversations_heading(text(UiText::Conversations));
-        window.set_messages_heading(text(UiText::Messages));
-        window.set_close_label(text(UiText::Close));
-        window.set_composer_label(text(UiText::Composer));
-        window.set_send_label(text(UiText::Send));
-        window.set_show_source_label(text(UiText::ShowSource));
-        window.set_card_sent_label(text(UiText::CardSentLabel));
-        window.set_show_formatted_label(text(UiText::ShowFormatted));
-        window.set_open_whole_label(text(UiText::OpenWholeMessage));
-        window.set_copy_message_label(text(UiText::CopyMessage));
-        window.set_reader_opening_label(text(UiText::ReaderOpening));
-        window.set_code_font(code_font());
-        window.set_app_options_label(text(UiText::AppOptions));
-        window.set_back_label(text(UiText::BackToConversations));
-        window.set_trust_heading(text(UiText::TrustHeading));
-        window.set_show_phrase_label(text(UiText::IdShowPhraseItem));
-        window.set_trust_explanation(text(UiText::TrustExplanation));
-        window.set_own_peer_id_label(text(UiText::OwnPeerId));
-        window.set_trusted_heading(text(UiText::TrustedPeers));
-        window.set_remove_label(text(UiText::RemoveTrust));
-        window.set_entry_label(text(UiText::PeerIdToTrust));
-        window.set_add_label(text(UiText::TrustPeer));
-        window.set_confirm_label(text(UiText::ConfirmChange));
-        window.set_cancel_label(text(UiText::CancelChange));
-        window.set_undo_label(text(UiText::Undo));
-        window.set_hide_conversation_label(text(UiText::HideConversation));
-        window.set_more_options_label(text(UiText::MoreOptions));
-        window.set_details_label(text(UiText::Details));
+        set_labels(&window);
         slint::ComponentHandle::global::<generated::Touch<'_>>(&window)
             .set_slop(TouchSettings::default().slop);
         wire_drawn(&slint::ComponentHandle::global::<generated::Drawn<'_>>(
@@ -1639,6 +1681,7 @@ impl View {
             frame_tasks: None,
             identities,
             add_forms,
+            channels: channels::ChannelViews::default(),
             seen: Seen::default(),
             next_slot_b,
             selection_unrendered: false,
@@ -2577,6 +2620,9 @@ impl View {
     /// resolved against the focus and conversation of that moment.
     pub fn take_events(&mut self, model: &UiModel) -> Vec<ViewEvent> {
         let mut out = Vec::new();
+        // A conversation a Join opened is queued before anything is
+        // judged against what is on screen.
+        self.channel_open(model);
         loop {
             let next = self.shared.borrow_mut().inputs.pop_front();
             let Some(input) = next else {
@@ -2777,7 +2823,11 @@ impl View {
                     }
                 }
                 // Handed over before this match (`handed_over`).
-                Input::Draft(..) | Input::Trust(_) | Input::Peers(_) | Input::Connect(_) => {}
+                Input::Draft(..)
+                | Input::Trust(_)
+                | Input::Peers(_)
+                | Input::Connect(_)
+                | Input::Channels(_) => {}
                 // A card page opened in the trust settings' or Peers'
                 // place leaves them as a pick of a conversation does.
                 Input::Cards(input) => {
@@ -2869,6 +2919,24 @@ impl View {
             && !out.contains(&ViewEvent::SnackbarClosed(snack.id))
         {
             out.push(ViewEvent::SnackbarClosed(snack.id));
+        }
+        // A channel's snackbar closes as the conversation's does: never
+        // left up while its conversation is not on screen
+        // (`the_channel_snackbar_closes_when_its_conversation_is_left`).
+        // One whose conversation a Join from the page is opening waits for
+        // the take that shows it.
+        if let Some(snack) = model.channel_snackbar()
+            && self.on_screen() != Some(&snack.conversation)
+            && !self
+                .shared
+                .borrow()
+                .inputs
+                .contains(&Input::Select(snack.conversation.clone()))
+        {
+            let closed = ViewEvent::Channels(ChannelsInput::SnackbarClosed(snack.id));
+            if !out.contains(&closed) {
+                out.push(closed);
+            }
         }
         let viewed = std::mem::take(&mut self.shared.borrow_mut().viewed) || moved;
         if viewed && let Some(key) = self.read_on_screen() {
@@ -3284,6 +3352,7 @@ impl View {
         let peers = self.render_peers(model);
         let cards = self.render_cards(model);
         let add_form = self.render_add_form(model);
+        let channels = self.render_channels(model);
         let window = self.render_window();
         let outcome = self.render_swipe(model, focused.as_ref(), on_undo);
         let identities::Rendered {
@@ -3315,6 +3384,7 @@ impl View {
             peers,
             cards,
             add_form,
+            channels,
             window,
             outcome,
             identities,
@@ -3354,19 +3424,26 @@ impl View {
                     ConversationKey::Direct { .. } => UiText::DirectConversation,
                     ConversationKey::Channel(_) => UiText::ChannelConversation,
                 });
-                let preview = self.preview(summary);
+                let (preview, tag) = self.channel_preview(summary);
                 let time = summary
                     .last
                     .as_ref()
                     .map(|l| self.clock.list_time(l.local_at))
                     .unwrap_or_default();
+                // A channel's tag is said where it is drawn, after the
+                // preview: in words, never seen alone (tests/channels.rs
+                // `a_left_row_ends_with_its_tag_in_words`).
+                let said_preview = match &tag {
+                    Some(tag) => format!("{preview} {tag}"),
+                    None => preview.clone(),
+                };
                 // A count of zero is read aloud on every row and says
                 // nothing, so a row with nothing unread has its own
                 // template, without one.
                 let description = if summary.unread == 0 {
                     fill(
                         placeholder_en::text(UiText::ConversationDescriptionRead),
-                        &[("kind", kind), ("preview", &preview), ("time", &time)],
+                        &[("kind", kind), ("preview", &said_preview), ("time", &time)],
                     )
                 } else {
                     let count = summary.unread.to_string();
@@ -3379,7 +3456,7 @@ impl View {
                         &[
                             ("kind", kind),
                             ("unread", &unread),
-                            ("preview", &preview),
+                            ("preview", &said_preview),
                             ("time", &time),
                         ],
                     )
@@ -3396,6 +3473,7 @@ impl View {
                     avatar_letters: summary.avatar.letters.as_str().into(),
                     avatar_hue: hue_index(summary.avatar.hue),
                     preview: preview.into(),
+                    tag: tag.unwrap_or_default().into(),
                     time: time.into(),
                     unread: if summary.unread == 0 {
                         SharedString::new()
@@ -4944,6 +5022,7 @@ impl View {
                 window.set_header_avatar_letters(SharedString::new());
                 window.set_composer_enabled(false);
                 window.set_refused(SharedString::new());
+                self.render_channel_place(model, None);
             }
             Some(key) => {
                 let title = model.drawn_title(key);
@@ -4971,8 +5050,11 @@ impl View {
                 window.set_header_avatar_letters(avatar.letters.as_str().into());
                 window.set_header_avatar_hue(hue_index(avatar.hue));
                 // No composer while nothing can be sent: without network
-                // access, reading and keeping go on and sending does not.
-                window.set_composer_enabled(model.sending_offered());
+                // access, reading and keeping go on and sending does not;
+                // and none in a channel the identity cannot post to, whose
+                // line stands in its place.
+                let line = self.render_channel_place(model, Some(key));
+                window.set_composer_enabled(model.sending_offered() && !line);
                 let composer = model.composer(key);
                 // Never over typing the model has not had yet -- an edit
                 // still queued (review F4, rust-ui-dev F2), which, never

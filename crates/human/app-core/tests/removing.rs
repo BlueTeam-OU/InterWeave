@@ -1066,3 +1066,33 @@ async fn the_count_the_dialog_asks_is_that_identitys_alone() {
         }]
     );
 }
+
+/// Design acceptance 12, STATE.md: Remove of an identity deletes its
+/// stored joins in the rows' transaction, through the roster; another
+/// identity's join of the same channel stays, and no later open joins it
+/// for the identity removed. Mutation (in the store, as run there): the
+/// join table left out of the tables a Remove deletes from -- the row
+/// stays.
+#[tokio::test]
+async fn remove_leaves_no_join_row_of_the_identity() {
+    let news = interweave_transport_api::ChannelId::parse("news").expect("valid");
+    let device = Device::new(1);
+    let a = device.added(0);
+    let store = device.open(StoreOptions::default());
+    store
+        .handle_speaking_as(a.clone())
+        .add_channel_join(&news, 1)
+        .expect("a row");
+    store
+        .handle_speaking_as(human())
+        .add_channel_join(&news, 1)
+        .expect("a row");
+    drop(store);
+    let mut roster = device.roster(None);
+    started(&mut roster).await;
+    remove(&mut roster, &a, 10).await;
+    assert_eq!(roster.take_change_told(), [ended(&a, RemoveEnding::Done)]);
+    assert!(device.joined(&a).is_empty(), "no join row of it");
+    assert_eq!(device.joined(&human()), vec![news], "the other's stays");
+    assert!(!device.rows_of(&a), "no row of it at all");
+}

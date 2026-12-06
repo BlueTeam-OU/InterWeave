@@ -2298,3 +2298,413 @@ async fn an_identity_is_created_listed_refused_while_default_and_removed() {
     );
     assert!(daemon.terminate().await.success(), "{}", daemon.log());
 }
+
+/// Every stored join of `home`'s store, as `(identity, channel)`, read
+/// with no lock while no client runs.
+fn store_joins(home: &Home) -> std::collections::BTreeSet<(String, String)> {
+    let conn = interweave_human_store::at_rest::open_read_only(
+        &home.paths,
+        &interweave_human_store::key_custody::FilesystemCustody,
+    )
+    .expect("the store opens read-only under its key");
+    let mut stmt = conn
+        .prepare("SELECT local_endpoint_id, channel_id FROM channel_joins")
+        .expect("a select");
+    stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+        .expect("rows")
+        .map(|r| r.expect("a row"))
+        .collect()
+}
+
+/// How many posts to `#channel` wait under `identity` in `home`'s store.
+fn waiting(home: &Home, identity: &EndpointId, channel: &str) -> i64 {
+    interweave_human_store::at_rest::open_read_only(
+        &home.paths,
+        &interweave_human_store::key_custody::FilesystemCustody,
+    )
+    .expect("the store opens read-only under its key")
+    .query_row(
+        "SELECT COUNT(*) FROM pending_outbound WHERE local_endpoint_id = ?1 AND channel_id = ?2",
+        [identity.as_str(), channel],
+        |r| r.get(0),
+    )
+    .expect("a count")
+}
+
+/// A post to `#channel` waiting under `identity` in `home`'s store, as a
+/// send that found no daemon would leave one; no client runs.
+fn seed_waiting_post(home: &Home, identity: &EndpointId, channel: &str) {
+    use interweave_human_store::{
+        AppMessageId, HumanStore, NewOutbound, OutboundDestination, StoreOptions,
+    };
+    HumanStore::open_profile(
+        &home.paths,
+        &interweave_human_store::key_custody::FilesystemCustody,
+        &human_endpoint(),
+        StoreOptions::default(),
+    )
+    .expect("the store")
+    .handle_speaking_as(identity.clone())
+    .commit_pending_outbound(&NewOutbound {
+        app_message_id: AppMessageId::parse(format!("{:032x}", 0x5e4d)).expect("an id"),
+        transport_message_id: interweave_transport_api::MessageId::from_bytes(
+            0x5e4d_u128.to_be_bytes(),
+        ),
+        destination: OutboundDestination::Broadcast(
+            interweave_transport_api::ChannelId::parse(channel).expect("a channel id"),
+        ),
+        media_type: None,
+        payload: b"waiting to be posted".to_vec(),
+        created_at: 1,
+    })
+    .expect("committed pending");
+}
+
+/// One post to `#channel` from `home`'s first identity: published, or,
+/// when `--wait` ends with it still on its way, cancelled.
+fn post_once(home: &Home, channel: &str, text: &str) {
+    let to = format!("#{channel}");
+    let out = human(home, &["--wait", "3000", "send", &to, "-"], text);
+    match code(&out) {
+        Some(0) => {}
+        Some(6) => {
+            let printed = String::from_utf8_lossy(&out.stdout).into_owned();
+            let id = printed.split_whitespace().next().expect("the id printed");
+            let cancelled = human(home, &["cancel", id], "");
+            assert_eq!(code(&cancelled), Some(0), "{}", said(&cancelled));
+        }
+        _ => panic!("a post to {to}: {}", said(&out)),
+    }
+}
+
+/// Post to `#channel` from `peer` until `listener` prints a message, a new
+/// post each turn: a broadcast is published once and never retried, and
+/// the peer's daemon publishes to the listener's only once it has heard
+/// that daemon's subscription. The message printed.
+fn heard_a_post(peer: &Home, channel: &str, listener: &Listener) -> Value {
+    let deadline = Instant::now() + 2 * PATIENCE;
+    let mut n = 0;
+    loop {
+        n += 1;
+        post_once(peer, channel, &format!("post {n}"));
+        if let Some(line) = heard_within(listener, Duration::from_secs(3)) {
+            return line;
+        }
+        assert!(Instant::now() < deadline, "no post heard after {n}");
+    }
+}
+
+/// The first message `listener` prints within `quiet`, if any.
+fn heard_within(listener: &Listener, quiet: Duration) -> Option<Value> {
+    let until = Instant::now() + quiet;
+    loop {
+        let left = until.saturating_duration_since(Instant::now());
+        match listener.lines.recv_timeout(left) {
+            Ok(line) if line["event"] == "message" => return Some(line),
+            Ok(_) => {}
+            Err(_) => return None,
+        }
+    }
+}
+
+/// `channels --json` for `identity`: each line's channel, standing and
+/// unread count.
+fn channel_lines(home: &Home, identity: &str) -> Vec<(String, String, u64)> {
+    let out = human(home, &["channels", "--endpoint", identity, "--json"], "");
+    assert_eq!(code(&out), Some(0), "{}", said(&out));
+    lines(&out)
+        .iter()
+        .map(|l| {
+            (
+                l["channel"].as_str().expect("a channel").to_owned(),
+                l["standing"].as_str().expect("a standing").to_owned(),
+                l["unread"].as_u64().expect("a count"),
+            )
+        })
+        .collect()
+}
+
+/// human-client-ui.md §13, "the command-line client joins and leaves as
+/// the graphical clients do and lists for an identity the channels they
+/// list for it, each command naming its identity, a join or a leave that
+/// names none being refused while two identities are held, and a
+/// confirmed leave being refused where more posts are pending than the
+/// count it confirms", against the shipped daemons. With two identities
+/// held, `channels`, `channels join` and `channels leave` without
+/// `--endpoint` are usage errors (exit 2) naming no identity, and nothing
+/// is stored. `channels join '#news' --endpoint zelinda` is `joined` as
+/// the added identity (exit 0), its one stored join, then
+/// `already-joined`; `channels` lists #news for it and not for the first.
+/// A `listen --endpoint zelinda` then takes a post the other daemon
+/// publishes: its session joined the stored join. With a post waiting
+/// under it, `channels leave` alone is `would-leave` (exit 1) with the
+/// counts and the flags to confirm with; `--confirm leave` without the
+/// count is `more-pending` (exit 1), nothing changed; with `--pending 1`
+/// it is `left` and `cancelled 1` (exit 0), the join and the post gone,
+/// the unread posts listed under `not-joined`. A later `listen` as it
+/// takes no post: its session joins the channel no more.
+/// Mutation: `names_its_identity` admitting every run -- `channels` with
+/// no `--endpoint` ends 0, not 2.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_channel_verbs_name_their_identity_and_join_list_and_leave_as_it() {
+    let (a, mut a_daemon, _a_peer, b, mut b_daemon, _b_peer) = two_daemons().await;
+    let added = add_identity(&a, "zelinda").await;
+    let first = human_id();
+
+    for args in [
+        vec!["channels"],
+        vec!["channels", "join", "news"],
+        vec!["channels", "leave", "news"],
+    ] {
+        let out = human(&a, &args, "");
+        assert_eq!(code(&out), Some(2), "{args:?}: {}", said(&out));
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(err.contains("--endpoint"), "{args:?}: {}", said(&out));
+        assert!(
+            !err.contains(added.as_str()) && !err.contains(&first) && !err.contains("zelinda"),
+            "naming no identity: {}",
+            said(&out)
+        );
+    }
+
+    let out = human(
+        &a,
+        &[
+            "channels",
+            "join",
+            "#news",
+            "--endpoint",
+            "zelinda",
+            "--json",
+        ],
+        "",
+    );
+    assert_eq!(code(&out), Some(0), "{}", said(&out));
+    let joined = line(&out);
+    assert_eq!(joined["ending"], "joined", "{}", said(&out));
+    assert_eq!(joined["channel"], "#news");
+    assert_eq!(joined["identity"], added.as_str());
+    let out = human(
+        &a,
+        &[
+            "channels",
+            "join",
+            "news",
+            "--endpoint",
+            "zelinda",
+            "--json",
+        ],
+        "",
+    );
+    assert_eq!(code(&out), Some(0), "{}", said(&out));
+    assert_eq!(line(&out)["ending"], "already-joined", "{}", said(&out));
+    assert_eq!(
+        store_joins(&a),
+        [(added.as_str().to_owned(), "news".to_owned())].into()
+    );
+    assert_eq!(
+        channel_lines(&a, "zelinda"),
+        [("#news".to_owned(), "joined".to_owned(), 0)]
+    );
+    assert!(
+        channel_lines(&a, &first).iter().all(|(c, ..)| c != "#news"),
+        "the first identity lists no #news"
+    );
+
+    let out = human(&b, &["channels", "join", "news"], "");
+    assert_eq!(code(&out), Some(0), "the peer joins: {}", said(&out));
+    let listener = Listener::with(&a, &["listen", "--json", "--endpoint", "zelinda"]).0;
+    listener.until("the session ready", |l| {
+        l["event"] == "session" && l["session"] == "ready"
+    });
+    let heard = tokio::task::block_in_place(|| heard_a_post(&b, "news", &listener));
+    assert_eq!(heard["status"], "unread", "{heard}");
+    listener.stop();
+    let listed = channel_lines(&a, "zelinda");
+    assert_eq!(listed.len(), 1, "{listed:?}");
+    let (_, standing, unread) = listed[0].clone();
+    assert_eq!(standing, "joined");
+    assert!(unread >= 1, "{listed:?}");
+
+    seed_waiting_post(&a, &added, "news");
+    let out = human(
+        &a,
+        &[
+            "channels",
+            "leave",
+            "news",
+            "--endpoint",
+            "zelinda",
+            "--json",
+        ],
+        "",
+    );
+    assert_eq!(code(&out), Some(1), "{}", said(&out));
+    let would = line(&out);
+    assert_eq!(would["ending"], "would-leave", "{}", said(&out));
+    assert_eq!(would["identity"], added.as_str());
+    assert_eq!(would["unread"], unread);
+    assert_eq!(would["kept"], 0);
+    assert_eq!(would["pending"], 1);
+    assert_eq!(would["confirm"], "--confirm leave --pending 1");
+    assert_eq!(would["left"], false);
+
+    let out = human(
+        &a,
+        &[
+            "channels",
+            "leave",
+            "news",
+            "--endpoint",
+            "zelinda",
+            "--confirm",
+            "leave",
+            "--json",
+        ],
+        "",
+    );
+    assert_eq!(code(&out), Some(1), "{}", said(&out));
+    let more = line(&out);
+    assert_eq!(more["ending"], "more-pending", "{}", said(&out));
+    assert_eq!(more["pending"], 1);
+    assert_eq!(more["confirmed"], 0);
+    assert_eq!(store_joins(&a).len(), 1, "nothing changed");
+    assert_eq!(waiting(&a, &added, "news"), 1, "nothing changed");
+
+    let out = human(
+        &a,
+        &[
+            "channels",
+            "leave",
+            "news",
+            "--endpoint",
+            "zelinda",
+            "--confirm",
+            "leave",
+            "--pending",
+            "1",
+            "--json",
+        ],
+        "",
+    );
+    assert_eq!(code(&out), Some(0), "{}", said(&out));
+    let left = line(&out);
+    assert_eq!(left["ending"], "left", "{}", said(&out));
+    assert_eq!(left["identity"], added.as_str());
+    assert_eq!(left["cancelled"], 1);
+    assert!(store_joins(&a).is_empty(), "the join is gone");
+    assert_eq!(waiting(&a, &added, "news"), 0, "the post is cancelled");
+    assert_eq!(
+        channel_lines(&a, "zelinda"),
+        [("#news".to_owned(), "not-joined".to_owned(), unread)]
+    );
+
+    let listener = Listener::with(&a, &["listen", "--json", "--endpoint", "zelinda"]).0;
+    listener.until("the session ready", |l| {
+        l["event"] == "session" && l["session"] == "ready"
+    });
+    for n in 0..4 {
+        tokio::task::block_in_place(|| post_once(&b, "news", &format!("after the leave {n}")));
+        if let Some(line) = heard_within(&listener, Duration::from_secs(3)) {
+            panic!("a post heard after the leave: {line}");
+        }
+    }
+    listener.stop();
+    assert!(a_daemon.terminate().await.success(), "{}", a_daemon.log());
+    assert!(b_daemon.terminate().await.success(), "{}", b_daemon.log());
+}
+
+/// human-client-ui.md §13, "a channel of the profile's `channels.desired`
+/// is the first identity's, listed for it before any post, with no Leave
+/// offered ..., and no added identity holds it unless that identity
+/// joined it", on the command line: `channels` lists #room for the first
+/// identity as `settings` before any post, `channels join room` as it is
+/// `settings` (exit 0) and writes nothing, `channels leave room` as it is
+/// `settings` (exit 1); the added identity lists no #room until its own
+/// `channels join room`, which is `joined` and lists it `joined`.
+/// Mutation: `startup::speak_as` keeping `channels.desired` for an added
+/// identity -- zelinda lists #room before its join.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_configurations_channel_is_the_first_identitys_on_the_command_line() {
+    let home = Home::new("human-desktop");
+    let peer = Home::new("human-desktop").write_key();
+    home.write_key();
+    let ip = interweave_test_support::net::require_private_interface_v4();
+    let config = example(
+        "human-desktop.yaml",
+        &peer,
+        &format!("/ip4/{ip}/tcp/{}", free_port(ip)),
+        None,
+    );
+    assert!(
+        config.contains("channels: { desired: [] }"),
+        "the example joins none"
+    );
+    home.write_config(
+        &config.replace("channels: { desired: [] }", "channels: { desired: [room] }"),
+    );
+    let mut daemon = home.start(&[]);
+    daemon.serving(&home).await;
+    let added = add_identity(&home, "zelinda").await;
+    let first = human_id();
+
+    assert_eq!(
+        channel_lines(&home, &first),
+        [("#room".to_owned(), "settings".to_owned(), 0)]
+    );
+    let out = human(
+        &home,
+        &["channels", "join", "room", "--endpoint", &first, "--json"],
+        "",
+    );
+    assert_eq!(code(&out), Some(0), "{}", said(&out));
+    assert_eq!(line(&out)["ending"], "settings", "{}", said(&out));
+    assert!(store_joins(&home).is_empty(), "nothing written");
+    let out = human(
+        &home,
+        &[
+            "channels",
+            "leave",
+            "room",
+            "--endpoint",
+            &first,
+            "--confirm",
+            "leave",
+        ],
+        "",
+    );
+    assert_eq!(code(&out), Some(1), "{}", said(&out));
+    assert!(
+        String::from_utf8_lossy(&out.stdout).starts_with("settings #room as "),
+        "{}",
+        said(&out)
+    );
+
+    assert!(
+        channel_lines(&home, "zelinda").is_empty(),
+        "no added identity holds it"
+    );
+    let out = human(
+        &home,
+        &[
+            "channels",
+            "join",
+            "room",
+            "--endpoint",
+            "zelinda",
+            "--json",
+        ],
+        "",
+    );
+    assert_eq!(code(&out), Some(0), "{}", said(&out));
+    assert_eq!(line(&out)["ending"], "joined", "{}", said(&out));
+    assert_eq!(
+        store_joins(&home),
+        [(added.as_str().to_owned(), "room".to_owned())].into()
+    );
+    assert_eq!(
+        channel_lines(&home, "zelinda"),
+        [("#room".to_owned(), "joined".to_owned(), 0)]
+    );
+    assert!(daemon.terminate().await.success(), "{}", daemon.log());
+}

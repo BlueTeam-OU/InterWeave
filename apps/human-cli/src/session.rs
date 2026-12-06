@@ -11,7 +11,9 @@
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
-use interweave_human_app_core::{FacadeSide, ModelSide, Opener, Surface, Update};
+use interweave_human_app_core::{
+    Facade, FacadeSide, IdentityTold, ModelSide, Opener, Surface, Update,
+};
 use interweave_human_client_api::{ClientEvent, SessionState};
 use interweave_human_ui_model::{UiModel, ViewEvent};
 use interweave_local_client_api::AdminBinding;
@@ -114,6 +116,9 @@ pub(crate) struct Session<B: interweave_human_transport_client::SessionBinding, 
     /// message the run received
     /// (`what_a_step_reported_is_held_for_that_step_only`).
     updates: Vec<Update>,
+    /// What the identity acts told, until a verb takes it: a Leave's
+    /// counts and its ending, one of each per act.
+    told: Vec<IdentityTold>,
 }
 
 impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Session<B, A> {
@@ -149,6 +154,7 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Sess
             daemon: Box::new(daemon),
             probed: None,
             updates: Vec::new(),
+            told: Vec::new(),
         })
     }
 
@@ -157,6 +163,12 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Sess
         #[cfg(test)]
         let elapsed = elapsed.saturating_add(test_clock::skew());
         elapsed
+    }
+
+    /// The identity the run speaks as: the one its store's rows are read
+    /// and written under, and the one its session leases.
+    pub(crate) const fn identity(&self) -> &interweave_transport_api::EndpointId {
+        self.facade.speaks_as()
     }
 
     /// The model.
@@ -217,6 +229,7 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Sess
                 self.apply(update);
             }
         }
+        self.carry_changes().await;
         if any {
             let now = self.now();
             for update in self.facade.turn(now).await {
@@ -226,6 +239,58 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Sess
         self.updates
             .iter()
             .any(|u| !matches!(u, Update::Diagnostics(_)))
+    }
+
+    /// One turn of the model side alone: the scripted take applied and
+    /// any command it resolved into carried out, its identity acts too,
+    /// with no turn of the facade side, the turn that opens a session:
+    /// what a person sees on a page that asks nothing of the daemon (the
+    /// Join page's limit, design §6.2), and a Leave, which needs no
+    /// session (§7.3). Returns whether a command was carried out.
+    pub(crate) async fn act(&mut self) -> bool {
+        self.updates.clear();
+        let commands = self.model.turn();
+        let any = !commands.is_empty();
+        for command in commands {
+            let now = self.now();
+            for update in self.facade.execute(command, now).await {
+                self.apply(update);
+            }
+        }
+        self.carry_changes().await;
+        any
+    }
+
+    /// The identity acts the model decided on since the last turn, each
+    /// carried out by the facade side as the desktop's facade thread
+    /// carries them out (`Facade::change`), stamped with the moment it is
+    /// taken, which is the press's; what they told is applied to the model
+    /// and held for the verb ([`Self::take_told`]).
+    async fn carry_changes(&mut self) {
+        for act in self.model.take_identity_change_acts() {
+            let now = self.now();
+            Facade::change(&mut self.facade, act, now, now).await;
+        }
+        for told in Facade::take_change_told(&mut self.facade) {
+            self.told.push(told.clone());
+            self.model.change_told(told);
+        }
+    }
+
+    /// What the identity acts told since this was last asked, in order.
+    pub(crate) fn take_told(&mut self) -> Vec<IdentityTold> {
+        std::mem::take(&mut self.told)
+    }
+
+    /// Say to the model side that the identity the run speaks as is the
+    /// one in front and that the facade side carries out identity acts:
+    /// what a Leave's acts need (`ModelSide::take_identity_change_acts`).
+    /// Asked by the verb that leaves alone, so no other verb's model
+    /// names an identity it did not before.
+    pub(crate) fn changes_channels(&mut self) {
+        let identity = self.facade.speaks_as().clone();
+        self.model.hold(std::slice::from_ref(&identity), &identity);
+        self.model.can_change(true);
     }
 
     /// Turn until the session is ready, cannot be, or `until`.

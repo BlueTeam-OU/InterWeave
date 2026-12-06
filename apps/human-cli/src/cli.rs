@@ -26,6 +26,10 @@ usage:
   interweave-human --profile <name> cancel|retry|unkeep <id> [--json]
   interweave-human --profile <name> listen [--input] [--consume] [--events <list>] [--conversation <c>]
                    [--endpoint <endpoint>] [--json]
+  interweave-human --profile <name> channels [--endpoint <endpoint>] [--json]
+  interweave-human --profile <name> channels join <channel> [--endpoint <endpoint>] [--json]
+  interweave-human --profile <name> channels leave <channel> [--confirm leave [--pending <n>]]
+                   [--endpoint <endpoint>] [--json]
   interweave-human --profile <name> trust list [--json]
   interweave-human --profile <name> trust allow|revoke <peer>
   interweave-human --profile <name> identities list [--json]
@@ -79,6 +83,15 @@ the profile's first identity and its default are never removed.
 kept), and with --alias renames its local alias first; the alias is
 never derived from the name, and an identity authored in config.yaml
 refuses --alias (`authored`) with nothing written.
+`channels` lists the channels of the identity --endpoint names, and
+`channels join` and `channels leave` join and leave one as that
+identity; with one identity held --endpoint may be left out, with two
+or more it is required (exit 2). A <channel> is a channel ID, with or without one
+leading #. `channels leave` without --confirm leave lists what Leave
+keeps and cancels, leaves nothing and exits 1, and prints the flags that
+confirm it; --pending <n> confirms the n posts waiting to be sent that
+it cancels (0 when absent), and a Leave that would cancel more is
+refused (`more-pending`).
 
 Exit codes:
   0  done
@@ -251,6 +264,22 @@ pub(crate) enum Verb {
         /// The events printed (`--events`, `--conversation`, G7).
         filter: ListenFilter,
     },
+    /// The channels of the identity the run speaks as, as its Chats list
+    /// holds them.
+    Channels,
+    /// Join a channel as the identity the run speaks as: its session is
+    /// asked, and the stored join committed on its answer.
+    ChannelJoin(ChannelId),
+    /// Leave a channel as the identity the run speaks as: without
+    /// `confirm`, list what Leave keeps and cancels and leave nothing.
+    ChannelLeave {
+        /// The channel.
+        channel: ChannelId,
+        /// With `--confirm leave`, the count of posts waiting to be sent
+        /// the person confirmed (`--pending`, 0 when absent); `None`
+        /// without it.
+        confirm: Option<u64>,
+    },
     /// The daemon's trust list.
     TrustList,
     /// Allow a peer, or revoke it.
@@ -409,6 +438,7 @@ struct Flags {
     input: bool,
     consume: bool,
     no_pending: bool,
+    pending: Option<String>,
     endpoint: Option<String>,
     alias: Option<String>,
     events: Option<String>,
@@ -534,6 +564,12 @@ fn flags_and_words(args: Vec<String>) -> Result<Option<(Flags, Vec<String>)>, St
                     return Err("--alias given twice".to_owned());
                 }
             }
+            "--pending" => {
+                let v = value("--pending")?;
+                if flags.pending.replace(v).is_some() {
+                    return Err("--pending given twice".to_owned());
+                }
+            }
             "--events" => {
                 let v = value("--events")?;
                 if flags.events.replace(v).is_some() {
@@ -622,6 +658,9 @@ pub(crate) fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Command, 
             },
             true,
         ),
+        ["channels"] => (Verb::Channels, true),
+        ["channels", "join", c] => (Verb::ChannelJoin(channel_id(c)?), true),
+        ["channels", "leave", c] => (leave_of(c, &mut flags)?, true),
         ["trust", "list"] => (Verb::TrustList, true),
         ["trust", "allow", id] => (Verb::SetTrust(peer(id)?, true), false),
         ["trust", "revoke", id] => (Verb::SetTrust(peer(id)?, false), false),
@@ -739,8 +778,8 @@ pub(crate) fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Command, 
         return Err("--input reads JSON lines and answers in them: it needs --json".to_owned());
     }
     let endpoint = match flags.endpoint.take() {
-        Some(id) if matches!(verb, Verb::Listen { .. } | Verb::Send { .. }) => Some(endpoint(&id)?),
-        Some(_) => return Err("--endpoint applies to listen and send only".to_owned()),
+        Some(id) if takes_endpoint(&verb) => Some(endpoint(&id)?),
+        Some(_) => return Err("--endpoint applies to listen, send and channels only".to_owned()),
         None => None,
     };
     if json && !json_allowed {
@@ -756,6 +795,49 @@ pub(crate) fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Command, 
         json,
         wait,
         endpoint,
+    })
+}
+
+/// Whether `verb` takes `--endpoint`: the identity it acts as, in place of
+/// the first.
+const fn takes_endpoint(verb: &Verb) -> bool {
+    matches!(
+        verb,
+        Verb::Listen { .. }
+            | Verb::Send { .. }
+            | Verb::Channels
+            | Verb::ChannelJoin(_)
+            | Verb::ChannelLeave { .. }
+    )
+}
+
+/// A `<channel>` as the Join page reads what was typed: spaces and tabs
+/// at its ends and one leading `#` dropped
+/// (`interweave_human_ui_model::typed_channel_id`), so `#room` and `room`
+/// name one channel. A refusal names the rule and the place, never the
+/// text, as every usage error here
+/// (`a_bad_channel_id_names_the_rule_and_the_place_and_never_the_id`).
+///
+/// # Errors
+/// The first fault the Join page names, in its order.
+fn channel_id(text: &str) -> Result<ChannelId, String> {
+    use interweave_human_ui_model::IdProblem;
+    interweave_human_ui_model::typed_channel_id(text).map_err(|problem| match problem {
+        IdProblem::Needed => "the channel ID is empty".to_owned(),
+        IdProblem::Char { position, .. } => format!(
+            "the channel ID's character {position} is not allowed: a channel ID is ASCII \
+             letters, digits and . _ : / -"
+        ),
+        IdProblem::Space { position } => {
+            format!("the channel ID's character {position} is a space")
+        }
+        IdProblem::TooLong { count } => format!(
+            "the channel ID is {count} characters, more than {}",
+            ChannelId::MAX_BYTES
+        ),
+        IdProblem::First => {
+            "the channel ID's first character is not a letter or a digit".to_owned()
+        }
     })
 }
 
@@ -790,6 +872,36 @@ fn wait_of(ms: Option<&str>) -> Result<Duration, String> {
     })
 }
 
+/// `channels leave <channel>` with its `--confirm`, which takes `leave`
+/// alone, and the `--pending` count beside it, both taken from `flags`.
+fn leave_of(channel: &str, flags: &mut Flags) -> Result<Verb, String> {
+    let channel = channel_id(channel)?;
+    let pending = flags.pending.take();
+    let pending = pending.as_deref();
+    let confirmed = match flags.confirm.take().as_deref() {
+        None => false,
+        Some("leave") => true,
+        Some(_) => return Err("--confirm takes leave on channels leave".to_owned()),
+    };
+    if !confirmed && pending.is_some() {
+        return Err(PENDING_ALONE.to_owned());
+    }
+    // STATE.md: "the confirming run carries the count the person
+    // confirmed"; absent, the person confirmed none.
+    let told = pending.map_or(Ok(0), |n| {
+        n.parse::<u64>()
+            .map_err(|_| "--pending: not a count of posts".to_owned())
+    })?;
+    Ok(Verb::ChannelLeave {
+        channel,
+        confirm: confirmed.then_some(told),
+    })
+}
+
+/// `--pending` given anywhere but beside `channels leave`'s `--confirm
+/// leave`.
+const PENDING_ALONE: &str = "--pending applies to channels leave with --confirm leave only";
+
 /// `store discard`'s `--confirm`: the scope it names, if any.
 fn discard_scope(confirm: Option<&str>) -> Result<Option<DiscardScope>, String> {
     match confirm {
@@ -813,7 +925,10 @@ fn unused(flags: &Flags) -> Result<(), String> {
         return Err("--accept and --decline apply to proposals read only".to_owned());
     }
     if flags.confirm.is_some() {
-        return Err("--confirm applies to store discard and identities remove only".to_owned());
+        return Err(
+            "--confirm applies to store discard, identities remove and channels leave only"
+                .to_owned(),
+        );
     }
     if flags.photo.is_some() || flags.no_photo {
         return Err(
@@ -828,6 +943,9 @@ fn unused(flags: &Flags) -> Result<(), String> {
     }
     if flags.input || flags.consume {
         return Err("--input and --consume apply to listen only".to_owned());
+    }
+    if flags.pending.is_some() {
+        return Err(PENDING_ALONE.to_owned());
     }
     if flags.events.is_some() || flags.on.is_some() {
         return Err("--events and --conversation apply to listen only".to_owned());
@@ -1495,6 +1613,170 @@ mod tests {
             vec!["--profile", "p", "identities", "enable", "12D3KooWnot"],
         ] {
             assert!(run(&wrong).is_err(), "{wrong:?}");
+        }
+    }
+
+    /// `channels` takes `--endpoint` and `--json`, and nothing after it.
+    /// Mutation: `takes_endpoint` without `Channels` -- refused.
+    #[test]
+    fn channels_takes_an_endpoint_and_json() {
+        assert!(matches!(
+            run(&["--profile", "p", "channels", "--endpoint", "spare", "--json"]),
+            Ok(Command::Run {
+                verb: Verb::Channels,
+                json: true,
+                endpoint: Some(e),
+                ..
+            }) if e.to_string() == "spare"
+        ));
+        assert!(run(&["--profile", "p", "channels", "news"]).is_err());
+    }
+
+    /// `channels join` reads its channel as the Join page reads what was
+    /// typed: with or without one leading `#`, and with `--endpoint`.
+    /// Mutation: the id parsed by `ChannelId::parse` alone -- `#room` is
+    /// refused.
+    #[test]
+    fn channels_join_takes_an_id_with_or_without_its_hash() {
+        for text in ["room", "#room"] {
+            assert_eq!(
+                verb(&["--profile", "p", "channels", "join", text]),
+                Verb::ChannelJoin(ChannelId::parse("room").expect("valid")),
+                "{text}"
+            );
+        }
+        assert!(matches!(
+            run(&[
+                "--profile",
+                "p",
+                "channels",
+                "join",
+                "room",
+                "--endpoint",
+                "spare"
+            ]),
+            Ok(Command::Run {
+                endpoint: Some(_),
+                ..
+            })
+        ));
+    }
+
+    /// `channels leave` takes `--confirm leave` and no other value of it,
+    /// and `--endpoint`; `channels join` takes no `--confirm`. Mutation:
+    /// any `--confirm` value taken as leave.
+    #[test]
+    fn channels_leave_takes_confirm_leave_alone() {
+        let leave = |extra: &[&str]| {
+            let mut args = vec!["--profile", "p", "channels", "leave", "#news"];
+            args.extend_from_slice(extra);
+            run(&args)
+        };
+        let confirm = |extra: &[&str]| match leave(extra) {
+            Ok(Command::Run {
+                verb: Verb::ChannelLeave { confirm, .. },
+                ..
+            }) => Some(confirm),
+            _ => None,
+        };
+        assert_eq!(confirm(&[]), Some(None));
+        assert_eq!(confirm(&["--confirm", "leave"]), Some(Some(0)));
+        assert_eq!(
+            confirm(&["--confirm", "leave", "--pending", "3"]),
+            Some(Some(3))
+        );
+        assert_eq!(confirm(&["--endpoint", "spare", "--json"]), Some(None));
+        for wrong in [
+            &["--confirm", "yes"][..],
+            &["--confirm", "remove"],
+            &["--confirm"],
+        ] {
+            assert!(leave(wrong).is_err(), "{wrong:?}");
+        }
+    }
+
+    /// `--pending` is the count `--confirm leave` carries, and nothing
+    /// else's: alone, beside another verb, or not a count, it is a usage
+    /// error naming the flag and never repeating the value. Mutation:
+    /// `--pending` taken without `--confirm leave` -- the run leaves
+    /// nothing either way, and the person is told nothing wrong.
+    #[test]
+    fn pending_goes_with_confirm_leave_alone_and_is_never_echoed() {
+        for args in [
+            &[
+                "--profile",
+                "p",
+                "channels",
+                "leave",
+                "news",
+                "--pending",
+                "2",
+            ][..],
+            &["--profile", "p", "channels", "--pending", "2"],
+            &[
+                "--profile",
+                "p",
+                "channels",
+                "join",
+                "news",
+                "--pending",
+                "2",
+            ],
+        ] {
+            let why = run(args).expect_err("refused");
+            assert!(why.contains("--pending applies to"), "{args:?}: {why}");
+        }
+        let why = run(&[
+            "--profile",
+            "p",
+            "channels",
+            "leave",
+            "news",
+            "--confirm",
+            "leave",
+            "--pending",
+            "twelve7",
+        ])
+        .expect_err("not a count");
+        assert!(why.contains("--pending"), "{why}");
+        assert!(!why.contains("twelve7"), "{why}");
+        assert!(
+            run(&[
+                "--profile",
+                "p",
+                "channels",
+                "join",
+                "news",
+                "--confirm",
+                "leave"
+            ])
+            .is_err()
+        );
+    }
+
+    /// cli.rs's rule, which a channel ID must keep too: a usage error
+    /// never repeats what was typed. A bad id names the rule and, where
+    /// there is one, the place; never the id nor the character.
+    /// Mutation: the refusal quoting the character (`IdProblem::Char`'s
+    /// `char`) -- the `é` is printed.
+    #[test]
+    fn a_bad_channel_id_names_the_rule_and_the_place_and_never_the_id() {
+        let long = "a".repeat(129);
+        for (text, said) in [
+            ("ro om", "character 3 is a space"),
+            ("roé", "character 3 is not allowed"),
+            ("ro!m", "character 3 is not allowed"),
+            ("_room", "first character"),
+            ("#", "empty"),
+            (long.as_str(), "129 characters, more than 128"),
+        ] {
+            let why = run(&["--profile", "p", "channels", "join", text]).expect_err(text);
+            assert!(why.contains(said), "{text}: {why}");
+            assert!(
+                !why.contains(text.trim_start_matches('#')) || text == "#",
+                "{text}: {why}"
+            );
+            assert!(!why.contains('é') && !why.contains('!'), "{text}: {why}");
         }
     }
 

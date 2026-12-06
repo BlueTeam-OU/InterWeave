@@ -139,6 +139,19 @@ pub(crate) struct Script {
     pub(crate) trust_room: Option<usize>,
     /// The profile, whose key paths an add reads.
     pub(crate) paths: Option<ProfilePaths>,
+    /// Every join a session leasing an endpoint asked, in order. Kept
+    /// apart from `steps`, which tests compare whole.
+    pub(crate) joins: Vec<(EndpointId, ChannelId)>,
+    /// Every leave a session leasing an endpoint asked, in order.
+    pub(crate) leaves: Vec<(EndpointId, ChannelId)>,
+    /// Every broadcast a session leasing an endpoint asked, in order.
+    pub(crate) broadcasts: Vec<(EndpointId, ChannelId)>,
+    /// Joins of these channels are refused, as the runtime refuses a
+    /// full subscription table.
+    pub(crate) refuse_joins: BTreeSet<ChannelId>,
+    /// Joins of these channels are made on the node and answered only
+    /// once their gate opens; a gate never opened is an answer lost.
+    pub(crate) held_joins: BTreeMap<ChannelId, Arc<AtomicBool>>,
 }
 
 #[derive(Clone, Default)]
@@ -215,10 +228,30 @@ impl DataSessionPort for Session {
     }
 
     async fn join(&self, channel: ChannelId) -> Result<(), TransportError> {
-        self.inner.join(channel).await
+        let (refused, gate) = self.log.with(|s| {
+            if let Some(endpoint) = &self.endpoint {
+                s.joins.push((endpoint.clone(), channel.clone()));
+            }
+            (
+                s.refuse_joins.contains(&channel),
+                s.held_joins.get(&channel).cloned(),
+            )
+        });
+        if refused {
+            return Err(TransportError::Overloaded);
+        }
+        self.inner.join(channel).await?;
+        if let Some(gate) = gate {
+            answer(Reply::Gated(gate, ())).await;
+        }
+        Ok(())
     }
 
     async fn leave(&self, channel: ChannelId) -> Result<(), TransportError> {
+        if let Some(endpoint) = &self.endpoint {
+            self.log
+                .with(|s| s.leaves.push((endpoint.clone(), channel.clone())));
+        }
         self.inner.leave(channel).await
     }
 
@@ -227,6 +260,10 @@ impl DataSessionPort for Session {
         channel: ChannelId,
         message: BroadcastMessageV1,
     ) -> Result<(), TransportError> {
+        if let Some(endpoint) = &self.endpoint {
+            self.log
+                .with(|s| s.broadcasts.push((endpoint.clone(), channel.clone())));
+        }
         self.inner.broadcast(channel, message).await
     }
 
@@ -793,6 +830,83 @@ impl Device {
         .await
         .expect("delivered");
         drop(from.close().await);
+    }
+}
+
+impl Device {
+    /// A text post from the peer to `channel`, the peer's session joining
+    /// it first (the fake publishes only to a joined channel).
+    pub(crate) async fn publish(&self, channel: &ChannelId, n: u8) {
+        let from = self
+            .peer
+            .open(
+                SessionRequest::new(
+                    "raw",
+                    Some(human()),
+                    [DataCapability::Commands, DataCapability::Events],
+                )
+                .expect("bounds"),
+            )
+            .await
+            .expect("leases");
+        from.join(channel.clone()).await.expect("the peer joins");
+        let id = format!("{n:032x}");
+        from.broadcast(
+            channel.clone(),
+            BroadcastMessageV1 {
+                message_id: MessageId::from_bytes([n; 16]),
+                sent_at_ms: 0,
+                payload: Payload::at_ceiling(
+                    Some(
+                        MediaType::parse("application/vnd.interweave-human-chat+json;v=2")
+                            .expect("media"),
+                    ),
+                    format!(r#"{{"v":2,"kind":"text","app_message_id":"{id}","text":"post"}}"#)
+                        .into_bytes(),
+                )
+                .expect("bounds"),
+            },
+        )
+        .await
+        .expect("published");
+        drop(from.close().await);
+    }
+
+    /// `endpoint`'s unread messages of `channel`.
+    pub(crate) fn unread_in(&self, endpoint: &EndpointId, channel: &ChannelId) -> u64 {
+        self.open(StoreOptions::default())
+            .handle_speaking_as(endpoint.clone())
+            .unread_counts()
+            .expect("counts")
+            .iter()
+            .filter(|c| {
+                c.conversation
+                    == interweave_human_store::StoreConversation::Channel(channel.clone())
+            })
+            .map(|c| c.unread)
+            .sum()
+    }
+
+    /// `endpoint`'s stored joins, by channel.
+    pub(crate) fn joined(&self, endpoint: &EndpointId) -> Vec<ChannelId> {
+        self.open(StoreOptions::default())
+            .handle_speaking_as(endpoint.clone())
+            .channel_joins()
+            .expect("the joins read")
+            .into_iter()
+            .map(|j| j.channel)
+            .collect()
+    }
+
+    /// The joins asked by sessions leasing `endpoint`, in order.
+    pub(crate) fn joins_of(&self, endpoint: &EndpointId) -> Vec<ChannelId> {
+        self.log.with(|s| {
+            s.joins
+                .iter()
+                .filter(|(e, _)| e == endpoint)
+                .map(|(_, c)| c.clone())
+                .collect()
+        })
     }
 }
 
