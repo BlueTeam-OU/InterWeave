@@ -717,7 +717,8 @@ already knows**:
   of that record has ended in this run of the app with the record
   kept, for as long as no list read since has held the new identity.
   During that exception only Replace and the next open settle the
-  record, and a reconnection does not end the exception. It ends once
+  record, and a reconnection whose list still lacks the new identity
+does not end the exception. It ends once
   a settle ends with the new identity added or a list holds the new
   identity, so a later removal outside the app is seen by the next
   list moment: when no action is pressed, at most one add is sent each
@@ -1414,8 +1415,10 @@ is off, although no Undo is offered. Where the snackbar is still
 showing when a later settle starts (Replace pressed, or another list
 moment), the snackbar
 and its Undo are withdrawn when the settle starts, as §5.3 withdraws
-them when the step starts (Q12). Either way focus stays where it was
-(§8). The way back is the overflow's Turn on, which is offered again
+them when the step starts (Q12). Nothing in the snackbar takes focus,
+so its going moves none: a settle started at a list moment leaves
+focus where it was, and one started by Replace moves it as §8's row
+for Replace pressed says (§8). The way back is the overflow's Turn on, which is offered again
 however the settle ends: as below for `added`, `unchanged` and a kept
 record, and after `refused` as cards §5.2 offers it on any identity
 that is off (rust-ui-dev-02's QUESTIONs 01a2447e-469d and
@@ -1550,7 +1553,7 @@ be used" (not on a partly removed identity's row, §4.2). §4.3's sheet: title, 
 | Replace pressed while a record names the old identity (§5.3, settling), and not refused before the settle starts (the row above) | the block's progress line, as while `KeyReplacing` shows; then, for a finished first identity's record (second mark set, §5.4), as the row for that record's settle below; otherwise as `added`/`unchanged` (the `KeyReplaceUnfinished` row below), `refused` (as "the replacement failed") or kept (the next row) | keyboard; screen reader announces `KeyReplacing` once |
 | a settle started by Replace ended with the record kept | `KeyReplaceUnknown`, announced by being focused, not again; it is placed under the actions, so Shift+Tab reaches Replace and Tab the page's next control | keyboard; screen reader |
 | a settle of a finished first identity's record (second mark set, §5.4) ends | Started by Replace and ended with the record kept: `KeyReplacedByUnknown`, announced by being focused, not again; Shift+Tab reaches Replace and Tab the page's next control, as the row above. Started by Replace and ended `added` or `unchanged`: `KeyReplacedBy`, announced by being focused, not again, and not a Tab stop once focus leaves it; `KeyReplacedBy` sits above the block's actions (§5.4), so Shift+Tab reaches the `KeyDirUnsafePath` line where it is shown, else the page's control before the block, and Tab reaches Try again where the block draws it, else the page's next control. Started by Replace and ended `refused`: Replace, which the block draws again, announced by its name only, with no line saying that anything failed (`STATE.md` A 2026-12-04: the person is not told that a replacement failed). Started at the app's open, however it ended: as the row for the page opened while such a settle runs. Started at another list moment: as the next row | keyboard; screen reader |
-| a settle started by a list moment other than the app's start (§5.3: a record that names the first identity) ends while the old identity's page is open | focus stays where it was, and the page shows what the settle left; the line the settle leaves is read in order, not focused | keyboard |
+| a settle started by a list moment other than the app's open (§5.3: a record that names the first identity) ends while the old identity's page is open | focus stays where it was, and the page shows what the settle left; the line the settle leaves is read in order, not focused | keyboard |
 | the old identity's page opened while a settle at the app's open runs | the page title, as §4.1; the progress line is read in order and announced once when the settle ends, with the line it ends on | keyboard; screen reader |
 | the old identity's page with `KeyReplaceNewKeyMissing` opened, or Finish replacing pressed and ended in it | the page title when opened; after Finish replacing, `KeyReplaceNewKeyMissing`, announced by being focused, not again; Tab reaches Open {new} after it | keyboard; screen reader |
 | Open {new} pressed | the new identity's page title, as §4.1; `KeyReplaceNewRemove` read in order, then the page's controls; Back returns to the old identity's page, focus on Open {new} | keyboard |
