@@ -8784,6 +8784,43 @@ no loss of what the others hold. Whether the limit rises, or a session
 comes to carry several leases, is a decision for the first report of a
 person who meets it, on the embedded runtime as on the daemon.
 
+A second limit carried by name, ruled 2026-12-06 for
+p2p-network-dev-02 (their QUESTION 01a24d76-1f6b; architect-cto's
+REPLIES 01a24d7a-b8b8 and 01a24d7e-e48b, the owner's word of that day
+leaving the question to architect-cto): a pending row removed from the
+store behind a live client stays in that client's view as it last
+showed it until the process ends. A pending row leaves the store by
+three statements: the delete that each terminal settle and each cancel
+runs (`apply_outbound_durability`, `crates/human/store/src/store.rs`),
+a Leave's delete of the identity's pending posts to the channel
+(`leave_channel`, `crates/human/store/src/store/channel_joins.rs`) and
+the rows' delete of an identity's Remove (`delete_identity_rows`,
+`crates/human/store/src/store/identity_rows.rs`). Where another holder
+of the store ran one of them, the client's retry pass, coming to the
+row as its conversation's head, reads it by id, finds none and marks
+it gone (`retry_due`, `crates/human/transport-client/src/client.rs`).
+From there the row is not attempted again, holds nothing behind it in
+its conversation
+(`a_head_gone_from_the_store_holds_nothing_behind_it`), and is left
+out of the count the Remove dialog tells as may have reached unless an
+attempt of it is on the wire (`may_have_reached_count`). No event
+follows the mark, so the view goes on showing Sending or Unconfirmed
+for a row nothing sends; the next start of the client reads its rows
+from the store and does not list it. That is the limit, not a
+behaviour ruled correct. `Cancelled` is not told for such a row: the
+client holds neither that the person cancelled it, the other holder
+having perhaps settled it as Accepted or Published, nor what the
+remover knew of its reach. A terminal status that says removed
+elsewhere, with no claim of a cancel or of reach, is the shape if this
+is built. It is a `client-api` change with a label and a design, and
+it waits on two live processes of the client on one store being a
+state the client reflects, which no accepted text makes it
+(`STATE.md`, "One client process, several identities"; ADR-0061's
+history, the note of 2026-11-26 (iii), on what a second process holds
+open) and which is not decided before this stage closes. As this was
+written the Leave route was traced from the code, and no run had two
+processes of the client on one store.
+
 **2026-11-26 (iii), the first identity's seed is asked at each trust
 connection, and the Add gate is each client's own.** Ruled for
 rust-ui-dev-02 (their QUESTION 01a218c8-1a2e; architect-cto's REPLY
