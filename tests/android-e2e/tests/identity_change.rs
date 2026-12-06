@@ -319,6 +319,141 @@ fn turn_off_on_the_phone_writes_enabled_and_the_first_stays_in_front_across_a_st
     );
 }
 
+// --- the case: Replace with a new identity -----------------------------
+
+/// identity-key acceptance 21 to 23 for an ADDED identity on a phone
+/// (plan section 30, the Android replacement): an added identity whose
+/// key file is removed (`run-as rm`, then a process death so the start
+/// reads it "missing") offers `own-key-replace` on its page. Pressed, the
+/// dialog opens with focus on `id-replace-cancel`, and Enter there
+/// cancels, focus back on `own-key-replace`. Pressed again and
+/// confirmed, the replacement runs (`identity change: replace running`)
+/// and ends (`identity change: replaced`) on the new identity's page,
+/// focus on `own-key-replaced`, the new identity in front at the old
+/// one's held place. On the phone's files: the runtime's audit records
+/// an `admin.endpoints.add` of one new id answered `added` and an
+/// `admin.endpoints.remove` of the old id answered `removed`; the
+/// overlay lists the new identity and not the old, a key file is at the
+/// new id's place and none at the old's. After a process death the new
+/// identity's page does not show `own-key-replaced` (acceptance 23,
+/// "after a restart, `KeyReplaced` is not shown"). The new identity is
+/// then Removed, leaving the phone as found, and last the Keystore holds
+/// no alias of either (reading it restarts the app).
+///
+/// What this does NOT prove: the conversations, contacts and trust the
+/// old identity carried and the share-again list (no peer here;
+/// app-core's `an_added_identity_is_replaced_whole` and the desktop's
+/// window test); a replacement cut short on the phone (acceptance 24:
+/// one stop, after step 1, over the embedded host in android-platform's
+/// `tests/replacing.rs`; every cut point over app-core's scripted device
+/// in `a_cut_after_each_point_leaves_what_the_next_start_reads`); the
+/// first identity's replacement, a case of
+/// its own; what a screen reader reads (Android's screen-reader checks
+/// are blocked, identity-key §8).
+#[test]
+#[ignore = "a phone with the debug APK and an identity as default, ANDROID_SERIAL and INTERWEAVE_ANDROID_INSTRUMENTATION naming it; Creates an identity, Replaces it and Removes the new one"]
+fn replace_on_the_phone_makes_one_new_identity_and_takes_the_old_ones_key_and_entry() {
+    let mut s = screens();
+    let before = disk();
+    assert_consistent(&before, "before the case");
+    let base = 1 + before.added.len();
+    let first = first_identity();
+    assert!(
+        overlay_default(&run_as_cat(OVERLAY)).is_ok_and(|d| default_is_first(&d, &first)),
+        "the case starts from a phone whose default is the first identity"
+    );
+
+    passed(&s.launch(PATIENCE), &s);
+    passed(&s.open_identities_page(PATIENCE), &s);
+    let old = create_identity(&mut s, "rplc", &held_ids());
+    let old_file = format!("{KEY_DIR}/{old}.key");
+    run_as(&["rm", &old_file]);
+    assert!(
+        !key_file_ids(&run_as_ls(KEY_DIR)).contains(&old),
+        "the old key file is gone"
+    );
+    // A process death: the start reads the key "missing".
+    passed(&s.launch(PATIENCE), &s);
+    passed(&s.open_identities_page(PATIENCE), &s);
+    open_row(&mut s, base);
+
+    // Acceptance 22: the dialog opens on Cancel, and Enter cancels.
+    passed(
+        &s.press_control("own-key-replace", &["focus=id-replace-cancel"], PATIENCE),
+        &s,
+    );
+    assert_eq!(s.focus(), "id-replace-cancel", "the dialog's first focus");
+    passed(
+        &s.press_control("id-replace-cancel", &["focus=own-key-replace"], PATIENCE),
+        &s,
+    );
+
+    let known = held_ids();
+    let replaced = count(&s, "identity change: replaced");
+    passed(
+        &s.press_control("own-key-replace", &["focus=id-replace-cancel"], PATIENCE),
+        &s,
+    );
+    passed(&s.press_control("id-replace-confirm", &[], LONG), &s);
+    wait_count(&mut s, "identity change: replaced", replaced + 1, LONG);
+    until("focus on KeyReplaced", LONG, || {
+        refresh(&mut s);
+        s.focus() == "own-key-replaced"
+    });
+    assert!(
+        count(&s, "identity change: replace running") > 0,
+        "the run was told: {:?}",
+        s.app_log()
+    );
+    let (new, added) = s
+        .app_log()
+        .iter()
+        .filter_map(|l| audit_record(l, "admin.endpoints.add"))
+        .find(|(id, _)| !known.contains(id))
+        .expect("the replacement's add of a new id");
+    assert_eq!(added, "added", "the add's outcome: {:?}", s.app_log());
+    let removed = until_some("the old identity's remove", LONG, || {
+        refresh(&mut s);
+        s.app_log()
+            .iter()
+            .find_map(|l| audit_record(l, "admin.endpoints.remove").filter(|(e, _)| *e == old))
+    });
+    assert_eq!(removed.1, "removed", "the remove: {:?}", s.app_log());
+    passed(&s.front_is(base, PATIENCE), &s);
+
+    let after = disk();
+    assert_consistent(&after, "after the replacement");
+    let mut expected = before.added.clone();
+    expected.insert(new.clone());
+    assert_eq!(after.added, expected, "the new listed, the old not");
+
+    // Acceptance 23: after a restart `KeyReplaced` is not shown.
+    passed(&s.launch(PATIENCE), &s);
+    passed(&s.open_identities_page(PATIENCE), &s);
+    open_row(&mut s, base);
+    let ring = s.tab_cycle(40);
+    passed(&ring, &s);
+    assert!(
+        !cycle_of(&ring).contains(&"own-key-replaced"),
+        "KeyReplaced after a restart: {:?}",
+        cycle_of(&ring)
+    );
+
+    to_list(&mut s);
+    remove_from_list(&mut s, base, &new);
+    assert_eq!(disk(), before, "the phone is as it was found");
+
+    // Last: reading the Keystore restarts the app.
+    let aliases = keystore_aliases();
+    for id in [&old, &new] {
+        let mine = alias_of(id);
+        assert!(
+            !aliases.iter().any(|(a, _)| *a == mine),
+            "the Keystore still holds {mine:?}: {aliases:?}"
+        );
+    }
+}
+
 // --- the cases: notices ------------------------------------------------
 
 /// Acceptance 16, the posted records. With the first identity A and
