@@ -15,7 +15,7 @@ use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
 
 use interweave_human_chat_protocol::{HumanChatV2, MessageKind};
-use interweave_human_store::{HumanStore, StoreOptions};
+use interweave_human_store::{HumanStore, Left, StoreOptions};
 use interweave_human_transport_client::{
     ClientConfig, ClientEvent, Connectivity, Destination, FirstSeed, Inbound, NodePeer, Origin,
     OutboundStatus, Received, SendError, SendProblem, SessionProblem, SessionState,
@@ -1852,6 +1852,243 @@ async fn a_head_that_no_longer_reads_holds_only_its_conversation() {
         raw_direct_ids(&held).await.len(),
         1,
         "the other conversation went"
+    );
+}
+
+/// A row removed from the store behind the facade is no longer one that
+/// may have reached: the retry pass that reads it gone stops counting it,
+/// while the other row, attempted and unanswered the same way, stays
+/// counted (the control: the count is live, not zero for every row).
+/// Mutation: the count taking `may_have_reached` alone -- the gone row is
+/// still counted, 2 where 1 is read after the delete.
+#[tokio::test]
+async fn a_row_gone_from_the_store_is_not_counted_as_may_have_reached() {
+    let dir = common::private_tempdir();
+    let path = dir.path().join("state").join("human.sqlite3");
+    let (mut sender, a, b, held) = on_file(&path).await;
+    // `Timeout` may follow a request that left (`may_have_reached`).
+    a.inject_send(TransportError::Timeout);
+    a.inject_send(TransportError::Timeout);
+    // The peer's default, and its `human` endpoint: two conversations.
+    sender
+        .send(to(b.peer()), &envelope("removed"), 0)
+        .await
+        .expect("row");
+    let kept = sender
+        .send(
+            Destination::Direct {
+                peer: b.peer().clone(),
+                endpoint: Some(human()),
+            },
+            &envelope("kept"),
+            0,
+        )
+        .await
+        .expect("row");
+    // One attempt per peer at a time: the first tick sends the default's,
+    // the next the named one's; both time out.
+    sender.tick(0).await;
+    sender.tick(1).await;
+    assert!(raw_direct_ids(&held).await.is_empty(), "both timed out");
+    assert_eq!(sender.may_have_reached_count(), 2, "control: both counted");
+    let removed = rusqlite::Connection::open(&path)
+        .expect("raw")
+        .execute(
+            "DELETE FROM pending_outbound
+              WHERE row_id = (SELECT MIN(row_id) FROM pending_outbound)",
+            [],
+        )
+        .expect("delete");
+    assert_eq!(removed, 1);
+    assert_eq!(
+        sender.may_have_reached_count(),
+        2,
+        "nothing has read the store since: the delete is not yet known"
+    );
+    // The pass reads the removed head gone, and attempts the other row
+    // again, which times out again.
+    a.inject_send(TransportError::Timeout);
+    sender.tick(100_000).await;
+    sender.tick(100_001).await;
+    assert!(raw_direct_ids(&held).await.is_empty(), "none delivered");
+    assert_eq!(
+        sender.may_have_reached_count(),
+        1,
+        "the gone row is not counted; the other still is"
+    );
+    assert!(
+        matches!(
+            events(&mut sender)
+                .into_iter()
+                .filter_map(|e| match e {
+                    ClientEvent::Outbound(u) if u.row == kept => Some(u.status),
+                    _ => None,
+                })
+                .next_back(),
+            Some(OutboundStatus::Unconfirmed { .. })
+        ),
+        "the counted row is the kept one, unconfirmed"
+    );
+}
+
+/// A binding whose sessions answer a broadcast `Timeout`, as a post whose
+/// outcome the session cannot say: a channel post the fake would
+/// otherwise publish and settle.
+struct BroadcastTimesOut(FakeNode);
+
+struct BroadcastTimesOutSession(interweave_local_client_fake::FakeSession);
+
+impl DataSessionBinding for BroadcastTimesOut {
+    type Session = BroadcastTimesOutSession;
+
+    async fn open(
+        &self,
+        request: SessionRequest,
+    ) -> Result<BroadcastTimesOutSession, TransportError> {
+        Ok(BroadcastTimesOutSession(self.0.open(request).await?))
+    }
+}
+
+impl DataSessionPort for BroadcastTimesOutSession {
+    fn session(&self) -> &interweave_local_client_api::LocalDataSession {
+        self.0.session()
+    }
+
+    async fn join(&self, channel: ChannelId) -> Result<(), TransportError> {
+        self.0.join(channel).await
+    }
+
+    async fn leave(&self, channel: ChannelId) -> Result<(), TransportError> {
+        self.0.leave(channel).await
+    }
+
+    fn broadcast(
+        &self,
+        _channel: ChannelId,
+        _message: BroadcastMessageV1,
+    ) -> impl std::future::Future<Output = Result<(), TransportError>> {
+        std::future::ready(Err(TransportError::Timeout))
+    }
+
+    async fn send_direct(
+        &self,
+        destination: DirectDestination,
+        message_id: MessageId,
+        payload: Payload,
+    ) -> Result<EndpointId, TransportError> {
+        self.0.send_direct(destination, message_id, payload).await
+    }
+
+    async fn events(&self, max: usize) -> Result<Vec<SessionEvent>, TransportError> {
+        self.0.events(max).await
+    }
+
+    async fn ready(&self) -> Result<(), TransportError> {
+        self.0.ready().await
+    }
+
+    async fn query_endpoints(
+        &self,
+        peer: TransportIdentity,
+    ) -> Result<interweave_transport_api::EndpointDirectoryV1, TransportError> {
+        self.0.query_endpoints(peer).await
+    }
+
+    async fn close(self) -> Result<Vec<SessionEvent>, interweave_local_client_api::CloseError> {
+        self.0.close().await
+    }
+}
+
+/// A channel's Leave made through another handle on the store file --
+/// another process of the same identity -- deletes this client's pending
+/// post to it: the post is no longer counted as one that may have
+/// reached once a retry pass reads it gone, and a direct row of the same
+/// client, unanswered the same way, stays counted.
+/// Mutation: the count taking `may_have_reached` alone -- the removed
+/// post is still counted, 2 where 1 is read after the Leave.
+#[tokio::test]
+async fn a_row_a_leave_through_another_handle_removed_is_not_counted() {
+    let dir = common::private_tempdir();
+    let path = dir.path().join("state").join("human.sqlite3");
+    let open = || {
+        HumanStore::open(
+            &path,
+            &interweave_test_support::endpoint_keys::endpoint_id("human"),
+            StoreOptions::default(),
+        )
+        .expect("store")
+        .speaking_as(agent())
+    };
+    let (a, b) = FakeNetwork::pair(node_config(), node_config());
+    let held = raw(&b, Some(human())).await;
+    let mut sender = TransportClient::new(
+        BroadcastTimesOut(a.clone()),
+        a.clone(),
+        open(),
+        ClientConfig {
+            client_kind: "human-client".to_owned(),
+            endpoints: vec![agent()],
+            channels: vec![room()],
+            max_payload_bytes: LIMIT,
+        },
+        wall(),
+        0,
+    )
+    .expect("pending rows read");
+    sender.tick(0).await;
+    assert!(matches!(sender.session_state(), SessionState::Ready { .. }));
+    a.inject_send(TransportError::Timeout);
+    sender
+        .send(Destination::Broadcast(room()), &envelope("post"), 0)
+        .await
+        .expect("row");
+    let direct = sender
+        .send(to(b.peer()), &envelope("direct"), 0)
+        .await
+        .expect("row");
+    // A channel and a peer are different conversations: one pass sends
+    // both.
+    sender.tick(0).await;
+    sender.tick(1).await;
+    assert!(
+        raw_direct_ids(&held).await.is_empty(),
+        "the direct timed out"
+    );
+    assert_eq!(sender.may_have_reached_count(), 2, "control: both counted");
+
+    // The other process: the identity joined the channel there, and
+    // leaves it, as the person confirmed one pending post.
+    let mut other = open();
+    other.add_channel_join(&room(), 0).expect("join row");
+    let left = other.leave_channel(&room(), 1).expect("left");
+    assert!(
+        matches!(&left, Left::Done { cancelled } if cancelled.len() == 1),
+        "the Leave deleted the post: {left:?}"
+    );
+    assert_eq!(
+        sender.may_have_reached_count(),
+        2,
+        "nothing has read the store since: the Leave is not yet known"
+    );
+    a.inject_send(TransportError::Timeout);
+    sender.tick(100_000).await;
+    sender.tick(100_001).await;
+    assert_eq!(
+        sender.may_have_reached_count(),
+        1,
+        "the removed post is not counted; the direct row still is"
+    );
+    assert!(
+        matches!(
+            std::iter::from_fn(|| sender.next_event())
+                .filter_map(|e| match e {
+                    ClientEvent::Outbound(u) if u.row == direct => Some(u.status),
+                    _ => None,
+                })
+                .last(),
+            Some(OutboundStatus::Unconfirmed { .. })
+        ),
+        "the counted row is the direct one, unconfirmed"
     );
 }
 
