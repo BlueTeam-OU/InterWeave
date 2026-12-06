@@ -235,8 +235,9 @@ pub enum HoldRefused {
     Pending,
     /// As many identities are held as a client holds ([`IDENTITY_CAP`]).
     OverBound,
-    /// The store could not be read: the pending-add record, or the
-    /// pending rows a new client reads at construction.
+    /// The store could not be read: the pending-add record, the pending
+    /// rows a new client reads at construction, or the identity's stored
+    /// joins.
     Store(StoreError),
 }
 
