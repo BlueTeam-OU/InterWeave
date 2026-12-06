@@ -346,15 +346,17 @@ that is a first identity made at onboarding whose card page has not
 been saved since (#851's phone run, QUESTION 01a24d57-073c). Such a
 page shows the block with `KeyNoNewKey` and no action, as part 1 does,
 and, where the page allows Save, a line in Replace's place saying
-that a saved name brings it (`KeyReplaceNeedsName`, 2026-12-07,
+that a saved name brings Replace (`KeyReplaceNeedsName`, 2026-12-07,
 j258): text, not a stop of its own, after `KeyNoNewKey`, or after Try
-again for "temporarily unusable", where Replace would be. It shows
-exactly where the card has no name and this client would offer
-Replace on this page if it had one, and a saved name replaces it with
-Replace (focus stays on Save, which the person just pressed): Replace held back because the client cannot yet
-finish a replacement (below) shows no such line, nor does a page in
-the span of a Remove, where Save is not allowed. Without it the page
-reads as a dead end while a Save is the way on, as the share sheet's
+again for "temporarily unusable", where Replace would be. The line
+shows exactly where the card has no name and this client would offer
+Replace on this page if the card had a name. Once a name is saved,
+Replace takes the line's place, and focus stays on Save, which the
+person just pressed. Where Replace is held back because the client
+cannot yet finish a replacement (below), the page shows no such line,
+and a page in the span of a Remove, where Save is not allowed, shows
+none either. Without the line, the page reads as a dead end while a
+Save is the way on, as the share sheet's
 `ShareCardNoName` already says for sharing (cards §5.3); the
 consistency and the visible way on (heuristics 4 and 1) are the
 evidence, and no person has been watched on this page. Once the
@@ -1561,7 +1563,7 @@ be used" (not on a partly removed identity's row, §4.2). §4.3's sheet: title, 
 | §4.1 opened | the page title (focusable heading), as cards §9's table for Your card | keyboard |
 | the share sheet opens in this state | Open your card (cards §9's "Share, else Add your name" has neither here) | keyboard |
 | §4.1, a kind with `KeyNoNewKey` | the page title, as above; `KeyNoNewKey` is text, read in order, not a stop of its own; Tab from the block goes to Replace with a new identity where §5.1 offers it, otherwise to the page's next control | keyboard; desktop screen reader reads it once, after `KeyCannotShare` |
-| §4.1 with `KeyReplaceNeedsName` (§5.1, a page whose card has no name) | the page title, as above; `KeyReplaceNeedsName` is text, read in order after `KeyNoNewKey` (after Try again for "temporarily unusable"), not a stop of its own; Tab from the block goes to the page's next control. After a Save of a name, focus stays on Save and Replace takes the line's place as a stop of the block, as the row above says | keyboard; desktop screen reader reads it once, after `KeyNoNewKey` |
+| §4.1 with `KeyReplaceNeedsName` (§5.1, a page whose card has no name) | the page title, as above; `KeyReplaceNeedsName` is text, read in order after `KeyNoNewKey` (after Try again for "temporarily unusable"), not a stop of its own; Tab from the block goes to the page's next control. After a Save of a name, focus stays on Save and Replace takes the line's place as a stop of the block, as the row above says | keyboard; desktop screen reader reads it once, after `KeyNoNewKey` (after Try again for "temporarily unusable") |
 | Replace with a new identity pressed | the dialog's Cancel | keyboard; screen reader reads the title, then the body in §5.2's order |
 | the dialog cancelled (Cancel, Back, Escape, scrim) | Replace with a new identity | keyboard |
 | Replace confirmed, while `KeyReplacing` shows | the block's progress line (the button that held focus is gone) | keyboard; screen reader announces `KeyReplacing` once |
@@ -2500,7 +2502,7 @@ count.
 | `KeyNewPending` | *retired* In some conversations, your card has not reached the contact yet. If InterWeave has not sent the card yet, making a new key cancels it. If InterWeave has already sent the card, it cannot be canceled, and the contact may still receive it with the old key. | §5.1, only when this identity has own-card rows not yet Accepted by remote transport; must not promise a cancellation the client cannot make (review round 3, F11) |
 | `KeyNotNowAgain` (changed 2026-11-23) | InterWeave still could not use this identity's key. | §6, after Try again under "temporarily unusable" or "key folder not safe" refused with the same kind; must be true when no key file is there (a loose folder that holds none, a file where the folder should be), so not "the key", as if one were found; must not repeat the folder's state, which the reason line above says |
 | `KeyReplace` | *proposed:* Replace with a new identity | §5.1 action; must name the result, a new identity, not a new key |
-| `KeyReplaceNeedsName` | *proposed:* To replace this identity with a new one, first save a name for this card. | §5.1, in Replace's place on a page whose card has no name, only where Replace would otherwise be offered and Save is allowed (2026-12-07, j258); must say that a saved name is what brings Replace, so the person does not read `KeyNoNewKey` as the end; must name the card's name as the thing to save, as `ShareCardNoName` does for sharing; must not promise that Replace makes a new key, nor name a time |
+| `KeyReplaceNeedsName` | *proposed:* To replace this identity with a new identity, first save a name for this card. | §5.1, in Replace's place on a page whose card has no name, only where Replace would otherwise be offered and Save is allowed (2026-12-07, j258); must say that a saved name is what brings Replace, so the person does not read `KeyNoNewKey` as the end; must name the card's name as the thing to save, as `ShareCardNoName` does for sharing; must not promise that Replace makes a new key, nor name a time |
 | `KeyReplaceTitle` | *proposed:* Replace {identity} with a new identity? | §5.2 title |
 | `KeyReplaceBody` | *proposed (a sentence taken out of the final text):* InterWeave makes a new identity with this card's name and photo. To your contacts, the new identity is a different identity from {identity}, and they get the new identity's card only when you share that card with them. | §5.2, every case; must say: a new identity with the same name and photo; contacts see a different identity, and get its card only after a share. Says nothing of messages sent to the old identity, which the case's own line says (`IdentityRemoveLoses` for an added identity, `KeyReplaceTurnsOff` for the first), since for the first identity they stop only while it is off (ADR-0067 decision 5, A 2026-12-03). Never "key change"; never that contacts cannot see the new identity before a share, since a trusted peer's directory shows it once advertised (REPLY 01a20525) |
 | `KeyReplaceCarries` | The new identity trusts the people that {identity} trusts and gets a copy of the contacts of {identity}. Nothing is sent to these people. | §5.2, every case, after `KeyReplaceBody`; must say both copies, that they are the new identity's, and that nobody is told (Q-trust, Q-carry) |
