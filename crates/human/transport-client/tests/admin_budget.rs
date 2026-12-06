@@ -1505,8 +1505,9 @@ async fn a_later_status_read_lands_behind_a_parked_close_that_never_answers() {
         );
     }
     assert!(
-        daemon.count.closes.load(Ordering::SeqCst) >= 2,
-        "the premise: the later read's close parked too"
+        daemon.count.closes.load(Ordering::SeqCst) >= 3,
+        "the premise: the later read's close was asked too, after the \
+         assertion's and the first read's"
     );
 }
 
