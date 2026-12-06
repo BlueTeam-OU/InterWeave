@@ -648,8 +648,8 @@ impl Root {
             // (`service.rs`, `Roster::adding`): every model made, at an
             // attach and at each change of the running state, can add
             // and carries the pages behind the front
-            // (`ViewSide::adding`), and Remove and Make default, which
-            // the same roster carries out (`Roster::change`,
+            // (`ViewSide::adding`), and the identity acts, which the
+            // same roster carries out (`Roster::change`,
             // `ViewSide::changing`).
             .adding()
             .changing(),
@@ -824,14 +824,28 @@ impl Root {
             log("an identity add found no running network service");
         }
         // After the form's acts, as the desktop's pump takes them: what
-        // changes an identity (the Remove dialog, Remove, Make default),
-        // stamped by the hub with the press's moment. One no facade took
-        // is dropped, said below by class.
+        // changes an identity (app-core's `IdentityAct`), stamped by the
+        // hub with the press's moment. One no facade took is dropped,
+        // said by class. The acts the turn itself makes (a channel's
+        // Leave) the rules' turn hands over after its commands, in this
+        // same turn.
         let _ = self
             .side
             .take_identity_change_acts(|act| hub.identity_act(act));
         let held = crate::onboard::held_start().is_some();
-        let turned = rules().turn(&mut self.side, held, opened, now);
+        let turned = rules().turn(
+            &mut self.side,
+            held,
+            opened,
+            now,
+            |command| hub.command(front.clone(), command),
+            |act| hub.identity_act(act),
+        );
+        // What the turn's own acts came to, said in the turn that made
+        // them rather than at whatever next wakes the window.
+        for class in self.side.take_change_classes() {
+            log(&format!("identity change: {class}"));
+        }
         if turned.started {
             #[cfg(feature = "ui-trace")]
             log(&interweave_human_ui_slint::start_line(
@@ -841,17 +855,15 @@ impl Root {
         if let Some(wait) = turned.wake_in_ms {
             after(Duration::from_millis(wait), turn);
         }
-        for command in turned.commands {
-            if let Err(command) = hub.command(front.clone(), command) {
-                // Failed explicitly, so the model lets go of it and says so,
-                // rather than holding it in flight with no answer (owner's
-                // finding P2-2).
-                log("a command found no running network service");
-                self.side.side_mut().apply(Update::Failed {
-                    command,
-                    why: Failure::ServiceStopped,
-                });
-            }
+        for command in turned.refused {
+            // Failed explicitly, so the model lets go of it and says so,
+            // rather than holding it in flight with no answer (owner's
+            // finding P2-2).
+            log("a command found no running network service");
+            self.side.side_mut().apply(Update::Failed {
+                command,
+                why: Failure::ServiceStopped,
+            });
         }
         // The page of an identity behind the front, drawn from its own
         // model; what the person did there is carried out as it.
