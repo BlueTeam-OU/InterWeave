@@ -41,3 +41,24 @@ p2p-network-dev built the section "A relay server on an operator-declared addres
 **One limit the build found, recorded in `RELAY.md` §8.** A connection that sits idle may go on advertising the protocol set of before a gate move until it is next polled. No grant lags with it: the gate is read at negotiation and again where the request arrives.
 
 **Still not measured.** A declared address behind a real forward. The public-VM row of SPIKE-004 is that run, and as this was written the harness had no outside authorized AutoNAT server, so the run can show a usable reservation and cannot show a verified or a failure verdict on the forward; rule 4's withholding rests on its tests until one is placed.
+
+### Amendment 2026-12-05 — Rule 2 measured on a real forward
+
+p2p-network-dev ran SPIKE-004's public-VM row on 2026-12-05, on the owner's word of 2026-11-29 for it (#842, c70433c4d). The record is [`spikes/spike-004/public-vm/README.md`](../../../spikes/spike-004/public-vm/README.md) with its transcripts; this note says what the section may now claim from it and nothing the record does not show. No rule changed.
+
+**The prior wording.** The section's first sentence ended "not measured on a real forward as this is written", and the row of 2026-11-29 for the build ended "Still not measured on a real forward." Both were true until this run. That row stands as written, a statement of its date.
+
+**What ran.** A relay-server profile on a host with one TCP port forwarded from a public IPv4 address, at a release build of main a304c9700, and a client and a dialer on another host behind NAT. Two windows on the same relay: nothing declared, then the forward declared.
+
+**What the section now says, rule by rule.**
+
+- Rule 2 was measured. With nothing declared the hop protocol was not offered, the client held no reservation and the dialer's circuit was denied, while both peers held a connection to the forward. With the forward declared, the only difference, the hop was offered, the client's reservation carried the declared address, and a dialer whose only route to the client was that circuit connected through it, with no socket between the two peers. The relay's own `direct_inbound` stayed `unknown` for the nine hours, and the administrative status named the address `declared`.
+- Rule 1 was exercised on its accepting side alone: a declaration with the forward's IP and the listen port was accepted. Its refusals rest on the tests of #796.
+- Rule 3 was not measured: both peers were given the relay's address by configuration, so the run cannot say whether the relay advertised it.
+- Rule 4 was not exercised: the relay's AutoNAT client had no eligible server, so no evidence about the declared address existed to withhold on. `withheld: false` throughout was the absence of evidence. This is the limit the note of 2026-11-29 above foresaw, and rule 4 still rests on its test.
+- Rule 5 was not measured: no unauthorized peer was tried, and the relay keeps no per-peer count.
+
+**Still not measured on a forward**, each named in the record: UDP and QUIC, IPv6, a wrong or stale declaration (the case Security implications describes), an AutoNAT verdict on the forward from a public-addressed peer, application traffic over the circuit, and hole punching across two NATs (client and dialer shared one host and one egress).
+
+**Why an amendment.** A reader who followed the old text is wrong nowhere: the rules are as they were. What changed is one sentence about evidence, which the plan's §14 consumes.
+

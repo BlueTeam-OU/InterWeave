@@ -438,3 +438,103 @@ row and the row of 2026-11-28, whose present-tense Revisit clause now
 reads in the past and names this amendment; the digest entry; the index
 row; `clients/automated/AUTOMATED-CLIENT.md` §5; plan §28's
 carried-limits sentence.
+
+### Amendment 2026-12-05 — A public listener on the host of decision 5c is measured, TCP only
+
+Decision 5c, as amended on 2026-11-28, ended its sentence on SPIKE-004's
+carried limits with "a public listener and an interface change on real
+hardware are live there and nothing in this repository has measured
+either on that host". On 2026-12-05 SPIKE-004's public-VM row ran
+(#842, c70433c4d; `spikes/spike-004/public-vm/README.md`). That record
+names no host, by design: every address and host name in it is a
+placeholder, and it calls the relay's host "the second host". The
+review of the plan's §14 reading of the row asked whether that host
+was decision 5c's, in which case the sentence had gone stale on the
+day the row landed. architect-cto asked p2p-network-dev, who ran the
+row, and the answer of 2026-12-05 was yes: the record's second host is
+this decision's, and this record may say so citing the spike record by
+path.
+
+What the body now says, and how far:
+
+- the sentence is put in the past tense as true when written, and
+  points at the measurement;
+- the measurement: a throwaway profile with the relay and AutoNAT
+  server roles on, on the owner's word of 2026-11-29 for the row,
+  listened on the forwarded port and was reached over TCP by two
+  daemons of the first host across nine hours (windows A and B, three
+  runs of the pair, the last holding its connections for 8 h 50 min);
+  the profile was removed afterwards;
+- it is not decision 5c's mechanism. 5c composes no connectivity role
+  and the standing deployment's roles stay off; the run's roles are
+  ADR-0035's subject, and what the row is worth to SPIKE-004's limit is
+  the plan's §14 reading (narrowed, not discharged), not this record's;
+- whether that VM is "real hardware" in the carried limit's sense is
+  not established, and the body says so in those words;
+- by the spike record's "What was not measured" and its table of
+  ADR-0035's rules, the run had no interface change ("out of this
+  row"), read no unknown source at the listener (rule 5: no
+  unauthorized peer was tried and the relay records no per-peer count)
+  and sent no application message, which covers the broadcast and the
+  message with another account. The record lists no redial either way:
+  its transcripts show reconnects refused under `PeerBackoff`
+  (nineteen in window A, where the circuit was denied, and one a
+  second after the dialer's start in the last run) and one refused `RouteHeld` at the relay's stop, and none
+  of those follows an interface change, which is the redial decision
+  5c names. The hold past the idle timeout is in none
+  of the record's lists, and this reading gives its reason: the
+  connections unchanged after 8 h 50 min were each daemon's to the
+  relay, carrying a reservation or a circuit, and decision 2's hold is
+  of an idle direct connection to an allowed data-plane peer. The one
+  direct connection the record shows, pair 1's, was between two
+  daemons of the first host; its one read came about 2 min 20 s after
+  that pair's dialer started (the session notes, about 10:25:40Z),
+  under the 180 s idle timeout, the record logging no time for the
+  upgrade, and the pair was stopped at 10:26Z. So the five measurements the
+  amendment of 2026-12-04 lists as not run stand as listed, the
+  Revisit condition that waits for one of them is not met, and the
+  Security paragraph's "not claimed" for 5c is unchanged.
+
+Not established, by the same answer: whether the throwaway login that
+ran the relay was the two-host check's of 2026-11-29 or another, the
+fabric's coordinator having provisioned it. The body therefore names no
+account for the run, and the owner's words on accounts there
+(2026-11-28, 2026-12-02) are read as before.
+
+"No case here crosses a public path" became "no test case here": the
+sentence was about the test suites, and a spike record now does cross
+one.
+
+**Propagation.** Two texts carried the earlier state as a copy and are
+restated with this amendment: `AUTOMATED-CLIENT.md` §5, which said that
+what is measured on that host "is the fabric's record of one message
+each way", and the carried-limits sentence of the plan's §28, which
+said a second host "is unmeasured by this repository on two machines".
+Both now name the spike row beside the fabric's record; §5's "no case
+crosses two machines" stands, a spike record being no test case.
+`packaging/linux/DEPLOYING.md`'s sentence that nothing is measured on a
+public path is p2p-network-dev's text and was already behind the row
+when the row landed; it is reported to that role and not edited here.
+
+**The Revisit condition on a connectivity role.** One condition reads
+"Kademlia or a connectivity role turned on for a host reached across
+the open Internet (then SPIKE-004's limits are relied on there and no
+longer only carried, so the acceptance is put to the owner again;
+…)".
+With the host named, the run meets its first half word for word: relay
+and AutoNAT server roles were on at that host for nine hours. The body
+now says how that is read. The owner was asked before the run and not
+after. The tree carries the owner's word of 2026-11-29 in two places,
+and only one is the answer. ADR-0035's amendment of that date, "A
+relay server may serve an operator-declared address", records the
+owner choosing a rule when asked whether the fleet's publicly
+addressed second host should be able to relay, and its own "Not
+decided here" says no host's relay role is turned on by it. The word
+for the row, of the same date, is carried by the spike record's
+opening: the public-VM row on a second host with the relay and
+AutoNAT server roles on, as a throwaway account, removed afterwards,
+making no host a standing relay. The body cites the spike record for
+it. So the
+condition is answered for that run, and it stands unspent for a
+connectivity role on any profile that stays on that host. The limits
+were the run's subject and were relied on by no deployment during it.

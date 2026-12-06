@@ -1,0 +1,16 @@
+schema_version: 2
+profile: { name: s4dialer }
+trust: { policy: static-allowlist, allowed_peers: ["12D3KooWQv3uqGwyiweW2SV9JyYPJ1AfGRASeb422ePUM7zs2FME"] }
+endpoints: { entries: [] }
+discovery:
+  providers:
+    - type: static-bootstrap
+      enabled: true
+      priority: 5
+      config: { peers: ["/ip4/<RELAY-PUBLIC-IP>/tcp/<RELAY-PORT>/p2p/12D3KooWMyy8HZoTkTAJJpctwMTGuxZPtgyjahoSgv9kGwgxknjQ/p2p-circuit/p2p/12D3KooWQv3uqGwyiweW2SV9JyYPJ1AfGRASeb422ePUM7zs2FME"] }
+transport:
+  listen: { addresses: ["/ip4/0.0.0.0/tcp/47312"] }
+  connectivity:
+    infrastructure: { allowed_peers: ["12D3KooWMyy8HZoTkTAJJpctwMTGuxZPtgyjahoSgv9kGwgxknjQ"] }
+observability: { log_level: info }
+channels: { desired: [] }
