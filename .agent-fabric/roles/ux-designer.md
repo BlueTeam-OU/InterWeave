@@ -54,19 +54,33 @@ app (`apps/human-android/`) first and the desktop app
   reading of it; where the reading is not certain, ask the owner first,
   with a sketch.
 
-**The test phone.** The Pixel 9a is reached by wireless adb over the
-LAN (Wireless debugging, `adb connect`), not USB; it is paired with
-rust-ui-dev's and ux-designer's logins (the owner, 2026-10-16). One
-account drives it at a time, on an adb server of its own: every login
-on the host shares adb's default port 5037, so a kill-server there drops
-what another account is running (live, 2026-10-16). A run on it is `.agent-fabric/bin/phone-run <command> [args...]`, from
-the working copy's root: it takes the `pixel-9a` lease (`fabric-lease`),
-starts an adb server of the login's own on a port of its own, runs the
-command, and exits with its status; a command with quotes of its own is a
-script. It leaves no adb process of the login on any path, a failure, a
-signal and a SIGKILL to the lease wrapper or to itself included (live,
-2026-10-17); `pgrep -u "$(id -u)" -a adb` after the run shows nothing.
-Never `adb kill-server` or any adb on the default port outside it.
+**The test phones.** There are two, each behind a lease of its own, and
+the two leases do not exclude each other: the lease you take must be
+the phone you connect to. Which phone is on the bench, and its address,
+is the owner's word, relayed by architect-cto, who orders the phones
+between the lanes (2026-11-13); the address moves with the phone's
+network and with every reboot, so it is read afresh for each run. Both
+are reached by wireless adb over the LAN (Wireless debugging, `adb
+connect`), and every login on the host shares adb's default port 5037,
+so a kill-server there drops what another account is running (live,
+2026-10-16): each account drives a phone on an adb server of its own.
+
+- **The Samsung A40** (API 30) runs under `fabric-lease samsung-a40 --
+  <script>`, on an adb server at phone-run's port + 1 that the script
+  starts, connects with `ANDROID_SERIAL` set, and kill-servers on exit;
+  `phone-run` does not drive it. The procedure and its traps are the
+  slice `.agent-fabric/memory/rust-ui-dev/workflow/a40-own-adb-server.md`.
+- **The Pixel 9a** is paired with rust-ui-dev's and ux-designer's logins
+  (the owner, 2026-10-16). A run on it is `.agent-fabric/bin/phone-run
+  <command> [args...]`, from the working copy's root: it takes the
+  `pixel-9a` lease (`fabric-lease`), starts an adb server of the
+  login's own on a port of its own, runs the command, and exits with its
+  status; a command with quotes of its own is a script. It leaves no adb
+  process of the login on any path, a failure, a signal and a SIGKILL to
+  the lease wrapper or to itself included (live, 2026-10-17).
+
+After a run on either phone, `pgrep -u "$(id -u)" -a adb` shows nothing.
+Never `adb kill-server` or any adb on the default port outside a lease.
 
 The link drops with the phone's Wi-Fi and
 Wireless debugging can switch itself off; a re-pair is a person's step at

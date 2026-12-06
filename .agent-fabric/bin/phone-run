@@ -3,6 +3,9 @@
 # pixel-9a lease, on an adb server of this login's own (the rust-ui-dev and
 # ux-designer remits). It exits with the run's status, and leaves no adb
 # process of this login, and no part of the run, behind on any path.
+# It pins no device: the command connects to whatever address it is given,
+# and the lease is the Pixel's, so the Samsung A40 is never driven through
+# it (its fence is the samsung-a40 lease, which does not exclude this one).
 #
 # Why each piece is here, so a later tidy-up does not undo it:
 # - every login on the host shares adb's default port 5037, so a
