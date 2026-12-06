@@ -13,10 +13,11 @@
 //!
 //! Every call to the daemon goes over an administrative connection of
 //! its own, holding `admin.endpoints` alone and opened for that one act,
-//! as a trust act's is (`trust.rs`), and closed when its answer is read.
+//! as a trust act's is (`trust.rs`), and closed once its answer is read,
+//! the answer kept until the close answers (`admin_call::closed`).
 //! Calls are polled with the caller's clock and not awaited, as the
 //! advertise assertion is (`client.rs`): a call the daemon has not
-//! answered within [`ADD_WAIT_MS`](crate::ADD_WAIT_MS) is dropped, which closes its
+//! answered within [`ADD_WAIT_MS`](crate::ADD_WAIT_MS) is dropped with its
 //! connection, and read as no answer
 //! (`an_add_unanswered_for_the_wait_is_unknown_and_no_longer_waited_for`).
 //!
@@ -49,7 +50,7 @@ use interweave_profile_config::paths::ProfilePaths;
 use interweave_profile_config::{AliasError, EndpointAlias, MAX_ENDPOINTS};
 use interweave_transport_api::{EndpointId, TransportError};
 
-use crate::admin_call::{Answered, Call, Listing, Removing, list, remove};
+use crate::admin_call::{Answered, Call, Listing, Removing, closed, list, remove};
 use crate::client::AssertingBinding;
 use crate::identity_remove::take_keys;
 use crate::trust::FirstSeed;
@@ -186,9 +187,11 @@ pub(crate) fn add<A: AssertingBinding>(
                 .admin(BTreeSet::from([AdminCapability::Endpoints]))
                 .await
                 .map_err(|_| AddFailure::NotSent)?;
-            port.add_endpoint(key, alias, kinds)
+            let answer = port
+                .add_endpoint(key, alias, kinds)
                 .await
-                .map_err(AddFailure::Error)
+                .map_err(AddFailure::Error);
+            closed(port, answer).await
         },
         now,
     )
@@ -1080,7 +1083,8 @@ impl<A: AssertingBinding> Settle<A> {
 /// one itself, on an administrative connection of its own holding
 /// `admin.trust` alone, as a trust act's is (`trust.rs`). Polled with the
 /// caller's clock and never awaited: unanswered within [`ADD_WAIT_MS`](crate::ADD_WAIT_MS),
-/// the call is dropped, which closes its connection. An answer --
+/// the call is dropped with its connection; answered, it closes its
+/// connection before the answer is read. An answer --
 /// `seeded` or `present` -- is recorded in the run's one flag
 /// ([`FirstSeed::answered`]), which every clone reads; anything else
 /// leaves it as it was
@@ -1106,7 +1110,8 @@ impl SeedAsk {
                 else {
                     return false;
                 };
-                port.seed_endpoint_trust(first).await.is_ok()
+                let answer = port.seed_endpoint_trust(first).await.is_ok();
+                closed(port, answer).await
             },
             now,
         );
@@ -1127,7 +1132,8 @@ impl SeedAsk {
             Answered::Answer(answered) => answered,
             Answered::NoAnswer => false,
         };
-        // Dropped first: the connection closes as the ask ends.
+        // Dropped first: an answered ask closed its connection already,
+        // and an unanswered one is dropped with it.
         self.call = None;
         if answered {
             self.seed.answer();

@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Andrea Benetton
 //! One call to the daemon's administrative side, as the identity acts
-//! make them: on a connection of its own, opened for that one call,
-//! polled with the caller's clock and not awaited, and dropped -- which
-//! closes its connection -- once [`ADD_WAIT_MS`] has passed with no
-//! answer. The endpoint list, the remove, the default's change and an
+//! make them: on a connection of its own, opened for that one call and
+//! closed after it ([`closed`]), polled with the caller's clock and not
+//! awaited, and dropped -- the connection with it, its budget slot kept
+//! for the budget's close wait (`admin_budget.rs`) -- once
+//! [`ADD_WAIT_MS`] has passed with no answer. The endpoint list, the remove, the default's change and an
 //! endpoint turned on or off hold `admin.endpoints` alone. The add and the settle (`identity_add.rs`),
 //! Remove (`identity_remove.rs`), the endpoint list and default's
 //! change (`endpoint_admin.rs`), and the settings acts
@@ -19,7 +20,7 @@ use std::sync::Arc;
 use futures::FutureExt as _;
 
 use interweave_local_client_api::{
-    AdminCapability, AdminPort as _, EndpointAdminView, EndpointRemoveChange,
+    AdminCapability, AdminPort, EndpointAdminView, EndpointRemoveChange,
 };
 use interweave_transport_api::{EndpointId, TransportError};
 
@@ -65,6 +66,17 @@ impl<T> Call<T> {
     }
 }
 
+/// `answer`, once `port` -- the connection it was asked on -- has been
+/// closed, whatever the close answered: the call's answer is the
+/// daemon's to the call, and the close frees the connection's
+/// place, which the admin budget gives back when the close answers
+/// (`admin_budget.rs`). A port dropped instead of closed keeps its slot
+/// for the budget's close wait.
+pub(crate) async fn closed<P: AdminPort, T>(port: P, answer: T) -> T {
+    let _ = port.close().await;
+    answer
+}
+
 pub(crate) type Listing = Result<Vec<EndpointAdminView>, TransportError>;
 
 /// The endpoint list, read on a connection of its own.
@@ -75,7 +87,8 @@ pub(crate) fn list<A: AssertingBinding>(binding: &Arc<A>, now: u64) -> Call<List
             let port = binding
                 .admin(BTreeSet::from([AdminCapability::Endpoints]))
                 .await?;
-            port.leases().await
+            let answer = port.leases().await;
+            closed(port, answer).await
         },
         now,
     )
@@ -95,7 +108,8 @@ pub(crate) fn remove<A: AssertingBinding>(
             let port = binding
                 .admin(BTreeSet::from([AdminCapability::Endpoints]))
                 .await?;
-            port.remove_endpoint(endpoint).await
+            let answer = port.remove_endpoint(endpoint).await;
+            closed(port, answer).await
         },
         now,
     )
@@ -124,9 +138,11 @@ pub(crate) fn set_default<A: AssertingBinding>(
                 .admin(BTreeSet::from([AdminCapability::Endpoints]))
                 .await
                 .map_err(|_| SetFailure::NotSent)?;
-            port.set_default_endpoint(Some(endpoint))
+            let answer = port
+                .set_default_endpoint(Some(endpoint))
                 .await
-                .map_err(SetFailure::Error)
+                .map_err(SetFailure::Error);
+            closed(port, answer).await
         },
         now,
     )
@@ -149,10 +165,12 @@ pub(crate) fn set_enabled<A: AssertingBinding>(
                 .admin(BTreeSet::from([AdminCapability::Endpoints]))
                 .await
                 .map_err(|_| SetFailure::NotSent)?;
-            port.set_endpoint_enabled(endpoint, enabled)
+            let answer = port
+                .set_endpoint_enabled(endpoint, enabled)
                 .await
                 .map(|_| ())
-                .map_err(SetFailure::Error)
+                .map_err(SetFailure::Error);
+            closed(port, answer).await
         },
         now,
     )

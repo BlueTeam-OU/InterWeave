@@ -21,11 +21,13 @@ use std::time::{Duration, Instant};
 use futures::FutureExt as _;
 use interweave_human_store::{HumanStore, StoreOptions};
 use interweave_human_transport_client::{
-    AdminBudget, BUDGET_WHEN_UNKNOWN, ClientConfig, Connectivity, TransportClient, budget_for,
+    AdminBudget, BUDGET_WHEN_UNKNOWN, ClientConfig, Connectivity, DefaultChange, EnabledChange,
+    EndpointsRead, FirstSeed, SeedAsk, TransportClient, budget_for,
 };
 use interweave_local_client_api::{
-    AdminBinding, AdminCapability, AdminPort, AdminStatus, EndpointAdminView, Generation,
-    LocalAdminPort, TrustAdminView, TrustChange,
+    AddressChange, AddressesChange, AdminBinding, AdminCapability, AdminPort, AdminStatus,
+    BootstrapAddress, EndpointAdminView, EndpointTrustView, Generation, LocalAdminPort,
+    OwnAddresses, TrustAdminView, TrustChange, TrustDirection, TrustSeed,
 };
 use interweave_local_client_fake::{FakeAdmin, FakeConfig, FakeEndpoint, FakeNetwork, FakeNode};
 use interweave_profile_identity::ProfileIdentity;
@@ -55,6 +57,11 @@ struct Count {
     hold_close: Mutex<Option<Arc<tokio::sync::Notify>>>,
     /// When set, a port's close answers `Ok` after this long.
     close_late: Mutex<Option<Duration>>,
+    /// Ports dropped without their close.
+    unclosed: AtomicUsize,
+    /// While set, every call on an open port answers `BackendUnavailable`
+    /// (its close still answers).
+    fail_calls: AtomicBool,
 }
 
 /// The fake node's admin side, counted.
@@ -82,11 +89,26 @@ impl Counting {
 struct Port {
     inner: FakeAdmin,
     count: Arc<Count>,
+    /// Set by its close, so its drop counts the ports dropped unclosed.
+    closed: bool,
+}
+
+impl Port {
+    /// A call's first step: refused while the daemon fails calls.
+    fn answering(&self) -> Result<(), TransportError> {
+        if self.count.fail_calls.load(Ordering::SeqCst) {
+            return Err(TransportError::BackendUnavailable);
+        }
+        Ok(())
+    }
 }
 
 impl Drop for Port {
     fn drop(&mut self) {
         self.count.live.fetch_sub(1, Ordering::SeqCst);
+        if !self.closed {
+            self.count.unclosed.fetch_add(1, Ordering::SeqCst);
+        }
     }
 }
 
@@ -108,7 +130,11 @@ impl AdminBinding for Counting {
             let inner = AdminBinding::admin(&node, capabilities).await?;
             let live = count.live.fetch_add(1, Ordering::SeqCst) + 1;
             count.peak.fetch_max(live, Ordering::SeqCst);
-            Ok(Port { inner, count })
+            Ok(Port {
+                inner,
+                count,
+                closed: false,
+            })
         }
     }
 }
@@ -118,10 +144,62 @@ impl AdminPort for Port {
         self.inner.port()
     }
     async fn status(&self) -> Result<AdminStatus, TransportError> {
+        self.answering()?;
         self.inner.status().await
     }
     async fn leases(&self) -> Result<Vec<EndpointAdminView>, TransportError> {
+        self.answering()?;
         self.inner.leases().await
+    }
+    async fn endpoint_trust(
+        &self,
+        endpoint: EndpointId,
+        direction: TrustDirection,
+    ) -> Result<EndpointTrustView, TransportError> {
+        self.answering()?;
+        self.inner.endpoint_trust(endpoint, direction).await
+    }
+    async fn set_endpoint_trust(
+        &self,
+        endpoint: EndpointId,
+        peer: TransportIdentity,
+        allowed: bool,
+    ) -> Result<TrustChange, TransportError> {
+        self.answering()?;
+        self.inner.set_endpoint_trust(endpoint, peer, allowed).await
+    }
+    async fn seed_endpoint_trust(&self, endpoint: EndpointId) -> Result<TrustSeed, TransportError> {
+        self.answering()?;
+        self.inner.seed_endpoint_trust(endpoint).await
+    }
+    async fn bootstrap_addresses(&self) -> Result<Vec<BootstrapAddress>, TransportError> {
+        self.answering()?;
+        self.inner.bootstrap_addresses().await
+    }
+    async fn add_bootstrap_address(
+        &self,
+        address: String,
+    ) -> Result<AddressChange, TransportError> {
+        self.answering()?;
+        self.inner.add_bootstrap_address(address).await
+    }
+    async fn add_bootstrap_addresses(
+        &self,
+        addresses: Vec<String>,
+    ) -> Result<AddressesChange, TransportError> {
+        self.answering()?;
+        self.inner.add_bootstrap_addresses(addresses).await
+    }
+    async fn remove_bootstrap_address(
+        &self,
+        address: String,
+    ) -> Result<AddressChange, TransportError> {
+        self.answering()?;
+        self.inner.remove_bootstrap_address(address).await
+    }
+    async fn own_addresses(&self) -> Result<OwnAddresses, TransportError> {
+        self.answering()?;
+        self.inner.own_addresses().await
     }
     async fn revoke_endpoint(&self, endpoint: EndpointId) -> Result<(), TransportError> {
         self.inner.revoke_endpoint(endpoint).await
@@ -131,12 +209,14 @@ impl AdminPort for Port {
         endpoint: EndpointId,
         enabled: bool,
     ) -> Result<Option<Generation>, TransportError> {
+        self.answering()?;
         self.inner.set_endpoint_enabled(endpoint, enabled).await
     }
     async fn set_default_endpoint(
         &self,
         endpoint: Option<EndpointId>,
     ) -> Result<(), TransportError> {
+        self.answering()?;
         self.inner.set_default_endpoint(endpoint).await
     }
     async fn set_endpoint_advertise(
@@ -144,6 +224,7 @@ impl AdminPort for Port {
         endpoint: EndpointId,
         advertise: bool,
     ) -> Result<(), TransportError> {
+        self.answering()?;
         self.inner.set_endpoint_advertise(endpoint, advertise).await
     }
     async fn trust(&self) -> Result<TrustAdminView, TransportError> {
@@ -159,7 +240,8 @@ impl AdminPort for Port {
     async fn shutdown(&self, grace: Duration) -> Result<(), TransportError> {
         self.inner.shutdown(grace).await
     }
-    async fn close(self) -> Result<(), TransportError> {
+    async fn close(mut self) -> Result<(), TransportError> {
+        self.closed = true;
         self.count.closes.fetch_add(1, Ordering::SeqCst);
         let hold = self.count.hold_close.lock().unwrap().clone();
         if let Some(hold) = hold {
@@ -719,4 +801,73 @@ async fn a_transient_port_closes_what_it_opens() {
     assert!(read.as_mut().now_or_never().is_none(), "closing");
     drop(read);
     slot_given_back_after_the_close_wait(&budget, began).await;
+}
+
+// Every caller closes the connection it opened.
+//
+// Over the counted daemon without a budget: whatever a call answers --
+// the daemon's answer, or `BackendUnavailable` while it fails calls --
+// every connection it opened is closed, none dropped unclosed. A port
+// dropped instead keeps its budget slot for the close wait
+// (`a_port_dropped_unclosed_holds_its_slot_for_the_close_wait`), so a
+// caller that dropped would lend its slot late, not early.
+
+/// How the daemon's connections have ended so far: opened, closed, and
+/// dropped unclosed.
+fn ends(daemon: &Counting) -> (usize, usize, usize) {
+    (
+        daemon.opened(),
+        daemon.count.closes.load(Ordering::SeqCst),
+        daemon.count.unclosed.load(Ordering::SeqCst),
+    )
+}
+
+/// Since `before`, at least one connection opened, each one opened was
+/// closed, and none was dropped unclosed.
+fn closed_every_one(daemon: &Counting, before: (usize, usize, usize), what: &str) {
+    let (opened, closed, unclosed) = ends(daemon);
+    assert!(opened > before.0, "{what}: the premise, it opened one");
+    assert_eq!(
+        closed - before.1,
+        opened - before.0,
+        "{what}: each connection it opened closed"
+    );
+    assert_eq!(unclosed, before.2, "{what}: none dropped unclosed");
+}
+
+/// The identity acts' calls (`admin_call.rs`: the endpoint list, the
+/// default's change, an endpoint turned on or off; `identity_add.rs`: the
+/// add form's seed) close their connection, answered or failed.
+/// Mutations: `admin_call::closed` dropping its port; `SeedAsk`'s call
+/// dropping its port (each: a connection dropped unclosed).
+#[test]
+fn the_identity_acts_calls_close_their_connection_answered_or_failed() {
+    let daemon = counting();
+    let binding = Arc::new(daemon.clone());
+    for fail in [false, true] {
+        daemon.count.fail_calls.store(fail, Ordering::SeqCst);
+        let before = ends(&daemon);
+        assert!(EndpointsRead::new(&binding, 0).poll(0).is_some());
+        closed_every_one(&daemon, before, &format!("list, failing {fail}"));
+        let before = ends(&daemon);
+        assert!(
+            DefaultChange::new(Arc::clone(&binding), human(), 0)
+                .poll(0)
+                .is_some()
+        );
+        closed_every_one(&daemon, before, &format!("default, failing {fail}"));
+        let before = ends(&daemon);
+        assert!(
+            EnabledChange::new(Arc::clone(&binding), human(), true, 0)
+                .poll(0)
+                .is_some()
+        );
+        closed_every_one(&daemon, before, &format!("enabled, failing {fail}"));
+        let before = ends(&daemon);
+        assert_eq!(
+            SeedAsk::new(&binding, &FirstSeed::new(human()), 0).poll(0),
+            Some(!fail)
+        );
+        closed_every_one(&daemon, before, &format!("seed, failing {fail}"));
+    }
 }
