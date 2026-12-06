@@ -29,8 +29,10 @@
 //! `a_turning_off_refused_or_not_known_leaves_it_unfinished_and_unmarked`);
 //! the first identity turned off and on by another client while the
 //! window is closed (46 f); a screen reader on Android, and Android, whose roster does not
-//! replace the first identity; `KeyReplaceChannels` (42), which is not
-//! built; and `KeyReplaceRefused` (44), which is built and not run here:
+//! replace the first identity; `KeyReplaceChannels` (42), built and not
+//! run here (ui-slint's
+//! `the_replace_dialog_says_the_new_identity_joins_none_of_the_old_ones_channels`);
+//! and `KeyReplaceRefused` (44), which is built and not run here:
 //! its causes need seams the shipped binary does not have, so its runs
 //! are app-core's (`a_refusal_names_the_action_refused` in
 //! `crates/human/app-core/tests/replacing.rs`), ui-model's and
