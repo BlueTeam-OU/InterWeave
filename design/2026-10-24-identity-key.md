@@ -727,7 +727,7 @@ already knows**:
   old identity (unless that press is refused before the settle
   starts, §5.4). A record that names the first identity, its second
   mark set or not, is also settled at any moment the app reads the
-  endpoint list (its start, a reconnection, the list opened, the end
+  endpoint list (the app's open, a reconnection, the list opened, the end
   of a Turn on, a Turn off or a Make default), except after a settle
   of that record has ended in this run of the app with the record
   kept, for as long as no list read since has held the new identity.
