@@ -2,11 +2,13 @@
 // Copyright 2026 Andrea Benetton
 //! Changing and ending an identity on a phone, and the notices of the
 //! identities that have news (plan section 30 step 3, android holds;
-//! design/2026-11-04-identities.md acceptance 13, 14a, 16 and 17), for
-//! what only the OS proves: a Remove that takes the key file, the overlay
-//! entry and the Keystore alias with it across a process death, a Make
-//! default and its Undo written to the overlay, the notification records
-//! the system holds for a group of identities, and what opening one does.
+//! design/2026-11-04-identities.md acceptance 13, 14a, 16, 17 and 25),
+//! for what only the OS proves: a Remove that takes the key file, the
+//! overlay entry and the Keystore alias with it across a process death, a
+//! Make default and its Undo written to the overlay, a Turn off and a Turn
+//! on written there and the front a start with the first off chooses, the
+//! notification records the system holds for a group of identities, and
+//! what opening one does.
 //!
 //! The helpers (the phone's files by `run-as`, the Keystore's aliases,
 //! the audit line, the unique name) are COPIED from `identity_add.rs`
@@ -206,6 +208,92 @@ fn make_default_on_the_phone_writes_the_default_and_takes_the_button_away() {
         || overlay_default(&run_as_cat(OVERLAY)).is_ok_and(|d| default_is_first(&d, &first)),
     );
 
+    to_list(&mut s);
+    remove_from_list(&mut s, base, &id);
+    assert_eq!(disk(), before, "the phone is as it was found");
+}
+
+/// Cards §5.2 and acceptance 25 on a phone (plan section 30, the Android
+/// Turn off): with an added identity made the default, Turn off on the
+/// first identity's page writes the overlay's `enabled` as `false` for
+/// it, focus staying on `own-options`; Turn on takes that back; turned
+/// off again, a process death (a force-stop and a launch, so the service
+/// starts from the overlay) puts the added identity in front, and the
+/// first stays off. The first is then turned on and made the default
+/// again, and the added identity Removed.
+///
+/// What this does NOT prove: the list row's drawn off state and the
+/// snackbar's text, which ui-slint asserts in
+/// `turn_off_and_turn_on_are_drawn_on_the_first_and_ask_their_acts`, and
+/// the row state over the real embedded host, which android-platform
+/// asserts in
+/// `the_first_turned_off_is_listed_off_and_a_start_with_it_off_puts_the_added_in_front`;
+/// nor that the runtime stops serving the first's endpoint (no peer here).
+#[test]
+#[ignore = "a phone with the debug APK and an identity as default, ANDROID_SERIAL naming it; Creates an identity and Removes it"]
+fn turn_off_on_the_phone_writes_enabled_and_a_start_with_the_first_off_puts_the_added_in_front() {
+    let mut s = screens();
+    let before = disk();
+    assert_consistent(&before, "before the case");
+    let base = 1 + before.added.len();
+    let first = first_identity();
+    let start = overlay_default(&run_as_cat(OVERLAY)).unwrap_or_else(|e| panic!("{e}"));
+    assert!(
+        default_is_first(&start, &first),
+        "the case starts from a phone whose default is the first identity: {start:?}"
+    );
+    assert_eq!(
+        overlay_enabled(&run_as_cat(OVERLAY), &first),
+        Ok(None),
+        "the case starts from a phone whose first identity is as configured"
+    );
+
+    passed(&s.launch(PATIENCE), &s);
+    first_in_front(&mut s);
+    passed(&s.open_identities_page(PATIENCE), &s);
+    let id = create_identity(&mut s, "off", &held_ids());
+
+    // The added identity made the default: the first may then be turned
+    // off (never the default, cards §5.2).
+    open_row(&mut s, base);
+    passed(&s.press_control("own-options", &[], PATIENCE), &s);
+    passed(
+        &s.press_control("own-make-default", &["focus=cards-title"], PATIENCE),
+        &s,
+    );
+    until("the overlay's default naming the identity", LONG, || {
+        overlay_default(&run_as_cat(OVERLAY)) == Ok(OverlayDefault::Id(id.clone()))
+    });
+    to_list(&mut s);
+
+    open_row(&mut s, 0);
+    turn_first(&mut s, &first, false);
+    turn_first(&mut s, &first, true);
+    turn_first(&mut s, &first, false);
+
+    // A process death: the service starts from what the overlay holds.
+    passed(&s.launch(PATIENCE), &s);
+    passed(&s.front_is(base, PATIENCE), &s);
+    assert_eq!(
+        overlay_enabled(&run_as_cat(OVERLAY), &first),
+        Ok(Some(false)),
+        "the first stays off across the start"
+    );
+
+    // Put back: the first on and the default, the added Removed.
+    passed(&s.open_identities_page(PATIENCE), &s);
+    open_row(&mut s, 0);
+    turn_first(&mut s, &first, true);
+    passed(&s.press_control("own-options", &[], PATIENCE), &s);
+    passed(
+        &s.press_control("own-make-default", &["focus=cards-title"], PATIENCE),
+        &s,
+    );
+    until(
+        "the overlay's default back on the first identity",
+        LONG,
+        || overlay_default(&run_as_cat(OVERLAY)).is_ok_and(|d| default_is_first(&d, &first)),
+    );
     to_list(&mut s);
     remove_from_list(&mut s, base, &id);
     assert_eq!(disk(), before, "the phone is as it was found");
@@ -856,6 +944,25 @@ fn remove_on_page(s: &mut Screens, id: &str) {
         "removed",
         "the remove's outcome: {:?}",
         s.app_log()
+    );
+}
+
+/// On the first identity's page: `own-options`, then Turn off (`on`
+/// false) or Turn on, focus staying on `own-options` (cards §5.2); waits
+/// for the overlay's `enabled` to say it: `false` for off, and for on
+/// either no entry (as configured) or `true`.
+fn turn_first(s: &mut Screens, first: &str, on: bool) {
+    let item = if on { "own-turn-on" } else { "own-turn-off" };
+    passed(&s.press_control("own-options", &[], PATIENCE), s);
+    passed(&s.press_control(item, &["focus=own-options"], PATIENCE), s);
+    until(
+        &format!("the overlay's enabled saying {first} on={on}"),
+        LONG,
+        || match overlay_enabled(&run_as_cat(OVERLAY), first) {
+            Ok(Some(said)) => said == on,
+            Ok(None) => on,
+            Err(e) => panic!("{e}"),
+        },
     );
 }
 
@@ -1629,6 +1736,33 @@ fn overlay_default(overlay: &str) -> Result<OverlayDefault, String> {
     }
 }
 
+/// The overlay's `enabled` entry for `id`: `None` when it holds none
+/// (the endpoint as `config.yaml` says), `Some` of the bool otherwise
+/// (`endpoint_overlay.rs`). No file is the empty overlay.
+///
+/// # Errors
+/// The text is not JSON, `enabled` is not a map, or the entry not a bool.
+fn overlay_enabled(overlay: &str, id: &str) -> Result<Option<bool>, String> {
+    if overlay.trim().is_empty() {
+        return Ok(None);
+    }
+    let value: serde_json::Value =
+        serde_json::from_str(overlay).map_err(|e| format!("the overlay is not JSON: {e}"))?;
+    let Some(enabled) = value.get("enabled") else {
+        return Ok(None);
+    };
+    let enabled = enabled
+        .as_object()
+        .ok_or_else(|| format!("the overlay's `enabled` is {enabled}"))?;
+    enabled
+        .get(id)
+        .map(|v| {
+            v.as_bool()
+                .ok_or_else(|| format!("the overlay's `enabled` entry for {id} is {v}"))
+        })
+        .transpose()
+}
+
 #[test]
 fn an_audit_record_is_read_by_its_method_and_its_endpoint() {
     let remove = "interweave::audit: admin.endpoints.remove endpoint=abc234 outcome=removed";
@@ -1649,6 +1783,28 @@ fn an_audit_record_is_read_by_its_method_and_its_endpoint() {
         ),
         Some(("x".into(), "refused".into()))
     );
+}
+
+#[test]
+fn the_overlays_enabled_entry_is_absent_or_a_bool() {
+    assert_eq!(overlay_enabled("", "a"), Ok(None), "no file");
+    assert_eq!(overlay_enabled(r#"{"enabled":{}}"#, "a"), Ok(None));
+    assert_eq!(
+        overlay_enabled(r#"{"enabled":{"a":false,"b":true}}"#, "a"),
+        Ok(Some(false))
+    );
+    assert_eq!(
+        overlay_enabled(r#"{"enabled":{"a":false,"b":true}}"#, "b"),
+        Ok(Some(true))
+    );
+    assert_eq!(
+        overlay_enabled(r#"{"enabled":{"b":false}}"#, "a"),
+        Ok(None),
+        "another's entry"
+    );
+    assert!(overlay_enabled(r#"{"enabled":{"a":"no"}}"#, "a").is_err());
+    assert!(overlay_enabled(r#"{"enabled":[]}"#, "a").is_err());
+    assert!(overlay_enabled("not json", "a").is_err());
 }
 
 #[test]
