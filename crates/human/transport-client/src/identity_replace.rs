@@ -278,8 +278,10 @@ impl<A: AssertingBinding> Replace<A> {
             Stage::Listing { mut call, settling } => match call.poll(now) {
                 None => Next::Wait(Stage::Listing { call, settling }),
                 Some(answer) => {
-                    // Dropped first: a call no longer waited for closes
-                    // its connection before the next one opens.
+                    // Dropped first, before the next call opens: an
+                    // answered call has closed its connection, or its
+                    // close still runs and is dropped here, the budget
+                    // keeping its place for the close wait.
                     drop(call);
                     self.listed(answer, settling, now, local)
                 }

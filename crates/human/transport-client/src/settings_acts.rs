@@ -272,7 +272,9 @@ enum ReadStage {
 pub struct ReadingTrust {
     /// When it started: both stages' wait is measured from here.
     since: u64,
-    /// `None` once the read has ended, which dropped its connection.
+    /// `None` once the read has ended: answered, its connection closed
+    /// in the stage that answered; at the bound, dropped, the budget
+    /// keeping its place for the close wait.
     stage: Option<ReadStage>,
 }
 

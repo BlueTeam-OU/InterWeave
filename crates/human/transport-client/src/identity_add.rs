@@ -542,8 +542,10 @@ impl<A: AssertingBinding> FormAdd<A> {
             Running::Before(mut call) => match call.poll(now) {
                 None => Next::Wait(Running::Before(call)),
                 Some(answer) => {
-                    // Dropped first: a call no longer waited for closes
-                    // its connection before the next one opens.
+                    // Dropped first, before the next call opens: an
+                    // answered call has closed its connection, or its
+                    // close still runs and is dropped here, the budget
+                    // keeping its place for the close wait.
                     drop(call);
                     self.before(answer, now, local)
                 }
@@ -551,8 +553,10 @@ impl<A: AssertingBinding> FormAdd<A> {
             Running::Adding(mut call, alias) => match call.poll(now) {
                 None => Next::Wait(Running::Adding(call, alias)),
                 Some(answer) => {
-                    // Dropped first: a call no longer waited for closes
-                    // its connection before the next one opens.
+                    // Dropped first, before the next call opens: an
+                    // answered call has closed its connection, or its
+                    // close still runs and is dropped here, the budget
+                    // keeping its place for the close wait.
                     drop(call);
                     self.added(&answer, alias, now, local)
                 }
@@ -560,8 +564,10 @@ impl<A: AssertingBinding> FormAdd<A> {
             Running::After(mut call) => match call.poll(now) {
                 None => Next::Wait(Running::After(call)),
                 Some(answer) => {
-                    // Dropped first: a call no longer waited for closes
-                    // its connection before the next one opens.
+                    // Dropped first, before the next call opens: an
+                    // answered call has closed its connection, or its
+                    // close still runs and is dropped here, the budget
+                    // keeping its place for the close wait.
                     drop(call);
                     self.after(answer, local)
                 }
@@ -569,8 +575,10 @@ impl<A: AssertingBinding> FormAdd<A> {
             Running::Finishing(mut call) => match call.poll(now) {
                 None => Next::Wait(Running::Finishing(call)),
                 Some(answer) => {
-                    // Dropped first: a call no longer waited for closes
-                    // its connection before the next one opens.
+                    // Dropped first, before the next call opens: an
+                    // answered call has closed its connection, or its
+                    // close still runs and is dropped here, the budget
+                    // keeping its place for the close wait.
                     drop(call);
                     self.finished(answer, local)
                 }

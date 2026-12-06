@@ -1756,8 +1756,9 @@ fn a_seed_the_form_asks_is_recorded_for_the_run_and_its_connection_closed() {
 
 /// A seed refused, a connection that does not open, and a seed not
 /// answered within [`ADD_WAIT_MS`] each leave the run unseeded; the
-/// unanswered one is waited for until the wait is out and then dropped,
-/// which closes its connection. Mutations: `poll` recording any end as
+/// unanswered one is waited for until the wait is out and then dropped
+/// with its connection, the budget keeping its place for the close wait.
+/// Mutations: `poll` recording any end as
 /// answered -- the flag is set; `Call::poll` waiting past the wait -- the
 /// ask never ends.
 #[test]
