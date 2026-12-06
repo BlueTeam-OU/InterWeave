@@ -14,7 +14,7 @@
 //! Every call to the daemon goes over an administrative connection of
 //! its own, holding `admin.endpoints` alone and opened for that one act,
 //! as a trust act's is (`trust.rs`), and closed once its answer is read,
-//! the answer kept until the close answers (`admin_call::closed`).
+//! the answer kept the moment it arrives (`admin_call::Answering`).
 //! Calls are polled with the caller's clock and not awaited, as the
 //! advertise assertion is (`client.rs`): a call the daemon has not
 //! answered within [`ADD_WAIT_MS`](crate::ADD_WAIT_MS) is dropped with its
@@ -50,7 +50,7 @@ use interweave_profile_config::paths::ProfilePaths;
 use interweave_profile_config::{AliasError, EndpointAlias, MAX_ENDPOINTS};
 use interweave_transport_api::{EndpointId, TransportError};
 
-use crate::admin_call::{Answered, Call, Listing, Removing, closed, list, remove};
+use crate::admin_call::{Answered, Answering, Call, Listing, Removing, list, remove};
 use crate::client::AssertingBinding;
 use crate::identity_remove::take_keys;
 use crate::trust::FirstSeed;
@@ -181,18 +181,20 @@ pub(crate) fn add<A: AssertingBinding>(
     now: u64,
 ) -> Call<Adding> {
     let binding = Arc::clone(binding);
-    Call::start(
-        async move {
-            let port = binding
+    Call::answering(
+        Answering::closing(|keep| async move {
+            let Ok(port) = binding
                 .admin(BTreeSet::from([AdminCapability::Endpoints]))
                 .await
-                .map_err(|_| AddFailure::NotSent)?;
+            else {
+                return Some(Err(AddFailure::NotSent));
+            };
             let answer = port
                 .add_endpoint(key, alias, kinds)
                 .await
                 .map_err(AddFailure::Error);
-            closed(port, answer).await
-        },
+            keep.closing(port, answer).await
+        }),
         now,
     )
 }
@@ -1102,17 +1104,17 @@ impl SeedAsk {
     pub fn new<A: AssertingBinding>(binding: &Arc<A>, seed: &FirstSeed, now: u64) -> Self {
         let binding = Arc::clone(binding);
         let first = seed.first().clone();
-        let call = Call::start(
-            async move {
+        let call = Call::answering(
+            Answering::closing(|keep| async move {
                 let Ok(port) = binding
                     .admin(BTreeSet::from([AdminCapability::Trust]))
                     .await
                 else {
-                    return false;
+                    return Some(false);
                 };
                 let answer = port.seed_endpoint_trust(first).await.is_ok();
-                closed(port, answer).await
-            },
+                keep.closing(port, answer).await
+            }),
             now,
         );
         Self {
@@ -1132,8 +1134,8 @@ impl SeedAsk {
             Answered::Answer(answered) => answered,
             Answered::NoAnswer => false,
         };
-        // Dropped first: an answered ask closed its connection already,
-        // and an unanswered one is dropped with it.
+        // Dropped first: an answered ask closed its connection already, or at the bound its close still running is dropped
+        // with it; an unanswered one is dropped with its connection.
         self.call = None;
         if answered {
             self.seed.answer();

@@ -21,9 +21,9 @@ use std::time::{Duration, Instant};
 use futures::FutureExt as _;
 use interweave_human_store::{HumanStore, StoreOptions};
 use interweave_human_transport_client::{
-    AdminBudget, BUDGET_WHEN_UNKNOWN, ClientConfig, Connectivity, CopyEnd, DefaultChange,
-    EnabledChange, EndpointsRead, FirstSeed, ReadingOthers, SeedAsk, TransportClient, TrustCopy,
-    budget_for,
+    ADD_WAIT_MS, AdminBudget, BUDGET_WHEN_UNKNOWN, ClientConfig, Connectivity, CopyEnd,
+    DefaultChange, EnabledChange, EndpointsRead, FirstSeed, ReadingOthers, SeedAsk,
+    TransportClient, TrustCopy, budget_for,
 };
 use interweave_local_client_api::{
     AddressChange, AddressesChange, AdminBinding, AdminCapability, AdminPort, AdminStatus,
@@ -1116,4 +1116,55 @@ fn a_trust_copy_and_the_others_read_close_their_connection_however_they_end() {
         assert_eq!(read.map(|r| r.is_some()), Some(!fail));
         closed_every_one(&daemon, before, &format!("others, failing {fail}"));
     }
+}
+
+/// A polled call the daemon answered, whose close never answers, is
+/// waited for inside its bound and is its answer at the bound -- not no
+/// answer: the answer is kept before the close is awaited. The endpoint
+/// list, the add form's seed, the settings acts' address read and trust
+/// change, a Replace's trust copy and the others' read. Mutation: `Call`
+/// answering `NoAnswer` at the bound whatever it kept (each reads as no
+/// answer).
+#[tokio::test]
+async fn a_call_answered_before_its_bound_whose_close_never_answers_is_its_answer() {
+    let daemon = counting();
+    let never = Arc::new(tokio::sync::Notify::new());
+    *daemon.count.hold_close.lock().unwrap() = Some(Arc::clone(&never));
+    let binding = Arc::new(daemon.clone());
+    let client = client_over(&daemon);
+    let bound = ADD_WAIT_MS;
+
+    let mut read = EndpointsRead::new(&binding, 0);
+    assert_eq!(read.poll(0), None, "closing: still waited for");
+    assert_eq!(read.poll(bound - 1), None, "inside the bound");
+    assert!(
+        matches!(read.poll(bound), Some(Ok(views)) if !views.is_empty()),
+        "the list it answered"
+    );
+
+    let mut seed = SeedAsk::new(&binding, &FirstSeed::new(human()), 0);
+    assert_eq!(seed.poll(0), None);
+    assert_eq!(seed.poll(bound), Some(true), "the seed it answered");
+
+    let mut addresses = client.start_addresses(0);
+    assert!(addresses.poll(0).is_none());
+    assert!(
+        matches!(addresses.poll(bound), Some(Ok(_))),
+        "the address list it answered"
+    );
+
+    let mut set = client.start_set_identity_trust(stranger(), true, 0);
+    assert!(client.poll_set_identity_trust(&mut set, 0).is_none());
+    assert!(
+        matches!(client.poll_set_identity_trust(&mut set, bound), Some(Ok(_))),
+        "made and read back, not unconfirmed"
+    );
+
+    let mut copy = TrustCopy::new(&binding, human(), human(), None, 0);
+    assert_eq!(copy.poll(0), None);
+    assert_eq!(copy.poll(bound), Some(CopyEnd::Copied { copied: 0 }));
+
+    let mut others = ReadingOthers::new(&binding, vec![(human(), true)], None, 0);
+    assert_eq!(others.poll(0), None);
+    assert!(matches!(others.poll(bound), Some(Some(read)) if read.len() == 1));
 }

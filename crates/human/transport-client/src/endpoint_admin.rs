@@ -6,8 +6,8 @@
 //! §7; `LOCAL-IPC.md`, `admin.endpoints.list`, `set_default` and `set_enabled`).
 //!
 //! Each is one call on an administrative connection of its own, holding
-//! `admin.endpoints` alone and closed before its answer is read, the
-//! answer kept until the close answers (`admin_call::closed`), polled
+//! `admin.endpoints` alone and closed after its answer, which is kept
+//! the moment it arrives (`admin_call::Answering`), polled
 //! with the caller's clock and not awaited, as the add's calls are
 //! (`identity_add.rs`): a call the daemon has not answered within
 //! [`ADD_WAIT_MS`](crate::ADD_WAIT_MS) is dropped with its connection
@@ -33,7 +33,8 @@ pub struct ListFailed;
 /// One read of the endpoint list (`admin.endpoints.list`).
 pub struct EndpointsRead {
     /// `None` once the read has ended: an answered call closed its
-    /// connection, and an unanswered one was dropped with it.
+    /// connection or was dropped mid-close at the bound, and an
+    /// unanswered one was dropped with it.
     call: Option<Call<Listing>>,
 }
 
@@ -51,8 +52,8 @@ impl EndpointsRead {
     /// while it is waited for, and at every poll after it ended.
     pub fn poll(&mut self, now: u64) -> Option<Result<Vec<EndpointAdminView>, ListFailed>> {
         let answer = self.call.as_mut()?.poll(now)?;
-        // Dropped first: an answered read closed its connection already,
-        // and an unanswered one is dropped with it.
+        // Dropped first: an answered read closed its connection already, or at the bound its close still running is dropped
+        // with it; an unanswered one is dropped with its connection.
         self.call = None;
         Some(match answer {
             Answered::Answer(Ok(views)) => Ok(views),

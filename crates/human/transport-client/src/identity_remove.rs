@@ -27,7 +27,8 @@
 //!
 //! The remove and the list read back after it go each on an
 //! administrative connection of its own, holding `admin.endpoints` alone
-//! and closed before its answer is read (`admin_call::closed`), polled
+//! and closed after its answer, which is kept the moment it arrives
+//! (`admin_call::Answering`), polled
 //! with the caller's clock and not awaited, as the add's calls are
 //! (`identity_add.rs`): a call unanswered within
 //! [`ADD_WAIT_MS`](crate::ADD_WAIT_MS) is dropped with its connection,

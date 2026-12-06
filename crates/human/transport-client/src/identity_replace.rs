@@ -48,7 +48,7 @@ use interweave_local_client_api::{
 use interweave_profile_config::endpoint_key;
 use interweave_transport_api::{EndpointId, TransportError, TransportIdentity};
 
-use crate::admin_call::{Answered, Call, Listing, Removing, list, remove};
+use crate::admin_call::{Answered, Answering, Call, Listing, Removing, list, remove};
 use crate::client::AssertingBinding;
 use crate::identity_add::{Adding, AliasRule, Local, Seen, add, aliases_in_use, seen};
 use crate::identity_remove::take_keys;
@@ -533,23 +533,20 @@ impl<A: AssertingBinding> TrustCopy<A> {
         now: u64,
     ) -> Self {
         let binding = Arc::clone(binding);
-        let plan = async move {
-            let port = IdentityTrustPort::open(&*binding, old, seed.as_ref()).await?;
+        let plan = Answering::closing(|keep| async move {
+            let port = match IdentityTrustPort::open(&*binding, old, seed.as_ref()).await {
+                Ok(port) => port,
+                Err(e) => return Some(Err(e)),
+            };
             let (port, from) = port.read_held().await;
             let from = match from {
                 Ok(from) => from,
-                Err(e) => {
-                    port.close().await;
-                    return Err(e);
-                }
+                Err(e) => return keep.then(Err(e), port.close()).await,
             };
             let (port, to) = port.rebind(new).read_held().await;
             let to = match to {
                 Ok(to) => to,
-                Err(e) => {
-                    port.close().await;
-                    return Err(e);
-                }
+                Err(e) => return keep.then(Err(e), port.close()).await,
             };
             let held: BTreeSet<TransportIdentity> = to.both.into_iter().map(|r| r.peer).collect();
             let left: VecDeque<TransportIdentity> = from
@@ -559,13 +556,12 @@ impl<A: AssertingBinding> TrustCopy<A> {
                 .filter(|peer| !held.contains(peer))
                 .collect();
             if left.is_empty() {
-                port.close().await;
-                return Ok((None, left));
+                return keep.then(Ok((None, left)), port.close()).await;
             }
-            Ok((Some(port), left))
-        };
+            Some(Ok((Some(port), left)))
+        });
         Self {
-            stage: Some(CopyStage::Reading(Call::start(plan, now))),
+            stage: Some(CopyStage::Reading(Call::answering(plan, now))),
             copied: 0,
             binding: PhantomData,
             observer: None,
@@ -656,15 +652,14 @@ impl<A: AssertingBinding> TrustCopy<A> {
             }
         };
         let last = left.is_empty();
-        let write = async move {
+        let write = Answering::closing(|keep| async move {
             let (port, answer) = port.set(peer, true).await;
             if last || !matches!(answer, Ok(TrustChange::Set)) {
-                port.close().await;
-                return (None, answer);
+                return keep.then((None, answer), port.close()).await;
             }
-            (Some(port), answer)
-        };
-        self.stage = Some(CopyStage::Writing(Call::start(write, now), left));
+            Some((Some(port), answer))
+        });
+        self.stage = Some(CopyStage::Writing(Call::answering(write, now), left));
         None
     }
 
@@ -766,22 +761,23 @@ impl ReadingOthers {
         now: u64,
     ) -> Self {
         let binding = Arc::clone(binding);
-        let read = async move {
+        let read = Answering::closing(|keep| async move {
             let mut others = others.into_iter();
             let Some((endpoint, first)) = others.next() else {
-                return Some(Vec::new());
+                return Some(Some(Vec::new()));
             };
-            let mut port = IdentityTrustPort::open(&*binding, endpoint.clone(), seed.as_ref())
-                .await
-                .ok()?;
+            let Ok(mut port) =
+                IdentityTrustPort::open(&*binding, endpoint.clone(), seed.as_ref()).await
+            else {
+                return Some(None);
+            };
             let mut read = Vec::new();
             let mut at = Some((endpoint, first));
             while let Some((endpoint, first)) = at.take() {
                 let (back, held) = port.rebind(endpoint.clone()).read_held().await;
                 port = back;
                 let Ok(held) = held else {
-                    port.close().await;
-                    return None;
+                    return keep.then(None, port.close()).await;
                 };
                 read.push(OtherIdentity {
                     endpoint,
@@ -792,11 +788,10 @@ impl ReadingOthers {
                 });
                 at = others.next();
             }
-            port.close().await;
-            Some(read)
-        };
+            keep.then(Some(read), port.close()).await
+        });
         Self {
-            call: Some(Call::start(read, now)),
+            call: Some(Call::answering(read, now)),
         }
     }
 
@@ -804,8 +799,8 @@ impl ReadingOthers {
     /// or `None` while it is waited for (and once it ended).
     pub fn poll(&mut self, now: u64) -> Option<Option<Vec<OtherIdentity>>> {
         let answer = self.call.as_mut()?.poll(now)?;
-        // Dropped first: an answered read closed its connection already,
-        // and an unanswered one is dropped with it.
+        // Dropped first: an answered read closed its connection already, or at the bound its close still running is dropped
+        // with it; an unanswered one is dropped with its connection.
         self.call = None;
         Some(match answer {
             Answered::Answer(read) => read,
