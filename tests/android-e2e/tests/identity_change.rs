@@ -454,6 +454,156 @@ fn replace_on_the_phone_makes_one_new_identity_and_takes_the_old_ones_key_and_en
     }
 }
 
+/// Where [`replace_of_the_first_on_the_phone_turns_it_off_and_makes_the_new_one_the_default`]
+/// keeps the first identity's key file while the case runs: outside
+/// `endpoint-keys/`, so the app reads the key "missing", and in the app's
+/// own state so `run-as` moves it back.
+const FIRST_KEY_KEPT: &str = "interweave/state/profiles/human-android/case-first-key.kept";
+
+/// identity-key acceptance 21 to 23 for the FIRST identity on a phone
+/// (ADR-0067 decision 5, A 2026-12-03; plan section 30, the Android
+/// replacement): with the first identity the default and its key file
+/// moved out of `endpoint-keys/` (then a process death, so the start
+/// reads it "missing"), its page offers `own-key-replace`; the dialog
+/// opens on `id-replace-cancel`; confirmed, the replacement ends
+/// (`identity change: replaced`) on the new identity's page, focus on
+/// `own-key-replaced`, the new identity in front at the next held place.
+/// On the phone's files: one `admin.endpoints.add` of a new id answered
+/// `added` and NO `admin.endpoints.remove` of the first; the overlay
+/// lists the new identity, names it the default, and names the first
+/// `enabled: false` -- turned off, never removed. After a process death
+/// the first identity's page offers no second `own-key-replace`. The
+/// phone is then put back: the first turned on and made the default
+/// from its page, the new identity Removed, the first's key file moved
+/// back, and a launch; the overlay and key files are as found.
+///
+/// What this does NOT prove: that the first's conversations stay
+/// readable and its trusted peers and contacts are carried (no peer
+/// here; app-core's `replacing_the_first_turns_it_off_marks_and_keeps_the_record`);
+/// `KeyReplacedBy` drawn on the first's page (a line, not a focus stop,
+/// so the trace does not name it; ui-slint's
+/// `a_replaced_first_identitys_block_reads_replaced_by_and_offers_nothing`);
+/// the record's second mark, which the store holds encrypted (android-platform's
+/// `tests/replacing.rs`); what a screen reader reads (identity-key §8).
+#[test]
+#[ignore = "a phone with the debug APK and an identity as default, ANDROID_SERIAL naming it; Replaces the first identity, then turns it back on, makes it the default, Removes the new one and restores the first's key file"]
+fn replace_of_the_first_on_the_phone_turns_it_off_and_makes_the_new_one_the_default() {
+    let mut s = screens();
+    let before = disk();
+    assert_consistent(&before, "before the case");
+    let base = 1 + before.added.len();
+    let first = first_identity();
+    let start = overlay_default(&run_as_cat(OVERLAY)).unwrap_or_else(|e| panic!("{e}"));
+    assert!(
+        default_is_first(&start, &first),
+        "the case starts from a phone whose default is the first identity: {start:?}"
+    );
+    assert_eq!(
+        overlay_enabled(&run_as_cat(OVERLAY), &first),
+        Ok(None),
+        "the case starts from a phone whose first identity is as configured"
+    );
+    let first_file = format!("{KEY_DIR}/{first}.key");
+    assert!(
+        key_file_ids(&run_as_ls(KEY_DIR)).contains(&first),
+        "the first identity's key file is at {first_file}"
+    );
+    assert!(
+        run_as_cat(FIRST_KEY_KEPT).is_empty(),
+        "no key kept by an earlier run at {FIRST_KEY_KEPT}: put it back first"
+    );
+
+    run_as(&["mv", &first_file, FIRST_KEY_KEPT]);
+    // A process death: the start reads the first's key "missing".
+    passed(&s.launch(PATIENCE), &s);
+    passed(&s.open_identities_page(PATIENCE), &s);
+    open_row(&mut s, 0);
+    passed(
+        &s.press_control("own-key-replace", &["focus=id-replace-cancel"], PATIENCE),
+        &s,
+    );
+    assert_eq!(s.focus(), "id-replace-cancel", "the dialog's first focus");
+    let known = held_ids();
+    let replaced = count(&s, "identity change: replaced");
+    passed(&s.press_control("id-replace-confirm", &[], LONG), &s);
+    wait_count(&mut s, "identity change: replaced", replaced + 1, LONG);
+    until("focus on KeyReplaced", LONG, || {
+        refresh(&mut s);
+        s.focus() == "own-key-replaced"
+    });
+    let (new, added) = s
+        .app_log()
+        .iter()
+        .filter_map(|l| audit_record(l, "admin.endpoints.add"))
+        .find(|(id, _)| !known.contains(id))
+        .expect("the replacement's add of a new id");
+    assert_eq!(added, "added", "the add's outcome: {:?}", s.app_log());
+    passed(&s.front_is(base, PATIENCE), &s);
+    until("the overlay naming the first off", LONG, || {
+        overlay_enabled(&run_as_cat(OVERLAY), &first) == Ok(Some(false))
+    });
+    assert_eq!(
+        overlay_default(&run_as_cat(OVERLAY)),
+        Ok(OverlayDefault::Id(new.clone())),
+        "the new identity is the default"
+    );
+    assert!(
+        !s.app_log()
+            .iter()
+            .filter_map(|l| audit_record(l, "admin.endpoints.remove"))
+            .any(|(id, _)| id == first),
+        "the first identity is never removed: {:?}",
+        s.app_log()
+    );
+    let mut expected = before.added.clone();
+    expected.insert(new.clone());
+    assert_eq!(
+        disk().added,
+        expected,
+        "the new one listed beside the first"
+    );
+
+    // No second replacement of the first across a start.
+    passed(&s.launch(PATIENCE), &s);
+    passed(&s.open_identities_page(PATIENCE), &s);
+    open_row(&mut s, 0);
+    let ring = s.tab_cycle(40);
+    passed(&ring, &s);
+    let cycle = cycle_of(&ring);
+    assert!(
+        !cycle.contains(&"own-key-replace"),
+        "a second Replace offered on the replaced first: {cycle:?}"
+    );
+
+    // Put back: the first on and the default, the new one Removed, the
+    // first's key file where it was.
+    turn_first(&mut s, &first, true);
+    passed(&s.press_control("own-options", &[], PATIENCE), &s);
+    passed(
+        &s.press_control("own-make-default", &["focus=cards-title"], PATIENCE),
+        &s,
+    );
+    until(
+        "the overlay's default back on the first identity",
+        LONG,
+        || overlay_default(&run_as_cat(OVERLAY)).is_ok_and(|d| default_is_first(&d, &first)),
+    );
+    to_list(&mut s);
+    remove_from_list(&mut s, base, &new);
+    run_as(&["mv", FIRST_KEY_KEPT, &first_file]);
+    passed(&s.launch(PATIENCE), &s);
+    assert_eq!(disk(), before, "the phone's identities are as found");
+    assert_eq!(
+        overlay_enabled(&run_as_cat(OVERLAY), &first),
+        Ok(None),
+        "the overlay's enabled as it was found"
+    );
+    assert!(
+        key_file_ids(&run_as_ls(KEY_DIR)).contains(&first),
+        "the first's key file is back"
+    );
+}
+
 // --- the cases: notices ------------------------------------------------
 
 /// Acceptance 16, the posted records. With the first identity A and
