@@ -921,9 +921,6 @@ impl Screens {
         }
     }
 
-    /// Focus moved to `key`, ENTER pressed, and every one of `then` seen
-    /// after the press, in any order: one render writes its page line
-    /// before its outcome lines.
     /// Chats' options button pressed and the app's menu open. The menu
     /// is the window's own: no render draws it, so the trace has no line
     /// for it opening; its first entry taking focus is the sign
@@ -934,6 +931,9 @@ impl Screens {
         self.press("app-options", &["focus=app-join"], patience)
     }
 
+    /// Focus moved to `key`, ENTER pressed, and every one of `then` seen
+    /// after the press, in any order: one render writes its page line
+    /// before its outcome lines.
     fn press(&mut self, key: &str, then: &[&str], patience: Duration) -> Result<(), String> {
         self.tab_to(key)?;
         let from = self.seen.len();
