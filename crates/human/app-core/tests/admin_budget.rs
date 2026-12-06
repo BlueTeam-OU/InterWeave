@@ -98,6 +98,12 @@ impl Daemon {
     }
 }
 
+/// The budget's close wait over this daemon: none, since it stops
+/// counting a connection when its port is dropped (`Port`'s drop), so a
+/// port ended without a completed close is counted no longer than one
+/// closed.
+const NO_CLOSE_WAIT: Duration = Duration::ZERO;
+
 struct Port {
     inner: FakeAdmin,
     latency: Duration,
@@ -383,7 +389,10 @@ async fn four_identities_and_an_add_never_open_more_than_the_budget() {
     let mut peaks = Vec::new();
     for k in [budget, 64] {
         let device = Device::new(&held, Duration::from_millis(20));
-        let mut roster = device.roster(&held, &AdminBudget::new(device.daemon.clone(), k));
+        let mut roster = device.roster(
+            &held,
+            &AdminBudget::new(device.daemon.clone(), k, NO_CLOSE_WAIT),
+        );
         let (answers, outcome) = run(&mut roster, &held, true).await;
         assert!(
             answers.values().all(|(ok, _)| *ok),
@@ -423,7 +432,7 @@ async fn a_settings_read_behind_sixty_four_start_ups_is_answered_inside_its_boun
     const LATENCY: Duration = Duration::from_millis(10);
     let held = identities(64);
     let device = Device::new(&held, LATENCY);
-    let budget = AdminBudget::new(device.daemon.clone(), budget_for(Some(4)));
+    let budget = AdminBudget::new(device.daemon.clone(), budget_for(Some(4)), NO_CLOSE_WAIT);
     let mut roster = device.roster(&held, &budget);
     let (answers, _) = run(&mut roster, &held, false).await;
     let refused = answers.values().filter(|(ok, _)| !ok).count();

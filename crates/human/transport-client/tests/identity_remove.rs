@@ -86,6 +86,8 @@ struct Script {
     refuse_retires: bool,
     /// Every rows' delete fails while this is set.
     refuse_rows: bool,
+    /// Connections closed rather than dropped.
+    closes: usize,
 }
 
 #[derive(Clone, Default)]
@@ -170,6 +172,13 @@ fn reply<T: Send + 'static>(reply: Reply<T>) -> impl Future<Output = T> + Send +
 impl AdminPort for ScriptedPort {
     fn port(&self) -> &LocalAdminPort {
         &self.port
+    }
+    /// Counted apart from the steps, which log a connection's end at its
+    /// drop whether it was closed or dropped.
+    fn close(self) -> impl Future<Output = Result<(), TransportError>> + Send {
+        self.log.with(|s| s.closes += 1);
+        drop(self);
+        std::future::ready(Ok(()))
     }
     fn leases(
         &self,
@@ -791,4 +800,29 @@ fn a_directory_that_holds_anything_at_the_key_path_is_left_and_remove_goes_on() 
         .expect("the rows deleted")
         .send(0);
     assert_eq!(removal.poll(0), Some(RemoveEnd::Done));
+}
+
+/// Every connection a Remove opens -- its remove, and the list read back
+/// after an answer that is not its own -- is closed, whether the remove
+/// answered `Removed` or failed. Mutation: `admin_call::remove`'s close
+/// taken out (one connection fewer closed than opened).
+#[test]
+fn every_connection_a_remove_opens_is_closed_answered_or_failed() {
+    for failed in [false, true] {
+        let mut device = Device::new();
+        if failed {
+            device.script(|s| {
+                s.removes
+                    .push_back(Reply::Now(Err(TransportError::Internal)));
+            });
+        }
+        assert!(device.remove(0, &[0]).is_some(), "failed {failed}: ended");
+        let opened = device.log.count(|s| matches!(s, Step::Opened(_)));
+        assert!(opened >= 1, "failed {failed}: the premise, a remove sent");
+        assert_eq!(
+            device.log.with(|s| s.closes),
+            opened,
+            "failed {failed}: each connection closed"
+        );
+    }
 }

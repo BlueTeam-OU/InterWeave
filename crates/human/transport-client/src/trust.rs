@@ -213,6 +213,15 @@ impl<P: AdminPort> IdentityTrustPort<P> {
         }
     }
 
+    /// Close the connection, awaited, whatever the close answers: every
+    /// holder ends its act with this once it has the act's answer, which
+    /// the close does not change. The admin budget gives the connection's
+    /// slot back when the close answers; a port dropped unclosed keeps
+    /// its slot for the budget's close wait (`admin_budget.rs`).
+    pub(crate) async fn close(self) {
+        let _ = self.port.close().await;
+    }
+
     /// Write `peer` into, or out of, both members of the identity's set;
     /// the connection handed back as [`Self::read`] hands it.
     pub(crate) async fn set(
