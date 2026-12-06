@@ -46,7 +46,12 @@
 //! as found; a case that fails midway leaves its identities (the next run
 //! sees them in its `before`). The first identity's Replace case moves
 //! the first's key file aside, puts it back by a guard however the case
-//! ends, and leaves a name on the first's card where it had none.
+//! ends, and leaves a name on the first's card where it had none; a
+//! failure after its Replace is confirmed also leaves the first turned off,
+//! the new identity the default and held, which a person puts back by hand
+//! (Turn on and Make default on the first's page, then Remove the new
+//! identity) before either Replace case runs again: both refuse to start
+//! from a phone whose default is not the first identity.
 //!
 //! Every case is `#[ignore]`d: it needs the debug APK, the androidTest APK
 //! (`INTERWEAVE_ANDROID_INSTRUMENTATION`, for the Keystore's aliases),
@@ -555,13 +560,10 @@ fn replace_of_the_first_on_the_phone_turns_it_off_and_makes_the_new_one_the_defa
     // Held alone, the first's own card is the page Your identities opens
     // (cards section 4); among others, its row on that list opens its
     // page. Either way the case stands on the first's page.
-    let open_first = |s: &mut Screens| {
-        passed(&s.open_identities_page(PATIENCE), s);
-        if base > 1 {
-            open_row(s, 0);
-        }
-    };
-    open_first(&mut s);
+    passed(&s.open_identities_page(PATIENCE), &s);
+    if base > 1 {
+        open_row(&mut s, 0);
+    }
     // A first identity made at onboarding has no card, and an identity
     // with no card's name is offered no Replace (identity-key 5.1 and
     // acceptance 21): a name saved on the page offers it.
