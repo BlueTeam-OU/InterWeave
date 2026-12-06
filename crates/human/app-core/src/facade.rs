@@ -536,7 +536,8 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
     /// A side told the configuration's channels its client was built with
     /// (`ClientConfig::channels`): the first identity's `channels.desired`,
     /// which a Join answers as the configuration's and a Leave never
-    /// leaves. A side not told holds none.
+    /// leaves (`a_leave_of_the_configurations_channel_is_refused_also_with_a_row`).
+    /// A side not told holds none.
     #[must_use]
     pub fn with_configured_channels(mut self, channels: Vec<ChannelId>) -> Self {
         self.configured = channels;
@@ -1720,7 +1721,9 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
             Ok(JoinStarted::Held) => ended(JoinOutcome::AlreadyJoined),
             Ok(JoinStarted::Configured) => ended(JoinOutcome::Settings),
             Err(JoinError::NoSession) => ended(JoinOutcome::NoSession),
-            // `join` never answers it; a Join refused for it changed nothing.
+            // `join` never answers it: a channel no row holds is asked
+            // (transport-client's `a_reopen_joins_the_rows_as_they_stand`).
+            // A Join refused for it changed nothing.
             Err(JoinError::NotARow) => ended(JoinOutcome::Failed),
         }
         Ok(())
