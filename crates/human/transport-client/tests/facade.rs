@@ -1760,9 +1760,9 @@ async fn a_row_held_for_attention_is_not_read_again_each_tick() {
         "{statuses:?}"
     );
     assert!(
-        !matches!(
+        matches!(
             statuses.get(&second),
-            Some(OutboundStatus::NeedsAttention { .. }) | None
+            Some(OutboundStatus::Sending { attempts: 1, .. } | OutboundStatus::Unconfirmed { .. })
         ),
         "the row behind was attempted and backs off: {statuses:?}"
     );
@@ -1771,6 +1771,45 @@ async fn a_row_held_for_attention_is_not_read_again_each_tick() {
         sender.tick(now).await;
     }
     assert_eq!(sender.diagnostics().pending_unreadable, 0, "never read");
+    assert_eq!(raw_direct_ids(&held).await.len(), 1, "the row behind went");
+}
+
+/// A head removed from the store behind the facade holds nothing behind
+/// it: the row after it in its conversation goes, and nothing is counted.
+/// Mutation: the vanished head left as the head -- the row behind is
+/// never attempted.
+#[tokio::test]
+async fn a_head_gone_from_the_store_holds_nothing_behind_it() {
+    let dir = common::private_tempdir();
+    let path = dir.path().join("state").join("human.sqlite3");
+    let (mut sender, a, b, held) = on_file(&path).await;
+    a.inject_send(TransportError::Overloaded);
+    sender
+        .send(to(b.peer()), &envelope("removed"), 0)
+        .await
+        .expect("row");
+    sender
+        .send(to(b.peer()), &envelope("behind"), 0)
+        .await
+        .expect("row");
+    sender.tick(0).await;
+    assert!(
+        raw_direct_ids(&held).await.is_empty(),
+        "the head backed off"
+    );
+    let removed = rusqlite::Connection::open(&path)
+        .expect("raw")
+        .execute(
+            "DELETE FROM pending_outbound
+              WHERE row_id = (SELECT MIN(row_id) FROM pending_outbound)",
+            [],
+        )
+        .expect("delete");
+    assert_eq!(removed, 1);
+    for now in [100_000, 200_000] {
+        sender.tick(now).await;
+    }
+    assert_eq!(sender.diagnostics().pending_unreadable, 0);
     assert_eq!(raw_direct_ids(&held).await.len(), 1, "the row behind went");
 }
 

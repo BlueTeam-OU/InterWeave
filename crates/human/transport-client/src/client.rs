@@ -154,14 +154,15 @@ impl Order {
 }
 
 /// Each conversation's head -- its earliest pending row not held for
-/// attention -- in the store's order, `(created_at, row_id)`, read from
-/// the facade's own rows: the store is asked only for a head a pass is
-/// about to attempt, never walked past the rows held for attention
+/// attention and not gone from the store (`Row::gone`) -- in the store's
+/// order, `(created_at, row_id)`, read from the facade's own rows: the
+/// store is asked only for a head a pass is about to attempt, never
+/// walked past the rows held for attention
 /// (`a_row_held_for_attention_is_not_read_again_each_tick`).
 fn heads(rows: &BTreeMap<RowId, Row>) -> Vec<(RowId, &Order)> {
     let mut heads: BTreeMap<&Order, (u64, RowId)> = BTreeMap::new();
     for (row_id, row) in rows {
-        if row.attention.is_some() {
+        if row.attention.is_some() || row.gone {
             continue;
         }
         let key = (row.created_at, *row_id);
@@ -419,6 +420,10 @@ struct Row {
     last_code: Option<TransportError>,
     /// One-way: once true, true until terminal (agreed amendment A1a).
     may_have_reached: bool,
+    /// A retry pass found it no longer in the store, removed behind the
+    /// facade: never a head again, so it holds nothing behind it
+    /// (`a_head_gone_from_the_store_holds_nothing_behind_it`).
+    gone: bool,
 }
 
 impl Row {
@@ -743,6 +748,7 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
                         // Attempted before this process: its outcomes are
                         // not known here (agreed amendment A1b).
                         may_have_reached: pending.attempts > 0,
+                        gone: false,
                     },
                 );
                 client.report(pending.row_id);
@@ -1032,6 +1038,7 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
                 last_problem: None,
                 last_code: None,
                 may_have_reached: false,
+                gone: false,
             },
         );
         self.report(row_id);
@@ -1155,6 +1162,7 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
                 // What the cancelled row said: an attempt that may have
                 // reached the remote still may have.
                 may_have_reached,
+                gone: false,
             },
         );
         self.report(row_id);
@@ -2120,8 +2128,14 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
             }
             let pending = match self.store.pending_outbound_row(row_id) {
                 Ok(Some(pending)) => pending,
-                // Gone from the store behind the facade: nothing to send.
-                Ok(None) => continue,
+                // Removed from the store behind the facade: nothing to
+                // send, and its conversation's next row is the head.
+                Ok(None) => {
+                    if let Some(row) = self.rows.get_mut(&row_id) {
+                        row.gone = true;
+                    }
+                    continue;
+                }
                 // Its conversation waits, counted; the other heads go on
                 // (`a_head_that_no_longer_reads_holds_only_its_conversation`).
                 Err(_) => {
@@ -2978,6 +2992,7 @@ mod tests {
             last_problem: None,
             last_code: None,
             may_have_reached: false,
+            gone: false,
         }
     }
 
