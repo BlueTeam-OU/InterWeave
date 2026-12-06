@@ -4637,6 +4637,11 @@ fn own_card(view: &mut View, model: &mut UiModel) {
     press(view, text(UiText::AppOptions));
     press(view, text(UiText::OwnCardTitle));
     let _ = intents(view, model);
+    // The page's showing, which the render tells the identities' model
+    // (`IdentityIntent::OwnCard`), applied as a root applies it.
+    for intent in view.take_identity_intents() {
+        model.identities_mut().act(intent, false);
+    }
     settle();
 }
 

@@ -719,6 +719,9 @@ pub(crate) struct CardScreens {
     deleted: Option<String>,
     /// The page the identities' model shows that this view last opened.
     model_shown: Option<ModelPage>,
+    /// The front's own card page as last told the identities' model
+    /// ([`IdentityIntent::OwnCard`]), while the model has not applied it.
+    own_card_told: Option<OwnCardTold>,
     /// That page was left by the view -- its Back or a Save, an onward
     /// way, or another page taking the pane -- and its close was asked of
     /// the model, which has not applied it yet: it is not opened again
@@ -818,6 +821,12 @@ pub(crate) enum Leaving {
     /// first, or do nothing while Create runs.
     Add(AddIntent),
 }
+
+/// What the view told the identities' model of the front's own card
+/// page ([`IdentityIntent::OwnCard`]): the identity shown, or `None` for
+/// the page left.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct OwnCardTold(Option<IdentityKey>);
 
 impl ModelPage {
     /// The page the model shows now, if any: the form over the list.
@@ -1469,6 +1478,32 @@ impl View {
         Some(page)
     }
 
+    /// Tell the identities' model whether the front's own card page shows
+    /// -- the card editor on the pane with no identity's page of Your
+    /// identities drawn in it -- each time that differs from what the
+    /// model holds: whichever way the page opened or was left (Your card,
+    /// a share sheet's Open your card, Back, another page, a switch), the
+    /// first render after it tells the change, once while the model has
+    /// not applied it. `KeyReplaceRefused` on that page is shown while it is
+    /// open and gone once it is left (identity-key §5.4; the desktop's
+    /// `a_refusal_on_your_card_is_gone_when_your_card_opens_again`).
+    fn tell_own_card(&mut self, model: &UiModel) {
+        let open = self.page == crate::Page::Cards
+            && self.cards.page == Some(CardsPage::OwnCard)
+            && self.cards.model_shown != Some(ModelPage::Page);
+        let shown = model
+            .identity()
+            .filter(|_| open)
+            .map(|own| IdentityKey::new(own.endpoint.as_str()));
+        if model.identities().own_card() == shown.as_ref() {
+            self.cards.own_card_told = None;
+        } else if self.cards.own_card_told.as_ref().map(|t| &t.0) != Some(&shown) {
+            self.cards.own_card_told = Some(OwnCardTold(shown.clone()));
+            self.identities
+                .queue(&self.shared, IdentityIntent::OwnCard(shown));
+        }
+    }
+
     /// Tell the model another page took the pane from `page`.
     fn tell_taken_over(&self, page: ModelPage) {
         self.tell(page.taken_over());
@@ -1861,6 +1896,7 @@ impl View {
             window.set_contact_confirming_delete(false);
             window.set_own_discard_open(false);
         }
+        self.tell_own_card(model);
         // A pick is waited on only while its editor is shown: whichever way
         // the editor went -- Back, another card page, another page taking
         // the pane -- the platform is told its read is no longer wanted
