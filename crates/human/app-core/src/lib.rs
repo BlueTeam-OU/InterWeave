@@ -45,8 +45,8 @@ pub use profile::{
     identity_key_under, leasable_endpoints, resolve_identity,
 };
 pub use protocol::{
-    AddAct, AddTold, CardSaved, Command, Crossing, Failure, FormPhoto, IdentityAct, IdentityTold,
-    ReplaceState, ShareAgainRow, Start, TrustLine, Update, WindowCommand,
+    AddAct, AddTold, CardSaved, ChannelsStart, Command, Crossing, Failure, FormPhoto, IdentityAct,
+    IdentityTold, ReplaceState, ShareAgainRow, Start, TrustLine, Update, WindowCommand,
 };
 pub use roster::{
     AddFactory, Bindings, CHANGE_QUEUE_WAIT_MS, HoldRefused, ParkedForm, ReplacePoint, Roster,
@@ -59,6 +59,12 @@ pub use roster::{
 // A change to either fails the build here, not a test that reads one side.
 const _: () =
     assert!(interweave_human_ui_model::IDENTITY_CAP == interweave_profile_config::MAX_ENDPOINTS);
+
+// Likewise the stored joins' bound: the model opens the Join page with
+// `JoinLimit` at JOIN_CAP, and the store refuses the row past
+// CHANNEL_JOIN_CAP (STATE.md, "An identity's joined channels").
+const _: () =
+    assert!(interweave_human_ui_model::JOIN_CAP == interweave_human_store::CHANNEL_JOIN_CAP);
 
 // Likewise the share-again list's bound: the store writes at most
 // SHARE_AGAIN_CAP rows, and the Replace dialog's KeyReplaceListOver says

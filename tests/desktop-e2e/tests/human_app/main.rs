@@ -20,6 +20,7 @@ mod common;
 mod a11y;
 mod accessibility;
 mod adding;
+mod channels;
 mod chat;
 mod cli_list;
 mod clipboard;

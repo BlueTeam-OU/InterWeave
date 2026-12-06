@@ -1746,6 +1746,11 @@ fn the_remove_dialog_opens_on_cancel_and_tab_walks_title_list_cancel_remove() {
     assert_eq!(lines.len(), 8, "the heading and seven lines: {lines:?}");
     let key_line = en(UiText::IdentityRemoveKey).replace("{identity}", &name("b"));
     assert!(lines.contains(&key_line), "{lines:?}");
+    // The channels it joined go too (channel join section 12), drawn in
+    // the list as the model says it.
+    let channels_line = en(UiText::IdentityRemoveLosesChannels).replace("{identity}", &name("b"));
+    assert!(lines.contains(&channels_line), "{lines:?}");
+    one(&view, &channels_line);
     assert_eq!(d.may_have_reached, None, "no count, no line");
     // Every line drawn, top to bottom in the model's order, as said.
     let tops: Vec<f32> = std::iter::once(d.title.english())

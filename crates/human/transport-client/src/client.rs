@@ -2243,7 +2243,10 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
             }
         }
         // The joins and leaves on their way hold the session too: dropped
-        // with it, a person's Join among them answered `Lost`.
+        // with it, a person's Join among them answered `Lost`. Before the
+        // hold below, deliberately: a post the Lost Join's channel left in
+        // the handback is then dropped and counted, as `JoinRefusal::Lost`
+        // says (`a_post_of_a_join_unanswered_at_the_close_is_dropped`).
         self.channels.session_ended();
         let Some(session) = self.session.take() else {
             return StoreFailed::No;

@@ -22,15 +22,17 @@ use interweave_human_store::{
     AcceptUndo, ContactRestored, DeletedContact, HumanStore, PhotoAccepted, ReadEphemeral,
     RemovedPhoto, RowId, StoreError,
 };
+use interweave_human_store::{CHANNEL_JOIN_CAP, JoinWritten};
 use interweave_human_transport_client::{
-    ADD_WAIT_MS, CancelledSend, ChangingAddresses, ReadingAddresses, ReadingOwnAddresses,
-    ReadingTrust, SettingTrust, TransportClient,
+    ADD_WAIT_MS, CancelledSend, ChangingAddresses, JoinError, JoinRefusal, JoinStarted,
+    ReadingAddresses, ReadingOwnAddresses, ReadingTrust, SettingTrust, TransportClient,
 };
 use interweave_human_ui_model::{
-    ConversationKey, PhotoBasis, PhotoEdit, Proposal, ProposalContext, Table, TrustChange,
+    ConversationKey, JoinOutcome, PhotoBasis, PhotoEdit, Proposal, ProposalContext, Table,
+    TrustChange,
 };
 use interweave_local_client_api::AdminBinding;
-use interweave_transport_api::{EndpointId, TransportIdentity};
+use interweave_transport_api::{ChannelId, EndpointId, TransportIdentity};
 
 use crate::protocol::{Command, Failure, Start, Update, WindowCommand};
 use crate::{cards, listing};
@@ -290,6 +292,26 @@ pub struct FacadeSide<B: interweave_human_transport_client::SessionBinding, A: A
     /// (the migration notice design, section 5:
     /// `an_acknowledgement_the_store_refuses_leaves_the_row_and_degrades_the_session`).
     migrated_acknowledged: bool,
+    /// The configuration's channels (`channels.desired`) as this side's
+    /// client was built with them: the first identity's, none for any
+    /// other ([`Self::with_configured_channels`]). A Join of one is
+    /// answered as the configuration's and writes no row.
+    configured: Vec<ChannelId>,
+    /// The channels the session was asked to join for a [`Command::JoinChannel`]
+    /// or a [`Command::JoinAgain`], each until its answer is read: a
+    /// channel is in it once, since the facade asks nothing new for a
+    /// channel whose join is on its way.
+    joins_asked: BTreeMap<ChannelId, JoinAsked>,
+    /// The facade's events a Leave drained to read its cancelled posts'
+    /// statuses, but those: reported by the next turn ahead of the
+    /// client's own, in their order.
+    held_events: Vec<ClientEvent>,
+    /// The stored joins the session does not hold, as last told: at the
+    /// start, then by the turn that saw them change.
+    refused_told: std::collections::BTreeSet<ChannelId>,
+    /// What came of the identity acts this side carries out alone
+    /// ([`crate::Facade::change`] on a side alone), until taken.
+    change_told: Vec<crate::protocol::IdentityTold>,
     /// TEST BUILDS ONLY: the faults a test lays on the windowed reads.
     #[cfg(feature = "test-hooks")]
     faults: Option<std::sync::Arc<crate::test_hooks::StoreFaults>>,
@@ -305,6 +327,18 @@ enum Hooked {
     OwnCards,
     ShareRecord,
     OwnView,
+    JoinCommit,
+    LeaveCounts,
+    LeaveDelete,
+}
+
+/// Which call a Join the session was asked for came from: the person's
+/// Join, whose answer joined commits a stored join, or a Try again of a
+/// stored join the session refused, whose row is committed already.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum JoinAsked {
+    Join,
+    Again,
 }
 
 /// What the own card's editor holds of its photo, on the facade side.
@@ -489,9 +523,25 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
             rows_read: 0,
             settings_acts: VecDeque::new(),
             migrated_acknowledged: false,
+            configured: Vec::new(),
+            joins_asked: BTreeMap::new(),
+            held_events: Vec::new(),
+            refused_told: std::collections::BTreeSet::new(),
+            change_told: Vec::new(),
             #[cfg(feature = "test-hooks")]
             faults: None,
         }
+    }
+
+    /// A side told the configuration's channels its client was built with
+    /// (`ClientConfig::channels`): the first identity's `channels.desired`,
+    /// which a Join answers as the configuration's and a Leave never
+    /// leaves (`a_leave_of_the_configurations_channel_is_refused_also_with_a_row`).
+    /// A side not told holds none.
+    #[must_use]
+    pub fn with_configured_channels(mut self, channels: Vec<ChannelId>) -> Self {
+        self.configured = channels;
+        self
     }
 
     /// TEST BUILDS ONLY: lay `faults` on this side's windowed reads.
@@ -525,6 +575,9 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
                 Hooked::OwnCards => crate::test_hooks::Read::OwnCards,
                 Hooked::ShareRecord => crate::test_hooks::Read::ShareRecord,
                 Hooked::OwnView => crate::test_hooks::Read::OwnView,
+                Hooked::JoinCommit => crate::test_hooks::Read::JoinCommit,
+                Hooked::LeaveCounts => crate::test_hooks::Read::LeaveCounts,
+                Hooked::LeaveDelete => crate::test_hooks::Read::LeaveDelete,
             });
         }
         true
@@ -758,8 +811,9 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
     /// a backlog (design/2026-10-27-start-window.md section 3).
     ///
     /// # Errors
-    /// The store's, when the rows or counts cannot be read. A failed read
-    /// of the contacts is the start's [`Start::contacts`], not an error.
+    /// The store's, when the rows, the counts or the stored joins cannot be
+    /// read. A failed read of the contacts is the start's
+    /// [`Start::contacts`], not an error.
     pub fn start(&mut self) -> Result<Start, StoreError> {
         if !self.admits(Hooked::StartListing) {
             return Err(StoreError::Degraded);
@@ -790,6 +844,7 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
         };
         let rows = pending.len() + undecodable_pending;
         self.rows_read += u64::try_from(rows).unwrap_or(u64::MAX) + summarised.read;
+        let channels = self.channels_start()?;
         self.read_card_rows()?;
         let identity = self.own_view()?;
         // The start tells the page its own view: the row reads the key as
@@ -808,7 +863,40 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
             identity,
             migrated,
             migrated_unread,
+            channels,
         })
+    }
+
+    /// The identity's channels for a start: its stored joins, the
+    /// configuration's channels, and the stored joins the session does
+    /// not hold now, which the turns tell again only once they change
+    /// (`a_row_refused_at_an_open_is_told_by_the_turn_and_untold_at_the_next_open`).
+    fn channels_start(&mut self) -> Result<crate::protocol::ChannelsStart, StoreError> {
+        let joined = self
+            .client
+            .store_mut()
+            .channel_joins()?
+            .into_iter()
+            .map(|row| (row.channel, row.joined_at))
+            .collect();
+        let refused = self.client.refused_rows().clone();
+        self.refused_told.clone_from(&refused);
+        Ok(crate::protocol::ChannelsStart {
+            joined,
+            configured: self.configured.clone(),
+            refused: refused.into_iter().collect(),
+        })
+    }
+
+    /// The stored joins the session does not hold now, told when they
+    /// changed since last told: at an open, or by a join asked after it.
+    fn refused_due(&mut self, updates: &mut Vec<Update>) {
+        if *self.client.refused_rows() != self.refused_told {
+            self.refused_told.clone_from(self.client.refused_rows());
+            updates.push(Update::ChannelsRefused(
+                self.refused_told.iter().cloned().collect(),
+            ));
+        }
     }
 
     /// The windowed mode's reads: a page, the contacts, a photo, a reply's
@@ -888,7 +976,9 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
         self.rows_read
     }
 
-    /// One turn of the facade: run it, hand over what it received, and
+    /// One turn of the facade: run it, hand over what it received, settle
+    /// the session's answers to the Joins asked, each stored join
+    /// committed before the turn returns ([`Self::joins_answered`]), and
     /// report its events, the settings acts that ended since -- the
     /// running one polled and, once it ends, the next in line started in
     /// the same turn; each told by its answer, then its command's
@@ -921,9 +1011,11 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
                 },
             });
         }
-        while let Some(event) = self.client.next_event() {
-            self.on_event(event, &mut updates);
-        }
+        // After the drain, so a post the session handed over with the
+        // answer is committed as the Join's.
+        self.joins_answered(now, &mut updates);
+        self.events_due(&mut updates);
+        self.refused_due(&mut updates);
         self.settings_acts_due(now, &mut updates);
         let diagnostics = self.client.diagnostics();
         if self.reported != Some(diagnostics) {
@@ -1261,9 +1353,7 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
                         // The row's Cancelled status first, so the model
                         // reads whether it may have reached the remote
                         // from it.
-                        while let Some(event) = self.client.next_event() {
-                            self.on_event(event, &mut updates);
-                        }
+                        self.events_due(&mut updates);
                         updates.push(Update::Cancelled {
                             row: *row,
                             restorable: record.is_some(),
@@ -1312,6 +1402,11 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
             }
             Command::ForgetCopy(from) => {
                 self.copies.remove(from);
+                Ok(())
+            }
+            Command::JoinChannel(channel) => self.join_channel(channel, now, &mut updates),
+            Command::JoinAgain(channel) => {
+                self.join_again(channel, now, &mut updates);
                 Ok(())
             }
             Command::Reopen => {
@@ -1390,6 +1485,321 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
             Err(why) => Update::Failed { command, why },
         });
         updates
+    }
+
+    /// The facade's events since the last call -- those a Leave held
+    /// first, in their order -- each reported ([`Self::on_event`]).
+    fn events_due(&mut self, updates: &mut Vec<Update>) {
+        for event in std::mem::take(&mut self.held_events) {
+            self.on_event(event, updates);
+        }
+        while let Some(event) = self.client.next_event() {
+            self.on_event(event, updates);
+        }
+    }
+
+    /// What the Leave dialog of `channel` says (design §7.2): the store's
+    /// counts of the channel's unread, kept and pending posts, this
+    /// identity's alone, and of the pending ones those an attempt of which
+    /// may have reached the channel -- one on the wire now, one the facade
+    /// last reported so, or, not reported yet, one the store says was
+    /// attempted. `None`, so that no dialog opens and nothing changes,
+    /// where they cannot be read (STATE.md, A 2026-12-05;
+    /// `counts_that_cannot_be_read_refuse_the_leave`) or the channel is
+    /// the configuration's, which no Leave leaves.
+    fn leave_counts(
+        &mut self,
+        channel: &ChannelId,
+    ) -> Option<interweave_human_ui_model::LeaveCounts> {
+        use interweave_human_client_api::OutboundStatus;
+        if self.configured.contains(channel) || !self.admits(Hooked::LeaveCounts) {
+            return None;
+        }
+        let store = self.client.store_mut();
+        let counts = store.leave_counts(channel).ok()?;
+        // The channel's own rows, payload-free: the identity's pending rows
+        // elsewhere, in any number, do not refuse the counts
+        // (`the_leave_counts_are_read_beside_more_than_a_page_of_other_pending_rows`).
+        let pending = store.channel_pending(channel).ok()?;
+        let may_have_reached = pending
+            .iter()
+            .filter(|p| {
+                self.client.in_flight(p.row_id)
+                    || match self.outbound.get(&p.row_id).map(|u| &u.status) {
+                        Some(OutboundStatus::Unconfirmed { .. }) => true,
+                        Some(OutboundStatus::NeedsAttention {
+                            may_have_reached, ..
+                        }) => *may_have_reached,
+                        Some(_) => false,
+                        None => p.attempted,
+                    }
+            })
+            .count();
+        Some(interweave_human_ui_model::LeaveCounts {
+            unread: counts.unread,
+            kept: counts.kept,
+            pending: counts.pending,
+            may_have_reached: u64::try_from(may_have_reached).unwrap_or(u64::MAX),
+        })
+    }
+
+    /// The Leave of `channel`, in STATE.md's order: ONE store transaction
+    /// deletes the stored join and the identity's pending posts to the
+    /// channel ([`HumanStore::leave_channel`]); then the facade cancels
+    /// each deleted row, before its next tick, so none is attempted
+    /// (`leave_cancels_the_pending_posts_in_the_facade_too`), no restore
+    /// kept for it; then the session is asked to leave
+    /// (`leave_deletes_the_row_then_asks_the_session_to_leave`). Each
+    /// cancelled post says whether an attempt of it may have reached the
+    /// channel, as the facade's cancel reported it; those reports are the
+    /// Leave's and reach no view as a row's status, the model letting go
+    /// of the rows itself.
+    ///
+    /// Nothing changes, `Failed`, for the configuration's channel, a
+    /// stored join or not (`a_leave_of_the_configurations_channel_is_refused_also_with_a_row`),
+    /// and for a store that refuses the transaction
+    /// (`a_leave_the_store_refuses_changes_nothing`); `MorePending` where
+    /// more posts wait than the person was told. With no stored join left
+    /// to delete -- another client left it -- nothing is deleted and the
+    /// Leave is done: the channel is not joined.
+    fn leave_channel(
+        &mut self,
+        channel: &ChannelId,
+        told_pending: u64,
+        now: u64,
+    ) -> interweave_human_ui_model::LeaveEnding {
+        use interweave_human_client_api::OutboundStatus;
+        use interweave_human_store::Left;
+        use interweave_human_ui_model::{CancelledPost, LeaveEnding};
+        if self.configured.contains(channel) {
+            return LeaveEnding::Failed;
+        }
+        let left = if self.admits(Hooked::LeaveDelete) {
+            self.client.store_mut().leave_channel(channel, told_pending)
+        } else {
+            Err(StoreError::Degraded)
+        };
+        let cancelled = match left {
+            Ok(Left::Done { cancelled }) => cancelled,
+            Ok(Left::NotJoined) => Vec::new(),
+            Ok(Left::MorePending { .. }) => return LeaveEnding::MorePending,
+            Err(_) => return LeaveEnding::Failed,
+        };
+        for row in &cancelled {
+            // The row is gone from the store: the facade settles its own
+            // copy, and no restore is offered. A row it did not hold has
+            // nothing to settle.
+            let _ = self.client.cancel(*row);
+        }
+        let mut reached = BTreeMap::new();
+        while let Some(event) = self.client.next_event() {
+            match &event {
+                ClientEvent::Outbound(update) if cancelled.contains(&update.row) => {
+                    if let OutboundStatus::Cancelled { may_have_reached } = update.status {
+                        reached.insert(update.row, may_have_reached);
+                    }
+                    self.outbound.remove(&update.row);
+                    self.card_rows.remove(&update.row);
+                }
+                _ => self.held_events.push(event),
+            }
+        }
+        // A channel no stored join or configuration names: the facade
+        // answers `NotHeld` and asks nothing.
+        let _ = self.client.leave(channel, now);
+        LeaveEnding::Done {
+            cancelled: cancelled
+                .iter()
+                .map(|row| CancelledPost {
+                    row: *row,
+                    may_have_reached: reached.get(row).copied().unwrap_or(false),
+                })
+                .collect(),
+        }
+    }
+
+    /// What came of the identity acts this side carried out alone.
+    pub(crate) fn take_change_told(&mut self) -> Vec<crate::protocol::IdentityTold> {
+        std::mem::take(&mut self.change_told)
+    }
+
+    /// An identity act carried out by this side alone, as a roster of
+    /// one would: a Leave's counts and its Leave, bound to
+    /// [`crate::CHANGE_QUEUE_WAIT_MS`] from the press as the roster's
+    /// are; any other act, or one naming another identity, does nothing.
+    pub(crate) fn change_alone(
+        &mut self,
+        act: crate::protocol::IdentityAct,
+        asked_at: u64,
+        now: u64,
+    ) {
+        use crate::protocol::{IdentityAct, IdentityTold};
+        match act {
+            IdentityAct::LeaveAsked { identity, channel } if identity == self.speaks_as => {
+                let counts = self.leave_counts(&channel);
+                self.change_told.push(IdentityTold::LeaveCount {
+                    identity,
+                    channel,
+                    counts,
+                });
+            }
+            IdentityAct::LeaveChannel {
+                identity,
+                channel,
+                told_pending,
+            } if identity == self.speaks_as => {
+                let ending = if now.saturating_sub(asked_at) >= crate::CHANGE_QUEUE_WAIT_MS {
+                    interweave_human_ui_model::LeaveEnding::Failed
+                } else {
+                    self.leave_channel(&channel, told_pending, now)
+                };
+                self.change_told.push(IdentityTold::LeaveEnded {
+                    identity,
+                    channel,
+                    ending,
+                });
+            }
+            _ => {}
+        }
+    }
+
+    /// The person's Join of `channel` (STATE.md, "An identity's joined
+    /// channels"; design/2026-12-03-channel-join-leave.md §5.1), checked
+    /// in this order, the first that holds deciding: the configuration
+    /// names it -- `Settings`, nothing written, whatever the count of
+    /// stored joins (`a_join_of_the_configurations_channel_writes_no_row_whatever_the_count`);
+    /// a stored join holds it -- `AlreadyJoined`, or `NotJoinedNow` with
+    /// nothing asked where the session refused it
+    /// (`a_join_of_a_row_refused_at_the_open_asks_nothing_and_says_not_joined_now`);
+    /// the identity holds [`CHANNEL_JOIN_CAP`] stored joins -- `Limit`,
+    /// the session not asked (`the_65th_join_is_refused_before_the_session_is_asked`);
+    /// no session -- `NoSession`. Else the session is asked, and the turn
+    /// that reads its answer commits the stored join ([`Self::joins_answered`]).
+    /// A store that cannot read the stored joins ends it `Failed`, the
+    /// command failed with the store's class.
+    fn join_channel(
+        &mut self,
+        channel: &ChannelId,
+        now: u64,
+        updates: &mut Vec<Update>,
+    ) -> Result<(), Failure> {
+        let mut ended = |outcome| {
+            updates.push(Update::JoinEnded {
+                channel: channel.clone(),
+                outcome,
+            });
+        };
+        if self.configured.contains(channel) {
+            ended(JoinOutcome::Settings);
+            return Ok(());
+        }
+        let rows = match self.client.store_mut().channel_joins() {
+            Ok(rows) => rows,
+            Err(e) => {
+                ended(JoinOutcome::Failed);
+                return Err(store_failure(&e));
+            }
+        };
+        if rows.iter().any(|row| &row.channel == channel) {
+            ended(if self.client.refused_rows().contains(channel) {
+                JoinOutcome::NotJoinedNow
+            } else {
+                JoinOutcome::AlreadyJoined
+            });
+            return Ok(());
+        }
+        if rows.len() >= CHANNEL_JOIN_CAP {
+            ended(JoinOutcome::Limit);
+            return Ok(());
+        }
+        match self.client.join(channel.clone(), now) {
+            Ok(JoinStarted::Asked) => {
+                self.joins_asked.insert(channel.clone(), JoinAsked::Join);
+            }
+            // A Join on its way holds it: that one's answer ends this.
+            Ok(JoinStarted::Held) if self.joins_asked.contains_key(channel) => {}
+            Ok(JoinStarted::Held) => ended(JoinOutcome::AlreadyJoined),
+            Ok(JoinStarted::Configured) => ended(JoinOutcome::Settings),
+            Err(JoinError::NoSession) => ended(JoinOutcome::NoSession),
+            // `join` never answers it: a channel no row holds is asked
+            // (transport-client's `a_reopen_joins_the_rows_as_they_stand`).
+            // A Join refused for it changed nothing.
+            Err(JoinError::NotARow) => ended(JoinOutcome::Failed),
+        }
+        Ok(())
+    }
+
+    /// The person's Try again of a stored join the session refused (§8):
+    /// the session is asked again and no row is written; an answer joined
+    /// is `Joined`, with the row's own time kept by the model.
+    fn join_again(&mut self, channel: &ChannelId, now: u64, updates: &mut Vec<Update>) {
+        let outcome = match self.client.join_again(channel, now) {
+            Ok(JoinStarted::Asked) => {
+                self.joins_asked
+                    .entry(channel.clone())
+                    .or_insert(JoinAsked::Again);
+                return;
+            }
+            // An open joined it since it was refused.
+            Ok(JoinStarted::Held) => JoinOutcome::Joined { at: (self.wall)() },
+            Ok(JoinStarted::Configured) => JoinOutcome::Settings,
+            Err(JoinError::NoSession) => JoinOutcome::NoSession,
+            // Left meanwhile: nothing to join again.
+            Err(JoinError::NotARow) => JoinOutcome::Failed,
+        };
+        updates.push(Update::JoinEnded {
+            channel: channel.clone(),
+            outcome,
+        });
+    }
+
+    /// The session's answers to the Joins and Try agains asked, each
+    /// settled in this call, so in the turn that reads it: a Join answered
+    /// joined has its stored join committed and the facade told
+    /// ([`TransportClient::join_committed`]), or, where the commit fails or
+    /// a 65th raced in, the facade ends the session's join
+    /// ([`TransportClient::join_not_committed`]) and the Join is `Failed`
+    /// or `Limit` (`a_join_commits_its_row_in_the_turn_that_reads_the_answer`,
+    /// `a_join_whose_row_does_not_commit_is_left_and_told_failed`). A
+    /// refusal by the session is `Refused` and a lost answer `Failed`,
+    /// kept apart (STATE.md A 2026-12-03 (ii)), and neither writes a row
+    /// (`a_join_the_session_refuses_writes_no_row_and_is_not_asked_again`).
+    fn joins_answered(&mut self, now: u64, updates: &mut Vec<Update>) {
+        for (channel, answer) in self.client.take_join_answers() {
+            let asked = self.joins_asked.remove(&channel).unwrap_or(JoinAsked::Join);
+            let outcome = match (asked, answer) {
+                (_, Err(JoinRefusal::Refused)) => JoinOutcome::Refused,
+                (_, Err(JoinRefusal::Lost)) => JoinOutcome::Failed,
+                (JoinAsked::Again, Ok(())) => JoinOutcome::Joined { at: (self.wall)() },
+                (JoinAsked::Join, Ok(())) => self.commit_join(&channel, now),
+            };
+            updates.push(Update::JoinEnded { channel, outcome });
+        }
+    }
+
+    /// The stored join of a Join the session made, written at the wall
+    /// clock's now.
+    fn commit_join(&mut self, channel: &ChannelId, now: u64) -> JoinOutcome {
+        let at = (self.wall)();
+        let written = if self.admits(Hooked::JoinCommit) {
+            self.client.store_mut().add_channel_join(channel, at)
+        } else {
+            Err(StoreError::Degraded)
+        };
+        match written {
+            Ok(JoinWritten::Added | JoinWritten::Held) => {
+                self.client.join_committed(channel, now);
+                JoinOutcome::Joined { at }
+            }
+            Ok(JoinWritten::Full) => {
+                self.client.join_not_committed(channel, now);
+                JoinOutcome::Limit
+            }
+            Err(_) => {
+                self.client.join_not_committed(channel, now);
+                JoinOutcome::Failed
+            }
+        }
     }
 
     /// Accept: the row is read, which removes its unread copy (a card has

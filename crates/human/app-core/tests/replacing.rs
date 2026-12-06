@@ -1040,6 +1040,7 @@ async fn step_3_withdraws_the_held_card_rows_and_lets_go_of_their_undo() {
             identity: a.clone(),
             matching: Some(3),
             pending: Some(true),
+            joined: Some(false),
         }),
         "{told:?}"
     );
@@ -2384,4 +2385,135 @@ async fn a_cut_after_each_point_leaves_what_the_next_start_reads() {
         assert_eq!(key_files(&device), 1, "first {point}: one new key");
         assert_eq!(contacts_of(&device, &new), ["Anna"], "first {point}");
     }
+}
+
+fn news() -> ChannelId {
+    ChannelId::parse("news").expect("valid")
+}
+
+/// What the Replace dialog of `identity` was told of its stored joins.
+async fn joined_told(roster: &mut Held, identity: &EndpointId) -> Option<bool> {
+    roster
+        .change(IdentityAct::ReplaceAsked(identity.clone()), 5, 5)
+        .await;
+    roster
+        .take_change_told()
+        .into_iter()
+        .find_map(|t| match t {
+            IdentityTold::ReplaceCount {
+                identity: i,
+                joined,
+                ..
+            } if &i == identity => Some(joined),
+            _ => None,
+        })
+        .expect("the count told")
+}
+
+/// STATE.md: a replacement identity takes none of the replaced identity's
+/// joins, which the confirmation says where the replaced identity holds
+/// at least one (`KeyReplaceChannels`): told `Some(true)` for an identity
+/// with a stored join, `Some(false)` for one with none. Mutation: the
+/// joins read under the first identity's handle -- the first's row is
+/// read for both.
+#[tokio::test]
+async fn the_replace_count_says_whether_the_old_identity_holds_a_join() {
+    let device = Device::new(2);
+    let (a, b) = (device.added(0), device.added(1));
+    device
+        .open(StoreOptions::default())
+        .handle_speaking_as(a.clone())
+        .add_channel_join(&news(), 1)
+        .expect("a row");
+    let mut roster = device.roster(Some(a.clone()));
+    started(&mut roster).await;
+    assert_eq!(joined_told(&mut roster, &a).await, Some(true));
+    assert_eq!(joined_told(&mut roster, &b).await, Some(false));
+}
+
+/// STATE.md A 2026-12-03 (iv): where the replaced identity's joins cannot
+/// be read the confirmation says nothing of them -- told `None` -- and
+/// the replacement is not refused for it. A row whose channel is no
+/// `ChannelId` is one this build never writes. Mutation: an unread table
+/// told `Some(false)`.
+#[tokio::test]
+async fn a_join_table_that_cannot_be_read_says_nothing_and_refuses_no_replacement() {
+    let device = Device::new(1);
+    let a = device.added(0);
+    let mut roster = device.roster(Some(a.clone()));
+    started(&mut roster).await;
+    device
+        .sql()
+        .execute(
+            "INSERT INTO channel_joins (local_endpoint_id, channel_id, joined_at)
+             VALUES (?1, 'not a channel', 1)",
+            [a.as_str()],
+        )
+        .expect("a row this build does not write");
+    assert_eq!(joined_told(&mut roster, &a).await, None);
+    let told = act(&mut roster, replace(&a, 0), 10).await;
+    assert!(
+        !told.contains(&IdentityTold::ReplaceRefused(a.clone())),
+        "{told:?}"
+    );
+    assert_eq!(
+        states(&told, &a).first(),
+        Some(&ReplaceState::Running),
+        "taken up: {told:?}"
+    );
+}
+
+/// STATE.md: a replacement identity takes none of the replaced identity's
+/// stored joins and, an added identity, joins nothing of the
+/// configuration's channels; the first's stored join is the first's.
+/// Mutation: the identity held later given the first identity's stored
+/// joins -- its client holds `x`, a Join of it answered joined.
+#[tokio::test]
+async fn a_replacement_identity_holds_no_join_row_and_joins_nothing_of_the_configuration() {
+    let device = Device::new(1);
+    let a = device.added(0);
+    let room = ChannelId::parse("room").expect("valid");
+    let x = ChannelId::parse("x").expect("valid");
+    let store = device.open(StoreOptions::default());
+    store
+        .handle_speaking_as(a.clone())
+        .add_channel_join(&news(), 1)
+        .expect("a row");
+    store
+        .handle_speaking_as(human())
+        .add_channel_join(&x, 1)
+        .expect("a row");
+    drop(store);
+    device.script(|s| s.trust = trust_of(vec![(a.clone(), Sets::own(&[peer()]))]));
+    let mut roster = device.roster_desiring(Some(a.clone()), vec![room]);
+    started(&mut roster).await;
+    let told = act(&mut roster, replace(&a, 0), 10).await;
+    let new = new_of(&told);
+    assert!(
+        told.contains(&IdentityTold::Replaced {
+            new: new.clone(),
+            old: a.clone()
+        }),
+        "the premise: replaced: {told:?}"
+    );
+    assert!(device.joined(&new).is_empty(), "no stored join");
+    // The fake does not lease the new endpoint, so its client's own set
+    // is read through a Join: a channel the client holds would be
+    // answered joined with no session; one it does not hold, no session.
+    for channel in [x, news(), ChannelId::parse("room").expect("valid")] {
+        let routed = roster
+            .execute(&new, Command::JoinChannel(channel.clone()), 200)
+            .await
+            .expect("held");
+        let outcome = routed.iter().flat_map(|(_, u)| u).find_map(|u| match u {
+            Update::JoinEnded { outcome, .. } => Some(*outcome),
+            _ => None,
+        });
+        assert_eq!(
+            outcome,
+            Some(interweave_human_ui_model::JoinOutcome::NoSession),
+            "{channel:?} is not the new identity's"
+        );
+    }
+    assert!(device.joins_of(&new).is_empty(), "its session joins none");
 }

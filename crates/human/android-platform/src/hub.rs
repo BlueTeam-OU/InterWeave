@@ -1870,6 +1870,7 @@ mod tests {
                 identity: None,
                 migrated: None,
                 migrated_unread: None,
+                channels: interweave_human_app_core::ChannelsStart::default(),
             }))),
         )
     }

@@ -16,9 +16,9 @@ mod common;
 use std::path::{Path, PathBuf};
 
 use interweave_human_store::{
-    AppMessageId, CHANNEL_JOIN_CAP, ChannelJoin, ConversationKept, HumanStore, InboundKind,
-    InboundOrigin, JoinWritten, LeaveCounts, Left, NewInbound, NewOutbound, OutboundDestination,
-    RowId, SCHEMA_VERSION, StoreConversation, StoreError, StoreOptions,
+    AppMessageId, CHANNEL_JOIN_CAP, ChannelJoin, ChannelPending, ConversationKept, HumanStore,
+    InboundKind, InboundOrigin, JoinWritten, LeaveCounts, Left, NewInbound, NewOutbound,
+    OutboundDestination, RowId, SCHEMA_VERSION, StoreConversation, StoreError, StoreOptions,
 };
 use interweave_test_support::endpoint_keys::endpoint_id;
 use interweave_transport_api::{ChannelId, DirectDestination, MessageId, TransportIdentity};
@@ -720,4 +720,60 @@ fn the_kept_counts_name_each_conversation_holding_a_kept_row() {
     ];
     expected.sort_by(|a, b| a.conversation.cmp(&b.conversation));
     assert_eq!(counts, expected);
+}
+
+/// A channel's pending rows are read for the handle's identity and the
+/// channel alone, each with whether an attempt was made, and the identity's
+/// pending rows elsewhere -- more than one page of `pending_outbound` --
+/// neither refuse nor enter the read. Mutations: the channel condition
+/// dropped -- the direct and other channel's rows are read; the identity's
+/// -- the second identity's row is read; `attempts > 0` read as a constant
+/// -- the attempted row reads as not attempted.
+#[test]
+fn the_channels_pending_rows_are_its_own_and_unbounded_by_the_identitys_others() {
+    let mut store = memory();
+    let mut second = store.handle_speaking_as(endpoint_id("second"));
+    for n in 1..=257 {
+        store
+            .commit_pending_outbound(&direct_post(n))
+            .expect("pending");
+    }
+    assert!(
+        matches!(
+            store.pending_outbound(),
+            Err(StoreError::TooManyRows { .. })
+        ),
+        "the identity's pending rows are more than one page"
+    );
+    let a = store
+        .commit_pending_outbound(&channel_post(300, "team"))
+        .expect("pending");
+    let b = store
+        .commit_pending_outbound(&channel_post(301, "team"))
+        .expect("pending");
+    store.record_attempt(b, 5_000).expect("attempted");
+    store
+        .commit_pending_outbound(&channel_post(302, "other"))
+        .expect("pending");
+    second
+        .commit_pending_outbound(&channel_post(303, "team"))
+        .expect("pending");
+
+    assert_eq!(
+        store.channel_pending(&channel("team")).expect("read"),
+        [
+            ChannelPending {
+                row_id: a,
+                attempted: false
+            },
+            ChannelPending {
+                row_id: b,
+                attempted: true
+            },
+        ]
+    );
+    assert_eq!(
+        store.channel_pending(&channel("none")).expect("read"),
+        Vec::new()
+    );
 }

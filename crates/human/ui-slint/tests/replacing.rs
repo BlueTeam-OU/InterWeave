@@ -322,6 +322,31 @@ fn the_dialog_opens_on_cancel_and_enter_cancels() {
     assert!(!view.window().get_id_replace().open);
 }
 
+/// Identity-key §5.2 and channel join §12: where a stored join of the old
+/// identity was read, the dialog draws `KeyReplaceChannels` among its
+/// lines; where none was, or the read failed, it says nothing of channels
+/// and still opens. Mutation: the dialog drawn with its first line only
+/// -- the channels line is not drawn.
+#[test]
+fn the_replace_dialog_says_the_new_identity_joins_none_of_the_old_ones_channels() {
+    for joined in [Some(true), Some(false), None] {
+        let (mut view, mut model) = lost_b(KeyProblem::Missing);
+        one(&view, en(UiText::KeyReplace)).invoke_accessible_default_action();
+        assert_eq!(
+            turn(&mut view, &mut model),
+            [IdentityIntent::ReplaceAction(key("b"))]
+        );
+        model.identities_mut().remove_count(&key("b"), 0);
+        model
+            .identities_mut()
+            .replace_count_joined(&key("b"), Some(0), false, joined);
+        turn(&mut view, &mut model);
+        assert!(view.window().get_id_replace().open, "{joined:?}: opens");
+        let drawn = shows(&view, en(UiText::KeyReplaceChannels));
+        assert_eq!(drawn, joined == Some(true), "{joined:?}");
+    }
+}
+
 /// §5.3 and §8: while a replacement runs the block shows `KeyReplacing`
 /// with its progress in place of every action, focused, and the page's
 /// overflow offers no Remove. Mutation: Replace left drawn while it runs.
