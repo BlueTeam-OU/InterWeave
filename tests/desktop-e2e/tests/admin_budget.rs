@@ -2,11 +2,14 @@
 // Copyright 2026 Andrea Benetton
 //! The human client's admin budget against the real daemon process
 //! (human-client-ui.md §8, A 2026-12-02): a burst of admin calls through
-//! the budget is refused `Overloaded` less often than the same burst with
-//! none. Not zero: the daemon frees a connection's place when it reads
-//! the end of its stream, after the client has handed the slot on, so a
-//! burst of answers leaves closes in flight that the daemon still counts.
-//! The counts are printed, as §8 cites them (#814).
+//! the budget, each closing its connection as the client's calls do, is
+//! never refused `Overloaded`, where the same burst with none is refused
+//! past the daemon's limit. A slot is given back only once the port's
+//! close has answered, and the daemon frees a connection's place before
+//! it ends the stream, so no place the budget lends is still counted
+//! (j200; before it, the budget gave the slot on at the port's drop and
+//! the same burst was refused 3 to 8 times in 64). The counts are
+//! printed, as §8 cites them (#814).
 
 #![cfg(unix)]
 #![allow(clippy::expect_used, clippy::panic)]
@@ -58,10 +61,16 @@ where
             let open = open.clone();
             tokio::spawn(async move {
                 match open().await {
-                    Ok(port) => match port.set_endpoint_advertise(human(), false).await {
-                        Ok(()) => "ok".to_owned(),
-                        Err(e) => format!("asserted {e:?}"),
-                    },
+                    Ok(port) => {
+                        // Closed as the client's calls close theirs: the
+                        // answer is the call's, whatever the close says.
+                        let answer = port.set_endpoint_advertise(human(), false).await;
+                        let _ = port.close().await;
+                        match answer {
+                            Ok(()) => "ok".to_owned(),
+                            Err(e) => format!("asserted {e:?}"),
+                        }
+                    }
                     Err(e) => format!("opened {e:?}"),
                 }
             })
@@ -79,14 +88,18 @@ fn overloaded(outcomes: &BTreeMap<String, usize>) -> usize {
 }
 
 /// Through the budget (3 at the default limit of 4) a burst of 64 is
-/// refused less often than with none, where the daemon admits 4 at once
-/// and refuses the rest; every outcome is an answer or an `Overloaded`
-/// open. The control is the burst without the budget: its refusals show
-/// the daemon's limit was reached, so the comparison measured something.
-/// Mutation: a budget of 64 (`AdminBudget::new(binding, BURST)`) refuses
-/// as often as the control.
+/// never refused, where with none the daemon admits 4 at once and
+/// refuses the rest; every outcome is an answer or an `Overloaded` open.
+/// The control is the burst without the budget: its refusals show the
+/// daemon's limit was reached, so the comparison measured something.
+/// And it ends inside one `CLOSE_WAIT`: a slot comes back when its
+/// port's close answers, not when the close wait runs out, which is
+/// what a port dropped unclosed costs.
+/// Mutations: a budget of 64 refuses as often as the control; the
+/// burst's port dropped instead of closed runs past `CLOSE_WAIT`
+/// (measured about 200 s for the 64).
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_burst_through_the_budget_is_refused_less_than_without_it() {
+async fn a_burst_through_the_budget_is_never_refused() {
     let home = Home::new("e2e");
     home.write_key();
     home.write_config(&profile(&stranger()));
@@ -107,6 +120,7 @@ async fn a_burst_through_the_budget_is_refused_less_than_without_it() {
         budget_for(Some(4)),
         interweave_ipc_client::CLOSE_WAIT,
     );
+    let started = std::time::Instant::now();
     let budgeted = burst(move || {
         let budget = budget.clone();
         async move {
@@ -116,8 +130,12 @@ async fn a_burst_through_the_budget_is_refused_less_than_without_it() {
         }
     })
     .await;
+    let took = started.elapsed();
     println!("no budget: {control:?}");
-    println!("budget of {}: {budgeted:?}", budget_for(Some(4)));
+    println!(
+        "budget of {}: {budgeted:?} in {took:?}",
+        budget_for(Some(4))
+    );
     daemon.terminate().await;
 
     for outcomes in [&control, &budgeted] {
@@ -131,8 +149,13 @@ async fn a_burst_through_the_budget_is_refused_less_than_without_it() {
         overloaded(&control) > BURST / 2,
         "the premise: without the budget the daemon's limit is reached: {control:?}"
     );
+    assert_eq!(
+        overloaded(&budgeted),
+        0,
+        "the budget lends no place the daemon still counts: {budgeted:?} against {control:?}"
+    );
     assert!(
-        overloaded(&budgeted) * 2 < overloaded(&control),
-        "the budget halves the refusals at least: {budgeted:?} against {control:?}"
+        took < interweave_ipc_client::CLOSE_WAIT,
+        "a closed port gives its slot back at its close: {took:?}"
     );
 }
