@@ -142,11 +142,8 @@ impl Screens {
 
     /// Conversations -> the app's menu -> Peers, with both lists read.
     pub fn open_peers(&mut self, patience: Duration) -> Step {
-        // The menu is the window's own: no render draws it, so the trace
-        // has no line for it opening; its first entry taking focus is the
-        // sign (`MenuItem`'s first takes focus when the menu opens).
         let opened = self
-            .press("app-options", &["focus=app-trust"], patience)
+            .open_menu(patience)
             .and_then(|()| self.press("app-peers", &["page=peers"], patience));
         self.answer("open_peers", opened)
     }
@@ -456,15 +453,13 @@ impl Screens {
     /// [`Self::open_add_identity`] tells them apart by the controls TAB
     /// reaches.
     pub fn open_identities_page(&mut self, patience: Duration) -> Step {
-        let opened = self
-            .press("app-options", &["focus=app-trust"], patience)
-            .and_then(|()| {
-                self.press(
-                    "app-own-card",
-                    &["page=cards", "focus=cards-title"],
-                    patience,
-                )
-            });
+        let opened = self.open_menu(patience).and_then(|()| {
+            self.press(
+                "app-own-card",
+                &["page=cards", "focus=cards-title"],
+                patience,
+            )
+        });
         self.answer("open_identities_page", opened)
     }
 
@@ -778,7 +773,7 @@ impl Screens {
     /// recovery phrase is.
     pub fn open_trust(&mut self, patience: Duration) -> Step {
         let opened = self
-            .press("app-options", &["focus=app-trust"], patience)
+            .open_menu(patience)
             .and_then(|()| self.press("app-trust", &["page=trust"], patience));
         self.answer("open_trust", opened)
     }
@@ -929,6 +924,16 @@ impl Screens {
     /// Focus moved to `key`, ENTER pressed, and every one of `then` seen
     /// after the press, in any order: one render writes its page line
     /// before its outcome lines.
+    /// Chats' options button pressed and the app's menu open. The menu
+    /// is the window's own: no render draws it, so the trace has no line
+    /// for it opening; its first entry taking focus is the sign
+    /// (`MenuItem`'s first takes focus when the menu opens). That entry is
+    /// Join a channel (app.slint's chats-menu-items), so every step into
+    /// the menu waits here and a reorder is one line to change.
+    fn open_menu(&mut self, patience: Duration) -> Result<(), String> {
+        self.press("app-options", &["focus=app-join"], patience)
+    }
+
     fn press(&mut self, key: &str, then: &[&str], patience: Duration) -> Result<(), String> {
         self.tab_to(key)?;
         let from = self.seen.len();
