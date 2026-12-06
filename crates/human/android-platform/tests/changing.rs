@@ -362,7 +362,11 @@ fn the_first_turned_off_is_listed_off_and_a_start_with_no_front_recorded_puts_th
         v.enabled_ended(&first, false, DefaultEnding::Done)
     });
     service.stop(GRACE).expect("it ran");
+    // What the stopped start told is taken and then forgotten, so every
+    // wait below reads the new start's own messages.
+    view.take();
     view.told.clear();
+    view.rows.clear();
     view.states.clear();
     view.front = None;
     start(&app, &service);
