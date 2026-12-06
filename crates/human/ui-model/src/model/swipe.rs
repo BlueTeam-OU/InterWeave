@@ -1116,6 +1116,9 @@ impl UiModel {
             self.closed_under(&old);
             self.finish(old);
         }
+        // A channel's snackbar too: there is one snackbar
+        // (`one_snackbar_at_a_time_across_channels_and_rows`).
+        self.channel_snack_closed();
         self.swipe.seq += 1;
         self.swipe.open = Some(Open {
             id: self.swipe.seq,

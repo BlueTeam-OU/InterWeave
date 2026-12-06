@@ -61,6 +61,9 @@ pub use records::{
 };
 pub use schema::{REQUIRED_TABLES, SCHEMA_VERSION};
 pub use store::carry::Carried;
+pub use store::channel_joins::{
+    CHANNEL_JOIN_CAP, ChannelJoin, ChannelPending, JoinWritten, LeaveCounts, Left,
+};
 pub use store::contacts::{
     AcceptUndo, Accepted, AcceptedCard, CardStanding, Contact, ContactListing, ContactName,
     ContactRestored, ContactRoute, DeletedContact, KeyStanding, OwnCard, PhotoAccepted,
@@ -70,8 +73,8 @@ pub use store::pending_adds::PENDING_ADD_CAP;
 pub use store::replaces::Replacement;
 pub use store::share_again::SHARE_AGAIN_CAP;
 pub use store::window::{
-    ConversationUnread, InboundCounts, Order, PageRange, StoreConversation, WindowCursor,
-    WindowLimits, WindowPage,
+    ConversationKept, ConversationUnread, InboundCounts, Order, PageRange, StoreConversation,
+    WindowCursor, WindowLimits, WindowPage,
 };
 pub use store::{DiscardedAtV14, HumanStore, READ_PAIR_CAP, STORE_FILE, StoreOptions};
 

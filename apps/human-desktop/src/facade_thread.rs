@@ -93,8 +93,8 @@ pub struct Held {
 /// says what happened and not what the store holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FacadeFault {
-    /// The store could not be read: its pending rows, or a card's
-    /// creation time.
+    /// The store could not be read at start: its pending rows, a card's
+    /// creation time, or an identity's joined channels.
     Store,
     /// More identities than a client holds (`RosterError::OverBound`).
     OverBound,

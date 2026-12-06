@@ -17,7 +17,7 @@ use interweave_human_ui_model::{
     ListedOutbound, MigratedCounts, PageAsk, PageRows, Photo, PhotoAsk, PhotoEdit, Proposal,
     ProposalContext, ReplyAsk, StoredSummary, Table, TrustChange,
 };
-use interweave_transport_api::{EndpointId, TransportIdentity};
+use interweave_transport_api::{ChannelId, EndpointId, TransportIdentity};
 
 /// What the model side hands the facade side, each naming the identity
 /// it is for (plan §30): a wrapper at the crossing, so a [`Command`] stays
@@ -74,6 +74,17 @@ pub enum Command {
     /// Let go of the read copy a Keep of a now hidden message would have
     /// used, by the row whose read or unkeep handed it back.
     ForgetCopy((Table, RowId)),
+    /// Join `channel` as this identity (design/2026-12-03-channel-join-leave.md
+    /// §5.1; [`interweave_human_ui_model::ChannelAct::Join`]): a channel
+    /// the configuration names or a stored join holds is answered at once,
+    /// so is the 65th, and so is a Join with no session; otherwise the
+    /// session is asked and the stored join committed in the turn that
+    /// reads its answer. Every case ends with one [`Update::JoinEnded`].
+    JoinChannel(ChannelId),
+    /// Ask the session again for a stored join it refused (§8's Try again;
+    /// [`interweave_human_ui_model::ChannelAct::JoinAgain`]): no row is
+    /// written. Ends with one [`Update::JoinEnded`].
+    JoinAgain(ChannelId),
     /// Try opening the session again.
     Reopen,
     /// Re-check storage now.
@@ -416,6 +427,34 @@ pub enum IdentityAct {
     /// Done on the share-again list of this new identity: every row of it
     /// goes (§5.4), told with [`IdentityTold::ShareAgain`].
     ShareAgainDone(EndpointId),
+    /// Leave channel on `channel` of this identity
+    /// (design/2026-12-03-channel-join-leave.md §7.2;
+    /// [`interweave_human_ui_model::ChannelAct::CountLeave`]): what its
+    /// dialog says is counted, told with [`IdentityTold::LeaveCount`].
+    LeaveAsked {
+        /// The identity.
+        identity: EndpointId,
+        /// The channel.
+        channel: ChannelId,
+    },
+    /// The Leave dialog's Leave on `channel` of this identity
+    /// ([`interweave_human_ui_model::ChannelAct::Leave`]): the stored join
+    /// and the pending posts to the channel deleted in one transaction,
+    /// then the facade's pending rows cancelled and the session's join
+    /// ended. An identity act and not a [`Command`] because §7.2 bounds it
+    /// from the press -- taken up at or past
+    /// [`crate::CHANGE_QUEUE_WAIT_MS`] it deletes nothing -- and only an
+    /// identity act carries the press's moment to the facade. Ends with
+    /// [`IdentityTold::LeaveEnded`], once.
+    LeaveChannel {
+        /// The identity.
+        identity: EndpointId,
+        /// The channel.
+        channel: ChannelId,
+        /// The pending posts the person was told of: a recount above it
+        /// deletes nothing.
+        told_pending: u64,
+    },
 }
 
 /// Where a Replace of an old identity stands, as its page shows it
@@ -574,6 +613,11 @@ pub enum IdentityTold {
         /// Whether it holds own card rows the transport has not accepted
         /// (`KeyReplacePending`); `None` where they could not be read.
         pending: Option<bool>,
+        /// Whether it holds a stored join (`KeyReplaceChannels`); `None`
+        /// where they could not be read: the dialog then says nothing of
+        /// channels and refuses nothing (STATE.md A 2026-12-03 (iv);
+        /// `a_join_table_that_cannot_be_read_says_nothing_and_refuses_no_replacement`).
+        joined: Option<bool>,
     },
     /// A Finish replacing found more conversations matching than the list
     /// holds, with no dialog shown or past the count it showed: nothing
@@ -595,8 +639,9 @@ pub enum IdentityTold {
     /// A Replace pressed was not taken up, nothing changed: the first
     /// identity on a roster that does not replace it, or one a record
     /// names as replaced, an identity not held or partly removed, a
-    /// Remove, another Replace or a Turn running, or a roster that
-    /// changes no identity.
+    /// Remove or another Replace running, or a roster that changes no
+    /// identity. A Turn running is no cause
+    /// (`a_replace_is_taken_up_while_a_turn_runs`).
     ReplaceRefused(EndpointId),
     /// The replacement is done (§5.4, `KeyReplaced`): the session's line,
     /// stored nowhere. Told after the held list without `old`, and the
@@ -618,6 +663,31 @@ pub enum IdentityTold {
     /// identity's Replace dialog says `KeyReplaceDesired` (identity-key
     /// §5.2). Told once, by a roster that replaces the first identity.
     DesiredChannels,
+    /// What the Leave dialog of `channel` says
+    /// ([`interweave_human_ui_model::UiModel::leave_counted`]): `None`
+    /// where it could not be counted, the channel is the configuration's,
+    /// or the identity is not held or its rows are gone -- no dialog then
+    /// opens and nothing changes (STATE.md, A 2026-12-05). Told once for
+    /// every [`IdentityAct::LeaveAsked`].
+    LeaveCount {
+        /// The identity.
+        identity: EndpointId,
+        /// The channel.
+        channel: ChannelId,
+        /// The counts.
+        counts: Option<interweave_human_ui_model::LeaveCounts>,
+    },
+    /// How a Leave of `channel` ended
+    /// ([`interweave_human_ui_model::UiModel::leave_ended`]): told once
+    /// for every [`IdentityAct::LeaveChannel`].
+    LeaveEnded {
+        /// The identity.
+        identity: EndpointId,
+        /// The channel.
+        channel: ChannelId,
+        /// How it ended.
+        ending: interweave_human_ui_model::LeaveEnding,
+    },
 }
 
 impl IdentityTold {
@@ -673,6 +743,17 @@ impl IdentityTold {
             Self::Replaced { .. } => "replaced",
             Self::ShareAgain { .. } => "the share-again list was read",
             Self::DesiredChannels => "the profile desires channels",
+            Self::LeaveCount {
+                counts: Some(_), ..
+            } => "the leave dialog's counts were read",
+            Self::LeaveCount { counts: None, .. } => "the leave dialog's counts were not read",
+            Self::LeaveEnded { ending, .. } => match ending {
+                interweave_human_ui_model::LeaveEnding::Done { .. } => "a channel was left",
+                interweave_human_ui_model::LeaveEnding::Failed => "leave refused, nothing changed",
+                interweave_human_ui_model::LeaveEnding::MorePending => {
+                    "leave refused, more posts waiting than told"
+                }
+            },
         }
     }
 }
@@ -741,6 +822,24 @@ pub struct Start {
     /// deleted, and the model side says the class once for the root's log
     /// ([`crate::Problem::MigratedNotRead`]). A class, never the row.
     pub migrated_unread: Option<Failure>,
+    /// The identity's channels as the start reads them
+    /// ([`interweave_human_ui_model::UiModel::channels_listed`]).
+    pub channels: ChannelsStart,
+}
+
+/// An identity's channels at a start (STATE.md, "An identity's joined
+/// channels"): what lists a channel before any post, and which stored
+/// joins the session does not hold now.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ChannelsStart {
+    /// Its stored joins, each with its `joined_at`.
+    pub joined: Vec<(ChannelId, u64)>,
+    /// The configuration's channels its client was built with: the first
+    /// identity's `channels.desired`, none for any other.
+    pub configured: Vec<ChannelId>,
+    /// Its stored joins the session was refused (`refused_rows`), as they
+    /// stand at the start; a change later is [`Update::ChannelsRefused`].
+    pub refused: Vec<ChannelId>,
 }
 
 /// What the facade side did, for the model side to apply.
@@ -889,6 +988,20 @@ pub enum Update {
     },
     /// An event from the facade.
     Client(ClientEvent),
+    /// How a [`Command::JoinChannel`] or [`Command::JoinAgain`] of
+    /// `channel` ended ([`interweave_human_ui_model::UiModel::join_ended`]):
+    /// in its own execute where it was answered at once, else in the turn
+    /// that read the session's answer, after the stored join's commit.
+    JoinEnded {
+        /// The channel.
+        channel: ChannelId,
+        /// How it ended.
+        outcome: interweave_human_ui_model::JoinOutcome,
+    },
+    /// The stored joins the session does not hold now changed -- refused
+    /// at an open, or by a join asked after it -- told by the turn that
+    /// reads the change ([`interweave_human_ui_model::UiModel::channels_refused`]).
+    ChannelsRefused(Vec<ChannelId>),
     /// The facade's counters changed.
     Diagnostics(Diagnostics),
     /// This node's `PeerId`, once a session is ready and the facade
@@ -1034,7 +1147,7 @@ pub enum Failure {
 mod tests {
     use super::{AddTold, CardSaved};
     use interweave_human_transport_client::AddOutcome;
-    use interweave_transport_api::EndpointId;
+    use interweave_transport_api::{ChannelId, EndpointId};
 
     /// TM-45's rule for the add: no class a told names holds the
     /// identity's id, its alias or its card's name, for each variant built
@@ -1136,6 +1249,15 @@ mod tests {
             identity: id.clone(),
             state,
         };
+        // A channel named as a person might name one: no class carries it.
+        let Ok(room) = ChannelId::parse("anna") else {
+            panic!("a valid channel id");
+        };
+        let left = |ending| IdentityTold::LeaveEnded {
+            identity: id.clone(),
+            channel: room.clone(),
+            ending,
+        };
         let every = [
             IdentityTold::RemoveCount {
                 identity: id.clone(),
@@ -1164,11 +1286,13 @@ mod tests {
                 identity: id.clone(),
                 matching: Some(2),
                 pending: Some(true),
+                joined: Some(true),
             },
             IdentityTold::ReplaceCount {
                 identity: id.clone(),
                 matching: None,
                 pending: None,
+                joined: None,
             },
             IdentityTold::FinishCount {
                 identity: id.clone(),
@@ -1195,6 +1319,21 @@ mod tests {
                 rows: Vec::new(),
             },
             IdentityTold::DesiredChannels,
+            IdentityTold::LeaveCount {
+                identity: id.clone(),
+                channel: room.clone(),
+                counts: Some(interweave_human_ui_model::LeaveCounts::default()),
+            },
+            IdentityTold::LeaveCount {
+                identity: id.clone(),
+                channel: room.clone(),
+                counts: None,
+            },
+            left(interweave_human_ui_model::LeaveEnding::Done {
+                cancelled: Vec::new(),
+            }),
+            left(interweave_human_ui_model::LeaveEnding::Failed),
+            left(interweave_human_ui_model::LeaveEnding::MorePending),
         ];
         let planted = [
             id.as_str().to_lowercase(),

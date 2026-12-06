@@ -135,6 +135,18 @@ pub struct ConversationUnread {
     pub unread: u64,
 }
 
+/// A conversation's kept count, counted as [`ConversationUnread`] is: its
+/// kept rows of a kind this build shows, one per row. What tells a channel
+/// conversation the identity left from one it still lists (STATE.md's
+/// paragraph on an identity's joined channels).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConversationKept {
+    /// The conversation.
+    pub conversation: StoreConversation,
+    /// Its kept messages and cards.
+    pub kept: u64,
+}
+
 /// The inbound counts no conversation's summary carries, read in one
 /// query from the kind indexes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -202,6 +214,15 @@ const DIRECT_COUNTS: &str = "SELECT source_peer, source_endpoint, COUNT(*)
   GROUP BY source_peer, source_endpoint";
 const CHANNEL_COUNTS: &str = "SELECT channel_id, COUNT(*)
    FROM unread_inbound INDEXED BY unread_inbound_by_kind
+  WHERE local_endpoint_id = ?1 AND channel_id IS NOT NULL AND kind IN ('text', 'card')
+  GROUP BY channel_id";
+const KEPT_DIRECT_COUNTS: &str = "SELECT source_peer, source_endpoint, COUNT(*)
+   FROM kept_inbound INDEXED BY kept_inbound_by_kind
+  WHERE local_endpoint_id = ?1 AND channel_id IS NULL AND source_endpoint IS NOT NULL
+    AND kind IN ('text', 'card')
+  GROUP BY source_peer, source_endpoint";
+const KEPT_CHANNEL_COUNTS: &str = "SELECT channel_id, COUNT(*)
+   FROM kept_inbound INDEXED BY kept_inbound_by_kind
   WHERE local_endpoint_id = ?1 AND channel_id IS NOT NULL AND kind IN ('text', 'card')
   GROUP BY channel_id";
 const INBOUND_COUNTS: &str =
@@ -486,6 +507,17 @@ impl HumanStore {
         self.lock().unread_counts()
     }
 
+    /// Every conversation's kept count ([`ConversationKept`]), read as
+    /// [`Self::unread_counts`] reads: one grouped count per table filter,
+    /// no row decoded. A conversation with no kept row it shows is absent
+    /// (`the_kept_counts_name_each_conversation_holding_a_kept_row`).
+    ///
+    /// # Errors
+    /// A storage error, or a row this build cannot read back.
+    pub fn kept_counts(&self) -> Result<Vec<ConversationKept>, StoreError> {
+        self.lock().kept_counts()
+    }
+
     /// Every conversation with a row this build shows, unread or kept: the
     /// conversations the Chats list holds from the store, a kept-only one
     /// included, which [`Self::unread_counts`] does not name. Read from the
@@ -715,9 +747,34 @@ impl Core {
     }
 
     pub(crate) fn unread_counts(&self) -> Result<Vec<ConversationUnread>, StoreError> {
+        Ok(self
+            .conversation_counts(DIRECT_COUNTS, CHANNEL_COUNTS)?
+            .into_iter()
+            .map(|(conversation, unread)| ConversationUnread {
+                conversation,
+                unread,
+            })
+            .collect())
+    }
+
+    pub(crate) fn kept_counts(&self) -> Result<Vec<ConversationKept>, StoreError> {
+        Ok(self
+            .conversation_counts(KEPT_DIRECT_COUNTS, KEPT_CHANNEL_COUNTS)?
+            .into_iter()
+            .map(|(conversation, kept)| ConversationKept { conversation, kept })
+            .collect())
+    }
+
+    /// One table's grouped counts: `direct` grouped by peer and endpoint,
+    /// `channel` by channel, each of the identity `?1`.
+    fn conversation_counts(
+        &self,
+        direct: &str,
+        channel: &str,
+    ) -> Result<Vec<(StoreConversation, u64)>, StoreError> {
         let mut out = Vec::new();
         let local = self.identity.as_str();
-        let mut direct = self.conn.prepare(DIRECT_COUNTS)?;
+        let mut direct = self.conn.prepare(direct)?;
         let rows = direct.query_map(params![local], |r| {
             Ok((
                 r.get::<_, String>(0)?,
@@ -727,28 +784,28 @@ impl Core {
         })?;
         for row in rows {
             let (peer, endpoint, count) = row?;
-            out.push(ConversationUnread {
-                conversation: StoreConversation::Direct {
+            out.push((
+                StoreConversation::Direct {
                     peer: TransportIdentity::parse(peer)
                         .map_err(|e| StoreError::Corrupt(e.to_string()))?,
                     endpoint: EndpointId::parse_derived(endpoint)
                         .map_err(|e| StoreError::Corrupt(e.to_string()))?,
                 },
-                unread: u64::try_from(count).unwrap_or(0),
-            });
+                u64::try_from(count).unwrap_or(0),
+            ));
         }
-        let mut channels = self.conn.prepare(CHANNEL_COUNTS)?;
+        let mut channels = self.conn.prepare(channel)?;
         let rows = channels.query_map(params![local], |r| {
             Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))
         })?;
         for row in rows {
             let (channel, count) = row?;
-            out.push(ConversationUnread {
-                conversation: StoreConversation::Channel(
+            out.push((
+                StoreConversation::Channel(
                     ChannelId::parse(channel).map_err(|e| StoreError::Corrupt(e.to_string()))?,
                 ),
-                unread: u64::try_from(count).unwrap_or(0),
-            });
+                u64::try_from(count).unwrap_or(0),
+            ));
         }
         Ok(out)
     }
@@ -831,7 +888,8 @@ impl Core {
 mod tests {
     use super::{
         CHANNEL, CHANNEL_COUNTS, DIRECT, DIRECT_COUNTS, ENDPOINT_COUNT, INBOUND_COUNTS,
-        REPLY_TARGET_CHANNEL, REPLY_TARGET_DIRECT, SHOWN_CONVERSATIONS, page_sql,
+        KEPT_CHANNEL_COUNTS, KEPT_DIRECT_COUNTS, REPLY_TARGET_CHANNEL, REPLY_TARGET_DIRECT,
+        SHOWN_CONVERSATIONS, page_sql,
     };
     use crate::{HumanStore, StoreOptions};
 
@@ -878,7 +936,9 @@ mod tests {
     /// so does the Chats list's set of conversations, since v11 (#492
     /// review F2). Mutations: the unread kind index dropped from migration
     /// 10; a subquery of `INBOUND_COUNTS` reading a kept column its index lacks;
-    /// migration 11 not run, the kept kind index narrow.
+    /// migration 11 not run, the kept kind index narrow. The kept counts
+    /// by conversation (schema v18's Leave) read the kept kind index the
+    /// same way.
     #[test]
     fn the_counts_read_a_covering_index_alone() {
         let store = HumanStore::open_in_memory(
@@ -890,6 +950,14 @@ mod tests {
             (
                 DIRECT_COUNTS,
                 &["COVERING INDEX unread_inbound_by_kind"][..],
+            ),
+            (
+                KEPT_DIRECT_COUNTS,
+                &["COVERING INDEX kept_inbound_by_kind"][..],
+            ),
+            (
+                KEPT_CHANNEL_COUNTS,
+                &["COVERING INDEX kept_inbound_by_kind"][..],
             ),
             (
                 CHANNEL_COUNTS,

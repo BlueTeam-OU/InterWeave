@@ -278,7 +278,7 @@ impl<S: Surface, O: Opener> App<S, O> {
                     log("the message store could not be listed");
                 }
                 FromFacade::FacadeFailed(FacadeFault::Store) => {
-                    log("the message store's pending rows could not be read");
+                    log("the message store could not be read at start");
                 }
                 FromFacade::FacadeFailed(FacadeFault::OverBound) => {
                     log("more identities are held than a client holds");
@@ -311,7 +311,11 @@ impl<S: Surface, O: Opener> App<S, O> {
         // The acts that change an identity, taken from the overflow and
         // the Remove dialog just above, stamped now: the press's moment,
         // from which the roster bounds how long one waits in the facade's
-        // queue.
+        // queue. Taken twice: here, ahead of the turn, in the person's
+        // order with the acts above; and after the turn, for the ones the
+        // turn itself makes (a channel's Leave and its counts), which
+        // would otherwise wait for whatever next wakes the window
+        // (`a_leave_pressed_reaches_the_facade_in_the_same_pump`).
         let asked = std::time::Instant::now();
         for act in self.side.take_identity_change_acts() {
             if !stopped && !facade.change(act, asked) {
@@ -327,6 +331,15 @@ impl<S: Surface, O: Opener> App<S, O> {
                 break;
             }
             if !facade.command(front.clone(), command) {
+                log("the transport side has stopped");
+                stopped = true;
+            }
+        }
+        // What the turn just made of the person's presses, stamped as it
+        // is taken: the press was this pump's.
+        let asked = std::time::Instant::now();
+        for act in self.side.take_identity_change_acts() {
+            if !stopped && !facade.change(act, asked) {
                 log("the transport side has stopped");
                 stopped = true;
             }
@@ -427,6 +440,8 @@ const fn command_name(command: &interweave_human_app_core::Command) -> &'static 
         Command::ForgetCopy(_) => "forget copy",
         Command::ForgetCard(_) => "forget card",
         Command::ForgetContact(_) => "forget contact",
+        Command::JoinChannel(_) => "join channel",
+        Command::JoinAgain(_) => "join channel again",
         Command::Reopen => "reopen",
         Command::RecheckStorage => "recheck storage",
         Command::ForgetMigrated => "forget migrated",

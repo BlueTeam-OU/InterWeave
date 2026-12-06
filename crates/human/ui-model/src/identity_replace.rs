@@ -239,6 +239,10 @@ pub(crate) enum Counted {
     Told {
         matching: Option<u64>,
         pending: bool,
+        /// A stored join of the old identity was read: `KeyReplaceChannels`.
+        /// `false` where none was, or the read failed (STATE.md, A
+        /// 2026-12-03 (iv)).
+        joined: bool,
     },
 }
 
@@ -283,6 +287,7 @@ impl ReplaceDialog {
             counted: Counted::Told {
                 matching: Some(matching),
                 pending: false,
+                joined: false,
             },
         }
     }
@@ -308,7 +313,12 @@ impl ReplaceDialog {
     /// channel, which the first identity's dialog says
     /// (`KeyReplaceDesired`).
     pub(crate) fn view(&self, desired_channels: bool) -> Option<ReplaceDialogView> {
-        let Counted::Told { matching, pending } = self.counted else {
+        let Counted::Told {
+            matching,
+            pending,
+            joined,
+        } = self.counted
+        else {
             return None;
         };
         let over = list_over(&self.name, matching);
@@ -334,6 +344,9 @@ impl ReplaceDialog {
                 }
                 if pending {
                     lines.push(Said::of(UiText::KeyReplacePending));
+                }
+                if joined {
+                    lines.push(Said::of(UiText::KeyReplaceChannels));
                 }
                 if self.first && desired_channels {
                     lines.push(Said::of(UiText::KeyReplaceDesired));
@@ -847,6 +860,49 @@ mod tests {
             ]
         );
         assert!(d.danger, "a newer version's key: in error");
+    }
+
+    /// §5.2 and acceptance 42: `KeyReplaceChannels` only where a stored
+    /// join of the old identity was read, after `KeyReplacePending` and
+    /// before `KeyReplaceDesired`; none where none was, nor where the read
+    /// failed, and the dialog opens all the same (STATE.md, A 2026-12-03
+    /// (iv)). Mutation: the line said for a failed read (`None`).
+    #[test]
+    fn the_replace_dialog_names_channels_only_where_a_join_was_read() {
+        for (joined, said) in [(Some(true), true), (Some(false), false), (None, false)] {
+            let mut m = first_lost(KeyProblem::Missing, &[]);
+            m.set_desired_channels(true);
+            assert_eq!(
+                act(&mut m, IdentityIntent::ReplaceAction(key("a"))),
+                FrontOutcome::ReplaceAsked(key("a"))
+            );
+            m.replace_count_joined(&key("a"), Some(1), true, joined);
+            let d = m.replace_dialog().expect("drawn: never refused for it");
+            let channels = Said::of(UiText::KeyReplaceChannels);
+            assert_eq!(d.lines.contains(&channels), said, "{joined:?}");
+            if said {
+                assert_eq!(
+                    d.lines[d.lines.len() - 3..],
+                    [
+                        Said::of(UiText::KeyReplacePending),
+                        channels,
+                        Said::of(UiText::KeyReplaceDesired)
+                    ]
+                );
+            }
+        }
+        let mut m = lost_b();
+        assert_eq!(
+            act(&mut m, IdentityIntent::ReplaceAction(key("b"))),
+            FrontOutcome::ReplaceAsked(key("b"))
+        );
+        m.remove_count(&key("b"), 0);
+        m.replace_count_joined(&key("b"), Some(1), false, Some(true));
+        assert_eq!(
+            m.replace_dialog().unwrap().lines.last(),
+            Some(&Said::of(UiText::KeyReplaceChannels)),
+            "an added identity's too"
+        );
     }
 
     /// §5.2 and acceptance 43: `KeyReplaceDesired` is the first

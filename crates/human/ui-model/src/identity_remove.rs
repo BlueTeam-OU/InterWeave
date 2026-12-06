@@ -82,7 +82,8 @@ pub struct RemoveDialogView {
     /// `IdentityRemoveTitle`.
     pub title: Said,
     /// What goes, one line each, in identities §7's order:
-    /// `IdentityRemoveLoses`, its conversations, its contacts, its trusted
+    /// `IdentityRemoveLoses`, its conversations, the channels it joined
+    /// (`IdentityRemoveLosesChannels`, channel join §12), its contacts, its trusted
     /// peers, its card, its key (`IdentityRemoveKey`), and that people who
     /// write to it are no longer reached.
     pub loses: Vec<Said>,
@@ -118,6 +119,7 @@ impl RemoveList {
             loses: vec![
                 Said::of(UiText::IdentityRemoveLoses),
                 naming(UiText::IdentityRemoveLosesConversations),
+                naming(UiText::IdentityRemoveLosesChannels),
                 naming(UiText::IdentityRemoveLosesContacts),
                 naming(UiText::IdentityRemoveLosesTrust),
                 naming(UiText::IdentityRemoveLosesCard),
@@ -383,6 +385,9 @@ mod tests {
         );
     }
 
+    /// Identities §7's list, with channel join §12's "the channels it
+    /// joined" after its conversations (acceptance 12). Mutation: the
+    /// channels' line left out of `RemoveList::of`.
     #[test]
     fn the_dialog_lists_what_goes_in_the_designs_order_with_the_key_and_what_others_keep() {
         let mut m = model(&["a", "b"]);
@@ -400,6 +405,7 @@ mod tests {
                 format!(
                     "The conversations of {b}, with their unread and kept messages and the messages waiting to be sent"
                 ),
+                format!("The channels that {b} joined"),
                 format!("The contacts of {b}"),
                 format!("The list of peers that {b} trusts"),
                 format!("The card of {b}, with its name and photo"),

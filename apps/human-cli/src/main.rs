@@ -19,6 +19,9 @@ mod admin;
 mod cards;
 #[cfg(test)]
 mod cards_tests;
+mod channels;
+#[cfg(test)]
+mod channels_tests;
 mod cli;
 mod identities;
 #[cfg(test)]
@@ -55,7 +58,7 @@ use interweave_transport_api::MAX_PAYLOAD_BYTES;
 const VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), "+", env!("INTERWEAVE_COMMIT"));
 
 /// Why a verb did not complete, each with its exit code.
-#[derive(Debug)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Failure {
     /// Refused: by this tool, by the store or by the daemon. Exit 1.
     Refused(String),
@@ -74,8 +77,12 @@ pub(crate) enum Failure {
     /// An identity's create or remove did not finish: run it again.
     /// Exit 7.
     Unfinished(String),
-    /// Whether an identity was created is not known. Exit 8.
+    /// Whether an identity was created, or an alias renamed, is not
+    /// known. Exit 8.
     Unknown(String),
+    /// `identities rename` set the alias and did not write the card: its
+    /// own exit, since a plain refusal (1) leaves nothing changed. Exit 9.
+    AliasOnly(String),
 }
 
 impl Failure {
@@ -89,6 +96,7 @@ impl Failure {
             Self::Pending(_) => 6,
             Self::Unfinished(_) => 7,
             Self::Unknown(_) => 8,
+            Self::AliasOnly(_) => 9,
         }
     }
 
@@ -101,7 +109,8 @@ impl Failure {
             | Self::Store(m)
             | Self::Pending(m)
             | Self::Unfinished(m)
-            | Self::Unknown(m) => m,
+            | Self::Unknown(m)
+            | Self::AliasOnly(m) => m,
         }
     }
 }
@@ -150,14 +159,13 @@ fn facade(
         channels: profile.channels.clone(),
         max_payload_bytes: MAX_PAYLOAD_BYTES,
     };
-    let client = client(
+    let mut facade = side(
         binding.clone(),
         binding,
         store,
         config,
         &profile.store_identity,
     )?;
-    let mut facade = FacadeSide::new(client, wall_ms);
     // The identity's own key, by the desktop's rule: a file this build
     // refuses is said by its kind and left as it is, and the client runs
     // with no key, so nothing is signed and no card is shared.
@@ -175,6 +183,38 @@ fn facade(
         }
     }
     Ok(facade)
+}
+
+/// The facade side a run drives, as the roster builds each identity's
+/// (`interweave_human_app_core::Roster::new`): its client joins the
+/// stored joins of the identity the store speaks as and no other's, read
+/// before the client is built
+/// (`tests::a_run_joins_the_stored_joins_of_the_identity_it_speaks_as_and_no_others`),
+/// beside `config.channels`, which the caller gives the first identity
+/// alone ([`startup::speak_as`]); and the side is told those same
+/// channels, so a Join of one is answered as the configuration's and a
+/// Leave of one is refused
+/// (`tests::the_configurations_channels_are_the_sides_and_go_with_the_first_identity_alone`).
+///
+/// # Errors
+/// The store's, when the stored joins or the pending rows cannot be
+/// read: joining nothing would drop a joined channel's posts unseen.
+fn side<B, A>(
+    data: B,
+    admin: A,
+    store: HumanStore,
+    config: ClientConfig,
+    first: &interweave_transport_api::EndpointId,
+) -> Result<FacadeSide<B, A>, StoreError>
+where
+    B: interweave_human_transport_client::SessionBinding,
+    A: interweave_human_transport_client::AssertingBinding,
+{
+    let rows = store.channel_joins()?;
+    let configured = config.channels.clone();
+    let client =
+        client(data, admin, store, config, first)?.joining(rows.into_iter().map(|row| row.channel));
+    Ok(FacadeSide::new(client, wall_ms).with_configured_channels(configured))
 }
 
 /// This client's facade: the one built with no advertise assertion
@@ -224,6 +264,175 @@ fn stopped() -> std::io::Result<impl std::future::Future<Output = ()>> {
     })
 }
 
+/// What `identities rename` does, resolved before the lock.
+struct Renaming {
+    id: interweave_transport_api::EndpointId,
+    alias: Option<String>,
+    card: Option<(String, Option<String>)>,
+}
+
+/// The admin side of the profile's daemon.
+fn admin_binding(profile: &startup::Profile) -> IpcBinding {
+    IpcBinding::new(
+        SocketPaths {
+            data: profile.data_socket.clone(),
+            admin: profile.admin_socket.clone(),
+        },
+        startup::CLIENT_KIND,
+    )
+}
+
+/// Resolve `identities rename`: the identity within the held list, and
+/// its card held to a card's bounds, before the lock, the store or any
+/// socket. The run then speaks as that identity, as `--endpoint` does:
+/// its store scope, its key and its card are the named one's, never the
+/// first's (`a_card_written_as_a_narrowed_identity_lands_under_it`).
+fn renaming_of(
+    profile: &mut startup::Profile,
+    verb: &cli::Verb,
+) -> Result<Option<Renaming>, Failure> {
+    let cli::Verb::IdentityRename {
+        endpoint,
+        card,
+        alias,
+    } = verb
+    else {
+        return Ok(None);
+    };
+    let id = startup::identity(profile, endpoint)?;
+    if let Some((name, surname)) = card {
+        identities::new_card(name, surname.as_deref(), &cli::PhotoArg::Keep)?;
+    }
+    startup::speak_as(profile, id.clone());
+    Ok(Some(Renaming {
+        id,
+        alias: alias.clone(),
+        card: card.clone(),
+    }))
+}
+
+/// `identities rename` with a card: the alias first when given, then the
+/// card through the session by `card set`'s own verb, as the narrowed
+/// identity -- what the graphical editor's `SetOwnCard` writes.
+async fn rename_in(
+    session: &mut session::Session<IpcBinding, IpcBinding>,
+    profile: &startup::Profile,
+    renaming: &Renaming,
+    json: bool,
+) -> Outcome {
+    let binding = admin_binding(profile);
+    let ending = Box::pin(identities::rename(
+        &binding,
+        &renaming.id,
+        renaming.alias.as_deref(),
+        renaming.card.as_ref().map(|(name, surname)| {
+            move || async move {
+                let mut scratch = String::new();
+                cards::card_set(
+                    session,
+                    name,
+                    surname.as_deref(),
+                    &cli::PhotoArg::Keep,
+                    &mut scratch,
+                )
+                .await
+            }
+        }),
+        &identities::Monotonic::new(),
+    ))
+    .await;
+    identities::rename_outcome(&ending, &renaming.id, json)
+}
+
+/// `identities rename --alias <alias>` alone: the one admin call, no
+/// lock and no store.
+fn rename_alone(
+    runtime: &tokio::runtime::Runtime,
+    profile: &startup::Profile,
+    renaming: &Renaming,
+    json: bool,
+) -> Outcome {
+    let ending = runtime.block_on(identities::rename(
+        &admin_binding(profile),
+        &renaming.id,
+        renaming.alias.as_deref(),
+        None::<fn() -> std::future::Ready<Result<(), Failure>>>,
+        &identities::Monotonic::new(),
+    ));
+    identities::rename_outcome(&ending, &renaming.id, json)
+}
+
+/// The identity the run speaks as: the one `--endpoint` names
+/// ([`startup::narrow`]), else the first, a channel verb with none named
+/// refused where two or more are held ([`names_its_identity`]).
+///
+/// # Errors
+/// Either's.
+fn speaking_as(
+    profile: &mut startup::Profile,
+    verb: &cli::Verb,
+    endpoint: Option<&EndpointSelector>,
+) -> Result<(), Failure> {
+    if let Some(selector) = endpoint {
+        startup::narrow(profile, selector)?;
+    }
+    names_its_identity(profile, verb, endpoint)
+}
+
+/// STATE.md (A 2026-12-05): the commands that join and leave name their
+/// identity -- with two identities held a run that names none is refused,
+/// and with one held it acts as that one. For `channels`, `channels join`
+/// and `channels leave` with no `--endpoint`: a usage error (exit 2) where
+/// the profile holds two or more identities, naming none of them, before
+/// the lock, the store or any socket. "Held" is [`startup::held`], the
+/// list `--endpoint` resolves within, so the two never disagree
+/// (`tests::a_channel_verb_naming_no_identity_is_refused_with_two_held`).
+/// Every other verb is unchanged: its identity selection is a later item.
+///
+/// # Errors
+/// [`Failure::Usage`] as above; the overlay's refusal where which
+/// identities are held cannot be read.
+fn names_its_identity(
+    profile: &startup::Profile,
+    verb: &cli::Verb,
+    endpoint: Option<&EndpointSelector>,
+) -> Result<(), Failure> {
+    let joins_or_leaves = matches!(
+        verb,
+        cli::Verb::Channels | cli::Verb::ChannelJoin(_) | cli::Verb::ChannelLeave { .. }
+    );
+    if endpoint.is_some() || !joins_or_leaves || startup::held(profile)?.len() < 2 {
+        return Ok(());
+    }
+    Err(Failure::Usage(
+        "channels, channels join and channels leave need --endpoint <endpoint>: this profile \
+         holds two or more identities (identities list names them)"
+            .to_owned(),
+    ))
+}
+
+/// The admin `identities` verb `verb` asks for, with its identity
+/// resolved within the held list, if it is one.
+fn identities_change(
+    profile: &startup::Profile,
+    verb: &cli::Verb,
+) -> Option<Result<admin::Identities, Failure>> {
+    match verb {
+        cli::Verb::IdentitiesList => Some(startup::held(profile).map(admin::Identities::List)),
+        cli::Verb::SetEnabled(selector, on) => Some(
+            startup::identity(profile, selector).map(|id| admin::Identities::SetEnabled(id, *on)),
+        ),
+        cli::Verb::SetDefault(selector) => Some(
+            selector
+                .as_ref()
+                .map(|s| startup::identity(profile, s))
+                .transpose()
+                .map(admin::Identities::SetDefault),
+        ),
+        _ => None,
+    }
+}
+
 fn run(
     profile: &str,
     verb: &cli::Verb,
@@ -236,7 +445,7 @@ fn run(
         Ok(profile) => profile,
         Err(failure) => return failure.into(),
     };
-    if let Some(Err(failure)) = endpoint.map(|selector| startup::narrow(&mut profile, selector)) {
+    if let Err(failure) = speaking_as(&mut profile, verb, endpoint) {
         return failure.into();
     }
     // The new identity's card is read and held to its bounds before the
@@ -251,6 +460,15 @@ fn run(
             Err(failure) => return failure.into(),
         },
         _ => None,
+    };
+    // The identity to rename resolves within the held list, and its card
+    // is held to a card's bounds, before the lock, the store or any
+    // socket. The run then speaks as that identity, as `--endpoint` does:
+    // its store scope, its key and its card are the named one's, never
+    // the first's (`a_card_written_as_a_narrowed_identity_lands_under_it`).
+    let renaming = match renaming_of(&mut profile, verb) {
+        Ok(renaming) => renaming,
+        Err(failure) => return failure.into(),
     };
     // The identity to remove resolves within the held list, and the
     // first is refused, before the lock, the store or any socket. An id
@@ -301,26 +519,17 @@ fn run(
     // plan §30's note of 2026-11-28). One limit stays (that note):
     // `identities default` on such an id makes the settle's remove answer
     // `default`.
-    let change = match verb {
-        cli::Verb::IdentitiesList => Some(startup::held(&profile).map(admin::Identities::List)),
-        cli::Verb::SetEnabled(selector, on) => Some(
-            startup::identity(&profile, selector).map(|id| admin::Identities::SetEnabled(id, *on)),
-        ),
-        cli::Verb::SetDefault(selector) => Some(
-            selector
-                .as_ref()
-                .map(|s| startup::identity(&profile, s))
-                .transpose()
-                .map(admin::Identities::SetDefault),
-        ),
-        _ => None,
-    };
+    let change = identities_change(&profile, verb);
     if let Some(change) = change {
         let result = match change {
             Ok(change) => runtime.block_on(admin::identities(&profile, &change, json, &mut out)),
             Err(failure) => Err(failure),
         };
         return Outcome { out, result };
+    }
+    // An alias alone is an admin call: no lease, no store row, no lock.
+    if let Some(renaming @ Renaming { card: None, .. }) = &renaming {
+        return rename_alone(&runtime, &profile, renaming, json);
     }
     if matches!(
         verb,
@@ -429,10 +638,16 @@ fn run(
     let result = runtime.block_on(async {
         let facade = facade(&profile, store).map_err(|e| {
             Failure::Store(format!(
-                "the message store's pending messages could not be read: {e}"
+                "the message store's pending messages or joined channels could not be read: {e}"
             ))
         })?;
         let mut session = session::Session::new(facade, move || ProfileLock::is_held(&paths).ok())?;
+        if let Some(renaming) = &renaming {
+            let outcome = Box::pin(rename_in(&mut session, &profile, renaming, json)).await;
+            session.close().await;
+            out.push_str(&outcome.out);
+            return outcome.result;
+        }
         let result = if let Some(stop) = stop {
             let (input, consume, filter) = match verb {
                 cli::Verb::Listen {
@@ -715,6 +930,233 @@ mod tests {
             "{log:?}"
         );
         assert_eq!(a.operator_list(), [b.peer().clone()]);
+    }
+
+    /// A run narrowed to an added identity, as `identities rename` narrows
+    /// it, writes `card set`'s save under THAT identity's id and leaves
+    /// the first identity with no card: the rows are the same ones the
+    /// graphical editor's `SetOwnCard` writes for it. Mutation: the rename
+    /// not narrowing `profile.endpoints` -- the card lands under the
+    /// first identity.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_card_written_as_a_narrowed_identity_lands_under_it() {
+        let (_dir, mut profile) = super::startup::tests::resolved(&[]);
+        super::startup::tests::add_identity(&profile, "added");
+        let added = interweave_test_support::endpoint_keys::endpoint_id("added");
+        let first = profile.store_identity.clone();
+        assert_ne!(added, first);
+        let selector = super::EndpointSelector::parse(added.as_str()).expect("a selector");
+        let verb = super::cli::Verb::IdentityRename {
+            endpoint: selector,
+            card: Some(("Ada".to_owned(), Some("Lovelace".to_owned()))),
+            alias: None,
+        };
+        let renaming = super::renaming_of(&mut profile, &verb)
+            .expect("resolved")
+            .expect("a rename");
+        assert_eq!(renaming.id, added);
+        let store = super::startup::open_store(&profile).expect("store");
+        let facade = super::facade(&profile, store).expect("facade");
+        let mut session = super::session::Session::new(facade, || Some(false)).expect("a session");
+        let mut out = String::new();
+        // The card's save is the verb's; its echo needs the identity's key,
+        // which this profile does not hold, so its result is not the test.
+        let _ = super::cards::card_set(
+            &mut session,
+            "Ada",
+            Some("Lovelace"),
+            &super::cli::PhotoArg::Keep,
+            &mut out,
+        )
+        .await;
+        session.close().await;
+        let store = super::startup::open_store_at(
+            &profile.paths,
+            &profile.store_identity,
+            &super::FilesystemCustody,
+        )
+        .map_err(|(_, f)| f)
+        .expect("reopened");
+        let card = store.own_card(&added).expect("read").expect("a card");
+        assert_eq!(
+            (card.name.as_str(), card.surname.as_deref()),
+            ("Ada", Some("Lovelace"))
+        );
+        assert!(store.own_card(&first).expect("read").is_none());
+    }
+
+    /// STATE.md, an identity's joined channels: "When an identity's
+    /// session opens it joins that identity's rows", and an added identity
+    /// "joins its rows alone". A run speaking as an added identity, whose
+    /// store holds a stored join of `x` under it and one of `y` under the
+    /// first identity, takes a post to `x` and none to `y`. Mutation:
+    /// `side` without `joining` -- the post to `x` is not taken.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_run_joins_the_stored_joins_of_the_identity_it_speaks_as_and_no_others() {
+        use interweave_human_store::{HumanStore, StoreOptions};
+        use interweave_human_transport_client::ClientConfig;
+        use interweave_human_ui_model::ConversationKey;
+        use interweave_local_client_fake::{FakeConfig, FakeEndpoint, FakeNetwork};
+        use interweave_transport_api::ChannelId;
+        use std::time::Instant;
+        let human = interweave_test_support::endpoint_keys::endpoint_id("human");
+        let added = interweave_test_support::endpoint_keys::endpoint_id("added");
+        let (own, firsts) = (
+            ChannelId::parse("x").expect("a channel"),
+            ChannelId::parse("y").expect("a channel"),
+        );
+        let node = |endpoints: &[&interweave_transport_api::EndpointId]| FakeConfig {
+            peer: interweave_profile_identity::ProfileIdentity::generate()
+                .transport_identity()
+                .expect("peer id"),
+            endpoints: endpoints
+                .iter()
+                .map(|e| FakeEndpoint::open((*e).clone(), false))
+                .collect(),
+            default_endpoint: Some(human.clone()),
+            queue_bound: 16,
+        };
+        let (a, b) = FakeNetwork::pair(node(&[&human, &added]), node(&[&human]));
+        let config = |speaks: &interweave_transport_api::EndpointId, channels: Vec<ChannelId>| {
+            ClientConfig {
+                client_kind: super::startup::CLIENT_KIND.to_owned(),
+                endpoints: vec![speaks.clone()],
+                channels,
+                max_payload_bytes: super::MAX_PAYLOAD_BYTES,
+            }
+        };
+        let mut store = HumanStore::open_in_memory(&human, StoreOptions::default()).expect("store");
+        store.add_channel_join(&firsts, 1).expect("the first's row");
+        let mut store = store.speaking_as(added.clone());
+        store
+            .add_channel_join(&own, 1)
+            .expect("the added one's row");
+        let side = super::side(
+            a.clone(),
+            a.clone(),
+            store,
+            config(&added, Vec::new()),
+            &human,
+        )
+        .expect("the side");
+        let mut taker = super::session::Session::new(side, || Some(true)).expect("a session");
+        let until = Instant::now() + Duration::from_secs(5);
+        assert_eq!(taker.open(until).await, super::session::Opening::Ready);
+
+        let sender = HumanStore::open_in_memory(&human, StoreOptions::default()).expect("store");
+        let side = super::side(
+            b.clone(),
+            b.clone(),
+            sender,
+            config(&human, vec![own.clone(), firsts.clone()]),
+            &human,
+        )
+        .expect("the side");
+        let mut poster = super::session::Session::new(side, || Some(true)).expect("a session");
+        let run = super::verbs::Run {
+            profile: "test",
+            json: false,
+            until,
+        };
+        for channel in [&own, &firsts] {
+            let verb = super::cli::Verb::Send {
+                conversation: ConversationKey::Channel(channel.clone()),
+                text: Some("a post".to_owned()),
+                pending: true,
+            };
+            let mut out = String::new();
+            super::verbs::run(&mut poster, &verb, &run, &mut out)
+                .await
+                .expect("posted");
+        }
+        poster.close().await;
+        taker.settle(until).await;
+        let unread = |channel: &ChannelId| {
+            taker
+                .model()
+                .conversations()
+                .iter()
+                .find(|c| c.key == ConversationKey::Channel(channel.clone()))
+                .map(|c| c.unread)
+        };
+        assert_eq!(unread(&own), Some(1), "its own stored join");
+        assert_eq!(unread(&firsts), None, "the first identity's is not joined");
+        taker.close().await;
+    }
+
+    /// STATE.md: the configuration's channels are the first identity's,
+    /// "Leave is not offered for one". A run speaking as the first
+    /// identity lists `general` as the configuration's; one speaking as an
+    /// added identity does not. Mutation: `side` without
+    /// `with_configured_channels` -- the first run's `general` is no
+    /// channel of the configuration.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_configurations_channels_are_the_sides_and_go_with_the_first_identity_alone() {
+        use interweave_human_ui_model::ChannelStanding;
+        use interweave_transport_api::ChannelId;
+        let (_dir, mut profile) = super::startup::tests::resolved(&[]);
+        super::startup::tests::add_identity(&profile, "added");
+        let general = ChannelId::parse("general").expect("a channel");
+        profile.channels = vec![general.clone()];
+        let standing = |profile: &super::startup::Profile| {
+            let store = super::startup::open_store(profile).expect("store");
+            let facade = super::facade(profile, store).expect("facade");
+            let session = super::session::Session::new(facade, || Some(false)).expect("a session");
+            session.model().channel_standing(&general)
+        };
+        assert_eq!(standing(&profile), Some(ChannelStanding::Settings));
+        let mut added = profile.clone();
+        super::startup::narrow(
+            &mut added,
+            &super::EndpointSelector::parse("added").expect("a selector"),
+        )
+        .expect("an added identity");
+        assert_eq!(standing(&added), Some(ChannelStanding::NotHeld));
+    }
+
+    /// STATE.md (A 2026-12-05): with two identities held, `channels`,
+    /// `channels join` and `channels leave` naming none are refused as a
+    /// usage error naming no identity; named, or with one identity held,
+    /// they act; another verb is not asked. Mutation: the bound raised past
+    /// two -- the two-held run is admitted.
+    #[test]
+    fn a_channel_verb_naming_no_identity_is_refused_with_two_held() {
+        use interweave_transport_api::ChannelId;
+        let verbs = [
+            super::cli::Verb::Channels,
+            super::cli::Verb::ChannelJoin(ChannelId::parse("news").expect("a channel")),
+            super::cli::Verb::ChannelLeave {
+                channel: ChannelId::parse("news").expect("a channel"),
+                confirm: Some(0),
+            },
+        ];
+        let (_dir, profile) = super::startup::tests::resolved(&[]);
+        for verb in &verbs {
+            super::names_its_identity(&profile, verb, None).expect("one held: acts as it");
+        }
+        super::startup::tests::add_identity(&profile, "added");
+        let named = super::EndpointSelector::parse("added").expect("a selector");
+        for verb in &verbs {
+            match super::names_its_identity(&profile, verb, None) {
+                Err(super::Failure::Usage(why)) => {
+                    assert!(why.contains("--endpoint"), "{why}");
+                    for id in ["human", "added"] {
+                        let id = interweave_test_support::endpoint_keys::endpoint_id(id);
+                        assert!(!why.contains(id.as_str()), "{why}");
+                    }
+                }
+                other => panic!("{verb:?}: {other:?}"),
+            }
+            super::names_its_identity(&profile, verb, Some(&named)).expect("named");
+        }
+        let send = super::cli::Verb::Send {
+            conversation: interweave_human_ui_model::ConversationKey::Channel(
+                ChannelId::parse("news").expect("a channel"),
+            ),
+            text: Some("x".to_owned()),
+            pending: true,
+        };
+        super::names_its_identity(&profile, &send, None).expect("not this item's");
     }
 
     #[tokio::test]

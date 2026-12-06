@@ -104,6 +104,79 @@ export struct ReplaceDialogShown {
     danger: bool,
 }
 
+// The Join page (design/2026-12-03-channel-join-leave.md section 5), top
+// to bottom, every string from Rust. A dialog over a scrim on a wide
+// window, the whole window on a narrow one.
+export struct JoinPageShown {
+    open: bool,
+    title: string,
+    // The back arrow's accessible name, JoinClose.
+    close: string,
+    // JoinAs, or in its place the identity's state line (section 6.1);
+    // empty for none.
+    as-line: string,
+    field-label: string,
+    // The field takes no edit while the page's Join runs (section 5.2).
+    read-only: bool,
+    help: string,
+    // A refusal under the field: `needed` alone (ChannelIdNeeded), or
+    // three texts -- the lead, the id as typed in the code font, the
+    // reason -- which `refusal` says as one sentence. Empty for none.
+    needed: string,
+    lead: string,
+    id: string,
+    reason: string,
+    refusal: string,
+    // Join's label, and its accessible name while it runs (Joining),
+    // empty before.
+    join: string,
+    join-name: string,
+    // Join can be chosen; disabled it keeps its stop (section 6.1).
+    join-enabled: bool,
+    // The page's Join runs: progress in it, inert.
+    running: bool,
+    // JoinLimit in Join's place (section 6.2); empty for none.
+    limit: string,
+    // Escape, the back arrow and the scrim close it: not while its Join
+    // runs (section 5.2).
+    closes: bool,
+}
+
+// What stands in a channel conversation's composer's place when the
+// identity cannot post to it (channel join sections 6.4, 7.3 and 8): the
+// line, and the button at its end that joins.
+export struct ChannelLineShown {
+    shown: bool,
+    // The line as one sentence, as a screen reader is given it.
+    said: string,
+    // JoinRefusedLead when the line's Join was refused, drawn before
+    // `text`; empty otherwise.
+    lead: string,
+    text: string,
+    button: string,
+    // The button's accessible name while its Join runs, Joining; empty
+    // before.
+    button-name: string,
+    running: bool,
+}
+
+// The Leave dialog (channel join section 7.2), every string from Rust in
+// the design's order: the title, the body's lines, Cancel and Leave,
+// Leave filled in `error`.
+export struct LeaveDialogShown {
+    open: bool,
+    title: string,
+    lines: [string],
+    cancel: string,
+    leave: string,
+    // Leave's accessible name while it runs, Leaving; empty before, when
+    // its visible label is its name.
+    leave-name: string,
+    // Leave runs: its progress shows in it, Cancel is disabled and out of
+    // the Tab order, and Escape, Back and the scrim change nothing.
+    running: bool,
+}
+
 // A line of the key block read before the replacement's action: a stop
 // of its own where focus may be put on it (section 8), text otherwise.
 // `focus-only` is a line focus is put on as a settle ends (announced by
@@ -254,8 +327,14 @@ export struct ConversationRow {
     // 1 amber, 2 navy.
     avatar-letters: string,
     avatar-hue: int,
-    // The last message's first line, as plain text (section 5.2).
+    // The last message's first line, as plain text (section 5.2); for a
+    // channel with no post, or one a session refused, the words in its
+    // place (channel join sections 5.3 and 8).
     preview: string,
+    // Words that end the second line after the preview: a left or a
+    // not-joined channel's tag (channel join sections 6.4 and 7.3); empty
+    // for none.
+    tag: string,
     // The last message's time, as the list shows it.
     time: string,
     // The unread count's digits; empty when nothing is unread, and then
@@ -4240,8 +4319,15 @@ component CreateButton inherits FocusScope {
     // A destructive action, filled in `error` with an `on-error` label and
     // ring: the identity Remove dialog's Remove (identities section 7).
     in property <bool> danger;
+    // Disabled: drawn at 38 %, marked disabled, and a press of any kind
+    // does nothing, while it keeps its stop (the Join page's Join with no
+    // session, channel join section 6.1).
+    in property <bool> inactive;
     callback pressed();
     callback focused(string);
+    function press() {
+        if (!root.inactive) { root.pressed(); }
+    }
     changed focus-seq => {
         if (root.focus-wanted) { root.focus(); }
     }
@@ -4259,10 +4345,11 @@ component CreateButton inherits FocusScope {
     out property <bool> progress: root.running || (root.waiting && root.late);
     accessible-role: button;
     accessible-label: Drawn.spoken(root.name != "" ? root.name : root.text);
-    accessible-action-default => { root.pressed(); }
+    accessible-enabled: !root.inactive;
+    accessible-action-default => { root.press(); }
     key-pressed(event) => {
         if (event.text == Key.Return || event.text == " ") {
-            root.pressed();
+            root.press();
             return accept;
         }
         reject
@@ -4273,6 +4360,7 @@ component CreateButton inherits FocusScope {
     min-height: 48px;
     min-width: label.preferred-width + 48px + (root.progress ? 28px : 0px);
     Rectangle {
+        opacity: root.inactive ? 0.38 : 1;
         background: root.danger ? Palette.error : Palette.primary;
         border-radius: self.height / 2;
         HorizontalLayout {
@@ -4299,7 +4387,7 @@ component CreateButton inherits FocusScope {
         }
     }
     TapArea {
-        tapped => { root.pressed(); }
+        tapped => { root.press(); }
     }
     FocusRing {
         x: -5px;
@@ -5323,6 +5411,56 @@ export component AppWindow inherits Window {
     // rather than in Chats' pane (cards section 5.2: "its snackbar shown
     // on the screen in front").
     in property <bool> id-snack-on-cards;
+    // Join a channel, the Chats menu's first item, and the page it opens
+    // (design/2026-12-03-channel-join-leave.md sections 4 and 5).
+    in property <string> join-channel-label;
+    in property <JoinPageShown> join-page;
+    in-out property <string> join-field;
+    // Where the caret goes when focus is put on the field: its end
+    // (section 10, F2), in bytes as the field counts them.
+    in property <int> join-caret;
+    callback join-open();
+    callback join-close();
+    callback join-edited(string);
+    callback join-pressed();
+    // A channel's snackbar (sections 5.3, 7.3), in its conversation where
+    // the conversation's own snackbar goes; one at a time with it. Its
+    // action, when it has one, is Try again.
+    in property <bool> chan-snack-shown;
+    in property <int> chan-snack-id;
+    in property <string> chan-snack-text;
+    in property <string> chan-snack-action;
+    callback chan-snack-pressed(int);
+    callback chan-snack-closed(int);
+    // The open channel's line in the composer's place, and its button.
+    in property <ChannelLineShown> chan-line;
+    callback chan-line-pressed();
+    // The open conversation's empty state: ChannelNoPostsYet for a channel
+    // with no post (section 5.3); empty for none.
+    in property <string> empty-text;
+    // A configuration's channel's Details: why it has no Leave
+    // (ChannelFromSettings, section 7.1); empty for none.
+    in property <string> details-channel;
+    // Leave channel, the last item of a channel's overflow, offered only
+    // where a stored join stands for the channel (section 7.1; tests/
+    // channels.rs leave_channel_is_the_last_overflow_item_and_absent_for_a_settings_channel),
+    // and the dialog it opens once its counts are read.
+    in property <bool> leave-offered;
+    in property <string> leave-label;
+    callback leave-open();
+    in property <LeaveDialogShown> leave-dialog;
+    callback leave-cancel();
+    callback leave-confirm();
+    // Focus back on the conversation's overflow button, as the menu's
+    // closing puts it (F6 on Cancel, F13).
+    public function focus-overflow() {
+        root.menu-closed-seq += 1;
+    }
+    // Focus back on the Chats menu's button, as the menu's closing puts it
+    // (F11).
+    public function focus-app-options() {
+        root.chats-menu-closed-seq += 1;
+    }
     // Its action can be chosen: an Undo is disabled while a change runs.
     in property <bool> id-snack-action-enabled: true;
     // A switcher row the window asks focus for, "row:<n>" (identities
@@ -6396,6 +6534,17 @@ export component AppWindow inherits Window {
             root.id-replace-cancel();
             return true;
         }
+        // A channel's Leave dialog, then the Join page: Back is their
+        // Cancel and their close, which the model keeps while the act
+        // runs (channel join sections 5.2 and 7.2).
+        if (root.leave-dialog.open) {
+            if (!root.leave-dialog.running) { root.leave-cancel(); }
+            return true;
+        }
+        if (root.join-page.open) {
+            if (root.join-page.closes) { root.join-close(); }
+            return true;
+        }
         // Back on the viewfinder is its Close (section 5.5).
         if (root.viewfinder-open) {
             root.peers-scanner-closed();
@@ -6962,11 +7111,34 @@ export component AppWindow inherits Window {
                                         ink: Palette.on-surface;
                                         horizontal-alignment: root.rtl ? TextHorizontalAlignment.right : TextHorizontalAlignment.left;
                                     }
-                                    OneLine {
-                                        text: row.preview;
-                                        font-size: Type.body-medium;
-                                        ink: Palette.on-surface-variant;
-                                        horizontal-alignment: root.rtl ? TextHorizontalAlignment.right : TextHorizontalAlignment.left;
+                                    // The preview, cut to its line, and a
+                                    // channel's tag after it, whole, in words
+                                    // (channel join section 7.3).
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        if root.rtl && row.tag != "": Text {
+                                            text: row.tag;
+                                            font-size: Type.body-medium;
+                                            font-weight: 700;
+                                            color: Palette.on-surface-variant;
+                                            horizontal-stretch: 0;
+                                            accessible-role: none;
+                                        }
+                                        OneLine {
+                                            horizontal-stretch: 1;
+                                            text: row.preview;
+                                            font-size: Type.body-medium;
+                                            ink: Palette.on-surface-variant;
+                                            horizontal-alignment: root.rtl ? TextHorizontalAlignment.right : TextHorizontalAlignment.left;
+                                        }
+                                        if !root.rtl && row.tag != "": Text {
+                                            text: row.tag;
+                                            font-size: Type.body-medium;
+                                            font-weight: 700;
+                                            color: Palette.on-surface-variant;
+                                            horizontal-stretch: 0;
+                                            accessible-role: none;
+                                        }
                                     }
                                 }
                                 if !root.rtl: VerticalLayout {
@@ -9527,6 +9699,22 @@ export component AppWindow inherits Window {
                             accessible-label: Drawn.spoken(self.text);
                         }
                     }
+                // The empty state of a channel with no post (channel join
+                // section 5.3): placed over the empty list, so it costs the
+                // pane no row.
+                if root.empty-text != "": Text {
+                    x: 16px;
+                    y: 24px;
+                    width: parent.width - 32px;
+                    text: root.empty-text;
+                    font-size: Type.body-large;
+                    wrap: word-wrap;
+                    min-height: self.preferred-height;
+                    horizontal-alignment: center;
+                    color: Palette.on-surface-variant;
+                    accessible-role: text;
+                    accessible-label: Drawn.spoken(self.text);
+                }
                 // A long conversation scrolls; the composer stays in view. The
                 // built-in Flickable, not std-widgets' ScrollView, whose icons
                 // need an image feature the graph does not carry: it scrolls
@@ -10473,6 +10661,23 @@ export component AppWindow inherits Window {
                     dismissed(id) => { root.snack-closed(id); }
                     focused(k) => { root.focus-id = k; }
                 }
+                // A channel's snackbar, in the same place (channel join
+                // sections 5.3 and 7.3): Rust draws it only while its
+                // conversation is the one on screen (tests/channels.rs
+                // the_channel_snackbar_closes_when_its_conversation_is_left).
+                if root.chan-snack-shown && !root.reader-open: Snackbar {
+                    text: root.chan-snack-text;
+                    undo: root.chan-snack-action != "";
+                    undo-label: root.chan-snack-action;
+                    snack-id: root.chan-snack-id;
+                    action-key: "channel-snack-action";
+                    focus-seq: root.focus-seq;
+                    action-focus-wanted: root.focus-target == "channel-snack-action";
+                    rtl: root.rtl;
+                    undo-pressed(id) => { root.chan-snack-pressed(id); }
+                    dismissed(id) => { root.chan-snack-closed(id); }
+                    focused(k) => { root.focus-id = k; }
+                }
                 // The refused line and the composer are one row of the pane, so an
                 // empty line costs no spacing either: with the keyboard up in
                 // landscape its 25 px were most of the strip left to the messages
@@ -10491,6 +10696,38 @@ export component AppWindow inherits Window {
                         accessible-role: text;
                         accessible-label: Drawn.spoken(self.text);
                         accessible-live-region: polite;
+                    }
+                    // A channel the identity cannot post to: the line that
+                    // says why stands in the composer's place, the button
+                    // that joins at its end (channel join sections 6.4, 7.3
+                    // and 8). Rust shows it only with the composer gone
+                    // (tests/channels.rs
+                    // the_not_joined_line_and_try_again_stand_in_the_composers_place).
+                    if root.chan-line.shown: VerticalLayout {
+                        padding-top: FocusMode.ring-reach;
+                        spacing: 8px + FocusMode.ring-reach;
+                        FocusNote {
+                            text: root.chan-line.said;
+                            refused-head: root.chan-line.lead;
+                            refused-tail: root.chan-line.text;
+                            rtl: root.rtl;
+                            focus-key: "channel-line";
+                            focused(k) => { root.focus-id = k; }
+                        }
+                        HorizontalLayout {
+                            alignment: end;
+                            CreateButton {
+                                text: root.chan-line.button;
+                                name: root.chan-line.button-name;
+                                running: root.chan-line.running;
+                                reduced-motion: root.reduced-motion;
+                                focus-key: "channel-line-button";
+                                focus-seq: root.focus-seq;
+                                focus-wanted: root.focus-target == "channel-line-button";
+                                pressed => { root.chan-line-pressed(); }
+                                focused(k) => { root.focus-id = k; }
+                            }
+                        }
                     }
                     // The identity it sends as, directly above Send (cards
                     // section 5.7.2 N2), or why it cannot send now.
@@ -11326,10 +11563,24 @@ export component AppWindow inherits Window {
             chats-menu-items := VerticalLayout {
                 padding-top: 8px;
                 padding-bottom: 8px;
+                // First, above Trust, with one identity held or several:
+                // the one item that adds a row to the list the menu sits
+                // over (channel join section 4). Its page takes focus.
+                MenuItem {
+                    text: root.join-channel-label;
+                    focus-key: "app-join";
+                    first: true;
+                    rtl: root.rtl;
+                    pressed => {
+                        root.chats-menu-open = false;
+                        root.join-open();
+                    }
+                    closed => { root.close-chats-menu(); }
+                    focused(k) => { root.focus-id = k; }
+                }
                 MenuItem {
                     text: root.trust-heading;
                     focus-key: "app-trust";
-                    first: true;
                     rtl: root.rtl;
                     pressed => {
                         root.chats-menu-open = false;
@@ -11792,6 +12043,21 @@ export component AppWindow inherits Window {
                     closed => { root.close-menu(); }
                     focused(k) => { root.focus-id = k; }
                 }
+                // Last, after Details, and absent rather than disabled
+                // where no stored join stands for the channel (channel join
+                // section 7.1). Its dialog takes focus once counted.
+                if root.leave-offered: MenuItem {
+                    text: root.leave-label;
+                    detail: root.header-title;
+                    focus-key: "leave-channel";
+                    rtl: root.rtl;
+                    pressed => {
+                        root.menu-open = false;
+                        root.leave-open();
+                    }
+                    closed => { root.close-menu(); }
+                    focused(k) => { root.focus-id = k; }
+                }
             }
         }
         // A message's menu (swipe spec section 7, look spec section 6): its
@@ -12100,6 +12366,409 @@ export component AppWindow inherits Window {
                 }
             }
         }
+        // The Join page (channel join section 5): a dialog over a scrim on
+        // a wide window, the whole window on a narrow one. Top to bottom:
+        // the back arrow and the title, JoinAs or the state's line, the
+        // field, its helper, the refusal when one shows, and Join or
+        // JoinLimit in its place -- the Tab order of section 10, which goes
+        // round inside the page. Enter in the field presses Join; Escape,
+        // the back arrow and the scrim close it, except while its Join
+        // runs, when the model keeps it open. Focus is asked by Rust.
+        if root.join-page.open && !root.narrow: TouchArea {
+            x: 0;
+            y: 0;
+            width: root.width;
+            height: root.height;
+            clicked => {
+                FocusMode.keyboard = false;
+                if (root.join-page.closes) { root.join-close(); }
+            }
+            Rectangle { background: #00000052; }
+        }
+        if root.join-page.open: join-box := FocusScope {
+            focus-on-click: false;
+            focus-on-tab-navigation: false;
+            x: root.narrow ? 0px : (root.width - self.width) / 2;
+            y: root.narrow ? 0px : (root.height - self.height) / 2;
+            width: root.narrow ? root.width : min(root.width - 48px, 560px);
+            height: root.narrow ? root.height
+                : min(join-bar.preferred-height + join-lines.preferred-height + 48px, root.height - 48px);
+            // The last stop: Join, or JoinLimit in its place.
+            property <string> last-stop: root.join-page.limit != "" ? "join-limit" : "join-action";
+            key-pressed(event) => {
+                if (event.text == Key.Escape) {
+                    if (root.join-page.closes) { root.join-close(); }
+                    return accept;
+                }
+                if (FocusMode.navigates(event)) {
+                    FocusMode.keyboard = true;
+                    if (event.text == Key.Tab && root.focus-id == self.last-stop) {
+                        root.focus-target = "join-back";
+                        root.focus-seq += 1;
+                        return accept;
+                    }
+                    if (event.text == Key.Backtab && root.focus-id == "join-back") {
+                        root.focus-target = self.last-stop;
+                        root.focus-seq += 1;
+                        return accept;
+                    }
+                }
+                reject
+            }
+            Rectangle {
+                background: root.narrow ? Palette.surface : Palette.surface-container-high;
+                border-radius: root.narrow ? 0px : 28px;
+                clip: true;
+                // A press on the page is the page's, not the scrim's.
+                TouchArea {}
+                VerticalLayout {
+                    padding-top: root.narrow ? root.safe-area-insets.top : 12px;
+                    padding-bottom: root.narrow ? root.safe-area-insets.bottom + 12px : 12px;
+                    padding-left: root.narrow ? root.safe-area-insets.left + 12px : 12px;
+                    padding-right: root.narrow ? root.safe-area-insets.right + 12px : 12px;
+                    spacing: 8px;
+                    // The top bar: the back arrow at the line's start, then
+                    // the title, which wraps rather than being cut.
+                    join-bar := HorizontalLayout {
+                        min-height: 64px;
+                        spacing: 8px;
+                        if !root.rtl: VerticalLayout {
+                            alignment: center;
+                            IconButton {
+                                glyph: Glyph.back;
+                                rtl: root.rtl;
+                                ink: Palette.on-surface;
+                                label: root.join-page.close;
+                                active: root.join-page.closes;
+                                focus-key: "join-back";
+                                focus-seq: root.focus-seq;
+                                focus-wanted: root.focus-target == "join-back";
+                                pressed => { root.join-close(); }
+                                focused(k) => { root.focus-id = k; }
+                            }
+                        }
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            alignment: center;
+                            FocusHeading {
+                                text: root.join-page.title;
+                                font-size: Type.title-large;
+                                font-weight: 400;
+                                wraps: true;
+                                rtl: root.rtl;
+                                focus-key: "join-title";
+                                focus-seq: root.focus-seq;
+                                focus-wanted: root.focus-target == "join-title";
+                                focused(k) => { root.focus-id = k; }
+                            }
+                        }
+                        if root.rtl: VerticalLayout {
+                            alignment: center;
+                            IconButton {
+                                glyph: Glyph.back;
+                                rtl: root.rtl;
+                                ink: Palette.on-surface;
+                                label: root.join-page.close;
+                                active: root.join-page.closes;
+                                focus-key: "join-back";
+                                focus-seq: root.focus-seq;
+                                focus-wanted: root.focus-target == "join-back";
+                                pressed => { root.join-close(); }
+                                focused(k) => { root.focus-id = k; }
+                            }
+                        }
+                    }
+                    join-flick := Flickable {
+                        vertical-stretch: 1;
+                        min-height: 0px;
+                        content-height: join-lines.preferred-height;
+                        interactive: join-lines.preferred-height > self.height;
+                        // A stop taking focus is shown with its ring's reach of
+                        // room around it, as the Remove dialog's lines are.
+                        function reveal(y: length, h: length) {
+                            if (y + h + FocusMode.ring-reach > self.height - self.content-y) {
+                                self.content-y = max(self.height - self.content-height,
+                                    self.height - y - h - FocusMode.ring-reach);
+                            }
+                            if (y - FocusMode.ring-reach < -self.content-y) {
+                                self.content-y = min(0px, FocusMode.ring-reach - y);
+                            }
+                        }
+                        // Padded by the rings' reach, so the scroll cuts none.
+                        join-lines := VerticalLayout {
+                            width: parent.width;
+                            padding: FocusMode.ring-reach;
+                            padding-left: 12px;
+                            padding-right: 12px;
+                            spacing: 8px + FocusMode.ring-reach;
+                            if root.join-page.as-line != "": FocusNote {
+                                text: root.join-page.as-line;
+                                rtl: root.rtl;
+                                focus-key: "join-as";
+                                focused(k) => {
+                                    root.focus-id = k;
+                                    join-flick.reveal(self.y, self.height);
+                                }
+                            }
+                            VerticalLayout {
+                                spacing: FocusMode.ring-reach;
+                                Text {
+                                    text: root.join-page.field-label;
+                                    font-size: Type.body-small;
+                                    color: Palette.on-surface-variant;
+                                    horizontal-alignment: root.rtl ? TextHorizontalAlignment.right : TextHorizontalAlignment.left;
+                                    accessible-role: none;
+                                }
+                                // One line in the code font: a channel id
+                                // is ASCII and case matters (section 5).
+                                join-field-box := Rectangle {
+                                    height: max(56px, join-input.preferred-height + 24px);
+                                    border-width: join-input.has-focus || root.join-page.refusal != "" || root.join-page.needed != "" ? 2px : 1px;
+                                    border-color: root.join-page.refusal != "" || root.join-page.needed != "" ? Palette.error
+                                        : join-input.has-focus ? Palette.primary : Palette.outline;
+                                    border-radius: 4px;
+                                    join-input := TextInput {
+                                        x: 16px;
+                                        width: parent.width - 32px;
+                                        height: self.preferred-height;
+                                        y: (parent.height - self.height) / 2;
+                                        single-line: true;
+                                        font-family: root.code-font;
+                                        font-size: Type.body-large;
+                                        color: Palette.on-surface;
+                                        vertical-alignment: center;
+                                        text <=> root.join-field;
+                                        read-only: root.join-page.read-only;
+                                        accessible-label: Drawn.spoken(root.join-page.field-label);
+                                        accessible-description: Drawn.spoken(root.join-page.needed != "" ? root.join-page.needed : root.join-page.refusal);
+                                        edited => {
+                                            if (Drawn.drawable(self.text) != self.text) { self.text = Drawn.drawable(self.text); }
+                                            root.join-edited(self.text);
+                                        }
+                                        // Enter presses Join (section 5).
+                                        accepted => { root.join-pressed(); }
+                                        changed has-focus => {
+                                            if (self.has-focus) {
+                                                root.focus-id = "join-field";
+                                                join-flick.reveal(join-field-box.y, join-field-box.height);
+                                            }
+                                        }
+                                        property <int> focus-seq: root.focus-seq;
+                                        changed focus-seq => {
+                                            if (root.focus-target == "join-field") {
+                                                self.focus();
+                                                self.set-selection-offsets(root.join-caret, root.join-caret);
+                                            }
+                                        }
+                                    }
+                                    FocusRing {
+                                        x: -5px;
+                                        y: -5px;
+                                        width: join-field-box.width + 10px;
+                                        height: join-field-box.height + 10px;
+                                        shown: join-input.has-focus;
+                                    }
+                                }
+                            }
+                            FocusNote {
+                                text: root.join-page.help;
+                                ink: Palette.on-surface-variant;
+                                font-size: Type.body-small;
+                                rtl: root.rtl;
+                                focus-key: "join-help";
+                                focused(k) => {
+                                    root.focus-id = k;
+                                    join-flick.reveal(self.y, self.height);
+                                }
+                            }
+                            if root.join-page.needed != "": FocusNote {
+                                text: root.join-page.needed;
+                                ink: Palette.error;
+                                rtl: root.rtl;
+                                focus-key: "join-refusal";
+                                focused(k) => {
+                                    root.focus-id = k;
+                                    join-flick.reveal(self.y, self.height);
+                                }
+                            }
+                            // Three texts, the id between the lead and the
+                            // reason in the code font, broken at any
+                            // character and never cut (section 3;
+                            // tests/join_long_id.rs).
+                            if root.join-page.refusal != "": FocusNote {
+                                text: root.join-page.refusal;
+                                refused-head: root.join-page.lead;
+                                refused-line: root.join-page.id;
+                                refused-tail: root.join-page.reason;
+                                code-font: root.code-font;
+                                ink: Palette.error;
+                                rtl: root.rtl;
+                                focus-key: "join-refusal";
+                                focused(k) => {
+                                    root.focus-id = k;
+                                    join-flick.reveal(self.y, self.height);
+                                }
+                            }
+                            if root.join-page.limit != "": FocusNote {
+                                text: root.join-page.limit;
+                                rtl: root.rtl;
+                                focus-key: "join-limit";
+                                focus-seq: root.focus-seq;
+                                focus-wanted: root.focus-target == "join-limit";
+                                focused(k) => {
+                                    root.focus-id = k;
+                                    join-flick.reveal(self.y, self.height);
+                                }
+                            }
+                            if root.join-page.limit == "": HorizontalLayout {
+                                alignment: end;
+                                CreateButton {
+                                    text: root.join-page.join;
+                                    name: root.join-page.join-name;
+                                    running: root.join-page.running;
+                                    inactive: !root.join-page.join-enabled;
+                                    reduced-motion: root.reduced-motion;
+                                    focus-key: "join-action";
+                                    focus-seq: root.focus-seq;
+                                    focus-wanted: root.focus-target == "join-action";
+                                    pressed => { root.join-pressed(); }
+                                    focused(k) => { root.focus-id = k; }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        // The Leave dialog (channel join section 7.2), over a scrim, placed
+        // as the identity Remove dialog is: its lines scroll and Cancel and
+        // Leave stay in view under them. Focus opens on Cancel (F6), asked
+        // by Rust; Enter on it, Escape, Back and the scrim cancel. While
+        // Leave runs (F12) the dialog stays as it was: Cancel is disabled
+        // and out of the Tab order, Escape, Back and the scrim do nothing,
+        // and Leave shows its progress, named Leaving. Tab goes round
+        // inside it.
+        if root.leave-dialog.open: TouchArea {
+            x: 0;
+            y: 0;
+            width: root.width;
+            height: root.height;
+            clicked => {
+                FocusMode.keyboard = false;
+                if (!root.leave-dialog.running) { root.leave-cancel(); }
+            }
+            Rectangle { background: #00000052; }
+        }
+        if root.leave-dialog.open: FocusScope {
+            focus-on-click: false;
+            focus-on-tab-navigation: false;
+            x: (root.width - self.width) / 2;
+            y: (root.height - self.height) / 2;
+            width: min(root.width - 48px, 560px);
+            height: min(leave-lines.preferred-height + leave-buttons.preferred-height + 64px,
+                root.height - 48px);
+            key-pressed(event) => {
+                if (event.text == Key.Escape) {
+                    if (!root.leave-dialog.running) { root.leave-cancel(); }
+                    return accept;
+                }
+                if (FocusMode.navigates(event)) {
+                    FocusMode.keyboard = true;
+                    if (event.text == Key.Tab && leave-confirm.has-focus) {
+                        leave-title.focus();
+                        return accept;
+                    }
+                    if (event.text == Key.Backtab && leave-title.has-focus) {
+                        leave-confirm.focus();
+                        return accept;
+                    }
+                }
+                reject
+            }
+            Rectangle {
+                background: Palette.surface-container-high;
+                border-radius: 28px;
+                clip: true;
+                TouchArea {}
+                VerticalLayout {
+                    padding: 24px;
+                    padding-top: 24px - FocusMode.ring-reach;
+                    spacing: 16px;
+                    // The rings reach past their stops: the lines are
+                    // padded by that inside the scroll, so it cuts none.
+                    leave-flick := Flickable {
+                        vertical-stretch: 1;
+                        min-height: 0px;
+                        content-height: leave-lines.preferred-height;
+                        interactive: leave-lines.preferred-height > self.height;
+                        function reveal(y: length, h: length) {
+                            if (y + h + FocusMode.ring-reach > self.height - self.content-y) {
+                                self.content-y = max(self.height - self.content-height,
+                                    self.height - y - h - FocusMode.ring-reach);
+                            }
+                            if (y - FocusMode.ring-reach < -self.content-y) {
+                                self.content-y = min(0px, FocusMode.ring-reach - y);
+                            }
+                        }
+                        leave-lines := VerticalLayout {
+                            width: parent.width;
+                            padding: FocusMode.ring-reach;
+                            spacing: 8px + FocusMode.ring-reach;
+                            leave-title := FocusNote {
+                                text: root.leave-dialog.title;
+                                font-size: Type.title-large;
+                                rtl: root.rtl;
+                                focus-key: "leave-title";
+                                focused(k) => {
+                                    root.focus-id = k;
+                                    leave-flick.reveal(self.y, self.height);
+                                }
+                            }
+                            for line[i] in root.leave-dialog.lines: FocusNote {
+                                text: line;
+                                rtl: root.rtl;
+                                focus-key: "leave-line:" + i;
+                                focused(k) => {
+                                    root.focus-id = k;
+                                    leave-flick.reveal(self.y, self.height);
+                                }
+                            }
+                        }
+                    }
+                    // One action a line, the full width, as the Remove
+                    // dialog's: Cancel, then Leave filled in `error`.
+                    leave-buttons := VerticalLayout {
+                        spacing: 8px;
+                        ActionButton {
+                            // Out of the Tab order while Leave runs (F12).
+                            enabled: !root.leave-dialog.running;
+                            enabled-action: !root.leave-dialog.running;
+                            text: root.leave-dialog.cancel;
+                            text-button: true;
+                            wraps: true;
+                            target: 48px;
+                            focus-key: "leave-cancel";
+                            focus-seq: root.focus-seq;
+                            focus-wanted: root.focus-target == "leave-cancel";
+                            pressed => { root.leave-cancel(); }
+                            focused(k) => { root.focus-id = k; }
+                        }
+                        leave-confirm := CreateButton {
+                            text: root.leave-dialog.leave;
+                            name: root.leave-dialog.leave-name;
+                            danger: true;
+                            running: root.leave-dialog.running;
+                            reduced-motion: root.reduced-motion;
+                            focus-key: "leave-confirm";
+                            focus-seq: root.focus-seq;
+                            focus-wanted: root.focus-target == "leave-confirm";
+                            pressed => { root.leave-confirm(); }
+                            focused(k) => { root.focus-id = k; }
+                        }
+                    }
+                }
+            }
+        }
         // Details (#304 F11, a Material basic dialog): the conversation's
         // title, its identifier whole in the code font -- text, not a field --
         // and for a direct one the route as the peer named it, unverified;
@@ -12205,6 +12874,16 @@ export component AppWindow inherits Window {
                         font-size: Type.body-medium;
                         wrap: word-wrap;
                         min-height: self.preferred-height;
+                        color: Palette.on-surface-variant;
+                        accessible-role: text;
+                        accessible-label: Drawn.spoken(self.text);
+                    }
+                    if root.details-channel != "": Text {
+                        text: root.details-channel;
+                        font-size: Type.body-medium;
+                        wrap: word-wrap;
+                        min-height: self.preferred-height;
+                        min-width: 0px;
                         color: Palette.on-surface-variant;
                         accessible-role: text;
                         accessible-label: Drawn.spoken(self.text);

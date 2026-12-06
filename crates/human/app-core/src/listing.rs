@@ -115,6 +115,11 @@ pub(crate) fn summaries(store: &HumanStore) -> Result<Summarised, StoreError> {
         .into_iter()
         .map(|c| (c.conversation, c.unread))
         .collect();
+    let kept: BTreeMap<StoreConversation, u64> = store
+        .kept_counts()?
+        .into_iter()
+        .map(|c| (c.conversation, c.kept))
+        .collect();
     let counted_through = store.unread_high_water()?;
     let newest_only = PageLimits::new(1, PAGE_BYTES).unwrap_or_else(|_| unreachable!());
     let mut summaries = Vec::new();
@@ -141,6 +146,9 @@ pub(crate) fn summaries(store: &HumanStore) -> Result<Summarised, StoreError> {
         });
         summaries.push(StoredSummary {
             unread: counts.get(&conversation).copied().unwrap_or(0),
+            // What keeps a left or not-joined channel listed
+            // (`the_start_counts_each_conversations_kept_rows`).
+            kept: kept.get(&conversation).copied().unwrap_or(0),
             conversation: match conversation {
                 StoreConversation::Direct { peer, endpoint } => ConversationKey::Direct {
                     peer,

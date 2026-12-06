@@ -218,4 +218,13 @@ impl<B: SessionBinding, A: AdminBinding> Facade for FacadeSide<B, A> {
     async fn close(&mut self) {
         FacadeSide::close(self).await;
     }
+    /// A Leave's counts and its Leave alone: a side carries out the acts
+    /// on its own identity's channels, as a roster's side does, so a root
+    /// that drives one side runs the same code.
+    async fn change(&mut self, act: IdentityAct, asked_at: u64, now: u64) {
+        self.change_alone(act, asked_at, now);
+    }
+    fn take_change_told(&mut self) -> Vec<IdentityTold> {
+        FacadeSide::take_change_told(self)
+    }
 }

@@ -10,12 +10,12 @@ use interweave_human_chat_protocol::is_allowed_link_scheme;
 use interweave_human_client_api::{ClientEvent, SessionState};
 use interweave_human_transport_client::AddOutcome;
 use interweave_human_ui_model::{
-    AddDone, AddEnding, AddForm, AddIntent, AddValues, ConnectGate, ConversationKey, FrontOutcome,
-    HeldChange, HeldIdentity, HeldProblem, Identities, IdentityIntent, IdentityKey, Intent, Leave,
-    MigratedNotice, NotificationOpened, RemoveEnding, StartBusy, TrustInput, UiModel, UnlockFacts,
-    ViewEvent, WindowEvent, WindowInput,
+    AddDone, AddEnding, AddForm, AddIntent, AddValues, ChannelAct, ConnectGate, ConversationKey,
+    FrontOutcome, HeldChange, HeldIdentity, HeldProblem, Identities, IdentityIntent, IdentityKey,
+    Intent, JoinOutcome, Leave, LeaveEnding, MigratedNotice, NotificationOpened, RemoveEnding,
+    StartBusy, TrustInput, UiModel, UnlockFacts, ViewEvent, WindowEvent, WindowInput,
 };
-use interweave_transport_api::EndpointId;
+use interweave_transport_api::{ChannelId, EndpointId};
 
 use crate::facade::CANCELLED_CAP;
 use crate::protocol::{
@@ -468,6 +468,10 @@ pub struct ModelSide<S: Surface, O: Opener> {
     /// A replacement done, its switch to the new identity owed to the next
     /// [`Self::take_identity_acts`], which can send it.
     replaced_owed: Option<ReplacedOwed>,
+    /// The Leave acts sent and not yet told, each with its identity, its
+    /// channel and whether it asks the counts: a stop tells each failed
+    /// ([`Self::stopped`]). A model holds one Leave in hand at a time.
+    leaves: Vec<(EndpointId, ChannelId, bool)>,
 }
 
 /// A replacement done (`IdentityTold::Replaced`), as the switch owed for
@@ -532,6 +536,7 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
             migrated_unread_said: false,
             replace_names: Vec::new(),
             replaced_owed: None,
+            leaves: Vec::new(),
         }
     }
 
@@ -1027,14 +1032,18 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
                 identity,
                 matching,
                 pending,
+                joined,
             } => {
                 // Pending rows that could not be read show no
                 // `KeyReplacePending`: the design does not decide that
-                // case (reported to the design owner).
-                self.model.identities_mut().replace_count(
+                // case (reported to the design owner). Stored joins that
+                // could not be read show no `KeyReplaceChannels`, as
+                // STATE.md decides (A 2026-12-03 (iv)).
+                self.model.identities_mut().replace_count_joined(
                     &key(&identity),
                     matching,
                     pending.unwrap_or(false),
+                    joined,
                 );
             }
             IdentityTold::FinishCount { identity, matching } => {
@@ -1093,6 +1102,30 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
             IdentityTold::DesiredChannels => {
                 self.add.desired_channels = true;
                 self.tell_add();
+            }
+            // The Leave's dialog and snackbar are its identity's model's,
+            // in front or behind: a switch since the press does not move
+            // them. The model lets go of the cancelled posts itself, so
+            // no cancel is applied for them here.
+            IdentityTold::LeaveCount {
+                identity,
+                channel,
+                counts,
+            } => {
+                self.leave_told(&identity, &channel, true);
+                if let Some(model) = self.model_of_mut(&identity) {
+                    model.leave_counted(&channel, counts);
+                }
+            }
+            IdentityTold::LeaveEnded {
+                identity,
+                channel,
+                ending,
+            } => {
+                self.leave_told(&identity, &channel, false);
+                if let Some(model) = self.model_of_mut(&identity) {
+                    model.leave_ended(&channel, &ending);
+                }
             }
             IdentityTold::ShareAgain { new, rows } => {
                 let rows: Vec<interweave_human_ui_model::ShareAgainEntry> = rows
@@ -1704,6 +1737,7 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
             self.exchange(held);
         }
         self.behind = behind;
+        self.leaves_failed();
         self.daemon_seen(Some(false));
     }
 
@@ -1879,6 +1913,7 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
             identity,
             migrated,
             migrated_unread,
+            channels,
         } = start;
         if let Some(why) = migrated_unread
             && !self.migrated_unread_said
@@ -1889,6 +1924,9 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
         self.facts.migrated = self.facts.migrated.found(migrated);
         self.tell_all();
         self.model.started(pending, summaries, counted_through);
+        self.model
+            .channels_listed(channels.joined, channels.configured);
+        self.model.channels_refused(channels.refused);
         self.hidden_unread = undecodable_unread;
         self.hidden_other = undecodable_other;
         self.kept = kept;
@@ -2003,6 +2041,7 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
                 }
                 self.model.client_event(event);
             }
+            Update::ChannelsRefused(refused) => self.model.channels_refused(refused),
             Update::Diagnostics(diagnostics) => self.model.diagnostics_updated(diagnostics),
             Update::ThisDevice(peer) => self.model.this_device(peer),
             Update::Sent {
@@ -2058,11 +2097,27 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
                     .remove(&InFlight::Other(Command::RemoveAddress(address.clone())));
                 self.model.address_removed(&address, answer);
             }
+            Update::JoinEnded { channel, outcome } => {
+                self.in_flight
+                    .remove(&InFlight::Other(Command::JoinChannel(channel.clone())));
+                self.in_flight
+                    .remove(&InFlight::Other(Command::JoinAgain(channel.clone())));
+                self.model.join_ended(&channel, outcome);
+            }
+            // A Join's `Done` comes before the session's answer: its
+            // `JoinEnded` frees it.
+            Update::Done(Command::JoinChannel(_) | Command::JoinAgain(_)) => {}
             Update::Done(command) => {
                 self.in_flight.remove(&InFlight::of(&command));
             }
             Update::Failed { command, why } => {
                 self.in_flight.remove(&InFlight::of(&command));
+                // A Join that ends failed -- the store unread, or no
+                // service to carry it -- ends on the Join page too; one
+                // already ended is not running, and this changes nothing.
+                if let Command::JoinChannel(channel) | Command::JoinAgain(channel) = &command {
+                    self.model.join_ended(channel, JoinOutcome::Failed);
+                }
                 if let (Command::Keep { item, .. }, Failure::CopyGone) = (&command, why) {
                     // The content is gone: stop offering what cannot work.
                     self.model.copy_gone(*item);
@@ -2292,6 +2347,14 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
                 | Intent::RemoveAddress(_)
                 | Intent::ReadOwnAddresses,
             ) => {}
+            // The Join page, a channel's line and its snackbars: what the
+            // model decides is carried out as the identity in front.
+            ViewEvent::Channels(input) => {
+                unrendered = true;
+                for act in self.model.channels_input(input) {
+                    self.channel_act(act, commands);
+                }
+            }
             ViewEvent::Intent(intent) => {
                 unrendered |= matches!(intent, Intent::Hide(_) | Intent::HideConversation(_));
                 if let Some(command) = self.command_for(intent) {
@@ -2320,6 +2383,94 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
             }
         }
         unrendered
+    }
+
+    /// One act the front's model decided on a channel. A Join and a Try
+    /// again are commands of the identity in front, held in flight until
+    /// their [`Update::JoinEnded`] -- not their `Done`, which comes before
+    /// the session's answer -- so a stop ends them as failed
+    /// (`a_join_in_flight_at_a_stop_ends_failed`).
+    fn channel_act(&mut self, act: ChannelAct, commands: &mut Vec<Command>) {
+        let command = match act {
+            ChannelAct::Join(channel) => Command::JoinChannel(channel),
+            ChannelAct::JoinAgain(channel) => Command::JoinAgain(channel),
+            ChannelAct::CountLeave(channel) => {
+                self.leave_act(channel, None);
+                return;
+            }
+            ChannelAct::Leave {
+                channel,
+                told_pending,
+            } => {
+                self.leave_act(channel, Some(told_pending));
+                return;
+            }
+        };
+        self.in_flight.insert(InFlight::of(&command));
+        commands.push(command);
+    }
+
+    /// A Leave's counts (`told_pending` `None`) or its Leave, as an act of
+    /// the identity in front: sent with the identity acts
+    /// ([`Self::take_identity_change_acts`]), which the root stamps with
+    /// the press's moment, the facade bounding the Leave from it. On a
+    /// root that changes no identity, or before the identities are named,
+    /// nothing is carried out: no dialog opens, and `LeaveFailed` says
+    /// nothing changed (`a_leave_on_a_root_that_changes_nothing_ends_failed`).
+    fn leave_act(&mut self, channel: ChannelId, told_pending: Option<u64>) {
+        let Some(identity) = self.identity.clone().filter(|_| self.add.changes) else {
+            match told_pending {
+                None => self.model.leave_counted(&channel, None),
+                Some(_) => self.model.leave_ended(&channel, &LeaveEnding::Failed),
+            }
+            return;
+        };
+        self.leaves
+            .push((identity.clone(), channel.clone(), told_pending.is_none()));
+        self.add.change_out.push(match told_pending {
+            None => IdentityAct::LeaveAsked { identity, channel },
+            Some(told_pending) => IdentityAct::LeaveChannel {
+                identity,
+                channel,
+                told_pending,
+            },
+        });
+    }
+
+    /// A Leave act told: no longer waited on.
+    fn leave_told(&mut self, identity: &EndpointId, channel: &ChannelId, counting: bool) {
+        if let Some(at) = self
+            .leaves
+            .iter()
+            .position(|(e, c, n)| e == identity && c == channel && *n == counting)
+        {
+            self.leaves.remove(at);
+        }
+    }
+
+    /// The model of `identity`, in front or behind.
+    fn model_of_mut(&mut self, identity: &EndpointId) -> Option<&mut UiModel> {
+        if self.identity.as_ref() == Some(identity) {
+            return Some(&mut self.model);
+        }
+        self.behind
+            .iter_mut()
+            .find(|(e, _)| e == identity)
+            .map(|(_, b)| &mut b.model)
+    }
+
+    /// The Leaves sent and not told, each told failed: no facade will
+    /// answer them (a stop), so no dialog waits on one.
+    fn leaves_failed(&mut self) {
+        for (identity, channel, counting) in std::mem::take(&mut self.leaves) {
+            if let Some(model) = self.model_of_mut(&identity) {
+                if counting {
+                    model.leave_counted(&channel, None);
+                } else {
+                    model.leave_ended(&channel, &LeaveEnding::Failed);
+                }
+            }
+        }
     }
 
     /// What the windowed mode asks to read, since the last turn: its
@@ -2656,6 +2807,161 @@ mod tests {
         );
     }
 
+    /// A surface that hands over `events` once.
+    struct Scripted(Vec<ViewEvent>);
+
+    impl Surface for Scripted {
+        fn render(&mut self, _model: &UiModel) {}
+        fn take_events(&mut self, _model: &UiModel) -> Vec<ViewEvent> {
+            std::mem::take(&mut self.0)
+        }
+    }
+
+    /// The Join page's Join, `x` typed: the side's command for it.
+    fn joined_x() -> (ModelSide<Scripted, Nothing>, Vec<Command>) {
+        use interweave_human_ui_model::ChannelsInput;
+        let mut side = ModelSide::new(
+            Scripted(vec![
+                ViewEvent::Channels(ChannelsInput::OpenJoin),
+                ViewEvent::Channels(ChannelsInput::Field("x".to_owned())),
+                ViewEvent::Channels(ChannelsInput::Join),
+            ]),
+            Nothing,
+        );
+        side.model.channels_listed(Vec::new(), Vec::new());
+        let commands = side.turn();
+        (side, commands)
+    }
+
+    fn x() -> interweave_transport_api::ChannelId {
+        interweave_transport_api::ChannelId::parse("x").expect("valid")
+    }
+
+    /// The Join page's Join reaches the facade as the front's command, and
+    /// stays in flight past its `Done`, which comes before the session's
+    /// answer: a stop then ends it failed on the page, `JoinFailed`, as a
+    /// lost answer does. Mutations: the `Done` freeing it -- the stop finds
+    /// nothing and the page still runs; the failure not ending the Join --
+    /// the page still runs.
+    #[test]
+    fn a_join_in_flight_at_a_stop_ends_failed() {
+        use interweave_human_ui_model::{JoinControl, UiText};
+        let (mut side, commands) = joined_x();
+        assert_eq!(commands, vec![Command::JoinChannel(x())]);
+        side.apply(Update::Done(Command::JoinChannel(x())));
+        assert!(
+            matches!(
+                side.model().join_page().expect("open").join,
+                JoinControl::Running { .. }
+            ),
+            "control: running past its Done"
+        );
+        side.stopped();
+        let page = side.model().join_page().expect("still open");
+        assert_eq!(
+            page.refusal.expect("a refusal").reason.text,
+            UiText::JoinFailed
+        );
+        assert_eq!(page.join, JoinControl::Enabled);
+    }
+
+    /// What the facade tells of a Join reaches the model: the page closes
+    /// on `Joined` and the channel is the front's stored join; nothing is
+    /// left in flight for a stop to fail. Mutation: `JoinEnded` not
+    /// applied -- the page still runs.
+    #[test]
+    fn a_join_ended_reaches_the_model_and_frees_the_command() {
+        use interweave_human_ui_model::ChannelStanding;
+        let (mut side, _) = joined_x();
+        side.apply(Update::Done(Command::JoinChannel(x())));
+        side.apply(Update::JoinEnded {
+            channel: x(),
+            outcome: JoinOutcome::Joined { at: 5 },
+        });
+        assert!(side.model().join_page().is_none(), "the page closed");
+        assert_eq!(
+            side.model().channel_standing(&x()),
+            Some(ChannelStanding::Joined)
+        );
+        side.stopped();
+        assert!(side.take_problems().is_empty(), "nothing was in flight");
+    }
+
+    /// A side whose model joined `x`, with Leave channel pressed on it.
+    fn leave_pressed(changes: bool) -> ModelSide<Scripted, Nothing> {
+        use interweave_human_ui_model::ChannelsInput;
+        let mut side = ModelSide::new(
+            Scripted(vec![ViewEvent::Channels(ChannelsInput::OpenLeave(x()))]),
+            Nothing,
+        );
+        let me = endpoint_id("human");
+        side.hold(std::slice::from_ref(&me), &me);
+        side.can_change(changes);
+        side.model.channels_listed(vec![(x(), 1)], Vec::new());
+        assert!(side.turn().is_empty(), "no command: an identity act");
+        side
+    }
+
+    fn leave_failed_shown(side: &ModelSide<Scripted, Nothing>) -> bool {
+        use interweave_human_ui_model::UiText;
+        side.model()
+            .channel_snackbar()
+            .is_some_and(|s| s.said.text == UiText::LeaveFailed && s.try_again)
+    }
+
+    /// A root that changes no identity carries out no Leave: no act is
+    /// sent, no dialog opens, and `LeaveFailed` says nothing changed, so
+    /// nothing waits on an answer. Mutation: the act sent whatever the
+    /// root -- no snackbar, the model counting for good.
+    #[test]
+    fn a_leave_on_a_root_that_changes_nothing_ends_failed() {
+        let mut side = leave_pressed(false);
+        assert!(side.take_identity_change_acts().is_empty());
+        assert!(side.model().leave_dialog().is_none());
+        assert!(leave_failed_shown(&side));
+    }
+
+    /// Leave channel is an act of the identity in front, its counts asked
+    /// first and the dialog's Leave carrying the pending count it showed;
+    /// what is told lands on that identity's model; a stop tells a Leave
+    /// still waiting failed. Mutations: the counts told not applied -- no
+    /// dialog; a stop leaving the Leave waiting -- no snackbar.
+    #[test]
+    fn a_leave_is_an_act_of_the_front_and_a_stop_ends_it_failed() {
+        use interweave_human_ui_model::{ChannelsInput, LeaveCounts};
+        let me = endpoint_id("human");
+        let mut side = leave_pressed(true);
+        assert_eq!(
+            side.take_identity_change_acts(),
+            vec![IdentityAct::LeaveAsked {
+                identity: me.clone(),
+                channel: x(),
+            }]
+        );
+        side.change_told(IdentityTold::LeaveCount {
+            identity: me.clone(),
+            channel: x(),
+            counts: Some(LeaveCounts {
+                pending: 2,
+                ..LeaveCounts::default()
+            }),
+        });
+        assert!(side.model().leave_dialog().is_some(), "the dialog opened");
+        side.surface_mut().0 = vec![ViewEvent::Channels(ChannelsInput::ConfirmLeave)];
+        let _ = side.turn();
+        assert_eq!(
+            side.take_identity_change_acts(),
+            vec![IdentityAct::LeaveChannel {
+                identity: me,
+                channel: x(),
+                told_pending: 2,
+            }]
+        );
+        assert!(!leave_failed_shown(&side), "control: waiting");
+        side.stopped();
+        assert!(leave_failed_shown(&side));
+    }
+
     /// The service is the profile's: a stop reaches the identity behind
     /// as it does the front -- its commands and its send in flight fail,
     /// its session reads not running -- and a switch brings that, not the
@@ -2764,6 +3070,7 @@ mod tests {
             identity: None,
             migrated: None,
             migrated_unread: None,
+            channels: crate::protocol::ChannelsStart::default(),
         }))
     }
 
@@ -2927,6 +3234,7 @@ mod tests {
             identity: None,
             migrated: None,
             migrated_unread: None,
+            channels: crate::protocol::ChannelsStart::default(),
         })));
         assert_eq!(side.kept_rows(), 3);
         side.apply(Update::SummariesListed {
@@ -5216,6 +5524,7 @@ mod tests {
             identity: second(),
             matching: None,
             pending: None,
+            joined: None,
         });
         assert!(side.model().identities().replace_dialog().is_some());
         act(&mut side, vec![IdentityIntent::ReplaceConfirm]);
@@ -5379,6 +5688,7 @@ mod tests {
                 identity: first(),
                 matching: Some(0),
                 pending: Some(false),
+                joined: Some(false),
             });
             let dialog = side
                 .model()

@@ -32,6 +32,7 @@ use crate::records::{
 use crate::schema::{migrate, verify_shape};
 
 pub mod carry;
+pub mod channel_joins;
 pub mod contacts;
 pub mod identity_rows;
 pub mod pending_adds;

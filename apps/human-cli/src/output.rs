@@ -285,7 +285,7 @@ pub(crate) fn conversation(summary: &ConversationSummary, json: bool) -> String 
             "title": summary.title,
             "unread": summary.unread,
             "last_activity_ms": summary.last_activity,
-            "last_id": summary.last.key.to_string(),
+            "last_id": summary.last.as_ref().map(|l| l.key.to_string()),
         }));
     }
     format!(

@@ -232,7 +232,7 @@ fn a_start_reads_a_row_per_conversation_never_the_backlog() {
             listed.unread,
             usize::try_from(PER_CONVERSATION).expect("small")
         );
-        assert!(!listed.last.preview.shown().is_empty());
+        assert!(!listed.last.as_ref().unwrap().preview.shown().is_empty());
     }
     assert_eq!(model.hidden_rows(), 1);
     assert_eq!(
@@ -608,7 +608,7 @@ async fn a_card_the_drain_hands_over_counts_once_in_its_badge() {
         .find(|c| c.key == direct(a.peer()))
         .expect("the conversation is listed");
     assert_eq!(listed.unread, 1);
-    assert!(listed.last.card);
+    assert!(listed.last.as_ref().unwrap().card);
 }
 
 /// What the view reports of the window reaches the model through the

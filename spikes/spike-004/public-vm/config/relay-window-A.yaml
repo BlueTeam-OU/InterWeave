@@ -1,0 +1,13 @@
+schema_version: 2
+profile: { name: spike004 }
+trust: { policy: static-allowlist, allowed_peers: [] }
+endpoints: { entries: [] }
+discovery: { providers: [] }
+transport:
+  listen: { addresses: ["/ip4/0.0.0.0/tcp/<RELAY-PORT>"] }
+  connectivity:
+    infrastructure: { allowed_peers: ["12D3KooWQv3uqGwyiweW2SV9JyYPJ1AfGRASeb422ePUM7zs2FME", "12D3KooWP5hGdGDZvNhEVj9bVGy4iZtXeiwmn8eyxYpkrHGQ9VUV"] }
+    autonat: { server: { enabled: true } }
+    relay: { server: { enabled: true, declared_addresses: [] } }
+observability: { log_level: info }
+channels: { desired: [] }

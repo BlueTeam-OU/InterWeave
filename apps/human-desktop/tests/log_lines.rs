@@ -12,7 +12,7 @@
 //! to none of the planted words.
 //!
 //! `App::pump` writes eight failure-path lines, and all eight are held
-//! here: "the message store's pending rows could not be read", "the
+//! here: "the message store could not be read at start", "the
 //! transport side has stopped", a command's "<name> failed: <class>" (as
 //! a page read and as a mark-read), and -- by the app-core test hooks
 //! that fail the start's listing, the unread listing, the own card rows'
@@ -499,8 +499,9 @@ fn a_degraded_store_is_logged_as_storage_degraded_alone() {
     assert!(app.close(Duration::from_secs(5)), "the facade thread ended");
 }
 
-/// The facade that cannot be built because the store's pending rows
-/// cannot be read: one class line, and nothing of what the store holds.
+/// The facade that cannot be built because the store cannot be read at
+/// start -- its pending rows, a card's creation time or an identity's
+/// joined channels: one class line, and nothing of what the store holds.
 /// Mutation: the line (`app.rs`, `FromFacade::FacadeFailed`) saying what
 /// the model holds, `{:?}` of its conversations' summaries -- the
 /// exact-line assertion fails.
@@ -513,8 +514,8 @@ fn a_facade_that_cannot_be_built_is_logged_as_that_class_alone() {
         endpoint_enabled: true,
     };
     let mut app = desktop(planted(&from, 1), &faults, &build);
-    let line = until_line(&mut app, "the message store's pending rows");
-    assert_eq!(line, "the message store's pending rows could not be read");
+    let line = until_line(&mut app, "the message store could not be read");
+    assert_eq!(line, "the message store could not be read at start");
     assert_content_free();
     assert!(app.close(Duration::from_secs(5)), "the facade thread ended");
 }

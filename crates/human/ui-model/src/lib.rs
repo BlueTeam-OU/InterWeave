@@ -15,6 +15,7 @@
 #![forbid(unsafe_code)]
 
 pub mod body;
+mod channels;
 pub mod cluster;
 mod connect;
 pub mod cut;
@@ -40,6 +41,12 @@ mod trust;
 mod unlock;
 mod waiting;
 
+pub use channels::{
+    CancelledPost, ChannelAct, ChannelFocus, ChannelFocusAsk, ChannelLineView, ChannelSnackbar,
+    ChannelStanding, ChannelsInput, IdProblem, JOIN_CAP, JoinControl, JoinOutcome, JoinPageView,
+    JoinRefusalView, LEFT_CAP, LeaveControl, LeaveCounts, LeaveDialogView, LeaveEnding,
+    drawn_channel, trimmed as trimmed_channel_id, typed as typed_channel_id,
+};
 pub use connect::{Connect, ConnectFocus, ConnectGate, ConnectInput, ConnectLine, ConnectPhase};
 pub use identities::{
     AddControl, AliasLine, Badge, ComposerLine, FrontOutcome, HeldChange, HeldIdentity,

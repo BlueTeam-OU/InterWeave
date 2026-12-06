@@ -1743,9 +1743,14 @@ fn the_remove_dialog_opens_on_cancel_and_tab_walks_title_list_cancel_remove() {
     assert_eq!(focus_id(&view), "id-remove-cancel", "F10");
     let d = model.identities().remove_dialog().expect("the dialog");
     let lines: Vec<String> = d.loses.iter().map(Said::english).collect();
-    assert_eq!(lines.len(), 7, "the heading and six lines: {lines:?}");
+    assert_eq!(lines.len(), 8, "the heading and seven lines: {lines:?}");
     let key_line = en(UiText::IdentityRemoveKey).replace("{identity}", &name("b"));
     assert!(lines.contains(&key_line), "{lines:?}");
+    // The channels it joined go too (channel join section 12), drawn in
+    // the list as the model says it.
+    let channels_line = en(UiText::IdentityRemoveLosesChannels).replace("{identity}", &name("b"));
+    assert!(lines.contains(&channels_line), "{lines:?}");
+    one(&view, &channels_line);
     assert_eq!(d.may_have_reached, None, "no count, no line");
     // Every line drawn, top to bottom in the model's order, as said.
     let tops: Vec<f32> = std::iter::once(d.title.english())
@@ -1755,7 +1760,7 @@ fn the_remove_dialog_opens_on_cancel_and_tab_walks_title_list_cancel_remove() {
         .collect();
     assert!(tops.windows(2).all(|w| w[0] < w[1]), "{tops:?}");
     let mut stops = Vec::new();
-    for _ in 0..11 {
+    for _ in 0..12 {
         press(&view, Key::Tab);
         slint::platform::update_timers_and_animations();
         let on = focus_id(&view);
@@ -1764,13 +1769,13 @@ fn the_remove_dialog_opens_on_cancel_and_tab_walks_title_list_cancel_remove() {
         stops.push(on);
     }
     let mut want = vec!["id-remove-confirm".to_owned(), "id-remove-title".to_owned()];
-    want.extend((0..7).map(|i| format!("id-remove-line:{i}")));
+    want.extend((0..8).map(|i| format!("id-remove-line:{i}")));
     want.extend(["id-remove-others".to_owned(), "id-remove-cancel".to_owned()]);
     assert_eq!(stops, want);
     press(&view, Key::Backtab);
     assert_eq!(focus_id(&view), "id-remove-others", "Shift+Tab back");
     press(&view, Key::Backtab);
-    assert_eq!(focus_id(&view), "id-remove-line:6");
+    assert_eq!(focus_id(&view), "id-remove-line:7");
     // Remove is named by its label before it runs.
     one(&view, en(UiText::IdentityRemoveConfirm));
 }

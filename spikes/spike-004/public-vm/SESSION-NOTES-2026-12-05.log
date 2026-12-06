@@ -1,0 +1,41 @@
+# Reads taken in the session's console and not saved by side.sh; copied
+# here verbatim from the session's tool output, 2026-12-05.
+
+===== window A, ~10:15Z: TCP to the relay's forward (ss -tnp | grep <RELAY-PORT>)
+ESTAB 0      0         <CLIENT-HOST-LAN-IP>:47312  <RELAY-PUBLIC-IP>:<RELAY-PORT> users:(("transport-daemo",pid=1911330,fd=14))
+ESTAB 0      0         <CLIENT-HOST-LAN-IP>:53578  <RELAY-PUBLIC-IP>:<RELAY-PORT> users:(("transport-daemo",pid=1910774,fd=14))
+(pid 1911330 is s4dialer, dialling from its listen port; pid 1910774 is s4client)
+
+===== window A, ~10:15Z: peers list
+s4client: {"peers":[{"peer":"12D3KooWP5hGdGDZvNhEVj9bVGy4iZtXeiwmn8eyxYpkrHGQ9VUV","connected":false,"last_seen_ms":null}]}
+s4dialer: {"peers":[{"peer":"12D3KooWQv3uqGwyiweW2SV9JyYPJ1AfGRASeb422ePUM7zs2FME","connected":false,"last_seen_ms":null,"backoff_until":1796465716539,"last_outcome":"denied"}]}
+
+===== window B pair 1, ~10:25:40Z: a direct TCP between dialer and client (ss -tnp | grep -E ':4731[12]')
+ESTAB 0      0         <CLIENT-HOST-LAN-IP>:56268     <CLIENT-HOST-LAN-IP>:47311 users:(("transport-daemo",pid=2040394,fd=15))
+ESTAB 0      0         <CLIENT-HOST-LAN-IP>:47311     <CLIENT-HOST-LAN-IP>:56268 users:(("transport-daemo",pid=2039390,fd=15))
+(pid 2040394 is s4dialer, pid 2039390 is s4client)
+
+===== window B pair 1, ~10:25:40Z: peers show / peers addresses
+s4client peers show: relay_circuit /ip4/<RELAY-PUBLIC-IP>/tcp/<RELAY-PORT>/p2p/12D3KooWMyy8HZoTkTAJJpctwMTGuxZPtgyjahoSgv9kGwgxknjQ/p2p-circuit/p2p/12D3KooWQv3uqGwyiweW2SV9JyYPJ1AfGRASeb422ePUM7zs2FME
+                     listen /ip4/<CLIENT-HOST-LAN-IP>/tcp/47311/p2p/12D3KooWQv3uqGwyiweW2SV9JyYPJ1AfGRASeb422ePUM7zs2FME
+s4dialer peers addresses: {"addresses":[{"address":"/ip4/<RELAY-PUBLIC-IP>/tcp/<RELAY-PORT>/p2p/12D3KooWMyy8HZoTkTAJJpctwMTGuxZPtgyjahoSgv9kGwgxknjQ/p2p-circuit/p2p/12D3KooWQv3uqGwyiweW2SV9JyYPJ1AfGRASeb422ePUM7zs2FME","source":"authored","dialled":true}]}
+(the dialer's only address for the client is the circuit; the direct socket above came after it)
+
+===== the socket reads, and what each matched
+Window A (~10:15Z, above) and window B pair 1's first read (10:25:28Z, in
+the window-B transcript): `ss -tnp | grep <RELAY-PORT>` -- the relay's port ONLY,
+so neither could show a socket between client and dialer.
+Pair 1 at ~10:25:40Z (above): `ss -tnp | grep -E ':4731[12]'` -- the peers' ports.
+Window B pair 2's four reads (window-B2 transcript, "== sockets"):
+`ss -tnp | grep -E ':<RELAY-PORT>|:4731[12]'` -- the relay's port AND both peers'
+listen ports, so a socket between the loopback-listening peers would show.
+
+===== the binaries' version (the first host's copy, the same file the relay host checked by sha256)
+$ <kit>/bin/transport-daemon --version
+transport-daemon 0.4.0+a304c9700f15
+
+===== the first host after stopping its side (19:16:44Z onward)
+$ ls $XDG_RUNTIME_DIR/interweave | grep s4 || echo "no s4 sockets"
+no s4 sockets
+(window A and window B pair 1 were stopped the same way, at 10:23Z and
+10:26Z, by `transportctl shutdown`; the next start found no s4 socket left)

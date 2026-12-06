@@ -248,6 +248,7 @@ fn a_fresh_store_has_exactly_the_allowed_tables() {
     assert_eq!(
         names,
         vec![
+            "channel_joins".to_owned(),
             "contact_routes".to_owned(),
             "contacts".to_owned(),
             "conversation_index".to_owned(),
@@ -263,7 +264,8 @@ fn a_fresh_store_has_exactly_the_allowed_tables() {
         ],
         "the three retention tables and the content-free metadata (settings, contacts, \
          their routes, the conversation index, the read pairs, each identity's own card, \
-         the pending-add record, the replaces record, the share-again list), nothing more"
+         the pending-add record, the replaces record, the share-again list, each identity's \
+         joined channels), nothing more"
     );
 }
 
@@ -1070,7 +1072,7 @@ fn a_full_medium_degrades_the_store_and_refuses_new_unread() {
         &path,
         &interweave_test_support::endpoint_keys::endpoint_id("human"),
         StoreOptions {
-            max_pages: Some(64),
+            max_pages: Some(96),
         },
     )
     .expect("opens");
@@ -1176,7 +1178,7 @@ fn recheck_health_clears_degradation_when_the_medium_recovers() {
         &path,
         &interweave_test_support::endpoint_keys::endpoint_id("human"),
         StoreOptions {
-            max_pages: Some(64),
+            max_pages: Some(96),
         },
     )
     .expect("opens");

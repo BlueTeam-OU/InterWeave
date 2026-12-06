@@ -118,6 +118,7 @@ fn intents(view: &mut View, model: &mut UiModel) -> Vec<Intent> {
                 ViewEvent::Trust(input) => out.extend(model.trust_settings_mut().input(input)),
                 ViewEvent::Peers(input) => out.extend(model.peers_input(input)),
                 ViewEvent::Connect(input) => out.extend(model.connect_input(input)),
+                ViewEvent::Channels(input) => drop(model.channels_input(input)),
                 ViewEvent::Undo(id) => out.extend(model.undo(id)),
                 ViewEvent::SnackbarClosed(id) => model.snackbar_closed(id),
                 ViewEvent::IdentifierCopied(key) => model.identifier_copied(key),
@@ -4330,6 +4331,7 @@ fn an_accept_snackbar_waits_on_a_gaps_try_again_after_its_row() {
     model.started(
         Vec::new(),
         vec![StoredSummary {
+            kept: 0,
             conversation: key.clone(),
             unread: 0,
             newest: Some(NewestRow {
@@ -4456,6 +4458,7 @@ fn a_fresh_model_is_told_the_open_conversation_and_avatars_again() {
         model.started(
             Vec::new(),
             vec![StoredSummary {
+                kept: 0,
                 conversation: direct(P),
                 unread: 1,
                 newest: Some(NewestRow {

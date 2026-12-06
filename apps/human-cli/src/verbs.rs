@@ -72,6 +72,11 @@ pub(crate) async fn run<B: interweave_human_transport_client::SessionBinding, A:
         Verb::Cancel(id) => row_action(s, r, RowVerb::Cancel, id, out).await,
         Verb::Retry(id) => row_action(s, r, RowVerb::Retry, id, out).await,
         Verb::Unkeep(id) => row_action(s, r, RowVerb::Unkeep, id, out).await,
+        Verb::Channels => crate::channels::list(s, r, out).await,
+        Verb::ChannelJoin(channel) => crate::channels::join(s, r, channel, out).await,
+        Verb::ChannelLeave { channel, confirm } => {
+            crate::channels::leave(s, r, channel, *confirm, out).await
+        }
         Verb::TrustList => trust_list(s, r, out).await,
         Verb::SetTrust(peer, allowed) => set_trust(s, r, peer, *allowed, out).await,
         Verb::CardShow => crate::cards::card_show(s, r, out).await,
@@ -118,6 +123,7 @@ pub(crate) async fn run<B: interweave_human_transport_client::SessionBinding, A:
         | Verb::SetDefault(_)
         | Verb::IdentityCreate { .. }
         | Verb::IdentityRemove { .. }
+        | Verb::IdentityRename { .. }
         | Verb::StoreHealth
         | Verb::StoreDiscard(_)
         | Verb::PeersShow
@@ -239,6 +245,8 @@ const fn command_name(command: &Command) -> &'static str {
         | Command::ForgetOwnPhoto => "releasing a held copy",
         Command::PrepareOwnPhoto { .. } => "preparing the card's photo",
         Command::RemoveOwnPhoto => "removing the card's photo",
+        Command::JoinChannel(_) => "joining a channel",
+        Command::JoinAgain(_) => "joining a channel again",
         Command::Reopen => "reopen",
         Command::RecheckStorage => "re-checking storage",
         Command::ForgetMigrated => "forgetting what the update removed",

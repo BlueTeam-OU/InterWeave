@@ -152,6 +152,7 @@ fn a_summarised_conversation_is_listed_with_its_stored_preview_and_badge() {
     model.started(
         Vec::new(),
         vec![StoredSummary {
+            kept: 0,
             conversation: direct(&from),
             unread: 1,
             newest: Some(NewestRow {
@@ -220,6 +221,7 @@ fn opened(view: &mut View, from: &TransportIdentity, unread: u64) -> UiModel {
     model.started(
         Vec::new(),
         vec![StoredSummary {
+            kept: 0,
             conversation: direct(from),
             unread,
             newest: Some(NewestRow {
