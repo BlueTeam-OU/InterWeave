@@ -487,6 +487,14 @@ pub enum IdentityIntent {
     ShareAgainAsk(IdentityKey),
     /// Done under this new identity's share-again list.
     ShareAgainDone(IdentityKey),
+    /// The front's own card page -- Your card, the card editor opened
+    /// from the app options or a share sheet with no page of Your
+    /// identities over it (cards §5.1) -- shows, as this identity's
+    /// (`Some`), or no longer shows (`None`): the view tells each change
+    /// of it, so that `KeyReplaceRefused` is that page's while it is open
+    /// and not a moment after (identity-key §5.4;
+    /// `a_refusal_on_your_card_goes_with_the_page_and_none_is_kept_for_it_closed`).
+    OwnCard(Option<IdentityKey>),
 }
 
 /// Where an act asks focus to go (identities §11's focus table).
@@ -916,6 +924,10 @@ pub struct Identities {
     cards_not_saved: Vec<(IdentityKey, AddValues)>,
     /// The identity whose page is shown, opened from its row.
     page: Option<IdentityKey>,
+    /// The identity whose own card page the view last told shown
+    /// ([`IdentityIntent::OwnCard`]): the front's card page while it is
+    /// that identity in front and no row's page is over it.
+    own_card: Option<IdentityKey>,
     /// The add form open, as the root holds it.
     form: Option<AddForm>,
     /// `ConfirmIdentityAdded` while it is up, by its snackbar id.
@@ -1232,6 +1244,8 @@ impl Identities {
         }) {
             self.withdraw_undo();
         }
+        // A page the list closed, or a front it changed, leaves the line.
+        self.keep_refused_on_its_page();
         Ok(change)
     }
 
@@ -1521,6 +1535,10 @@ impl Identities {
                 self.change.replaced = None;
                 self.change.replace_refused = None;
                 self.change.opened_new_from = None;
+                FrontOutcome::Unchanged
+            }
+            IdentityIntent::OwnCard(shown) => {
+                self.own_card = shown;
                 FrontOutcome::Unchanged
             }
             IdentityIntent::OpenRow(key) => {
@@ -2196,15 +2214,24 @@ impl Identities {
     }
 
     /// The card page shown, as far as this model knows it: the page
-    /// opened over Your identities, else the card of the identity in
-    /// front.
+    /// opened over Your identities, else the front's own card page while
+    /// the view tells it open ([`IdentityIntent::OwnCard`]) -- no page at
+    /// all on Chats or any other screen
+    /// (`a_refusal_on_your_card_goes_with_the_page_and_none_is_kept_for_it_closed`).
     fn shown_page(&self) -> Option<&IdentityKey> {
-        self.page.as_ref().or(self.front.as_ref())
+        self.page.as_ref().or_else(|| {
+            self.own_card
+                .as_ref()
+                .filter(|k| self.front.as_ref() == Some(k))
+        })
     }
 
     /// `KeyReplaceRefused` is its page's until the page is left
-    /// (identity-key §5.4): dropped once another page shows, so that the
-    /// page opened again does not show it.
+    /// (identity-key §5.4): dropped once another page shows, or none, so
+    /// that the page opened again does not show it -- after every act, a
+    /// held list told, and an identity's leaving
+    /// (`a_refusal_line_goes_with_the_next_press_a_standing_or_the_page`,
+    /// `a_refusal_on_your_card_goes_with_the_page_and_none_is_kept_for_it_closed`).
     fn keep_refused_on_its_page(&mut self) {
         let shown = self.shown_page().cloned();
         self.change
@@ -2305,14 +2332,27 @@ impl Identities {
     }
 
     /// Whether `KeyReplaceRefused` shows on `key`'s page now, and in which
-    /// form (`true` for Finish replacing's): only while that page is the
-    /// one shown.
+    /// form (`true` for Finish replacing's): as held, which
+    /// [`Self::replace_refused`] stores for the page shown and
+    /// [`Self::keep_refused_on_its_page`] drops once that page is left.
+    /// Not checked against the page shown again here: the model of an
+    /// identity behind the front draws that identity's page with the
+    /// line the front's model holds, and shows no page itself
+    /// ([`Self::set_replace_refused`]).
     fn refused_shown(&self, key: &IdentityKey) -> Option<bool> {
         self.change
             .replace_refused
             .as_ref()
-            .filter(|(k, _)| k == key && self.shown_page() == Some(k))
+            .filter(|(k, _)| k == key)
             .map(|(_, finishing)| *finishing)
+    }
+
+    /// The identity whose own card page the view last told shown
+    /// ([`IdentityIntent::OwnCard`]), as told: what the view compares
+    /// with the page it draws.
+    #[must_use]
+    pub const fn own_card(&self) -> Option<&IdentityKey> {
+        self.own_card.as_ref()
     }
 
     /// `KeyReplaceRefused` as this model holds it: the identity it is on

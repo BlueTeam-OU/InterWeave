@@ -2391,6 +2391,53 @@ mod tests {
         assert_eq!(refused_line(&m, "b"), None);
     }
 
+    /// §5.4 and acceptance 44's last bullet, on the front's own card page
+    /// -- Your card, no row's page over it, the one page there is with
+    /// one identity held: a refusal there shows the line; the page left
+    /// and opened again shows none. A refusal told while that page is not
+    /// open -- the person on Chats -- shows nothing and moves no focus,
+    /// and the page opened afterwards shows none; nor does a switch leave
+    /// the line on the old front's card. Mutations: `shown_page` taking
+    /// the front's card as shown with no page open -- the line drawn
+    /// again on the reopened page, and kept from the refusal on Chats;
+    /// `IdentityIntent::OwnCard` not stored -- no line on the page at all.
+    #[test]
+    fn a_refusal_on_your_card_goes_with_the_page_and_none_is_kept_for_it_closed() {
+        let alone = || model(&["a"], &[("a", KeyProblem::Missing)]);
+        let own = |m: &mut Identities, open: bool| {
+            act(m, IdentityIntent::OwnCard(open.then(|| key("a"))));
+        };
+
+        // Refused on Your card, left, opened again.
+        let mut m = alone();
+        own(&mut m, true);
+        m.replace_refused(&key("a"), false);
+        assert!(refused_line(&m, "a").is_some(), "shown on Your card");
+        assert_eq!(focus(&m), Some(IdentityFocus::ReplaceRefused));
+        own(&mut m, false);
+        assert_eq!(refused_line(&m, "a"), None, "gone with the page");
+        own(&mut m, true);
+        assert_eq!(refused_line(&m, "a"), None, "not on the page reopened");
+
+        // Refused while the page is not open: nothing stored.
+        let mut m = alone();
+        let before = m.focus_request();
+        m.replace_refused(&key("a"), false);
+        assert_eq!(m.replace_refused_line(), None, "nothing stored");
+        assert_eq!(m.focus_request(), before, "no focus moved");
+        own(&mut m, true);
+        assert_eq!(refused_line(&m, "a"), None, "Your card opened after");
+
+        // A switch from Your card: the old front's card is not shown.
+        let mut m = model(&["a", "b"], &[("a", KeyProblem::Missing)]);
+        own(&mut m, true);
+        m.replace_refused(&key("a"), false);
+        assert!(refused_line(&m, "a").is_some(), "control: shown on a");
+        act(&mut m, IdentityIntent::OpenSwitcher);
+        act(&mut m, IdentityIntent::Choose(key("b")));
+        assert_eq!(m.replace_refused_line(), None, "gone with the switch");
+    }
+
     /// The line is its page's (§5.4, "until the page is left"): a refusal
     /// of `b` while another page is shown shows nothing and moves no
     /// focus, and `b`'s page opened afterwards does not show it; a dialog
