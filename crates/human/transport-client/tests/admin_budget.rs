@@ -1529,3 +1529,93 @@ fn client_over_budget(
     )
     .expect("an empty store")
 }
+
+/// Two waiters behind one parked close, under an executor that runs each
+/// only when woken: the parked close keeps the waker of the last waiter
+/// that polled it, and that waiter is dropped -- at its caller's bound --
+/// before the close answers. The other waiter is woken by the drop,
+/// polls the close with its own waker, and gets the slot when the close
+/// answers. Mutation: a waiter's drop not waking the others while closes
+/// stay parked (the remaining waiter is never woken).
+#[tokio::test]
+async fn a_waiter_left_behind_a_parked_close_is_woken_when_it_answers() {
+    let daemon = counting();
+    let budget = AdminBudget::new(daemon.clone(), 1, Duration::from_secs(600));
+    let reader = budget.admin(status()).await.expect("opened");
+    let close = Arc::new(tokio::sync::Notify::new());
+    *daemon.count.hold_close.lock().unwrap() = Some(Arc::clone(&close));
+    let spawn = || {
+        let budget = budget.clone();
+        tokio::spawn(async move { budget.admin(endpoints()).await.is_ok() })
+    };
+    let first = spawn();
+    let last = spawn();
+    for _ in 0..4 {
+        tokio::task::yield_now().await;
+    }
+    assert!(!first.is_finished() && !last.is_finished(), "both wait");
+    reader.status().await.expect("answered, its close parked");
+    for _ in 0..4 {
+        tokio::task::yield_now().await;
+    }
+    assert!(!first.is_finished(), "no slot while the close runs");
+    last.abort();
+    assert!(last.await.is_err(), "the premise: the last poller is gone");
+    for _ in 0..4 {
+        tokio::task::yield_now().await;
+    }
+    close.notify_one();
+    let opened = tokio::time::timeout(GIVEN_BACK_WITHIN, first)
+        .await
+        .expect("woken when the parked close answered")
+        .expect("joined");
+    assert!(opened);
+}
+
+/// Two waiters behind a parked close: a released slot is handed to the
+/// first, which polls the parked close on its way -- so the close now
+/// holds the first's waker -- and goes. The second, left behind, is woken
+/// as the first takes its slot, polls the close with its own waker, and
+/// gets the parked close's slot when it answers. Mutation: a waiter
+/// handed a slot not waking the others while closes stay parked (the
+/// second is never woken).
+#[tokio::test]
+async fn a_waiter_handed_a_slot_wakes_the_one_left_behind_a_parked_close() {
+    let daemon = counting();
+    let budget = AdminBudget::new(daemon.clone(), 3, Duration::from_secs(600));
+    let standing = budget.admin(status()).await.expect("the standing port");
+    let held = budget.admin(endpoints()).await.expect("a held port");
+    let reader = budget.admin(status()).await.expect("a transient port");
+    let close = Arc::new(tokio::sync::Notify::new());
+    *daemon.count.hold_close.lock().unwrap() = Some(Arc::clone(&close));
+    reader.status().await.expect("answered, its close parked");
+    // Only the parked close is held: the held port's close answers.
+    *daemon.count.hold_close.lock().unwrap() = None;
+    let spawn = || {
+        let budget = budget.clone();
+        tokio::spawn(async move { budget.admin(endpoints()).await.is_ok() })
+    };
+    let first = spawn();
+    let second = spawn();
+    for _ in 0..4 {
+        tokio::task::yield_now().await;
+    }
+    assert!(!first.is_finished() && !second.is_finished(), "both wait");
+    assert_eq!(held.close().await, Ok(()));
+    let opened = tokio::time::timeout(GIVEN_BACK_WITHIN, first)
+        .await
+        .expect("the first is handed the held port's slot")
+        .expect("joined");
+    assert!(opened);
+    for _ in 0..4 {
+        tokio::task::yield_now().await;
+    }
+    assert!(!second.is_finished(), "no slot while the close runs");
+    close.notify_one();
+    let opened = tokio::time::timeout(GIVEN_BACK_WITHIN, second)
+        .await
+        .expect("woken when the parked close answered")
+        .expect("joined");
+    assert!(opened);
+    drop(standing);
+}

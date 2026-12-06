@@ -67,8 +67,12 @@
 //! The close is parked in the gate still holding its slot, which it gives
 //! back when it answers; a parked close is driven by whoever asks for a
 //! slot -- each waiter polls the parked closes with its own waker before
-//! it looks at the queue, and parking one wakes every waiter so each does
-//! (`a_waiter_behind_a_parked_close_gets_the_slot_when_it_answers`). A
+//! it looks at the queue, parking one wakes every waiter so each does,
+//! and a waiter handed a slot, or leaving, while closes stay parked wakes
+//! the others, so one of them goes on polling them
+//! (`a_waiter_behind_a_parked_close_gets_the_slot_when_it_answers`,
+//! `a_waiter_left_behind_a_parked_close_is_woken_when_it_answers`,
+//! `a_waiter_handed_a_slot_wakes_the_one_left_behind_a_parked_close`). A
 //! parked close has the budget's close wait from its park: a waiter that
 //! finds it past that drops it, and its slot comes back, as for any close
 //! dropped mid-way (`a_parked_close_past_the_close_wait_gives_its_slot_back`).
@@ -191,6 +195,25 @@ impl Gate {
         parked.retain_mut(|(since, close)| {
             close.as_mut().poll(cx).is_pending() && since.elapsed() < self.close_wait
         });
+    }
+
+    /// Wake every waiter while closes stay parked: called by a waiter
+    /// that stops polling them -- it was handed a slot, or it is dropped -- so
+    /// that another polls them, and is woken when one answers. Called
+    /// with no lock of the gate held.
+    fn hand_on_parked(&self) {
+        if self
+            .parked
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .is_empty()
+        {
+            return;
+        }
+        let waiting: Vec<Waker> = self.lock().waiting.iter().map(|(_, w)| w.clone()).collect();
+        for waker in waiting {
+            waker.wake();
+        }
     }
 
     /// Park `close`: polled once with `cx`, kept if it has not answered,
@@ -346,6 +369,7 @@ impl Future for Acquire {
                 // first served (`slots_are_handed_out_in_the_order_asked`).
                 if queue.free > 0 && queue.waiting.is_empty() {
                     queue.free -= 1;
+                    // No one waits behind it, so it hands nothing on.
                     drop(queue);
                     return Poll::Ready(Slot(Arc::clone(&this.gate)));
                 }
@@ -360,6 +384,7 @@ impl Future for Acquire {
                     queue.granted.swap_remove(at);
                     drop(queue);
                     this.ticket = None;
+                    this.gate.hand_on_parked();
                     return Poll::Ready(Slot(Arc::clone(&this.gate)));
                 }
                 if let Some((_, waker)) = queue.waiting.iter_mut().find(|(t, _)| *t == ticket) {
@@ -386,7 +411,9 @@ impl Drop for Acquire {
             }
         } else {
             queue.waiting.retain(|(t, _)| *t != ticket);
+            drop(queue);
         }
+        self.gate.hand_on_parked();
     }
 }
 
