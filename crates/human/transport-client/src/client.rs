@@ -1804,7 +1804,11 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
     }
 
     /// The final close, both kinds: the open on its way finished within
-    /// its bound, then the session closed with `remainder`.
+    /// its bound, then the session closed with `remainder`, then the
+    /// standing status connection closed. That last close is awaited, and
+    /// the facade gives it no bound of its own: it waits as long as the
+    /// port's own close waits for the daemon to end the stream -- over IPC
+    /// `interweave_ipc_client::CLOSE_WAIT` -- as the session's close does.
     async fn close_finally(&mut self, remainder: Remainder) {
         // A store that fails taking it counted the rest unstored; the
         // facade is closing, so there is nothing more to degrade.
