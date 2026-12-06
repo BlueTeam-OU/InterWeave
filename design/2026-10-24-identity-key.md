@@ -1303,9 +1303,13 @@ its cause:
 Replace form after Replace, and its Finish replacing form after Finish
 replacing. Where the block draws neither Replace nor Finish replacing
 at that moment (a replacement, a settle or a Remove runs, or the
-action is not offered on this page), the line is the block's last
-line. It takes focus, and Tab and Shift+Tab move from it as §8
-says. `KeyReplacing` is not shown, and the actions stay as they
+action is not offered on this page), the line stands where the
+actions would: after the block's other lines, and before
+`KeyReplaceUnknown` or `KeyReplacedByUnknown` where one shows, so
+that it is in the same place whether or not the actions are drawn
+(rust-ui-dev-02's QUESTION 01a24c31-af24, Q1 (a)); with neither of
+those shown, it is the block's last line. It takes focus, and Tab
+and Shift+Tab move from it as §8 says. `KeyReplacing` is not shown, and the actions stay as they
 were. The block's other lines stay too: `KeyReplaceUnfinished`,
 `KeyReplaceTrustFull` and its kin, `KeyReplaceUnknown` and
 `KeyReplacedByUnknown` are still true, since nothing was written. The
@@ -1545,7 +1549,7 @@ be used" (not on a partly removed identity's row, §4.2). §4.3's sheet: title, 
 | Back from the new identity's page after Replace on the first identity held alone, from the page Your card opened (§5.4, Q9) | the new identity's row in Your identities, not the list's title that identities F4 gives when Your identities opens: the person comes back from the new identity's page, not from the menu, and the row opens the page the person came from | keyboard |
 | step 5 stopped after the old identity's rows were deleted (§5.3; under Replace or Finish replacing) | as "replaced": `KeyReplaced` on {new}'s card page, announced by being focused; the snackbar `IdentityRemoveUnfinishedRows` takes no focus and is announced once, after `KeyReplaced` | keyboard; screen reader reads `KeyReplaced`, then the snackbar, once each |
 | the replacement failed | `KeyReplaceFailed`, announced by being focused, not again | keyboard; screen reader |
-| Replace confirmed, Replace pressed while a record is kept, or Finish replacing pressed or confirmed, and refused before step 1 or a settle starts (§5.4, "Refused before step 1"), the first press or a later one | `KeyReplaceRefused`, announced by being focused, not again; it is placed under the actions, so Shift+Tab reaches the action pressed and Tab the next line or control; where the block draws no Replace or Finish replacing (§5.4), it is the block's last line, so Shift+Tab reaches the previous Tab stop and Tab the page's next control. That previous stop is an action the block still draws, such as Try again; where the block draws no action, it is the page's control before the block. The block's text lines are not stops of their own | keyboard; screen reader |
+| Replace confirmed, Replace pressed while a record is kept, or Finish replacing pressed or confirmed, and refused before step 1 or a settle starts (§5.4, "Refused before step 1"), the first press or a later one | `KeyReplaceRefused`, announced by being focused, not again; it is placed under the actions, so Shift+Tab reaches the action pressed and Tab the next line or control; where the block draws no Replace or Finish replacing (§5.4), it stands where the actions would, before `KeyReplaceUnknown` or `KeyReplacedByUnknown` where one shows and the block's last line otherwise, so Shift+Tab reaches the previous Tab stop and Tab the next line or control, as under the actions. That previous stop is an action the block still draws, such as Try again; else the last line of the block that is a stop of its own, `KeyReplaceUnfinished` or the trust line under it, whose stops (their rows below) stay while this line shows, so that which lines are stops never depends on this line (rust-ui-dev-02's QUESTION 01a24c31-af24, Q2 (a)); else the page's control before the block. The block's other text lines, `KeyNoNewKey` among them, are not stops of their own | keyboard; screen reader |
 | Replace pressed while a record names the old identity (§5.3, settling), and not refused before the settle starts (the row above) | the block's progress line, as while `KeyReplacing` shows; then, for a finished first identity's record (second mark set, §5.4), as the row for that record's settle below; otherwise as `added`/`unchanged` (the `KeyReplaceUnfinished` row below), `refused` (as "the replacement failed") or kept (the next row) | keyboard; screen reader announces `KeyReplacing` once |
 | a settle started by Replace ended with the record kept | `KeyReplaceUnknown`, announced by being focused, not again; it is placed under the actions, so Shift+Tab reaches Replace and Tab the page's next control | keyboard; screen reader |
 | a settle of a finished first identity's record (second mark set, §5.4) ends | Started by Replace and ended with the record kept: `KeyReplacedByUnknown`, announced by being focused, not again; Shift+Tab reaches Replace and Tab the page's next control, as the row above. Started by Replace and ended `added` or `unchanged`: `KeyReplacedBy`, announced by being focused, not again, and not a Tab stop once focus leaves it; `KeyReplacedBy` sits above the block's actions (§5.4), so Shift+Tab reaches the `KeyDirUnsafePath` line where it is shown, else the page's control before the block, and Tab reaches Try again where the block draws it, else the page's next control. Started by Replace and ended `refused`: Replace, which the block draws again, announced by its name only, with no line saying that anything failed (`STATE.md` A 2026-12-04: the person is not told that a replacement failed). Started at the app's open, however it ended: as the row for the page opened while such a settle runs. Started at another list moment: as the next row | keyboard; screen reader |
@@ -2194,6 +2198,16 @@ blocked.
       held settle runs; Shift+Tab reaches the page's control before
       the block, never `KeyNoNewKey`;
       after the seam lets the settle end, Replace is offered again;
+    - the third run's held settle, with this page showing
+      `KeyReplaceUnknown` (a kept record, item 37's first case) and
+      Replace sent by the seam, since the page offers none: the line
+      before `KeyReplaceUnknown`, which stays. With this page instead
+      showing
+      `KeyReplaceUnfinished` (item 24's seam) and Finish replacing's
+      dialog confirmed after the held settle starts: Shift+Tab from
+      the line reaches `KeyReplaceUnfinished`, or the trust line under
+      it where one shows (item 33), never the page's control before
+      the block;
     - fourth run, with the new identity's key file removed so that its
       page draws §4.1's block: the block's last line, after
       `KeyReplaceNewRemove` where that shows; no Replace offered,
