@@ -28,7 +28,7 @@ use interweave_human_app_core::{AddFactory, KeySource, Roster, RosterConfig};
 use interweave_human_store::HumanStore;
 use interweave_human_store::identity_key::FilesystemCustody;
 use interweave_human_transport_client::AdminBudget;
-use interweave_ipc_client::{IpcBinding, SocketPaths};
+use interweave_ipc_client::{CLOSE_WAIT, IpcBinding, SocketPaths};
 use interweave_transport_api::MAX_PAYLOAD_BYTES;
 
 use crate::facade_thread::FacadeFault;
@@ -57,7 +57,10 @@ pub struct IpcSides {
 }
 
 impl IpcSides {
-    /// The sides over `profile`'s sockets, the budget made once.
+    /// The sides over `profile`'s sockets, the budget made once, with the
+    /// IPC port's own close wait: a connection ended without a completed
+    /// close keeps its slot that long, by when the daemon has read its
+    /// end and no longer counts it.
     #[must_use]
     pub fn new(profile: &Profile) -> Self {
         let data = IpcBinding::new(
@@ -67,7 +70,7 @@ impl IpcSides {
             },
             CLIENT_KIND,
         );
-        let admin = AdminBudget::new(data.clone(), profile.admin_budget);
+        let admin = AdminBudget::new(data.clone(), profile.admin_budget, CLOSE_WAIT);
         Self { data, admin }
     }
 

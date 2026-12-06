@@ -102,7 +102,11 @@ async fn a_burst_through_the_budget_is_refused_less_than_without_it() {
         }
     })
     .await;
-    let budget = AdminBudget::new(home.binding(), budget_for(Some(4)));
+    let budget = AdminBudget::new(
+        home.binding(),
+        budget_for(Some(4)),
+        interweave_ipc_client::CLOSE_WAIT,
+    );
     let budgeted = burst(move || {
         let budget = budget.clone();
         async move {

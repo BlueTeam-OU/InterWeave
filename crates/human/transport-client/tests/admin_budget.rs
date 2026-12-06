@@ -16,7 +16,7 @@ use std::collections::BTreeSet;
 use std::future::Future;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use futures::FutureExt as _;
 use interweave_human_store::{HumanStore, StoreOptions};
@@ -53,6 +53,8 @@ struct Count {
     closes: AtomicUsize,
     /// When set, a port's close waits for it and then answers `Timeout`.
     hold_close: Mutex<Option<Arc<tokio::sync::Notify>>>,
+    /// When set, a port's close answers `Ok` after this long.
+    close_late: Mutex<Option<Duration>>,
 }
 
 /// The fake node's admin side, counted.
@@ -164,9 +166,27 @@ impl AdminPort for Port {
             hold.notified().await;
             return Err(TransportError::Timeout);
         }
+        let late = *self.count.close_late.lock().unwrap();
+        if let Some(late) = late {
+            tokio::time::sleep(late).await;
+        }
         Ok(())
     }
 }
+
+/// The budget's close wait where the test is not about it: this fake's
+/// daemon stops counting a connection when its port is dropped (`Port`'s
+/// drop), so nothing is counted after a drop.
+const NO_CLOSE_WAIT: Duration = Duration::ZERO;
+
+/// The close wait of the tests about it: long enough to tell from at
+/// once, short enough to wait out.
+const CLOSE_WAIT: Duration = Duration::from_millis(300);
+
+/// How long an open that must get the slot after the close wait is
+/// given: far past it, so a slot never given back fails the test rather
+/// than hanging it.
+const GIVEN_BACK_WITHIN: Duration = Duration::from_secs(5);
 
 fn node() -> FakeNode {
     let config = || FakeConfig {
@@ -228,7 +248,7 @@ fn the_budget_follows_the_profiles_limit() {
     }
     assert_eq!(BUDGET_WHEN_UNKNOWN, 3);
     assert_eq!(
-        AdminBudget::new(counting(), 0).budget(),
+        AdminBudget::new(counting(), 0, NO_CLOSE_WAIT).budget(),
         1,
         "never below one"
     );
@@ -245,7 +265,7 @@ async fn a_held_ports_close_awaits_the_port_it_holds() {
     let daemon = counting();
     let release = Arc::new(tokio::sync::Notify::new());
     *daemon.count.hold_close.lock().unwrap() = Some(Arc::clone(&release));
-    let budget = AdminBudget::new(daemon.clone(), 1);
+    let budget = AdminBudget::new(daemon.clone(), 1, NO_CLOSE_WAIT);
     let port = budget.admin(endpoints()).await.expect("opened");
     let mut closing = Box::pin(port.close());
     assert!(
@@ -264,7 +284,7 @@ async fn a_held_ports_close_awaits_the_port_it_holds() {
     drop(held);
 
     *daemon.count.hold_close.lock().unwrap() = None;
-    let budget = AdminBudget::new(daemon.clone(), 2);
+    let budget = AdminBudget::new(daemon.clone(), 2, NO_CLOSE_WAIT);
     let standing = budget.admin(status()).await.expect("the standing port");
     let transient = budget.admin(status()).await.expect("a transient port");
     let before = daemon.count.closes.load(Ordering::SeqCst);
@@ -289,7 +309,7 @@ async fn a_held_ports_close_awaits_the_port_it_holds() {
 #[tokio::test]
 async fn never_more_ports_open_at_once_than_the_budget() {
     let daemon = counting();
-    let budget = AdminBudget::new(daemon.clone(), 3);
+    let budget = AdminBudget::new(daemon.clone(), 3, NO_CLOSE_WAIT);
     let calls = (0..24).map(|_| {
         let budget = budget.clone();
         async move {
@@ -313,7 +333,7 @@ async fn never_more_ports_open_at_once_than_the_budget() {
 #[test]
 fn slots_are_handed_out_in_the_order_asked() {
     let daemon = counting();
-    let budget = AdminBudget::new(daemon.clone(), 1);
+    let budget = AdminBudget::new(daemon.clone(), 1, NO_CLOSE_WAIT);
     let first = open(&budget, endpoints())
         .now_or_never()
         .expect("a free slot")
@@ -356,7 +376,7 @@ fn slots_are_handed_out_in_the_order_asked() {
 #[test]
 fn a_dropped_waiter_leaves_the_queue_and_opens_nothing() {
     let daemon = counting();
-    let budget = AdminBudget::new(daemon.clone(), 1);
+    let budget = AdminBudget::new(daemon.clone(), 1, NO_CLOSE_WAIT);
     let held = open(&budget, endpoints())
         .now_or_never()
         .expect("a free slot")
@@ -387,7 +407,7 @@ fn a_dropped_waiter_leaves_the_queue_and_opens_nothing() {
 #[test]
 fn a_slot_handed_to_a_dropped_waiter_goes_to_the_next() {
     let daemon = counting();
-    let budget = AdminBudget::new(daemon.clone(), 1);
+    let budget = AdminBudget::new(daemon.clone(), 1, NO_CLOSE_WAIT);
     let held = open(&budget, endpoints())
         .now_or_never()
         .expect("a free slot")
@@ -411,7 +431,7 @@ fn a_slot_handed_to_a_dropped_waiter_goes_to_the_next() {
 #[test]
 fn a_failed_open_gives_its_slot_back() {
     let daemon = counting();
-    let budget = AdminBudget::new(daemon.clone(), 1);
+    let budget = AdminBudget::new(daemon.clone(), 1, NO_CLOSE_WAIT);
     daemon.count.fail_next.store(true, Ordering::SeqCst);
     let refused = open(&budget, endpoints()).now_or_never().expect("answered");
     assert!(matches!(refused, Err(TransportError::BackendUnavailable)));
@@ -429,7 +449,7 @@ fn a_failed_open_gives_its_slot_back() {
 #[test]
 fn at_one_the_status_port_holds_no_slot_between_reads() {
     let daemon = counting();
-    let budget = AdminBudget::new(daemon.clone(), 1);
+    let budget = AdminBudget::new(daemon.clone(), 1, NO_CLOSE_WAIT);
     let reader = open(&budget, status())
         .now_or_never()
         .expect("a free slot")
@@ -468,7 +488,7 @@ fn at_one_the_status_port_holds_no_slot_between_reads() {
 #[test]
 fn one_status_port_stands_and_a_second_reads_transiently() {
     let daemon = counting();
-    let budget = AdminBudget::new(daemon.clone(), 2);
+    let budget = AdminBudget::new(daemon.clone(), 2, NO_CLOSE_WAIT);
     let standing = open(&budget, status())
         .now_or_never()
         .expect("a free slot")
@@ -507,7 +527,7 @@ fn one_status_port_stands_and_a_second_reads_transiently() {
 #[tokio::test]
 async fn the_clients_status_reader_at_one_holds_no_connection_between_reads() {
     let daemon = counting();
-    let budget = AdminBudget::new(daemon.clone(), 1);
+    let budget = AdminBudget::new(daemon.clone(), 1, NO_CLOSE_WAIT);
     let mut client = TransportClient::new(
         daemon.node.clone(),
         budget.clone(),
@@ -538,4 +558,165 @@ async fn the_clients_status_reader_at_one_holds_no_connection_between_reads() {
         .now_or_never()
         .expect("the slot is free")
         .expect("opened");
+}
+
+/// The next open of `budget` (of one) waits while the close wait from
+/// `since` runs, and gets the slot once it is out: not before `since` +
+/// [`CLOSE_WAIT`], and well within [`GIVEN_BACK_WITHIN`]. `since` is
+/// taken just before the drop or the close it stands for, so the wait
+/// measured from it is never longer than the budget's.
+async fn slot_given_back_after_the_close_wait(budget: &AdminBudget<Counting>, since: Instant) {
+    let mut next = open(budget, endpoints());
+    assert!(
+        next.as_mut().now_or_never().is_none(),
+        "the slot is held while the connection may be counted"
+    );
+    let port = tokio::time::timeout(GIVEN_BACK_WITHIN, next)
+        .await
+        .expect("the slot, given back after the close wait")
+        .expect("opened");
+    let waited = since.elapsed();
+    assert!(waited >= CLOSE_WAIT, "given back after {waited:?}");
+    drop(port);
+}
+
+/// A close dropped before the port it holds answered -- its caller's
+/// bound ran out -- leaves a connection the daemon may still count: the
+/// slot is given back no sooner than the close wait after the close
+/// began, and is given back then, whether the held close would never
+/// have answered or would have answered later than the wait. Mutation:
+/// `Closing`'s drop giving the place back at once (the next open gets
+/// the slot at once).
+#[tokio::test]
+async fn a_close_dropped_midway_holds_its_slot_for_the_close_wait() {
+    let daemon = counting();
+    let never = Arc::new(tokio::sync::Notify::new());
+    *daemon.count.hold_close.lock().unwrap() = Some(Arc::clone(&never));
+    let budget = AdminBudget::new(daemon.clone(), 1, CLOSE_WAIT);
+    let port = budget.admin(endpoints()).await.expect("opened");
+    let began = Instant::now();
+    let mut closing = Box::pin(port.close());
+    assert!(closing.as_mut().now_or_never().is_none(), "never answers");
+    drop(closing);
+    slot_given_back_after_the_close_wait(&budget, began).await;
+
+    *daemon.count.hold_close.lock().unwrap() = None;
+    *daemon.count.close_late.lock().unwrap() = Some(CLOSE_WAIT * 4);
+    let port = budget.admin(endpoints()).await.expect("opened");
+    let began = Instant::now();
+    let mut closing = Box::pin(port.close());
+    assert!(closing.as_mut().now_or_never().is_none(), "answers late");
+    drop(closing);
+    slot_given_back_after_the_close_wait(&budget, began).await;
+    assert!(
+        began.elapsed() < CLOSE_WAIT * 4,
+        "the slot followed the wait, not the late close"
+    );
+}
+
+/// A port dropped without its close -- held across a caller's turns and
+/// dropped at its bound -- leaves a connection the daemon may count
+/// until it reads the end of the stream: its slot is given back no
+/// sooner than the close wait after the drop, and is given back then.
+/// The standing status port's mark is kept as long: a status port
+/// opened in the wait reads transiently, and one opened after it stands.
+/// Mutation: `Held`'s drop giving the place back at once (the next open
+/// gets the slot at once; the status port opened in the wait stands).
+#[tokio::test]
+async fn a_port_dropped_unclosed_holds_its_slot_for_the_close_wait() {
+    let daemon = counting();
+    let budget = AdminBudget::new(daemon.clone(), 1, CLOSE_WAIT);
+    let port = budget.admin(endpoints()).await.expect("opened");
+    let dropped = Instant::now();
+    drop(port);
+    slot_given_back_after_the_close_wait(&budget, dropped).await;
+
+    let budget = AdminBudget::new(daemon.clone(), 2, CLOSE_WAIT);
+    let standing = budget.admin(status()).await.expect("the standing port");
+    assert_eq!(daemon.live(), 1, "the premise: it stands");
+    let dropped = Instant::now();
+    drop(standing);
+    let during = budget.admin(status()).await.expect("opened in the wait");
+    assert!(dropped.elapsed() < CLOSE_WAIT, "the premise: in the wait");
+    assert_eq!(daemon.live(), 0, "the mark is kept: this one is transient");
+    drop(during);
+    tokio::time::sleep(CLOSE_WAIT * 2).await;
+    let after = budget.admin(status()).await.expect("opened after the wait");
+    assert_eq!(daemon.live(), 1, "the mark given back with the slot");
+    assert_eq!(after.close().await, Ok(()));
+}
+
+/// A close that answered gives the slot back at once, whatever it
+/// answered -- `Ok`, or the port's own `Timeout` -- however long the
+/// close wait: the close is what the wait stands in for. Mutation: a
+/// completed close giving its place back after the close wait (the next
+/// open waits).
+#[tokio::test]
+async fn a_completed_close_gives_the_slot_back_at_once() {
+    let daemon = counting();
+    let budget = AdminBudget::new(daemon.clone(), 1, Duration::from_secs(600));
+    let port = budget.admin(endpoints()).await.expect("opened");
+    assert_eq!(port.close().await, Ok(()));
+    let port = open(&budget, endpoints())
+        .now_or_never()
+        .expect("the slot is free at once after Ok")
+        .expect("opened");
+
+    let release = Arc::new(tokio::sync::Notify::new());
+    *daemon.count.hold_close.lock().unwrap() = Some(Arc::clone(&release));
+    let mut closing = Box::pin(port.close());
+    assert!(closing.as_mut().now_or_never().is_none());
+    release.notify_one();
+    assert_eq!(closing.await, Err(TransportError::Timeout));
+    let _port = open(&budget, endpoints())
+        .now_or_never()
+        .expect("the slot is free at once after an error")
+        .expect("opened");
+}
+
+/// A transient status port closes every connection it opens -- the one
+/// its opening opens to answer its identity, and each read's -- and,
+/// the close answered, gives the slot back at once, however long the
+/// close wait. A read dropped while its close runs keeps the slot for
+/// the close wait. Mutations: the opening's port dropped rather than
+/// closed; the read's port dropped rather than closed (in both, the
+/// close count falls short and the next open waits out the close wait).
+#[tokio::test]
+async fn a_transient_port_closes_what_it_opens() {
+    let daemon = counting();
+    let budget = AdminBudget::new(daemon.clone(), 1, Duration::from_secs(600));
+    let reader = budget.admin(status()).await.expect("opened");
+    assert_eq!(daemon.opened(), 1);
+    assert_eq!(
+        daemon.count.closes.load(Ordering::SeqCst),
+        1,
+        "the opening's connection closed"
+    );
+    let other = open(&budget, endpoints())
+        .now_or_never()
+        .expect("the slot is free at once")
+        .expect("opened");
+    assert_eq!(other.close().await, Ok(()));
+    reader.status().await.expect("answered");
+    assert_eq!(daemon.opened(), 3);
+    assert_eq!(
+        daemon.count.closes.load(Ordering::SeqCst),
+        3,
+        "the read's connection closed"
+    );
+    let other = open(&budget, endpoints())
+        .now_or_never()
+        .expect("the slot is free at once after the read")
+        .expect("opened");
+    assert_eq!(other.close().await, Ok(()));
+
+    let budget = AdminBudget::new(daemon.clone(), 1, CLOSE_WAIT);
+    let reader = budget.admin(status()).await.expect("opened");
+    let never = Arc::new(tokio::sync::Notify::new());
+    *daemon.count.hold_close.lock().unwrap() = Some(Arc::clone(&never));
+    let began = Instant::now();
+    let mut read = Box::pin(reader.status());
+    assert!(read.as_mut().now_or_never().is_none(), "closing");
+    drop(read);
+    slot_given_back_after_the_close_wait(&budget, began).await;
 }
