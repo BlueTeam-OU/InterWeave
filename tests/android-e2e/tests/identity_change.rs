@@ -475,7 +475,10 @@ const FIRST_KEY_KEPT: &str = "interweave/state/profiles/human-android/case-first
 /// the first identity's page offers no second `own-key-replace`. The
 /// phone is then put back: the first turned on and made the default
 /// from its page, the new identity Removed, the first's key file moved
-/// back, and a launch; the overlay and key files are as found.
+/// back, and a launch; the overlay and key files are as found. A first
+/// identity with no card (one made at onboarding) is given a name on its
+/// page first, which Replace needs and which stays on the phone
+/// (acceptance 21: "after a Save of a name on its page, Replace shows").
 ///
 /// What this does NOT prove: that the first's conversations stay
 /// readable and its trusted peers and contacts are carried (no peer
@@ -517,7 +520,25 @@ fn replace_of_the_first_on_the_phone_turns_it_off_and_makes_the_new_one_the_defa
     // A process death: the start reads the first's key "missing".
     passed(&s.launch(PATIENCE), &s);
     passed(&s.open_identities_page(PATIENCE), &s);
-    open_row(&mut s, 0);
+    // Held alone, the first's own card is the page Your identities opens
+    // (cards section 4); among others, its row opens its page.
+    if base > 1 {
+        open_row(&mut s, 0);
+    }
+    // A first identity made at onboarding has no card, and an identity
+    // with no card's name is offered no Replace (identity-key 5.1 and
+    // acceptance 21): a name saved on the page offers it.
+    let ring = s.tab_cycle(40);
+    passed(&ring, &s);
+    if !cycle_of(&ring).contains(&"own-key-replace") {
+        passed(&s.type_into("own-given", &unique_name("first")), &s);
+        passed(&s.press_control("own-save", &[], PATIENCE), &s);
+        until("Replace offered after the Save", LONG, || {
+            let ring = s.tab_cycle(40);
+            ring.get(keys::RESULT).and_then(|v| v.as_str()) == Some(keys::PASS)
+                && cycle_of(&ring).contains(&"own-key-replace")
+        });
+    }
     passed(
         &s.press_control("own-key-replace", &["focus=id-replace-cancel"], PATIENCE),
         &s,
