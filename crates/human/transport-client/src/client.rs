@@ -35,7 +35,7 @@ use interweave_human_chat_protocol::{
     encode_raw_envelope, is_card, parse_media_type,
 };
 use interweave_human_store::{
-    AppMessageId, Cursor, HumanStore, InboundOrigin, NewInbound, NewOutbound, OutboundDestination,
+    AppMessageId, HumanStore, InboundOrigin, NewInbound, NewOutbound, OutboundDestination,
     PageLimits, PendingOutbound, RowId, StorageHealth, StoreError, TerminalCause,
 };
 use interweave_local_client_api::{
@@ -154,20 +154,18 @@ impl Order {
     }
 }
 
-/// Whether a tick's pass could attempt anything: the flights are under
-/// `FLIGHT_CAP`, and some conversation's head -- its earliest pending row
-/// not held for attention -- is due, not on the wire, and its slot is
-/// free. A row behind a head waiting
-/// out its backoff stays due and attempts nothing, so a guard that asked
-/// only "is any row due" would read the whole pending table every tick
-/// while a peer is unreachable (`a_pass_is_due_only_for_a_head`).
-fn attemptable(rows: &BTreeMap<RowId, Row>, flying: &BTreeMap<RowId, Flight>, now: u64) -> bool {
-    if flying.len() >= FLIGHT_CAP {
-        return false;
-    }
+/// Each conversation's head -- its earliest pending row not held for
+/// attention and not gone from the store (`Row::gone`) -- in the store's
+/// order, `(created_at, row_id)`, read from the facade's own rows: the
+/// store is asked only for a head a pass is about to attempt, never
+/// walked past the rows held for attention
+/// (`a_row_held_for_attention_is_not_read_again_each_tick`). The order
+/// across conversations is the sort below, not the map's
+/// (`heads_come_in_the_stores_order_across_conversations`).
+fn heads(rows: &BTreeMap<RowId, Row>) -> Vec<(RowId, &Order)> {
     let mut heads: BTreeMap<&Order, (u64, RowId)> = BTreeMap::new();
     for (row_id, row) in rows {
-        if row.attention.is_some() {
+        if row.attention.is_some() || row.gone {
             continue;
         }
         let key = (row.created_at, *row_id);
@@ -176,12 +174,44 @@ fn attemptable(rows: &BTreeMap<RowId, Row>, flying: &BTreeMap<RowId, Flight>, no
             .and_modify(|head| *head = (*head).min(key))
             .or_insert(key);
     }
-    heads.into_iter().any(|(order, (_, row_id))| {
-        let slot = order.flight();
-        rows.get(&row_id).is_some_and(|r| r.is_due(now))
-            && !flying.contains_key(&row_id)
-            && !flying.values().any(|f| *f == slot)
-    })
+    let mut heads: Vec<((u64, RowId), &Order)> =
+        heads.into_iter().map(|(order, key)| (key, order)).collect();
+    heads.sort_unstable();
+    heads
+        .into_iter()
+        .map(|((_, row_id), order)| (row_id, order))
+        .collect()
+}
+
+/// Whether a tick's pass could attempt anything: the flights are under
+/// `FLIGHT_CAP`, and some conversation's head is due, not on the wire,
+/// and its slot is free. A row behind a head waiting out its backoff
+/// stays due and attempts nothing, so a guard that asked only "is any
+/// row due" would start a pass every tick while a peer is unreachable
+/// (`a_pass_is_due_only_for_a_head`).
+fn attemptable(rows: &BTreeMap<RowId, Row>, flying: &BTreeMap<RowId, Flight>, now: u64) -> bool {
+    if flying.len() >= FLIGHT_CAP {
+        return false;
+    }
+    heads(rows)
+        .into_iter()
+        .any(|(row_id, order)| goes(rows, flying, row_id, order, now))
+}
+
+/// Whether `row_id`, its conversation's head, can go now: due, not on
+/// the wire, and its slot free (a cancelled row's attempt may still be
+/// there).
+fn goes(
+    rows: &BTreeMap<RowId, Row>,
+    flying: &BTreeMap<RowId, Flight>,
+    row_id: RowId,
+    order: &Order,
+    now: u64,
+) -> bool {
+    let slot = order.flight();
+    rows.get(&row_id).is_some_and(|r| r.is_due(now))
+        && !flying.contains_key(&row_id)
+        && !flying.values().any(|f| *f == slot)
 }
 
 /// What a send attempt answers: how the row ends, and the endpoint that
@@ -400,6 +430,10 @@ struct Row {
     last_code: Option<TransportError>,
     /// One-way: once true, true until terminal (agreed amendment A1a).
     may_have_reached: bool,
+    /// A retry pass found it no longer in the store, removed behind the
+    /// facade: never a head again, so it holds nothing behind it
+    /// (`a_head_gone_from_the_store_holds_nothing_behind_it`).
+    gone: bool,
 }
 
 impl Row {
@@ -724,6 +758,7 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
                         // Attempted before this process: its outcomes are
                         // not known here (agreed amendment A1b).
                         may_have_reached: pending.attempts > 0,
+                        gone: false,
                     },
                 );
                 client.report(pending.row_id);
@@ -1013,6 +1048,7 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
                 last_problem: None,
                 last_code: None,
                 may_have_reached: false,
+                gone: false,
             },
         );
         self.report(row_id);
@@ -1136,6 +1172,7 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
                 // What the cancelled row said: an attempt that may have
                 // reached the remote still may have.
                 may_have_reached,
+                gone: false,
             },
         );
         self.report(row_id);
@@ -2089,58 +2126,51 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
         self.set_connectivity(Connectivity::Unknown);
     }
 
-    /// Attempt every due row, a page of the store at a time: the store
-    /// refuses an unbounded read, and so does this.
+    /// Attempt each conversation's head that can go, oldest first, reading
+    /// from the store only the heads it is about to attempt. A
+    /// conversation whose head this pass did not attempt -- on the wire,
+    /// waiting out its backoff, or its peer's slot taken -- takes no later
+    /// row of its own (`Order`): only heads are attempted. A row held for
+    /// the person's attention waits for the person, not the transport,
+    /// and is neither a head nor read.
     async fn retry_due(&mut self, now: u64) {
         if !attemptable(&self.rows, &self.flying, now) {
             return;
         }
-        let mut after: Option<Cursor> = None;
-        // A conversation whose earliest pending row this pass did not
-        // attempt -- on the wire, waiting out its backoff, or its peer's
-        // slot taken -- takes no later row of its own (`Order`). A row
-        // held for the person's attention waits for the person, not the
-        // transport, and blocks nothing.
-        let mut blocked: BTreeSet<Order> = BTreeSet::new();
-        loop {
-            let Ok(page) = self
-                .store
-                .pending_outbound_page(after, PageLimits::default())
-            else {
-                self.diagnostics.pending_unreadable += 1;
+        let heads: Vec<(RowId, Order)> = heads(&self.rows)
+            .into_iter()
+            .map(|(row_id, order)| (row_id, order.clone()))
+            .collect();
+        for (row_id, order) in heads {
+            if !matches!(self.state, SessionState::Ready { .. }) {
                 return;
+            }
+            if self.flying.len() >= FLIGHT_CAP {
+                return;
+            }
+            // Asked again after each attempt: one attempt on the wire
+            // per slot.
+            if !goes(&self.rows, &self.flying, row_id, &order, now) {
+                continue;
+            }
+            let pending = match self.store.pending_outbound_row(row_id) {
+                Ok(Some(pending)) => pending,
+                // Removed from the store behind the facade: nothing to
+                // send, and its conversation's next row is the head.
+                Ok(None) => {
+                    if let Some(row) = self.rows.get_mut(&row_id) {
+                        row.gone = true;
+                    }
+                    continue;
+                }
+                // Its conversation waits, counted; the other heads go on
+                // (`a_head_that_no_longer_reads_holds_only_its_conversation`).
+                Err(_) => {
+                    self.diagnostics.pending_unreadable += 1;
+                    continue;
+                }
             };
-            for pending in page.items {
-                if !matches!(self.state, SessionState::Ready { .. }) {
-                    return;
-                }
-                if self.flying.len() >= FLIGHT_CAP {
-                    return;
-                }
-                let Some(row) = self.rows.get(&pending.row_id) else {
-                    continue;
-                };
-                if row.attention.is_some() {
-                    continue;
-                }
-                let order = Order::of(&pending.destination);
-                let flight = order.flight();
-                if !blocked.insert(order) {
-                    continue;
-                }
-                // One attempt on the wire per slot; a cancelled row's
-                // attempt may still be there.
-                if row.is_due(now)
-                    && !self.flying.contains_key(&pending.row_id)
-                    && !self.flying.values().any(|f| *f == flight)
-                {
-                    self.attempt(&pending, flight, now).await;
-                }
-            }
-            match page.next {
-                Some(next) => after = Some(next),
-                None => return,
-            }
+            self.attempt(&pending, order.flight(), now).await;
         }
     }
 
@@ -2965,7 +2995,7 @@ mod tests {
     use interweave_human_store::{AppMessageId, RowId};
     use interweave_transport_api::TransportIdentity;
 
-    use super::{Flight, Order, Row, attemptable, connectivity_of};
+    use super::{Flight, Order, Row, attemptable, connectivity_of, heads};
 
     fn peer(seed: u8) -> TransportIdentity {
         // A fixed Ed25519 public key's PeerId per seed is not needed: any
@@ -2989,6 +3019,7 @@ mod tests {
             last_problem: None,
             last_code: None,
             may_have_reached: false,
+            gone: false,
         }
     }
 
@@ -3046,6 +3077,24 @@ mod tests {
         );
         assert!(attemptable(&one, &BTreeMap::new(), 100), "the control");
         assert!(!attemptable(&one, &full, 100), "the cap");
+    }
+
+    /// Heads come oldest first across conversations, not in `Order`'s own
+    /// order: a peer's named endpoint written first goes before its
+    /// default, whose `Order` sorts first and whose row id is lower.
+    /// Mutations: the sort in `heads` removed, or its key the row id
+    /// alone -- the default comes first.
+    #[test]
+    fn heads_come_in_the_stores_order_across_conversations() {
+        let named = Order::Conversation(peer(0), Some(endpoint_id("human")));
+        let default = Order::Conversation(peer(0), None);
+        assert!(default < named, "the case needs the map's order reversed");
+        let mut rows = BTreeMap::new();
+        // The older row has the higher id, as a restored row does.
+        rows.insert(RowId::from_stored(1), row(&default, 11, Some(0)));
+        rows.insert(RowId::from_stored(2), row(&named, 10, Some(0)));
+        let order: Vec<RowId> = heads(&rows).into_iter().map(|(id, _)| id).collect();
+        assert_eq!(order, vec![RowId::from_stored(2), RowId::from_stored(1)]);
     }
 
     /// A runtime that is there and gave no summary leaves the indicator as

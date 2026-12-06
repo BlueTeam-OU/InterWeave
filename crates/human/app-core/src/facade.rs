@@ -2128,9 +2128,7 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
 
     /// [`Self::read_card_rows`] before a turn or a command can send, a
     /// failure said and the read tried again at the next. The turn still
-    /// sends: holding every send on this read would stall all messaging,
-    /// and the client's own retries read the same pending page, so a read
-    /// that keeps failing stops those sends too.
+    /// sends: holding every send on this read would stall all messaging.
     fn card_rows_due(&mut self, updates: &mut Vec<Update>) {
         if !self.admits(Hooked::OwnCards) {
             say(updates, Update::CardsNotRead(Failure::StorageUnavailable));
