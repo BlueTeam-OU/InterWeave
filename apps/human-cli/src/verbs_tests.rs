@@ -1954,3 +1954,359 @@ fn a_failed_migration_row_read_fails_no_verb() {
         "control"
     );
 }
+
+/// A `listen --input` line sending `text` to `conversation` with `ref`
+/// `reference` and `extra`'s keys beside them.
+fn input_line(conversation: &str, text: &str, reference: &Value, extra: &Value) -> String {
+    let mut send = json!({ "conversation": conversation, "text": text, "ref": reference });
+    if let (Some(send), Some(extra)) = (send.as_object_mut(), extra.as_object()) {
+        send.extend(extra.clone());
+    }
+    json!({ "send": send }).to_string()
+}
+
+/// `s` listening, under `filter`, with `input` its lines, until `done`
+/// holds what it printed or `give_up` passes (no sooner than `window`):
+/// what it printed. Giving up is the test's to judge, so a guard that
+/// broke fails its assertion rather than the stop's bound.
+async fn listen_with_input(
+    s: &mut Session<FakeNode, FakeNode>,
+    input: &[String],
+    filter: crate::cli::ListenFilter,
+    window: Duration,
+    give_up: Duration,
+    done: impl Fn(&Shared) -> bool + 'static,
+) -> Listened {
+    let (lines_in, lines) = tokio::sync::mpsc::channel(input.len().max(1));
+    for line in input {
+        lines_in.try_send(Ok(line.clone())).expect("queued");
+    }
+    drop(lines_in);
+    let out = Shared::default();
+    let started = Instant::now();
+    let at_stop = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+    verbs::listen(
+        s,
+        verbs::ListenMode {
+            filter,
+            json: true,
+            consume: false,
+            input: Some(lines),
+        },
+        &mut out.clone(),
+        {
+            let shown = out.clone();
+            let at_stop = at_stop.clone();
+            after(&out, window, "the input answered", move || {
+                let stop = done(&shown) || started.elapsed() >= give_up;
+                if stop {
+                    *at_stop.lock().expect("the copy") = shown.text();
+                }
+                stop
+            })
+        },
+    )
+    .await
+    .expect("listened");
+    let during = at_stop.lock().expect("the copy").clone();
+    Listened {
+        during,
+        all: out.text(),
+    }
+}
+
+/// What a listen printed.
+struct Listened {
+    /// Before its stop: not what its end did.
+    during: String,
+    /// Everything, its end's lines too.
+    all: String,
+}
+
+/// A session over its own store, its node up, and a conversation with a
+/// peer that has no address: a send there is retried, never accepted.
+async fn alone() -> (
+    FakeNode,
+    tempfile::TempDir,
+    Session<FakeNode, FakeNode>,
+    String,
+) {
+    let (a, _b) = FakeNetwork::pair(node(), node());
+    let dir = private_dir();
+    let mut alice = session(&a, store(dir.path()));
+    run(&mut alice, Verb::Status, false)
+        .await
+        .1
+        .expect("status");
+    let nobody = ProfileIdentity::generate()
+        .transport_identity()
+        .expect("peer");
+    let to_nobody = format!("{}/{}", nobody.as_str(), endpoint().as_str());
+    (a, dir, alice, to_nobody)
+}
+
+/// The rows the store in `dir` holds pending, read raw: a store with a
+/// planted trigger refuses to open.
+fn pending_rows(dir: &Path) -> i64 {
+    rusqlite::Connection::open(dir.join("human.sqlite3"))
+        .expect("open")
+        .query_row("SELECT count(*) FROM pending_outbound", [], |r| r.get(0))
+        .expect("count")
+}
+
+fn cancelled_with(reference: &'static str) -> impl Fn(&Shared) -> bool {
+    move |shown| {
+        shown.has(|e| {
+            e["event"] == "outbound" && e["ref"] == reference && e["status"] == "cancelled"
+        })
+    }
+}
+
+/// An `--input` line with `"pending": false` to a peer that holds it for
+/// attention (untrusted) is cancelled at once, not at its deadline, and
+/// answered `cancelled` with its ref; nothing is left pending for a later
+/// run to send. Mutation: the needs-attention arm of `ask_cancels` not
+/// due -- only the minute's deadline would cancel it, past the test's
+/// patience.
+#[tokio::test]
+async fn a_no_pending_input_send_that_needs_attention_is_cancelled_with_its_ref() {
+    let (a, b) = FakeNetwork::pair(node(), node());
+    let (dir_a, dir_b) = (private_dir(), private_dir());
+    let mut alice = session(&a, store(dir_a.path()));
+    let mut bob = session(&b, store(dir_b.path()));
+    run(&mut alice, Verb::Status, false)
+        .await
+        .1
+        .expect("status");
+    run(&mut bob, Verb::Status, false).await.1.expect("status");
+    let to_alice = format!("{}/{}", a.peer().as_str(), endpoint().as_str());
+    b.inject_send(TransportError::UnauthorizedPeer);
+    let line = input_line(
+        &to_alice,
+        "held",
+        &json!("r"),
+        &json!({ "pending": false, "wait_ms": 60_000 }),
+    );
+    let out = listen_with_input(
+        &mut bob,
+        &[line],
+        crate::cli::ListenFilter::default(),
+        Duration::from_millis(200),
+        Duration::from_secs(10),
+        cancelled_with("r"),
+    )
+    .await
+    .during;
+    let cancelled = lines(&out)
+        .into_iter()
+        .find(|e| e["event"] == "outbound" && e["ref"] == "r" && e["status"] == "cancelled")
+        .unwrap_or_else(|| panic!("cancelled, with its ref: {out}"));
+    assert!(
+        cancelled["id"]
+            .as_str()
+            .is_some_and(|id| id.starts_with('p')),
+        "{out}"
+    );
+    bob.close().await;
+    let pending = store(dir_b.path()).pending_outbound().expect("read");
+    assert!(pending.is_empty(), "never sent by a later run: {pending:?}");
+}
+
+/// A `"pending": false` line whose send is not accepted within its
+/// `wait_ms` is cancelled while listen goes on, answered `cancelled` with
+/// its ref before the stop (the end's own cancel would say it after), and
+/// nothing stays pending. Mutation: the deadline never due in
+/// `ask_cancels`.
+#[tokio::test]
+async fn a_no_pending_input_send_not_accepted_within_its_wait_is_cancelled() {
+    let (_a, dir, mut alice, to_nobody) = alone().await;
+    let line = input_line(
+        &to_nobody,
+        "ephemeral",
+        &json!("w"),
+        &json!({ "pending": false, "wait_ms": 200 }),
+    );
+    let out = listen_with_input(
+        &mut alice,
+        &[line],
+        crate::cli::ListenFilter::default(),
+        Duration::from_millis(200),
+        Duration::from_secs(10),
+        cancelled_with("w"),
+    )
+    .await
+    .during;
+    assert!(
+        lines(&out)
+            .iter()
+            .any(|e| e["event"] == "outbound" && e["ref"] == "w" && e["status"] == "cancelled"),
+        "{out}"
+    );
+    alice.close().await;
+    let pending = store(dir.path()).pending_outbound().expect("read");
+    assert!(pending.is_empty(), "never sent by a later run: {pending:?}");
+}
+
+/// The same line with no `pending` key, a `wait_ms` beside it, stays
+/// pending past that wait and past listen's end: the default unchanged.
+/// Mutation: an absent `pending` read as false.
+#[tokio::test]
+async fn an_input_send_without_pending_false_stays_pending() {
+    let (_a, dir, mut alice, to_nobody) = alone().await;
+    let line = input_line(&to_nobody, "kept", &json!("k"), &json!({ "wait_ms": 200 }));
+    let out = listen_with_input(
+        &mut alice,
+        &[line],
+        crate::cli::ListenFilter::default(),
+        Duration::from_millis(1_000),
+        Duration::from_secs(10),
+        |shown| shown.has(|e| e["event"] == "outbound" && e["ref"] == "k"),
+    )
+    .await
+    .all;
+    assert!(
+        !lines(&out).iter().any(|e| e["status"] == "cancelled"),
+        "{out}"
+    );
+    alice.close().await;
+    let pending = store(dir.path()).pending_outbound().expect("read");
+    assert_eq!(pending.len(), 1, "still pending for a later run: {out}");
+}
+
+/// A `"pending": false` send whose cancel the store refuses is said
+/// `failed`, by its row and its line's ref, under a filter that names no
+/// `failed`; the row stays pending and its cancel is not asked again.
+/// Mutations: the ref left out of the line; the line filtered as any
+/// failure is.
+#[tokio::test]
+async fn a_no_pending_input_send_whose_cancel_the_store_refuses_fails_with_its_ref() {
+    let (_a, dir, mut alice, to_nobody) = alone().await;
+    // A store that cannot delete a pending row: the insert goes through,
+    // the cancel's delete aborts.
+    rusqlite::Connection::open(dir.path().join("human.sqlite3"))
+        .expect("open")
+        .execute_batch(
+            "CREATE TRIGGER refuse_cancel BEFORE DELETE ON pending_outbound \
+             BEGIN SELECT RAISE(ABORT, 'refused'); END;",
+        )
+        .expect("trigger");
+    let line = input_line(
+        &to_nobody,
+        "stays",
+        &json!("f"),
+        &json!({ "pending": false, "wait_ms": 200 }),
+    );
+    let out = listen_with_input(
+        &mut alice,
+        &[line],
+        crate::cli::ListenFilter {
+            events: Some(vec!["session"]),
+            conversation: None,
+        },
+        Duration::from_millis(500),
+        Duration::from_secs(10),
+        |shown| shown.has(|e| e["event"] == "failed"),
+    )
+    .await
+    .all;
+    let events = lines(&out);
+    let answer = events
+        .iter()
+        .find(|e| e["event"] == "outbound" && e["ref"] == "f")
+        .unwrap_or_else(|| panic!("the send answered: {out}"));
+    let failed: Vec<&Value> = events.iter().filter(|e| e["event"] == "failed").collect();
+    assert_eq!(failed.len(), 1, "said once, never asked again: {out}");
+    assert_eq!(failed[0]["id"], answer["id"], "{out}");
+    assert_eq!(failed[0]["ref"], "f", "{out}");
+    assert!(!events.iter().any(|e| e["status"] == "cancelled"), "{out}");
+    alice.close().await;
+    assert_eq!(pending_rows(dir.path()), 1, "still pending");
+}
+
+/// `pending` that is not a boolean, and `wait_ms` that is negative or
+/// past a day, are refused `input-refused` with the line's ref and no
+/// send; a day itself is taken. Mutations: a non-boolean `pending` read
+/// as true; the day's bound exclusive, or not checked.
+#[tokio::test]
+async fn pending_and_wait_ms_out_of_their_bounds_are_refused() {
+    let (_a, _dir, mut alice, to_nobody) = alone().await;
+    let input = [
+        input_line(&to_nobody, "a", &json!(1), &json!({ "pending": "no" })),
+        input_line(&to_nobody, "b", &json!(2), &json!({ "wait_ms": -1 })),
+        input_line(
+            &to_nobody,
+            "c",
+            &json!(3),
+            &json!({ "pending": false, "wait_ms": 86_400_001 }),
+        ),
+        input_line(
+            &to_nobody,
+            "d",
+            &json!(4),
+            &json!({ "pending": false, "wait_ms": 86_400_000 }),
+        ),
+    ];
+    let out = listen_with_input(
+        &mut alice,
+        &input,
+        crate::cli::ListenFilter::default(),
+        Duration::from_millis(500),
+        Duration::from_secs(10),
+        |shown| shown.has(|e| e["event"] == "outbound" && e["ref"] == 4),
+    )
+    .await
+    .all;
+    let events = lines(&out);
+    let refused: Vec<&Value> = events
+        .iter()
+        .filter(|e| e["event"] == "input-refused")
+        .map(|e| &e["ref"])
+        .collect();
+    assert_eq!(refused, [&json!(1), &json!(2), &json!(3)], "{out}");
+    assert!(
+        !events
+            .iter()
+            .any(|e| e["event"] == "outbound" && [1, 2, 3].iter().any(|r| e["ref"] == *r)),
+        "no send for a refused line: {out}"
+    );
+    assert!(
+        events
+            .iter()
+            .any(|e| e["event"] == "outbound" && e["ref"] == 4),
+        "a day's wait is taken: {out}"
+    );
+}
+
+/// A `"pending": false` send still on its way when listen stops, its
+/// deadline a minute off, is cancelled before listen returns: nothing is
+/// left pending, and its `cancelled` line names its ref. Mutation: the
+/// end's cancels not asked.
+#[tokio::test]
+async fn a_no_pending_input_send_is_cancelled_when_listen_ends() {
+    let (_a, dir, mut alice, to_nobody) = alone().await;
+    let line = input_line(
+        &to_nobody,
+        "late",
+        &json!("e"),
+        &json!({ "pending": false, "wait_ms": 60_000 }),
+    );
+    let out = listen_with_input(
+        &mut alice,
+        &[line],
+        crate::cli::ListenFilter::default(),
+        Duration::from_millis(300),
+        Duration::from_secs(10),
+        |shown| shown.has(|e| e["event"] == "outbound" && e["ref"] == "e"),
+    )
+    .await
+    .all;
+    assert!(
+        lines(&out)
+            .iter()
+            .any(|e| e["event"] == "outbound" && e["ref"] == "e" && e["status"] == "cancelled"),
+        "{out}"
+    );
+    alice.close().await;
+    let pending = store(dir.path()).pending_outbound().expect("read");
+    assert!(pending.is_empty(), "never sent by a later run: {pending:?}");
+}
