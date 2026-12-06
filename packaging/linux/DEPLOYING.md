@@ -335,8 +335,9 @@ journal.
   listen note: the wildcard listener and the peer's static entry, over
   a private overlay (ADR-0055 decision 5b) or at a forwarded public
   address (decision 5c). The mechanism is proved between two network
-  namespaces on one host, not two machines, and nothing here is
-  measured on a public path: no test crosses one. The two-host check's
+  namespaces on one host, not two machines, and no test crosses a
+  public path; the one public-path measurement this
+  repository holds is SPIKE-004's public-VM row, below. The two-host check's
   first figures are the fabric's, carried into decision 5c with the
   measurements not run there named beside them (A 2026-12-04), and this
   repository did not repeat them. The owner's acceptance of SPIKE-004's
@@ -346,4 +347,10 @@ journal.
   port forward, the firewall, and the connectivity block for NAT are
   not covered. SPIKE-004's record, with
   its limits, is a loopback run and a NAT matrix in containers on one
-  host (`spikes/spike-004/`), not a measurement across real hosts.
+  host (`spikes/spike-004/`), and one row across real hosts: its
+  public-VM row (`spikes/spike-004/public-vm/`, 2026-12-05), a relay on
+  decision 5c's host at a forwarded public IPv4 address over TCP,
+  reached from a second host behind NAT, under a throwaway profile
+  removed afterwards. It measured that relay's service and a circuit
+  through it; it did not measure UDP, IPv6, hole punching across NATs
+  or an AutoNAT verdict, and that profile was not 5c's deployment.

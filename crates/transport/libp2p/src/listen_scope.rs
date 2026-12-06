@@ -109,6 +109,16 @@ impl<B> ListenScope<B> {
         &self.inner
     }
 
+    /// The listen addresses the wrapped crate holds right now: every
+    /// bound address not withheld. libp2p-identify translates an
+    /// observed address onto exactly this set, so the AutoNAT driver
+    /// reads it to know which candidates a connection's `Received`
+    /// produced (`candidate_scope::identify_candidates`). Pinned equal
+    /// to what the crate was told at every step of this module's tests.
+    pub fn told(&self) -> impl Iterator<Item = &Multiaddr> {
+        self.bound.keys().filter(|addr| !self.is_withheld(addr))
+    }
+
     fn is_withheld(&self, address: &Multiaddr) -> bool {
         host_ip(address).is_some_and(|ip| self.withheld.contains(&ip))
             || literal_host(&address.to_string())
@@ -313,8 +323,14 @@ mod tests {
         }
     }
 
+    /// What the crate was told -- checked, every time it is read, to be
+    /// what `ListenScope::told` says it holds.
     fn told(scope: &ListenScope<Told>) -> BTreeSet<String> {
-        scope.inner().0.iter().map(ToString::to_string).collect()
+        let crate_holds: BTreeSet<String> =
+            scope.inner().0.iter().map(ToString::to_string).collect();
+        let scope_says: BTreeSet<String> = scope.told().map(ToString::to_string).collect();
+        assert_eq!(scope_says, crate_holds, "the accessor is the crate's set");
+        crate_holds
     }
 
     fn set(list: &[&str]) -> BTreeSet<String> {

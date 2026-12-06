@@ -1656,6 +1656,32 @@ phase B. Stage 10's `Met.` block says the same from the other side: its
 §14 rule was never exercised, because AutoNAT and Relay were absent from
 the libp2p feature list.
 
+**The AutoNAT re-test follow-up of the public-VM row: found, ruled and
+fixed (2026-12-05, architect-cto).** SPIKE-004's public-VM record
+([`spikes/spike-004/public-vm/README.md`](../../spikes/spike-004/public-vm/README.md),
+"What was not measured") left one question uninvestigated: its relay
+logged no AutoNAT ask after 10:41:13Z, for the run's last 8.5 hours,
+where `AUTONAT.md` §4 re-tests a failed candidate with no end.
+p2p-network-dev took it the same day. The first of the record's two
+readings is the one the mechanism gives: an Identify-observed
+candidate aged out of the candidate set one evidence TTL after its
+connection's one claim, with the connection still open, and the
+re-test schedule ended with it, so a peer whose only candidate was
+observed stopped asking. In the run's second pair both peers listened
+on loopback alone and had only that. The relay's log names no peer, so
+it does not show each peer apart. That was a defect against §4, of every
+observed-only candidate whose probes do not succeed, which is what a
+profile behind NAT has; it sent fewer probes and exposed nothing. The
+rule is architect-cto's of that day and is `AUTONAT.md` §6's Amendment
+2026-12-05: an observed candidate lives while a connection that
+reported it is open, and ages by the TTL from the last such close; a
+failure refreshes nothing. p2p-network-dev built it with its tests in
+the change that carries this paragraph. What that leaves: the
+mechanism is pinned at the driver and the scope, and no run over a
+public path has repeated the row with the fix, so the positive control
+the record says its AutoNAT reading lacks is still not run. The
+record's own text stands as the dated account it is.
+
 ### Implement in this order
 
 **Steps 1 and 2 are SPIKE-004's, and they come before any behaviour is
