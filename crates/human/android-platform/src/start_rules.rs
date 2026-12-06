@@ -91,7 +91,7 @@ pub enum Launch {
     GiveUp,
 }
 
-/// What [`StartRules::turn`] did beside the model's commands.
+/// What [`StartRules::turn`] did beside sending the model's commands.
 #[derive(Debug)]
 pub struct Turned {
     /// A start runs now that did not at the last turn: the service did
@@ -100,15 +100,12 @@ pub struct Turned {
     /// What the owed Connect asked: on [`Launch::Armed`] the root wakes
     /// itself once [`BOUND_MS`] has passed.
     pub launch: Launch,
-    /// The model side's commands, for the facade.
-    pub commands: Vec<Command>,
+    /// The model side's commands `send_command` handed back: no facade
+    /// took them, so the root fails each to the model.
+    pub refused: Vec<Command>,
     /// Wake the root after this many milliseconds: the bound's end, at
     /// [`Launch::Armed`] or in a window made again while the bound runs.
     pub wake_in_ms: Option<u64>,
-    /// An identity act the turn made was handed back by `send_change`:
-    /// no facade took it, and the rest of its batch was not sent
-    /// ([`ViewSide::take_identity_change_acts`]).
-    pub change_dropped: bool,
 }
 
 impl StartRules {
@@ -159,20 +156,24 @@ impl StartRules {
     /// this start instead; `opened`, the view's count of what was opened
     /// from Chats, queued openings included; `now_ms`, the root's clock.
     ///
-    /// The identity acts the model side's turn itself makes -- a channel's
-    /// Leave, its count and its confirmation, are made there from the
-    /// view's channel input -- are handed to `send_change` (the hub's
-    /// [`identity_act`](crate::Hub::identity_act)) after it, in this same
-    /// turn: the root takes the acts pressed before the turn ahead of it,
-    /// and an act left for the next turn would wait for whatever next
-    /// wakes a quiet window
-    /// (`a_leave_pressed_reaches_the_hub_in_the_same_turn`).
+    /// The turn's commands go to `send_command` in the model's order, and
+    /// then the identity acts the turn itself made -- a channel's Leave,
+    /// its count and its confirmation, made there from the view's channel
+    /// input -- to `send_change` (the hub's
+    /// [`identity_act`](crate::Hub::identity_act)), in this same turn and
+    /// after the commands, as the desktop's pump sends them: a post taken
+    /// in the turn that also opened a Leave is in the Leave's count. The
+    /// root takes the acts pressed before the turn ahead of it, and an act
+    /// left for the next turn would wait for whatever next wakes a quiet
+    /// window (`a_leave_pressed_reaches_the_hub_in_the_same_turn`,
+    /// `the_turns_commands_reach_the_hub_before_the_acts_it_made`).
     pub fn turn<S: Surface, O: Opener>(
         &mut self,
         side: &mut ViewSide<S, O>,
         held: bool,
         opened: u64,
         now_ms: u64,
+        mut send_command: impl FnMut(Command) -> Result<(), Command>,
         send_change: impl FnMut(IdentityAct) -> Result<(), IdentityAct>,
     ) -> Turned {
         let pumped = self.pumped(side.running(), side.start(), |asked_at| {
@@ -192,16 +193,22 @@ impl StartRules {
             side.side_mut().connect_defer();
         }
         let wake_in_ms = self.wake(launch, now_ms);
-        let commands = side.side_mut().turn();
-        let change_dropped = side.take_identity_change_acts(send_change);
+        let refused = side
+            .side_mut()
+            .turn()
+            .into_iter()
+            .filter_map(|command| send_command(command).err())
+            .collect();
+        // One no facade took is dropped and said by class
+        // (`ViewSide::take_change_classes`), which the root logs after.
+        let _ = side.take_identity_change_acts(send_change);
         self.remember(side);
         self.last_opened = opened;
         Turned {
             started: pumped.started,
             launch,
-            commands,
+            refused,
             wake_in_ms,
-            change_dropped,
         }
     }
 
@@ -555,7 +562,7 @@ mod tests {
     fn the_rules_decide_before_the_turn_the_reads_open_connect_in() {
         let mut control = StartRules::new();
         let mut side = owed_side();
-        let turned = control.turn(&mut side, false, 0, 0, |_| Ok(()));
+        let turned = control.turn(&mut side, false, 0, 0, |_| Ok(()), |_| Ok(()));
         assert_eq!(turned.launch, Launch::Armed);
         assert!(turned.started);
         assert_eq!(
@@ -566,7 +573,7 @@ mod tests {
 
         let mut rules = StartRules::new();
         let mut side = owed_side();
-        let turned = rules.turn(&mut side, false, 1, 0, |_| Ok(()));
+        let turned = rules.turn(&mut side, false, 1, 0, |_| Ok(()), |_| Ok(()));
         assert_eq!(turned.launch, Launch::GiveUp);
         assert_eq!(side.side().model().connect_phase(), ConnectPhase::Deferred);
     }
@@ -579,9 +586,49 @@ mod tests {
     /// model side's -- the queue is empty after the press's turn.
     #[test]
     fn a_leave_pressed_reaches_the_hub_in_the_same_turn() {
-        use interweave_human_app_core::{ChannelsStart, Start};
         use interweave_human_ui_model::ChannelsInput;
         let channel = interweave_transport_api::ChannelId::parse("room").expect("a channel");
+        let (events, mut side, hub, mut rx, mut rules) = joined_side(&channel);
+
+        events
+            .borrow_mut()
+            .push(ViewEvent::Channels(ChannelsInput::OpenLeave(
+                channel.clone(),
+            )));
+        let turned = rules.turn(
+            &mut side,
+            false,
+            0,
+            1,
+            |command| hub.command(None, command),
+            |act| hub.identity_act(act),
+        );
+        assert!(turned.refused.is_empty(), "the facade took them");
+        let mut sent = Vec::new();
+        while let Ok(message) = rx.try_recv() {
+            if let crate::hub::ToFacade::Identity { act, .. } = message {
+                sent.push(act);
+            }
+        }
+        assert!(
+            matches!(sent.as_slice(), [IdentityAct::LeaveAsked { .. }]),
+            "the Leave's count asked in the press's turn: {sent:?}"
+        );
+    }
+
+    /// A started side whose front has joined `channel`, its hub's queue
+    /// emptied of the start's turn.
+    #[allow(clippy::type_complexity)]
+    fn joined_side(
+        channel: &interweave_transport_api::ChannelId,
+    ) -> (
+        std::rc::Rc<std::cell::RefCell<Vec<ViewEvent>>>,
+        ViewSide<Channels, Blank>,
+        Hub,
+        tokio::sync::mpsc::UnboundedReceiver<crate::hub::ToFacade>,
+        StartRules,
+    ) {
+        use interweave_human_app_core::{ChannelsStart, Start};
         let events = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
         let pressed = std::rc::Rc::clone(&events);
         let mut side = ViewSide::new(move || {
@@ -620,25 +667,57 @@ mod tests {
         let (commands, mut rx) = tokio::sync::mpsc::unbounded_channel();
         let _started = hub.started(commands, held());
         let mut rules = StartRules::new();
-        let _ = rules.turn(&mut side, false, 0, 0, |act| hub.identity_act(act));
+        let _ = rules.turn(
+            &mut side,
+            false,
+            0,
+            0,
+            |command| hub.command(None, command),
+            |act| hub.identity_act(act),
+        );
         while rx.try_recv().is_ok() {}
 
-        events
-            .borrow_mut()
-            .push(ViewEvent::Channels(ChannelsInput::OpenLeave(
-                channel.clone(),
-            )));
-        let turned = rules.turn(&mut side, false, 0, 1, |act| hub.identity_act(act));
-        assert!(!turned.change_dropped, "the facade took it");
+        (events, side, hub, rx, rules)
+    }
+
+    /// The commands a turn took go to the hub before the identity acts it
+    /// made, as the desktop's pump sends them: a channel joined and a
+    /// Leave opened in one turn reach the facade's queue Join first.
+    /// Mutation (as run): the change acts taken before the commands are
+    /// sent -- the Leave's count comes first.
+    #[test]
+    fn the_turns_commands_reach_the_hub_before_the_acts_it_made() {
+        use interweave_human_ui_model::ChannelsInput;
+        let channel = interweave_transport_api::ChannelId::parse("room").expect("a channel");
+        let (events, mut side, hub, mut rx, mut rules) = joined_side(&channel);
+        events.borrow_mut().extend([
+            ViewEvent::Channels(ChannelsInput::OpenJoin),
+            ViewEvent::Channels(ChannelsInput::Field("other".to_owned())),
+            ViewEvent::Channels(ChannelsInput::Join),
+            ViewEvent::Channels(ChannelsInput::OpenLeave(channel.clone())),
+        ]);
+        let turned = rules.turn(
+            &mut side,
+            false,
+            0,
+            1,
+            |command| hub.command(None, command),
+            |act| hub.identity_act(act),
+        );
+        assert!(turned.refused.is_empty(), "the facade took them");
         let mut sent = Vec::new();
         while let Ok(message) = rx.try_recv() {
-            if let crate::hub::ToFacade::Identity { act, .. } = message {
-                sent.push(act);
+            match message {
+                crate::hub::ToFacade::Command { command, .. } => sent.push(format!("{command:?}")),
+                crate::hub::ToFacade::Identity { act, .. } => sent.push(format!("{act:?}")),
+                _ => {}
             }
         }
         assert!(
-            matches!(sent.as_slice(), [IdentityAct::LeaveAsked { .. }]),
-            "the Leave's count asked in the press's turn: {sent:?}"
+            sent.len() == 2
+                && sent[0].starts_with("JoinChannel")
+                && sent[1].starts_with("LeaveAsked"),
+            "the Join, then the Leave's count: {sent:?}"
         );
     }
 
@@ -659,7 +738,7 @@ mod tests {
     fn a_held_screen_decides_instead_of_the_launch_rule() {
         let mut rules = StartRules::new();
         let mut side = owed_side();
-        let turned = rules.turn(&mut side, true, 1, 0, |_| Ok(()));
+        let turned = rules.turn(&mut side, true, 1, 0, |_| Ok(()), |_| Ok(()));
         assert_eq!(turned.launch, Launch::Idle);
     }
 
@@ -672,13 +751,13 @@ mod tests {
         let mut rules = StartRules::new();
         rules.count_from(0);
         let mut side = unread_side(1);
-        let turned = rules.turn(&mut side, false, 0, 0, |_| Ok(()));
+        let turned = rules.turn(&mut side, false, 0, 0, |_| Ok(()), |_| Ok(()));
         assert_eq!(turned.launch, Launch::Armed);
         assert_eq!(turned.wake_in_ms, Some(BOUND_MS));
 
         rules.reattached();
         let mut again = unread_side(1);
-        let turned = rules.turn(&mut again, false, 0, 4_000, |_| Ok(()));
+        let turned = rules.turn(&mut again, false, 0, 4_000, |_| Ok(()), |_| Ok(()));
         assert_eq!(turned.launch, Launch::Waiting, "the same clock");
         assert_eq!(
             turned.wake_in_ms,
@@ -687,12 +766,12 @@ mod tests {
         );
         assert_eq!(
             rules
-                .turn(&mut again, false, 0, 5_000, |_| Ok(()))
+                .turn(&mut again, false, 0, 5_000, |_| Ok(()), |_| Ok(()))
                 .wake_in_ms,
             None,
             "once"
         );
-        let turned = rules.turn(&mut again, false, 0, BOUND_MS, |_| Ok(()));
+        let turned = rules.turn(&mut again, false, 0, BOUND_MS, |_| Ok(()), |_| Ok(()));
         assert_eq!(turned.launch, Launch::GiveUp);
         assert_eq!(again.side().model().connect_phase(), ConnectPhase::Deferred);
     }
@@ -704,14 +783,16 @@ mod tests {
         let mut rules = StartRules::new();
         let mut side = unread_side(1);
         assert_eq!(
-            rules.turn(&mut side, false, 0, 0, |_| Ok(())).launch,
+            rules
+                .turn(&mut side, false, 0, 0, |_| Ok(()), |_| Ok(()))
+                .launch,
             Launch::Armed
         );
         rules.reattached();
         let mut later = unread_side(2);
         assert_eq!(
             rules
-                .turn(&mut later, false, 0, BOUND_MS, |_| Ok(()))
+                .turn(&mut later, false, 0, BOUND_MS, |_| Ok(()), |_| Ok(()))
                 .launch,
             Launch::Armed
         );
@@ -719,7 +800,7 @@ mod tests {
         rules.reattached();
         assert_eq!(
             rules
-                .turn(&mut same, false, 0, BOUND_MS + 1, |_| Ok(()))
+                .turn(&mut same, false, 0, BOUND_MS + 1, |_| Ok(()), |_| Ok(()))
                 .launch,
             Launch::Waiting,
             "control: the same start goes on"
@@ -736,22 +817,24 @@ mod tests {
         let mut rules = StartRules::new();
         rules.new_window(0);
         let mut side = unread_side(1);
-        let _ = rules.turn(&mut side, false, 0, 0, |_| Ok(()));
+        let _ = rules.turn(&mut side, false, 0, 0, |_| Ok(()), |_| Ok(()));
         assert_eq!(
-            rules.turn(&mut side, false, 0, BOUND_MS, |_| Ok(())).launch,
+            rules
+                .turn(&mut side, false, 0, BOUND_MS, |_| Ok(()), |_| Ok(()))
+                .launch,
             Launch::GiveUp
         );
 
         rules.new_window(0);
         let mut again = unread_side(1);
         read_empty(&mut again);
-        let _ = rules.turn(&mut again, false, 0, BOUND_MS + 1, |_| Ok(()));
+        let _ = rules.turn(&mut again, false, 0, BOUND_MS + 1, |_| Ok(()), |_| Ok(()));
         assert_eq!(again.side().model().connect_phase(), ConnectPhase::Deferred);
 
         rules.new_window(0);
         let mut later = unread_side(2);
         read_empty(&mut later);
-        let _ = rules.turn(&mut later, false, 0, BOUND_MS + 2, |_| Ok(()));
+        let _ = rules.turn(&mut later, false, 0, BOUND_MS + 2, |_| Ok(()), |_| Ok(()));
         assert_eq!(
             later.side().model().connect_phase(),
             ConnectPhase::Open,
@@ -767,15 +850,22 @@ mod tests {
         let mut rules = StartRules::new();
         rules.new_window(0);
         let mut side = owed_side();
-        let _ = rules.turn(&mut side, false, 0, 0, |_| Ok(()));
+        let _ = rules.turn(&mut side, false, 0, 0, |_| Ok(()), |_| Ok(()));
         assert_eq!(side.side().model().connect_phase(), ConnectPhase::Open);
 
         rules.new_window(7);
         let mut again = unread_side(1);
-        let turned = rules.turn(&mut again, false, 9, BOUND_MS * 3, |_| Ok(()));
+        let turned = rules.turn(&mut again, false, 9, BOUND_MS * 3, |_| Ok(()), |_| Ok(()));
         assert_eq!(turned.launch, Launch::Idle);
         read_empty(&mut again);
-        let _ = rules.turn(&mut again, false, 9, BOUND_MS * 3 + 1, |_| Ok(()));
+        let _ = rules.turn(
+            &mut again,
+            false,
+            9,
+            BOUND_MS * 3 + 1,
+            |_| Ok(()),
+            |_| Ok(()),
+        );
         assert_eq!(again.side().model().connect_phase(), ConnectPhase::Open);
     }
 
@@ -789,11 +879,13 @@ mod tests {
             let mut rules = StartRules::new();
             rules.new_window(0);
             let mut starting = ViewSide::new(|| ModelSide::new(Blank, Blank));
-            let _ = rules.turn(&mut starting, false, opened, 0, |_| Ok(()));
+            let _ = rules.turn(&mut starting, false, opened, 0, |_| Ok(()), |_| Ok(()));
             rules.new_window(0);
             let mut side = unread_side(1);
             assert_eq!(
-                rules.turn(&mut side, false, 0, 10, |_| Ok(())).launch,
+                rules
+                    .turn(&mut side, false, 0, 10, |_| Ok(()), |_| Ok(()))
+                    .launch,
                 expect,
                 "{opened}"
             );
@@ -813,25 +905,27 @@ mod tests {
             let mut rules = StartRules::new();
             rules.count_from(0);
             let mut side = unread_side(1);
-            let _ = rules.turn(&mut side, false, 0, 0, |_| Ok(()));
+            let _ = rules.turn(&mut side, false, 0, 0, |_| Ok(()), |_| Ok(()));
             assert_eq!(
-                rules.turn(&mut side, false, 0, BOUND_MS, |_| Ok(())).launch,
+                rules
+                    .turn(&mut side, false, 0, BOUND_MS, |_| Ok(()), |_| Ok(()))
+                    .launch,
                 Launch::GiveUp,
                 "start 1 deferred Connect"
             );
             side.apply(ToView::Running(false)).expect("applied");
             if split {
-                let _ = rules.turn(&mut side, false, 0, BOUND_MS + 1, |_| Ok(()));
+                let _ = rules.turn(&mut side, false, 0, BOUND_MS + 1, |_| Ok(()), |_| Ok(()));
             }
             side.apply(ToView::Start(2)).expect("applied");
             side.apply(ToView::Running(true)).expect("applied");
-            let turned = rules.turn(&mut side, false, 0, BOUND_MS + 2, |_| Ok(()));
+            let turned = rules.turn(&mut side, false, 0, BOUND_MS + 2, |_| Ok(()), |_| Ok(()));
             assert!(turned.started, "split {split}");
             assert_eq!(turned.launch, Launch::Armed, "split {split}");
             assert_eq!(turned.wake_in_ms, Some(BOUND_MS), "split {split}");
             assert_eq!(
                 rules
-                    .turn(&mut side, false, 1, BOUND_MS + 3, |_| Ok(()))
+                    .turn(&mut side, false, 1, BOUND_MS + 3, |_| Ok(()), |_| Ok(()))
                     .launch,
                 Launch::GiveUp,
                 "split {split}: an opening gives the later start's Connect up"
@@ -846,12 +940,14 @@ mod tests {
         let mut rules = StartRules::new();
         rules.new_window(0);
         let mut starting = ViewSide::new(|| ModelSide::new(Blank, Blank));
-        let _ = rules.turn(&mut starting, false, 2, 0, |_| Ok(()));
+        let _ = rules.turn(&mut starting, false, 2, 0, |_| Ok(()), |_| Ok(()));
         rules.new_window(0);
         rules.count_from(1);
         let mut side = unread_side(1);
         assert_eq!(
-            rules.turn(&mut side, false, 1, 10, |_| Ok(())).launch,
+            rules
+                .turn(&mut side, false, 1, 10, |_| Ok(()), |_| Ok(()))
+                .launch,
             Launch::Armed
         );
     }
@@ -881,7 +977,7 @@ mod tests {
             side
         });
         let asked_at = hub.store_generation();
-        let _ = rules.turn(&mut side, true, 0, 0, |_| Ok(()));
+        let _ = rules.turn(&mut side, true, 0, 0, |_| Ok(()), |_| Ok(()));
         rules.bound_passed(asked_at, false);
         hub.set_store_answer(StoreAnswer::ProfileBusy);
         side.apply(ToView::Store(
@@ -892,7 +988,7 @@ mod tests {
         side.apply(ToView::StartBusy(Some(StartBusy::Shown)))
             .expect("applied");
         // Chats, refused: a conversation opened before the press.
-        let _ = rules.turn(&mut side, false, 2, 100, |_| Ok(()));
+        let _ = rules.turn(&mut side, false, 2, 100, |_| Ok(()), |_| Ok(()));
         // Try again.
         rules.count_from(2);
         side.apply(ToView::StartBusy(Some(StartBusy::Starting)))
@@ -900,11 +996,18 @@ mod tests {
         side.apply(ToView::Held(held())).expect("applied");
         side.apply(ToView::Start(1)).expect("applied");
         side.apply(ToView::Running(true)).expect("applied");
-        let turned = rules.turn(&mut side, false, 2, 5_000, |_| Ok(()));
+        let turned = rules.turn(&mut side, false, 2, 5_000, |_| Ok(()), |_| Ok(()));
         assert!(turned.started);
         assert_eq!(turned.launch, Launch::Armed, "the bound from its success");
         read_empty(&mut side);
-        let _ = rules.turn(&mut side, false, 2, 5_000 + BOUND_MS - 1, |_| Ok(()));
+        let _ = rules.turn(
+            &mut side,
+            false,
+            2,
+            5_000 + BOUND_MS - 1,
+            |_| Ok(()),
+            |_| Ok(()),
+        );
         assert_eq!(
             side.side().model().connect_phase(),
             ConnectPhase::Open,
