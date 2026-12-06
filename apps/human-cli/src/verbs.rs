@@ -1392,9 +1392,13 @@ fn next_walk<B: interweave_human_transport_client::SessionBinding, A: AdminBindi
 /// is not yet accepted, or when listen ends. Rows this run's input lines
 /// made are held here, each until it is terminal or its cancel is answered.
 struct Unpending {
-    /// Where the model holds it: its status is read there.
-    conversation: ConversationKey,
-    /// Its item, once the model holds it.
+    /// Its status as last reported: the model's when its send was
+    /// answered, then each outbound event's of its row, noted before the
+    /// step's problems are looked at ([`note_statuses`]). Kept here rather
+    /// than read from the model, which rebuilds the whole conversation to
+    /// show one row, and would every turn for every held row.
+    status: Option<OutboundStatus>,
+    /// Its item, once the model holds it: its cancel is offered there.
     item: Option<ItemKey>,
     /// The line's `ref`, which a refused cancel's `failed` line names.
     reference: serde_json::Value,
@@ -1422,17 +1426,18 @@ fn unpending_failed(row: RowId, reference: &serde_json::Value, reason: &str, jso
     }
 }
 
-/// The status the model shows `u`'s row in, if it holds the row.
-fn unpending_status<B: interweave_human_transport_client::SessionBinding, A: AdminBinding>(
-    s: &Session<B, A>,
-    u: &Unpending,
-) -> Option<ItemStatus> {
-    let item = u.item?;
-    s.model()
-        .messages(&u.conversation)
-        .into_iter()
-        .find(|m| m.key == item)
-        .map(|m| m.status)
+/// Each held `"pending": false` row's status, as `updates` report it: noted
+/// before the step's problems are said, so a cancel refused because the
+/// send was accepted in that step is told apart by the status it was
+/// accepted with.
+fn note_statuses(updates: &[Update], unpending: &mut Unpendings) {
+    for update in updates {
+        if let Update::Client(ClientEvent::Outbound(o)) = update
+            && let Some(u) = unpending.get_mut(&o.row)
+        {
+            u.status = Some(o.status.clone());
+        }
+    }
 }
 
 /// Ask the cancel of each held `"pending": false` row that is due --
@@ -1452,21 +1457,21 @@ fn ask_cancels<B: interweave_human_transport_client::SessionBinding, A: AdminBin
     let mut cancels: Vec<ViewEvent> = Vec::new();
     let mut gone: Vec<RowId> = Vec::new();
     for (row, u) in unpending.iter_mut().filter(|(_, u)| !u.asked) {
-        if u.item.is_none() {
-            u.item = s.model().item_named(&format!("p{}", row.get()));
-        }
-        let due = match unpending_status(s, u) {
-            Some(ItemStatus::Outbound(o)) if o.is_terminal() => {
+        let due = match &u.status {
+            Some(o) if o.is_terminal() => {
                 gone.push(*row);
                 continue;
             }
-            Some(ItemStatus::Outbound(OutboundStatus::NeedsAttention { .. })) => true,
+            Some(OutboundStatus::NeedsAttention { .. }) => true,
             _ => at_end || now >= u.deadline,
         };
         if !due {
             continue;
         }
         u.asked = true;
+        if u.item.is_none() {
+            u.item = s.model().item_named(&format!("p{}", row.get()));
+        }
         let cancel = u.item.and_then(|item| {
             s.model()
                 .actions(item)
@@ -1500,8 +1505,7 @@ fn ask_cancels<B: interweave_human_transport_client::SessionBinding, A: AdminBin
 /// cancel is not asked again -- and the line that says so, or none when
 /// the transport accepted it meanwhile, which its `accepted` line says.
 /// Any other problem is handed back.
-fn refused_cancel<B: interweave_human_transport_client::SessionBinding, A: AdminBinding>(
-    s: &Session<B, A>,
+fn refused_cancel(
     unpending: &mut Unpendings,
     problem: Problem,
     json: bool,
@@ -1521,10 +1525,8 @@ fn refused_cancel<B: interweave_human_transport_client::SessionBinding, A: Admin
         return Err(problem);
     };
     if matches!(
-        unpending_status(s, &u),
-        Some(ItemStatus::Outbound(
-            OutboundStatus::Accepted { .. } | OutboundStatus::Published
-        ))
+        u.status,
+        Some(OutboundStatus::Accepted { .. } | OutboundStatus::Published)
     ) {
         return Ok(None);
     }
@@ -1571,14 +1573,20 @@ pub(crate) async fn listen<
         // Whatever ended listen, stdout failing included: the lines are
         // best effort, the cancels are not.
         let mut lines = Vec::new();
+        // What a turn ended by stdout left untaken is noted first: the
+        // cancels are asked by the statuses it reports, and the next step
+        // drops it.
+        note_statuses(&s.take_updates(), &mut unpending);
         ask_cancels(s, &mut unpending, true, json, &mut lines);
         s.step().await;
+        let updates = s.take_updates();
+        note_statuses(&updates, &mut unpending);
         for problem in s.side().take_problems() {
-            if let Ok(Some(line)) = refused_cancel(s, &mut unpending, problem, json) {
+            if let Ok(Some(line)) = refused_cancel(&mut unpending, problem, json) {
                 lines.push(line);
             }
         }
-        for update in s.take_updates() {
+        for update in updates {
             let Update::Client(ClientEvent::Outbound(o)) = &update else {
                 continue;
             };
@@ -1622,7 +1630,7 @@ fn say_problems<B: interweave_human_transport_client::SessionBinding, A: AdminBi
         // its line's `ref` whatever the filter, since the program waits
         // on that send
         // (`a_no_pending_input_send_whose_cancel_the_store_refuses_fails_with_its_ref`).
-        let problem = match refused_cancel(s, unpending, problem, json) {
+        let problem = match refused_cancel(unpending, problem, json) {
             Ok(line) => {
                 if let Some(line) = line
                     && !put(out, &line)?
@@ -1726,8 +1734,8 @@ async fn listen_turns<B: interweave_human_transport_client::SessionBinding, A: A
         std::collections::HashMap::new();
     // The input line whose send was issued and is not yet answered.
     let mut issued: Option<serde_json::Value> = None;
-    // Its conversation and wait when it was sent with `"pending": false`.
-    let mut issued_unpending: Option<(ConversationKey, Duration)> = None;
+    // Its wait when it was sent with `"pending": false`.
+    let mut issued_unpending: Option<Duration> = None;
     // The status and problem each answer printed, by row, until the row's
     // first outbound event: the facade reports the new row in the step
     // that answered it, and that report is the answer already printed, so
@@ -1762,6 +1770,7 @@ async fn listen_turns<B: interweave_human_transport_client::SessionBinding, A: A
         } else {
             None
         };
+        note_statuses(&updates, unpending);
         if !say_problems(s, unpending, &consumed, &filter, json, out)? {
             return Ok(());
         }
@@ -1831,15 +1840,14 @@ async fn listen_turns<B: interweave_human_transport_client::SessionBinding, A: A
                                 .map(|m| (c.key, m.status))
                         })
                     });
-                    if let Some((conversation, wait)) = issued_unpending.take() {
+                    if let Some(wait) = issued_unpending.take() {
                         unpending.insert(
                             *row,
                             Unpending {
-                                // Where the model holds it; the line's own
-                                // until it holds it.
-                                conversation: held
-                                    .as_ref()
-                                    .map_or(conversation, |(key, _)| key.clone()),
+                                status: match &held {
+                                    Some((_, ItemStatus::Outbound(o))) => Some(o.clone()),
+                                    _ => None,
+                                },
                                 item,
                                 reference: reference.clone(),
                                 deadline: Instant::now() + wait,
@@ -1999,7 +2007,7 @@ async fn listen_turns<B: interweave_human_transport_client::SessionBinding, A: A
                     }
                 }
                 Ok(send) => {
-                    issued_unpending = send.unpending.map(|wait| (send.conversation.clone(), wait));
+                    issued_unpending = send.unpending;
                     let (typed, pressed) = (send.conversation.clone(), send.conversation);
                     let draft = send.text;
                     s.will(move |_| vec![ViewEvent::DraftChanged { key: typed, draft }]);
@@ -2041,10 +2049,12 @@ async fn listen_turns<B: interweave_human_transport_client::SessionBinding, A: A
                     // `a_card_declined_as_listen_stops_is_said_declined`).
                     // The store's work is done: what fails to be written
                     // ends the saying, never the work.
+                    let updates = s.take_updates();
+                    note_statuses(&updates, unpending);
                     if !say_problems(s, unpending, &consumed, &filter, json, out)? {
                         return Ok(());
                     }
-                    for update in s.take_updates() {
+                    for update in updates {
                         let line = match &update {
                             Update::CardResolved { row, .. } => consumed.declining.remove(row),
                             Update::Client(ClientEvent::Outbound(o)) if refs.contains_key(&o.row) => {
