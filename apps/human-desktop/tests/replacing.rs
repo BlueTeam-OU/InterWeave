@@ -267,6 +267,11 @@ const FIRST_NAME: &str = "Ada";
 /// the roster built as the desktop's `ipc.rs` builds it, cleaning and
 /// replacing the first identity.
 fn first_alone() -> Desk {
+    first_alone_over(StoreOptions::default())
+}
+
+/// [`first_alone`] over a store opened with `options`.
+fn first_alone_over(options: StoreOptions) -> Desk {
     let device = Device::new(0);
     device
         .open(StoreOptions::default())
@@ -286,7 +291,14 @@ fn first_alone() -> Desk {
         first.default = true;
         s.listed = vec![first];
     });
-    let roster = device.roster(Some(human())).cleaning().replacing_first();
+    let roster = device
+        .roster_with(
+            device.open(options),
+            Some(human()),
+            Arc::new(identity_key::FilesystemCustody),
+        )
+        .cleaning()
+        .replacing_first();
     Desk::over(device, roster, human(), 1)
 }
 
@@ -626,6 +638,80 @@ fn a_refusal_on_a_page_behind_the_front_shows_and_goes_with_the_page() {
         d.window().get_cards_page() == CardsPage::OwnCard && d.shows(text(UiText::KeyReplace))
     });
     assert_eq!(desk.window().get_own_key_refused().as_str(), "", "not kept");
+    assert!(desk.app.close(Duration::from_secs(10)));
+}
+
+impl Desk {
+    /// Your card from the app's menu: the first identity's own card page,
+    /// no page of Your identities over it, its block offering Replace.
+    fn your_card(&mut self) {
+        self.press(text(UiText::AppOptions));
+        self.until("the app's menu", |d| d.shows(text(UiText::OwnCardTitle)));
+        self.press(text(UiText::OwnCardTitle));
+        self.until("Your card, its block", |d| {
+            d.window().get_cards_page() == CardsPage::OwnCard && d.shows(text(UiText::KeyReplace))
+        });
+    }
+
+    /// How many lines this desk logged as `class`.
+    fn logged_times(class: &str) -> usize {
+        lines().iter().filter(|l| *l == class).count()
+    }
+}
+
+/// Identity-key §5.4 ("Refused before step 1": nothing is stored, so a
+/// reopened page does not show it) and acceptance 44's last bullet, on
+/// the page Your card opens with one identity held, its key missing and
+/// the store degraded: Replace confirmed there is refused, the line shown
+/// and focused; Back, then Your card again -- no line. Refused again
+/// while the person is on Chats (a press sent by the test's seam), Your
+/// card opened afterwards shows no line either. Mutations: ui-model's
+/// `shown_page` taking the front's card as shown with no page open -- the
+/// line drawn on Your card opened again; ui-slint's `tell_own_card` not
+/// telling the page -- no line drawn on Your card at all.
+#[test]
+fn a_refusal_on_your_card_is_gone_when_your_card_opens_again() {
+    use interweave_human_app_core::IdentityAct;
+    let mut desk = first_alone_over(StoreOptions { max_pages: Some(1) });
+    desk.your_card();
+    desk.until("the store degraded", |_| logged("session storage degraded"));
+    desk.confirm_replace();
+    desk.until_refused(&refused_line(FIRST_NAME, false));
+    let refused = "identity: replace refused, nothing changed";
+    assert_eq!(Desk::logged_times(refused), 1);
+
+    assert!(desk.window().invoke_handle_back(), "Back taken");
+    desk.until("Your card left", |d| {
+        d.window().get_cards_page() != CardsPage::OwnCard
+    });
+    desk.your_card();
+    desk.turn();
+    assert_eq!(
+        desk.window().get_own_key_refused().as_str(),
+        "",
+        "not on Your card opened again"
+    );
+
+    // Refused while Your card is not open.
+    assert!(desk.window().invoke_handle_back(), "Back taken");
+    desk.until("Your card left", |d| {
+        d.window().get_cards_page() != CardsPage::OwnCard
+    });
+    desk.app
+        .side_mut()
+        .send_change_for_test(IdentityAct::Replace {
+            identity: human(),
+            told: 0,
+        });
+    desk.turn();
+    desk.until("refused again", |_| Desk::logged_times(refused) == 2);
+    desk.your_card();
+    desk.turn();
+    assert_eq!(
+        desk.window().get_own_key_refused().as_str(),
+        "",
+        "none kept for Your card closed"
+    );
     assert!(desk.app.close(Duration::from_secs(10)));
 }
 
