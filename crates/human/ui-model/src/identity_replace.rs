@@ -2338,10 +2338,13 @@ mod tests {
     /// none beside `KeyReplacing` after the confirm), until the block
     /// shows another state (a settle told), or until the page is left;
     /// nothing keeps it, so the page opened again does not show it. The
-    /// same standing told again changes nothing. Mutations: the press not
-    /// clearing it; a told standing not clearing it; the page's leaving
-    /// not clearing it (`ClosePage`, `CloseIdentities` and the check after
-    /// each act) -- the page opened again shows it.
+    /// same standing told again changes nothing. The page left is a page
+    /// behind the front or the front's own row page alike: with no page
+    /// open, the front's card is not shown either. Mutations: the press
+    /// not clearing it; a told standing not clearing it; the page's
+    /// leaving not clearing it (the check after each act) or
+    /// `shown_page` taking the front's card as shown with no page open --
+    /// the page opened again shows it.
     #[test]
     fn a_refusal_line_goes_with_the_next_press_a_standing_or_the_page() {
         let shown = |m: &mut Identities| {
@@ -2389,6 +2392,26 @@ mod tests {
         act(&mut m, IdentityIntent::CloseIdentities);
         page_of(&mut m, "b");
         assert_eq!(refused_line(&m, "b"), None);
+
+        // The same on the front's own row page, which no longer shows
+        // once left though its identity stays in front.
+        let lost_a = || model(&["a", "b"], &[("a", KeyProblem::Missing)]);
+        let shown_a = |m: &mut Identities| {
+            page_of(m, "a");
+            m.replace_refused(&key("a"), false);
+            assert!(refused_line(m, "a").is_some(), "control: shown on a");
+        };
+        let mut m = lost_a();
+        shown_a(&mut m);
+        act(&mut m, IdentityIntent::ClosePage);
+        act(&mut m, IdentityIntent::OpenRow(key("a")));
+        assert_eq!(m.identity_page().map(|p| p.key), Some(key("a")));
+        assert_eq!(refused_line(&m, "a"), None, "the front's page reopened");
+        let mut m = lost_a();
+        shown_a(&mut m);
+        act(&mut m, IdentityIntent::CloseIdentities);
+        page_of(&mut m, "a");
+        assert_eq!(refused_line(&m, "a"), None, "the list reopened on a");
     }
 
     /// §5.4 and acceptance 44's last bullet, on the front's own card page

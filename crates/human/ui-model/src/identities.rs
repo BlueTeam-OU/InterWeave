@@ -1533,7 +1533,6 @@ impl Identities {
                 self.list_open = false;
                 self.page = None;
                 self.change.replaced = None;
-                self.change.replace_refused = None;
                 self.change.opened_new_from = None;
                 FrontOutcome::Unchanged
             }
@@ -1553,9 +1552,10 @@ impl Identities {
             }
             IdentityIntent::ClosePage => {
                 // `KeyReplaced` is the page's until it is left (§5.4).
+                // `KeyReplaceRefused` goes with it after the act
+                // (`Self::keep_refused_on_its_page`).
                 if self.page.is_some() {
                     self.change.replaced = None;
-                    self.change.replace_refused = None;
                 }
                 // Back from the page Open {new} opened: the old identity's
                 // page again, focus on Open {new} (identity-key §8).
