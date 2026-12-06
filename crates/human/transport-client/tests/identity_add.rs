@@ -117,6 +117,8 @@ struct Script {
     refuse_reads: bool,
     /// Every platform key retire fails while this is set.
     refuse_retires: bool,
+    /// Connections closed rather than dropped.
+    closes: usize,
 }
 
 #[derive(Clone, Default)]
@@ -219,6 +221,13 @@ fn reply<T: Send + 'static>(reply: Reply<T>) -> impl Future<Output = T> + Send +
 impl AdminPort for ScriptedPort {
     fn port(&self) -> &LocalAdminPort {
         &self.port
+    }
+    /// Counted apart from the steps, which log a connection's end at its
+    /// drop whether it was closed or dropped.
+    fn close(self) -> impl Future<Output = Result<(), TransportError>> + Send {
+        self.log.with(|s| s.closes += 1);
+        drop(self);
+        std::future::ready(Ok(()))
     }
     fn leases(
         &self,
@@ -1747,8 +1756,9 @@ fn a_seed_the_form_asks_is_recorded_for_the_run_and_its_connection_closed() {
 
 /// A seed refused, a connection that does not open, and a seed not
 /// answered within [`ADD_WAIT_MS`] each leave the run unseeded; the
-/// unanswered one is waited for until the wait is out and then dropped,
-/// which closes its connection. Mutations: `poll` recording any end as
+/// unanswered one is waited for until the wait is out and then dropped
+/// with its connection, the budget keeping its place for the close wait.
+/// Mutations: `poll` recording any end as
 /// answered -- the flag is set; `Call::poll` waiting past the wait -- the
 /// ask never ends.
 #[test]
@@ -1867,4 +1877,32 @@ fn a_form_whose_key_file_is_gone_is_not_resumed() {
         )
         .is_none()
     );
+}
+
+/// Every connection a create opens -- the list before, the add, and the
+/// list after an unknown answer -- is closed, whether the add answered
+/// `Added` or failed. Mutation: `identity_add::add`'s close taken out (one
+/// connection fewer closed than opened).
+#[test]
+fn every_connection_a_create_opens_is_closed_answered_or_failed() {
+    for failed in [false, true] {
+        let mut device = Device::new();
+        if failed {
+            device.script(|s| s.adds.push_back(error(TransportError::Internal)));
+        }
+        let mut form = device.form();
+        let outcome = device.create(&mut form, "Anna", 0);
+        assert_eq!(
+            matches!(outcome, AddOutcome::Created { .. }),
+            !failed,
+            "{outcome:?}"
+        );
+        let opened = device.log.count(|s| matches!(s, Step::Opened(_)));
+        assert!(opened >= 2, "failed {failed}: the premise, an add sent");
+        assert_eq!(
+            device.log.with(|s| s.closes),
+            opened,
+            "failed {failed}: each connection closed"
+        );
+    }
 }

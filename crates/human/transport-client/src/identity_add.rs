@@ -13,10 +13,11 @@
 //!
 //! Every call to the daemon goes over an administrative connection of
 //! its own, holding `admin.endpoints` alone and opened for that one act,
-//! as a trust act's is (`trust.rs`), and closed when its answer is read.
+//! as a trust act's is (`trust.rs`), and closed once its answer is read,
+//! the answer kept the moment it arrives (`admin_call::Answering`).
 //! Calls are polled with the caller's clock and not awaited, as the
 //! advertise assertion is (`client.rs`): a call the daemon has not
-//! answered within [`ADD_WAIT_MS`](crate::ADD_WAIT_MS) is dropped, which closes its
+//! answered within [`ADD_WAIT_MS`](crate::ADD_WAIT_MS) is dropped with its
 //! connection, and read as no answer
 //! (`an_add_unanswered_for_the_wait_is_unknown_and_no_longer_waited_for`).
 //!
@@ -49,7 +50,7 @@ use interweave_profile_config::paths::ProfilePaths;
 use interweave_profile_config::{AliasError, EndpointAlias, MAX_ENDPOINTS};
 use interweave_transport_api::{EndpointId, TransportError};
 
-use crate::admin_call::{Answered, Call, Listing, Removing, list, remove};
+use crate::admin_call::{Answered, Answering, Call, Listing, Removing, list, remove};
 use crate::client::AssertingBinding;
 use crate::identity_remove::take_keys;
 use crate::trust::FirstSeed;
@@ -180,16 +181,20 @@ pub(crate) fn add<A: AssertingBinding>(
     now: u64,
 ) -> Call<Adding> {
     let binding = Arc::clone(binding);
-    Call::start(
-        async move {
-            let port = binding
+    Call::answering(
+        Answering::closing(|keep| async move {
+            let Ok(port) = binding
                 .admin(BTreeSet::from([AdminCapability::Endpoints]))
                 .await
-                .map_err(|_| AddFailure::NotSent)?;
-            port.add_endpoint(key, alias, kinds)
+            else {
+                return Some(Err(AddFailure::NotSent));
+            };
+            let answer = port
+                .add_endpoint(key, alias, kinds)
                 .await
-                .map_err(AddFailure::Error)
-        },
+                .map_err(AddFailure::Error);
+            keep.closing(port, answer).await
+        }),
         now,
     )
 }
@@ -537,8 +542,10 @@ impl<A: AssertingBinding> FormAdd<A> {
             Running::Before(mut call) => match call.poll(now) {
                 None => Next::Wait(Running::Before(call)),
                 Some(answer) => {
-                    // Dropped first: a call no longer waited for closes
-                    // its connection before the next one opens.
+                    // Dropped first, before the next call opens: an
+                    // answered call has closed its connection, or its
+                    // close still runs and is dropped here, the budget
+                    // keeping its place for the close wait.
                     drop(call);
                     self.before(answer, now, local)
                 }
@@ -546,8 +553,10 @@ impl<A: AssertingBinding> FormAdd<A> {
             Running::Adding(mut call, alias) => match call.poll(now) {
                 None => Next::Wait(Running::Adding(call, alias)),
                 Some(answer) => {
-                    // Dropped first: a call no longer waited for closes
-                    // its connection before the next one opens.
+                    // Dropped first, before the next call opens: an
+                    // answered call has closed its connection, or its
+                    // close still runs and is dropped here, the budget
+                    // keeping its place for the close wait.
                     drop(call);
                     self.added(&answer, alias, now, local)
                 }
@@ -555,8 +564,10 @@ impl<A: AssertingBinding> FormAdd<A> {
             Running::After(mut call) => match call.poll(now) {
                 None => Next::Wait(Running::After(call)),
                 Some(answer) => {
-                    // Dropped first: a call no longer waited for closes
-                    // its connection before the next one opens.
+                    // Dropped first, before the next call opens: an
+                    // answered call has closed its connection, or its
+                    // close still runs and is dropped here, the budget
+                    // keeping its place for the close wait.
                     drop(call);
                     self.after(answer, local)
                 }
@@ -564,8 +575,10 @@ impl<A: AssertingBinding> FormAdd<A> {
             Running::Finishing(mut call) => match call.poll(now) {
                 None => Next::Wait(Running::Finishing(call)),
                 Some(answer) => {
-                    // Dropped first: a call no longer waited for closes
-                    // its connection before the next one opens.
+                    // Dropped first, before the next call opens: an
+                    // answered call has closed its connection, or its
+                    // close still runs and is dropped here, the budget
+                    // keeping its place for the close wait.
                     drop(call);
                     self.finished(answer, local)
                 }
@@ -1080,7 +1093,8 @@ impl<A: AssertingBinding> Settle<A> {
 /// one itself, on an administrative connection of its own holding
 /// `admin.trust` alone, as a trust act's is (`trust.rs`). Polled with the
 /// caller's clock and never awaited: unanswered within [`ADD_WAIT_MS`](crate::ADD_WAIT_MS),
-/// the call is dropped, which closes its connection. An answer --
+/// the call is dropped with its connection; answered, it closes its
+/// connection before the answer is read. An answer --
 /// `seeded` or `present` -- is recorded in the run's one flag
 /// ([`FirstSeed::answered`]), which every clone reads; anything else
 /// leaves it as it was
@@ -1098,16 +1112,17 @@ impl SeedAsk {
     pub fn new<A: AssertingBinding>(binding: &Arc<A>, seed: &FirstSeed, now: u64) -> Self {
         let binding = Arc::clone(binding);
         let first = seed.first().clone();
-        let call = Call::start(
-            async move {
+        let call = Call::answering(
+            Answering::closing(|keep| async move {
                 let Ok(port) = binding
                     .admin(BTreeSet::from([AdminCapability::Trust]))
                     .await
                 else {
-                    return false;
+                    return Some(false);
                 };
-                port.seed_endpoint_trust(first).await.is_ok()
-            },
+                let answer = port.seed_endpoint_trust(first).await.is_ok();
+                keep.closing(port, answer).await
+            }),
             now,
         );
         Self {
@@ -1127,7 +1142,8 @@ impl SeedAsk {
             Answered::Answer(answered) => answered,
             Answered::NoAnswer => false,
         };
-        // Dropped first: the connection closes as the ask ends.
+        // Dropped first: an answered ask closed its connection already, or at the bound its close still running is dropped
+        // with it; an unanswered one is dropped with its connection.
         self.call = None;
         if answered {
             self.seed.answer();

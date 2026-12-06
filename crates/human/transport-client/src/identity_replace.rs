@@ -33,7 +33,8 @@
 //!
 //! Every call is polled with the caller's clock and not awaited, as
 //! the add's are: one unanswered within [`ADD_WAIT_MS`](crate::ADD_WAIT_MS)
-//! is dropped, which closes its connection.
+//! is dropped with its connection, and the call that ends a connection's
+//! use closes it before its answer is read.
 
 use std::collections::{BTreeSet, VecDeque};
 use std::marker::PhantomData;
@@ -47,7 +48,7 @@ use interweave_local_client_api::{
 use interweave_profile_config::endpoint_key;
 use interweave_transport_api::{EndpointId, TransportError, TransportIdentity};
 
-use crate::admin_call::{Answered, Call, Listing, Removing, list, remove};
+use crate::admin_call::{Answered, Answering, Call, Listing, Removing, list, remove};
 use crate::client::AssertingBinding;
 use crate::identity_add::{Adding, AliasRule, Local, Seen, add, aliases_in_use, seen};
 use crate::identity_remove::take_keys;
@@ -277,8 +278,10 @@ impl<A: AssertingBinding> Replace<A> {
             Stage::Listing { mut call, settling } => match call.poll(now) {
                 None => Next::Wait(Stage::Listing { call, settling }),
                 Some(answer) => {
-                    // Dropped first: a call no longer waited for closes
-                    // its connection before the next one opens.
+                    // Dropped first, before the next call opens: an
+                    // answered call has closed its connection, or its
+                    // close still runs and is dropped here, the budget
+                    // keeping its place for the close wait.
                     drop(call);
                     self.listed(answer, settling, now, local)
                 }
@@ -478,8 +481,18 @@ pub enum CopyStop {
     NoAnswer,
 }
 
-type Planned<P> = Result<(IdentityTrustPort<P>, VecDeque<TransportIdentity>), TransportError>;
-type Wrote<P> = (IdentityTrustPort<P>, Result<TrustChange, TransportError>);
+/// The plan, with the connection held for the first write; `None` when
+/// none is left to write, the connection closed in the stage. A read
+/// that failed closed it too.
+type Planned<P> =
+    Result<(Option<IdentityTrustPort<P>>, VecDeque<TransportIdentity>), TransportError>;
+/// A write's answer, with the connection held for the next write; `None`
+/// when the copy ends with this answer -- the last peer written, or
+/// anything but `Set` -- the connection closed in the stage.
+type Wrote<P> = (
+    Option<IdentityTrustPort<P>>,
+    Result<TrustChange, TransportError>,
+);
 
 enum CopyStage<P> {
     Reading(Call<Planned<P>>),
@@ -497,7 +510,9 @@ enum CopyStage<P> {
 /// twice (`a_copy_run_again_writes_only_the_peers_not_yet_held`).
 ///
 /// Each call has its own wait from when it is sent, so a long copy is
-/// not cut by the time its earlier writes took.
+/// not cut by the time its earlier writes took. The stage the copy ends
+/// with closes the connection before it answers; a stage dropped at its
+/// wait drops it.
 pub struct TrustCopy<A: AssertingBinding> {
     stage: Option<CopyStage<A::Admin>>,
     copied: usize,
@@ -520,23 +535,35 @@ impl<A: AssertingBinding> TrustCopy<A> {
         now: u64,
     ) -> Self {
         let binding = Arc::clone(binding);
-        let plan = async move {
-            let port = IdentityTrustPort::open(&*binding, old, seed.as_ref()).await?;
+        let plan = Answering::closing(|keep| async move {
+            let port = match IdentityTrustPort::open(&*binding, old, seed.as_ref()).await {
+                Ok(port) => port,
+                Err(e) => return Some(Err(e)),
+            };
             let (port, from) = port.read_held().await;
-            let from = from?;
+            let from = match from {
+                Ok(from) => from,
+                Err(e) => return keep.then(Err(e), port.close()).await,
+            };
             let (port, to) = port.rebind(new).read_held().await;
-            let to = to?;
+            let to = match to {
+                Ok(to) => to,
+                Err(e) => return keep.then(Err(e), port.close()).await,
+            };
             let held: BTreeSet<TransportIdentity> = to.both.into_iter().map(|r| r.peer).collect();
-            let left = from
+            let left: VecDeque<TransportIdentity> = from
                 .both
                 .into_iter()
                 .map(|r| r.peer)
                 .filter(|peer| !held.contains(peer))
                 .collect();
-            Ok((port, left))
-        };
+            if left.is_empty() {
+                return keep.then(Ok((None, left)), port.close()).await;
+            }
+            Some(Ok((Some(port), left)))
+        });
         Self {
-            stage: Some(CopyStage::Reading(Call::start(plan, now))),
+            stage: Some(CopyStage::Reading(Call::answering(plan, now))),
             copied: 0,
             binding: PhantomData,
             observer: None,
@@ -604,22 +631,39 @@ impl<A: AssertingBinding> TrustCopy<A> {
         }
     }
 
-    /// The next peer's write, or the end once none is left.
+    /// The next peer's write, or the end once none is left. The write
+    /// closes the connection when the copy ends with its answer: it was
+    /// the last peer, or the answer is not `Set`.
     fn next(
         &mut self,
-        port: IdentityTrustPort<A::Admin>,
+        port: Option<IdentityTrustPort<A::Admin>>,
         mut left: VecDeque<TransportIdentity>,
         now: u64,
     ) -> Option<CopyEnd> {
-        let Some(peer) = left.pop_front() else {
-            return Some(CopyEnd::Copied {
-                copied: self.copied,
-            });
+        let (port, peer) = match (port, left.pop_front()) {
+            (_, None) => {
+                return Some(CopyEnd::Copied {
+                    copied: self.copied,
+                });
+            }
+            (Some(port), Some(peer)) => (port, peer),
+            // Not reached: a stage closes the connection only when the
+            // copy ends with its answer, so a peer left has a connection
+            // (a copy of several peers stops here otherwise:
+            // `the_copy_writes_the_peers_both_old_lists_hold_in_the_inbound_order_on_one_connection`).
+            (None, Some(_)) => {
+                return Some(self.stopped(CopyStop::Error(TransportError::Internal)));
+            }
         };
-        self.stage = Some(CopyStage::Writing(
-            Call::start(port.set(peer, true), now),
-            left,
-        ));
+        let last = left.is_empty();
+        let write = Answering::closing(|keep| async move {
+            let (port, answer) = port.set(peer, true).await;
+            if last || !matches!(answer, Ok(TrustChange::Set)) {
+                return keep.then((None, answer), port.close()).await;
+            }
+            Some((Some(port), answer))
+        });
+        self.stage = Some(CopyStage::Writing(Call::answering(write, now), left));
         None
     }
 
@@ -721,19 +765,24 @@ impl ReadingOthers {
         now: u64,
     ) -> Self {
         let binding = Arc::clone(binding);
-        let read = async move {
+        let read = Answering::closing(|keep| async move {
             let mut others = others.into_iter();
             let Some((endpoint, first)) = others.next() else {
-                return Some(Vec::new());
+                return Some(Some(Vec::new()));
             };
-            let mut port = IdentityTrustPort::open(&*binding, endpoint.clone(), seed.as_ref())
-                .await
-                .ok()?;
+            let Ok(mut port) =
+                IdentityTrustPort::open(&*binding, endpoint.clone(), seed.as_ref()).await
+            else {
+                return Some(None);
+            };
             let mut read = Vec::new();
             let mut at = Some((endpoint, first));
             while let Some((endpoint, first)) = at.take() {
                 let (back, held) = port.rebind(endpoint.clone()).read_held().await;
-                let held = held.ok()?;
+                port = back;
+                let Ok(held) = held else {
+                    return keep.then(None, port.close()).await;
+                };
                 read.push(OtherIdentity {
                     endpoint,
                     first,
@@ -741,13 +790,12 @@ impl ReadingOthers {
                     outbound: held.outbound,
                     trusted: held.both.len(),
                 });
-                port = back;
                 at = others.next();
             }
-            Some(read)
-        };
+            keep.then(Some(read), port.close()).await
+        });
         Self {
-            call: Some(Call::start(read, now)),
+            call: Some(Call::answering(read, now)),
         }
     }
 
@@ -755,7 +803,8 @@ impl ReadingOthers {
     /// or `None` while it is waited for (and once it ended).
     pub fn poll(&mut self, now: u64) -> Option<Option<Vec<OtherIdentity>>> {
         let answer = self.call.as_mut()?.poll(now)?;
-        // Dropped first: the connection closes as the read ends.
+        // Dropped first: an answered read closed its connection already, or at the bound its close still running is dropped
+        // with it; an unanswered one is dropped with its connection.
         self.call = None;
         Some(match answer {
             Answered::Answer(read) => read,

@@ -26,11 +26,13 @@
 //!   send and not before the close.
 //!
 //! The remove and the list read back after it go each on an
-//! administrative connection of its own, holding `admin.endpoints` alone,
-//! polled with the caller's clock and not awaited, as the add's calls are
+//! administrative connection of its own, holding `admin.endpoints` alone
+//! and closed after its answer, which is kept the moment it arrives
+//! (`admin_call::Answering`), polled
+//! with the caller's clock and not awaited, as the add's calls are
 //! (`identity_add.rs`): a call unanswered within
-//! [`ADD_WAIT_MS`](crate::ADD_WAIT_MS) is dropped, which closes its
-//! connection, and read as a lost answer
+//! [`ADD_WAIT_MS`](crate::ADD_WAIT_MS) is dropped with its connection,
+//! and read as a lost answer
 //! (`a_remove_unanswered_for_the_wait_is_dropped_and_read_back`).
 
 use std::sync::Arc;

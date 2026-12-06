@@ -13,7 +13,10 @@
 //! from its start, across all its stages: a daemon stopped with its
 //! socket open, which takes a call and never answers, ends the act at the
 //! first poll at or past it, and dropping the act -- at the bound, or by
-//! its holder -- drops its connection (`tests/silent_settings.rs`:
+//! its holder -- drops its connection, whose budget slot is then kept for
+//! the budget's close wait (`admin_budget.rs`); an act that ends with an
+//! answer closes its connection in the stage that answers, before the
+//! answer is read (`tests/silent_settings.rs`:
 //! `a_trust_read_never_answered_holds_no_poll_and_is_unavailable_at_its_bound`,
 //! `an_act_dropped_while_waited_for_drops_its_connection`). In the trust
 //! read and the changes, a stage that answers at or past the bound starts
@@ -44,12 +47,12 @@ use interweave_human_client_api::{
     AddressAnswer, AddressChangeFailure, AddressList, AddressOutcome, AddressProblem, PeerAddress,
     ShowAddresses, TrustProblem, TrustSetFailure,
 };
-use interweave_local_client_api::{AdminCapability, AdminPort as _, TrustChange, TrustedPeer};
+use interweave_local_client_api::{AdminCapability, AdminPort, TrustChange, TrustedPeer};
 use interweave_transport_api::{EndpointId, TransportError, TransportIdentity};
 
 use std::collections::BTreeSet;
 
-use crate::admin_call::{ADD_WAIT_MS, Answered, Call};
+use crate::admin_call::{ADD_WAIT_MS, Answered, Answering, Call};
 use crate::client::{
     AssertingBinding, added_with_peer, address_list, change_failure, line_outcome, lines_outcome,
     own_address_list, trust_set_answer,
@@ -63,16 +66,26 @@ type Boxed<T> = Pin<Box<dyn Future<Output = T> + Send>>;
 type Rows = Result<Vec<TrustedPeer>, TransportError>;
 
 /// A trust set's change, answered, and the read-back on the same
-/// connection, not yet asked: dropped unpolled when the change is not
-/// read back, which closes the connection.
-type TrustSetAnswered = (Result<TrustChange, TransportError>, Boxed<Rows>);
+/// connection, not yet asked. A change that was not made closed the
+/// connection in its stage, and its read-back is never asked
+/// ([`not_read_back`]); one made at the bound is dropped unpolled, the
+/// connection with it.
+type TrustSetAnswered = (Result<TrustChange, TransportError>, Answering<Rows>);
 
 /// The list read back after an address change.
 type Listed = Result<AddressList, AddressProblem>;
 
 /// An address change, answered, and the read-back on the same
-/// connection, not yet asked.
-type AddressChanged = (Result<AddressOutcome, TransportError>, Boxed<Listed>);
+/// connection, not yet asked, as [`TrustSetAnswered`] is.
+type AddressChanged = (Result<AddressOutcome, TransportError>, Answering<Listed>);
+
+/// The read-back of a change that failed, which closed its connection:
+/// never asked, since the act ends with the change's failure
+/// ([`SettingTrust::poll`], [`ChangingAddresses::poll`];
+/// `a_change_not_made_asks_no_read_back`), and `Internal` were it asked.
+fn not_read_back<T: Send + 'static, E: Send + 'static>(internal: E) -> Answering<Result<T, E>> {
+    Answering::plain(std::future::ready(Err(internal)))
+}
 
 /// What an address change asks.
 pub(crate) enum AddressAsk {
@@ -87,6 +100,10 @@ pub(crate) enum AddressAsk {
 /// What starts the acts: made by the client's constructor, where the
 /// administrative binding is known to be shareable, so the client's
 /// methods that start them ask no more of their binding than the rest.
+/// A stage that closes the connection keeps its answer before the close
+/// (`admin_call::Answering`), so a slow close never turns an answer the
+/// act has into none at its bound
+/// (`a_call_answered_before_its_bound_whose_close_never_answers_is_its_answer`).
 pub(crate) trait StartActs: Send + Sync {
     /// The identity's trust set read's first stage: the connection and the
     /// seed if given, handing over the read.
@@ -94,7 +111,7 @@ pub(crate) trait StartActs: Send + Sync {
         &self,
         endpoint: EndpointId,
         seed: Option<FirstSeed>,
-    ) -> Boxed<Result<Boxed<Rows>, TransportError>>;
+    ) -> Boxed<Result<Answering<Rows>, TransportError>>;
     /// A trust change's first stage: the connection and the seed, handing
     /// over the change.
     fn open_trust_set(
@@ -103,33 +120,50 @@ pub(crate) trait StartActs: Send + Sync {
         seed: Option<FirstSeed>,
         peer: TransportIdentity,
         allowed: bool,
-    ) -> Boxed<Result<Boxed<TrustSetAnswered>, TransportError>>;
+    ) -> Boxed<Result<Answering<TrustSetAnswered>, TransportError>>;
     /// The address list.
-    fn read_addresses(&self) -> Boxed<Listed>;
+    fn read_addresses(&self) -> Answering<Listed>;
     /// This device's own addresses.
-    fn read_own_addresses(&self) -> Boxed<Result<ShowAddresses, AddressProblem>>;
+    fn read_own_addresses(&self) -> Answering<Result<ShowAddresses, AddressProblem>>;
     /// An address change's first stage: the connection, handing over the
     /// change.
     fn open_address_change(
         &self,
         ask: AddressAsk,
-    ) -> Boxed<Result<Boxed<AddressChanged>, TransportError>>;
+    ) -> Boxed<Result<Answering<AddressChanged>, TransportError>>;
 }
 
 /// The acts over one shared administrative binding.
 pub(crate) struct Over<A>(pub(crate) Arc<A>);
+
+/// The identity's trust set read on `port`, then the port closed, the
+/// rows kept first.
+fn trust_read<P: AdminPort + Send + 'static>(port: IdentityTrustPort<P>) -> Answering<Rows> {
+    Answering::closing(|keep| async move {
+        let (port, rows) = port.read().await;
+        keep.then(rows, port.close()).await
+    })
+}
+
+/// The address list read on `port`, then the port closed, the list kept
+/// first.
+fn address_read<P: AdminPort + Send + 'static>(port: P) -> Answering<Listed> {
+    Answering::closing(|keep| async move {
+        let answer = port.bootstrap_addresses().await;
+        keep.closing(port, address_list(answer)).await
+    })
+}
 
 impl<A: AssertingBinding> StartActs for Over<A> {
     fn open_trust_read(
         &self,
         endpoint: EndpointId,
         seed: Option<FirstSeed>,
-    ) -> Boxed<Result<Boxed<Rows>, TransportError>> {
+    ) -> Boxed<Result<Answering<Rows>, TransportError>> {
         let binding = Arc::clone(&self.0);
         Box::pin(async move {
             let port = IdentityTrustPort::open(&*binding, endpoint, seed.as_ref()).await?;
-            let read: Boxed<Rows> = Box::pin(async move { port.read().await.1 });
-            Ok(read)
+            Ok(trust_read(port))
         })
     }
 
@@ -139,51 +173,61 @@ impl<A: AssertingBinding> StartActs for Over<A> {
         seed: Option<FirstSeed>,
         peer: TransportIdentity,
         allowed: bool,
-    ) -> Boxed<Result<Boxed<TrustSetAnswered>, TransportError>> {
+    ) -> Boxed<Result<Answering<TrustSetAnswered>, TransportError>> {
         let binding = Arc::clone(&self.0);
         Box::pin(async move {
             let port = IdentityTrustPort::open(&*binding, endpoint, seed.as_ref()).await?;
-            let set: Boxed<TrustSetAnswered> = Box::pin(async move {
+            Ok(Answering::closing(|keep| async move {
                 let (port, change) = port.set(peer, allowed).await;
-                let back: Boxed<Rows> = Box::pin(async move { port.read().await.1 });
-                (change, back)
-            });
-            Ok(set)
+                if trust_set_answer(change).is_err() {
+                    let failed = (change, not_read_back(TransportError::Internal));
+                    return keep.then(failed, port.close()).await;
+                }
+                Some((change, trust_read(port)))
+            }))
         })
     }
 
-    fn read_addresses(&self) -> Boxed<Listed> {
+    fn read_addresses(&self) -> Answering<Listed> {
         let binding = Arc::clone(&self.0);
-        Box::pin(async move {
-            let port = binding
+        Answering::closing(|keep| async move {
+            let port = match binding
                 .admin(BTreeSet::from([AdminCapability::Peers]))
                 .await
-                .map_err(classify_address)?;
-            address_list(port.bootstrap_addresses().await)
+            {
+                Ok(port) => port,
+                Err(e) => return Some(Err(classify_address(e))),
+            };
+            let answer = port.bootstrap_addresses().await;
+            keep.closing(port, address_list(answer)).await
         })
     }
 
-    fn read_own_addresses(&self) -> Boxed<Result<ShowAddresses, AddressProblem>> {
+    fn read_own_addresses(&self) -> Answering<Result<ShowAddresses, AddressProblem>> {
         let binding = Arc::clone(&self.0);
-        Box::pin(async move {
-            let port = binding
+        Answering::closing(|keep| async move {
+            let port = match binding
                 .admin(BTreeSet::from([AdminCapability::Peers]))
                 .await
-                .map_err(classify_address)?;
-            own_address_list(port.own_addresses().await)
+            {
+                Ok(port) => port,
+                Err(e) => return Some(Err(classify_address(e))),
+            };
+            let answer = port.own_addresses().await;
+            keep.closing(port, own_address_list(answer)).await
         })
     }
 
     fn open_address_change(
         &self,
         ask: AddressAsk,
-    ) -> Boxed<Result<Boxed<AddressChanged>, TransportError>> {
+    ) -> Boxed<Result<Answering<AddressChanged>, TransportError>> {
         let binding = Arc::clone(&self.0);
         Box::pin(async move {
             let port = binding
                 .admin(BTreeSet::from([AdminCapability::Peers]))
                 .await?;
-            let change: Boxed<AddressChanged> = Box::pin(async move {
+            Ok(Answering::closing(|keep| async move {
                 let outcome = match ask {
                     AddressAsk::AddOne(address) => {
                         let peer = PeerAddress::peer_of(&address);
@@ -200,11 +244,12 @@ impl<A: AssertingBinding> StartActs for Over<A> {
                         .await
                         .map(|change| line_outcome(&change)),
                 };
-                let back: Boxed<Listed> =
-                    Box::pin(async move { address_list(port.bootstrap_addresses().await) });
-                (outcome, back)
-            });
-            Ok(change)
+                if outcome.is_err() {
+                    let failed = (outcome, not_read_back(AddressProblem::Internal));
+                    return keep.closing(port, failed).await;
+                }
+                Some((outcome, address_read(port)))
+            }))
         })
     }
 }
@@ -217,7 +262,7 @@ fn out_of_time(since: u64, now: u64) -> bool {
 /// Where a trust read is.
 enum ReadStage {
     /// The connection opening, and the seed asked on it.
-    Opening(Call<Result<Boxed<Rows>, TransportError>>),
+    Opening(Call<Result<Answering<Rows>, TransportError>>),
     /// The read sent.
     Reading(Call<Rows>),
 }
@@ -227,7 +272,9 @@ enum ReadStage {
 pub struct ReadingTrust {
     /// When it started: both stages' wait is measured from here.
     since: u64,
-    /// `None` once the read has ended, which dropped its connection.
+    /// `None` once the read has ended: answered, its connection closed
+    /// in the stage that answered; at the bound, dropped, the budget
+    /// keeping its place for the close wait.
     stage: Option<ReadStage>,
 }
 
@@ -263,7 +310,8 @@ impl ReadingTrust {
                             return Some(Err(TrustProblem::Unavailable));
                         }
                         Answered::Answer(Ok(read)) => {
-                            self.stage = Some(ReadStage::Reading(Call::start(read, self.since)));
+                            self.stage =
+                                Some(ReadStage::Reading(Call::answering(read, self.since)));
                         }
                         Answered::Answer(Err(error)) => return Some(Err(classify_trust(error))),
                         Answered::NoAnswer => return Some(Err(TrustProblem::Unavailable)),
@@ -293,7 +341,7 @@ impl ReadingTrust {
 /// Where a trust change is.
 enum TrustStage {
     /// The connection opening, and the seed asked on it.
-    Opening(Call<Result<Boxed<TrustSetAnswered>, TransportError>>),
+    Opening(Call<Result<Answering<TrustSetAnswered>, TransportError>>),
     /// The change sent.
     Setting(Call<TrustSetAnswered>),
     /// The change made, the list read back.
@@ -342,7 +390,8 @@ impl SettingTrust {
                             return Some(Err(TrustSetFailure::NotMade(TrustProblem::Unavailable)));
                         }
                         Answered::Answer(Ok(set)) => {
-                            self.stage = Some(TrustStage::Setting(Call::start(set, self.since)));
+                            self.stage =
+                                Some(TrustStage::Setting(Call::answering(set, self.since)));
                         }
                         Answered::Answer(Err(error)) => {
                             return Some(Err(TrustSetFailure::NotMade(classify_trust(error))));
@@ -370,7 +419,7 @@ impl SettingTrust {
                                 )));
                             }
                             self.stage =
-                                Some(TrustStage::ReadingBack(Call::start(back, self.since)));
+                                Some(TrustStage::ReadingBack(Call::answering(back, self.since)));
                         }
                         // Sent and not answered: it may have reached the
                         // daemon.
@@ -416,7 +465,7 @@ pub struct ReadingAddresses {
 impl ReadingAddresses {
     pub(crate) fn start(starts: &dyn StartActs, now: u64) -> Self {
         Self {
-            call: Some(Call::start(starts.read_addresses(), now)),
+            call: Some(Call::answering(starts.read_addresses(), now)),
         }
     }
 
@@ -448,7 +497,7 @@ pub struct ReadingOwnAddresses {
 impl ReadingOwnAddresses {
     pub(crate) fn start(starts: &dyn StartActs, now: u64) -> Self {
         Self {
-            call: Some(Call::start(starts.read_own_addresses(), now)),
+            call: Some(Call::answering(starts.read_own_addresses(), now)),
         }
     }
 
@@ -473,7 +522,7 @@ impl ReadingOwnAddresses {
 /// Where an address change is.
 enum AddressStage {
     /// The connection opening.
-    Opening(Call<Result<Boxed<AddressChanged>, TransportError>>),
+    Opening(Call<Result<Answering<AddressChanged>, TransportError>>),
     /// The change sent.
     Changing(Call<AddressChanged>),
     /// The change answered, the list read back.
@@ -520,7 +569,7 @@ impl ChangingAddresses {
                         }
                         Answered::Answer(Ok(change)) => {
                             self.stage =
-                                Some(AddressStage::Changing(Call::start(change, self.since)));
+                                Some(AddressStage::Changing(Call::answering(change, self.since)));
                         }
                         Answered::Answer(Err(error)) => {
                             return Some(Err(AddressChangeFailure::NotMade(classify_address(
@@ -551,7 +600,7 @@ impl ChangingAddresses {
                         Answered::Answer((Ok(outcome), back)) => {
                             self.stage = Some(AddressStage::ReadingBack(
                                 outcome,
-                                Call::start(back, self.since),
+                                Call::answering(back, self.since),
                             ));
                         }
                         Answered::Answer((Err(error), _)) => {
