@@ -122,27 +122,38 @@ impl<T: Send + 'static> Call<T> {
     /// The answer once the future ends; at the bound, the answer kept if
     /// there is one -- its close still running, which dropping the call
     /// then drops, its slot kept for the budget's close wait -- and no
-    /// answer otherwise; `None` while it is still waited for.
+    /// answer otherwise ([`Answering::at_bound`]); `None` while it is
+    /// still waited for.
     pub(crate) fn poll(&mut self, now: u64) -> Option<Answered<T>> {
-        if let Some(answer) = self.answer.future.as_mut().now_or_never() {
-            return Some(
-                answer
-                    .or_else(|| self.take_kept())
-                    .map_or(Answered::NoAnswer, Answered::Answer),
-            );
+        if let Some(answered) = self.answer.poll_now() {
+            return Some(answered);
         }
-        if now.saturating_sub(self.since) < ADD_WAIT_MS {
-            return None;
-        }
+        (now.saturating_sub(self.since) >= ADD_WAIT_MS).then(|| self.answer.at_bound())
+    }
+}
+
+impl<T> Answering<T> {
+    /// What the future came to if it has ended: its answer, the one it
+    /// kept before its close, or -- a future that kept none -- no answer.
+    /// `None` while it runs.
+    pub(crate) fn poll_now(&mut self) -> Option<Answered<T>> {
+        let answer = self.future.as_mut().now_or_never()?;
         Some(
-            self.take_kept()
+            answer
+                .or_else(|| self.take_kept())
                 .map_or(Answered::NoAnswer, Answered::Answer),
         )
     }
 
+    /// What it came to at its holder's bound, while it still runs: the
+    /// answer it kept, its close still running, or no answer.
+    pub(crate) fn at_bound(&self) -> Answered<T> {
+        self.take_kept()
+            .map_or(Answered::NoAnswer, Answered::Answer)
+    }
+
     fn take_kept(&self) -> Option<T> {
-        self.answer
-            .kept
+        self.kept
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .take()

@@ -49,7 +49,7 @@ use interweave_transport_api::{
     TransportIdentity,
 };
 
-use crate::admin_call::closed;
+use crate::admin_call::{Answered, Answering, closed};
 use crate::backoff::{RECHECK, REOPEN, SEND};
 use crate::joins::{Channels, JoinError, JoinRefusal, JoinStarted, LeaveError, Membership};
 use crate::problem::{
@@ -223,10 +223,12 @@ type Landing = Result<(TerminalCause, Option<EndpointId>), TransportError>;
 type InFlight = Pin<Box<dyn Future<Output = (RowId, Landing)> + Send>>;
 
 /// One advertise assertion on its way: a short admin connection of its
-/// own, opened for it, asked `set_advertise(endpoint, false)`, and closed
-/// when the future ends. Owned, so a tick that finds it unanswered leaves
-/// it held and returns.
-type Asserting = Pin<Box<dyn Future<Output = Result<(), TransportError>> + Send>>;
+/// own, opened for it, asked `set_advertise(endpoint, false)`, its answer
+/// kept, then closed. Owned, so a tick that finds it unanswered leaves it
+/// held and returns; at [`OPEN_WAIT_MS`] the answer it kept is its answer,
+/// its close dropped mid-way
+/// (`an_assertion_answered_before_its_bound_whose_close_never_answers_is_its_answer`).
+type Asserting = Answering<Result<(), TransportError>>;
 
 /// Whether the client asserts an identity's `advertise: false` before
 /// each lease it takes (ADR-0061 decision 5). Set by the constructor and
@@ -246,16 +248,19 @@ enum Hiding {
 
 /// Assert `endpoint` unadvertised over a connection of its own holding
 /// `admin.endpoints` alone, never the standing status connection: the
-/// port is closed before the answer is given, whatever the close answers.
-async fn assert_hidden<A: AdminBinding>(
-    binding: &A,
-    endpoint: EndpointId,
-) -> Result<(), TransportError> {
-    let admin = binding
-        .admin(BTreeSet::from([AdminCapability::Endpoints]))
-        .await?;
-    let answer = admin.set_endpoint_advertise(endpoint, false).await;
-    closed(admin, answer).await
+/// answer kept, then the port closed, whatever the close answers.
+fn assert_hidden<A: AssertingBinding>(binding: Arc<A>, endpoint: EndpointId) -> Asserting {
+    Answering::closing(|keep| async move {
+        let admin = match binding
+            .admin(BTreeSet::from([AdminCapability::Endpoints]))
+            .await
+        {
+            Ok(admin) => admin,
+            Err(e) => return Some(Err(e)),
+        };
+        let answer = admin.set_endpoint_advertise(endpoint, false).await;
+        keep.closing(admin, answer).await
+    })
 }
 
 /// How often a healthy admin connection is asked for status.
@@ -636,7 +641,7 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
         let asserts = Arc::clone(&admin_binding);
         let hiding = Hiding::BeforeEveryLease(Box::new(move |endpoint| {
             let binding = Arc::clone(&asserts);
-            Box::pin(async move { assert_hidden(&*binding, endpoint).await })
+            assert_hidden(binding, endpoint)
         }));
         let read_status = status_reader(&admin_binding);
         let acts: Box<dyn StartActs> = Box::new(Over(Arc::clone(&admin_binding)));
@@ -1902,22 +1907,26 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
         // tick; only `Ok` reaches the open below
         // (`an_assertion_that_blocks_takes_no_lease_until_it_answers`).
         if let Some((_, since, asserting)) = self.asserting.as_mut() {
-            let Some(answer) = asserting.as_mut().now_or_never() else {
-                if now.saturating_sub(*since) >= OPEN_WAIT_MS {
-                    // Dropped, and its connection with it; the next
-                    // acquisition asserts again.
-                    self.asserting = None;
-                    let e = TransportError::Timeout;
-                    self.open_failed(e, classify_assertion(e), now);
-                }
-                return StoreFailed::No;
+            // At the bound, the answer it kept is its answer: a close that
+            // outlasts the bound does not undo it. Dropped then, with its
+            // connection; with no answer the next acquisition asserts
+            // again.
+            let answered = match asserting.poll_now() {
+                Some(answered) => answered,
+                None if now.saturating_sub(*since) >= OPEN_WAIT_MS => asserting.at_bound(),
+                None => return StoreFailed::No,
             };
             let Some((endpoint, _, _)) = self.asserting.take() else {
                 return StoreFailed::No;
             };
-            match answer {
-                Ok(()) => self.start_open(Some(endpoint), now),
-                Err(e) => {
+            match answered {
+                Answered::Answer(Ok(())) => self.start_open(Some(endpoint), now),
+                Answered::Answer(Err(e)) => {
+                    self.open_failed(e, classify_assertion(e), now);
+                    return StoreFailed::No;
+                }
+                Answered::NoAnswer => {
+                    let e = TransportError::Timeout;
                     self.open_failed(e, classify_assertion(e), now);
                     return StoreFailed::No;
                 }

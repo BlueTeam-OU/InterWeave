@@ -22,8 +22,8 @@ use futures::FutureExt as _;
 use interweave_human_store::{HumanStore, StoreOptions};
 use interweave_human_transport_client::{
     ADD_WAIT_MS, AdminBudget, BUDGET_WHEN_UNKNOWN, ClientConfig, Connectivity, CopyEnd,
-    DefaultChange, EnabledChange, EndpointsRead, FirstSeed, ReadingOthers, STATUS_WAIT_MS, SeedAsk,
-    TransportClient, TrustCopy, budget_for,
+    DefaultChange, EnabledChange, EndpointsRead, FirstSeed, OPEN_WAIT_MS, ReadingOthers,
+    STATUS_WAIT_MS, SeedAsk, SessionState, TransportClient, TrustCopy, budget_for,
 };
 use interweave_local_client_api::{
     AddressChange, AddressesChange, AdminBinding, AdminCapability, AdminPort, AdminStatus,
@@ -1314,4 +1314,40 @@ async fn a_call_answered_before_its_bound_whose_close_never_answers_is_its_answe
     let mut others = ReadingOthers::new(&binding, vec![(human(), true)], None, 0);
     assert_eq!(others.poll(0), None);
     assert!(matches!(others.poll(bound), Some(Some(read)) if read.len() == 1));
+}
+
+/// The advertise assertion the daemon answered `Ok`, whose close never
+/// answers, is waited for inside `OPEN_WAIT_MS` and is its `Ok` at the
+/// bound: the lease is taken then, not refused as a timeout. Mutation:
+/// the tick reading `NoAnswer` at the bound whatever the assertion kept
+/// (the session stays `Reconnecting`).
+#[tokio::test]
+async fn an_assertion_answered_before_its_bound_whose_close_never_answers_is_its_answer() {
+    let daemon = counting();
+    let never = Arc::new(tokio::sync::Notify::new());
+    *daemon.count.hold_close.lock().unwrap() = Some(Arc::clone(&never));
+    let mut client = client_over(&daemon);
+    client.tick(0).await;
+    assert!(
+        daemon.asked().contains(&endpoints()),
+        "the premise: the assertion was asked"
+    );
+    assert_eq!(
+        daemon.count.closes.load(Ordering::SeqCst),
+        1,
+        "the premise: its close was asked, and never answers"
+    );
+    client.tick(OPEN_WAIT_MS - 1).await;
+    assert!(
+        matches!(client.session_state(), SessionState::Reconnecting { .. }),
+        "still waited for inside the bound: {:?}",
+        client.session_state()
+    );
+    client.tick(OPEN_WAIT_MS).await;
+    client.tick(OPEN_WAIT_MS).await;
+    assert!(
+        matches!(client.session_state(), SessionState::Ready { .. }),
+        "the lease taken on the kept Ok: {:?}",
+        client.session_state()
+    );
 }
