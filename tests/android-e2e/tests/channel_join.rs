@@ -113,6 +113,8 @@ fn chats_menu_opens_on_join_a_channel_with_one_identity_and_with_two() {
     open_menu(&mut s);
     assert_eq!(s.focus(), "app-join", "two identities held");
 
+    // The menu is left open; a launch closes it before the Remove's steps.
+    passed(&s.launch(PATIENCE), &s);
     remove_added(&mut s, 1, &id);
     assert_eq!(disk(), before, "the phone is as it was found");
 }
@@ -419,8 +421,12 @@ fn padded(id: &str) -> String {
 
 /// The conversation rows Chats has, as the focus keys Tab visits on a
 /// full walk (`conversation:<handle>`), in order. Chats must be the page
-/// shown.
+/// shown. The walk starts on Chats' heading: a cycle ends only when focus
+/// comes back to where it started, which a start with no focus (`none`,
+/// after a launch) or on a closed page's key (`back-to-list`) never does
+/// (A40, 2026-12-06).
 fn chat_rows(s: &mut Screens) -> Vec<String> {
+    passed(&s.reach("conversations-heading"), s);
     let walked = s.tab_cycle(WALK);
     passed(&walked, s);
     cycle_of(&walked)
