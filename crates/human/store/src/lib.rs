@@ -61,7 +61,9 @@ pub use records::{
 };
 pub use schema::{REQUIRED_TABLES, SCHEMA_VERSION};
 pub use store::carry::Carried;
-pub use store::channel_joins::{CHANNEL_JOIN_CAP, ChannelJoin, JoinWritten, LeaveCounts, Left};
+pub use store::channel_joins::{
+    CHANNEL_JOIN_CAP, ChannelJoin, ChannelPending, JoinWritten, LeaveCounts, Left,
+};
 pub use store::contacts::{
     AcceptUndo, Accepted, AcceptedCard, CardStanding, Contact, ContactListing, ContactName,
     ContactRestored, ContactRoute, DeletedContact, KeyStanding, OwnCard, PhotoAccepted,

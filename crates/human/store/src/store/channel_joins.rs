@@ -40,6 +40,17 @@ pub struct LeaveCounts {
     pub pending: u64,
 }
 
+/// One pending outbound post to a channel, as a Leave's confirmation reads
+/// it ([`HumanStore::channel_pending`]): the row and whether an attempt
+/// was made, nothing of the post.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ChannelPending {
+    /// The pending outbound row.
+    pub row_id: RowId,
+    /// Whether the row records an attempt (`attempts > 0`).
+    pub attempted: bool,
+}
+
 /// What [`HumanStore::leave_channel`] did.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Left {
@@ -135,6 +146,20 @@ impl HumanStore {
     /// A storage error.
     pub fn leave_counts(&self, channel: &ChannelId) -> Result<LeaveCounts, StoreError> {
         self.lock().leave_counts(channel)
+    }
+
+    /// This handle's identity's pending posts to `channel`, in row order,
+    /// each its row and whether an attempt was made: what a Leave's
+    /// confirmation needs to say how many may have reached the channel.
+    /// No payload is read and no page bound applies, so the identity's
+    /// pending rows elsewhere -- in any number -- neither refuse nor
+    /// change the read
+    /// (`the_channels_pending_rows_are_its_own_and_unbounded_by_the_identitys_others`).
+    ///
+    /// # Errors
+    /// A storage error.
+    pub fn channel_pending(&self, channel: &ChannelId) -> Result<Vec<ChannelPending>, StoreError> {
+        self.lock().channel_pending(channel)
     }
 
     /// Leave `channel`: delete this identity's row of it and its pending
@@ -237,6 +262,24 @@ impl Core {
             kept: u64::try_from(kept).unwrap_or(0),
             pending: u64::try_from(pending).unwrap_or(0),
         })
+    }
+
+    pub(crate) fn channel_pending(
+        &self,
+        channel: &ChannelId,
+    ) -> Result<Vec<ChannelPending>, StoreError> {
+        let mut stmt = self.conn.prepare(
+            "SELECT row_id, attempts > 0 FROM pending_outbound
+              WHERE local_endpoint_id = ?1 AND channel_id = ?2
+              ORDER BY row_id",
+        )?;
+        let rows = stmt.query_map(params![self.identity.as_str(), channel.as_str()], |r| {
+            Ok(ChannelPending {
+                row_id: RowId::from_stored(r.get::<_, i64>(0)?),
+                attempted: r.get(1)?,
+            })
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
     }
 
     pub(crate) fn leave_channel(
