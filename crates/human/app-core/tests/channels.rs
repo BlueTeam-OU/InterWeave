@@ -782,6 +782,49 @@ async fn counts_that_cannot_be_read_refuse_the_leave() {
     assert_eq!(counted(&mut roster, &human(), &news).await, None);
 }
 
+/// The dialog's counts read the channel's own pending rows: beside more
+/// of the identity's pending rows elsewhere than one page of
+/// `pending_outbound` holds, they are read, the channel's attempted post
+/// counted as one that may have reached it. Mutations (as run): the
+/// counts read through `pending_outbound` again -- none is told; the
+/// stored attempt not read -- none may have reached.
+#[tokio::test]
+async fn the_leave_counts_are_read_beside_more_than_a_page_of_other_pending_rows() {
+    let device = Device::new(0);
+    let news = ch("news");
+    let other = ch("other");
+    {
+        let mut store = device.open(StoreOptions::default());
+        store.add_channel_join(&news, 1).expect("a row");
+        store.add_channel_join(&other, 1).expect("a row");
+    }
+    let attempted = {
+        let mut before = device.roster(None);
+        // Before any turn: no session, so none is attempted.
+        for now in 0..257 {
+            post(&mut before, &human(), &other, now).await;
+        }
+        let attempted = post(&mut before, &human(), &news, 300).await;
+        post(&mut before, &human(), &news, 301).await;
+        attempted
+    };
+    assert!(
+        matches!(
+            device.open(StoreOptions::default()).pending_outbound(),
+            Err(interweave_human_store::StoreError::TooManyRows { .. })
+        ),
+        "more than one page of pending rows"
+    );
+    // Attempted before this process: it may have reached the channel.
+    device
+        .open(StoreOptions::default())
+        .record_attempt(attempted, 302)
+        .expect("an attempt");
+    let mut roster = device.roster(None);
+    let counts = counted(&mut roster, &human(), &news).await.expect("read");
+    assert_eq!((counts.pending, counts.may_have_reached), (2, 1));
+}
+
 /// STATE.md, A 2026-12-05: a Leave that would cancel more posts than the
 /// person was told is refused with nothing changed. Mutation: the told
 /// count not carried -- done, the post cancelled.

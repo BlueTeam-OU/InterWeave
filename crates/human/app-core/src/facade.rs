@@ -1516,12 +1516,12 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
         }
         let store = self.client.store_mut();
         let counts = store.leave_counts(channel).ok()?;
-        let pending = store.pending_outbound().ok()?;
+        // The channel's own rows, payload-free: the identity's pending rows
+        // elsewhere, in any number, do not refuse the counts
+        // (`the_leave_counts_are_read_beside_more_than_a_page_of_other_pending_rows`).
+        let pending = store.channel_pending(channel).ok()?;
         let may_have_reached = pending
             .iter()
-            .filter(|p| {
-                matches!(&p.destination, interweave_human_store::OutboundDestination::Broadcast(c) if c == channel)
-            })
             .filter(|p| {
                 self.client.in_flight(p.row_id)
                     || match self.outbound.get(&p.row_id).map(|u| &u.status) {
@@ -1530,7 +1530,7 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
                             may_have_reached, ..
                         }) => *may_have_reached,
                         Some(_) => false,
-                        None => p.attempts > 0,
+                        None => p.attempted,
                     }
             })
             .count();
