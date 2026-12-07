@@ -523,13 +523,15 @@ Every swipe is a shortcut. Nothing is reachable only by a gesture.
   `UiText` keys even where a status label has the same words: a status
   label names a state, and a snackbar names what just happened.
 
-  **A post to a channel** has no one peer, so the texts above and the
+  **A post to a channel** has no single peer, so the texts above and the
   status labels that say "the peer" are wrong for it
   (language-culture-en's REPLY 01a24dee). Each has a channel form,
   chosen by the kind of conversation the post belongs to, not by its
   status alone: `labels.rs` picks a status label from `OutboundStatus`
-  alone today, so the choice is a change to the build. The texts are
-  language-culture-en's; the keys are proposals, the build's to name.
+  alone today, so choosing by the kind of conversation needs a change
+  to the build. The texts are
+  language-culture-en's; the keys are proposals, and the build chooses
+  the final ones.
 
   | where it is shown, in a channel's conversation | text | key (proposed) |
   |---|---|---|
@@ -661,7 +663,8 @@ passed.
      at once, so no status label shows in this run: the ui-model tests
      of the status label show that a channel post's cancelled and
      needs-attention labels with `may_have_reached` true are the
-     channel forms of §9, and a direct conversation's the peer forms.
+     channel forms of §9, and that a direct conversation's labels are
+     the peer forms.
 9. On a kind-C row, a drag left followed by killing the app before the
    snackbar closes: after restart the message is not pending, and this
    client never sends it again, even once a network is available.

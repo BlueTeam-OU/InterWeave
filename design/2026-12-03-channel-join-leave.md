@@ -22,9 +22,9 @@ QUESTION 01a2457e) are written where each applies. Revised again the
 same day for architect-cto's ruling of 2026-12-07 (their REPLY
 01a24df5, (a); STATE.md A 2026-12-07, on their supply branch and not
 yet on main): the two counts the dialog shows, not a list of posts,
-are what the person consents to, so where neither count is higher at
-the write, the Leave cancels the posts it finds, a post queued while
-the dialog was open included (§7.2).
+are what the person consents to, so if, at the write, neither count
+is higher than the dialog showed, the Leave cancels the posts it finds,
+including a post queued while the dialog was open (§7.2).
 
 Owner of the design: ux-designer. The words are language-culture-en's:
 §9 names each string, where it shows and what it must say, and the text
@@ -695,10 +695,10 @@ last bullet's.
   opens another page over the conversation, or in its place (one of
   the conversation's own controls, or the Chats menu in the wide
   layout), takes focus off Try again before the snackbar closes, so
-  neither F15 nor F16 applies to it: focus goes where that page's own
+  neither F15 nor F16 applies to that press: focus goes where that page's own
   rule sends it. Opening a notification while the snackbar shows is
-  not such a press, and where the open no longer shows the
-  conversation, focus goes where F17 says.
+  not such a press, and if opening the notification no longer shows
+  the conversation, focus goes where F17 says.
   If the stored join was
   deleted and the session's leave then fails, the person is told that
   the channel was left, which is true: the client commits a post of a
@@ -844,7 +844,7 @@ Identities §11's keys hold. Tab order:
 | F14 | Join of a stored join the session does not hold (§5.1, step 4) | the Try again at the end of `ChannelNotJoinedLine` in the conversation that opens | keyboard, with acceptance 11b |
 | F15 | a §7.3 "Leave failed" snackbar closes while its Try again has focus (timeout, swipe away, replaced, the app to the background) | the conversation's overflow button | keyboard, both layouts |
 | F16 | a §7.3 "Leave failed" snackbar closes because the conversation was closed while its Try again had focus | the conversation's row on the Chats list | keyboard, narrow layout, with focus on Try again: on Android, Back; on the desktop, Escape, which closes the conversation as the conversation's back arrow does (identities §11). The wide layout has no way to close the conversation (there is no back arrow, and Back in that layout closes the app's window, and the snackbar closes with it), so this case does not occur in the wide layout. On the desktop, Escape does not yet close a conversation in the narrow layout (Escape reaches the back action only on card pages), so the desktop check is blocked, not failed, until that Escape is built |
-| F17 | a notification is opened while a §7.3 "Leave failed" snackbar shows with focus on its Try again, and the open no longer shows the conversation (§7.3) | a notification of the identity in front whose open shows that identity's Chats: the conversation's row on the Chats list, as F16; of another identity: identities F18; the summary that shows the switcher: identities F19 (the lock-screen entry is opened only after the screen turned off, which closed the snackbar: F15). Where the open leaves the conversation shown, the snackbar does not close for it, and focus stays | keyboard, on Android, with focus on Try again: the notification shade pulled down (which is not the app going to the background, §7.3, so the snackbar stays) and a post arriving while it is down raises the notification, then opened. In the narrow layout: once a notification of the identity in front, once one of another identity, and once the summary with news in two identities (the switcher shown). In the wide layout, once a notification of the identity in front: where the conversation stays shown, the snackbar and focus stay. The desktop has no system notification (identities §9), so this case does not occur there until one is built |
+| F17 | a notification is opened while a §7.3 "Leave failed" snackbar shows with focus on its Try again, and opening it no longer shows the conversation (§7.3) | a notification of the identity in front, when opening the notification shows that identity's Chats: the conversation's row on the Chats list, as F16; a notification of another identity: identities F18; the summary that shows the switcher: identities F19 (the lock-screen entry is opened only after the screen turned off, which closed the snackbar: F15). Where the conversation stays shown, opening the notification does not close the snackbar, and focus stays on Try again | keyboard, on Android, with focus on Try again: the notification shade is pulled down (which is not the app going to the background, §7.3, so the snackbar stays), a post arrives while the shade is down and raises a notification, and that notification is then opened. In the narrow layout: once a notification of the identity in front, once one of another identity, and once the summary with news in two identities (the switcher shown). In the wide layout, one run with a notification of the identity in front: where the conversation stays shown, the snackbar and focus stay. The desktop has no system notification (identities §9), so this case does not occur there until a system notification is built |
 
 TalkBack does not reach the app yet (identities §11), so the TalkBack
 checks of these rows are blocked until it does. That is a
@@ -988,9 +988,9 @@ observable on the running build, on the desktop and on Android.
    once the pull request of that j230 is merged. In a fourth run, while
    the dialog is open and says 1 post under `LeavePendingMayHaveReached`
    and none under `LeavePending`, that post is sent (its attempt
-   confirmed, so it is no longer pending). Then the daemon is stopped,
-   so that B holds no session and nothing attempts a post, while the
-   dialog stays open (with no session held, deleting is the whole act,
+   is confirmed, so it is no longer pending). Then, while the dialog stays
+   open, the daemon is stopped, so that B holds no session and nothing
+   attempts a post (with no session held, deleting is the whole act,
    §7.3). A second post is added under B by the test build's hook, and
    Leave is chosen: the Leave goes ahead and shows `ConfirmLeft`, never
    `LeaveFailedMorePending`. The second post, which the dialog never
@@ -1005,22 +1005,23 @@ observable on the running build, on the desktop and on Android.
    `apps/human-cli/src/startup.rs`), and Android has no command line.
    The first and fourth runs, and F10's and F13's checks with a post
    added while the dialog is open, need a test build whose hook commits
-   a pending post of B to the channel while the dialog shows. That hook
-   is rust-ui-dev-02's to name. Until it exists, those runs are blocked,
-   not failed, and the store's tests of `leave_channel` show its answer
-   to each. On Android, the same runs and checks need more than that
+   a pending post of B to the channel while the dialog shows. Naming
+   that hook is rust-ui-dev-02's task. Until it exists, those runs are
+   blocked, not failed, and the store's tests of `leave_channel` show
+   its answer to each. On Android, the same runs and checks need more than that
    hook: stopping the app's service, the daemon's counterpart there,
-   ends what the window shows and refuses every command, a Leave
-   included (`human-client-android.md`, A 2026-10-27). There they need a
+   ends what the window shows and refuses every command, including a
+   Leave (`human-client-android.md`, A 2026-10-27). There they need a
    test build that also stops every attempt from a moment the test
-   chooses, the service still running: in the first run, before the
-   dialog opens; in the fourth, after the counted post is sent. They are
-   blocked until one exists, and that, too, is rust-ui-dev-02's to name.
+   chooses, while the service is still running: in the first run, before
+   the dialog opens; in the fourth, after the counted post is sent. Those
+   runs are blocked until such a build exists, and naming that build is also
+   rust-ui-dev-02's task.
    In those Android runs B's session stays held, so the session's leave
-   follows the delete (§7.3) where the desktop runs hold none; the
-   person sees the same, the dialog closing and `ConfirmLeft` or
-   `LeaveFailedMorePending` showing when the delete commits or is
-   refused.
+   follows the delete (§7.3); the desktop runs hold no session. The
+   person sees the same on both platforms: the dialog closes, and
+   `ConfirmLeft` or `LeaveFailedMorePending` shows when the delete
+   commits or is refused.
 9e. A pending post that may have reached the channel: with one post
    whose attempt was made and not confirmed, and one with no attempt,
    the dialog shows `LeavePending` with 1 and
