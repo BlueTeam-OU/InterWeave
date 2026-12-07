@@ -315,6 +315,14 @@ pub struct FacadeSide<B: interweave_human_transport_client::SessionBinding, A: A
     /// TEST BUILDS ONLY: the faults a test lays on the windowed reads.
     #[cfg(feature = "test-hooks")]
     faults: Option<std::sync::Arc<crate::test_hooks::StoreFaults>>,
+    /// TEST BUILDS ONLY: the posts a Leave's race committed where nothing
+    /// could be told ([`Self::change_alone`]), told by the next turn.
+    #[cfg(feature = "test-hooks")]
+    raced: Vec<Update>,
+    /// TEST BUILDS ONLY: the channel a `post-held` race posts to at the
+    /// first moment the attempts are held.
+    #[cfg(feature = "test-hooks")]
+    race_held: Option<ChannelId>,
 }
 
 /// A windowed read a test build can lay a fault on.
@@ -498,6 +506,8 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
         wall: impl Fn() -> u64 + Send + Sync + 'static,
     ) -> Self {
         let speaks_as = client.store_mut().identity().clone();
+        #[cfg(feature = "test-hooks")]
+        client.hold_attempts_while(crate::test_hooks::env_send_hold_file());
         Self {
             client,
             speaks_as,
@@ -530,6 +540,10 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
             change_told: Vec::new(),
             #[cfg(feature = "test-hooks")]
             faults: None,
+            #[cfg(feature = "test-hooks")]
+            raced: Vec::new(),
+            #[cfg(feature = "test-hooks")]
+            race_held: None,
         }
     }
 
@@ -559,6 +573,80 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
     #[cfg(feature = "test-hooks")]
     pub fn lay_store_faults(&mut self, faults: std::sync::Arc<crate::test_hooks::StoreFaults>) {
         self.faults = Some(faults);
+    }
+
+    /// TEST BUILDS ONLY: while a file exists at `file`, this side's turns
+    /// attempt no pending post; `None` lifts it. What
+    /// [`crate::test_hooks::SEND_HOLD_FILE_VARIABLE`] sets when the side
+    /// is built.
+    #[cfg(feature = "test-hooks")]
+    pub fn hold_attempts_while(&mut self, file: Option<std::path::PathBuf>) {
+        self.client.hold_attempts_while(file);
+    }
+
+    /// TEST BUILDS ONLY: the race of a Leave dialog whose counts were just
+    /// read for `channel` -- laid by the test's faults, else the
+    /// environment's, once in the process -- carried out
+    /// (`a_post_raced_after_the_count_refuses_the_leave_it_was_not_told_of`,
+    /// `an_attempt_raced_after_the_count_refuses_the_leave_it_was_not_told_of`,
+    /// `a_held_race_posts_once_the_hold_begins_and_never_attempts_it`).
+    #[cfg(feature = "test-hooks")]
+    fn race_leave(&mut self, channel: &ChannelId, now: u64) {
+        use crate::test_hooks::LeaveRace;
+        let race = self
+            .faults
+            .as_ref()
+            .and_then(|faults| faults.take_leave_race())
+            .or_else(crate::test_hooks::take_env_leave_race);
+        match race {
+            None => {}
+            Some(LeaveRace::Post) => self.race_post(channel, now),
+            Some(LeaveRace::Attempt) => {
+                let at = (self.wall)();
+                let store = self.client.store_mut();
+                // Oldest first: the store lists them by row.
+                let unattempted = store
+                    .channel_pending(channel)
+                    .ok()
+                    .and_then(|rows| rows.into_iter().find(|row| !row.attempted));
+                if let Some(row) = unattempted {
+                    let _ = store.record_attempt(row.row_id, at);
+                }
+            }
+            Some(LeaveRace::PostHeld) => {
+                self.race_held = Some(channel.clone());
+                self.race_held_due(now);
+            }
+        }
+    }
+
+    /// TEST BUILDS ONLY: a `post-held` race's post, committed once the
+    /// attempts are held, and not before.
+    #[cfg(feature = "test-hooks")]
+    fn race_held_due(&mut self, now: u64) {
+        if !self.client.attempts_held() {
+            return;
+        }
+        if let Some(channel) = self.race_held.take() {
+            self.race_post(&channel, now);
+        }
+    }
+
+    /// TEST BUILDS ONLY: one pending post to `channel`, committed as a
+    /// Send commits one and told by the next turn as a Send's is.
+    #[cfg(feature = "test-hooks")]
+    fn race_post(&mut self, channel: &ChannelId, now: u64) {
+        let destination = Destination::Broadcast(channel.clone());
+        let (envelope, at) = self.envelope("A post the test build's Leave race added");
+        if let Ok(row) = self.client.send_now(destination.clone(), &envelope, now) {
+            self.raced.push(Update::Sent {
+                key: ConversationKey::Channel(channel.clone()),
+                row,
+                destination,
+                envelope,
+                at,
+            });
+        }
     }
 
     /// Whether a hooked `read` may go on; always, in a build without the
@@ -990,6 +1078,11 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
     /// `now` is the caller's monotonic clock in milliseconds.
     pub async fn turn(&mut self, now: u64) -> Vec<Update> {
         let mut updates = Vec::new();
+        #[cfg(feature = "test-hooks")]
+        {
+            self.race_held_due(now);
+            updates.append(&mut self.raced);
+        }
         self.key_view_due(&mut updates);
         self.card_rows_due(&mut updates);
         self.shares_due(&mut updates);
@@ -1642,6 +1735,11 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
         match act {
             IdentityAct::LeaveAsked { identity, channel } if identity == self.speaks_as => {
                 let counts = self.leave_counts(&channel);
+                // After the counts, so the dialog tells those from before.
+                #[cfg(feature = "test-hooks")]
+                if counts.is_some() {
+                    self.race_leave(&channel, now);
+                }
                 self.change_told.push(IdentityTold::LeaveCount {
                     identity,
                     channel,
@@ -2580,14 +2678,9 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
         Box::pin(self.client.close_for_remove()).await;
     }
 
-    async fn send(&mut self, key: &ConversationKey, draft: &str, now: u64) -> Update {
-        let destination = match key {
-            ConversationKey::Direct { peer, endpoint } => Destination::Direct {
-                peer: peer.clone(),
-                endpoint: endpoint.clone(),
-            },
-            ConversationKey::Channel(channel) => Destination::Broadcast(channel.clone()),
-        };
+    /// A text post of `draft` as a Send makes it, and the wall time it
+    /// is stamped with.
+    fn envelope(&self, draft: &str) -> (HumanChatV2, u64) {
         let at = (self.wall)();
         let envelope = HumanChatV2 {
             v: 2,
@@ -2598,6 +2691,18 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
             sent_at_ms: Some(at),
             from_endpoint: self.client.endpoint().cloned(),
         };
+        (envelope, at)
+    }
+
+    async fn send(&mut self, key: &ConversationKey, draft: &str, now: u64) -> Update {
+        let destination = match key {
+            ConversationKey::Direct { peer, endpoint } => Destination::Direct {
+                peer: peer.clone(),
+                endpoint: endpoint.clone(),
+            },
+            ConversationKey::Channel(channel) => Destination::Broadcast(channel.clone()),
+        };
+        let (envelope, at) = self.envelope(draft);
         match Box::pin(self.client.send(destination.clone(), &envelope, now)).await {
             Ok(row) => Update::Sent {
                 key: key.clone(),

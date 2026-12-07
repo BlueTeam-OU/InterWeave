@@ -19,11 +19,17 @@
 //! `a_leave_the_store_refuses_changes_nothing`).
 //! It also holds a replacement's cut ([`REPLACE_CUT_VARIABLE`]): the
 //! process ends after a named point of the act, so a test reads what the
-//! next start finds.
+//! next start finds. And a Leave dialog's race ([`LEAVE_RACE_VARIABLE`],
+//! [`SEND_HOLD_FILE_VARIABLE`]): a post committed, or an attempt
+//! recorded, once the dialog's counts are read, and the attempts held
+//! while a file exists, for design/2026-12-03-channel-join-leave.md
+//! acceptance 9d's runs, which no command line can drive while the
+//! graphical client holds the store.
 //! Nothing that ships builds this module (architect-cto's A1 for j68).
 
 use std::collections::HashSet;
-use std::sync::{Condvar, Mutex, PoisonError};
+use std::path::PathBuf;
+use std::sync::{Condvar, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
 use interweave_human_store::RowId;
@@ -60,6 +66,7 @@ struct Faults {
     photo_delay: Duration,
     unreadable_photos: HashSet<String>,
     refused_rows: HashSet<RowId>,
+    leave_race: Option<LeaveRace>,
 }
 
 /// The faults one facade's reads consult, shared with the test that sets
@@ -164,6 +171,22 @@ impl StoreFaults {
         });
     }
 
+    /// What the next Leave dialog's counts race, once: the first dialog
+    /// whose counts are read takes it, and the environment's
+    /// ([`LEAVE_RACE_VARIABLE`]) is not read for that one.
+    pub fn set_leave_race(&self, race: LeaveRace) {
+        self.set(|f| f.leave_race = Some(race));
+    }
+
+    /// The race [`Self::set_leave_race`] laid, taken: none after.
+    pub(crate) fn take_leave_race(&self) -> Option<LeaveRace> {
+        self.faults
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .leave_race
+            .take()
+    }
+
     /// Whether a read or a decline of `row` is refused.
     pub(crate) fn refuses(&self, row: RowId) -> bool {
         self.faults
@@ -226,5 +249,100 @@ pub const REPLACE_CUT_STATUS: i32 = 86;
 pub(crate) fn replace_reached(point: crate::ReplacePoint) {
     if std::env::var(REPLACE_CUT_VARIABLE).is_ok_and(|at| at == format!("{point:?}")) {
         std::process::exit(REPLACE_CUT_STATUS);
+    }
+}
+
+/// The variable naming what races a Leave dialog
+/// (design/2026-12-03-channel-join-leave.md acceptance 9d): one of
+/// [`LeaveRace`]'s values as [`LeaveRace::parse`] reads them, `post`,
+/// `attempt` or `post-held`. It acts once in the process, right after the
+/// first Leave dialog's counts are read under any identity, so the dialog
+/// shows the counts from before it. Unset, or naming no value, nothing
+/// races (`a_leave_race_is_read_from_its_three_values_alone`).
+pub const LEAVE_RACE_VARIABLE: &str = "INTERWEAVE_TEST_LEAVE_RACE";
+
+/// The variable naming a file whose existence holds every attempt of a
+/// pending post: while a file exists at that path, the facade's turns
+/// attempt none -- neither a first attempt nor a retry -- and do all
+/// else they do; an attempt already on the wire still lands. A test
+/// makes and removes the file at the moments it chooses. Unset or empty,
+/// nothing is held. Read once, when the identity's facade is built.
+pub const SEND_HOLD_FILE_VARIABLE: &str = "INTERWEAVE_TEST_SEND_HOLD_FILE";
+
+/// What races a Leave dialog, acting once its counts are read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LeaveRace {
+    /// `post`: one pending post of the dialog's identity to the channel
+    /// is committed, as a Send commits one, and held by the facade as
+    /// any sent post is: attempted and cancelled like the others, and
+    /// shown by the next turn.
+    Post,
+    /// `attempt`: an attempt is recorded in the store on the oldest
+    /// pending post of the identity to the channel that holds none, as an
+    /// attempt's first step records it; with none such, nothing.
+    Attempt,
+    /// `post-held`: as `Post`, committed at the first moment the attempts
+    /// are held ([`SEND_HOLD_FILE_VARIABLE`]) after the counts are read:
+    /// then, if the file exists already, else at the first turn that
+    /// finds it. So the counted post may be attempted and sent while the
+    /// dialog is open, and only then the hold and the post begin, the
+    /// post never attempted while the hold lasts. Without a hold file
+    /// named, nothing is committed.
+    PostHeld,
+}
+
+impl LeaveRace {
+    /// The race `value` names: `post`, `attempt` or `post-held`, exactly.
+    #[must_use]
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "post" => Some(Self::Post),
+            "attempt" => Some(Self::Attempt),
+            "post-held" => Some(Self::PostHeld),
+            _ => None,
+        }
+    }
+}
+
+/// The race [`LEAVE_RACE_VARIABLE`] names, handed out once in the
+/// process: the first dialog whose counts are read takes it, and every
+/// later one, under any identity, finds none.
+pub(crate) fn take_env_leave_race() -> Option<LeaveRace> {
+    static RACE: OnceLock<Mutex<Option<LeaveRace>>> = OnceLock::new();
+    RACE.get_or_init(|| {
+        Mutex::new(
+            std::env::var(LEAVE_RACE_VARIABLE)
+                .ok()
+                .as_deref()
+                .and_then(LeaveRace::parse),
+        )
+    })
+    .lock()
+    .unwrap_or_else(PoisonError::into_inner)
+    .take()
+}
+
+/// The hold file [`SEND_HOLD_FILE_VARIABLE`] names, if any.
+pub(crate) fn env_send_hold_file() -> Option<PathBuf> {
+    std::env::var_os(SEND_HOLD_FILE_VARIABLE)
+        .filter(|path| !path.is_empty())
+        .map(PathBuf::from)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::LeaveRace;
+
+    /// The race's variable is read from its three values exactly, and
+    /// anything else races nothing. Mutation: `post-held` read as `post`
+    /// -- the third fails.
+    #[test]
+    fn a_leave_race_is_read_from_its_three_values_alone() {
+        assert_eq!(LeaveRace::parse("post"), Some(LeaveRace::Post));
+        assert_eq!(LeaveRace::parse("attempt"), Some(LeaveRace::Attempt));
+        assert_eq!(LeaveRace::parse("post-held"), Some(LeaveRace::PostHeld));
+        for none in ["", "Post", "posts", " post", "post-held ", "held"] {
+            assert_eq!(LeaveRace::parse(none), None, "{none:?}");
+        }
     }
 }

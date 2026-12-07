@@ -23,7 +23,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use changes::{Admins, Data, Device, human, started};
-use interweave_human_app_core::test_hooks::{Fault, StoreFaults};
+use interweave_human_app_core::test_hooks::{Fault, LeaveRace, StoreFaults};
 use interweave_human_app_core::{
     CHANGE_QUEUE_WAIT_MS, Command, IdentityAct, IdentityTold, Roster, Routed, Update,
 };
@@ -945,6 +945,221 @@ async fn a_channel_whose_post_never_left_is_left_its_post_told_as_may_have_reach
     ));
     assert_eq!(pending_of(&device, &human()), 0, "left, the post cancelled");
     assert!(device.joined(&human()).is_empty(), "the row is gone");
+}
+
+// --- The Leave race (TEST BUILDS ONLY) ---------------------------------
+
+/// A side of `roster`'s first identity with `race` laid for its next
+/// Leave dialog: the faults that carry it.
+fn racing(roster: &mut Held, race: LeaveRace) -> Arc<StoreFaults> {
+    let faults = Arc::new(StoreFaults::default());
+    faults.set_leave_race(race);
+    roster
+        .side_mut(&human())
+        .expect("held")
+        .lay_store_faults(Arc::clone(&faults));
+    faults
+}
+
+/// The posts to `channel` a turn told as sent.
+fn sent_to(routed: &Routed, channel: &ChannelId) -> Vec<RowId> {
+    routed
+        .iter()
+        .flat_map(|(_, u)| u)
+        .filter_map(|u| match u {
+            Update::Sent {
+                key: ConversationKey::Channel(c),
+                row,
+                ..
+            } if c == channel => Some(*row),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Acceptance 9d's first run, by the test build's `post` race: the dialog
+/// told 1 pending post, one more is committed once the counts are read,
+/// and the Leave told the old counts ends `MorePending` with nothing
+/// deleted. The race acts once: the Try again's dialog counts both and
+/// commits none. The next turn tells the raced post as a Send's, and the
+/// Leave told both cancels it in the facade as any other. Mutations (as
+/// run): the race's post not committed -- the Leave is done; the race
+/// not taken (acting at every count) -- a third post at the Try again.
+#[tokio::test]
+async fn a_post_raced_after_the_count_refuses_the_leave_it_was_not_told_of() {
+    let device = Device::new(0);
+    let news = ch("news");
+    device
+        .open(StoreOptions::default())
+        .add_channel_join(&news, 1)
+        .expect("a row");
+    let mut roster = device.roster(None);
+    racing(&mut roster, LeaveRace::Post);
+    // No session: nothing is attempted.
+    post(&mut roster, &human(), &news, 0).await;
+    let counts = counted(&mut roster, &human(), &news).await.expect("read");
+    assert_eq!(
+        (counts.pending, counts.may_have_reached),
+        (1, 0),
+        "from before"
+    );
+    assert_eq!(pending_of(&device, &human()), 2, "one more committed");
+    assert_eq!(
+        leave(&mut roster, &human(), &news, counts.told(), 0, 0).await,
+        LeaveEnding::MorePending
+    );
+    assert_eq!(pending_of(&device, &human()), 2, "nothing deleted");
+    assert_eq!(device.joined(&human()), vec![news.clone()], "the row stays");
+    // The turn opens the session: held, so neither post is attempted.
+    let hold = device.root.join("send-hold");
+    std::fs::write(&hold, b"").expect("the hold");
+    roster
+        .side_mut(&human())
+        .expect("held")
+        .hold_attempts_while(Some(hold));
+    let raced = sent_to(&roster.turn(1).await, &news);
+    assert_eq!(raced.len(), 1, "told as a Send's");
+    let again = counted(&mut roster, &human(), &news).await.expect("read");
+    assert_eq!((again.pending, again.may_have_reached), (2, 0));
+    assert_eq!(pending_of(&device, &human()), 2, "once");
+    let LeaveEnding::Done { cancelled } =
+        leave(&mut roster, &human(), &news, again.told(), 2, 2).await
+    else {
+        panic!("left");
+    };
+    assert!(cancelled.iter().any(|c| c.row == raced[0]), "cancelled");
+    assert_eq!(pending_of(&device, &human()), 0);
+}
+
+/// Acceptance 9d's third run, by the test build's `attempt` race: the
+/// dialog told 1 post with no attempt, it gains one once the counts are
+/// read, and the Leave told the old counts ends `MorePending` with
+/// nothing deleted; the recount tells it as one that may have reached
+/// the channel. Mutation (as run): no attempt recorded -- the Leave is
+/// done.
+#[tokio::test]
+async fn an_attempt_raced_after_the_count_refuses_the_leave_it_was_not_told_of() {
+    let device = Device::new(0);
+    let news = ch("news");
+    device
+        .open(StoreOptions::default())
+        .add_channel_join(&news, 1)
+        .expect("a row");
+    let mut roster = device.roster(None);
+    racing(&mut roster, LeaveRace::Attempt);
+    post(&mut roster, &human(), &news, 0).await;
+    let counts = counted(&mut roster, &human(), &news).await.expect("read");
+    assert_eq!(
+        (counts.pending, counts.may_have_reached),
+        (1, 0),
+        "from before"
+    );
+    assert_eq!(
+        leave(&mut roster, &human(), &news, counts.told(), 0, 0).await,
+        LeaveEnding::MorePending
+    );
+    assert_eq!(pending_of(&device, &human()), 1, "nothing deleted");
+    assert_eq!(device.joined(&human()), vec![news.clone()], "the row stays");
+    let again = counted(&mut roster, &human(), &news).await.expect("read");
+    assert_eq!((again.pending, again.may_have_reached), (1, 1));
+}
+
+/// The test build's hold: while its file exists, a ready session's turns
+/// attempt no pending post, over many turns; once it is removed, the next
+/// turns attempt it. Mutation (as run): the hold not consulted where the
+/// attempts are made -- the post is broadcast while held.
+#[tokio::test]
+async fn while_the_hold_file_exists_no_post_is_attempted() {
+    let device = Device::new(0);
+    let news = ch("news");
+    device
+        .open(StoreOptions::default())
+        .add_channel_join(&news, 1)
+        .expect("a row");
+    let hold = device.root.join("send-hold");
+    std::fs::write(&hold, b"").expect("the hold");
+    let mut roster = device.roster(None);
+    roster
+        .side_mut(&human())
+        .expect("held")
+        .hold_attempts_while(Some(hold.clone()));
+    started(&mut roster).await;
+    post(&mut roster, &human(), &news, 3).await;
+    for now in 4..40 {
+        roster.turn(now).await;
+    }
+    assert_eq!(
+        broadcasts_to(&device, &news),
+        0,
+        "none attempted while held"
+    );
+    assert_eq!(pending_of(&device, &human()), 1);
+    std::fs::remove_file(&hold).expect("the hold lifted");
+    for now in 40..80 {
+        roster.turn(now).await;
+        if broadcasts_to(&device, &news) > 0 {
+            break;
+        }
+    }
+    assert_eq!(broadcasts_to(&device, &news), 1, "attempted once lifted");
+}
+
+/// Acceptance 9d's fourth run, by the test build's `post-held` race: the
+/// counted post is sent while the dialog is open, and only once the hold
+/// begins is the raced post committed, never attempted while the hold
+/// lasts; the Leave told the old counts goes ahead and cancels it.
+/// Mutation (as run): the race posting at the count, the hold not waited
+/// for -- the raced post is broadcast behind the counted one.
+#[tokio::test]
+async fn a_held_race_posts_once_the_hold_begins_and_never_attempts_it() {
+    let device = Device::new(0);
+    let news = ch("news");
+    device
+        .open(StoreOptions::default())
+        .add_channel_join(&news, 1)
+        .expect("a row");
+    let hold = device.root.join("send-hold");
+    let mut roster = device.roster(None);
+    racing(&mut roster, LeaveRace::PostHeld);
+    roster
+        .side_mut(&human())
+        .expect("held")
+        .hold_attempts_while(Some(hold.clone()));
+    post(&mut roster, &human(), &news, 0).await;
+    let counts = counted(&mut roster, &human(), &news).await.expect("read");
+    assert_eq!((counts.pending, counts.may_have_reached), (1, 0));
+    started(&mut roster).await;
+    for now in 3..40 {
+        roster.turn(now).await;
+        if pending_of(&device, &human()) == 0 {
+            break;
+        }
+    }
+    assert_eq!(broadcasts_to(&device, &news), 1, "the counted post sent");
+    assert_eq!(pending_of(&device, &human()), 0, "and no post raced yet");
+    std::fs::write(&hold, b"").expect("the hold");
+    let raced = sent_to(&roster.turn(40).await, &news);
+    assert_eq!(raced.len(), 1, "raced once the hold began");
+    for now in 41..80 {
+        roster.turn(now).await;
+    }
+    assert_eq!(
+        broadcasts_to(&device, &news),
+        1,
+        "the raced post never attempted"
+    );
+    assert_eq!(pending_of(&device, &human()), 1);
+    let LeaveEnding::Done { cancelled } =
+        leave(&mut roster, &human(), &news, counts.told(), 80, 80).await
+    else {
+        panic!("left");
+    };
+    assert_eq!(
+        cancelled.iter().map(|c| c.row).collect::<Vec<_>>(),
+        raced,
+        "the raced post cancelled"
+    );
+    assert_eq!(pending_of(&device, &human()), 0);
 }
 
 /// STATE.md: after a Leave no later post is stored for that identity --

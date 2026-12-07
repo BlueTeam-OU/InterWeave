@@ -39,9 +39,15 @@ image = { workspace = true }
 # reads (a page or the contacts failing or held, a photo slowed or
 # unreadable) through `FacadeSide::with_store_faults`, and the model's
 # lower bounds through `ModelSide::set_bounds_for_test` (ui-model's own
-# `test-hooks`). Enabled by test crates as a dev-dependency feature;
-# nothing that ships turns it on (architect-cto's A1 for j68).
-test-hooks = ["interweave-human-ui-model/test-hooks"]
+# `test-hooks`), and the Leave race and the attempts' hold read from the
+# environment (`INTERWEAVE_TEST_LEAVE_RACE`,
+# `INTERWEAVE_TEST_SEND_HOLD_FILE`; transport-client's own `test-hooks`).
+# Enabled by test crates as a dev-dependency feature; nothing that ships
+# turns it on (architect-cto's A1 for j68).
+test-hooks = [
+    "interweave-human-ui-model/test-hooks",
+    "interweave-human-transport-client/test-hooks",
+]
 
 [dev-dependencies]
 # TEST-ONLY: this crate with its own `test-hooks` on, for its own tests.
