@@ -340,7 +340,9 @@ Every swipe is a shortcut. Nothing is reachable only by a gesture.
     snackbar's own keys in §9 and not from the row's status labels:
     "Sending canceled" (`ConfirmSendingCanceled`) when it is false, and
     "Sending canceled, may have reached the peer"
-    (`ConfirmSendingCanceledMayHaveReached`) when it is true;
+    (`ConfirmSendingCanceledMayHaveReached`) when it is true, or, in a
+    channel's conversation, its channel form (§9, a post to a
+    channel);
   - there is no "accepted while cancelling" case. An earlier draft
     had one, but nothing reports it (architect-cto, InterWeave#284).
 
@@ -520,6 +522,24 @@ Every swipe is a shortcut. Nothing is reachable only by a gesture.
   leaves a message not kept, and nothing is restored. The snackbar texts are new
   `UiText` keys even where a status label has the same words: a status
   label names a state, and a snackbar names what just happened.
+
+  **A post to a channel** has no single peer, so the texts above and the
+  status labels that say "the peer" are wrong for it
+  (language-culture-en's REPLY 01a24dee). Each has a channel form,
+  chosen by the kind of conversation the post belongs to, not by its
+  status alone: `labels.rs` picks a status label from `OutboundStatus`
+  alone today, so choosing by the kind of conversation needs a change
+  to the build. The texts are
+  language-culture-en's; the keys are proposals, and the build chooses
+  the final ones.
+
+  | where it is shown, in a channel's conversation | text | key (proposed) |
+  |---|---|---|
+  | snackbar and announcement after Cancel, `may_have_reached` true | Sending canceled, may have reached the channel | `UiText::ConfirmSendingCanceledMayHaveReachedChannel` |
+  | a post's status label where `CancelledMayHaveBeenReceived` would show | Canceled, may have reached the channel | `LabelKey::CancelledMayHaveReachedChannel` |
+  | a post's status label where `NeedsAttentionMayHaveBeenReceived` would show | May have reached the channel, send again or cancel | `LabelKey::NeedsAttentionMayHaveReachedChannel` |
+
+  A direct conversation keeps the texts that say "the peer".
 - **The colour values and icon shapes.** rust-ui-dev chooses them,
   against the roles and contrasts named in §7, until a brand-comms
   holder is placed here.
@@ -636,6 +656,15 @@ passed.
      or a slowed link), a drag left shows "Sending canceled, may have
      reached the peer". If no device run can hold an attempt in flight,
      the app-core tests show it.
+   - the same on a post in a channel's conversation shows "Sending
+     canceled, may have reached the channel", never "the peer" (§9, a
+     post to a channel). If no device run can hold the attempt, the
+     ui-slint tests of the snackbar's text show it. The row is gone
+     at once, so no status label shows in this run: the ui-model tests
+     of the status label show that a channel post's cancelled and
+     needs-attention labels with `may_have_reached` true are the
+     channel forms of §9, and that a direct conversation's labels are
+     the peer forms.
 9. On a kind-C row, a drag left followed by killing the app before the
    snackbar closes: after restart the message is not pending, and this
    client never sends it again, even once a network is available.

@@ -1743,10 +1743,18 @@ subtitle while two or more are held, overflow with **Delete contact**
   are other contacts that hold no route of this route's PeerId. Move
   takes this one route (ADR-0061 d. 4, ADR-0059 d. 4 (ii)): a contact
   holds at most one route per PeerId, so a contact that already holds
-  one of this PeerId is not offered, and the picker says why when that
+  a route of this PeerId when the picker opens is not offered (a
+  contact given such a route after the picker opens stays in the
+  picker, and a Move to it is refused when Move is pressed in the
+  confirmation, identities §10), and the picker says why when that
   leaves it shorter (`MoveRouteNoneSameDevice`). First a picker of
   contacts (a dialog titled `MoveRoutePickerTitle`, the eligible
-  contacts as single-choice rows, with Cancel), then a confirmation
+  contacts as rows, with Cancel; the identities note's §10, "Move's
+  picker and confirmation", gives its rows, where
+  `MoveRouteNoneSameDevice` stands, what Cancel ends, and what happens
+  when a contact or the route changes while the picker or the
+  confirmation shows),
+  then a confirmation
   dialog `MoveRouteConfirm` naming both contacts and the route's
   conversation in its sentence, saying that trust does not carry
   across, with the full PeerId under it in the code font and Copy
@@ -1754,7 +1762,9 @@ subtitle while two or more are held, overflow with **Delete contact**
   (ADR-0059 d. 4: one person's several devices, ADR-0043); no screen
   suggests it from a name or a photo. When the route is all the
   contact has, moving it deletes that contact, and the dialog says so
-  (`MoveRouteLast`). Move runs at once and shows `ConfirmRouteMoved`
+  (`MoveRouteLast`). When what the confirmation said no longer holds,
+  Move moves nothing (the identities note's §10, `MoveRouteNotMoved`).
+  Otherwise Move runs at once and shows `ConfirmRouteMoved`
   with Undo, which moves the route back and, when the move deleted the
   contact, writes it back with its values and their sources; a kill
   inside the window leaves the move done, as said. The Undo is
@@ -2098,8 +2108,8 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
    | Open your contact {name} on a row showing `CardSameName`, or a shares-a-device link | the contact page title; Back returns to the control that opened it | keyboard |
    | contact deleted | the Contacts list's first row, else its empty text | keyboard |
    | Move: the picker opens | the first eligible contact | keyboard |
-   | Move: the picker cancelled | the route row's Move | keyboard |
-   | Move route dialog | Cancel; after Move, the moved-to contact's page title | keyboard |
+   | Move: the picker or the confirmation cancelled, or Move refused (`MoveRouteNotMoved`) | the identities note's §11, F33 | as F33 says |
+   | Move route dialog | Cancel; after Move, the moved-to contact's page title, and after a refused Move, as F33 says; its Undo withdrawn or refused, the identities note's §11, F16 | keyboard |
    | Undo of a Move | the moved route's row on the source contact's page, recreated if needed | keyboard |
    | R or K raised by a refused start, at a launch or over another screen (Android) | its heading (`design/2026-10-19-android-identity.md` §8) | the identity note's §10 item 15, its bullet on R; K waits on a hook, as K1 over a screen already showing does |
    | A start refused again while R is showing, R staying (Android): Try again's start or a platform restart | stays where it was (`design/2026-10-19-android-identity.md` §8) | the identity note's §10 item 15, its bullet on R; for Try again with its prompt cancelled, unlock note A15 |
@@ -2233,8 +2243,10 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
    (case N): Delete's Undo is gone. Move a route, then accept a card on
    it: the Move's Undo is gone. No action and no Undo leaves a contact
    holding two routes of one PeerId (the Move picker omits a contact
-   that holds one). Accept then Undo leaves the store as before the
-   Accept; Decline then restart leaves nothing of the card in the store;
+   that holds a route of that PeerId when the picker opens, and a Move
+   to a contact given one after the picker opened is refused with
+   `MoveRouteNotMoved`). Accept then Undo leaves the store as before
+   the Accept; Decline then restart leaves nothing of the card in the store;
    an unanswered, shown proposal is gone after a restart; an unshown one
    survives it.
 9. The title and the list show the accepted name; two contacts with one
@@ -2666,7 +2678,7 @@ and are for them to write.
 | `ContactSharesDevice` | Same device as your contact {name} | contact page, under a route |
 | `ContactSharesDeviceNote` | One device can hold several identities, so these contacts may be one person. InterWeave does not combine them. | contact page |
 | `ContactYourIdentitiesNote` | This contact sees your PeerId, which all your identities share. If this contact also talks to another of your identities, this contact can see that both identities are on the same device. | contact page with two or more identities; must say the PeerId is shared by all the person's identities and what a contact who knows two can tell; names no identity |
-| `MoveRouteNoneSameDevice` | Contacts that already have a conversation with this conversation's device are not listed. A contact can have only one conversation with each device. | Move picker |
+| `MoveRouteNoneSameDevice` | Contacts that already have a conversation with this conversation's device are not listed. A contact can have only one conversation with each device. | Move picker, under its title and above the rows, when a contact was left out (the identities note's §10) |
 | `StoreRecoveryTitle` | InterWeave cannot read its stored data | Android R heading |
 | `RefusalStoreRecovery` (revised) | InterWeave cannot read its stored data, which includes your messages and contacts. Nothing was changed. The data opens only with its key on this device, so there is no copy of it that you can put back. You can try again, close InterWeave, or choose Delete stored data. InterWeave shows what you lose before it deletes anything. If a newer version of InterWeave wrote this data, install and start the newest version that you have used, or a newer one. Restoring this device's PeerId from its recovery phrase does not bring back this data. | desktop R body (Android R has its own, `StoreRecoveryBody`): its backup-copy sentence assumes a plaintext file a person can swap; the store is now encrypted and a copy opens only with its key. Must still say the file was not changed until the person chooses. Since architect-cto's A5 (§12) it must also say: the stored data opens only with its key on this device, and a copy without its key opens nothing, so there is no backup copy to put back; the way back is Try again, Close, or Delete stored data, which loses what it lists; the recovery phrase restores the identity alone, never this data. It must not say to replace the file with a backup, and must not suggest moving the key or the data between devices (ADR-0060 d. 8). **L1**: "this device's PeerId" is the device's identity, which the recovery phrase restores; not a contact-card identity |
 | `StoreRecoveryBody` | InterWeave cannot read its stored data, which includes your messages and contacts. Nothing was changed. The data opens only with its key on this phone, so there is no copy of it that you can put back. You can try again, close InterWeave, or choose Delete stored data. InterWeave shows what you lose before it deletes anything. Restoring this device's PeerId from its recovery phrase does not bring back this data. | Android R body (new key): Android cannot install an older version over a newer one, so the desktop's newer-version advice is not true here, and Android shows no path. Since architect-cto's A5 (§12) it must also say: the stored data opens only with its key on this device, and a copy without its key opens nothing, so there is no backup copy to put back; the way back is Try again, Close, or Delete stored data, which loses what it lists; the recovery phrase restores the identity alone, never this data. It must not say to replace the file with a backup, and must not suggest moving the key or the data between devices (ADR-0060 d. 8). **L1**: "this device's PeerId" is the device's identity, which the recovery phrase restores; not a contact-card identity |
