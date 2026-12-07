@@ -2021,9 +2021,11 @@ can, and the TalkBack rows of §14 are blocked until it does.
   dialog with nothing changed, and focus returns to its opener; with
   none open, they leave the page as its back arrow does, through the
   unsaved-changes dialog when cards §5.2 asks for it.
-  The one exception: while Remove runs in the identity Remove dialog,
+  Two exceptions: while Remove runs in the identity Remove dialog,
   Escape and Back do nothing and the dialog stays (§7, "While Remove
-  runs"; F29).
+  runs"; F29); and in Move's picker and its confirmation, whose opener
+  (the route menu's item) is gone once they show, focus goes where F33
+  says (§10, "Move's picker and confirmation").
 - **No shortcut switches identity.** Switching is reached by Tab to the
   switch and Enter. **Alternative named:** Ctrl+1…9 to switch. Rejected:
   a switch made without the switcher in view is the act the owner's rule
@@ -2903,8 +2905,8 @@ are on `main` (§1), so no case waits on one.
     Tab in that order on the desktop, and by a hardware keyboard on the
     Pixel; Escape and Back close each menu, sheet and dialog with
     focus on the opener, except the identity Remove dialog while Remove
-    runs, which they leave open (13a), and Move's confirmation, whose
-    opener row is gone and which F33 governs; no key switches identity without the switcher.
+    runs, which they leave open (13a), and Move's picker and
+    confirmation, which F33 governs; no key switches identity without the switcher.
 21. Focus table: each row F1–F33 holds, checked as its row says.
 22. Contrast: one row per mark and surface named in §12, each measured
     at or above its ratio, light and dark.
