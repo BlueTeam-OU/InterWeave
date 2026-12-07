@@ -10385,18 +10385,19 @@ phone's run", the sentence that the design said the rule of an added
 identity alone and named no first identity without a card. That was
 true of `main` at ea0d61dbc, where that note was read, and #835 landed
 after it. #853 (ux-designer-01's, on `main` at 5f117edad; its commit
-9f8294e56) then answers the first of that paragraph's two questions.
+e26f3fc20 adds the line, 1413dd151 and 3dd70355a give §5.1 the text
+read here) then answers the first of that paragraph's two questions.
 Read by this note's writer on `main` at d425ca412; nothing was run for
 it.
 
 - **What the design now says.** `design/2026-10-24-identity-key.md`
   §5.1: the first identity is not offered Replace while it has no card
-  to take a name from, its card never saved; its page shows
-  `KeyNoNewKey` and no action, and once a name is saved there Replace
-  is offered (rust-ui-dev-02's Q10). Acceptance 21 carries the case
-  beside the added identity's: the first identity whose card was never
-  saved and whose key file is removed shows `KeyNoNewKey` and no
-  Replace, then Replace after a Save of a name on its page. So the
+  to take a name from, its card never saved (rust-ui-dev-02's Q10,
+  #835); its page shows the block with no Replace, Try again and no
+  `KeyNoNewKey` for "temporarily unusable" and `KeyNoNewKey`
+  otherwise, and once a name is saved there Replace is offered.
+  Acceptance 21 carries the case beside the added identity's, as the
+  next bullet gives it. So the
   build's rule (`offers_replace`,
   `crates/human/ui-model/src/identities.rs`) is the design's for the
   first identity too, a decision of this case and no longer a rule
@@ -10417,7 +10418,8 @@ it.
 - **Not built.** No file under `apps/` or `crates/` names
   `KeyReplaceNeedsName` on `main` at d425ca412 (a search of the tree
   for the name), so on the desktop and on Android such a page shows
-  `KeyNoNewKey` and nothing that says a saved name brings Replace. The
+  its block (`KeyNoNewKey`, or Try again for "temporarily unusable")
+  and nothing that says a saved name brings Replace. The
   build is asked of rust-ui-dev by REQUEST as this note is written.
 
 *Still owed, of that paragraph:* the build of `KeyReplaceNeedsName` on
