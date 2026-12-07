@@ -324,8 +324,7 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
             IdentityAct::ReplaceAsked(identity) => self.replace_asked(identity),
             IdentityAct::Replace { identity, told } => {
                 if self.replace_refused(&identity, false) {
-                    self.change_told
-                        .push(IdentityTold::ReplaceRefused(identity));
+                    self.refuse_replace(identity, false);
                     return;
                 }
                 match self.record_of(&identity) {
@@ -335,15 +334,12 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
                     Ok(None) => self.start_mint(identity, told),
                     // A record that cannot be read may name a new key:
                     // nothing is minted over it.
-                    Err(()) => self
-                        .change_told
-                        .push(IdentityTold::ReplaceRefused(identity)),
+                    Err(()) => self.refuse_replace(identity, false),
                 }
             }
             IdentityAct::FinishReplacing { identity, told } => {
                 if self.replace_refused(&identity, true) {
-                    self.change_told
-                        .push(IdentityTold::ReplaceRefused(identity));
+                    self.refuse_replace(identity, true);
                     return;
                 }
                 match self.record_of(&identity) {
@@ -358,9 +354,7 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
                     }
                     // No record is left to finish: Replace is offered.
                     Ok(None) => self.tell_replace(&identity, ReplaceState::Offered),
-                    Err(()) => self
-                        .change_told
-                        .push(IdentityTold::ReplaceRefused(identity)),
+                    Err(()) => self.refuse_replace(identity, true),
                 }
             }
             IdentityAct::ShareAgainAsked(new) => self.tell_share_again(&new),
@@ -455,6 +449,17 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
                         || (&r.new == identity && !r.turned_off)
                 })
             })
+    }
+
+    /// A Replace (`finishing` false) or Finish replacing of `identity`
+    /// refused before step 1 or a settle starts, nothing touched: told
+    /// with the action it refused, which `KeyReplaceRefused` names
+    /// (identity-key §5.4, "Refused before step 1").
+    fn refuse_replace(&mut self, identity: EndpointId, finishing: bool) {
+        self.change_told.push(IdentityTold::ReplaceRefused {
+            identity,
+            finishing,
+        });
     }
 
     /// The new identity the record naming `old` names, if one does.

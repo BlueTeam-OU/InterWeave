@@ -855,6 +855,18 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
             return;
         };
         let (identity, mut behind) = self.behind.remove(i);
+        // `KeyReplaceRefused` is decided by the front's model, which the
+        // refusal is told to and which sees the page left; the page's own
+        // model draws the key block, so it holds the line as the front's
+        // does now -- shown, gone with a press, a standing or the page
+        // left -- and never a copy of its own that outlives the page
+        // (`a_refusal_on_a_page_behind_the_front_shows_and_goes_with_the_page`).
+        let refused = self
+            .model
+            .identities()
+            .replace_refused_line()
+            .map(|(k, finishing)| (k.clone(), finishing));
+        behind.model.identities_mut().set_replace_refused(refused);
         // That identity's model in the front's fields for the page, as
         // `apply_as` does, so its in-flight marks are its own.
         self.exchange(&mut behind);
@@ -965,6 +977,16 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
         std::mem::take(&mut self.add.change_out)
     }
 
+    /// TEST BUILDS ONLY: `act` sent to the facade side as if the person
+    /// had made it, though no page offers it -- identity-key acceptance
+    /// 44's seam for a Replace of the new identity of a kept record,
+    /// which the client must answer with `KeyReplaceRefused`, not
+    /// silence.
+    #[cfg(feature = "test-hooks")]
+    pub fn send_change_for_test(&mut self, act: IdentityAct) {
+        self.add.change_out.push(act);
+    }
+
     /// What came of an identity act, as the facade side told it. The
     /// root tells the held list ([`Self::held_changed`]) first, so a
     /// Remove done, a leaving and a default set land on the list as it
@@ -1070,8 +1092,13 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
                         .replace_told(&key(&identity), standing.clone());
                 }
             }
-            IdentityTold::ReplaceRefused(identity) => {
-                self.model.identities_mut().replace_refused(&key(&identity));
+            IdentityTold::ReplaceRefused {
+                identity,
+                finishing,
+            } => {
+                self.model
+                    .identities_mut()
+                    .replace_refused(&key(&identity), finishing);
             }
             IdentityTold::Replaced { new, old } => {
                 let name = self

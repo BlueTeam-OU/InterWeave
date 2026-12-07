@@ -636,13 +636,28 @@ pub enum IdentityTold {
         /// Its state.
         state: ReplaceState,
     },
-    /// A Replace pressed was not taken up, nothing changed: the first
-    /// identity on a roster that does not replace it, or one a record
-    /// names as replaced, an identity not held or partly removed, a
-    /// Remove or another Replace running, or a roster that changes no
-    /// identity. A Turn running is no cause
-    /// (`a_replace_is_taken_up_while_a_turn_runs`).
-    ReplaceRefused(EndpointId),
+    /// A Replace or a Finish replacing pressed was not taken up, nothing
+    /// changed, before step 1 or a settle started: a roster that changes
+    /// no identity; an identity not held or partly removed; the first
+    /// identity on a roster that does not replace it; a Remove, or
+    /// another replacement or a settle, running; a store that cannot
+    /// write (degraded); the `replaces` records that cannot be read; an
+    /// old identity whose record says its replacement finished, except a
+    /// Replace while it stands `ReplacedByUnknown`, which settles the
+    /// record; or the new identity of a record not yet finished, while
+    /// the record names it. A Turn running is no cause
+    /// (`a_replace_is_taken_up_while_a_turn_runs`). The cause set is
+    /// `Roster::replace_refused`'s, with `replace_act`'s refusal of a
+    /// record that cannot be read. `finishing` names the action refused,
+    /// since `KeyReplaceRefused` has one form for each, also for a press
+    /// the model did not ask (identity-key §5.4, "Refused before step 1";
+    /// `a_refusal_names_the_action_refused`).
+    ReplaceRefused {
+        /// The identity the press was on.
+        identity: EndpointId,
+        /// Finish replacing was refused, not Replace.
+        finishing: bool,
+    },
     /// The replacement is done (§5.4, `KeyReplaced`): the session's line,
     /// stored nowhere. Told after the held list without `old`, and the
     /// roster has brought `new` in front.
@@ -739,7 +754,12 @@ impl IdentityTold {
                     "replaced, the new identity not known, the record kept"
                 }
             },
-            Self::ReplaceRefused(_) => "replace refused, nothing changed",
+            Self::ReplaceRefused {
+                finishing: false, ..
+            } => "replace refused, nothing changed",
+            Self::ReplaceRefused {
+                finishing: true, ..
+            } => "finish replacing refused, nothing changed",
             Self::Replaced { .. } => "replaced",
             Self::ShareAgain { .. } => "the share-again list was read",
             Self::DesiredChannels => "the profile desires channels",
@@ -1309,7 +1329,14 @@ mod tests {
             replace(super::ReplaceState::NewKeyMissing { new: id.clone() }),
             replace(super::ReplaceState::ReplacedBy { new: id.clone() }),
             replace(super::ReplaceState::ReplacedByUnknown { new: id.clone() }),
-            IdentityTold::ReplaceRefused(id.clone()),
+            IdentityTold::ReplaceRefused {
+                identity: id.clone(),
+                finishing: false,
+            },
+            IdentityTold::ReplaceRefused {
+                identity: id.clone(),
+                finishing: true,
+            },
             IdentityTold::Replaced {
                 new: id.clone(),
                 old: id.clone(),

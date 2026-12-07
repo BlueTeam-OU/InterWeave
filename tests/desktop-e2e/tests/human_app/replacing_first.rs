@@ -29,8 +29,19 @@
 //! `a_turning_off_refused_or_not_known_leaves_it_unfinished_and_unmarked`);
 //! the first identity turned off and on by another client while the
 //! window is closed (46 f); a screen reader on Android, and Android, whose roster does not
-//! replace the first identity; `KeyReplaceRefused` (44) and
-//! `KeyReplaceChannels` (42), which are not built.
+//! replace the first identity; `KeyReplaceChannels` (42), built and not
+//! run here (ui-slint's
+//! `the_replace_dialog_says_the_new_identity_joins_none_of_the_old_ones_channels`);
+//! and `KeyReplaceRefused` (44), which is built and not run here:
+//! its causes need seams the shipped binary does not have, so its runs
+//! are app-core's (`a_refusal_names_the_action_refused` in
+//! `crates/human/app-core/tests/replacing.rs`), ui-model's and
+//! ui-slint's (`crates/human/ui-slint/tests/replacing.rs`), and the
+//! desktop's headless window over app-core's scripted device
+//! (`apps/human-desktop/tests/replacing.rs`): the store degraded, the
+//! records unreadable, another replacement running and a press sent to
+//! the client directly; not a screen reader, nor the new identity of a
+//! kept record pressed through a seam.
 
 use std::time::Duration;
 
