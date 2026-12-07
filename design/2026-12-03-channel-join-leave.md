@@ -13,8 +13,10 @@ Revised 2026-12-07 for architect-cto's rulings of 2026-12-05 (STATE.md
 A 2026-12-05, commit 1990d48fb; their REQUEST 01a24586): nothing of a
 Leave is kept (§6.4, §7.3), the stored join's `joined_at` orders the
 list (§5.3), a Leave cancels each pending post as a single Cancel does
-(§7.2, §7.3), and a Leave is refused where its count of pending posts
-cannot be read or has grown at the write (§7.2, §7.3).
+(§7.2, §7.3), and a Leave is refused where its pending posts cannot be
+counted, or where, at the write, either their total or the count of
+those that may have reached the channel is higher than the dialog said
+(§7.2, §7.3).
 In the same change, the answers to rust-ui-dev-02's U1 to U9 (their
 QUESTION 01a2457e) are written where each applies.
 
