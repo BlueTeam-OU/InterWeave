@@ -10337,8 +10337,8 @@ earlier failed run having saved it, so "after a Save of a name,
 Replace shows" is passed by no run on the phone, for the first
 identity or an added one. Whether a first identity on the desktop can
 stand without a card was not read for this note.
-(Overtaken for what the design says, and for the second of the two
-questions, by #835; the note of 2026-12-07 below.)
+(Overtaken for what the design says, and for both of the two
+questions, by #835 and #853; the note of 2026-12-07 below.)
 
 *Not proved by these,* by #851's own account: any text a person reads,
 the dialog and the progress line being traced by focus key and not
@@ -10384,8 +10384,10 @@ overtakes, in the note of 2026-12-06 (iii)'s paragraph "Found by the
 phone's run", the sentence that the design said the rule of an added
 identity alone and named no first identity without a card. That was
 true of `main` at ea0d61dbc, where that note was read, and #835 landed
-after it. Read by this note's writer on `main` at b90bbbf6a; nothing
-was run for it.
+after it. #853 (ux-designer-01's, on `main` at 5f117edad; its commit
+9f8294e56) then answers the first of that paragraph's two questions.
+Read by this note's writer on `main` at d425ca412; nothing was run for
+it.
 
 - **What the design now says.** `design/2026-10-24-identity-key.md`
   §5.1: the first identity is not offered Replace while it has no card
@@ -10399,22 +10401,32 @@ was run for it.
   `crates/human/ui-model/src/identities.rs`) is the design's for the
   first identity too, a decision of this case and no longer a rule
   carried over.
-- **Of the two questions left to ux-designer,** the second is
-  answered: the replacement of a first identity with no card takes its
-  name no other way than a Save on its page. The first, whether that
-  page tells the person so, is not answered on `main`: the page there
-  shows `KeyNoNewKey` and nothing that says a saved name brings
-  Replace. A line for it is in review and not on `main`, so this note
-  cites no text of it.
+- **Of the two questions left to ux-designer,** both are answered.
+  The second, by #835: the replacement of a first identity with no
+  card takes its name no other way than a Save on its page. The first,
+  whether that page tells the person so, by #853: where the page
+  allows Save, a line stands in Replace's place saying that a saved
+  name brings Replace (`KeyReplaceNeedsName`, §5.1 and its row in the
+  design's table of texts, a proposed text there), after `KeyNoNewKey`,
+  or after Try again for "temporarily unusable"; it is text and not a
+  stop of its own, and it shows where the card has no name and this
+  client would offer Replace on this page if the card had one.
+  Acceptance 21 carries it for the added identity and for the first:
+  `KeyNoNewKey`, `KeyReplaceNeedsName` and no Replace, then Replace
+  when the page is opened again after a Save of a name.
+- **Not built.** No file under `apps/` or `crates/` names
+  `KeyReplaceNeedsName` on `main` at d425ca412 (a search of the tree
+  for the name), so on the desktop and on Android such a page shows
+  `KeyNoNewKey` and nothing that says a saved name brings Replace. The
+  build is asked of rust-ui-dev by REQUEST as this note is written.
 
-*Still owed, of that paragraph:* the design's answer to the first
-question on `main`, and then its build on the desktop and on Android,
-which no one is asked for as this note is written; a run of "after a
-Save of a name, Replace shows" on a phone, for the first identity or
-an added one, which #835 does not change; whether a first identity on
-the desktop can stand without a card, still unread. In the note of
-2026-12-06 (iii)'s owed list, "the first identity with no card" now
-reads as these three.
+*Still owed, of that paragraph:* the build of `KeyReplaceNeedsName` on
+the desktop and on Android; a run of "after a Save of a name, Replace
+shows" on a phone, for the first identity or an added one, which
+neither pull request changes; whether a first identity on the desktop
+can stand without a card, still unread. In the note of 2026-12-06
+(iii)'s owed list, "the first identity with no card" now reads as
+these three.
 
 ### Record
 
