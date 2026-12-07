@@ -712,9 +712,10 @@ last bullet's.
   conversation was closed (by Back or Escape in the narrow layout):
   focus then goes to the conversation's row on the Chats list, as the
   swipe note §5 says of leaving the conversation (F16). A press that
-  opens another page over the conversation, or in its place (one of
-  the conversation's own controls, or the Chats menu in the wide
-  layout), takes focus off Try again before the snackbar closes, so
+  opens another page over the conversation, or in its place (for
+  example one of the conversation's own controls, or, in the wide
+  layout, the Chats menu or another row on the Chats list), takes
+  focus off Try again before the snackbar closes, so
   neither F15 nor F16 applies to that press: focus goes where that page's own
   rule sends it. Opening a notification while the snackbar shows is
   not such a press, and if opening the notification no longer shows
