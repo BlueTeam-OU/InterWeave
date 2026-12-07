@@ -1553,6 +1553,48 @@ mod tests {
         harness.stop().await;
     }
 
+    /// A request whose params open an object with serde_json's reserved
+    /// raw-value name is not a frame (ipc-protocol's framing test
+    /// `a_reserved_name_first_in_a_params_object_is_not_a_frame`), so
+    /// after `hello` it is answered `close{ProtocolViolation}` and
+    /// nothing on its id. The control on the same connection: the name
+    /// as a value is a request like any other, answered on its id with
+    /// the connection kept.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_reserved_name_frame_after_hello_is_closed_with_no_response() {
+        const RESERVED: &str = "$serde_json::private::RawValue";
+        let fake = Fake::default();
+        let harness = Harness::start(&fake, config());
+        let mut client = Client::connect(&harness.paths.data).await;
+        client.hello(DATA).await;
+        client
+            .send(&format!(
+                r#"{{"type":"request","id":"kept","method":"channel.join","params":{{"channel":"{RESERVED}"}}}}"#
+            ))
+            .await;
+        assert_eq!(client.response().await.id, "kept");
+        // Written as bytes: `encode_frame` refuses to make this frame,
+        // as the decoder refuses to read it.
+        let refused = format!(
+            r#"{{"type":"request","id":"closed","method":"channel.join","params":{{"{RESERVED}":{{}}}}}}"#
+        );
+        let mut bytes = u32::try_from(refused.len())
+            .expect("fits")
+            .to_be_bytes()
+            .to_vec();
+        bytes.extend_from_slice(refused.as_bytes());
+        {
+            use tokio::io::AsyncWriteExt as _;
+            client.write.write_all(&bytes).await.expect("sent");
+        }
+        match client.next_reply().await {
+            Some(Frame::Close(close)) => assert_eq!(close.code, TransportError::ProtocolViolation),
+            other => panic!("a close and no response on its id, got {other:?}"),
+        }
+        drop(client);
+        harness.stop().await;
+    }
+
     fn send_by(id: &str, deadline_ms: u64) -> String {
         format!(
             r#"{{"type":"request","id":"{id}","method":"direct.send","deadline_ms":{deadline_ms},
