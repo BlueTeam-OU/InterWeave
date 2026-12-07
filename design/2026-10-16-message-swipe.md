@@ -340,7 +340,9 @@ Every swipe is a shortcut. Nothing is reachable only by a gesture.
     snackbar's own keys in §9 and not from the row's status labels:
     "Sending canceled" (`ConfirmSendingCanceled`) when it is false, and
     "Sending canceled, may have reached the peer"
-    (`ConfirmSendingCanceledMayHaveReached`) when it is true;
+    (`ConfirmSendingCanceledMayHaveReached`) when it is true, or, in a
+    channel's conversation, its channel form (§9, a post to a
+    channel);
   - there is no "accepted while cancelling" case. An earlier draft
     had one, but nothing reports it (architect-cto, InterWeave#284).
 
@@ -654,9 +656,12 @@ passed.
      the app-core tests show it.
    - the same on a post in a channel's conversation shows "Sending
      canceled, may have reached the channel", never "the peer" (§9, a
-     post to a channel), and no status label of a channel's post says
-     "the peer". If no device run can hold the attempt, the ui-model
-     tests show it.
+     post to a channel). If no device run can hold the attempt, the
+     ui-slint tests of the snackbar's text show it. The row is gone
+     at once, so no status label shows in this run: the ui-model tests
+     of the status label show that a channel post's cancelled and
+     needs-attention labels with `may_have_reached` true are the
+     channel forms of §9, and a direct conversation's the peer forms.
 9. On a kind-C row, a drag left followed by killing the app before the
    snackbar closes: after restart the message is not pending, and this
    client never sends it again, even once a network is available.
