@@ -286,8 +286,10 @@ pub enum LeaveRace {
     /// then, if the file exists already, else at the first turn that
     /// finds it. So the counted post may be attempted and sent while the
     /// dialog is open, and only then the hold and the post begin, the
-    /// post never attempted while the hold lasts. Without a hold file
-    /// named, nothing is committed.
+    /// post never attempted while the hold lasts
+    /// (`a_held_race_posts_once_the_hold_begins_and_never_attempts_it`).
+    /// Without a hold file named, nothing is committed
+    /// (`a_held_race_with_no_hold_file_named_posts_nothing`).
     PostHeld,
 }
 

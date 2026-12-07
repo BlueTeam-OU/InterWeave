@@ -1859,7 +1859,8 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
     /// Carry `left` over from the side before this one, each channel into
     /// the model of the identity that left it, in the order given: what
     /// one identity left is never told as another's. A channel of an
-    /// identity this side does not hold is dropped.
+    /// identity this side does not hold is dropped
+    /// (`left_channels_carry_over_into_the_model_of_each_identity`).
     pub fn carry_held_left(&mut self, left: Vec<(EndpointId, ChannelId)>) {
         let mut by_identity: Vec<(EndpointId, Vec<ChannelId>)> = Vec::new();
         for (identity, channel) in left {
