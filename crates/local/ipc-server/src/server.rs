@@ -1553,7 +1553,7 @@ mod tests {
         harness.stop().await;
     }
 
-    /// A request whose params open an object with serde_json's reserved
+    /// A request whose params open an object with `serde_json`'s reserved
     /// raw-value name is not a frame, and after `hello` it is answered
     /// `close{ProtocolViolation}` with nothing on its id. Two layers
     /// refuse it, one case each: the codec, for any value but a string

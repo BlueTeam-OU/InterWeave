@@ -347,7 +347,7 @@ mod tests {
         assert!(decode_frame(&framed).is_ok());
     }
 
-    /// serde_json's own name for a raw value. Under its `raw_value`
+    /// `serde_json`'s own name for a raw value. Under its `raw_value`
     /// feature, which the workspace builds, parsing a `Value` reads an
     /// object whose FIRST member carries it as a raw value written as a
     /// string: any other value is refused, wherever that object sits, so

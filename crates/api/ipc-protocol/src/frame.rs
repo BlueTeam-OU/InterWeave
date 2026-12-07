@@ -711,12 +711,12 @@ mod tests {
     }
 
     /// The reserved name with a STRING value holding JSON is what the
-    /// codec lets through: serde_json's `Value`, under `raw_value`,
+    /// codec lets through: `serde_json`'s `Value`, under `raw_value`,
     /// reads that member as a raw value and puts the string's content
     /// in the object's place, so `decode_frame` sees an ordinary object
     /// (its own test, `a_reserved_name_first_in_a_params_object_is_not_a_frame`,
     /// covers every other value). `Frame::parse` is then the guard:
-    /// serde_json 1.0.157's `RawValue` refuses such an object wherever
+    /// `serde_json` 1.0.157's `RawValue` refuses such an object wherever
     /// it sits inside the params, and 1.0.151's took it as text. Each
     /// case is beside the same body with an ordinary name, which parses.
     #[test]
