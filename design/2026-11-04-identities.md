@@ -2267,7 +2267,7 @@ front.
 | `IdentityRemoveOthersKeep` | People who saved {identity} as a contact still have its name and photo. Their messages to it reach no one. To them, an identity that you add later is a different one. | Remove dialog | others keep its name and photo, their messages reach no one, a new identity is a different one to them |
 | `MessagesWaitingLocked` | New messages | lock screen | new messages, no count, no name; the same text as `MessagesChannel`, so the key may be that one |
 | `NotificationIdentityLine` | — | not shown: since 2026-12-04 the group's summary names no identity (§9, the lock screen); the keys `NotificationIdentityLine` and `NotificationIdentityLineOne` are rust-ui-dev's to retire | — |
-| `MoveRouteNotMoved` | Could not move this conversation. It or {other} changed while you were choosing. | snackbar, no Undo, when Move is pressed in the confirmation and what it said no longer holds (§10): the chosen contact was deleted or came to hold a route of this PeerId, the route left this contact, or the route became or stopped being the contact's last; `{other}` the chosen contact's name as the confirmation showed it | new text, proposal; nothing moved, because the conversation or a contact changed while the dialog showed (the chosen contact, or the contact the conversation is under); never a fault of the person's; announced (§12) |
+| `MoveRouteNotMoved` | Could not move this conversation, because your contacts changed while you were choosing. | snackbar, no Undo, when Move is pressed in the confirmation and what it said no longer holds (§10): the chosen contact was deleted or came to hold a route of this PeerId, the route left this contact, or the route became or stopped being the contact's last; it names neither contact, since what changed may be either one, the source or the chosen contact | new text, proposal; nothing moved, because the conversation or a contact changed while the dialog showed (the chosen contact, or the contact the conversation is under); never a fault of the person's; announced (§12) |
 | `RouteMenu` | Options for {routetitle} | a route row's menu button, its accessible name (§10) | the options of this route, named as its row shows it, never by the conversation's title, which two routes of one contact can share |
 | `RemoveRoute` | Remove from this contact | route menu | remove from this contact |
 | `ConfirmRouteRemoved` | Conversation removed from {contact} | snackbar, with Undo, whenever the Trusted forms are not used: the identity's trust list not holding {peer} or not read yet, its read failed, or a trust change of {peer} not finished (§10) | removed the route from {contact}; says nothing about trust |
@@ -2927,7 +2927,8 @@ are on `main` (§1), so no case waits on one.
     Move: the confirmation's sentence was unchanged, nothing moves, the
     contact is not deleted, and `MoveRouteNotMoved` shows. On a contact
     with one route, with the confirmation shown with `MoveRouteLast`,
-    the command line's Move puts another route under it, then Move:
+    the command line's Move puts under it a route from a contact other
+    than the chosen one, then Move:
     nothing moves, the contact keeps both routes, and
     `MoveRouteNotMoved` shows. Move's Undo, with the store degraded
     before Undo, leaves the route at the moved-to contact, closes the
