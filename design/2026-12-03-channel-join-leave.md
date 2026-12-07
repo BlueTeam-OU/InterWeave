@@ -18,7 +18,13 @@ counted, or where, at the write, either their total or the count of
 those that may have reached the channel is higher than the dialog said
 (§7.2, §7.3).
 In the same change, the answers to rust-ui-dev-02's U1 to U9 (their
-QUESTION 01a2457e) are written where each applies.
+QUESTION 01a2457e) are written where each applies. Revised again the
+same day for architect-cto's ruling of 2026-12-07 (their REPLY
+01a24df5, (a); STATE.md A 2026-12-07, on their supply branch and not
+yet on main): the two counts the dialog shows, not a list of posts,
+are what the person consents to, so where neither count is higher at
+the write, the Leave cancels the posts it finds, a post queued while
+the dialog was open included (§7.2).
 
 Owner of the design: ux-designer. The words are language-culture-en's:
 §9 names each string, where it shows and what it must say, and the text
