@@ -480,8 +480,9 @@ Leave opens a dialog. It does not leave at once with an undo:
       never says that they were not sent or will never be sent, which
       may be false of them (STATE.md). Remove's
       `IdentityRemoveMayHaveReached` is the precedent (identities §7).
-    The two counts never overlap: their sum is the count the Leave
-    carries, and the count the store checks again at the write.
+    The two counts never overlap. The Leave carries both, and the store
+    counts both again at the write (below; the split's check is not
+    built yet, acceptance 9d).
   - **Where the pending posts cannot be counted** as the dialog would
     open, the dialog does not open, and the Leave is refused with
     nothing changed (STATE.md, A 2026-12-05): §7.3, "Leave failed".
@@ -506,10 +507,16 @@ When it waits longer than that on the facade's queue (a command ahead
 of it), it deletes nothing, and Leave ends with `LeaveFailed`, whose
 "Nothing was changed" is then true. Once the delete has begun, it
 waits only for the store's write lock. In the delete's transaction
-the store counts the pending posts again. Where it finds more than
-the dialog said, the Leave is refused and nothing changes; where it
-finds fewer (a post was sent or cancelled meanwhile), the Leave goes
-ahead and cancels those it finds (STATE.md, A 2026-12-05; §7.3, "Leave
+the store counts the pending posts again, both counts. Where it finds
+more pending posts than the dialog said, or more posts with an attempt
+behind them than `LeavePendingMayHaveReached` said, whether the total
+changed or not, the Leave is refused and nothing changes: a post that
+got its first attempt while the dialog was open would otherwise have
+been said "will never be sent" (STATE.md, A 2026-12-05; architect-cto's
+REPLY 01a24de3, A). Where it finds fewer, in either count (a post was
+sent or cancelled meanwhile), the Leave goes ahead and cancels those it
+finds. A post can gain an attempt and never lose one, so with the total
+unchanged the split can move only the way that is refused (§7.3, "Leave
 failed").
 
 **Alternative named:** leave at once, with an Undo snackbar that joins
@@ -567,6 +574,13 @@ person waiting for it, and its outcome is the last bullet's.
   process may also forget the oldest of the channels left in it, once
   it has left more of them than it remembers (the build's bound, 256);
   such a channel is drawn in the same way. Both texts are true of it.
+  "Left" is told only while no stored join and no configuration stands
+  for the channel's join (architect-cto's REPLY 01a24de3, B): a Join of
+  it again, or, for the first identity, a reading of the configuration
+  at the client's start (§7.1: on Android, the service's) that now
+  names it, makes it a joined channel, drawn as one, and the process
+  no longer tells it as left. A later Leave of it is told as left
+  again, as any Leave is.
 - **On Chats**, the conversation stays listed while it holds an unread
   or kept post, and no longer (STATE.md). Its second line ends with
   `ChannelLeftTag` ("Channel left") in words, never by an icon alone.
@@ -620,13 +634,16 @@ person waiting for it, and its outcome is the last bullet's.
     "Nothing was changed" is true, and the person needs nothing more
     to act on: no count was read, so none can be shown. Try again
     counts again, and opens the dialog where the counts are read;
-  - the store found more pending posts at the write than the dialog
-    said (§7.2): the dialog closes, and `LeaveFailedMorePending` says
-    that the channel was not left and nothing changed because more
-    posts are waiting to be sent now. Try again counts again and opens
-    the dialog with the new counts, Cancel focused (F6). The person
-    must read the higher count before anything is cancelled
-    (STATE.md); the snackbar says why the dialog comes back, so that
+  - the store found, at the write, more pending posts than the dialog
+    said, or more of them with an attempt behind them (§7.2): the
+    dialog closes, and `LeaveFailedMorePending` says that the channel
+    was not left and nothing changed because the posts waiting to be
+    sent have changed. It names neither case, since one text must be
+    true of both: more posts, or the same posts with one now sent at
+    least once. Try again counts again and opens the dialog with the
+    new counts, Cancel focused (F6). The person must read the new
+    counts before anything is cancelled (STATE.md); the snackbar says
+    why the dialog comes back, so that
     its return does not look like the first press having done nothing
     (rust-ui-dev-02's OBSERVATION 01a24770, which built `LeaveFailed`
     here: the text is the one change asked of the build).
@@ -745,7 +762,7 @@ first is for a count of 1 and the second for any other count.
 | `ChannelNotHeldTag` | *proposed:* Not joined | a channel not joined, on its Chats row (§6.4): a failed Join's posts, a channel left before the app's process last ended, or one left in this process and no longer remembered by it | not joined now; never "left", and nothing about whether it was ever joined; short in every language, since it is never cut (§7.3) |
 | `ChannelNotHeldLine` / `ChannelNotHeldLineAs` | *proposed:* You are not in this channel. / {identity} is not in this channel. | in place of the composer of a channel not joined (§6.4), with Join at its end | not joined now; no claim that it was ever joined or left, or that it never was, since either can be true (rust-ui-dev-02's U1; STATE.md, A 2026-12-05) |
 | `LeaveFailed` | Could not leave {channel}. Nothing was changed. | snackbar, with Try again: the store refused, the delete waited past its bound, or the counts could not be read (§7.3) | not left; nothing changed |
-| `LeaveFailedMorePending` | *proposed:* Could not leave {channel}, because more posts are waiting to be sent now. Nothing was changed. | snackbar, with Try again, which opens the Leave dialog again with the new counts (§7.3) | not left; nothing changed; why: more posts wait to be sent than the dialog said, so the person is asked again; no number, since the dialog shows it |
+| `LeaveFailedMorePending` | *proposed:* Could not leave {channel}, because the posts waiting to be sent have changed. Nothing was changed. | snackbar, with Try again, which opens the Leave dialog again with the new counts (§7.3) | not left; nothing changed; why: the waiting posts are no longer what the dialog said (more of them, or one now sent at least once), so the person is asked again; true of both cases, and never claims more posts; no number, since the dialog shows it |
 | `ChannelFromSettings` / `ChannelFromSettingsAs` | This channel is joined automatically, by this device's settings, so it cannot be left here. / This channel is joined for {identity} automatically, by this device's settings, so it cannot be left here. | a desired channel's Details | why there is no Leave |
 | `ChannelNotJoinedNow` | Not joined now | a refused channel's Chats row, its second line (§8) | the join did not hold now |
 | `ChannelNotJoinedLine` | Not joined now: {reason} | in place of the composer (§8) | not joined, why, and Try again |
@@ -777,7 +794,7 @@ Identities §11's keys hold. Tab order:
 | F7 | Leave done | Join again, at the end of `ChannelLeftLine` | keyboard |
 | F8 | Join again, the not-joined line's Join (§6.4), or §8's Try again, done | the composer field | keyboard |
 | F9 | Join again, the not-joined line's Join (§6.4), or §8's Try again, refused | stays on the button, the new reason announced once | keyboard; desktop screen reader |
-| F10 | Try again of a snackbar of §7.3's "Leave failed" | after a store refusal or the bound: the conversation's header title while the Leave runs, `Leaving` announced once, then F7 when done or F13 when refused; after counts that could not be read or more pending posts: F6, the dialog's Cancel, when the dialog opens with the new counts, and F13 if the count fails again | keyboard, and the desktop screen reader for `Leaving`, with the store made to refuse once and then slow to answer, and Tab to the overflow and open it while the Leave runs: no Leave channel; with the count made to fail once; with a post added from the command line while the dialog is open |
+| F10 | Try again of a snackbar of §7.3's "Leave failed" | after a store refusal or the bound: the conversation's header title while the Leave runs, `Leaving` announced once, then F7 when done or F13 when refused; after counts that could not be read or pending posts that changed: F6, the dialog's Cancel, when the dialog opens with the new counts, and F13 if the count fails again | keyboard, and the desktop screen reader for `Leaving`, with the store made to refuse once and then slow to answer, and Tab to the overflow and open it while the Leave runs: no Leave channel; with the count made to fail once; with a post added from the command line while the dialog is open |
 | F11 | the Join page closes with nothing changed (Back, Escape, the back arrow) | the Chats menu's button (`AppOptions`), the opener of the menu Join was chosen from | keyboard, both layouts |
 | F12 | Leave runs (§7.2) | stays on Leave, read as `Leaving`; Tab does not reach the disabled Cancel | keyboard; desktop screen reader, with the store made slow to answer |
 | F13 | Leave ends with `LeaveFailed` or `LeaveFailedMorePending`, or Leave channel is chosen and the counts cannot be read (no dialog) | the conversation's overflow button; the snackbar's Try again is reached as any snackbar's action | keyboard, with the store made to refuse the delete; with the count made to fail; with a post added from the command line while the dialog is open |
@@ -909,7 +926,17 @@ observable on the running build, on the desktop and on Android.
    are pending. Try again opens the dialog with `LeavePending` saying
    2. In a second pass, one of two counted posts is sent before Leave
    is chosen: the Leave goes ahead, cancels the one left and shows
-   `ConfirmLeft`.
+   `ConfirmLeft`. In a third pass, the dialog open saying 1 post under
+   `LeavePending` and none under `LeavePendingMayHaveReached`, that
+   post gets its first attempt (the peer unreachable, so it stays
+   pending), and Leave is chosen: `LeaveFailedMorePending` shows and
+   nothing changed, as in the first pass, and Try again opens the
+   dialog with `LeavePendingMayHaveReached` saying 1 and no
+   `LeavePending`. **The third pass is blocked until built, not
+   failed**: STATE.md says the total only today, and the store compares
+   the one count it is told (`leave_channel`,
+   `crates/human/store/src/store/channel_joins.rs`). architect-cto owes
+   the STATE.md amendment and the build's REQUEST (REPLY 01a24de3, A).
 9e. A pending post that may have reached the channel: with one post
    whose attempt was made and not confirmed, and one with no attempt,
    the dialog shows `LeavePending` with 1 and
@@ -921,6 +948,12 @@ observable on the running build, on the desktop and on Android.
    and with focus on its Try again, focus then goes to the
    conversation's overflow button. After it closes, Leave channel in
    the overflow opens the dialog as before.
+9g. "Left" ends with a join (§7.3): after Leave under B, Join again
+   succeeds, and the conversation shows the composer, its row has no
+   `ChannelLeftTag`, and the overflow offers Leave channel. On Android,
+   with A having left a channel in this process and `channels.desired`
+   then made to name it, a stop and start of the service (the process
+   running on) draws it as joined, with no `ChannelLeftTag`.
 9a. Join again refused. The setup is as in 11, so that the result
    does not depend on whether a channel that two identities joined
    counts once. With two identities held, `max_subscriptions` is set
