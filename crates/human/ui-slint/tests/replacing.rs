@@ -872,7 +872,9 @@ fn the_new_identitys_page_shows_key_replaced_and_the_share_again_list() {
             },
         ],
     );
-    model.identities_mut().replaced(&key("b"), name("x"));
+    model
+        .identities_mut()
+        .replaced(&key("b"), &key("x"), "Name x".to_owned());
     let mut asked_all = asked;
     asked_all.extend(turn(&mut view, &mut model));
     assert!(
@@ -1076,7 +1078,9 @@ fn a_share_again_row_over_a_change_asks_first() {
 #[test]
 fn key_replaced_is_drawn_beside_a_key_problem() {
     let (mut view, mut model) = lost_b(KeyProblem::NotNow);
-    model.identities_mut().replaced(&key("b"), name("x"));
+    model
+        .identities_mut()
+        .replaced(&key("b"), &key("x"), "Name x".to_owned());
     turn(&mut view, &mut model);
     let replaced = en(UiText::KeyReplaced)
         .replace("{new}", &name("b"))
@@ -1094,6 +1098,66 @@ fn key_replaced_is_drawn_beside_a_key_problem() {
     assert_eq!(focus_id(&view), "own-key-try", "Tab goes on to Try again");
     let cut = common::ring_cut(view.window()).expect("a ring");
     assert!(cut.is_empty(), "{cut:#?}");
+}
+
+/// Acceptance 48 (a) drawn: the old identity named as the new one is,
+/// `KeyReplaced` shows each as `IdentityNameTwin`, its `{short}` the text
+/// the identity's row shows as its second line, and is read as shown.
+/// Mutation: the model naming {old} alone -- the line drawn differs.
+#[test]
+fn key_replaced_draws_a_twin_named_pair_each_with_its_short_id() {
+    let (mut view, mut model) = lost_b(KeyProblem::NotNow);
+    model
+        .identities_mut()
+        .replaced(&key("b"), &key("x"), "Name b".to_owned());
+    turn(&mut view, &mut model);
+    let twin = |t: &str| format!("{} (\u{2066}{}\u{2069})", name("b"), key(t).short());
+    let replaced = en(UiText::KeyReplaced)
+        .replace("{new}", &twin("b"))
+        .replace("{old}", &twin("x"));
+    assert!(shows(&view, &replaced), "the line: {replaced}");
+    assert_eq!(focus_id(&view), "own-key-replaced");
+}
+
+/// Identity-key §3, §8 and acceptance 48 (b) drawn: on the first
+/// identity's page, off and replaced, the block's consequence line is
+/// `KeyCannotShareOff` and no `KeyCannotShare`; turned on with focus on
+/// the overflow button, `KeyCannotShare` in its place and focus left
+/// where it was; turned off again, `KeyCannotShareOff`. Mutation:
+/// `render_key` drawing `KeyCannotShare` whatever the state.
+#[test]
+fn the_consequence_line_follows_the_identity_on_and_off() {
+    let (mut view, mut model) = replaced_first_off();
+    let off = en(UiText::KeyCannotShareOff);
+    let on = en(UiText::KeyCannotShare);
+    assert!(shows(&view, off), "off");
+    assert!(!shows(&view, on), "no KeyCannotShare while off");
+    focus_on(&view, "own-options");
+    let facts = |a_on: bool| ProfileFacts {
+        endpoints: ["a", "b", "c"]
+            .iter()
+            .map(|t| ProfileEndpoint {
+                key: key(t),
+                on: *t != "a" || a_on,
+            })
+            .collect(),
+        default: Some(key("c")),
+    };
+    model
+        .identities_mut()
+        .profile_told(facts(true))
+        .expect("the facts");
+    turn(&mut view, &mut model);
+    assert!(shows(&view, on), "turned on");
+    assert!(!shows(&view, off), "turned on: no KeyCannotShareOff");
+    assert_eq!(focus_id(&view), "own-options", "focus stays");
+    model
+        .identities_mut()
+        .profile_told(facts(false))
+        .expect("the facts");
+    turn(&mut view, &mut model);
+    assert!(shows(&view, off), "off again");
+    assert_eq!(focus_id(&view), "own-options", "focus stays");
 }
 
 /// §5.4, §8 and acceptance 23: a replaced first identity's block, its
