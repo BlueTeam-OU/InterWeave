@@ -119,8 +119,9 @@ is revised then.
 **Alternative named:** a Join control inside a channel's conversation.
 Rejected as the only entry: before a Join, the identity has no
 conversation of that channel. A conversation that the identity has
-left keeps **Join again** (§7.3), which is the same act for that one
-ChannelId.
+left keeps **Join again** (§7.3), and a channel not joined keeps
+**Join** (§6.4), each the same act for that one ChannelId: Join again
+in the process that ran the Leave, Join after it has ended.
 
 ## 5. The Join page
 
@@ -173,9 +174,11 @@ is sent.
    **A character here is what the person sees as one** (a grapheme
    cluster): "e" followed by a combining acute accent is one character,
    named whole, and every position, the first being 1, counts such
-   characters (rust-ui-dev-02's U3, j254). A character that would show
-   as nothing or as a blank between the quotes is named by its code
-   points, as `<U+200B>`: a control character, one that Unicode makes
+   characters (rust-ui-dev-02's U3, j254). Within the named character,
+   each code point that would show as nothing or as a blank between
+   the quotes is named by its code point, as `<U+200B>`, and every
+   other code point is shown as itself, so that "a" followed by U+200D
+   is named `a<U+200D>`: a control character, one that Unicode makes
    default-ignorable (the set that a link's destination shows the same
    way, `visible_destination`), and every space other than the ASCII
    space, a no-break space (`<U+00A0>`) among them. After the first check
@@ -268,8 +271,9 @@ look like a Join that did nothing.
 
 **Such a row offers no Hide conversation**, from its overflow or by the
 swipe (rust-ui-dev-02's U5). Hide is offered only where every item the
-conversation shows is read and not kept, and an empty conversation
-shows none, so the rule already gives this; it is also wanted. A
+conversation shows is read and not kept, and that rule, read alone,
+holds of an empty conversation, since it shows no item. This note
+adds the condition: the conversation shows at least one item. A
 joined channel is listed from its stored join, and its row is the one
 place where the person finds the channel again, to read it or to Leave
 it. A hidden empty row would leave a joined channel nowhere on the
@@ -375,8 +379,8 @@ channel is a **channel not joined**, defined below.
 **A channel not joined** (STATE.md, A 2026-12-05: nothing of a Leave is
 kept). A channel is not joined for an identity when its conversation
 holds an unread or kept post, no stored join of the identity and no
-configuration stands for it, and this process of the app did not run
-its Leave. Two ways lead there, and the screen does not tell them
+configuration stands for it, and this process of the app does not
+remember running its Leave (§7.3: it remembers a bounded number). Two ways lead there, and the screen does not tell them
 apart, because the store cannot: a failed Join's posts (above), and a
 channel the identity left before the app's process last ended (§7.3).
 On Android the process is the app's, not its service's: a recreated
@@ -539,12 +543,14 @@ person waiting for it, and its outcome is the last bullet's.
   `JoinAgainFailed`, which names Join again, the button the line
   shows.
   **The posts the Leave cancelled** go as a single Cancel's do (STATE.md,
-  A 2026-12-05). A post with no attempt behind it is gone from the
-  conversation at once. A post that may have reached the channel stays
-  shown, as a cancelled post that may have been received is shown after
-  a Cancel (`CancelledMayHaveBeenReceived`, the swipe note's status),
-  for as long as `ConfirmLeft` shows, and goes when that snackbar
-  closes, as a Cancel's post goes when its snackbar closes. It keeps no
+  A 2026-12-05). Each is gone from the conversation at once, as a
+  cancelled row is gone at once after a Cancel (the swipe note §5:
+  "slides out, then the space closes"), whether or not it may have
+  reached the channel. A Cancel tells "may have reached" in its
+  snackbar's words, not on the row (the swipe note §8). The Leave told
+  it in its dialog, before the act (`LeavePendingMayHaveReached`,
+  §7.2), and `ConfirmLeft` does not say it again: the person confirmed
+  the act with that count in front of them. A cancelled post keeps no
   conversation listed. `ConfirmLeft` has no action, so nothing brings a
   cancelled post back (§7.2, the alternative named).
   **"Left" is told only in the process that ran the Leave** (STATE.md, A
@@ -596,7 +602,10 @@ person waiting for it, and its outcome is the last bullet's.
     past its bound (§7.2): the dialog closes, and `LeaveFailed` says
     that the channel was not left and nothing changed. Try again runs
     Leave again with no second dialog, carrying the count the person
-    was told;
+    was told. The snackbar closes as Try again is pressed, and focus
+    goes to the conversation's overflow button, where it stays while
+    this Leave runs; `Leaving` is announced once. The Leave then ends as one from the dialog does, Done (F7) or a
+    refusal here (F13);
   - the pending posts could not be counted as the dialog would open
     (§7.2): no dialog opens, and `LeaveFailed` shows, as above. Its
     "Nothing was changed" is true, and the person needs nothing more
@@ -675,9 +684,10 @@ identity whose stored join it is:
 Keys are suggestions; rust-ui-dev names them. The text column is a
 proposal; language-culture-en writes it. `{channel}` is the ChannelId
 as Chats draws it, `#` included, in an isolated left-to-right run.
-`{identity}` is identities §13's. `{n}` is a count, the placeholder
-the tree's counted texts already use (`AddedLineOther`; rust-ui-dev-02's
-U8): this note wrote `{count}` before, for the same thing. `{char}` is
+`{identity}` is identities §13's. `{n}` is a count: the build chose
+it for these keys (rust-ui-dev-02's U8), as `AddedLineOther` has it,
+where identities §13 and most counted texts of the tree name the same
+thing `{count}`. This note wrote `{count}` before. `{char}` is
 the refused character, named as §5.1, step 3 names it, and
 `{position}` is its place in the id, the first character being 1. An `As` key is the form shown with two or
 more identities held. Where a text has "one:" and "other:" forms, the
@@ -758,7 +768,7 @@ Identities §11's keys hold. Tab order:
 | F7 | Leave done | Join again, at the end of `ChannelLeftLine` | keyboard |
 | F8 | Join again, the not-joined line's Join (§6.4), or §8's Try again, done | the composer field | keyboard |
 | F9 | Join again, the not-joined line's Join (§6.4), or §8's Try again, refused | stays on the button, the new reason announced once | keyboard; desktop screen reader |
-| F10 | Try again of a snackbar of §7.3's "Leave failed" | after a store refusal or the bound: as Leave from the dialog, F12 while it runs, F7 when done; after counts that could not be read or more pending posts: F6, the dialog's Cancel, when the dialog opens with the new counts, and F13 if the count fails again | keyboard, with the store made to refuse once; with the count made to fail once; with a post added from the command line while the dialog is open |
+| F10 | Try again of a snackbar of §7.3's "Leave failed" | after a store refusal or the bound: the conversation's overflow button while the Leave runs, `Leaving` announced once, then F7 when done or F13 when refused; after counts that could not be read or more pending posts: F6, the dialog's Cancel, when the dialog opens with the new counts, and F13 if the count fails again | keyboard, with the store made to refuse once; with the count made to fail once; with a post added from the command line while the dialog is open |
 | F11 | the Join page closes with nothing changed (Back, Escape, the back arrow) | the Chats menu's button (`AppOptions`), the opener of the menu Join was chosen from | keyboard, both layouts |
 | F12 | Leave runs (§7.2) | stays on Leave, read as `Leaving`; Tab does not reach the disabled Cancel | keyboard; desktop screen reader, with the store made slow to answer |
 | F13 | Leave ends with `LeaveFailed` or `LeaveFailedMorePending`, or Leave channel is chosen and the counts cannot be read (no dialog) | the conversation's overflow button; the snackbar's Try again is reached as any snackbar's action | keyboard, with the store made to refuse the delete; with the count made to fail; with a post added from the command line while the dialog is open |
@@ -804,7 +814,12 @@ observable on the running build, on the desktop and on Android.
    After a restart the order is the same. A post arriving in `j.one`
    moves it to the top. The empty rows of `j.two`, `cfg.a` and `cfg.b`
    offer no Hide conversation in their overflow, and no swipe hides
-   them.
+   them. Then: B leaves `k.one`, which holds an unread post older than
+   every other row, and joins it again: `k.one` stands at the top. A
+   joins `cfg.c`, then the configuration is made to name `cfg.c` and
+   the client is restarted: `cfg.c`, with no post, stands at the time
+   of A's Join, among the timed rows, not after them. In 11's state,
+   the refused channel stands at the time of its Join.
 4. Under A, with two identities held, Join of an id in
    `channels.desired` shows `AlreadyJoinedSettingsAs`, opens the
    conversation and writes no stored join; with A alone held, the same
@@ -847,8 +862,9 @@ observable on the running build, on the desktop and on Android.
    `ChannelNotHeldLine` with Join, and the overflow offers no Leave).
 9. Leave under B: the dialog shows `LeaveKeepsUnread` and
    `LeaveKeepsKept` with B's unread and kept counts, `LeavePending`
-   with the count of B's posts not yet sent to the channel (absent
-   when there are none), and, with read, not kept posts shown,
+   with the count of B's posts to the channel with no attempt behind
+   them (absent when there are none; a post that may have reached is
+   9e's), and, with read, not kept posts shown,
    `LeaveReadGoLater` and no `LeaveReadGo`. After Leave, B reads the
    last unread post and closes the conversation: the channel is no
    longer on B's list. A second run on a conversation holding only
@@ -886,9 +902,8 @@ observable on the running build, on the desktop and on Android.
    whose attempt was made and not confirmed, and one with no attempt,
    the dialog shows `LeavePending` with 1 and
    `LeavePendingMayHaveReached` with 1, and nothing in it says the
-   first is unsent. After Leave, the post with no attempt is gone from
-   the conversation at once. The other shows the status
-   `CancelledMayHaveBeenReceived` until `ConfirmLeft` closes, and is gone after it. Neither
+   first is unsent. After Leave, both posts are gone from the
+   conversation at once, and no row shows a cancelled status. Neither
    is sent again, also after a restart.
 9f. The "Leave failed" snackbar: left alone, it closes at its timeout,
    and with focus on its Try again, focus then goes to the
@@ -896,17 +911,20 @@ observable on the running build, on the desktop and on Android.
    the overflow opens the dialog as before.
 9a. Join again refused. The setup is as in 11, so that the result
    does not depend on whether a channel that two identities joined
-   counts once. With two identities held, B leaves a channel that no
-   other identity has joined. Then `max_subscriptions` is set to the
-   number of distinct channels the device holds after that Leave (each
-   channel once, `channels.desired` included), and the transport is
-   restarted so that the limit takes effect: on the desktop, the
-   daemon and the client; on Android, the app, with its service
-   stopped. The left conversation stays listed across the restart,
-   since it holds an unread post. Join
-   again on it shows, in place of `ChannelLeftLineAs`, "Not joined:"
-   followed by `JoinRefusedSession`'s text, with no id between them,
-   and writes nothing.
+   counts once. With two identities held, `max_subscriptions` is set
+   to the number of distinct channels the device holds (each channel
+   once, `channels.desired` included), and the transport is restarted
+   so that the limit takes effect: on the desktop, the daemon and the
+   client; on Android, the app, with its service stopped. Then, in one
+   run of the app, B leaves a channel X that no other identity has
+   joined and that holds an unread post, and A joins a channel Y that
+   no identity holds, taking the place X freed. Join again on X under
+   B shows, in place of `ChannelLeftLineAs`, "Not joined:" followed by
+   `JoinRefusedSession`'s text, with no id between them, and writes
+   nothing. After a restart, X is still listed, since it holds an
+   unread post, and is drawn as a channel not joined: Join on
+   `ChannelNotHeldLineAs` shows, in its place, "Not joined:" followed
+   by `JoinRefusedSession`'s text, and writes nothing.
 9b. Leave held on the queue: with a command held ahead of Leave's
    delete on the facade's queue for more than 5 seconds, Leave ends
    with `LeaveFailed`, and nothing was changed: the stored join still
@@ -934,7 +952,14 @@ observable on the running build, on the desktop and on Android.
     second stored join is written. The conversation opens with
     `ChannelNotJoinedLine` and focus on its Try again (F14).
 12. Remove of B leaves no stored join of B's. The identity Remove dialog
-    names "the channels it joined" among what goes (§12).
+    names "the channels it joined" among what goes (§12), and names it
+    too for an identity that has joined no channel.
+12b. The tag (§7.3). On a narrow window, a left channel whose
+    preview is longer than its line shows the whole of
+    `ChannelLeftTag`, and only the preview is cut. In a right-to-left
+    layout (Arabic, for one), the tag stands at the left of the
+    preview. The desktop screen reader reads the row's preview, then
+    the tag. The same for `ChannelNotHeldTag`.
 13. Every row of §10's focus table, by its check.
 
 ## 12. What this note asks of other notes
