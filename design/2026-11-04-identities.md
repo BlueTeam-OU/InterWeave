@@ -1958,12 +1958,16 @@ offered and what it does):
   changed". Focus: §11, F33.
 - **While the picker or the confirmation shows, they keep what they
   showed when they opened**: a contact that is deleted, or that comes to
-  hold a route of this PeerId (a command-line change, an Accept), does
+  hold a route of this PeerId (a Move made by the command line), does
   not leave the picker's rows, and the confirmation keeps its sentence.
-  When Move is pressed and the chosen contact can no longer take the
-  route, nothing moves: the confirmation closes and
-  `MoveRouteNotMoved` shows as a snackbar with no Undo, since nothing
-  changed. Focus: §11, F33. **Alternative named:** rows leave the
+  When Move is pressed and what the confirmation said no longer holds,
+  nothing moves: the chosen contact can no longer take the route, the
+  route is no longer this contact's, or whether it is the contact's
+  last route (`MoveRouteLast` shown or not) has changed, so that the
+  move would delete a contact the sentence did not name, or not delete
+  the one it named. The confirmation closes and `MoveRouteNotMoved`
+  shows as a snackbar with no Undo, since nothing changed; its
+  lifetime is cards §6.2's. Focus: §11, F33. **Alternative named:** rows leave the
   picker as soon as their contact does. Rejected: a row that leaves
   under the pointer or the finger moves the next one into its place,
   and the tap meant for it chooses a contact the person did not mean;
@@ -2008,7 +2012,8 @@ deletes nothing the person cannot have back:
   refuses, of Remove or of Move (cards §6.3), changes nothing; its
   snackbar closes, and the app's existing storage notice and refusal
   announcement apply, as after a refused Undo in a conversation
-  (message-swipe §7). Focus: §11, F16. Snackbar lifetime is
+  (message-swipe §8). Focus: §11, F16, not message-swipe §7's focus
+  rule. Snackbar lifetime is
   cards §6.2's. The proposals in the session are recomputed
   (cards §5.4.5).
 - Focus: on the next route row's Open conversation, else the previous
@@ -2100,7 +2105,7 @@ can, and the TalkBack rows of §14 are blocked until it does.
 | F30 | Create ends Done with the identity made and not held yet (§6.2) | the title of the screen Done lands on: Your identities with two or more held before, the card editor with one; when the identity is held later, F28 in the card editor, and otherwise focus stays where it was | keyboard, with acceptance 11b's runs |
 | F31 | Make default leaves the identity page's overflow with no item (§6.2's settle, the overflow button's rule) | the page's title; on its Undo, as cards §9 item 1's focus table gives it (the overflow button, back with Make default); on an Undo the device refuses, the page's title, with no button drawn | keyboard, with acceptance 14a and its refused-Undo run |
 | F32 | Create is inert while the form's photo is being prepared, and the preparation ends (§6.2, "A photo still being prepared") | stays where it was throughout: on Create, Create stays focused while inert and after it takes input again; on a photo button, as cards §5.2's photo step gives it | keyboard, with acceptance 11e: focus on Create while the picture is prepared, once to each of its three ends; desktop screen reader: Create read as `IdentityAddPhotoPreparing` while inert |
-| F33 | Move ends with nothing changed: Cancel, Escape or Back in its picker or its confirmation, or Move pressed for a contact that can no longer take the route (`MoveRouteNotMoved`) (§10, "Move's picker and confirmation") | the route's menu button; when that button is no longer drawn (its menu would hold nothing now), the route row's Open conversation | keyboard: Cancel, Escape and, on the Pixel, Back, from the picker and from the confirmation; and one run on a contact with one route whose only eligible target is deleted by the command line's `contacts` while the picker is open, then Cancel: focus on the row's Open conversation; and one run with the chosen contact deleted by the command line while the confirmation shows, then Move: `MoveRouteNotMoved`, focus on the route's menu button |
+| F33 | Move ends with nothing changed: Cancel, Escape or Back in its picker or its confirmation, or Move pressed when what the confirmation said no longer holds (`MoveRouteNotMoved`) (§10, "Move's picker and confirmation") | the route's menu button; when that button is no longer drawn (its menu would hold nothing now), the route row's Open conversation; when the route's row is no longer on the page, the page's title | keyboard: Cancel, Escape and, on the Pixel, Back, from the picker and from the confirmation; and one run on a contact with one route whose only eligible target is deleted by the command line's `contacts` while the picker is open, then Cancel: focus on the row's Open conversation; and, on a contact with two routes (so the menu keeps Remove), one run with the chosen contact deleted by the command line while the confirmation shows, then Move: `MoveRouteNotMoved`, focus on the route's menu button, and a desktop screen reader announces `MoveRouteNotMoved`; and one run with the route itself removed from the contact by the command line while the confirmation shows, then Move: `MoveRouteNotMoved`, focus on the page's title |
 
 ## 12. Accessibility beyond focus
 
@@ -2114,8 +2119,8 @@ can, and the TalkBack rows of §14 are blocked until it does.
   it already begins with.
 - **Announcements**: `ConfirmIdentityAdded`, the route-removed snackbar
   in each of its forms (`ConfirmRouteRemoved`,
-  `ConfirmRouteRemovedTrusted`, `ConfirmRouteRemovedTrustedAs`) and
-  the switch's snackbar are announced once through the live region
+  `ConfirmRouteRemovedTrusted`, `ConfirmRouteRemovedTrustedAs`),
+  `MoveRouteNotMoved` and the switch's snackbar are announced once through the live region
   (WCAG 4.1.3); so are the transition's `SwitchingTo` and, when it
   appears while Chats is shown, Chats' failure row `ChatsLoadFailed`
   (§5.4).
@@ -2258,7 +2263,7 @@ front.
 | `IdentityRemoveOthersKeep` | People who saved {identity} as a contact still have its name and photo. Their messages to it reach no one. To them, an identity that you add later is a different one. | Remove dialog | others keep its name and photo, their messages reach no one, a new identity is a different one to them |
 | `MessagesWaitingLocked` | New messages | lock screen | new messages, no count, no name; the same text as `MessagesChannel`, so the key may be that one |
 | `NotificationIdentityLine` | — | not shown: since 2026-12-04 the group's summary names no identity (§9, the lock screen); the keys `NotificationIdentityLine` and `NotificationIdentityLineOne` are rust-ui-dev's to retire | — |
-| `MoveRouteNotMoved` | Not moved. {other} can no longer take this conversation. | snackbar, no Undo, when Move is pressed in the confirmation and the chosen contact was deleted or came to hold a route of this PeerId since the picker opened (§10); `{other}` the chosen contact's name as the confirmation showed it | new text, proposal; nothing moved; the chosen contact changed meanwhile; never a fault of the person's |
+| `MoveRouteNotMoved` | Not moved. {other} can no longer take this conversation. | snackbar, no Undo, when Move is pressed in the confirmation and what it said no longer holds (§10): the chosen contact was deleted or came to hold a route of this PeerId, the route left this contact, or the route became or stopped being the contact's last; `{other}` the chosen contact's name as the confirmation showed it | new text, proposal; nothing moved, because the conversation or a contact changed while the dialog showed (the chosen contact, or the contact the conversation is under); never a fault of the person's; announced (§12) |
 | `RouteMenu` | Options for {routetitle} | a route row's menu button, its accessible name (§10) | the options of this route, named as its row shows it, never by the conversation's title, which two routes of one contact can share |
 | `RemoveRoute` | Remove from this contact | route menu | remove from this contact |
 | `ConfirmRouteRemoved` | Conversation removed from {contact} | snackbar, with Undo, whenever the Trusted forms are not used: the route not trusted, and also the identity's trust list not read, its read failed, or a trust change of {peer} not finished (§10) | removed the route from {contact}; says nothing about trust |
@@ -2909,7 +2914,16 @@ are on `main` (§1), so no case waits on one.
     it opens. With the picker open, a contact listed in it deleted by
     the command line stays listed; chosen, then Move pressed in the
     confirmation, nothing moves and `MoveRouteNotMoved` shows, with no
-    Undo.
+    Undo. The same with a listed contact given a route of this PeerId
+    by the command line's Move instead: it stays listed, and Move to it
+    moves nothing and shows `MoveRouteNotMoved`, the store holding no
+    contact with two routes of one PeerId. On a contact with two
+    routes, with the confirmation shown without `MoveRouteLast`, the
+    other route removed by the command line, then Move: the
+    confirmation's sentence was unchanged, nothing moves, the contact
+    is not deleted, and `MoveRouteNotMoved` shows. Move's Undo with the
+    store degraded before Undo leaves the route at the moved-to
+    contact, closes the snackbar, and shows the storage notice.
 19. Remove from this contact: the route and its recorded key leave the
     contact, the conversation stays titled by the short PeerId, trust is
     unchanged, the snackbar says so when the identity's trust list was
@@ -2920,7 +2934,8 @@ are on `main` (§1), so no case waits on one.
     trusted before and a Trust of it held unfinished by a test seam;
     an Undo the store refuses (the store degraded before Undo) leaves
     the route removed, closes the snackbar and shows the storage
-    notice; Undo puts route and key back; the
+    notice, and a desktop screen reader announces the refusal, as for
+    Move's refused Undo (acceptance 18); Undo puts route and key back; the
     Undo is withdrawn on each of §10's three events; a kill inside the
     window leaves the route removed. The command line's `contacts route
     delete` and this control leave the store the same. *(Plan §30 step
