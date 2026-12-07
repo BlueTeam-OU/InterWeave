@@ -196,9 +196,10 @@ send or receive because it is off, and its card cannot be shared.
 there (found in the desktop run of acceptance 47, on a replaced first
 identity), and a person who reads only that the key blocks sharing,
 on an identity that sends nothing, is left to guess why (Nielsen's
-heuristic 1, visibility of system status). The line says that the
-identity is off, not the key, is why nothing is sent, and does not
-name Turn on, which the overflow offers where it applies (cards
+heuristic 1, visibility of system status). The line says that being
+off, not the key, is why nothing is sent, and that the key is why the
+card cannot be shared; it does not name Turn on, which the overflow
+offers where it applies (cards
 §5.2). Wherever this note places `KeyCannotShare` on §4.1's block, in
 the text, in §8's table and in §9's checks, `KeyCannotShareOff` stands
 in its place while the identity is off, in the same position and read
@@ -1218,8 +1219,8 @@ start will open it.
 **Replaced.** The client switches to the new identity and shows the
 new identity's card page in front, with no transition and no switch
 snackbar: its fingerprint row, and under it
-`KeyReplaced` ("{new} has replaced {old}. Your contacts get the card
-of {new} only when you share that card with them."). The line is that session's: it is
+`KeyReplaced` ("{new} has replaced {old}. Your contacts get the new
+card only when you share it with them."). The line is that session's: it is
 not stored, and after an added identity's step 5 nothing stored names
 the old one (REPLY 01a20525, Q-link), so once the page is left, or
 the app restarts, it does not show again; the list below does.
@@ -2528,7 +2529,7 @@ blocked.
     overflow button), the screen reader reading `ConfirmIdentityOn`
     and not the changed line (desktop); Turn off chosen: back to
     `KeyCannotShareOff`. Item 47(c)'s page, which shows Replace on
-    the identity off, shows `KeyCannotShareOff` too.
+    an identity that is off, shows `KeyCannotShareOff` too.
     (c) The dialog on an identity that is off: item 47(c)'s Replace
     opens §5.2's dialog with `KeyReplaceStaysOff` and no
     `KeyReplaceTurnsOff`; item 22's first-identity run, with the
@@ -2551,7 +2552,8 @@ and for folders at 0711 and 0701, 2026-11-23; `KeyNotNowAgain`,
 `KeyReplaceTrustFull`, `KeyReplaceTrustFullRemove` and
 `KeyReplaceTrustFullOutside`, 2026-12-01;
 `KeyReplaceTrustFullInherited`, 2026-12-01, REPLY 01a23355;
-`KeyReplaceRefused`, 2026-12-03); the third
+`KeyReplaceRefused`, 2026-12-03; `KeyCannotShareOff`,
+`KeyReplaceStaysOff` and the changed `KeyReplaced`, 2026-12-07, j544); the third
 column is what it must say. A row marked *retired* is not in the build from the Stage 22
 release; it stays here as the record. Part 2's rows (§5) are
 ux-designer's proposals for language-culture-en to finalise, marked
@@ -2577,7 +2579,7 @@ count.
 | `KeyNotNow` | InterWeave could not use this identity's key. The problem may be temporary. Try again. | a platform error; must suggest trying again, not a loss |
 | `KeyMissing` | This identity's key is missing from this device. | a lost file (§7); must not suggest the person deleted it |
 | `KeyCannotShare` | You can still send and receive messages, but you cannot share this card. | after every reason; must say what is blocked and what is not, and name no time when the key works again, since for most kinds it never does (until 2026-11-23: "...until the key can be used.") |
-| `KeyCannotShareOff` | *proposed:* This identity is off, so it cannot send or receive messages. You cannot share this card. | §3, §4.1, in `KeyCannotShare`'s place while the identity is off (2026-12-07, j265); must say that the identity cannot send or receive because it is off, not because of the key, and that the card cannot be shared; names no time when the key works again, as `KeyCannotShare`; does not name Turn on |
+| `KeyCannotShareOff` | This identity is off, so it cannot send or receive messages. You cannot share this card because this identity's key cannot be used. | §3, §4.1, in `KeyCannotShare`'s place while the identity is off (2026-12-07, j265); must say that the identity cannot send or receive because it is off, not because of the key, and that the card cannot be shared because of the key, not because the identity is off, so that the person does not expect Turn on to allow a share (language-culture-en, j544: "You cannot share this card." alone, after a sentence with "so", reads as a second result of being off); names no time when the key works again, as `KeyCannotShare`; does not name Turn on |
 | `KeyMakeNew` | *retired* Make a new key | §4.1 action |
 | `KeyStateRow` | Key cannot be used | §4.2 row line |
 | `KeyNoNewKey` | InterWeave cannot give this identity a new key. | §3, §4.1, after `KeyCannotShare`, for every kind but `KeyNotNow` and `KeyDirUnsafe`; must say no new key can be made for this identity, so the person does not look for one; must not promise a later version, blame the person, or name an implementation term (EndpointId, derived); never in the share sheet (§4.3) |
@@ -2606,7 +2608,7 @@ count.
 | `KeyReplaceRemoves` | *proposed:* {identity} is then removed: | §5.2, an added identity, before identities §7's Remove list; must say the removal follows the new identity |
 | `KeyReplaceKeepsList` | Only one thing of {identity} stays: a list of the conversations where you shared its card or tried to share it, so that you can share the new card with the same people. The list holds no messages. | §5.2, an added identity, after the Remove list; must say what stays (the list, Q-list) beside what goes, that it is the only thing kept, and that it holds no messages |
 | `KeyReplaceTurnsOff` | *proposed:* {identity} is then turned off. You can still read its conversations and contacts. While {identity} is off, it cannot send or receive messages. | §5.2, the first identity while it is on as the dialog opens (`KeyReplaceStaysOff` where it is off); must say what stays (to read) and what stops (send and receive) and that it stops because the identity is off; names nothing as lost for good, since Turn on gives it back (ADR-0067 decision 5, A 2026-12-03); does not name Turn on |
-| `KeyReplaceStaysOff` | *proposed:* {identity} stays turned off. You can still read its conversations and contacts. While {identity} is off, it cannot send or receive messages. | §5.2, the first identity when it is already off as the dialog opens, in `KeyReplaceTurnsOff`'s place (2026-12-07, j265); must say that it stays off, not that the replacement turns it off; then as `KeyReplaceTurnsOff`: what stays (to read) and what stops (send and receive) while it is off; names nothing as lost for good; does not name Turn on |
+| `KeyReplaceStaysOff` | {identity} stays turned off. You can still read its conversations and contacts. While {identity} is off, it cannot send or receive messages. | §5.2, the first identity when it is already off as the dialog opens, in `KeyReplaceTurnsOff`'s place (2026-12-07, j265); must say that it stays off, not that the replacement turns it off; then as `KeyReplaceTurnsOff`: what stays (to read) and what stops (send and receive) while it is off; names nothing as lost for good; does not name Turn on |
 | `KeyReplaceListOver` | one: InterWeave then shows a list of the conversations in which to share the new card. The list can show at most {limit} conversations. It shows the {limit} conversations where you most recently shared or tried to share the card of {identity}, and not the other {left} conversation. other: InterWeave then shows a list of the conversations in which to share the new card. The list can show at most {limit} conversations. It shows the {limit} conversations where you most recently shared or tried to share the card of {identity}, and not the other {left} conversations. | §5.2, after the old identity's lines, and §5.3's Finish replacing dialog, only when more conversations match the list than it holds (Q-bound (a)); must say the bound, which are kept (the most recently shared), and how many will not be on the list; `{limit}` and `{left}` are counts formatted per locale; `{left}` is always 1 or more here, the first form for 1 and the second for any other count; must not say the replacement is refused or limited in any other way; must be true for the first identity (its conversations stay) and for an added one (deleted) |
 | `KeyReplaceOldNewer` | *proposed:* A newer version of InterWeave may be able to use this identity's key. To try to keep this identity, update InterWeave first. | §5.2, "possibly a newer version's"; must say the choice is the update or the replacement, and claim no more than *may* |
 | `KeyReplacePending` | *proposed:* In some conversations, this identity's card has not reached the contact yet. If InterWeave has not sent the card yet, replacing the identity cancels it. If InterWeave has already sent the card, it cannot be canceled, and the contact may still receive it. | §5.2, only when the old identity has own-card rows not yet Accepted by remote transport, and not when they cannot be read; must not promise a cancellation the client cannot make |
@@ -2614,7 +2616,7 @@ count.
 | `KeyReplaceDesired` | *proposed:* This device's settings automatically join some channels as this identity. After the replacement, while this identity is off, the settings do not join these channels as any of your identities. You can join them yourself as the new identity. | §5.2, only when the identity replaced is the first and `channels.desired` names a channel; must say: the settings' channels are joined for no identity while the first identity is off (turned on, it joins them again; ADR-0067 decision 5, A 2026-12-03); an identity holds one only by its own Join; names no channel |
 | `KeyReplaceConfirm` | *proposed:* Replace | §5.2 confirm |
 | `KeyReplacing` | *proposed:* Replacing {identity}… | §5.3 |
-| `KeyReplaced` | {new} has replaced {old}. Your contacts get the card of {new} only when you share that card with them. | §5.4, the new identity's page, that session only; must name both identities so that the person can tell them apart, each as `IdentityNameTwin` where the names are the same (§5.4), and that contacts get the new card only after a share; as `KeyReplaceBody`, never that they cannot see the identity before it |
+| `KeyReplaced` (changed 2026-12-07) | {new} has replaced {old}. Your contacts get the new card only when you share it with them. | §5.4, the new identity's page, that session only; must name both identities so that the person can tell them apart, each as `IdentityNameTwin` where the names are the same (§5.4), and that contacts get the new card only after a share; names {new} once, since in the twin form a second "{name} ({short})" makes the line longer and tells the person nothing new (language-culture-en, j544; until 2026-12-07: "...get the card of {new} only when you share that card with them."); as `KeyReplaceBody`, never that they cannot see the identity before it |
 | `KeyReplacedBy` | {new} has replaced this identity. | §5.4, the first identity's page after it was replaced, off or turned on again, while the record names it, except while a settle has left the record kept and no list since has held the new identity (`KeyReplacedByUnknown`) |
 | `KeyReplacedByUnknown` | *proposed:* {new} has replaced this identity. InterWeave could not check whether {new} is still on this device. Choose Replace with a new identity to check again. Checking again does not make a second new identity. | §5.4, a finished replacement of the first identity whose new identity the list lacks, the record kept after a settle; must say the replacement happened, must not say anything failed or that {identity} has not changed, and must say that no second new identity is made |
 | `KeyReplaceFailed` | *proposed:* InterWeave could not make the new identity. {identity} has not changed. Choose Replace with a new identity to try again. | §5.4, step 1 failed and no record left; true only because nothing of the old identity is touched before step 1 (§5.3) and because it is never shown while a record is kept |
