@@ -1902,8 +1902,10 @@ contact's only route, and leaves the contact with its other routes
 
 **Placement.** Each route row (cards §6.3) keeps **Open conversation**
 as its one visible button, and gains a route menu button at its end
-(⋮, 48 dp, accessible name `RouteMenu`: "Options for {title}"),
-which holds, in order:
+(⋮, 48 dp, accessible name `RouteMenu`: "Options for {routetitle}",
+`{routetitle}` being the route row's own text: the short PeerId and
+the route label, as `DirectTitle` builds it, cards §6.3), which holds, in
+order:
 
 1. **Move to another contact** (`MoveRoute`), offered as cards §6.3
    says;
@@ -1913,6 +1915,69 @@ which holds, in order:
 On a contact with one route the menu holds Move alone (when offered),
 and the menu button is absent when it would hold nothing. The contact's
 **Delete contact** stays in the app bar's overflow.
+
+The menu button is named by the row's text and never by the
+conversation's title: on a contact with two routes on two PeerIds,
+both conversations are titled by the contact's name (cards §6.1), and
+two buttons both read "Options for Ana" would tell a screen-reader user
+nothing about which route each acts on (WCAG 2.4.6, labels that
+describe their purpose).
+
+**Move's picker and confirmation** (cards §6.3 says when Move is
+offered and what it does):
+
+- **The picker's rows** are the eligible contacts, each drawn as the
+  Contacts list draws its row (cards §6.2): the avatar, the title, in
+  `ContactTitleTwin`'s form when another contact of the identity in
+  front shares the name (cards §6.1, so two contacts of one name are
+  told apart here as they are there), and `ContactRoutes` when the
+  contact holds two or more routes; in the list's order. A row's
+  accessible name is its title, then `ContactRoutes` when shown.
+- **Choosing a row** (tap, click, Enter or Space) replaces the picker
+  with the confirmation, `MoveRouteConfirm`; nothing has moved yet.
+  The rows carry no radio mark, since no second press follows them in
+  the picker. **Alternative named:** radio rows with an OK button.
+  Rejected: OK would be one more press that asks nothing, before the
+  confirmation that asks; a list whose choice is made by the selection
+  itself is the platform's simple dialog (Material).
+- **`MoveRouteNoneSameDevice`**, when cards §6.3's rule (one route per
+  PeerId) left at least one contact out, stands under the picker's
+  title and above the rows, as
+  the dialog's supporting text, and is the dialog's accessible
+  description, read with its title when the picker opens: focus goes
+  to the first row (cards §9 item 1), so a screen-reader user would
+  otherwise reach the note only by going back past the rows.
+  **Alternative named:** under the rows.
+  Rejected: in a list long enough to scroll, the note falls below the
+  visible part, and a person who looks for the missing contact reads
+  the rows
+  first and does not find why it is missing.
+- **Cancel, Escape and Back end the Move** with nothing changed, in the
+  picker and in the confirmation alike: the confirmation's Cancel does
+  not return to the picker. To choose another contact, the person
+  chooses Move again from the menu. **Alternative named:** Cancel in
+  the confirmation goes back to the picker. Rejected: Cancel would
+  mean two things in two dialogs of one flow, and Escape and Back
+  in the confirmation would need a rule other than §11's "close with
+  nothing changed". Focus: §11, F33.
+- **The picker and the confirmation do not change while they show**:
+  a contact that is deleted, or that is given a route of this PeerId by
+  the command line's Move, does not leave the picker's rows, and the
+  confirmation keeps its sentence. When Move is pressed and what the
+  confirmation said no longer holds, nothing moves. What the
+  confirmation said no longer holds in three cases: the chosen contact
+  is no longer eligible; the route is no longer under the contact it was
+  under when the picker opened; or the route has become, or stopped
+  being, that contact's last route (`MoveRouteLast` shown or not), and
+  the move would then delete a contact that the sentence did not name,
+  or not delete the one it named. The confirmation closes and
+  `MoveRouteNotMoved` shows as a snackbar with no Undo, since nothing
+  moved; its lifetime is cards §6.2's. Focus: §11, F33. **Alternative
+  named:** rows leave the picker as soon as their contact does.
+  Rejected: a row that leaves under the pointer or the finger moves the
+  next one into its place, and the tap meant for it chooses a contact
+  the person did not mean; the case is rare, and refusing at Move is the
+  safe way to handle it.
 
 **Alternatives named.** (a) Two inline buttons, Move and Remove, beside
 Open conversation. Rejected: at 200 % text on a 360 dp phone three
@@ -1933,10 +1998,15 @@ deletes nothing the person cannot have back:
   `human-client-ui.md` §4 needs it: while a second conversation with
   that peer on another route exists), since it is under
   no contact of this identity; a later card on it is a new proposal;
-- trust is not touched (the snackbar says so only when the route is trusted:
-  `ConfirmRouteRemovedTrustedAs`, "… {identity} still trusts {peer}.";
-  with one identity `ConfirmRouteRemovedTrusted`, "… You still trust
-  {peer}.");
+- trust is not touched. The snackbar says so only when, as Remove
+  runs, the identity's trust list was read, it holds {peer}, and no
+  trust change of {peer} is unfinished: `ConfirmRouteRemovedTrustedAs`,
+  "… {identity} still trusts {peer}."; with one identity
+  `ConfirmRouteRemovedTrusted`, "… You still trust {peer}.". In every
+  other case (the list does not hold {peer}, the list is not read yet,
+  its read failed, or a trust change of {peer} is not finished), the
+  snackbar is the plain `ConfirmRouteRemoved`, which says nothing about
+  trust and so stays true;
 - `ConfirmRouteRemoved` ("Conversation removed from {contact}") with
   **Undo**, which puts the route back under the contact with its key.
   The Undo is withdrawn, its snackbar closed, as soon as the route comes
@@ -1945,7 +2015,12 @@ deletes nothing the person cannot have back:
   as a route of the same PeerId comes under the contact (a Move), since
   the reverse would break "one route per PeerId". A kill inside the
   window leaves the route removed, as the snackbar said
-  (`design/2026-10-16-message-swipe.md`'s rule). Snackbar lifetime is
+  (`design/2026-10-16-message-swipe.md`'s rule). An Undo of Remove or
+  of Move (cards §6.3) that the store refuses changes nothing; its
+  snackbar closes, and the app's existing storage notice and refusal
+  announcement apply, as after a refused Undo in a conversation
+  (message-swipe §8). Focus: §11, F16, not message-swipe §7's focus
+  rule. Snackbar lifetime is
   cards §6.2's. The proposals in the session are recomputed
   (cards §5.4.5).
 - Focus: on the next route row's Open conversation, else the previous
@@ -1974,9 +2049,12 @@ can, and the TalkBack rows of §14 are blocked until it does.
   dialog with nothing changed, and focus returns to its opener; with
   none open, they leave the page as its back arrow does, through the
   unsaved-changes dialog when cards §5.2 asks for it.
-  The one exception: while Remove runs in the identity Remove dialog,
+  Two exceptions: while Remove runs in the identity Remove dialog,
   Escape and Back do nothing and the dialog stays (§7, "While Remove
-  runs"; F29).
+  runs"; F29); and Escape and Back still close Move's picker and its
+  confirmation with nothing changed, but focus goes where F33 says,
+  since their opener (the route menu's item) is gone once they show
+  (§10, "Move's picker and confirmation").
 - **No shortcut switches identity.** Switching is reached by Tab to the
   switch and Enter. **Alternative named:** Ctrl+1…9 to switch. Rejected:
   a switch made without the switcher in view is the act the owner's rule
@@ -1996,6 +2074,7 @@ can, and the TalkBack rows of §14 are blocked until it does.
 | Peers | back arrow, title and subtitle, Show my address, Add an address, `PeersShared`, `PeersNoTrust`, the rows as today |
 | a contact | as cards §6.3; on each route row, Open conversation, then the route menu button |
 | route menu | Move, Remove |
+| Move's picker | its title, `MoveRouteNoneSameDevice` when shown, the contact rows, Cancel |
 | Remove dialog (identity) | title, the list of what goes, Cancel, Remove; while Remove runs, Cancel is not in the order (F29) |
 
 **Focus table.** One row per case; prose elsewhere points here.
@@ -2017,7 +2096,7 @@ can, and the TalkBack rows of §14 are blocked until it does.
 | F13 | the route menu closes with nothing chosen | the route menu button | keyboard |
 | F14 | Remove from this contact | the next route row's Open conversation, else the previous | keyboard |
 | F15 | its Undo | the restored row's Open conversation | keyboard |
-| F16 | its Undo withdrawn while focused | the snackbar's place is taken by the page: focus to the page title | keyboard |
+| F16 | Remove's Undo (F15) or Move's Undo (cards §6.3), when it is withdrawn while focused or refused when pressed (the store refuses the write: nothing changes, the snackbar closes) | the snackbar's place is taken by the page: focus to the title of the page shown (the contact page or the Contacts list) | keyboard: for each of Remove and Move, Undo withdrawn by one of its events while focused, and Undo pressed with the store degraded |
 | F17 | Try again on Could not start | stays on Try again, disabled, while Starting (§5.2); on success, the row (or the composer's field in a conversation); on a second failure, stays on Try again, enabled again | keyboard |
 | F18 | a notification of another identity opens the app | after the transition, the conversation list's title of that identity | device |
 | F19 | the lock-screen entry or the summary opened with news in two or more identities, switcher shown | the switcher's title | device |
@@ -2034,6 +2113,7 @@ can, and the TalkBack rows of §14 are blocked until it does.
 | F30 | Create ends Done with the identity made and not held yet (§6.2) | the title of the screen Done lands on: Your identities with two or more held before, the card editor with one; when the identity is held later, F28 in the card editor, and otherwise focus stays where it was | keyboard, with acceptance 11b's runs |
 | F31 | Make default leaves the identity page's overflow with no item (§6.2's settle, the overflow button's rule) | the page's title; on its Undo, as cards §9 item 1's focus table gives it (the overflow button, back with Make default); on an Undo the device refuses, the page's title, with no button drawn | keyboard, with acceptance 14a and its refused-Undo run |
 | F32 | Create is inert while the form's photo is being prepared, and the preparation ends (§6.2, "A photo still being prepared") | stays where it was throughout: on Create, Create stays focused while inert and after it takes input again; on a photo button, as cards §5.2's photo step gives it | keyboard, with acceptance 11e: focus on Create while the picture is prepared, once to each of its three ends; desktop screen reader: Create read as `IdentityAddPhotoPreparing` while inert |
+| F33 | Move ends with nothing changed: Cancel, Escape or Back in its picker or its confirmation, or Move pressed when what the confirmation said no longer holds (`MoveRouteNotMoved`) (§10, "Move's picker and confirmation") | the route's menu button; when that button is no longer drawn (its menu would hold nothing now), the route row's Open conversation; when the route's row is no longer on the page, the page's title | keyboard: Cancel, Escape and, on the Pixel, Back, from the picker and from the confirmation; and one run on a contact with one route whose only eligible target is deleted by the command line's `contacts` while the picker is open, then Cancel: focus on the row's Open conversation; and, on a contact with two routes (so the menu keeps Remove), one run with the chosen contact deleted by the command line while the confirmation shows, then Move: `MoveRouteNotMoved`, focus on the route's menu button, and a desktop screen reader announces `MoveRouteNotMoved`; and one run with the route itself removed from the contact by the command line while the confirmation shows, then Move: `MoveRouteNotMoved`, focus on the page's title |
 
 ## 12. Accessibility beyond focus
 
@@ -2047,9 +2127,9 @@ can, and the TalkBack rows of §14 are blocked until it does.
   it already begins with.
 - **Announcements**: `ConfirmIdentityAdded`, the route-removed snackbar
   in each of its forms (`ConfirmRouteRemoved`,
-  `ConfirmRouteRemovedTrusted`, `ConfirmRouteRemovedTrustedAs`) and
-  the switch's snackbar are announced once through the live region
-  (WCAG 4.1.3); so are the transition's `SwitchingTo` and, when it
+  `ConfirmRouteRemovedTrusted`, `ConfirmRouteRemovedTrustedAs`),
+  `MoveRouteNotMoved` and the switch's snackbar are announced once
+  through the live region (WCAG 4.1.3); so are the transition's `SwitchingTo` and, when it
   appears while Chats is shown, Chats' failure row `ChatsLoadFailed`
   (§5.4).
 - **Targets**: the switch, each switcher row, the route menu button and
@@ -2131,7 +2211,9 @@ can, and the TalkBack rows of §14 are blocked until it does.
 The text of every string this note shows, as language-culture-en wrote
 it (en-US). Key names are suggestions; rust-ui-dev names them.
 Placeholders are cards §10's, and also `{alias}` (an identity's alias),
-`{short}` (`ShortEndpoint`'s text), `{tail}` (the last eight
+`{short}` (`ShortEndpoint`'s text), `{routetitle}` (a route row's
+text on a contact page: the short PeerId and the route label as
+`DirectTitle` builds it), `{tail}` (the last eight
 characters of an EndpointId), `{contact}` (a contact's name) and
 `{count}` (a number in digits). A key ending in `As` is the form shown
 with two or more identities held; the key without it is the form with
@@ -2189,10 +2271,11 @@ front.
 | `IdentityRemoveOthersKeep` | People who saved {identity} as a contact still have its name and photo. Their messages to it reach no one. To them, an identity that you add later is a different one. | Remove dialog | others keep its name and photo, their messages reach no one, a new identity is a different one to them |
 | `MessagesWaitingLocked` | New messages | lock screen | new messages, no count, no name; the same text as `MessagesChannel`, so the key may be that one |
 | `NotificationIdentityLine` | — | not shown: since 2026-12-04 the group's summary names no identity (§9, the lock screen); the keys `NotificationIdentityLine` and `NotificationIdentityLineOne` are rust-ui-dev's to retire | — |
-| `RouteMenu` | Options for {title} | a route row's menu button | options for the route's title |
+| `MoveRouteNotMoved` | Could not move this conversation, because your contacts changed while you were choosing. | snackbar, no Undo, when Move is pressed in the confirmation and what it said no longer holds (§10): the chosen contact was deleted or was given a route of this PeerId, the route left the contact it was under, or the route became or stopped being that contact's last route; the text names neither contact, since what changed may be either one, the source contact or the chosen one | new text, proposal; nothing moved, because the conversation or a contact changed while the dialog showed (the chosen contact, or the contact the conversation is under); never a fault of the person's; announced (§12) |
+| `RouteMenu` | Options for {routetitle} | a route row's menu button, its accessible name (§10) | the options of this route, named as its row shows it, never by the conversation's title, which two routes of one contact can share |
 | `RemoveRoute` | Remove from this contact | route menu | remove from this contact |
-| `ConfirmRouteRemoved` | Conversation removed from {contact} | snackbar, with Undo, when the route is not trusted | removed the route from {contact} |
-| `ConfirmRouteRemovedTrusted` / `ConfirmRouteRemovedTrustedAs` | Conversation removed from {contact}. You still trust {peer}. / Conversation removed from {contact}. {identity} still trusts {peer}. | the same snackbar when the route is trusted, with one identity / with two or more | removed, and trust is unchanged; each case one whole template, never a clause added to another |
+| `ConfirmRouteRemoved` | Conversation removed from {contact} | snackbar, with Undo, whenever the Trusted forms are not used: the identity's trust list not holding {peer} or not read yet, its read failed, or a trust change of {peer} not finished (§10) | removed the route from {contact}; says nothing about trust |
+| `ConfirmRouteRemovedTrusted` / `ConfirmRouteRemovedTrustedAs` | Conversation removed from {contact}. You still trust {peer}. / Conversation removed from {contact}. {identity} still trusts {peer}. | the same snackbar when, as Remove runs, the identity's trust list was read, it holds {peer}, and no trust change of {peer} is unfinished (§10), with one identity / with two or more | removed, and trust is unchanged; each case one whole template, never a clause added to another |
 | `ChatsLoading` | Loading your conversations | the accessible name of Chats' progress row after a switch (§5.4); never visible text | that the identity's conversations are being read |
 | `ChatsLoadFailed` | Could not load your conversations. | Chats' failure row after a switch (§5.4), before Try again | the conversations could not be read; Try again reads them again |
 
@@ -2822,9 +2905,56 @@ are on `main` (§1), so no case waits on one.
 18. Contact page: on a contact with two routes, each route's menu holds
     Move and Remove from this contact; on a contact with one route, the
     menu holds no Remove, and is absent when Move is not offered either.
+    On a contact with two routes on two PeerIds, the two menu buttons'
+    accessible names differ, each naming its row's text. Move's picker:
+    with two eligible contacts named "Ana" on two PeerIds, the rows read
+    `{name} ({peer})` with different PeerIds, as the Contacts list does;
+    with a contact left out for holding the route's PeerId,
+    `MoveRouteNoneSameDevice` stands above the first row, and with none
+    left out it is absent; choosing a row opens the confirmation and
+    leaves the store unchanged, by a tap or click and by Enter and by
+    Space on a focused row; Cancel in the confirmation closes it and
+    no picker is shown. The picker's rows are in the Contacts list's
+    order, carry the avatar and no radio mark, and show `ContactRoutes`
+    for an eligible contact with two routes; a desktop screen reader
+    reads such a row as its title, then `ContactRoutes`, and reads
+    `MoveRouteNoneSameDevice`, when shown, with the picker's title as
+    it opens. A contact that the command line deletes while the picker
+    is open stays listed; when that contact is chosen and Move is
+    pressed in the confirmation, nothing moves and `MoveRouteNotMoved`
+    shows, with no Undo. The same when, in place of a deletion, the
+    command line's Move gives a listed contact a route of this PeerId:
+    the contact stays listed, Move to it moves nothing and shows
+    `MoveRouteNotMoved`, and the store holds no contact with two routes
+    of one PeerId. On a contact with two routes, with the confirmation
+    shown without `MoveRouteLast`, the command line removes the other
+    route, and then Move is pressed: the confirmation's sentence stays
+    the same, nothing moves, the contact is not deleted, and
+    `MoveRouteNotMoved` shows. On a contact with one route, with the
+    confirmation shown with `MoveRouteLast`, the command line's Move
+    puts under that contact a route from a contact other than the
+    chosen one, and then Move is pressed: nothing moves, the contact
+    keeps both routes, and `MoveRouteNotMoved` shows. With
+    `MoveRouteNotMoved` showing, opening the Contacts list and then the
+    contact page leaves the snackbar shown; switching identity closes
+    it, and going to a page other than the Contacts list or a contact
+    page closes it too. Move's Undo, with the store degraded before Undo,
+    leaves the route at the moved-to contact, closes the snackbar, shows
+    the storage notice, and a desktop screen reader announces the
+    refusal.
 19. Remove from this contact: the route and its recorded key leave the
     contact, the conversation stays titled by the short PeerId, trust is
-    unchanged, the snackbar says so; Undo puts route and key back; the
+    unchanged, and the snackbar says so when the identity's trust list
+    was read, it holds the PeerId, and no trust change of the PeerId is
+    unfinished. The snackbar is `ConfirmRouteRemoved` in four runs:
+    three with the PeerId trusted before (the list's read held back by
+    a test seam, the read made to fail, and a revoke of the PeerId held
+    unfinished by a test seam), and one with the PeerId not trusted
+    before and a Trust of it held unfinished by a test seam. An Undo
+    that the store refuses (the store degraded before Undo) leaves the
+    route removed, closes the snackbar and shows the storage notice,
+    and a desktop screen reader announces the refusal, as for Move's
+    refused Undo (acceptance 18); Undo puts route and key back; the
     Undo is withdrawn on each of §10's three events; a kill inside the
     window leaves the route removed. The command line's `contacts route
     delete` and this control leave the store the same. *(Plan §30 step
@@ -2833,8 +2963,9 @@ are on `main` (§1), so no case waits on one.
     Tab in that order on the desktop, and by a hardware keyboard on the
     Pixel; Escape and Back close each menu, sheet and dialog with
     focus on the opener, except the identity Remove dialog while Remove
-    runs, which they leave open (13a); no key switches identity without the switcher.
-21. Focus table: each row F1–F31 holds, checked as its row says.
+    runs, which they leave open (13a), and Move's picker and
+    confirmation, which F33 governs; no key switches identity without the switcher.
+21. Focus table: each row F1–F33 holds, checked as its row says.
 22. Contrast: one row per mark and surface named in §12, each measured
     at or above its ratio, light and dark.
 23. TalkBack: each "as" line is read with its control, and each
