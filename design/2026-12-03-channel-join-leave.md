@@ -1012,9 +1012,15 @@ observable on the running build, on the desktop and on Android.
    hook: stopping the app's service, the daemon's counterpart there,
    ends what the window shows and refuses every command, a Leave
    included (`human-client-android.md`, A 2026-10-27). There they need a
-   test build that also keeps every post unattempted while the service
-   runs, and are blocked until one exists. That, too, is
-   rust-ui-dev-02's to name.
+   test build that also stops every attempt from a moment the test
+   chooses, the service still running: in the first run, before the
+   dialog opens; in the fourth, after the counted post is sent. They are
+   blocked until one exists, and that, too, is rust-ui-dev-02's to name.
+   In those Android runs B's session stays held, so the session's leave
+   follows the delete (§7.3) where the desktop runs hold none; the
+   person sees the same, the dialog closing and `ConfirmLeft` or
+   `LeaveFailedMorePending` showing when the delete commits or is
+   refused.
 9e. A pending post that may have reached the channel: with one post
    whose attempt was made and not confirmed, and one with no attempt,
    the dialog shows `LeavePending` with 1 and
