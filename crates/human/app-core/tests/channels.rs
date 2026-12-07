@@ -1165,8 +1165,8 @@ async fn a_held_race_posts_once_the_hold_begins_and_never_attempts_it() {
 /// The `post-held` race with no hold file named has nothing to wait for
 /// and so never fires: over many turns no post is committed, and the
 /// Leave told the counts is done. Mutation (as run): the race committing
-/// without a hold -- the raced post is committed and the Leave ends
-/// `MorePending`.
+/// without a hold -- the first turn tells the raced post as sent, and the
+/// loop's "no post raced" fails.
 #[tokio::test]
 async fn a_held_race_with_no_hold_file_named_posts_nothing() {
     let device = Device::new(0);

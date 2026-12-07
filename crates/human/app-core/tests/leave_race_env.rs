@@ -128,9 +128,9 @@ async fn the_race_and_the_hold_are_read_from_the_environment() {
 /// is the exception, as `set_var` is `unsafe` in edition 2024.
 #[allow(unsafe_code)]
 fn set_env(hold: &std::path::Path) {
-    // SAFETY: this binary has exactly one test, and nothing here has
-    // started a thread of its own or read the environment before this
-    // call; the harness thread running the test is the only one using it.
+    // SAFETY: this binary has one test, and nothing here has started a
+    // thread of its own before this call: the harness thread running the
+    // test is the only one that reads or writes the environment.
     unsafe {
         std::env::set_var(LEAVE_RACE_VARIABLE, "post");
         std::env::set_var(SEND_HOLD_FILE_VARIABLE, hold);
