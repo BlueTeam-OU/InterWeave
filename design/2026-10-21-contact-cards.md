@@ -1758,9 +1758,9 @@ subtitle while two or more are held, overflow with **Delete contact**
   (ADR-0059 d. 4: one person's several devices, ADR-0043); no screen
   suggests it from a name or a photo. When the route is all the
   contact has, moving it deletes that contact, and the dialog says so
-  (`MoveRouteLast`). Move runs at once, unless what the confirmation
-  said no longer holds (the identities note's §10, `MoveRouteNotMoved`),
-  and shows `ConfirmRouteMoved`
+  (`MoveRouteLast`). When what the confirmation said no longer holds,
+  Move moves nothing (the identities note's §10, `MoveRouteNotMoved`).
+  Otherwise Move runs at once and shows `ConfirmRouteMoved`
   with Undo, which moves the route back and, when the move deleted the
   contact, writes it back with its values and their sources; a kill
   inside the window leaves the move done, as said. The Undo is
@@ -2105,7 +2105,7 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
    | contact deleted | the Contacts list's first row, else its empty text | keyboard |
    | Move: the picker opens | the first eligible contact | keyboard |
    | Move: the picker or the confirmation cancelled, or Move refused (`MoveRouteNotMoved`) | the identities note's §11, F33 | as F33 says |
-   | Move route dialog | Cancel; after Move, the moved-to contact's page title (a refused Move, F33); its Undo withdrawn or refused, the identities note's §11, F16 | keyboard |
+   | Move route dialog | Cancel; after Move, the moved-to contact's page title, and after a refused Move, as F33 says; its Undo withdrawn or refused, the identities note's §11, F16 | keyboard |
    | Undo of a Move | the moved route's row on the source contact's page, recreated if needed | keyboard |
    | R or K raised by a refused start, at a launch or over another screen (Android) | its heading (`design/2026-10-19-android-identity.md` §8) | the identity note's §10 item 15, its bullet on R; K waits on a hook, as K1 over a screen already showing does |
    | A start refused again while R is showing, R staying (Android): Try again's start or a platform restart | stays where it was (`design/2026-10-19-android-identity.md` §8) | the identity note's §10 item 15, its bullet on R; for Try again with its prompt cancelled, unlock note A15 |

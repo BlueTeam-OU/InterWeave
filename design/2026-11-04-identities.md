@@ -1959,21 +1959,23 @@ offered and what it does):
   in the confirmation would need a rule other than §11's "close with
   nothing changed". Focus: §11, F33.
 - **The picker and the confirmation do not change while they show**:
-  a contact that is deleted, or that comes to hold a route of this
-  PeerId (a Move made by the command line), does not leave the
-  picker's rows, and the confirmation keeps its sentence. When Move is
-  pressed and what the confirmation said no longer holds, nothing
-  moves: the chosen contact can no longer take the route, the route is
-  no longer this contact's, or whether it is the contact's last route
-  (`MoveRouteLast` shown or not) has changed, so that the move would
-  delete a contact the sentence did not name, or not delete the one it
-  named. The confirmation closes and `MoveRouteNotMoved` shows as a
-  snackbar with no Undo, since nothing changed; its lifetime is cards
-  §6.2's. Focus: §11, F33. **Alternative named:** rows leave the
-  picker as soon as their contact does. Rejected: a row that leaves
-  under the pointer or the finger moves the next one into its place,
-  and the tap meant for it chooses a contact the person did not mean;
-  the case is rare, and refusing at Move is the safe way to handle it.
+  a contact that is deleted, or that is given a route of this PeerId by
+  the command line's Move, does not leave the picker's rows, and the
+  confirmation keeps its sentence. When Move is pressed and what the
+  confirmation said no longer holds, nothing moves. What the
+  confirmation said no longer holds in three cases: the chosen contact
+  is no longer eligible; the route is no longer under the contact it was
+  under when the picker opened; or the route has become, or stopped
+  being, that contact's last route (`MoveRouteLast` shown or not), and
+  the move would then delete a contact that the sentence did not name,
+  or not delete the one it named. The confirmation closes and
+  `MoveRouteNotMoved` shows as a snackbar with no Undo, since nothing
+  moved; its lifetime is cards §6.2's. Focus: §11, F33. **Alternative
+  named:** rows leave the picker as soon as their contact does.
+  Rejected: a row that leaves under the pointer or the finger moves the
+  next one into its place, and the tap meant for it chooses a contact
+  the person did not mean; the case is rare, and refusing at Move is the
+  safe way to handle it.
 
 **Alternatives named.** (a) Two inline buttons, Move and Remove, beside
 Open conversation. Rejected: at 200 % text on a 360 dp phone three
@@ -2124,8 +2126,8 @@ can, and the TalkBack rows of §14 are blocked until it does.
 - **Announcements**: `ConfirmIdentityAdded`, the route-removed snackbar
   in each of its forms (`ConfirmRouteRemoved`,
   `ConfirmRouteRemovedTrusted`, `ConfirmRouteRemovedTrustedAs`),
-  `MoveRouteNotMoved` and the switch's snackbar are announced once through the live region
-  (WCAG 4.1.3); so are the transition's `SwitchingTo` and, when it
+  `MoveRouteNotMoved` and the switch's snackbar are announced once
+  through the live region (WCAG 4.1.3); so are the transition's `SwitchingTo` and, when it
   appears while Chats is shown, Chats' failure row `ChatsLoadFailed`
   (§5.4).
 - **Targets**: the switch, each switcher row, the route menu button and
@@ -2267,7 +2269,7 @@ front.
 | `IdentityRemoveOthersKeep` | People who saved {identity} as a contact still have its name and photo. Their messages to it reach no one. To them, an identity that you add later is a different one. | Remove dialog | others keep its name and photo, their messages reach no one, a new identity is a different one to them |
 | `MessagesWaitingLocked` | New messages | lock screen | new messages, no count, no name; the same text as `MessagesChannel`, so the key may be that one |
 | `NotificationIdentityLine` | — | not shown: since 2026-12-04 the group's summary names no identity (§9, the lock screen); the keys `NotificationIdentityLine` and `NotificationIdentityLineOne` are rust-ui-dev's to retire | — |
-| `MoveRouteNotMoved` | Could not move this conversation, because your contacts changed while you were choosing. | snackbar, no Undo, when Move is pressed in the confirmation and what it said no longer holds (§10): the chosen contact was deleted or came to hold a route of this PeerId, the route left this contact, or the route became or stopped being the contact's last; it names neither contact, since what changed may be either one, the source or the chosen contact | new text, proposal; nothing moved, because the conversation or a contact changed while the dialog showed (the chosen contact, or the contact the conversation is under); never a fault of the person's; announced (§12) |
+| `MoveRouteNotMoved` | Could not move this conversation, because your contacts changed while you were choosing. | snackbar, no Undo, when Move is pressed in the confirmation and what it said no longer holds (§10): the chosen contact was deleted or was given a route of this PeerId, the route left the contact it was under, or the route became or stopped being that contact's last route; the text names neither contact, since what changed may be either one, the source contact or the chosen one | new text, proposal; nothing moved, because the conversation or a contact changed while the dialog showed (the chosen contact, or the contact the conversation is under); never a fault of the person's; announced (§12) |
 | `RouteMenu` | Options for {routetitle} | a route row's menu button, its accessible name (§10) | the options of this route, named as its row shows it, never by the conversation's title, which two routes of one contact can share |
 | `RemoveRoute` | Remove from this contact | route menu | remove from this contact |
 | `ConfirmRouteRemoved` | Conversation removed from {contact} | snackbar, with Undo, whenever the Trusted forms are not used: the identity's trust list not holding {peer} or not read yet, its read failed, or a trust change of {peer} not finished (§10) | removed the route from {contact}; says nothing about trust |
@@ -2918,19 +2920,19 @@ are on `main` (§1), so no case waits on one.
     it opens. A contact that the command line deletes while the picker
     is open stays listed; when that contact is chosen and Move is
     pressed in the confirmation, nothing moves and `MoveRouteNotMoved`
-    shows, with no Undo. The same when the command line's Move gives a
-    listed contact a route of this PeerId instead: the contact stays
-    listed, and Move to it moves nothing and shows `MoveRouteNotMoved`;
-    the store holds no contact with two routes of one PeerId. On a
-    contact with two routes, with the confirmation shown without
-    `MoveRouteLast`, the command line removes the other route, then
-    Move: the confirmation's sentence was unchanged, nothing moves, the
-    contact is not deleted, and `MoveRouteNotMoved` shows. On a contact
-    with one route, with the confirmation shown with `MoveRouteLast`,
-    the command line's Move puts under it a route from a contact other
-    than the chosen one, then Move:
-    nothing moves, the contact keeps both routes, and
-    `MoveRouteNotMoved` shows. Move's Undo, with the store degraded
+    shows, with no Undo. The same when, in place of a deletion, the
+    command line's Move gives a listed contact a route of this PeerId:
+    the contact stays listed, Move to it moves nothing and shows
+    `MoveRouteNotMoved`, and the store holds no contact with two routes
+    of one PeerId. On a contact with two routes, with the confirmation
+    shown without `MoveRouteLast`, the command line removes the other
+    route, and then Move is pressed: the confirmation's sentence stays
+    the same, nothing moves, the contact is not deleted, and
+    `MoveRouteNotMoved` shows. On a contact with one route, with the
+    confirmation shown with `MoveRouteLast`, the command line's Move
+    puts under that contact a route from a contact other than the
+    chosen one, and then Move is pressed: nothing moves, the contact
+    keeps both routes, and `MoveRouteNotMoved` shows. Move's Undo, with the store degraded
     before Undo, leaves the route at the moved-to contact, closes the
     snackbar, shows the storage notice, and a desktop screen reader
     announces the refusal.
