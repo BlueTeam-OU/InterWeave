@@ -527,7 +527,15 @@ architect-cto's REPLY 01a24de3, A). Where neither is higher, the Leave
 goes ahead and cancels the posts it finds, fewer included (a post was
 sent or cancelled meanwhile). A count found fewer refuses nothing, and
 never lets through the other count found higher (§7.3, "Leave
-failed").
+failed"). The two counts are what the person consented to, not a list
+of posts (architect-cto's REPLY 01a24df5, (a)). So where a counted
+post with an attempt is sent and a new post is queued while the
+dialog is open, the total and the attempted count are no higher, and
+the Leave cancels the new post too. That one more post than
+`LeavePending` said will never be sent is not told: a named limit of
+the counts. Nothing false is said of any post, and leaving the new
+post pending would leave it sendable nowhere and listed nowhere
+(STATE.md, A 2026-12-07).
 
 **Alternative named:** leave at once, with an Undo snackbar that joins
 again. Rejected. The undo would not restore what Leave ended: posts
@@ -545,8 +553,8 @@ the dialog counted them before the act.
 ### 7.3 What Leave does, and what the conversation shows after
 
 Leave deletes the stored join and, in the same transaction, the
-identity's pending posts to the channel that the dialog counted; then
-it ends the session's join (STATE.md). With no session held, deleting
+identity's pending posts to the channel that it finds at the write
+(§7.2); then it ends the session's join (STATE.md). With no session held, deleting
 is the whole act, and Leave works. The Done case below is shown when
 the delete commits. The session's leave is then sent without the
 person waiting for it, and its outcome is the last bullet's.
@@ -948,10 +956,12 @@ observable on the running build, on the desktop and on Android.
    nothing changed, as in the first run, and Try again opens the
    dialog with `LeavePendingMayHaveReached` saying 1 and no
    `LeavePending`. **The third run is blocked until built, not
-   failed**: STATE.md says the total only today, and the store compares
-   the one count it is told (`leave_channel`,
-   `crates/human/store/src/store/channel_joins.rs`). architect-cto owes
-   the STATE.md amendment and the build's REQUEST (REPLY 01a24de3, A).
+   failed**: the store compares the one count it is told
+   (`leave_channel`, `crates/human/store/src/store/channel_joins.rs`).
+   STATE.md's amendment for the split (A 2026-12-07) travels on
+   architect-cto's supply branch to rust-ui-dev-02, who builds it as
+   their j230 (architect-cto's REPLY 01a24df5); the run unblocks when
+   that PR lands.
 9e. A pending post that may have reached the channel: with one post
    whose attempt was made and not confirmed, and one with no attempt,
    the dialog shows `LeavePending` with 1 and
