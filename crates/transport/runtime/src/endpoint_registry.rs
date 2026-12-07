@@ -486,8 +486,16 @@ impl EndpointRegistry {
     ///
     /// An endpoint is listed only when it is simultaneously enabled,
     /// `advertise: true`, actively leased, and admissible for `peer` under
-    /// its inbound narrowing policy — one test per conjunct in this
-    /// module, each named for the endpoint it must NOT list. The list is
+    /// its inbound narrowing policy. The last three each have a test in
+    /// this module named for the endpoint it must NOT list. `enabled` has
+    /// none of its own because no reachable state isolates it: a leased
+    /// endpoint is always enabled, since a claim on a disabled one is
+    /// refused (`claim_failures_match_the_contract_mapping`) and
+    /// disabling revokes the lease (`disabling_an_endpoint_revokes_its_lease`).
+    /// So the `enabled` term in the filter is redundant on every reachable
+    /// state, and no test fails if it is removed;
+    /// `a_disabled_endpoint_is_not_listed` pins the outcome through the
+    /// revocation. The list is
     /// sorted because the map is, and is cut at `min(cap,
     /// MAX_DIRECTORY_ENTRIES)`: `more_than_the_cap_is_cut_not_refused`
     /// and `the_cap_never_exceeds_the_wire_bound`.
@@ -981,6 +989,38 @@ mod tests {
         // And releasing it removes it: the snapshot follows the lease.
         r.release_session(&session("a"));
         assert!(r.advertised_for(&peer(P1), &trusting(&[P1]), 32).is_empty());
+    }
+
+    #[test]
+    fn a_disabled_endpoint_is_not_listed() {
+        // Leased and listed, then disabled: the listing drops it. Disabling
+        // revokes the lease, so the lease conjunct and the enabled one both
+        // refuse it, and this test pins the outcome, not either filter.
+        // `claude` stays leased and enabled: the positive control.
+        let mut endpoints = BTreeMap::new();
+        endpoints.insert(ep("human"), advertised());
+        endpoints.insert(ep("claude"), advertised());
+        let mut r = EndpointRegistry::new(endpoints, None);
+        r.claim(&ep("human"), session("a"), "human-client", epoch("e1"))
+            .expect("claims");
+        r.claim(&ep("claude"), session("b"), "claude", epoch("e2"))
+            .expect("claims");
+        assert_eq!(
+            names(&r.advertised_for(&peer(P1), &trusting(&[P1]), 32)),
+            sorted_ids(&["human", "claude"])
+        );
+        r.set_enabled(&ep("human"), false);
+        assert_eq!(
+            names(&r.advertised_for(&peer(P1), &trusting(&[P1]), 32)),
+            sorted_ids(&["claude"])
+        );
+        // Enabling again grants nothing: the revoked lease is not restored,
+        // so the endpoint stays off the list until a session claims it.
+        r.set_enabled(&ep("human"), true);
+        assert_eq!(
+            names(&r.advertised_for(&peer(P1), &trusting(&[P1]), 32)),
+            sorted_ids(&["claude"])
+        );
     }
 
     #[test]
