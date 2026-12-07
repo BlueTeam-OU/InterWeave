@@ -431,6 +431,9 @@ offered (the item is absent, not disabled) when:
 - the identity holds no stored join of the channel: one it left in
   this process (§7.3), or a channel not joined (§6.4). STATE.md offers
   Leave only for a channel a stored join stands for.
+- a Leave of the channel is running, from the dialog or from a
+  snackbar's Try again (§7.3): one Leave of a channel at a time, since
+  a Leave cannot be stopped halfway.
 
 A direct conversation's overflow never shows Leave.
 
@@ -608,8 +611,9 @@ person waiting for it, and its outcome is the last bullet's.
     was told. The snackbar closes as Try again is pressed, and focus
     goes to the conversation's header title, where it stays while this
     Leave runs; `Leaving` is announced once. The title is no control,
-    so nothing focused can start a second Leave while this one cannot
-    be stopped (as in §7.2, "While Leave runs"). The Leave then ends as one from the dialog does, Done (F7) or a
+    and the overflow offers no Leave channel while this Leave runs
+    (§7.1), so no second Leave can start before this one ends. The
+    Leave then ends as one from the dialog does, Done (F7) or a
     refusal here (F13);
   - the pending posts could not be counted as the dialog would open
     (§7.2): no dialog opens, and `LeaveFailed` shows, as above. Its
@@ -733,7 +737,7 @@ first is for a count of 1 and the second for any other count.
 | `LeaveReadGoLater` | Posts you have read and not kept will no longer be shown once nothing unread or kept is left here and you close this conversation, or once InterWeave stops running. They can go sooner if you read or send many more posts and messages. | dialog body, when such posts are shown and an unread or kept post is held (§7.2) | read, not kept posts go when the conversation empties and is closed, or when the app's process ends, and can go sooner; no promise that they stay until then |
 | `LeaveOthers` | Your other identities are not changed. | dialog body, two or more identities | the others are not changed; names none |
 | `LeaveAction` | Leave | dialog primary | the act |
-| `Leaving` | Leaving {channel} | Leave's accessible name while it runs (§7.2) | that it is under way |
+| `Leaving` | Leaving {channel} | Leave's accessible name while it runs (§7.2); announced once while a Leave from a snackbar's Try again runs (§7.3, F10) | that it is under way |
 | `ConfirmLeft` | Left {channel} | snackbar | it worked |
 | `ChannelLeftLine` / `ChannelLeftLineAs` | You have left this channel. / {identity} has left this channel. | in place of the composer | left; no posting |
 | `JoinAgain` | Join again | at the end of `ChannelLeftLine` | joins this channel again |
@@ -773,7 +777,7 @@ Identities §11's keys hold. Tab order:
 | F7 | Leave done | Join again, at the end of `ChannelLeftLine` | keyboard |
 | F8 | Join again, the not-joined line's Join (§6.4), or §8's Try again, done | the composer field | keyboard |
 | F9 | Join again, the not-joined line's Join (§6.4), or §8's Try again, refused | stays on the button, the new reason announced once | keyboard; desktop screen reader |
-| F10 | Try again of a snackbar of §7.3's "Leave failed" | after a store refusal or the bound: the conversation's header title while the Leave runs, `Leaving` announced once, then F7 when done or F13 when refused; after counts that could not be read or more pending posts: F6, the dialog's Cancel, when the dialog opens with the new counts, and F13 if the count fails again | keyboard, and the desktop screen reader for `Leaving`, with the store made to refuse once and then slow to answer; with the count made to fail once; with a post added from the command line while the dialog is open |
+| F10 | Try again of a snackbar of §7.3's "Leave failed" | after a store refusal or the bound: the conversation's header title while the Leave runs, `Leaving` announced once, then F7 when done or F13 when refused; after counts that could not be read or more pending posts: F6, the dialog's Cancel, when the dialog opens with the new counts, and F13 if the count fails again | keyboard, and the desktop screen reader for `Leaving`, with the store made to refuse once and then slow to answer, and Tab to the overflow and open it while the Leave runs: no Leave channel; with the count made to fail once; with a post added from the command line while the dialog is open |
 | F11 | the Join page closes with nothing changed (Back, Escape, the back arrow) | the Chats menu's button (`AppOptions`), the opener of the menu Join was chosen from | keyboard, both layouts |
 | F12 | Leave runs (§7.2) | stays on Leave, read as `Leaving`; Tab does not reach the disabled Cancel | keyboard; desktop screen reader, with the store made slow to answer |
 | F13 | Leave ends with `LeaveFailed` or `LeaveFailedMorePending`, or Leave channel is chosen and the counts cannot be read (no dialog) | the conversation's overflow button; the snackbar's Try again is reached as any snackbar's action | keyboard, with the store made to refuse the delete; with the count made to fail; with a post added from the command line while the dialog is open |
@@ -883,7 +887,8 @@ observable on the running build, on the desktop and on Android.
    shows `ChannelLeftLineAs` and Join again, with its read posts still
    shown until it is closed; after it is closed, the channel's Chats
    row is there only if something unread or kept remains. After a
-   restart, a left channel that still holds an unread or kept post is
+   restart of the app's process (on Android, the app's, not only its
+   service's), a left channel that still holds an unread or kept post is
    listed with `ChannelNotHeldTag`, never `ChannelLeftTag`, and its
    conversation shows `ChannelNotHeldLineAs` with Join, never
    `ChannelLeftLineAs` or Join again, and its overflow offers no
