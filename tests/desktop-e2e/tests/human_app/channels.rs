@@ -23,10 +23,13 @@
 //! daemon hands one post to every joined session from the one receipt,
 //! so the other's commit is the moment the absent one would have been.
 //!
-//! What this does NOT prove: a Join whose answer is lost and a Leave held
-//! past its bound (they need a seam in the shipped daemon;
-//! `apps/human-desktop/tests/channels.rs` holds them headless), the 65th
-//! Join (the command line's and the headless cases'), a post whose attempt
+//! What this does NOT prove: a Join whose answer is lost (it needs a seam
+//! in the shipped daemon; app-core's `tests/channels.rs` holds it,
+//! `a_join_whose_answer_is_lost_writes_no_row_is_left_and_what_it_took_stays_unread`),
+//! a Leave held past its bound (`apps/human-desktop/tests/channels.rs`
+//! holds it headless), the 65th Join (app-core's
+//! `the_65th_join_is_refused_before_the_session_is_asked` and the command
+//! line's `apps/human-cli/tests/process.rs`), a post whose attempt
 //! may have reached the channel at a Leave, Android, a screen reader's own
 //! reading.
 

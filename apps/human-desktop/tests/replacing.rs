@@ -267,6 +267,11 @@ const FIRST_NAME: &str = "Ada";
 /// the roster built as the desktop's `ipc.rs` builds it, cleaning and
 /// replacing the first identity.
 fn first_alone() -> Desk {
+    first_alone_over(StoreOptions::default())
+}
+
+/// [`first_alone`] over a store opened with `options`.
+fn first_alone_over(options: StoreOptions) -> Desk {
     let device = Device::new(0);
     device
         .open(StoreOptions::default())
@@ -286,7 +291,14 @@ fn first_alone() -> Desk {
         first.default = true;
         s.listed = vec![first];
     });
-    let roster = device.roster(Some(human())).cleaning().replacing_first();
+    let roster = device
+        .roster_with(
+            device.open(options),
+            Some(human()),
+            Arc::new(identity_key::FilesystemCustody),
+        )
+        .cleaning()
+        .replacing_first();
     Desk::over(device, roster, human(), 1)
 }
 
@@ -479,5 +491,338 @@ fn a_desk_opened_after_it_shows_replaced_by_and_offers_turn_on() {
     assert_eq!(desk.sent(&Step::Enabled(human(), true)), 1);
     assert_eq!(desk.sent(&Step::Enabled(human(), false)), 0);
     assert_eq!(desk.marks(), [(human(), new, true)], "the record kept");
+    assert!(desk.app.close(Duration::from_secs(10)));
+}
+
+/// `KeyReplaceRefused`'s Replace form, or its Finish replacing form where
+/// `finishing`, naming `name`.
+fn refused_line(name: &str, finishing: bool) -> String {
+    let t = if finishing {
+        UiText::KeyReplaceRefusedFinish
+    } else {
+        UiText::KeyReplaceRefused
+    };
+    text(t).replace("{identity}", &isolated(name))
+}
+
+/// How many key files the device holds.
+fn key_files(device: &Device) -> usize {
+    std::fs::read_dir(device.paths.state_dir().join("endpoint-keys")).map_or(0, Iterator::count)
+}
+
+impl Desk {
+    /// As [`Desk::open`], over a store that is degraded from its open (a
+    /// one-page quota): `StorageDegraded` shown before any press.
+    fn open_degraded() -> Self {
+        let device = Device::new(1);
+        let old = device.added(0);
+        std::fs::remove_file(identity_key::key_path(&device.paths, &old)).expect("the key gone");
+        device.script(|s| s.trust = Some(std::collections::BTreeMap::new()));
+        let tight = device.open(StoreOptions { max_pages: Some(1) });
+        let roster = device.roster_with(
+            tight,
+            Some(human()),
+            Arc::new(identity_key::FilesystemCustody),
+        );
+        Self::over(device, roster, old, 2)
+    }
+
+    /// The old identity's page, opened from Your identities (behind the
+    /// front), its block offering Replace.
+    fn old_page(&mut self) {
+        self.window().invoke_id_your_identities();
+        self.until("Your identities", |d| {
+            d.window().get_cards_page() == CardsPage::Identities
+        });
+        self.window().invoke_id_list_chosen(1);
+        self.until("the added identity's page, its block", |d| {
+            d.window().get_cards_page() == CardsPage::OwnCard && d.shows(text(UiText::KeyReplace))
+        });
+    }
+
+    /// Replace pressed, its dialog drawn -- with no `KeyReplaceRefused`
+    /// left on the page, which the press removed -- and confirmed.
+    fn confirm_replace(&mut self) {
+        self.press(text(UiText::KeyReplace));
+        self.until("the dialog", |d| d.window().get_id_replace().open);
+        assert_eq!(
+            self.window().get_own_key_refused().as_str(),
+            "",
+            "gone when the dialog opens"
+        );
+        self.press(text(UiText::KeyReplaceConfirm));
+    }
+
+    /// Until the page shows `line` as `KeyReplaceRefused`, focused.
+    fn until_refused(&mut self, line: &str) {
+        self.until("KeyReplaceRefused, focused", |d| {
+            d.window().get_own_key_refused().as_str() == line
+                && d.window().get_focus_id() == "own-key-refused"
+        });
+    }
+
+    /// Put focus on the page's title, away from the block.
+    fn focus_title(&mut self) {
+        let window = self.window();
+        window.set_focus_target("cards-title".into());
+        window.set_focus_seq(window.get_focus_seq() + 1);
+        self.turn();
+    }
+
+    /// The `replaces` records naming `old` as replaced.
+    fn records_of(&self, old: &EndpointId) -> usize {
+        self.marks().iter().filter(|(o, _, _)| o == old).count()
+    }
+
+    /// Shift+Tab, then a turn.
+    fn backtab(&mut self) {
+        let key: slint::SharedString = slint::platform::Key::Backtab.into();
+        let window = self.window().window();
+        window.dispatch_event(slint::platform::WindowEvent::KeyPressed { text: key.clone() });
+        window.dispatch_event(slint::platform::WindowEvent::KeyReleased { text: key });
+        self.turn();
+    }
+}
+
+/// Identity-key acceptance 44's first run through the window: the store
+/// degraded (the session told so, which shows `StorageDegraded`), Replace confirmed on the added
+/// identity's page (behind the front) is refused before step 1 -- the
+/// Replace form of `KeyReplaceRefused` under Replace, which stays, no
+/// `KeyReplacing`, focus on the line, Shift+Tab from it on Replace --
+/// with no key file, record or administrative add made and the list as
+/// it was. Pressed and confirmed again: the line gone as the dialog
+/// opens, then shown and focused again. The page left and opened again
+/// shows no line. Mutations: `page_turn` not handing the front's line to
+/// the page's model -- the page behind the front never draws it; the
+/// line not dropped once its page is left
+/// (`Identities::keep_refused_on_its_page` emptied) -- it is drawn on
+/// the page opened again.
+#[test]
+fn a_refusal_on_a_page_behind_the_front_shows_and_goes_with_the_page() {
+    let mut desk = Desk::open_degraded();
+    desk.old_page();
+    // The session says the store is degraded (what shows
+    // `StorageDegraded`) before any press.
+    desk.until("the store degraded", |_| logged("session storage degraded"));
+    let keys = key_files(&desk.device);
+    let held = desk.held();
+    desk.confirm_replace();
+    desk.until_refused(&refused_line("Added 0", false));
+    assert!(logged("identity: replace refused, nothing changed"));
+    assert!(
+        desk.shows(text(UiText::KeyReplace)),
+        "Replace still offered"
+    );
+    assert_eq!(desk.window().get_own_key_progress().as_str(), "");
+    assert_eq!(key_files(&desk.device), keys, "no key file");
+    assert_eq!(
+        desk.device.log.count(|s| matches!(s, Step::Added { .. })),
+        0,
+        "no administrative add"
+    );
+    let old = desk.old.clone();
+    assert_eq!(desk.records_of(&old), 0, "no record");
+    assert_eq!(desk.held(), held, "no identity listed beyond those");
+    desk.backtab();
+    assert_eq!(desk.window().get_focus_id(), "own-key-replace");
+
+    desk.focus_title();
+    desk.confirm_replace();
+    desk.until_refused(&refused_line("Added 0", false));
+
+    assert!(desk.window().invoke_handle_back(), "Back taken");
+    desk.until("Your identities again", |d| {
+        d.window().get_cards_page() == CardsPage::Identities
+    });
+    desk.window().invoke_id_list_chosen(1);
+    desk.until("the page again", |d| {
+        d.window().get_cards_page() == CardsPage::OwnCard && d.shows(text(UiText::KeyReplace))
+    });
+    assert_eq!(desk.window().get_own_key_refused().as_str(), "", "not kept");
+    assert!(desk.app.close(Duration::from_secs(10)));
+}
+
+impl Desk {
+    /// Your card from the app's menu: the first identity's own card page,
+    /// no page of Your identities over it, its block offering Replace.
+    fn your_card(&mut self) {
+        self.press(text(UiText::AppOptions));
+        self.until("the app's menu", |d| d.shows(text(UiText::OwnCardTitle)));
+        self.press(text(UiText::OwnCardTitle));
+        self.until("Your card, its block", |d| {
+            d.window().get_cards_page() == CardsPage::OwnCard && d.shows(text(UiText::KeyReplace))
+        });
+    }
+
+    /// How many lines this desk logged as `class`.
+    fn logged_times(class: &str) -> usize {
+        lines().iter().filter(|l| *l == class).count()
+    }
+}
+
+/// Identity-key §5.4 ("Refused before step 1": nothing is stored, so a
+/// reopened page does not show it) and acceptance 44's last bullet, on
+/// the page Your card opens with one identity held, its key missing and
+/// the store degraded: Replace confirmed there is refused, the line shown
+/// and focused; Back, then Your card again -- no line. Refused again
+/// while the person is on Chats (a press sent by the test's seam), Your
+/// card opened afterwards shows no line either. Mutations: ui-model's
+/// `shown_page` taking the front's card as shown with no page open -- the
+/// line drawn on Your card opened again; ui-slint's `tell_own_card` not
+/// telling the page -- no line drawn on Your card at all.
+#[test]
+fn a_refusal_on_your_card_is_gone_when_your_card_opens_again() {
+    use interweave_human_app_core::IdentityAct;
+    let mut desk = first_alone_over(StoreOptions { max_pages: Some(1) });
+    desk.your_card();
+    desk.until("the store degraded", |_| logged("session storage degraded"));
+    desk.confirm_replace();
+    desk.until_refused(&refused_line(FIRST_NAME, false));
+    let refused = "identity: replace refused, nothing changed";
+    assert_eq!(Desk::logged_times(refused), 1);
+
+    assert!(desk.window().invoke_handle_back(), "Back taken");
+    desk.until("Your card left", |d| {
+        d.window().get_cards_page() != CardsPage::OwnCard
+    });
+    desk.your_card();
+    desk.turn();
+    assert_eq!(
+        desk.window().get_own_key_refused().as_str(),
+        "",
+        "not on Your card opened again"
+    );
+
+    // Refused while Your card is not open.
+    assert!(desk.window().invoke_handle_back(), "Back taken");
+    desk.until("Your card left", |d| {
+        d.window().get_cards_page() != CardsPage::OwnCard
+    });
+    desk.app
+        .side_mut()
+        .send_change_for_test(IdentityAct::Replace {
+            identity: human(),
+            told: 0,
+        });
+    desk.turn();
+    desk.until("refused again", |_| Desk::logged_times(refused) == 2);
+    desk.your_card();
+    desk.turn();
+    assert_eq!(
+        desk.window().get_own_key_refused().as_str(),
+        "",
+        "none kept for Your card closed"
+    );
+    assert!(desk.app.close(Duration::from_secs(10)));
+}
+
+/// Acceptance 44's second run: the `replaces` records cannot be read (the
+/// table hidden by a second connection), and Replace confirmed shows the
+/// Replace form, focused, Replace still offered, nothing minted. A press
+/// that reaches the client by no page -- sent to it directly by the
+/// test's seam -- is answered the same way, never with silence: Replace
+/// in its Replace form, Finish replacing in its Finish replacing form.
+/// Mutations: `ReplaceRefused` told without its action -- the Finish
+/// replacing form never shows; ui-model's refusal answered only for a
+/// press it asked -- the direct press shows nothing.
+#[test]
+fn a_refusal_with_unreadable_records_answers_every_press() {
+    use interweave_human_app_core::IdentityAct;
+    let mut desk = Desk::open();
+    desk.old_page();
+    let keys = key_files(&desk.device);
+    let hide = |desk: &Desk, sql: &str| {
+        desk.device
+            .sql()
+            .execute_batch(sql)
+            .expect("the table renamed");
+    };
+    hide(&desk, "ALTER TABLE replaces RENAME TO replaces_hidden;");
+    desk.confirm_replace();
+    desk.until_refused(&refused_line("Added 0", false));
+    assert!(
+        desk.shows(text(UiText::KeyReplace)),
+        "Replace still offered"
+    );
+    assert_eq!(key_files(&desk.device), keys, "no key file");
+
+    let old = desk.old.clone();
+    desk.focus_title();
+    desk.app
+        .side_mut()
+        .send_change_for_test(IdentityAct::FinishReplacing {
+            identity: old.clone(),
+            told: None,
+        });
+    desk.turn();
+    desk.until_refused(&refused_line("Added 0", true));
+    assert!(logged(
+        "identity: finish replacing refused, nothing changed"
+    ));
+    desk.focus_title();
+    desk.app
+        .side_mut()
+        .send_change_for_test(IdentityAct::Replace {
+            identity: old,
+            told: 0,
+        });
+    desk.turn();
+    desk.until_refused(&refused_line("Added 0", false));
+    hide(&desk, "ALTER TABLE replaces_hidden RENAME TO replaces;");
+    assert_eq!(key_files(&desk.device), keys, "no key file");
+    assert_eq!(
+        desk.device.log.count(|s| matches!(s, Step::Added { .. })),
+        0
+    );
+    assert!(desk.app.close(Duration::from_secs(10)));
+}
+
+/// Acceptance 44's third run, with another identity's replacement held
+/// in its add (the seam starts it while the dialog is open): the old
+/// identity's block offers no action while it runs, the dialog's Replace
+/// is refused, and `KeyReplaceRefused` is the block's last line, focused;
+/// Shift+Tab from it reaches the page's control before the block, never
+/// `KeyNoNewKey` or another line of the block. Nothing is written for the
+/// old identity. (The line as a Tab stop of its own is ui-slint's mutation,
+/// `a_refusal_with_no_action_drawn_is_the_last_line`.)
+#[test]
+fn a_refusal_while_another_replacement_runs_is_the_blocks_last_line() {
+    use interweave_human_app_core::IdentityAct;
+    let device = Device::new(2);
+    let old = device.added(0);
+    let other = device.added(1);
+    std::fs::remove_file(identity_key::key_path(&device.paths, &old)).expect("the key gone");
+    device.script(|s| {
+        s.trust = Some(std::collections::BTreeMap::new());
+        s.adds.push_back(changes::Reply::Holds);
+    });
+    let roster = device.roster(Some(human()));
+    let mut desk = Desk::over(device, roster, old.clone(), 3);
+    desk.old_page();
+    desk.press(text(UiText::KeyReplace));
+    desk.until("the dialog", |d| d.window().get_id_replace().open);
+    desk.app
+        .side_mut()
+        .send_change_for_test(IdentityAct::Replace {
+            identity: other,
+            told: 0,
+        });
+    desk.turn();
+    desk.until("the other replacement runs", |d| {
+        logged("identity: replace running") && !d.shows(text(UiText::KeyReplace))
+    });
+    let held = desk.held();
+    desk.press(text(UiText::KeyReplaceConfirm));
+    desk.until_refused(&refused_line("Added 0", false));
+    assert!(!desk.shows(text(UiText::KeyReplace)), "no action offered");
+    assert_eq!(desk.window().get_own_key_progress().as_str(), "");
+    assert_eq!(desk.records_of(&old), 0, "nothing for the old identity");
+    assert_eq!(desk.held(), held);
+    desk.backtab();
+    let before = desk.window().get_focus_id().to_string();
+    assert!(
+        !before.is_empty() && !before.starts_with("own-key"),
+        "the page's control before the block: {before:?}"
+    );
     assert!(desk.app.close(Duration::from_secs(10)));
 }

@@ -179,7 +179,7 @@ impl View {
     fn refusals(&self, id: &EndpointId) -> usize {
         self.told
             .iter()
-            .filter(|t| matches!(t, IdentityTold::ReplaceRefused(i) if i == id))
+            .filter(|t| matches!(t, IdentityTold::ReplaceRefused { identity: i, .. } if i == id))
             .count()
     }
 
@@ -197,7 +197,7 @@ impl View {
     fn refused(&self) -> bool {
         self.told
             .iter()
-            .any(|t| matches!(t, IdentityTold::ReplaceRefused(_)))
+            .any(|t| matches!(t, IdentityTold::ReplaceRefused { .. }))
     }
 
     /// What the next start is to be told afresh: what the stopped start
@@ -501,7 +501,7 @@ fn a_replace_stopped_by_the_services_end_is_told_at_the_next_start_and_finished_
 /// list names the first off and the new one the default, the first's row
 /// reads Unavailable, one key was minted. The record's second mark then
 /// refuses a second Replace and a Finish replacing of the first
-/// (`ReplaceRefused(first)` each), and after a stop and a start the first
+/// (`ReplaceRefused` of the first each), and after a stop and a start the first
 /// is told `ReplacedBy { new }` with no act, still held and off, the new
 /// one still the default and in front.
 /// Not proved: a screen, a device, the Keystore (every key TEST-ONLY), the
