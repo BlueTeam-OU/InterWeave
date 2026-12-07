@@ -2961,22 +2961,33 @@ are on `main` (§1), so no case waits on one.
     for an eligible contact with two routes; a desktop screen reader
     reads such a row as its title, then `ContactRoutes`, and reads
     `MoveRouteNoneSameDevice`, when shown, with the picker's title as
-    it opens. A contact that the command line deletes while the picker
-    is open stays listed; when that contact is chosen and Move is
+    it opens. A contact that is deleted while the picker is open stays
+    listed; when that contact is chosen and Move is
     pressed in the confirmation, nothing moves and `MoveRouteNotMoved`
-    shows, with no Undo. The same when, in place of a deletion, the
-    command line's Move gives a listed contact a route of this PeerId:
+    shows, with no Undo. The same when, in place of a deletion, a listed
+    contact is given a route of this PeerId while the picker is open:
     the contact stays listed, Move to it moves nothing and shows
     `MoveRouteNotMoved`, and the store holds no contact with two routes
     of one PeerId. On a contact with two routes, with the confirmation
-    shown without `MoveRouteLast`, the command line removes the other
-    route, and then Move is pressed: the confirmation's sentence stays
+    shown without `MoveRouteLast`, the contact's other route is removed,
+    and then Move is pressed: the confirmation's sentence stays
     the same, nothing moves, the contact is not deleted, and
     `MoveRouteNotMoved` shows. On a contact with one route, with the
-    confirmation shown with `MoveRouteLast`, the command line's Move
-    puts under that contact a route from a contact other than the
-    chosen one, and then Move is pressed: nothing moves, the contact
-    keeps both routes, and `MoveRouteNotMoved` shows. With
+    confirmation shown with `MoveRouteLast`, a route of a contact other
+    than the chosen one is moved under that contact, and then Move is
+    pressed: nothing moves, the contact keeps both routes, and
+    `MoveRouteNotMoved` shows. These four changes are made while the
+    dialog shows by a test build's hook, as F33's runs are, never by
+    the command line, which F33 says is refused beside the graphical
+    client: the deletion by the hook's `delete-only-target`, on a
+    contact whose picker lists the one contact deleted; the other three
+    by forms of the hook not yet proposed (a route of this PeerId given
+    to a listed contact while the picker is open; the contact's other
+    route removed, and another contact's route moved under the
+    contact, while the confirmation shows), asked of rust-ui-dev-02.
+    Each of the four runs is blocked, not failed, until its form of
+    the hook is on `main`, and on the Pixel until an Android form of
+    it exists. With
     `MoveRouteNotMoved` showing, opening the Contacts list and then the
     contact page leaves the snackbar shown; switching identity closes
     it, and going to a page other than the Contacts list or a contact
