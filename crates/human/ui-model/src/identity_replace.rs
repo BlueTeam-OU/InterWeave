@@ -2486,4 +2486,74 @@ mod tests {
         act(&mut m, IdentityIntent::OpenRow(key("b")));
         assert_eq!(refused_line(&m, "b"), None);
     }
+
+    /// §5.4, "until the page is left", through the entry points app-core
+    /// calls directly rather than through `act`, whose
+    /// `keep_refused_on_its_page` would otherwise hide a missing clear:
+    /// `discard_confirmed` going on with a held switch (Your identities
+    /// stays open, so the old page's row opened again must show no line)
+    /// or a held notification's open, `open_notification` itself, and
+    /// `start` -- which keeps the front's own card told open, so only its
+    /// own clear drops the line there. Mutations: each of the clears in
+    /// `switch_now`, `open_notification` and `start` deleted -- the line
+    /// is still held, and for the switch drawn on `a`'s page reopened.
+    #[test]
+    fn a_refusal_line_goes_with_the_page_left_outside_an_act() {
+        use crate::identities::NotificationOpened;
+
+        let lost_a = || model(&["a", "b"], &[("a", KeyProblem::Missing)]);
+        let shown_a = |m: &mut Identities| {
+            page_of(m, "a");
+            m.replace_refused(&key("a"), false);
+            assert!(refused_line(m, "a").is_some(), "control: shown on a");
+        };
+
+        // A switch held for Close without saving, then answered.
+        let mut m = lost_a();
+        shown_a(&mut m);
+        act(&mut m, IdentityIntent::OpenSwitcher);
+        assert_eq!(
+            m.act(IdentityIntent::Choose(key("b")), true),
+            FrontOutcome::AskDiscard
+        );
+        assert!(refused_line(&m, "a").is_some(), "control: still on a");
+        assert!(matches!(m.discard_confirmed(0), FrontOutcome::Switched(_)));
+        assert_eq!(m.replace_refused_line(), None, "gone with the switch");
+        act(&mut m, IdentityIntent::OpenRow(key("a")));
+        assert_eq!(m.identity_page().map(|p| p.key), Some(key("a")));
+        assert_eq!(refused_line(&m, "a"), None, "a's page opened again");
+
+        // A notification's open held for Close without saving, then
+        // answered.
+        let mut m = lost_a();
+        shown_a(&mut m);
+        assert_eq!(
+            m.open_notification(NotificationOpened::Identity(key("b")), true, 0),
+            FrontOutcome::AskDiscard
+        );
+        assert!(refused_line(&m, "a").is_some(), "control: still on a");
+        assert!(matches!(m.discard_confirmed(0), FrontOutcome::Opening(_)));
+        assert_eq!(m.replace_refused_line(), None, "gone with the open");
+
+        // A notification opened with nothing held.
+        let mut m = lost_a();
+        shown_a(&mut m);
+        assert!(matches!(
+            m.open_notification(NotificationOpened::Identity(key("b")), false, 0),
+            FrontOutcome::Opening(_)
+        ));
+        assert_eq!(m.replace_refused_line(), None, "gone with the open");
+
+        // `start`, on the front's own card told open: the card would
+        // still count as shown, so `keep_refused_on_its_page` would keep
+        // the line.
+        let mut m = lost_a();
+        act(&mut m, IdentityIntent::OwnCard(Some(key("a"))));
+        m.replace_refused(&key("a"), false);
+        assert!(refused_line(&m, "a").is_some(), "control: shown on a");
+        m.start(Some(key("a")));
+        assert_eq!(m.own_card(), Some(&key("a")), "control: the card told");
+        assert_eq!(m.replace_refused_line(), None, "gone with the start");
+        assert_eq!(refused_line(&m, "a"), None);
+    }
 }

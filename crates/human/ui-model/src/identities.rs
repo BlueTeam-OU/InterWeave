@@ -1305,6 +1305,9 @@ impl Identities {
         self.change.undo = None;
         self.change.replace_dialog = None;
         self.change.replaced = None;
+        // Not left to `keep_refused_on_its_page`: `own_card` outlives a
+        // start, so the front's card would still count as shown
+        // (`a_refusal_line_goes_with_the_page_left_outside_an_act`).
         self.change.replace_refused = None;
         self.change.opened_new_from = None;
         self.front.as_ref()
