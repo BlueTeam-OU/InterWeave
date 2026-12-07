@@ -1555,8 +1555,9 @@ mod tests {
 
     /// A request whose params open an object with `serde_json`'s reserved
     /// raw-value name is not a frame, and after `hello` it is answered
-    /// `close{ProtocolViolation}` with nothing on its id. Two layers
-    /// refuse it, one case each: the codec, for any value but a string
+    /// `close{ProtocolViolation}` with nothing on its id, in either JSON
+    /// spelling of the name (`$` or its escape). Two layers refuse it,
+    /// each in both spellings: the codec, for any value but a string
     /// (ipc-protocol's `a_reserved_name_first_in_a_params_object_is_not_a_frame`),
     /// and `Frame::parse`, for a string holding JSON, which the codec
     /// reads as that JSON
@@ -1584,8 +1585,8 @@ mod tests {
                 ))
                 .await;
             assert_eq!(client.response().await.id, "kept");
-            // Written as bytes: `encode_frame` refuses to make the first
-            // of these, as the decoder refuses to read it.
+            // Written as bytes: `encode_frame` refuses to make the
+            // object-valued ones, as the decoder refuses to read them.
             let refused = format!(
                 r#"{{"type":"request","id":"closed","method":"channel.join","params":{{"{name}":{value}}}}}"#
             );
