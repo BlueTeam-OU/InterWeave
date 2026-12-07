@@ -15,7 +15,7 @@ Leave is kept (§6.4, §7.3), the stored join's `joined_at` orders the
 list (§5.3), a Leave cancels each pending post as a single Cancel does
 (§7.2, §7.3), and a Leave is refused where its count of pending posts
 cannot be read or has grown at the write (§7.2, §7.3).
-In the same change, the answers to rust-ui-dev-02's U1 to U8 (their
+In the same change, the answers to rust-ui-dev-02's U1 to U9 (their
 QUESTION 01a2457e) are written where each applies.
 
 Owner of the design: ux-designer. The words are language-culture-en's:
@@ -407,8 +407,8 @@ that it never did: either can be true (rust-ui-dev-02's U1). The
 refusals of this Join show in place of `ChannelNotHeldLine` as in §7.3:
 "Not joined:", then the reason. In this line, `JoinFailed` is shown
 unchanged, since its text names Join, the button this line shows.
-When the last such post is read and not kept, the channel leaves the
-list as a left channel does.
+When the last such post is read and not kept, the channel is no
+longer listed, as with a left channel.
 
 ## 7. Leave
 
@@ -582,7 +582,8 @@ person waiting for it, and its outcome is the last bullet's.
   listed is a channel not joined, and is drawn as §6.4 draws one. The
   process may also forget the oldest of the channels left in it, once
   it has left more of them than it remembers (the build's bound, 256);
-  such a channel is drawn in the same way. Both texts are true of it.
+  such a channel is drawn in the same way. `ChannelNotHeldTag` and
+  `ChannelNotHeldLine` are both true of it: it is not joined now.
   "Left" is told only while no stored join and no configuration stands
   for the channel's join (architect-cto's REPLY 01a24de3, B): a Join of
   it again, or, for the first identity, a reading of the configuration
@@ -616,8 +617,8 @@ person waiting for it, and its outcome is the last bullet's.
   again. The dialog said so before the act (`LeaveReadGo`). A left
   channel that stays listed, holding an unread or kept post, shows its
   read posts too while the process runs, as identities §5.4 says. Once
-  its last unread post is read and nothing is kept, it leaves the list
-  when the person closes it, and its read posts go with it, as
+  its last unread post is read and nothing is kept, it is no longer
+  listed once the person closes it, and its read posts go with it, as
   `LeaveReadGoLater` said before the act. The end of the app's process
   ends them sooner, as it ends every read, not kept post (RETENTION.md),
   and `LeaveReadGoLater` says that too. This is
@@ -661,8 +662,9 @@ person waiting for it, and its outcome is the last bullet's.
   §6; rust-ui-dev-02's U6): at its timeout (6 s, or the platform's
   accessibility timeout where longer, never more than 2 minutes), on
   a swipe away, when another snackbar replaces it, when the
-  conversation is closed, and when the app goes to the background or
-  is killed. Once it closes, Try again
+  conversation is no longer shown (it is closed, or another page opens
+  over it: the swipe note's "leaving the conversation"), and when the
+  app goes to the background or is killed. Once it closes, Try again
   is gone, and nothing was changed, so nothing is lost: Leave channel
   in the overflow is the way to try again. Where Try again had focus
   when the snackbar closed, focus goes to the conversation's overflow
