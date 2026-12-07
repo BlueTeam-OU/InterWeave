@@ -1435,12 +1435,12 @@ the person has the identity they had before it, without its Replace:
 - its session joins the channels `channels.desired` names again, at
   its open (`STATE.md`'s joined-channels paragraph; §5.2's
   `KeyReplaceDesired` said "while the first identity is off");
-- its page shows the same block as when it was off, but for
-  `KeyCannotShare` in `KeyCannotShareOff`'s place (§3), while the
-  record names it: §4.1's block for its kind (the reason line,
-  `KeyCannotShare`, then `KeyNoNewKey` where §3 shows it), then
-  `KeyReplacedBy`, then Try again where §3 keeps it, and no Replace and
-  no Finish replacing. While a settle has left the record kept and no
+- while the record names it, its page shows §4.1's block for its kind
+  (the reason line, `KeyCannotShare`, then `KeyNoNewKey` where §3
+  shows it), then `KeyReplacedBy`, then Try again where §3 keeps it,
+  and no Replace and no Finish replacing. This block is the one the
+  page shows while the identity is off, except that `KeyCannotShare`
+  shows in place of `KeyCannotShareOff` (§3). While a settle has left the record kept and no
   list since has held the new identity, the page differs (below). No second replacement of the
   first identity is offered or made while the new identity exists,
   whether the first identity is on or off;
@@ -1630,11 +1630,11 @@ be used" (not on a partly removed identity's row, §4.2). §4.3's sheet: title, 
 | a settle ends while that page is open (a list moment's settle, identities §7's clean-up rule) | stays where it was, and the page shows what the settle left (§5.3); where the record was discarded and the identity leaves Your identities, identities F22 | keyboard |
 | the new identity removed from its page while the replacement was unfinished | as identities §7's Remove done; on returning to the old identity's page, Replace with a new identity, in the block | keyboard |
 | the old identity's page with `KeyReplaceUnfinished` opened | the page title, as §4.1; Tab reaches `KeyReplaceUnfinished`, then the trust line under it where one shows, then Finish replacing; `KeyReplaceUnfinished` and the trust line are each a Tab stop of its own | keyboard |
-| Turn off chosen on a first identity that a record names with its second mark unset (`KeyReplaceUnfinished`, `KeyReplaceUnknown` or `KeyReplaceNewKeyMissing`, §5.3), the identity on | the overflow then holds no item (no Turn on while the mark is unset, no Make default on an identity that is off, no Remove on the first identity), so the overflow button is removed and focus moves to the page title, as cards' row for a change that leaves no button (identities F31; rust-ui-dev-02's Q7, REPLY 01a23fd1-8598); `ConfirmIdentityOff` has no Undo, so nothing in the snackbar takes focus; the page's block is unchanged but for `KeyCannotShareOff` in `KeyCannotShare`'s place (§3), which takes no focus, unless the Turn off's end is a list moment at which §5.3 settles the record, when the block shows `KeyReplacing` and then what the settle left, as the row for a settle started by a list moment says | keyboard |
+| Turn off chosen on a first identity that a record names with its second mark unset (`KeyReplaceUnfinished`, `KeyReplaceUnknown` or `KeyReplaceNewKeyMissing`, §5.3), the identity on | the overflow then holds no item (no Turn on while the mark is unset, no Make default on an identity that is off, no Remove on the first identity), so the overflow button is removed and focus moves to the page title, as cards' row for a change that leaves no button (identities F31; rust-ui-dev-02's Q7, REPLY 01a23fd1-8598); `ConfirmIdentityOff` has no Undo, so nothing in the snackbar takes focus; the page's block is unchanged except that `KeyCannotShareOff` shows in place of `KeyCannotShare` (§3), a change that takes no focus; where the Turn off's end is a list moment at which §5.3 settles the record, the block instead shows `KeyReplacing` and then what the settle left, as the row for a settle started by a list moment says | keyboard |
 | a replaced first identity's page opened, the record's second mark set, and the record not kept by a settle, or kept but with the new identity held by a list since, the identity off or turned on again (§5.4) | the page title, as §4.1; `KeyReplacedBy` is text, read in order after `KeyNoNewKey` where §3 shows it, else after `KeyCannotShare`, not a stop of its own; Tab from the block goes to Try again where §3 keeps it, else to the page's next control, never to a Replace or a Finish replacing | keyboard; desktop screen reader reads it once |
 | a replaced first identity's page opened while a settle has left its record kept and no list since has held the new identity (`KeyReplacedByUnknown`, §5.4) | the page title, as §4.1; `KeyReplacedByUnknown` is text, read in order after the block's actions, not a stop of its own; Tab from the block reaches Try again where §3 keeps it, then Replace, then the page's next control | keyboard; desktop screen reader reads it once |
 | a list holds the new identity while that page is open with `KeyReplacedByUnknown` (§5.4) | focus stays where it was, except where it was on Replace, `KeyReplacedByUnknown` or `KeyReplaceRefused`: these are gone, and focus moves to `KeyReplacedBy`, announced by being focused, not again | keyboard; screen reader |
-| Turn on or Turn off chosen on that page, and the Undo of Turn off | stays on the overflow button, as cards §9 item 1's focus table; the block changes only in its consequence line, `KeyCannotShare` and `KeyCannotShareOff` taking each other's place (§3), which takes no focus, so nothing in it takes focus; where the end of the Turn on or Turn off starts a settle (§5.3), as the next row | keyboard |
+| Turn on or Turn off chosen on that page, and the Undo of Turn off | stays on the overflow button, as cards §9 item 1's focus table; the block changes only in its consequence line, which is `KeyCannotShare` while the identity is on and `KeyCannotShareOff` while it is off (§3); that change takes no focus, so nothing in the block takes focus; where the end of the Turn on or Turn off starts a settle (§5.3), as the next row | keyboard |
 | a settle of that page's record starting at the end of a Turn on or a Turn off of it, or while a Turn off's snackbar shows (§5.4) | at the Turn off's end, `ConfirmIdentityOff` shows without Undo (`ConfirmIdentityOn` has none); later, the snackbar and its Undo close as the settle starts. Nothing in the snackbar takes focus, so focus does not move when its Undo goes: started by Replace, focus moves as the row "Replace pressed while a record names the old identity" says; started at a list moment, it stays on the overflow button, whose items are shown disabled | keyboard |
 | Finish replacing pressed, and not refused before the settle starts (§5.4, "Refused before step 1") | the progress line, then as "replaced", or as one of the four stops below | keyboard; screen reader |
 | Finish replacing pressed with the list still to be written and over its bound (§5.3) | the dialog's Cancel | keyboard; screen reader reads `KeyReplaceFinishTitle`, then `KeyReplaceListOver` |
@@ -2394,9 +2394,9 @@ blocked.
     identity is on, its page shows `KeyReplaceUnfinished` and Finish
     replacing, and its overflow Turn off and no Turn on. Turn off
     chosen: `ConfirmIdentityOff` with no Undo, focus on the page title,
-    the overflow then holding no item (§8), the identity listed as off, the page unchanged but
-    for `KeyCannotShareOff` in `KeyCannotShare`'s place (§3), and
-    still no Turn on. A restart leaves it so. Finish replacing then
+    the overflow then holding no item (§8), the identity listed as
+    off, the page unchanged except that `KeyCannotShareOff` shows in
+    place of `KeyCannotShare` (§3), and still no Turn on. A restart leaves it so. Finish replacing then
     completes as in (g), and Turn on is offered.
     (i) The first identity turned off, then Replace confirmed on it
     with the add's answer lost (item 36's seam): `KeyReplaceUnknown`,
@@ -2457,8 +2457,9 @@ blocked.
     before the page's next control, and no `KeyReplacedBy`
     or `KeyReplaceUnknown`, with Replace
     offered, Turn on offered, and no Finish replacing; Turn on chosen:
-    `ConfirmIdentityOn`, the page unchanged but for `KeyCannotShare`
-    in `KeyCannotShareOff`'s place (§3); Turn off chosen then:
+    `ConfirmIdentityOn`, the page unchanged except that
+    `KeyCannotShare` shows in place of `KeyCannotShareOff` (§3); Turn
+    off chosen then:
     `ConfirmIdentityOff` with Undo. Replace pressed while that snackbar
     shows, the add now answering `added`: the snackbar and its Undo
     close as the progress line shows, the identity stays off, and
