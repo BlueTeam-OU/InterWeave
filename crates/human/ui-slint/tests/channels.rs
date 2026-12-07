@@ -22,7 +22,7 @@ use interweave_human_client_api::{Origin, Received};
 use interweave_human_core::RowId;
 use interweave_human_ui_model::{
     ChannelAct, ChannelsInput, ConversationKey, HeldIdentity, IdentityKey, IdentityState,
-    JoinOutcome, LeaveCounts, LeaveEnding, RuntimeHost, UiModel, UiText, drawn_channel,
+    JoinOutcome, LeaveCounts, LeaveEnding, LeaveTold, RuntimeHost, UiModel, UiText, drawn_channel,
     placeholder_en,
 };
 use interweave_human_ui_slint::{View, ViewEvent};
@@ -858,7 +858,7 @@ fn while_leave_runs_tab_does_not_reach_cancel() {
         acts,
         [ChannelAct::Leave {
             channel: ch("x"),
-            told_pending: 0
+            told: LeaveTold::default()
         }]
     );
     let leaving = format!("Leaving {}", drawn_channel(&ch("x")));
@@ -879,7 +879,7 @@ fn while_leave_runs_tab_does_not_reach_cancel() {
 
 /// Design §7.3, F13, F10 and F7: a Leave the store refused closes the
 /// dialog and shows `LeaveFailed` with Try again, focus on the overflow
-/// button; Try again leaves with no second dialog, carrying the count
+/// button; Try again leaves with no second dialog, carrying the counts
 /// told; done, `ConfirmLeft` shows and focus goes to Join again at the end
 /// of `ChannelLeftLine`. Mutation: the snackbar's action not handed over
 /// -- Try again does nothing.
@@ -913,7 +913,10 @@ fn leave_failed_offers_try_again_on_its_snackbar() {
         acts,
         [ChannelAct::Leave {
             channel: ch("x"),
-            told_pending: 2
+            told: LeaveTold {
+                pending: 2,
+                may_have_reached: 0
+            }
         }]
     );
     assert!(!view.window().get_leave_dialog().open, "no second dialog");
