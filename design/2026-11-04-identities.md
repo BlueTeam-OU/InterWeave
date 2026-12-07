@@ -1999,8 +1999,8 @@ offered and what it does):
   in the confirmation would need a rule other than §11's "close with
   nothing changed". Focus: §11, F33.
 - **The picker and the confirmation do not change while they show**:
-  a contact that is deleted, or that is given a route of this PeerId by
-  the command line's Move, does not leave the picker's rows, and the
+  a contact that is deleted, or that is given a route of this PeerId,
+  while they show does not leave the picker's rows, and the
   confirmation keeps its sentence. When Move is pressed and what the
   confirmation said no longer holds, nothing moves. What the
   confirmation said no longer holds in three cases: the chosen contact
@@ -2151,7 +2151,7 @@ can, and the TalkBack rows of §14 are blocked until it does.
 | F30 | Create ends Done with the identity made and not held yet (§6.2) | the title of the screen Done lands on: Your identities with two or more held before, the card editor with one; when the identity is held later, F28 in the card editor, and otherwise focus stays where it was | keyboard, with acceptance 11b's runs |
 | F31 | Make default leaves the identity page's overflow with no item (§6.2's settle, the overflow button's rule) | the page's title; on its Undo, as cards §9 item 1's focus table gives it (the overflow button, back with Make default); on an Undo the device refuses, the page's title, with no button drawn | keyboard, with acceptance 14a and its refused-Undo run |
 | F32 | Create is inert while the form's photo is being prepared, and the preparation ends (§6.2, "A photo still being prepared") | stays where it was throughout: on Create, Create stays focused while inert and after it takes input again; on a photo button, as cards §5.2's photo step gives it | keyboard, with acceptance 11e: focus on Create while the picture is prepared, once to each of its three ends; desktop screen reader: Create read as `IdentityAddPhotoPreparing` while inert |
-| F33 | Move ends with nothing changed: Cancel, Escape or Back in its picker or its confirmation, or Move pressed when what the confirmation said no longer holds (`MoveRouteNotMoved`) (§10, "Move's picker and confirmation") | the route's menu button; when that button is no longer drawn (its menu would hold nothing now), the route row's Open conversation; when the route's row is no longer on the page, the page's title | keyboard: Cancel, Escape and, on the Pixel, Back, from the picker and from the confirmation; and one run on a contact with one route whose only eligible target is deleted by the command line's `contacts` while the picker is open, then Cancel: focus on the row's Open conversation; and, on a contact with two routes (so the menu keeps Remove), one run with the chosen contact deleted by the command line while the confirmation shows, then Move: `MoveRouteNotMoved`, focus on the route's menu button, and a desktop screen reader announces `MoveRouteNotMoved`; and one run with the route itself removed from the contact by the command line while the confirmation shows, then Move: `MoveRouteNotMoved`, focus on the page's title |
+| F33 | Move ends with nothing changed: Cancel, Escape or Back in its picker or its confirmation, or Move pressed when what the confirmation said no longer holds (`MoveRouteNotMoved`) (§10, "Move's picker and confirmation") | the route's menu button; when that button is no longer drawn (its menu would hold nothing now), the route row's Open conversation; when the route's row is no longer on the page, the page's title | keyboard: Cancel, Escape and, on the Pixel, Back, from the picker and from the confirmation; and three runs in which a contact or a route changes while a dialog shows: one run on a contact with one route whose only eligible target is deleted while the picker is open, then Cancel: focus on the row's Open conversation; one run, on a contact with two routes (so the menu keeps Remove), with the chosen contact deleted while the confirmation shows, then Move: `MoveRouteNotMoved`, focus on the route's menu button, and a desktop screen reader announces `MoveRouteNotMoved`; and one run with the route itself removed from its contact while the confirmation shows, then Move: `MoveRouteNotMoved`, focus on the page's title. **How the change is made while a dialog shows:** the command-line client cannot make it, since it is refused while the graphical client holds the profile's message store (exit 4, `lock` in `apps/human-cli/src/startup.rs`), and Android has no command line. The three runs need a test build's hook that makes the change when the dialog opens. rust-ui-dev-02 holds it (their job j239, on the branch after #857) and proposes `INTERWEAVE_TEST_MOVE_RACE`, read by the desktop's `test-hooks` build once per process: `delete-only-target` deletes the one eligible target when the picker opens, after the picker's list is read (the first run); `delete-chosen` deletes the chosen contact when the confirmation shows (the second run); `remove-route` removes the route from its contact when the confirmation shows (the third run). Each acts through the store, as the command line's `contacts` would. The name is a proposal until the hook is on `main`, where its PR names the final form, and this row then quotes it. Until the hook is on `main`, the three runs are blocked, not failed. They are desktop runs: on the Pixel they stay blocked until an Android form of the hook exists, which rust-ui-dev-02 has said comes later |
 
 ## 12. Accessibility beyond focus
 
@@ -3004,7 +3004,11 @@ are on `main` (§1), so no case waits on one.
     focus on the opener, except the identity Remove dialog while Remove
     runs, which they leave open (13a), and Move's picker and
     confirmation, which F33 governs; no key switches identity without the switcher.
-21. Focus table: each row F1–F33 holds, checked as its row says.
+21. Focus table: each row F1–F33 holds, checked as its row says;
+    F33's three runs that change a contact or a route while a dialog
+    shows are blocked, not failed, until the hook F33 names
+    (`INTERWEAVE_TEST_MOVE_RACE`, proposed) is on `main`, and on the
+    Pixel until an Android form of it exists.
 22. Contrast: one row per mark and surface named in §12, each measured
     at or above its ratio, light and dark.
 23. TalkBack: each "as" line is read with its control, and each
