@@ -1059,11 +1059,11 @@ observable on the running build, on the desktop and on Android.
    lowest value, 1,024, and a post longer than that is sent. The
    client's own limit stays at the contract's ceiling, so the attempt
    is made, the transport refuses it as too large before it leaves,
-   and the row shows `NeedsAttention`. On Android no such setup is
-   named: the person cannot change the profile's transport limits
-   there. The pass is blocked on Android, not failed, until a way to
-   make the attempt fail before it leaves is named; naming it is
-   rust-ui-dev-01's task. Today the build counts such a
+   and the row shows `NeedsAttention`. On Android the same setup is
+   made on the debug build: the same profile value is written into
+   the app's profile through `adb shell run-as`, the file is left
+   readable and writable by its owner alone, and the app's process
+   is restarted before the post is sent. Today the build counts such a
    post under `LeavePending` before the restart (the dialog's count
    reads the row's status, not whether the post holds an attempt), so
    that half of the pass fails until §7.2's rule is built; building
