@@ -807,13 +807,19 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
     /// process, or by an answer that may have come after the request left
     /// -- and a row whose attempt is on the wire now. A pending row never
     /// attempted, or refused where the remote did not take it, is not
-    /// counted. What the Remove dialog's `IdentityRemoveMayHaveReached`
-    /// counts (`the_rows_that_may_have_reached_are_the_attempted_and_the_flying`).
+    /// counted, nor is one a retry pass found gone from the store
+    /// (`Row::gone`): removed behind this client, it is no longer this
+    /// identity's to remove. A row on the wire is counted whatever the
+    /// store says. What the Remove dialog's `IdentityRemoveMayHaveReached`
+    /// counts (`the_rows_that_may_have_reached_are_the_attempted_and_the_flying`,
+    /// `a_row_gone_from_the_store_is_not_counted_as_may_have_reached`).
     #[must_use]
     pub fn may_have_reached_count(&self) -> usize {
         self.rows
             .iter()
-            .filter(|(row_id, row)| row.may_have_reached || self.flying.contains_key(row_id))
+            .filter(|(row_id, row)| {
+                (row.may_have_reached && !row.gone) || self.flying.contains_key(row_id)
+            })
             .count()
     }
 
