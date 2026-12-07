@@ -46,7 +46,7 @@ What part 2 adds and changes (§10): added `KeyReplace`,
 `KeyReplaceUnfinished`, `KeyReplaceTrustFull`, `KeyReplaceTrustFullRemove`,
 `KeyReplaceTrustFullOutside`, `KeyReplaceTrustFullInherited`, `KeyReplaceFinish`,
 `KeyReplaceFinishTitle`, `KeyReplaceUnknown`, `KeyReplaceNewKeyMissing`, `KeyReplaceOpenNew`,
-`KeyReplaceNewRemove`, `KeyReplaceNewUnknown`, `KeyReplaceRefused`, `KeyReplaceNeedsName`, `KeyShareAgainDone`; brought back changed: `KeyShareAgainTitle`; reused
+`KeyReplaceNewRemove`, `KeyReplaceNewUnknown`, `KeyReplaceRefused`, `KeyReplaceNeedsName`, `KeyReplaceStaysOff`, `KeyCannotShareOff`, `KeyShareAgainDone`; brought back changed: `KeyShareAgainTitle`; reused
 unchanged from `design/2026-11-04-identities.md` §7: `IdentityRemoveLoses`,
 `IdentityRemoveKey`, `IdentityRemoveMayHaveReached`,
 `IdentityRemoveOthersKeep`. The other retired keys stay retired.
@@ -187,6 +187,29 @@ Every reason line is followed by the same consequence line,
 `KeyCannotShare`: messages are not affected, and its card cannot be
 shared; it names no time when the key works again, since for most
 kinds it never does.
+
+While the identity is off (cards §5.2's Turn off, a replacement's
+step 5, or the configuration; cards §5.7.6), the consequence line is
+`KeyCannotShareOff` instead (2026-12-07, j265): the identity cannot
+send or receive because it is off, and its card cannot be shared.
+`KeyCannotShare`'s "You can still send and receive messages" is false
+there (found in the desktop run of acceptance 47, on a replaced first
+identity), and a person who reads only that the key blocks sharing,
+on an identity that sends nothing, is left to guess why (Nielsen's
+heuristic 1, visibility of system status). The line says that being
+off, not the key, is why nothing is sent, and that the key is why the
+card cannot be shared; it does not name Turn on, which the overflow
+offers where it applies (cards
+§5.2). Wherever this note places `KeyCannotShare` on §4.1's block, in
+the text, in §8's table and in §9's checks, `KeyCannotShareOff` stands
+in its place while the identity is off, in the same position and read
+in the same order. The page shows the line for the state the identity
+is in when the block is drawn, and draws it again when a Turn off or a
+Turn on ends while the page is open; the line is text, not a stop of
+its own, and the change takes no focus and is not announced:
+`ConfirmIdentityOff` or `ConfirmIdentityOn` announces the change. The
+share sheet's `KeyCannotShareHere` (§4.3) names no message and is the
+same in both states.
 
 For every kind but "temporarily unusable" and "key folder not safe",
 whose Try again can still open the key, `KeyNoNewKey` follows
@@ -408,8 +431,8 @@ dialog; on Android `AlertDialog`'s placement). In order:
   It says nothing of what becomes of messages sent to {identity}:
   that differs by case, and the case's own line says it (an added
   identity's Remove list, "People who write to {identity} will no
-  longer reach you"; the first identity's `KeyReplaceTurnsOff`, "while
-  it is off"), since a first identity turned on again receives them
+  longer reach you"; the first identity's `KeyReplaceTurnsOff` or
+  `KeyReplaceStaysOff`, "while it is off"), since a first identity turned on again receives them
   again (§5.4; ADR-0067 decision 5, A 2026-12-03).
   It says nothing of when contacts can see the new identity itself: a
   trusted peer's directory query shows the new endpoint once it is
@@ -430,7 +453,7 @@ dialog; on Android `AlertDialog`'s placement). In order:
     new card with (§5.4). That list is the one thing of a removed
     identity that outlives its Remove (Q-list), so it is said beside
     what goes;
-  - the first identity: `KeyReplaceTurnsOff`: it is turned off; its
+  - the first identity, on as the dialog opens: `KeyReplaceTurnsOff`: it is turned off; its
     conversations and contacts stay, to read; while it is off it
     cannot send or receive (identities §7's Turn off). The line names
     nothing as lost for good: the person can turn the first identity
@@ -443,6 +466,20 @@ dialog; on Android `AlertDialog`'s placement). In order:
     leave. This dialog opens on the first
     identity only on a client that offers it Replace (§5.1, ruling 6
     of REPLY 01a237a6-be74);
+  - the first identity already off when the dialog opens (a first
+    identity turned off before its key failed, or one whose earlier
+    replacement was finished and whose record a settle then discarded,
+    §9 acceptance 47(c)): `KeyReplaceStaysOff` in `KeyReplaceTurnsOff`'s
+    place (2026-12-07, j265). Step 5 leaves an identity that is already
+    off as it is (§5.3, Finish replacing), so "is then turned off"
+    would describe an act that does not happen. The line says that the
+    identity stays off, then what stays and what stops, as
+    `KeyReplaceTurnsOff` does. The dialog takes the line from the
+    state the identity is in when the dialog opens. The page's
+    overflow is behind the dialog, so the person cannot turn the
+    identity on or off while it shows; a change made outside the app
+    meanwhile does not redraw the dialog, and both lines are true of
+    the result, since step 5 leaves the first identity off either way;
 - `KeyReplaceListOver`, only when more of the old identity's
   conversations match §5.4's list than the list holds (Q-bound (a),
   §12): the list keeps the `{limit}` conversations where the card was
@@ -1182,15 +1219,19 @@ start will open it.
 **Replaced.** The client switches to the new identity and shows the
 new identity's card page in front, with no transition and no switch
 snackbar: its fingerprint row, and under it
-`KeyReplaced` ("{new} has replaced {old}. Your contacts get the card
-of {new} only when you share that card with them."). The line is that session's: it is
+`KeyReplaced` ("{new} has replaced {old}. Your contacts get the new
+card only when you share it with them."). The line is that session's: it is
 not stored, and after an added identity's step 5 nothing stored names
 the old one (REPLY 01a20525, Q-link), so once the page is left, or
 the app restarts, it does not show again; the list below does.
 
 The person learns of the switch from `KeyReplaced` itself, on the new
 identity's page: it names both identities, and it is focused and so
-announced (§8). Cards §5.7.5's transition is not drawn for this switch
+announced (§8). The new identity takes the old card's name (§5.2), so
+the line shows each identity as identities §6.1's `IdentityNameTwin`,
+the name with its short EndpointId, wherever the two names are the
+same; the same rule holds for every line of this note that names the
+other identity of a replacement (identities §6.1 lists them). Cards §5.7.5's transition is not drawn for this switch
 on any platform (rust-ui-dev-02's QUESTION 01a238a2-cf2f, option (b)).
 That transition is drawn only for the switch made by opening a
 notification of another identity. The person does not make that
@@ -1394,11 +1435,12 @@ the person has the identity they had before it, without its Replace:
 - its session joins the channels `channels.desired` names again, at
   its open (`STATE.md`'s joined-channels paragraph; §5.2's
   `KeyReplaceDesired` said "while the first identity is off");
-- its page shows the same block as when it was off, while the record
-  names it: §4.1's block for its kind (the reason line,
-  `KeyCannotShare`, then `KeyNoNewKey` where §3 shows it), then
-  `KeyReplacedBy`, then Try again where §3 keeps it, and no Replace and
-  no Finish replacing. While a settle has left the record kept and no
+- while the record names it, its page shows §4.1's block for its kind
+  (the reason line, `KeyCannotShare`, then `KeyNoNewKey` where §3
+  shows it), then `KeyReplacedBy`, then Try again where §3 keeps it,
+  and no Replace and no Finish replacing. This block is the one the
+  page shows while the identity is off, except that `KeyCannotShare`
+  shows in place of `KeyCannotShareOff` (§3). While a settle has left the record kept and no
   list since has held the new identity, the page differs (below). No second replacement of the
   first identity is offered or made while the new identity exists,
   whether the first identity is on or off;
@@ -1588,11 +1630,11 @@ be used" (not on a partly removed identity's row, §4.2). §4.3's sheet: title, 
 | a settle ends while that page is open (a list moment's settle, identities §7's clean-up rule) | stays where it was, and the page shows what the settle left (§5.3); where the record was discarded and the identity leaves Your identities, identities F22 | keyboard |
 | the new identity removed from its page while the replacement was unfinished | as identities §7's Remove done; on returning to the old identity's page, Replace with a new identity, in the block | keyboard |
 | the old identity's page with `KeyReplaceUnfinished` opened | the page title, as §4.1; Tab reaches `KeyReplaceUnfinished`, then the trust line under it where one shows, then Finish replacing; `KeyReplaceUnfinished` and the trust line are each a Tab stop of its own | keyboard |
-| Turn off chosen on a first identity that a record names with its second mark unset (`KeyReplaceUnfinished`, `KeyReplaceUnknown` or `KeyReplaceNewKeyMissing`, §5.3), the identity on | the overflow then holds no item (no Turn on while the mark is unset, no Make default on an identity that is off, no Remove on the first identity), so the overflow button is removed and focus moves to the page title, as cards' row for a change that leaves no button (identities F31; rust-ui-dev-02's Q7, REPLY 01a23fd1-8598); `ConfirmIdentityOff` has no Undo, so nothing in the snackbar takes focus; the page's block is unchanged, unless the Turn off's end is a list moment at which §5.3 settles the record, when the block shows `KeyReplacing` and then what the settle left, as the row for a settle started by a list moment says | keyboard |
+| Turn off chosen on a first identity that a record names with its second mark unset (`KeyReplaceUnfinished`, `KeyReplaceUnknown` or `KeyReplaceNewKeyMissing`, §5.3), the identity on | the overflow then holds no item (no Turn on while the mark is unset, no Make default on an identity that is off, no Remove on the first identity), so the overflow button is removed and focus moves to the page title, as cards' row for a change that leaves no button (identities F31; rust-ui-dev-02's Q7, REPLY 01a23fd1-8598); `ConfirmIdentityOff` has no Undo, so nothing in the snackbar takes focus; the page's block is unchanged except that `KeyCannotShareOff` shows in place of `KeyCannotShare` (§3), a change that takes no focus; where the Turn off's end is a list moment at which §5.3 settles the record, the block instead shows `KeyReplacing` and then what the settle left, as the row for a settle started by a list moment says | keyboard |
 | a replaced first identity's page opened, the record's second mark set, and the record not kept by a settle, or kept but with the new identity held by a list since, the identity off or turned on again (§5.4) | the page title, as §4.1; `KeyReplacedBy` is text, read in order after `KeyNoNewKey` where §3 shows it, else after `KeyCannotShare`, not a stop of its own; Tab from the block goes to Try again where §3 keeps it, else to the page's next control, never to a Replace or a Finish replacing | keyboard; desktop screen reader reads it once |
 | a replaced first identity's page opened while a settle has left its record kept and no list since has held the new identity (`KeyReplacedByUnknown`, §5.4) | the page title, as §4.1; `KeyReplacedByUnknown` is text, read in order after the block's actions, not a stop of its own; Tab from the block reaches Try again where §3 keeps it, then Replace, then the page's next control | keyboard; desktop screen reader reads it once |
 | a list holds the new identity while that page is open with `KeyReplacedByUnknown` (§5.4) | focus stays where it was, except where it was on Replace, `KeyReplacedByUnknown` or `KeyReplaceRefused`: these are gone, and focus moves to `KeyReplacedBy`, announced by being focused, not again | keyboard; screen reader |
-| Turn on or Turn off chosen on that page, and the Undo of Turn off | stays on the overflow button, as cards §9 item 1's focus table; the block is unchanged, so nothing in it takes focus; where the end of the Turn on or Turn off starts a settle (§5.3), as the next row | keyboard |
+| Turn on or Turn off chosen on that page, and the Undo of Turn off | stays on the overflow button, as cards §9 item 1's focus table; the block changes only in its consequence line, which is `KeyCannotShare` while the identity is on and `KeyCannotShareOff` while it is off (§3); that change takes no focus, so nothing in the block takes focus; where the end of the Turn on or Turn off starts a settle (§5.3), as the next row | keyboard |
 | a settle of that page's record starting at the end of a Turn on or a Turn off of it, or while a Turn off's snackbar shows (§5.4) | at the Turn off's end, `ConfirmIdentityOff` shows without Undo (`ConfirmIdentityOn` has none); later, the snackbar and its Undo close as the settle starts. Nothing in the snackbar takes focus, so focus does not move when its Undo goes: started by Replace, focus moves as the row "Replace pressed while a record names the old identity" says; started at a list moment, it stays on the overflow button, whose items are shown disabled | keyboard |
 | Finish replacing pressed, and not refused before the settle starts (§5.4, "Refused before step 1") | the progress line, then as "replaced", or as one of the four stops below | keyboard; screen reader |
 | Finish replacing pressed with the list still to be written and over its bound (§5.3) | the dialog's Cancel | keyboard; screen reader reads `KeyReplaceFinishTitle`, then `KeyReplaceListOver` |
@@ -1825,7 +1867,8 @@ blocked.
     identities §7 with the same counts that identity's Remove would
     show, then `KeyReplaceKeepsList`, and Replace in `error`; for the
     first identity, `KeyReplaceBody`, `KeyReplaceCarries` and
-    `KeyReplaceTurnsOff`, no `KeyReplaceKeepsList`, and Replace not in
+    `KeyReplaceTurnsOff` (`KeyReplaceStaysOff` where it is already
+    off, item 48), no `KeyReplaceKeepsList`, and Replace not in
     `error`; for "possibly a
     newer version's", `KeyReplaceOldNewer` too and Replace in `error`.
     With an own-card row Not sent, `KeyReplacePending` shows.
@@ -2351,8 +2394,9 @@ blocked.
     identity is on, its page shows `KeyReplaceUnfinished` and Finish
     replacing, and its overflow Turn off and no Turn on. Turn off
     chosen: `ConfirmIdentityOff` with no Undo, focus on the page title,
-    the overflow then holding no item (§8), the identity listed as off, the page unchanged, and
-    still no Turn on. A restart leaves it so. Finish replacing then
+    the overflow then holding no item (§8), the identity listed as
+    off, the page unchanged except that `KeyCannotShareOff` shows in
+    place of `KeyCannotShare` (§3), and still no Turn on. A restart leaves it so. Finish replacing then
     completes as in (g), and Turn on is offered.
     (i) The first identity turned off, then Replace confirmed on it
     with the add's answer lost (item 36's seam): `KeyReplaceUnknown`,
@@ -2413,7 +2457,9 @@ blocked.
     before the page's next control, and no `KeyReplacedBy`
     or `KeyReplaceUnknown`, with Replace
     offered, Turn on offered, and no Finish replacing; Turn on chosen:
-    `ConfirmIdentityOn`, the page unchanged; Turn off chosen then:
+    `ConfirmIdentityOn`, the page unchanged except that
+    `KeyCannotShare` shows in place of `KeyCannotShareOff` (§3); Turn
+    off chosen then:
     `ConfirmIdentityOff` with Undo. Replace pressed while that snackbar
     shows, the add now answering `added`: the snackbar and its Undo
     close as the progress line shows, the identity stays off, and
@@ -2427,7 +2473,8 @@ blocked.
     and focus is on Replace;
     (c) the add refused (the key file deleted before the start): no
     `KeyReplaceFailed`; the page shows the block with Replace and no
-    `KeyReplacedBy`, and Replace then opens §5.2's dialog;
+    `KeyReplacedBy`, and Replace then opens §5.2's dialog, which
+    shows `KeyReplaceStaysOff` and no `KeyReplaceTurnsOff` (item 48);
     (d) from (a)'s state, Turn on chosen; then, with the app running,
     the new identity's endpoint removed outside the app again, and
     Turn off chosen on the first identity, the add answering `added`:
@@ -2461,6 +2508,40 @@ blocked.
     In no run is the second mark changed, and a restart after each
     leaves the page as the run ended. Waits for the first identity's
     replacement (§9's preamble).
+48. Lines that were wrong after a replacement (2026-12-07, j265; found
+    in the desktop run of item 47), on each platform that offers
+    Replace on the first identity (§5.1); the runs from item 47(c)'s
+    state are desktop only, as item 47 is:
+    (a) Two identities with the same name: item 23's first-identity
+    run done, the new identity keeping the old card's name. On the
+    new identity's page, `KeyReplaced` names each identity as
+    `IdentityNameTwin` (identities §6.1), and each `{short}` is the
+    second line of that identity's row in Your identities; the screen
+    reader reads the line once, as shown (desktop). The first
+    identity's page, opened from Your identities while the new
+    identity is in front, shows `IdentityNotInFront` with both
+    identities in that form, and `KeyReplacedBy` names the new
+    identity in that form. Then the new identity's card saved with
+    another name: the first identity's page, opened again, shows
+    `IdentityNotInFront` and `KeyReplacedBy` with each name alone.
+    The other lines identities §6.1 lists use the same rule; this item
+    runs it on the three that item 47's run met, and not on the others.
+    (b) An identity that is off: on the first identity's page in (a),
+    the block shows `KeyCannotShareOff` where `KeyCannotShare` would
+    be, and no `KeyCannotShare`. Turn on chosen with the page open:
+    `KeyCannotShare` in its place, focus where it was (on the
+    overflow button), the screen reader reading `ConfirmIdentityOn`
+    and not the changed line (desktop); Turn off chosen: back to
+    `KeyCannotShareOff`. Item 47(c)'s page, which shows Replace on
+    an identity that is off, shows `KeyCannotShareOff` too.
+    (c) The dialog on an identity that is off: item 47(c)'s Replace
+    opens §5.2's dialog with `KeyReplaceStaysOff` and no
+    `KeyReplaceTurnsOff`; item 22's first-identity run, with the
+    identity on, shows `KeyReplaceTurnsOff` and no
+    `KeyReplaceStaysOff`. Replace confirmed in item 47(c)'s dialog:
+    the identity stays off, as §5.3's step 5 leaves it, and the new
+    identity's page shows `KeyReplaced` as in (a).
+    Waits for the first identity's replacement (§9's preamble).
 
 ## 10. Strings
 
@@ -2475,7 +2556,8 @@ and for folders at 0711 and 0701, 2026-11-23; `KeyNotNowAgain`,
 `KeyReplaceTrustFull`, `KeyReplaceTrustFullRemove` and
 `KeyReplaceTrustFullOutside`, 2026-12-01;
 `KeyReplaceTrustFullInherited`, 2026-12-01, REPLY 01a23355;
-`KeyReplaceRefused`, 2026-12-03); the third
+`KeyReplaceRefused`, 2026-12-03; `KeyCannotShareOff`,
+`KeyReplaceStaysOff` and the changed `KeyReplaced`, 2026-12-07, j544); the third
 column is what it must say. A row marked *retired* is not in the build from the Stage 22
 release; it stays here as the record. Part 2's rows (§5) are
 ux-designer's proposals for language-culture-en to finalise, marked
@@ -2483,7 +2565,12 @@ ux-designer's proposals for language-culture-en to finalise, marked
 label without one (cards §5.7.6); `{path}` is the folder's full path
 as the platform shows it, isolated as a path, never translated;
 `{old}` is the replaced identity's name and `{new}` the new
-identity's, each as `{identity}` is; `{limit}` and `{left}`
+identity's, each as `{identity}` is, and each as identities §6.1's
+`IdentityNameTwin` ("{name} ({short})") where the line names two
+identities with the same name, or is shown on the page of one of
+them and names another with the same name (the usual case after a
+replacement, §5.4; identities §6.1 lists the rows); `{limit}` and
+`{left}`
 (`KeyReplaceListOver`) are counts, formatted as the locale formats a
 count.
 
@@ -2498,6 +2585,7 @@ count.
 | `KeyNotNow` | InterWeave could not use this identity's key. The problem may be temporary. Try again. | a platform error; must suggest trying again, not a loss |
 | `KeyMissing` | This identity's key is missing from this device. | a lost file (§7); must not suggest the person deleted it |
 | `KeyCannotShare` | You can still send and receive messages, but you cannot share this card. | after every reason; must say what is blocked and what is not, and name no time when the key works again, since for most kinds it never does (until 2026-11-23: "...until the key can be used.") |
+| `KeyCannotShareOff` | This identity is off, so it cannot send or receive messages. You cannot share this card because this identity's key cannot be used. | §3, §4.1, in `KeyCannotShare`'s place while the identity is off (2026-12-07, j265); must say that the identity cannot send or receive because it is off, not because of the key, and that the card cannot be shared because of the key, not because the identity is off, so that the person does not expect Turn on to allow a share (language-culture-en, j544: "You cannot share this card." alone, after a sentence with "so", reads as a second result of being off); names no time when the key works again, as `KeyCannotShare`; does not name Turn on |
 | `KeyMakeNew` | *retired* Make a new key | §4.1 action |
 | `KeyStateRow` | Key cannot be used | §4.2 row line |
 | `KeyNoNewKey` | InterWeave cannot give this identity a new key. | §3, §4.1, after `KeyCannotShare`, for every kind but `KeyNotNow` and `KeyDirUnsafe`; must say no new key can be made for this identity, so the person does not look for one; must not promise a later version, blame the person, or name an implementation term (EndpointId, derived); never in the share sheet (§4.3) |
@@ -2521,11 +2609,12 @@ count.
 | `KeyReplace` | *proposed:* Replace with a new identity | §5.1 action; must name the result, a new identity, not a new key |
 | `KeyReplaceNeedsName` | *proposed:* To replace this identity with a new identity, first save a name for this card. | §5.1, in Replace's place on a page whose card has no name, only where Replace would otherwise be offered and Save is allowed (2026-12-07, j258); must say that a saved name is what brings Replace, so the person does not read `KeyNoNewKey` as the end; must name the card's name as the thing to save, as `ShareCardNoName` does for sharing; must not promise that Replace makes a new key, nor name a time |
 | `KeyReplaceTitle` | *proposed:* Replace {identity} with a new identity? | §5.2 title |
-| `KeyReplaceBody` | *proposed (a sentence taken out of the final text):* InterWeave makes a new identity with this card's name and photo. To your contacts, the new identity is a different identity from {identity}, and they get the new identity's card only when you share that card with them. | §5.2, every case; must say: a new identity with the same name and photo; contacts see a different identity, and get its card only after a share. Says nothing of messages sent to the old identity, which the case's own line says (`IdentityRemoveLoses` for an added identity, `KeyReplaceTurnsOff` for the first), since for the first identity they stop only while it is off (ADR-0067 decision 5, A 2026-12-03). Never "key change"; never that contacts cannot see the new identity before a share, since a trusted peer's directory shows it once advertised (REPLY 01a20525) |
+| `KeyReplaceBody` | *proposed (a sentence taken out of the final text):* InterWeave makes a new identity with this card's name and photo. To your contacts, the new identity is a different identity from {identity}, and they get the new identity's card only when you share that card with them. | §5.2, every case; must say: a new identity with the same name and photo; contacts see a different identity, and get its card only after a share. Says nothing of messages sent to the old identity, which the case's own line says (`IdentityRemoveLoses` for an added identity, `KeyReplaceTurnsOff` or `KeyReplaceStaysOff` for the first), since for the first identity they stop only while it is off (ADR-0067 decision 5, A 2026-12-03). Never "key change"; never that contacts cannot see the new identity before a share, since a trusted peer's directory shows it once advertised (REPLY 01a20525) |
 | `KeyReplaceCarries` | The new identity trusts the people that {identity} trusts and gets a copy of the contacts of {identity}. Nothing is sent to these people. | §5.2, every case, after `KeyReplaceBody`; must say both copies, that they are the new identity's, and that nobody is told (Q-trust, Q-carry) |
 | `KeyReplaceRemoves` | *proposed:* {identity} is then removed: | §5.2, an added identity, before identities §7's Remove list; must say the removal follows the new identity |
 | `KeyReplaceKeepsList` | Only one thing of {identity} stays: a list of the conversations where you shared its card or tried to share it, so that you can share the new card with the same people. The list holds no messages. | §5.2, an added identity, after the Remove list; must say what stays (the list, Q-list) beside what goes, that it is the only thing kept, and that it holds no messages |
-| `KeyReplaceTurnsOff` | *proposed:* {identity} is then turned off. You can still read its conversations and contacts. While {identity} is off, it cannot send or receive messages. | §5.2, the first identity; must say what stays (to read) and what stops (send and receive) and that it stops because the identity is off; names nothing as lost for good, since Turn on gives it back (ADR-0067 decision 5, A 2026-12-03); does not name Turn on |
+| `KeyReplaceTurnsOff` | *proposed:* {identity} is then turned off. You can still read its conversations and contacts. While {identity} is off, it cannot send or receive messages. | §5.2, the first identity while it is on as the dialog opens (`KeyReplaceStaysOff` where it is off); must say what stays (to read) and what stops (send and receive) and that it stops because the identity is off; names nothing as lost for good, since Turn on gives it back (ADR-0067 decision 5, A 2026-12-03); does not name Turn on |
+| `KeyReplaceStaysOff` | {identity} stays turned off. You can still read its conversations and contacts. While {identity} is off, it cannot send or receive messages. | §5.2, the first identity when it is already off as the dialog opens, in `KeyReplaceTurnsOff`'s place (2026-12-07, j265); must say that it stays off, not that the replacement turns it off; then as `KeyReplaceTurnsOff`: what stays (to read) and what stops (send and receive) while it is off; names nothing as lost for good; does not name Turn on |
 | `KeyReplaceListOver` | one: InterWeave then shows a list of the conversations in which to share the new card. The list can show at most {limit} conversations. It shows the {limit} conversations where you most recently shared or tried to share the card of {identity}, and not the other {left} conversation. other: InterWeave then shows a list of the conversations in which to share the new card. The list can show at most {limit} conversations. It shows the {limit} conversations where you most recently shared or tried to share the card of {identity}, and not the other {left} conversations. | §5.2, after the old identity's lines, and §5.3's Finish replacing dialog, only when more conversations match the list than it holds (Q-bound (a)); must say the bound, which are kept (the most recently shared), and how many will not be on the list; `{limit}` and `{left}` are counts formatted per locale; `{left}` is always 1 or more here, the first form for 1 and the second for any other count; must not say the replacement is refused or limited in any other way; must be true for the first identity (its conversations stay) and for an added one (deleted) |
 | `KeyReplaceOldNewer` | *proposed:* A newer version of InterWeave may be able to use this identity's key. To try to keep this identity, update InterWeave first. | §5.2, "possibly a newer version's"; must say the choice is the update or the replacement, and claim no more than *may* |
 | `KeyReplacePending` | *proposed:* In some conversations, this identity's card has not reached the contact yet. If InterWeave has not sent the card yet, replacing the identity cancels it. If InterWeave has already sent the card, it cannot be canceled, and the contact may still receive it. | §5.2, only when the old identity has own-card rows not yet Accepted by remote transport, and not when they cannot be read; must not promise a cancellation the client cannot make |
@@ -2533,7 +2622,7 @@ count.
 | `KeyReplaceDesired` | *proposed:* This device's settings automatically join some channels as this identity. After the replacement, while this identity is off, the settings do not join these channels as any of your identities. You can join them yourself as the new identity. | §5.2, only when the identity replaced is the first and `channels.desired` names a channel; must say: the settings' channels are joined for no identity while the first identity is off (turned on, it joins them again; ADR-0067 decision 5, A 2026-12-03); an identity holds one only by its own Join; names no channel |
 | `KeyReplaceConfirm` | *proposed:* Replace | §5.2 confirm |
 | `KeyReplacing` | *proposed:* Replacing {identity}… | §5.3 |
-| `KeyReplaced` | {new} has replaced {old}. Your contacts get the card of {new} only when you share that card with them. | §5.4, the new identity's page, that session only; must name both identities and that contacts get the new card only after a share; as `KeyReplaceBody`, never that they cannot see the identity before it |
+| `KeyReplaced` (changed 2026-12-07) | {new} has replaced {old}. Your contacts get the new card only when you share it with them. | §5.4, the new identity's page, that session only; must name both identities so that the person can tell them apart, each as `IdentityNameTwin` where the names are the same (§5.4), and that contacts get the new card only after a share; names {new} once, since in the twin form a second "{name} ({short})" makes the line longer and tells the person nothing new (language-culture-en, j544; until 2026-12-07: "...get the card of {new} only when you share that card with them."); as `KeyReplaceBody`, never that they cannot see the identity before it |
 | `KeyReplacedBy` | {new} has replaced this identity. | §5.4, the first identity's page after it was replaced, off or turned on again, while the record names it, except while a settle has left the record kept and no list since has held the new identity (`KeyReplacedByUnknown`) |
 | `KeyReplacedByUnknown` | *proposed:* {new} has replaced this identity. InterWeave could not check whether {new} is still on this device. Choose Replace with a new identity to check again. Checking again does not make a second new identity. | §5.4, a finished replacement of the first identity whose new identity the list lacks, the record kept after a settle; must say the replacement happened, must not say anything failed or that {identity} has not changed, and must say that no second new identity is made |
 | `KeyReplaceFailed` | *proposed:* InterWeave could not make the new identity. {identity} has not changed. Choose Replace with a new identity to try again. | §5.4, step 1 failed and no record left; true only because nothing of the old identity is touched before step 1 (§5.3) and because it is never shown while a record is kept |

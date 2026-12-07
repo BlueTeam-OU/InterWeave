@@ -347,6 +347,60 @@ mod tests {
         assert!(decode_frame(&framed).is_ok());
     }
 
+    /// `serde_json`'s own name for a raw value. Under its `raw_value`
+    /// feature, which the workspace builds, parsing a `Value` reads an
+    /// object whose FIRST member carries it as a raw value written as a
+    /// string: any other value is refused, wherever that object sits, so
+    /// such a request is not JSON to this codec and the server answers it
+    /// `close{ProtocolViolation}` (`LOCAL-IPC.md` §Framing; over a socket,
+    /// ipc-server's `a_reserved_name_frame_after_hello_is_closed_with_no_response`).
+    /// A string holding JSON is read AS that JSON and decodes; the frame
+    /// layer refuses it (`frame.rs`,
+    /// `a_reserved_name_holding_json_text_first_in_params_is_a_violation`).
+    const RESERVED: &str = "$serde_json::private::RawValue";
+
+    /// Each refused case beside the same body with an ordinary name in
+    /// the reserved one's place, which decodes: the refusal is the
+    /// name's, not the shape's. The name anywhere but first, or as a
+    /// value, is read as any other text -- what the contract leaves
+    /// unpromised, pinned here as the controls of what it promises.
+    #[test]
+    fn a_reserved_name_first_in_a_params_object_is_not_a_frame() {
+        let request = |params: &str| {
+            format!(r#"{{"type":"request","id":"1","method":"status.get","params":{params}}}"#)
+        };
+        let escaped = r"\u0024serde_json::private::RawValue";
+        for (template, name, ordinary) in [
+            (r#"{"@":{}}"#, RESERVED, "plain"),
+            (r#"{"a":{"@":1}}"#, RESERVED, "plain"),
+            (r#"{"a":[0,{"@":1}]}"#, RESERVED, "plain"),
+            (r#"{"@":1}"#, escaped, r"\u0024plain"),
+        ] {
+            let refused = request(&template.replace('@', name));
+            assert!(
+                matches!(
+                    decode_frame(&frame_raw(&refused)),
+                    Err(FrameError::NotJson { .. })
+                ),
+                "{refused} must not decode"
+            );
+            // SYMMETRY, as above: this process will not send one either.
+            assert!(
+                matches!(encode_frame(&refused), Err(FrameError::NotJson { .. })),
+                "{refused} must not encode"
+            );
+            let control = request(&template.replace('@', ordinary));
+            assert!(decode_frame(&frame_raw(&control)).is_ok(), "{control}");
+        }
+        for unpromised in [
+            format!(r#"{{"a":1,"{RESERVED}":1}}"#),
+            format!(r#"{{"a":"{RESERVED}"}}"#),
+        ] {
+            let body = request(&unpromised);
+            assert!(decode_frame(&frame_raw(&body)).is_ok(), "{body}");
+        }
+    }
+
     #[test]
     fn trailing_bytes_belong_to_the_next_frame() {
         // `consumed` is what lets a reader advance without the codec
