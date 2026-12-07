@@ -443,15 +443,17 @@ pub fn build_card(
 /// Read apart from the strict parse, which refuses a duplicate before it
 /// could say which copy named a card: here every copy is seen. And read
 /// by the JSON GRAMMAR, not by what `serde_json` can represent: a number
-/// out of `f64`'s range, a lone surrogate escape or nesting past the
-/// recursion limit are all well-formed JSON that other readers accept, so
-/// none of them, in a key or in any value, may stop this pass from seeing
-/// a `contact_card` beside it. Keys are read as raw bytes, which takes
-/// `serde_json`'s unvalidated string path; a `kind` value is taken as a
-/// [`serde_json::value::RawValue`], skipped as loosely as an ignored
-/// member, and only then decoded; every other value is ignored. What
-/// still fails is text that is not a JSON object at all, which no reader
-/// sees a card in.
+/// out of `f64`'s range, a lone surrogate escape, nesting past the
+/// recursion limit or a member name `serde_json` reserves for itself are
+/// all well-formed JSON that other readers accept, so none of them, in a
+/// key or in any value, may stop this pass from seeing a `contact_card`
+/// beside it. Each top-level key and value is first skipped as loosely as
+/// an ignored member ([`top_level_members`]) and only then decoded on its
+/// own, so a key or value that decodes to nothing answers for itself and
+/// ends nothing: keys as raw bytes, which takes `serde_json`'s
+/// unvalidated string path; a `kind` value as a `String`. What still
+/// fails is text that is not a JSON object at all, which no reader sees a
+/// card in.
 fn any_top_level_kind_is_card(text: &str) -> bool {
     /// Whether a member's name is `kind`, after its escapes.
     struct IsKind(bool);
@@ -474,45 +476,64 @@ fn any_top_level_kind_is_card(text: &str) -> bool {
         }
     }
 
-    struct Kinds(bool);
-    impl<'de> serde::Deserialize<'de> for Kinds {
-        fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-            struct V;
-            impl<'de> serde::de::Visitor<'de> for V {
-                type Value = Kinds;
-                fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-                    f.write_str("a JSON object")
-                }
-                fn visit_map<A: serde::de::MapAccess<'de>>(
-                    self,
-                    mut map: A,
-                ) -> Result<Kinds, A::Error> {
-                    let mut card = false;
-                    while let Some(IsKind(is_kind)) = map.next_key::<IsKind>()? {
-                        if is_kind {
-                            let raw: &'de serde_json::value::RawValue = map.next_value()?;
-                            // A copy that is no string, or one holding a
-                            // lone surrogate, is not `contact_card`.
-                            card |= serde_json::from_str::<String>(raw.get())
-                                .is_ok_and(|kind| kind == CONTACT_CARD_KIND);
-                        } else {
-                            map.next_value::<serde::de::IgnoredAny>()?;
-                        }
-                    }
-                    Ok(Kinds(card))
-                }
-            }
-            d.deserialize_map(V)
-        }
-    }
     // The raw key path decodes escapes but skips the grammar's one rule
     // on string content, no unescaped control character, so it would
     // read a text that is not JSON. `IgnoredAny` over the whole text
     // keeps that rule in every string, key or value, and nothing of
     // representability (range, surrogates, depth): a text is a card only
     // if it is JSON at all.
-    serde_json::from_str::<Kinds>(text).is_ok_and(|Kinds(card)| card)
-        && serde_json::from_str::<serde::de::IgnoredAny>(text).is_ok()
+    serde_json::from_str::<serde::de::IgnoredAny>(text).is_ok()
+        && top_level_members(text).is_some_and(|members| {
+            members.iter().any(|&(key, value)| {
+                serde_json::from_str::<IsKind>(key).is_ok_and(|IsKind(is_kind)| is_kind)
+                    // A copy that is no string, or one holding a lone
+                    // surrogate, is not `contact_card`.
+                    && serde_json::from_str::<String>(value)
+                        .is_ok_and(|kind| kind == CONTACT_CARD_KIND)
+            })
+        })
+}
+
+/// The members of the JSON object `text`, each as the raw text of its key
+/// and of its value; `None` when `text` does not open as an object.
+///
+/// Every key and value is skipped as an
+/// [`IgnoredAny`](serde::de::IgnoredAny), which `serde_json` reads by the
+/// grammar alone, and handed over undecoded. Not a
+/// [`serde_json::value::RawValue`]: from `serde_json` 1.0.157 a
+/// `RawValue` re-reads itself and refuses one holding an object whose
+/// first member is named `$serde_json::private::RawValue`, and that
+/// refusal ended the whole scan, so a `kind` copy holding one hid the
+/// `contact_card` copy beside it. Nor `deserialize_any`, which refuses
+/// 1e400 and a lone surrogate.
+fn top_level_members(text: &str) -> Option<Vec<(&str, &str)>> {
+    /// The next JSON value in `s`, with any whitespace before it, and
+    /// what follows it.
+    fn value(s: &str) -> Option<(&str, &str)> {
+        let mut values = serde_json::Deserializer::from_str(s).into_iter::<serde::de::IgnoredAny>();
+        values.next()?.ok()?;
+        Some(s.split_at(values.byte_offset()))
+    }
+    /// `s` after its leading JSON whitespace and then `c`.
+    fn token(s: &str, c: char) -> Option<&str> {
+        s.trim_start_matches([' ', '\t', '\n', '\r'])
+            .strip_prefix(c)
+    }
+
+    let mut rest = token(text, '{')?;
+    let mut members = Vec::new();
+    if token(rest, '}').is_some() {
+        return Some(members);
+    }
+    loop {
+        let (key, after) = value(rest)?;
+        let (member, after) = value(token(after, ':')?)?;
+        members.push((key, member));
+        match token(after, ',') {
+            Some(next) => rest = next,
+            None => return token(after, '}').map(|_| members),
+        }
+    }
 }
 
 /// A card's fields as its grammar reads them, before any signature check:

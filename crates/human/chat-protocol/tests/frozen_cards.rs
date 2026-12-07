@@ -417,6 +417,56 @@ fn json_this_parser_cannot_represent_never_hides_a_card() {
 }
 
 #[test]
+fn no_member_name_inside_a_kind_copy_hides_a_card() {
+    // `$serde_json::private::RawValue` is the name `serde_json` (from
+    // 1.0.157) refuses as an object's first member wherever it reads a
+    // `RawValue`; a kind copy holding it is still JSON, and the card
+    // beside it is still a card, so a second `kind` is malformed, never
+    // "not a card", at any depth inside the copy. A copy whose content
+    // serde_json cannot hold is the same card, failing first on that.
+    let doc = fixture();
+    let valid = wire(vector(&doc, "valid-minimal"));
+    let body = valid.strip_prefix('{').expect("an object");
+    let marker = r#"{"$serde_json::private::RawValue":0}"#;
+    for (prefix, fault) in [
+        (format!(r#""kind":{marker},"#), CardFault::DuplicateMember),
+        (format!(r#""kind":[{marker}],"#), CardFault::DuplicateMember),
+        (
+            format!(r#""kind":{{"a":[{marker}]}},"#),
+            CardFault::DuplicateMember,
+        ),
+        (
+            r#""kind":{"a":"contact_card"},"#.to_owned(),
+            CardFault::DuplicateMember,
+        ),
+        (
+            r#""kind":{"\ud800":1e400},"#.to_owned(),
+            CardFault::Unreadable,
+        ),
+    ] {
+        let text = format!("{{{prefix}{body}");
+        assert_eq!(
+            classify_on_fixture_route(&text),
+            Classified::MalformedCard(fault),
+            "{prefix}"
+        );
+        assert!(is_card(&text), "{prefix}");
+    }
+    // POSITIVE CONTROL: the name in an ignored member never mattered.
+    let text = format!(r#"{{"x":{marker},{body}"#);
+    assert!(
+        matches!(classify_on_fixture_route(&text), Classified::Card(_)),
+        "{text}"
+    );
+    // NEGATIVE CONTROL: with no copy that is `contact_card`, the same
+    // copy leaves a text message what it was.
+    let text =
+        format!(r#"{{"v":2,"kind":{marker},"kind":"text","app_message_id":"{ID}","text":"hi"}}"#);
+    assert_eq!(classify_on_fixture_route(&text), Classified::NotCard);
+    assert!(!is_card(&text));
+}
+
+#[test]
 fn a_raw_control_character_is_not_json_in_a_key_or_a_value() {
     // RFC 8259 forbids an unescaped control character in any string, so
     // a text carrying one is not JSON and no reader sees a card in it:
