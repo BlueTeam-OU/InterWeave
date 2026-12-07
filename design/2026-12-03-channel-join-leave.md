@@ -682,10 +682,11 @@ last bullet's.
   is gone, and nothing was changed, so nothing is lost: Leave channel
   in the overflow is the way to try again. Where Try again had focus
   when the snackbar closed, focus goes to the conversation's overflow
-  button (F15), except where it closed because the conversation was
-  closed (a narrow layout's Back or Escape): focus then goes to the conversation's row on the Chats list,
-  as the swipe note §5 says of leaving the conversation (F16). Another
-  page opens over the conversation only from one of the conversation's
+  button (F15), except where the snackbar closed because the
+  conversation was closed (by Back or Escape in the narrow layout):
+  focus then goes to the conversation's row on the Chats list, as the
+  swipe note §5 says of leaving the conversation (F16). Another page
+  opens over the conversation only from one of the conversation's
   own controls, so Try again no longer has focus when that page opens
   and closes the snackbar.
   If the stored join was
@@ -832,7 +833,7 @@ Identities §11's keys hold. Tab order:
 | F13 | Leave ends with `LeaveFailed` or `LeaveFailedMorePending`, or Leave channel is chosen and the counts cannot be read (no dialog) | the conversation's overflow button; the snackbar's Try again is reached as any snackbar's action | keyboard, with the store made to refuse the delete; with the count made to fail; with a post added from the command line while the dialog is open |
 | F14 | Join of a stored join the session does not hold (§5.1, step 4) | the Try again at the end of `ChannelNotJoinedLine` in the conversation that opens | keyboard, with acceptance 11b |
 | F15 | a §7.3 "Leave failed" snackbar closes while its Try again has focus (timeout, swipe away, replaced, the app to the background) | the conversation's overflow button | keyboard, both layouts |
-| F16 | a §7.3 "Leave failed" snackbar closes because the conversation was closed while its Try again had focus | the conversation's row on the Chats list | keyboard, narrow layout, with focus on Try again: Back on Android, and Escape on the desktop, which leaves the conversation as its back arrow does (identities §11). The wide layout has no close of the conversation (no back arrow, and Back there leaves the app, F15), so the case does not occur there. The desktop's Escape on a narrow conversation is not built yet (Escape reaches the back action only on card pages), so the desktop check is blocked until it is, not failed |
+| F16 | a §7.3 "Leave failed" snackbar closes because the conversation was closed while its Try again had focus | the conversation's row on the Chats list | keyboard, narrow layout, with focus on Try again: on Android, Back; on the desktop, Escape, which closes the conversation as the conversation's back arrow does (identities §11). The wide layout has no way to close the conversation (there is no back arrow, and Back in that layout takes the app to the background, F15), so this case does not occur in the wide layout. On the desktop, Escape does not yet close a conversation in the narrow layout (Escape reaches the back action only on card pages), so the desktop check is blocked, not failed, until that Escape is built |
 
 TalkBack does not reach the app yet (identities §11), so the TalkBack
 checks of these rows are blocked until it does. That is a
@@ -973,16 +974,17 @@ observable on the running build, on the desktop and on Android.
    architect-cto's supply branch for rust-ui-dev-02, who builds it as
    their j230 (architect-cto's REPLY 01a24df5). The third run is no
    longer blocked once the pull request of that j230 is merged.
-   In a fourth run, while the dialog is open and says 1 under
+   In a fourth run, while the dialog is open and says 1 post under
    `LeavePendingMayHaveReached` and none under `LeavePending`, that
    post is sent (its attempt confirmed, so it is no longer pending), a
    second post is queued under B from the command line, and Leave is
    chosen: the Leave goes ahead and shows `ConfirmLeft`, never
    `LeaveFailedMorePending`. The second post, which the dialog never
-   counted, is gone from the conversation at once, no pending post of
-   B to the channel remains, and it never reaches a peer, also after a
-   restart (§7.2, the named limit). This run is not blocked: the
-   store's check of the total already lets it through.
+   counted, is gone from the conversation at once, and no pending post
+   of B to the channel remains. The second post never reaches a peer,
+   not even after a restart (§7.2, the named limit). This run is not
+   blocked: the store's check of the total already lets this Leave go
+   ahead.
 9e. A pending post that may have reached the channel: with one post
    whose attempt was made and not confirmed, and one with no attempt,
    the dialog shows `LeavePending` with 1 and
