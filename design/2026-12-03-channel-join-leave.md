@@ -1086,9 +1086,9 @@ observable on the running build, on the desktop and on Android.
    client's limit, so the client sends it uncompressed (ADR-0050
    rule 4 compresses only a post larger than the client's limit) and
    makes the attempt; the transport refuses the attempt as too large
-   before the post leaves, and the row shows `NeedsAttention`. On Android, the
-   same setup is made on the debug build, in this order: the same
-   profile value is written into the app's profile through
+   before the post leaves, and the row shows `NeedsAttention`. On
+   Android, the same setup is made on the debug build, in this order:
+   the same profile value is written into the app's profile through
    `adb shell run-as`, with the file staying readable and writable by
    its owner alone; then the app's process is restarted; and only then
    is the post sent. In addition to this pass, the app-core test
