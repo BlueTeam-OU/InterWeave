@@ -725,12 +725,12 @@ mod tests {
         let request = |params: &str| {
             format!(r#"{{"type":"request","id":"1","method":"status.get","params":{params}}}"#)
         };
-        let escaped = r"$serde_json::private::RawValue";
+        let escaped = r"\u0024serde_json::private::RawValue";
         for (template, name, ordinary) in [
             (r#"{"@":"{}"}"#, RESERVED, "plain"),
             (r#"{"a":{"@":"7"}}"#, RESERVED, "plain"),
             (r#"{"a":[0,{"@":"7"}]}"#, RESERVED, "plain"),
-            (r#"{"@":"{}"}"#, escaped, r"$plain"),
+            (r#"{"@":"{}"}"#, escaped, r"\u0024plain"),
         ] {
             let refused = request(&template.replace('@', name));
             let framed = crate::framing::encode_frame(&refused).expect("the codec takes it");

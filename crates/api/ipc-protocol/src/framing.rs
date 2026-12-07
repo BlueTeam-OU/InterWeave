@@ -369,12 +369,12 @@ mod tests {
         let request = |params: &str| {
             format!(r#"{{"type":"request","id":"1","method":"status.get","params":{params}}}"#)
         };
-        let escaped = r"$serde_json::private::RawValue";
+        let escaped = r"\u0024serde_json::private::RawValue";
         for (template, name, ordinary) in [
             (r#"{"@":{}}"#, RESERVED, "plain"),
             (r#"{"a":{"@":1}}"#, RESERVED, "plain"),
             (r#"{"a":[0,{"@":1}]}"#, RESERVED, "plain"),
-            (r#"{"@":1}"#, escaped, r"$plain"),
+            (r#"{"@":1}"#, escaped, r"\u0024plain"),
         ] {
             let refused = request(&template.replace('@', name));
             assert!(

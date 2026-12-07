@@ -1566,9 +1566,16 @@ mod tests {
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_reserved_name_frame_after_hello_is_closed_with_no_response() {
         const RESERVED: &str = "$serde_json::private::RawValue";
+        // The same name in another JSON spelling: `$` as a `\u` escape.
+        const ESCAPED: &str = r"\u0024serde_json::private::RawValue";
         let fake = Fake::default();
         let harness = Harness::start(&fake, config());
-        for value in ["{}", r#""{}""#] {
+        for (name, value) in [
+            (RESERVED, "{}"),
+            (RESERVED, r#""{}""#),
+            (ESCAPED, "{}"),
+            (ESCAPED, r#""{}""#),
+        ] {
             let mut client = Client::connect(&harness.paths.data).await;
             client.hello(DATA).await;
             client
@@ -1580,7 +1587,7 @@ mod tests {
             // Written as bytes: `encode_frame` refuses to make the first
             // of these, as the decoder refuses to read it.
             let refused = format!(
-                r#"{{"type":"request","id":"closed","method":"channel.join","params":{{"{RESERVED}":{value}}}}}"#
+                r#"{{"type":"request","id":"closed","method":"channel.join","params":{{"{name}":{value}}}}}"#
             );
             let mut bytes = u32::try_from(refused.len())
                 .expect("fits")
