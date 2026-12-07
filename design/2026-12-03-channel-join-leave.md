@@ -963,54 +963,53 @@ observable on the running build, on the desktop and on Android.
    focus is on the overflow button, and the stored join and the
    pending posts are unchanged. With the store well again, Try again
    opens the dialog with the counts, Cancel focused.
-9d. More pending at the write: with the daemon stopped (on Android,
-   the app's service stopped while its process keeps running, as in
-   9g), so that nothing attempts a post, and the dialog open saying 1 pending post,
-   a second post to the channel is added under B by the test build's
-   hook (below), and Leave is chosen. `LeaveFailedMorePending` shows
-   with Try again, never `LeaveFailed`, focus is on the overflow
+9d. More pending at the write: with the daemon stopped (on Android, the
+   app's service stopped while its process keeps running, as in 9g), so
+   that nothing attempts a post, and the dialog open saying 1 pending
+   post, a second post to the channel is added under B by the test
+   build's hook (below), and Leave is chosen. `LeaveFailedMorePending`
+   shows with Try again, never `LeaveFailed`, focus is on the overflow
    button, and nothing changed: the stored join stands, and both posts
-   are pending. Try again opens the dialog with `LeavePending` saying
-   2. In a second run, one of two counted posts is sent before Leave
-   is chosen: the Leave goes ahead, cancels the one that remains and
-   shows `ConfirmLeft`. In a third run, while the dialog is open and
-   says 1 post under `LeavePending` and none under
+   are pending. Try again opens the dialog with `LeavePending` saying 2.
+   In a second run, one of two counted posts is sent before Leave is
+   chosen: the Leave goes ahead, cancels the one that remains and shows
+   `ConfirmLeft`. In a third run, while the dialog is open and says 1
+   post under `LeavePending` and none under
    `LeavePendingMayHaveReached`, that post gets its first attempt (the
    peer is unreachable, so it stays pending), and Leave is chosen:
    `LeaveFailedMorePending` shows and nothing changed, as in the first
-   run, and Try again opens the dialog with
-   `LeavePendingMayHaveReached` saying 1 and no `LeavePending`. **The
-   third run is blocked until the store compares both counts, not
-   failed**: the store compares the one count it is told
-   (`leave_channel`, `crates/human/store/src/store/channel_joins.rs`).
-   STATE.md's amendment for the two counts (A 2026-12-07) is on
-   architect-cto's supply branch for rust-ui-dev-02, who builds it as
-   their j230 (architect-cto's REPLY 01a24df5). The third run is no
-   longer blocked once the pull request of that j230 is merged.
-   In a fourth run, while the dialog is open and says 1 post under
-   `LeavePendingMayHaveReached` and none under `LeavePending`, that
-   post is sent (its attempt confirmed, so it is no longer pending).
-   Then the daemon is stopped (on Android, the service, as above), so
-   that B holds no session and nothing attempts a post, while the
-   dialog stays open (with no session held, deleting is the whole act,
-   §7.3). A second post is added under B by
-   the test build's hook, and Leave is chosen: the Leave goes ahead
+   run, and Try again opens the dialog with `LeavePendingMayHaveReached`
+   saying 1 and no `LeavePending`. **The third run is blocked until the
+   store compares both counts, not failed**: the store compares the one
+   count it is told (`leave_channel`,
+   `crates/human/store/src/store/channel_joins.rs`). STATE.md's
+   amendment for the two counts (A 2026-12-07) is on architect-cto's
+   supply branch for rust-ui-dev-02, who builds it as their j230
+   (architect-cto's REPLY 01a24df5). The third run is no longer blocked
+   once the pull request of that j230 is merged. In a fourth run, while
+   the dialog is open and says 1 post under `LeavePendingMayHaveReached`
+   and none under `LeavePending`, that post is sent (its attempt
+   confirmed, so it is no longer pending). Then the daemon is stopped
+   (on Android, the service, as above), so that B holds no session and
+   nothing attempts a post, while the dialog stays open (with no session
+   held, deleting is the whole act, §7.3). A second post is added under
+   B by the test build's hook, and Leave is chosen: the Leave goes ahead
    and shows `ConfirmLeft`, never `LeaveFailedMorePending`. The second
    post, which the dialog never counted, is gone from the conversation
-   at once, and no pending post of B to the channel remains. The second post never reaches a peer,
-   not even after a restart (§7.2, the named limit). This run is not
-   blocked by the store: its check of the total already lets this
-   Leave go ahead.
+   at once, and no pending post of B to the channel remains. The second
+   post never reaches a peer, not even after a restart (§7.2, the named
+   limit). This run is not blocked by the store: its check of the total
+   already lets this Leave go ahead.
    **How a post is added while the dialog is open.** The command-line
-   client cannot add it: it is refused while the graphical client
-   holds the profile's message store (exit 4, `lock` in
+   client cannot add it: it is refused while the graphical client holds
+   the profile's message store (exit 4, `lock` in
    `apps/human-cli/src/startup.rs`), and Android has no command line.
    The first and fourth runs, and F10's and F13's checks with a post
-   added while the dialog is open, need a test build whose hook
-   commits a pending post of B to the channel while the dialog shows.
-   That hook is rust-ui-dev-02's to name. Until it exists, those runs
-   are blocked, not failed, and the store's tests of `leave_channel`
-   show its answer to each.
+   added while the dialog is open, need a test build whose hook commits
+   a pending post of B to the channel while the dialog shows. That hook
+   is rust-ui-dev-02's to name. Until it exists, those runs are blocked,
+   not failed, and the store's tests of `leave_channel` show its answer
+   to each.
 9e. A pending post that may have reached the channel: with one post
    whose attempt was made and not confirmed, and one with no attempt,
    the dialog shows `LeavePending` with 1 and
