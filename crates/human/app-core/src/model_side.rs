@@ -2425,11 +2425,8 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
                 self.leave_act(channel, None);
                 return;
             }
-            ChannelAct::Leave {
-                channel,
-                told_pending,
-            } => {
-                self.leave_act(channel, Some(told_pending));
+            ChannelAct::Leave { channel, told } => {
+                self.leave_act(channel, Some(told));
                 return;
             }
         };
@@ -2437,29 +2434,33 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
         commands.push(command);
     }
 
-    /// A Leave's counts (`told_pending` `None`) or its Leave, as an act of
+    /// A Leave's counts (`told` `None`) or its Leave, as an act of
     /// the identity in front: sent with the identity acts
     /// ([`Self::take_identity_change_acts`]), which the root stamps with
     /// the press's moment, the facade bounding the Leave from it. On a
     /// root that changes no identity, or before the identities are named,
     /// nothing is carried out: no dialog opens, and `LeaveFailed` says
     /// nothing changed (`a_leave_on_a_root_that_changes_nothing_ends_failed`).
-    fn leave_act(&mut self, channel: ChannelId, told_pending: Option<u64>) {
+    fn leave_act(
+        &mut self,
+        channel: ChannelId,
+        told: Option<interweave_human_ui_model::LeaveTold>,
+    ) {
         let Some(identity) = self.identity.clone().filter(|_| self.add.changes) else {
-            match told_pending {
+            match told {
                 None => self.model.leave_counted(&channel, None),
                 Some(_) => self.model.leave_ended(&channel, &LeaveEnding::Failed),
             }
             return;
         };
         self.leaves
-            .push((identity.clone(), channel.clone(), told_pending.is_none()));
-        self.add.change_out.push(match told_pending {
+            .push((identity.clone(), channel.clone(), told.is_none()));
+        self.add.change_out.push(match told {
             None => IdentityAct::LeaveAsked { identity, channel },
-            Some(told_pending) => IdentityAct::LeaveChannel {
+            Some(told) => IdentityAct::LeaveChannel {
                 identity,
                 channel,
-                told_pending,
+                told,
             },
         });
     }
@@ -2949,7 +2950,7 @@ mod tests {
     }
 
     /// Leave channel is an act of the identity in front, its counts asked
-    /// first and the dialog's Leave carrying the pending count it showed;
+    /// first and the dialog's Leave carrying the two pending counts it showed;
     /// what is told lands on that identity's model; a stop tells a Leave
     /// still waiting failed. Mutations: the counts told not applied -- no
     /// dialog; a stop leaving the Leave waiting -- no snackbar.
@@ -2970,6 +2971,7 @@ mod tests {
             channel: x(),
             counts: Some(LeaveCounts {
                 pending: 2,
+                may_have_reached: 1,
                 ..LeaveCounts::default()
             }),
         });
@@ -2981,7 +2983,10 @@ mod tests {
             vec![IdentityAct::LeaveChannel {
                 identity: me,
                 channel: x(),
-                told_pending: 2,
+                told: interweave_human_ui_model::LeaveTold {
+                    pending: 2,
+                    may_have_reached: 1,
+                },
             }]
         );
         assert!(!leave_failed_shown(&side), "control: waiting");

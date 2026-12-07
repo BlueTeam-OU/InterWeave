@@ -1559,23 +1559,33 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
     /// stored join or not (`a_leave_of_the_configurations_channel_is_refused_also_with_a_row`),
     /// and for a store that refuses the transaction
     /// (`a_leave_the_store_refuses_changes_nothing`); `MorePending` where
-    /// more posts wait than the person was told. With no stored join left
+    /// more posts wait than the person was told
+    /// (`a_leave_with_more_pending_than_told_deletes_nothing`), or, the
+    /// total no higher, more of them hold an attempt than were told as
+    /// posts that may have reached the channel
+    /// (`a_leave_after_an_attempt_gained_since_the_count_deletes_nothing`). With no stored join left
     /// to delete -- another client left it -- nothing is deleted and the
     /// Leave is done: the channel is not joined.
     fn leave_channel(
         &mut self,
         channel: &ChannelId,
-        told_pending: u64,
+        told: interweave_human_ui_model::LeaveTold,
         now: u64,
     ) -> interweave_human_ui_model::LeaveEnding {
         use interweave_human_client_api::OutboundStatus;
-        use interweave_human_store::Left;
+        use interweave_human_store::{LeaveTold, Left};
         use interweave_human_ui_model::{CancelledPost, LeaveEnding};
         if self.configured.contains(channel) {
             return LeaveEnding::Failed;
         }
         let left = if self.admits(Hooked::LeaveDelete) {
-            self.client.store_mut().leave_channel(channel, told_pending)
+            self.client.store_mut().leave_channel(
+                channel,
+                LeaveTold {
+                    pending: told.pending,
+                    may_have_reached: told.may_have_reached,
+                },
+            )
         } else {
             Err(StoreError::Degraded)
         };
@@ -1646,12 +1656,12 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
             IdentityAct::LeaveChannel {
                 identity,
                 channel,
-                told_pending,
+                told,
             } if identity == self.speaks_as => {
                 let ending = if now.saturating_sub(asked_at) >= crate::CHANGE_QUEUE_WAIT_MS {
                     interweave_human_ui_model::LeaveEnding::Failed
                 } else {
-                    self.leave_channel(&channel, told_pending, now)
+                    self.leave_channel(&channel, told, now)
                 };
                 self.change_told.push(IdentityTold::LeaveEnded {
                     identity,

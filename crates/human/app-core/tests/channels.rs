@@ -31,7 +31,7 @@ use interweave_human_client_api::ClientEvent;
 use interweave_human_store::{CHANNEL_JOIN_CAP, RowId, StoreOptions};
 use interweave_human_transport_client::JOIN_WAIT_MS;
 use interweave_human_ui_model::{
-    CancelledPost, ConversationKey, JoinOutcome, LeaveCounts, LeaveEnding,
+    CancelledPost, ConversationKey, JoinOutcome, LeaveCounts, LeaveEnding, LeaveTold,
 };
 use interweave_transport_api::{ChannelId, EndpointId};
 
@@ -432,13 +432,22 @@ async fn a_join_with_no_session_is_refused_and_an_already_held_one_is_answered_w
 
 // --- Leave ---------------------------------------------------------------
 
+/// What a Leave's dialog told: `pending` posts, `may_have_reached` of them
+/// as posts that may have reached the channel.
+fn told(pending: u64, may_have_reached: u64) -> LeaveTold {
+    LeaveTold {
+        pending,
+        may_have_reached,
+    }
+}
+
 /// Leave `channel` as `identity`, pressed at `asked` and taken up at
-/// `now`, `told` pending posts confirmed: how it ended.
+/// `now`, the `told` counts confirmed: how it ended.
 async fn leave(
     roster: &mut Held,
     identity: &EndpointId,
     channel: &ChannelId,
-    told: u64,
+    told: LeaveTold,
     asked: u64,
     now: u64,
 ) -> LeaveEnding {
@@ -447,7 +456,7 @@ async fn leave(
             IdentityAct::LeaveChannel {
                 identity: identity.clone(),
                 channel: channel.clone(),
-                told_pending: told,
+                told,
             },
             asked,
             now,
@@ -545,7 +554,7 @@ async fn leave_deletes_the_row_then_asks_the_session_to_leave() {
     let mut roster = device.roster(None);
     started(&mut roster).await;
     assert_eq!(
-        leave(&mut roster, &human(), &news, 0, 10, 10).await,
+        leave(&mut roster, &human(), &news, told(0, 0), 10, 10).await,
         LeaveEnding::Done {
             cancelled: Vec::new()
         }
@@ -589,7 +598,7 @@ async fn leave_cancels_the_pending_posts_in_the_facade_too() {
     let counts = counted(&mut roster, &human(), &news).await.expect("read");
     assert_eq!((counts.pending, counts.may_have_reached), (2, 1));
     assert_eq!(
-        leave(&mut roster, &human(), &news, 2, 0, 0).await,
+        leave(&mut roster, &human(), &news, counts.told(), 0, 0).await,
         LeaveEnding::Done {
             cancelled: vec![
                 CancelledPost {
@@ -661,7 +670,7 @@ async fn leave_with_no_session_is_the_delete_alone() {
         .expect("a row");
     let mut roster = device.roster(None);
     assert_eq!(
-        leave(&mut roster, &human(), &news, 0, 0, 0).await,
+        leave(&mut roster, &human(), &news, told(0, 0), 0, 0).await,
         LeaveEnding::Done {
             cancelled: Vec::new()
         }
@@ -687,12 +696,12 @@ async fn a_leave_taken_up_past_its_bound_deletes_nothing_and_ends_failed() {
     started(&mut roster).await;
     let late = 10 + CHANGE_QUEUE_WAIT_MS;
     assert_eq!(
-        leave(&mut roster, &human(), &news, 0, 10, late).await,
+        leave(&mut roster, &human(), &news, told(0, 0), 10, late).await,
         LeaveEnding::Failed
     );
     assert_eq!(device.joined(&human()), vec![news.clone()], "kept");
     assert!(matches!(
-        leave(&mut roster, &human(), &news, 0, late, late + 1).await,
+        leave(&mut roster, &human(), &news, told(0, 0), late, late + 1).await,
         LeaveEnding::Done { .. }
     ));
     assert!(device.joined(&human()).is_empty());
@@ -718,7 +727,7 @@ async fn a_leave_the_store_refuses_changes_nothing() {
     post(&mut roster, &human(), &news, 0).await;
     faults.set_leave_delete(Fault::Fail);
     assert_eq!(
-        leave(&mut roster, &human(), &news, 1, 0, 0).await,
+        leave(&mut roster, &human(), &news, told(1, 0), 0, 0).await,
         LeaveEnding::Failed
     );
     started(&mut roster).await;
@@ -743,7 +752,7 @@ async fn a_leave_of_the_configurations_channel_is_refused_also_with_a_row() {
     started(&mut roster).await;
     assert_eq!(counted(&mut roster, &human(), &room).await, None);
     assert_eq!(
-        leave(&mut roster, &human(), &room, 0, 10, 10).await,
+        leave(&mut roster, &human(), &room, told(0, 0), 10, 10).await,
         LeaveEnding::Failed
     );
     assert_eq!(device.joined(&human()), vec![room.clone()], "kept");
@@ -839,11 +848,49 @@ async fn a_leave_with_more_pending_than_told_deletes_nothing() {
     let mut roster = device.roster(None);
     post(&mut roster, &human(), &news, 0).await;
     assert_eq!(
-        leave(&mut roster, &human(), &news, 0, 0, 0).await,
+        leave(&mut roster, &human(), &news, told(0, 0), 0, 0).await,
         LeaveEnding::MorePending
     );
     assert_eq!(pending_of(&device, &human()), 1);
     assert_eq!(device.joined(&human()), vec![news.clone()]);
+}
+
+/// STATE.md, A 2026-12-07: a post that gains its first attempt after the
+/// counts were told, the total unchanged, was told as not sent: the Leave
+/// is refused with nothing changed, the row and the post still stored.
+/// The attempt is recorded through the store's handle, since with no
+/// session the facade attempts nothing. Mutations: the facade passing
+/// the told total as the store's second count -- done, the post
+/// cancelled; passing `0` as it -- the control, told the recount, is
+/// refused.
+#[tokio::test]
+async fn a_leave_after_an_attempt_gained_since_the_count_deletes_nothing() {
+    let device = Device::new(0);
+    let news = ch("news");
+    device
+        .open(StoreOptions::default())
+        .add_channel_join(&news, 1)
+        .expect("a row");
+    let mut roster = device.roster(None);
+    let row = post(&mut roster, &human(), &news, 0).await;
+    let counts = counted(&mut roster, &human(), &news).await.expect("read");
+    assert_eq!((counts.pending, counts.may_have_reached), (1, 0));
+    device
+        .open(StoreOptions::default())
+        .record_attempt(row, 1)
+        .expect("an attempt");
+    assert_eq!(
+        leave(&mut roster, &human(), &news, counts.told(), 0, 0).await,
+        LeaveEnding::MorePending
+    );
+    assert_eq!(pending_of(&device, &human()), 1, "the post stays");
+    assert_eq!(device.joined(&human()), vec![news.clone()], "the row stays");
+    // Control: the recount told, the Leave is done.
+    assert!(matches!(
+        leave(&mut roster, &human(), &news, told(1, 1), 0, 0).await,
+        LeaveEnding::Done { .. }
+    ));
+    assert_eq!(pending_of(&device, &human()), 0);
 }
 
 /// STATE.md: after a Leave no later post is stored for that identity --
@@ -869,7 +916,7 @@ async fn after_a_leave_a_later_post_is_stored_nowhere_for_it_and_the_other_ident
     let mut roster = device.roster(None);
     started(&mut roster).await;
     assert!(matches!(
-        leave(&mut roster, &b, &news, 0, 10, 10).await,
+        leave(&mut roster, &b, &news, told(0, 0), 10, 10).await,
         LeaveEnding::Done { .. }
     ));
     // Before any tick polls the leave: the node still holds b's join.
