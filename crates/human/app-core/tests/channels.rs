@@ -1162,6 +1162,37 @@ async fn a_held_race_posts_once_the_hold_begins_and_never_attempts_it() {
     assert_eq!(pending_of(&device, &human()), 0);
 }
 
+/// The `post-held` race with no hold file named has nothing to wait for
+/// and so never fires: over many turns no post is committed, and the
+/// Leave told the counts is done. Mutation (as run): the race committing
+/// without a hold -- the raced post is committed and the Leave ends
+/// `MorePending`.
+#[tokio::test]
+async fn a_held_race_with_no_hold_file_named_posts_nothing() {
+    let device = Device::new(0);
+    let news = ch("news");
+    device
+        .open(StoreOptions::default())
+        .add_channel_join(&news, 1)
+        .expect("a row");
+    let mut roster = device.roster(None);
+    racing(&mut roster, LeaveRace::PostHeld);
+    post(&mut roster, &human(), &news, 0).await;
+    let counts = counted(&mut roster, &human(), &news).await.expect("read");
+    assert_eq!((counts.pending, counts.may_have_reached), (1, 0));
+    for now in 1..40 {
+        let routed = roster.turn(now).await;
+        assert!(sent_to(&routed, &news).is_empty(), "no post raced");
+    }
+    // The counted post was sent by the turns and no other was committed.
+    assert_eq!(pending_of(&device, &human()), 0, "no post committed");
+    assert_eq!(broadcasts_to(&device, &news), 1, "only the counted post");
+    assert!(matches!(
+        leave(&mut roster, &human(), &news, counts.told(), 40, 40).await,
+        LeaveEnding::Done { .. }
+    ));
+}
+
 /// STATE.md: after a Leave no later post is stored for that identity --
 /// one still reaching its session, queued before the leave was answered,
 /// is dropped uncommitted -- while another identity that joined the
