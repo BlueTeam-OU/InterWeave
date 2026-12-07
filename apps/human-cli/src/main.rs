@@ -1127,7 +1127,7 @@ mod tests {
             super::cli::Verb::ChannelJoin(ChannelId::parse("news").expect("a channel")),
             super::cli::Verb::ChannelLeave {
                 channel: ChannelId::parse("news").expect("a channel"),
-                confirm: Some(0),
+                confirm: Some(interweave_human_ui_model::LeaveTold::default()),
             },
         ];
         let (_dir, profile) = super::startup::tests::resolved(&[]);

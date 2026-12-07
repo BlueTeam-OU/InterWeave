@@ -9,7 +9,7 @@
 use std::time::Duration;
 
 use interweave_human_store::at_rest::DiscardScope;
-use interweave_human_ui_model::ConversationKey;
+use interweave_human_ui_model::{ConversationKey, LeaveTold};
 use interweave_profile_config::EndpointSelector;
 use interweave_transport_api::{ChannelId, EndpointId, TransportIdentity};
 
@@ -28,7 +28,7 @@ usage:
                    [--endpoint <endpoint>] [--json]
   interweave-human --profile <name> channels [--endpoint <endpoint>] [--json]
   interweave-human --profile <name> channels join <channel> [--endpoint <endpoint>] [--json]
-  interweave-human --profile <name> channels leave <channel> [--confirm leave [--pending <n>]]
+  interweave-human --profile <name> channels leave <channel> [--confirm leave [--pending <n>] [--may-have-reached <m>]]
                    [--endpoint <endpoint>] [--json]
   interweave-human --profile <name> trust list [--json]
   interweave-human --profile <name> trust allow|revoke <peer>
@@ -90,8 +90,9 @@ or more it is required (exit 2). A <channel> is a channel ID, with or without on
 leading #. `channels leave` without --confirm leave lists what Leave
 keeps and cancels, leaves nothing and exits 1, and prints the flags that
 confirm it; --pending <n> confirms the n posts waiting to be sent that
-it cancels (0 when absent), and a Leave that would cancel more is
-refused (`more-pending`).
+it cancels and --may-have-reached <m> the m of them that may already
+have arrived (each 0 when absent), and a Leave that would cancel more,
+or more of them with an attempt behind it, is refused (`more-pending`).
 
 Exit codes:
   0  done
@@ -275,10 +276,11 @@ pub(crate) enum Verb {
     ChannelLeave {
         /// The channel.
         channel: ChannelId,
-        /// With `--confirm leave`, the count of posts waiting to be sent
-        /// the person confirmed (`--pending`, 0 when absent); `None`
-        /// without it.
-        confirm: Option<u64>,
+        /// With `--confirm leave`, the two counts the person confirmed:
+        /// the posts waiting to be sent (`--pending`) and, of them, those
+        /// that may already have arrived (`--may-have-reached`), each 0
+        /// when absent; `None` without it.
+        confirm: Option<LeaveTold>,
     },
     /// The daemon's trust list.
     TrustList,
@@ -439,6 +441,7 @@ struct Flags {
     consume: bool,
     no_pending: bool,
     pending: Option<String>,
+    may_have_reached: Option<String>,
     endpoint: Option<String>,
     alias: Option<String>,
     events: Option<String>,
@@ -568,6 +571,12 @@ fn flags_and_words(args: Vec<String>) -> Result<Option<(Flags, Vec<String>)>, St
                 let v = value("--pending")?;
                 if flags.pending.replace(v).is_some() {
                     return Err("--pending given twice".to_owned());
+                }
+            }
+            "--may-have-reached" => {
+                let v = value("--may-have-reached")?;
+                if flags.may_have_reached.replace(v).is_some() {
+                    return Err("--may-have-reached given twice".to_owned());
                 }
             }
             "--events" => {
@@ -873,11 +882,12 @@ fn wait_of(ms: Option<&str>) -> Result<Duration, String> {
 }
 
 /// `channels leave <channel>` with its `--confirm`, which takes `leave`
-/// alone, and the `--pending` count beside it, both taken from `flags`.
+/// alone, and the `--pending` and `--may-have-reached` counts beside it,
+/// all taken from `flags`.
 fn leave_of(channel: &str, flags: &mut Flags) -> Result<Verb, String> {
     let channel = channel_id(channel)?;
     let pending = flags.pending.take();
-    let pending = pending.as_deref();
+    let may_have_reached = flags.may_have_reached.take();
     let confirmed = match flags.confirm.take().as_deref() {
         None => false,
         Some("leave") => true,
@@ -886,12 +896,21 @@ fn leave_of(channel: &str, flags: &mut Flags) -> Result<Verb, String> {
     if !confirmed && pending.is_some() {
         return Err(PENDING_ALONE.to_owned());
     }
-    // STATE.md: "the confirming run carries the count the person
-    // confirmed"; absent, the person confirmed none.
-    let told = pending.map_or(Ok(0), |n| {
-        n.parse::<u64>()
-            .map_err(|_| "--pending: not a count of posts".to_owned())
-    })?;
+    if !confirmed && may_have_reached.is_some() {
+        return Err(MAY_HAVE_REACHED_ALONE.to_owned());
+    }
+    // STATE.md, A 2026-12-07: "the confirming run carries both counts the
+    // person confirmed"; one absent, the person confirmed none of it.
+    let count = |n: Option<String>, flag: &str| {
+        n.map_or(Ok(0), |n| {
+            n.parse::<u64>()
+                .map_err(|_| format!("{flag}: not a count of posts"))
+        })
+    };
+    let told = LeaveTold {
+        pending: count(pending, "--pending")?,
+        may_have_reached: count(may_have_reached, "--may-have-reached")?,
+    };
     Ok(Verb::ChannelLeave {
         channel,
         confirm: confirmed.then_some(told),
@@ -901,6 +920,11 @@ fn leave_of(channel: &str, flags: &mut Flags) -> Result<Verb, String> {
 /// `--pending` given anywhere but beside `channels leave`'s `--confirm
 /// leave`.
 const PENDING_ALONE: &str = "--pending applies to channels leave with --confirm leave only";
+
+/// `--may-have-reached` given anywhere but beside `channels leave`'s
+/// `--confirm leave`.
+const MAY_HAVE_REACHED_ALONE: &str =
+    "--may-have-reached applies to channels leave with --confirm leave only";
 
 /// `store discard`'s `--confirm`: the scope it names, if any.
 fn discard_scope(confirm: Option<&str>) -> Result<Option<DiscardScope>, String> {
@@ -946,6 +970,9 @@ fn unused(flags: &Flags) -> Result<(), String> {
     }
     if flags.pending.is_some() {
         return Err(PENDING_ALONE.to_owned());
+    }
+    if flags.may_have_reached.is_some() {
+        return Err(MAY_HAVE_REACHED_ALONE.to_owned());
     }
     if flags.events.is_some() || flags.on.is_some() {
         return Err("--events and --conversation apply to listen only".to_owned());
@@ -1679,11 +1706,33 @@ mod tests {
             }) => Some(confirm),
             _ => None,
         };
+        let told = |pending, may_have_reached| {
+            Some(Some(LeaveTold {
+                pending,
+                may_have_reached,
+            }))
+        };
         assert_eq!(confirm(&[]), Some(None));
-        assert_eq!(confirm(&["--confirm", "leave"]), Some(Some(0)));
+        assert_eq!(confirm(&["--confirm", "leave"]), told(0, 0));
         assert_eq!(
             confirm(&["--confirm", "leave", "--pending", "3"]),
-            Some(Some(3))
+            told(3, 0)
+        );
+        assert_eq!(
+            confirm(&[
+                "--confirm",
+                "leave",
+                "--pending",
+                "3",
+                "--may-have-reached",
+                "2"
+            ]),
+            told(3, 2),
+            "both counts carried"
+        );
+        assert_eq!(
+            confirm(&["--may-have-reached", "1", "--confirm", "leave"]),
+            told(0, 1)
         );
         assert_eq!(confirm(&["--endpoint", "spare", "--json"]), Some(None));
         for wrong in [
@@ -1752,6 +1801,57 @@ mod tests {
             ])
             .is_err()
         );
+    }
+
+    /// `--may-have-reached` is the second count `--confirm leave` carries,
+    /// and nothing else's: alone, beside another verb, or not a count, it
+    /// is a usage error naming the flag and never repeating the value.
+    /// Mutation: `--may-have-reached` taken without `--confirm leave` --
+    /// the run leaves nothing either way, and the person is told nothing
+    /// wrong.
+    #[test]
+    fn may_have_reached_goes_with_confirm_leave_alone_and_is_never_echoed() {
+        for args in [
+            &[
+                "--profile",
+                "p",
+                "channels",
+                "leave",
+                "news",
+                "--may-have-reached",
+                "2",
+            ][..],
+            &["--profile", "p", "channels", "--may-have-reached", "2"],
+            &[
+                "--profile",
+                "p",
+                "send",
+                "#news",
+                "x",
+                "--may-have-reached",
+                "2",
+            ],
+        ] {
+            let why = run(args).expect_err("refused");
+            assert!(
+                why.contains("--may-have-reached applies to"),
+                "{args:?}: {why}"
+            );
+        }
+        let why = run(&[
+            "--profile",
+            "p",
+            "channels",
+            "leave",
+            "news",
+            "--confirm",
+            "leave",
+            "--may-have-reached",
+            "twelve7",
+        ])
+        .expect_err("not a count");
+        assert!(why.contains("--may-have-reached"), "{why}");
+        assert!(!why.contains("twelve7"), "{why}");
     }
 
     /// cli.rs's rule, which a channel ID must keep too: a usage error

@@ -44,7 +44,7 @@ mod waiting;
 pub use channels::{
     CancelledPost, ChannelAct, ChannelFocus, ChannelFocusAsk, ChannelLineView, ChannelSnackbar,
     ChannelStanding, ChannelsInput, IdProblem, JOIN_CAP, JoinControl, JoinOutcome, JoinPageView,
-    JoinRefusalView, LEFT_CAP, LeaveControl, LeaveCounts, LeaveDialogView, LeaveEnding,
+    JoinRefusalView, LEFT_CAP, LeaveControl, LeaveCounts, LeaveDialogView, LeaveEnding, LeaveTold,
     drawn_channel, trimmed as trimmed_channel_id, typed as typed_channel_id,
 };
 pub use connect::{Connect, ConnectFocus, ConnectGate, ConnectInput, ConnectLine, ConnectPhase};

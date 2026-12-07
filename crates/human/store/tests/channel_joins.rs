@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 
 use interweave_human_store::{
     AppMessageId, CHANNEL_JOIN_CAP, ChannelJoin, ChannelPending, ConversationKept, HumanStore,
-    InboundKind, InboundOrigin, JoinWritten, LeaveCounts, Left, NewInbound, NewOutbound,
+    InboundKind, InboundOrigin, JoinWritten, LeaveCounts, LeaveTold, Left, NewInbound, NewOutbound,
     OutboundDestination, RowId, SCHEMA_VERSION, StoreConversation, StoreError, StoreOptions,
 };
 use interweave_test_support::endpoint_keys::endpoint_id;
@@ -382,6 +382,15 @@ fn keep(store: &mut HumanStore, inbound: &NewInbound) {
     store.keep(&held, 3_001).expect("kept");
 }
 
+/// What a Leave's confirmation told: `pending` posts, `may_have_reached`
+/// of them as posts that may have reached the channel.
+fn told(pending: u64, may_have_reached: u64) -> LeaveTold {
+    LeaveTold {
+        pending,
+        may_have_reached,
+    }
+}
+
 fn pending_rows(store: &HumanStore) -> Vec<RowId> {
     store
         .pending_outbound()
@@ -414,7 +423,9 @@ fn leave_deletes_the_row_and_the_pending_posts_to_the_channel_together() {
         .commit_pending_outbound(&direct_post(4))
         .expect("pending");
     assert_eq!(
-        store.leave_channel(&channel("team"), 2).expect("left"),
+        store
+            .leave_channel(&channel("team"), told(2, 0))
+            .expect("left"),
         Left::Done {
             cancelled: vec![a, b]
         }
@@ -448,7 +459,7 @@ fn a_leave_refused_at_its_last_statement_keeps_the_row_and_every_pending_post() 
              BEGIN SELECT RAISE(ABORT, 'planted'); END;",
         )
         .expect("planted");
-    let refused = store.leave_channel(&channel("team"), 2);
+    let refused = store.leave_channel(&channel("team"), told(2, 0));
     assert!(refused.is_err(), "the refusal is said: {refused:?}");
     assert_eq!(store.channel_joins().expect("read"), [join("team", 1)]);
     assert_eq!(pending_rows(&store), posts, "every pending post kept");
@@ -468,7 +479,9 @@ fn leave_keeps_the_unread_and_kept_rows_of_the_channel() {
     let unread = store.unread_inbound().expect("read");
     let kept = store.kept_inbound().expect("read");
     assert_eq!(
-        store.leave_channel(&channel("team"), 0).expect("left"),
+        store
+            .leave_channel(&channel("team"), told(0, 0))
+            .expect("left"),
         Left::Done { cancelled: vec![] }
     );
     assert_eq!(store.unread_inbound().expect("read"), unread);
@@ -501,7 +514,9 @@ fn leave_under_one_identity_keeps_the_other_identitys_row_and_pending_posts() {
         .commit_pending_outbound(&channel_post(2, "team"))
         .expect("pending");
     assert!(matches!(
-        first.leave_channel(&channel("team"), 1).expect("left"),
+        first
+            .leave_channel(&channel("team"), told(1, 0))
+            .expect("left"),
         Left::Done { .. }
     ));
     assert_eq!(first.channel_joins().expect("read"), Vec::new());
@@ -519,7 +534,9 @@ fn leave_of_a_channel_with_no_row_deletes_nothing() {
         .commit_pending_outbound(&channel_post(1, "team"))
         .expect("pending");
     assert_eq!(
-        store.leave_channel(&channel("team"), 5).expect("answered"),
+        store
+            .leave_channel(&channel("team"), told(5, 0))
+            .expect("answered"),
         Left::NotJoined
     );
     assert_eq!(pending_rows(&store), [post]);
@@ -541,13 +558,20 @@ fn leave_with_more_pending_than_told_deletes_nothing_and_says_how_many() {
         })
         .collect();
     assert_eq!(
-        store.leave_channel(&channel("team"), 2).expect("answered"),
-        Left::MorePending { pending: 3 }
+        store
+            .leave_channel(&channel("team"), told(2, 0))
+            .expect("answered"),
+        Left::MorePending {
+            pending: 3,
+            attempted: 0
+        }
     );
     assert_eq!(store.channel_joins().expect("read"), [join("team", 1)]);
     assert_eq!(pending_rows(&store), posts, "nothing deleted");
     assert_eq!(
-        store.leave_channel(&channel("team"), 3).expect("left"),
+        store
+            .leave_channel(&channel("team"), told(3, 0))
+            .expect("left"),
         Left::Done {
             cancelled: posts.clone()
         },
@@ -559,12 +583,128 @@ fn leave_with_more_pending_than_told_deletes_nothing_and_says_how_many() {
         .commit_pending_outbound(&channel_post(4, "team"))
         .expect("pending");
     assert_eq!(
-        store.leave_channel(&channel("team"), 9).expect("left"),
+        store
+            .leave_channel(&channel("team"), told(9, 0))
+            .expect("left"),
         Left::Done {
             cancelled: vec![one]
         },
         "fewer than told is no refusal"
     );
+}
+
+/// A post gains its first attempt between the count and the Leave, the
+/// total unchanged: the person was told it was unsent, so the Leave is
+/// refused, deletes nothing and says both recounts. Mutations: the
+/// attempted check dropped -- the Leave is done; `>=` for `>` -- the Leave
+/// told of both attempts is refused.
+#[test]
+fn a_leave_refused_for_an_attempt_gained_since_the_count_deletes_nothing() {
+    let mut store = memory();
+    store.add_channel_join(&channel("team"), 1).expect("joined");
+    let posts: Vec<RowId> = (1..=3)
+        .map(|n| {
+            store
+                .commit_pending_outbound(&channel_post(n, "team"))
+                .expect("pending")
+        })
+        .collect();
+    store.record_attempt(posts[0], 4_000).expect("attempted");
+    // Told: 3 posts, 1 of them may have reached. Then a second gains its
+    // first attempt.
+    store.record_attempt(posts[1], 4_001).expect("attempted");
+    assert_eq!(
+        store
+            .leave_channel(&channel("team"), told(3, 1))
+            .expect("answered"),
+        Left::MorePending {
+            pending: 3,
+            attempted: 2
+        }
+    );
+    assert_eq!(store.channel_joins().expect("read"), [join("team", 1)]);
+    assert_eq!(pending_rows(&store), posts, "nothing deleted");
+    assert_eq!(
+        store
+            .leave_channel(&channel("team"), told(3, 2))
+            .expect("left"),
+        Left::Done { cancelled: posts },
+        "as many attempted as told"
+    );
+}
+
+/// Told 2 posts, both as ones that may have reached: one stands with its
+/// attempt and one without, the total no higher. That a post may have
+/// arrived was said as what may be, so the Leave is done. Mutation: the
+/// attempted check counting the posts without an attempt -- refused.
+#[test]
+fn fewer_attempted_than_told_with_more_unattempted_leaves() {
+    let mut store = memory();
+    store.add_channel_join(&channel("team"), 1).expect("joined");
+    let attempted = store
+        .commit_pending_outbound(&channel_post(1, "team"))
+        .expect("pending");
+    store.record_attempt(attempted, 4_000).expect("attempted");
+    let unattempted = store
+        .commit_pending_outbound(&channel_post(2, "team"))
+        .expect("pending");
+    assert_eq!(
+        store
+            .leave_channel(&channel("team"), told(2, 2))
+            .expect("left"),
+        Left::Done {
+            cancelled: vec![attempted, unattempted]
+        }
+    );
+    assert_eq!(store.channel_joins().expect("read"), Vec::new());
+    assert_eq!(pending_rows(&store), Vec::<RowId>::new());
+}
+
+/// Fewer posts in all and fewer holding an attempt than told: the Leave
+/// is done. Mutation: the attempted comparison flipped to `<` -- refused.
+#[test]
+fn fewer_in_both_counts_leaves() {
+    let mut store = memory();
+    store.add_channel_join(&channel("team"), 1).expect("joined");
+    let post = store
+        .commit_pending_outbound(&channel_post(1, "team"))
+        .expect("pending");
+    store.record_attempt(post, 4_000).expect("attempted");
+    assert_eq!(
+        store
+            .leave_channel(&channel("team"), told(4, 3))
+            .expect("left"),
+        Left::Done {
+            cancelled: vec![post]
+        }
+    );
+}
+
+/// The total higher than told refuses also where the told attempted
+/// count covers every told post: the person was told of fewer posts.
+/// Mutation: the total's check dropped -- the Leave is done.
+#[test]
+fn a_higher_total_refuses_whatever_the_told_attempted_count() {
+    let mut store = memory();
+    store.add_channel_join(&channel("team"), 1).expect("joined");
+    let posts: Vec<RowId> = (1..=2)
+        .map(|n| {
+            store
+                .commit_pending_outbound(&channel_post(n, "team"))
+                .expect("pending")
+        })
+        .collect();
+    assert_eq!(
+        store
+            .leave_channel(&channel("team"), told(1, 1))
+            .expect("answered"),
+        Left::MorePending {
+            pending: 2,
+            attempted: 0
+        }
+    );
+    assert_eq!(store.channel_joins().expect("read"), [join("team", 1)]);
+    assert_eq!(pending_rows(&store), posts, "nothing deleted");
 }
 
 fn wal(path: &Path) -> PathBuf {
@@ -616,7 +756,9 @@ fn a_leaves_cancelled_posts_are_in_neither_file_when_it_returns() {
     );
     let mut store = open(&path);
     assert!(matches!(
-        store.leave_channel(&channel("team"), 1).expect("left"),
+        store
+            .leave_channel(&channel("team"), told(1, 0))
+            .expect("left"),
         Left::Done { .. }
     ));
     assert_eq!(

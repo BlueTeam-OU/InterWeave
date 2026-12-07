@@ -826,3 +826,113 @@ fn a_refusal_while_another_replacement_runs_is_the_blocks_last_line() {
     );
     assert!(desk.app.close(Duration::from_secs(10)));
 }
+
+/// The page shows `KeyNoNewKey`, then `KeyReplaceNeedsName`, and no
+/// Replace (identity-key §5.1, a card with no name).
+fn reads_needs_name(desk: &Desk) -> bool {
+    desk.window().get_cards_page() == CardsPage::OwnCard
+        && desk.shows(text(UiText::KeyNoNewKey))
+        && desk.shows(text(UiText::KeyReplaceNeedsName))
+        && !desk.shows(text(UiText::KeyReplace))
+}
+
+/// The page shows Replace in the line's place, and no line.
+fn reads_replace(desk: &Desk) -> bool {
+    desk.window().get_cards_page() == CardsPage::OwnCard
+        && desk.shows(text(UiText::KeyReplace))
+        && !desk.shows(text(UiText::KeyReplaceNeedsName))
+}
+
+/// `given` saved on the page drawn, as the person's Save does: the page
+/// closes (cards §5.2), the held row names the card.
+fn save_name(desk: &mut Desk, endpoint: &EndpointId, given: &str) {
+    desk.window().set_own_given(given.into());
+    desk.window().invoke_own_card_save();
+    let endpoint = endpoint.clone();
+    desk.until("the Save written, the page closed", |d| {
+        d.window().get_cards_page() != CardsPage::OwnCard
+            && d.app.side().model().identities().held().iter().any(|h| {
+                h.key.as_str() == endpoint.as_str() && h.card_name.as_deref() == Some(given)
+            })
+    });
+}
+
+/// Your card, from the app's menu.
+fn open_your_card(desk: &mut Desk) {
+    desk.press(text(UiText::AppOptions));
+    desk.until("the app's menu", |d| d.shows(text(UiText::OwnCardTitle)));
+    desk.press(text(UiText::OwnCardTitle));
+}
+
+/// Identity-key §5.1 and acceptance 21 (j258), through the window: an
+/// added identity whose card was never written (its row deleted here, as
+/// a refused card write leaves it) and whose key file is gone shows
+/// `KeyNoNewKey`, then `KeyReplaceNeedsName`, and no Replace; a Save of a
+/// name closes the page, and the page opened again shows Replace in the
+/// line's place. Mutation (as run): `set_own_key_needs_name` not called
+/// in ui-slint's `render_replace_block` -- the first wait runs out.
+#[test]
+fn an_added_identity_with_no_card_reads_needs_name_until_a_name_is_saved() {
+    let device = Device::new(1);
+    let old = device.added(0);
+    std::fs::remove_file(identity_key::key_path(&device.paths, &old)).expect("the key gone");
+    device
+        .sql()
+        .execute(
+            "DELETE FROM own_cards WHERE endpoint_id = ?1",
+            [old.as_str()],
+        )
+        .expect("no card");
+    device.script(|s| s.trust = Some(std::collections::BTreeMap::new()));
+    let roster = device.roster(Some(human()));
+    let mut desk = Desk::over(device, roster, old.clone(), 2);
+    let open_row = |desk: &mut Desk| {
+        desk.window().invoke_id_your_identities();
+        desk.until("Your identities", |d| {
+            d.window().get_cards_page() == CardsPage::Identities
+        });
+        desk.window().invoke_id_list_chosen(1);
+    };
+    open_row(&mut desk);
+    desk.until("the added identity's page, the line", reads_needs_name);
+    save_name(&mut desk, &old, "Grace");
+    open_row(&mut desk);
+    desk.until("the page again, Replace", reads_replace);
+    assert!(desk.app.close(Duration::from_secs(10)));
+}
+
+/// Identity-key §5.1 and acceptance 21 (Q10, j258), through the window:
+/// the first identity held alone, its card never saved and its key file
+/// absent, on the page Your card opens shows `KeyNoNewKey`, then
+/// `KeyReplaceNeedsName`, and no Replace; a Save of a name closes the
+/// page, and Your card opened again shows Replace. The desktop's root
+/// always says it replaces the first identity (`App::new`), so a client
+/// that does not is not built here: ui-model's and ui-slint's tests and
+/// android-platform's `ViewSide` test hold that case. Mutation (as run):
+/// `set_own_key_needs_name` not called in ui-slint's
+/// `render_replace_block` -- the first wait runs out.
+#[test]
+fn the_first_identity_never_saved_reads_needs_name_until_a_name_is_saved() {
+    let device = Device::new(0);
+    device.script(|s| {
+        s.trust = Some(BTreeMap::new());
+        let mut first = view(&human());
+        first.default = true;
+        s.listed = vec![first];
+    });
+    let roster = device
+        .roster_with(
+            device.open(StoreOptions::default()),
+            Some(human()),
+            Arc::new(identity_key::FilesystemCustody),
+        )
+        .cleaning()
+        .replacing_first();
+    let mut desk = Desk::over(device, roster, human(), 1);
+    open_your_card(&mut desk);
+    desk.until("Your card, the line", reads_needs_name);
+    save_name(&mut desk, &human(), FIRST_NAME);
+    open_your_card(&mut desk);
+    desk.until("Your card again, Replace", reads_replace);
+    assert!(desk.app.close(Duration::from_secs(10)));
+}

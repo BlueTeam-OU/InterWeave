@@ -95,6 +95,14 @@ enum StoreFailed {
     No,
 }
 
+/// Why a send's commit left no row: refused before the store was
+/// written, or the store failed the commit -- which the caller that can
+/// wait answers by degrading ([`TransportClient::commit_send`]).
+enum Unsent {
+    Refused(SendError),
+    StoreFailed,
+}
+
 /// Everything a close was handed, whether it returned it or failed
 /// carrying it: an error never drops what the closer received
 /// (`a_failed_close_hands_back_what_its_error_carries`).
@@ -608,6 +616,10 @@ pub struct TransportClient<B: DataSessionBinding, A: AdminBinding> {
     /// The configuration's channels, the identity's rows, and the joins
     /// and leaves on their way (`joins.rs`).
     channels: Channels,
+    /// TEST BUILDS ONLY: while a file exists at this path, no pending row
+    /// is attempted ([`Self::hold_attempts_while`]).
+    #[cfg(feature = "test-hooks")]
+    attempts_hold: Option<std::path::PathBuf>,
 }
 
 impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
@@ -742,6 +754,8 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
             queue: EventQueue::default(),
             diagnostics: Diagnostics::default(),
             channels,
+            #[cfg(feature = "test-hooks")]
+            attempts_hold: None,
         };
         let mut after = None;
         loop {
@@ -912,14 +926,69 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
     ) -> Result<RowId, SendError> {
         // What every receiver will run on it: an envelope it would discard
         // as malformed is refused here, not reported accepted.
+        let (app_message_id, encoded) = self.checked(envelope)?;
+        self.commit_send(destination, app_message_id, encoded, now)
+            .await
+    }
+
+    /// What every receiver will run on `envelope`, run here: its
+    /// application id and its encoding, or the refusal [`Self::send`]
+    /// answers.
+    fn checked(
+        &self,
+        envelope: &HumanChatV2,
+    ) -> Result<(AppMessageId, interweave_human_chat_protocol::Encoded), SendError> {
         let json = serde_json::to_string(envelope).map_err(|_| SendError::InvalidEnvelope)?;
         HumanChatV2::parse(&json).map_err(|_| SendError::InvalidEnvelope)?;
         let app_message_id = AppMessageId::parse(envelope.app_message_id.clone())
             .map_err(|_| SendError::InvalidEnvelope)?;
         let encoded = encode_outbound(envelope, self.config.max_payload_bytes)
             .map_err(|_| SendError::TooLarge)?;
-        self.commit_send(destination, app_message_id, encoded, now)
-            .await
+        Ok((app_message_id, encoded))
+    }
+
+    /// TEST BUILDS ONLY: [`Self::send`] with no wait, for a hook that
+    /// commits a post where nothing can be awaited (app-core's
+    /// `INTERWEAVE_TEST_LEAVE_RACE`). The row is committed and held as a
+    /// sent one is, so it is attempted and cancelled as any other. A
+    /// store that fails the commit leaves the degrade to the next
+    /// [`Self::tick`], which notices it first.
+    ///
+    /// # Errors
+    /// As [`Self::send`]: no row exists after any of them.
+    #[cfg(feature = "test-hooks")]
+    pub fn send_now(
+        &mut self,
+        destination: Destination,
+        envelope: &HumanChatV2,
+        now: u64,
+    ) -> Result<RowId, SendError> {
+        let (app_message_id, encoded) = self.checked(envelope)?;
+        self.commit_send_now(destination, app_message_id, encoded, now)
+            .map_err(|unsent| match unsent {
+                Unsent::Refused(error) => error,
+                Unsent::StoreFailed => SendError::StorageUnavailable,
+            })
+    }
+
+    /// TEST BUILDS ONLY: while a file exists at `file`, the turns attempt
+    /// no pending row -- neither a first attempt nor a retry -- and do
+    /// all else they do; an attempt already on the wire still lands.
+    /// `None` lifts it. A test makes the file and removes it at the
+    /// moments it chooses (app-core's `INTERWEAVE_TEST_SEND_HOLD_FILE`).
+    #[cfg(feature = "test-hooks")]
+    pub fn hold_attempts_while(&mut self, file: Option<std::path::PathBuf>) {
+        self.attempts_hold = file;
+    }
+
+    /// TEST BUILDS ONLY: whether [`Self::hold_attempts_while`]'s file
+    /// exists now.
+    #[cfg(feature = "test-hooks")]
+    #[must_use]
+    pub fn attempts_held(&self) -> bool {
+        self.attempts_hold
+            .as_deref()
+            .is_some_and(std::path::Path::exists)
     }
 
     /// Send a contact card, the JSON `build_card` made, to one direct
@@ -999,8 +1068,29 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
         encoded: interweave_human_chat_protocol::Encoded,
         now: u64,
     ) -> Result<RowId, SendError> {
-        let media_type =
-            MediaType::parse(encoded.media_type).map_err(|_| SendError::InvalidEnvelope)?;
+        match self.commit_send_now(destination, app_message_id, encoded, now) {
+            Ok(row_id) => Ok(row_id),
+            Err(Unsent::Refused(error)) => Err(error),
+            Err(Unsent::StoreFailed) => {
+                if self.store.health() == StorageHealth::Degraded {
+                    self.enter_degraded(now).await;
+                }
+                Err(SendError::StorageUnavailable)
+            }
+        }
+    }
+
+    /// [`Self::commit_send`] up to its wait: the row committed and held,
+    /// or why not, a failed commit told apart so the caller can degrade.
+    fn commit_send_now(
+        &mut self,
+        destination: Destination,
+        app_message_id: AppMessageId,
+        encoded: interweave_human_chat_protocol::Encoded,
+        now: u64,
+    ) -> Result<RowId, Unsent> {
+        let media_type = MediaType::parse(encoded.media_type)
+            .map_err(|_| Unsent::Refused(SendError::InvalidEnvelope))?;
         let destination = match destination {
             Destination::Direct { peer, endpoint } => {
                 OutboundDestination::Direct(DirectDestination { peer, endpoint })
@@ -1008,7 +1098,7 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
             Destination::Broadcast(channel) => OutboundDestination::Broadcast(channel),
         };
         if !self.allows(&destination) {
-            return Err(SendError::NotConfigured);
+            return Err(Unsent::Refused(SendError::NotConfigured));
         }
         // The person's own send counts toward the peer's endpoints as an
         // inbound does: one that would open a 65th is refused before its
@@ -1020,8 +1110,8 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
         {
             match self.admits_endpoint(peer, endpoint) {
                 Ok(true) => {}
-                Ok(false) => return Err(SendError::EndpointBound),
-                Err(_) => return Err(SendError::StorageUnavailable),
+                Ok(false) => return Err(Unsent::Refused(SendError::EndpointBound)),
+                Err(_) => return Err(Unsent::Refused(SendError::StorageUnavailable)),
             }
         }
         let new = NewOutbound {
@@ -1039,13 +1129,8 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
         let (order, created_at) = (Order::of(&new.destination), new.created_at);
         let row_id = match self.store.commit_pending_outbound(&new) {
             Ok(row_id) => row_id,
-            Err(e) if e.is_duplicate() => return Err(SendError::AlreadyPending),
-            Err(_) => {
-                if self.store.health() == StorageHealth::Degraded {
-                    self.enter_degraded(now).await;
-                }
-                return Err(SendError::StorageUnavailable);
-            }
+            Err(e) if e.is_duplicate() => return Err(Unsent::Refused(SendError::AlreadyPending)),
+            Err(_) => return Err(Unsent::StoreFailed),
         };
         self.rows.insert(
             row_id,
@@ -2153,6 +2238,10 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
     /// the person's attention waits for the person, not the transport,
     /// and is neither a head nor read.
     async fn retry_due(&mut self, now: u64) {
+        #[cfg(feature = "test-hooks")]
+        if self.attempts_held() {
+            return;
+        }
         if !attemptable(&self.rows, &self.flying, now) {
             return;
         }

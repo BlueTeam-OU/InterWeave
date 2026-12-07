@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 
 use interweave_human_store::{HumanStore, StoreOptions};
 use interweave_human_transport_client::ClientConfig;
-use interweave_human_ui_model::{ChannelStanding, ConversationKey};
+use interweave_human_ui_model::{ChannelStanding, ConversationKey, LeaveTold};
 use interweave_local_client_fake::{FakeConfig, FakeEndpoint, FakeNetwork, FakeNode};
 use interweave_test_support::endpoint_keys::endpoint_id;
 use interweave_transport_api::{ChannelId, EndpointId};
@@ -377,12 +377,21 @@ async fn the_65th_join_from_the_command_line_is_refused_by_name() {
 
 // --- channels leave ------------------------------------------------------
 
-/// `channels leave`, `confirm` the count `--confirm leave --pending`
-/// carries, `None` without `--confirm leave`.
-fn leave(channel: &str, confirm: Option<u64>) -> Verb {
+/// `channels leave`, `confirm` the counts `--confirm leave --pending
+/// --may-have-reached` carries, `None` without `--confirm leave`.
+fn leave(channel: &str, confirm: Option<LeaveTold>) -> Verb {
     Verb::ChannelLeave {
         channel: ch(channel),
         confirm,
+    }
+}
+
+/// The counts a confirming run carries: `pending` posts, `may_have_reached`
+/// of them.
+fn told(pending: u64, may_have_reached: u64) -> LeaveTold {
+    LeaveTold {
+        pending,
+        may_have_reached,
     }
 }
 
@@ -490,7 +499,7 @@ async fn leave_with_confirm_cancels_the_pending_posts_and_says_how_many() {
         "--confirm leave --pending 2",
         "{out}"
     );
-    let (out, left) = run(&mut s, leave("news", Some(3)), false).await;
+    let (out, left) = run(&mut s, leave("news", Some(told(3, 0))), false).await;
     left.expect("left");
     assert_eq!(
         out,
@@ -512,16 +521,17 @@ async fn a_leave_whose_recount_is_higher_than_confirmed_is_refused_and_changes_n
     let (_a, b) = FakeNetwork::pair(node(&[human()]), node(&[human()]));
     let dir = joined_news();
     let mut s = with_posts(&b, dir.path(), 2).await;
-    let (out, refused) = run(&mut s, leave("news", Some(1)), false).await;
+    let (out, refused) = run(&mut s, leave("news", Some(told(1, 0))), false).await;
     assert!(matches!(refused, Err(Failure::Refused(_))), "{refused:?}");
     assert_eq!(
         out,
         format!(
-            "more-pending #news as {} pending 2 confirmed 1\n",
+            "more-pending #news as {} pending 2 may-have-reached 0 confirmed 1 \
+             may-have-reached 0\n",
             human().as_str()
         )
     );
-    let (out, _) = run(&mut s, leave("news", Some(1)), true).await;
+    let (out, _) = run(&mut s, leave("news", Some(told(1, 0))), true).await;
     let line = &lines(&out)[0];
     assert_eq!(
         (&line["ending"], &line["pending"], &line["confirmed"]),
@@ -529,6 +539,109 @@ async fn a_leave_whose_recount_is_higher_than_confirmed_is_refused_and_changes_n
             &Value::from("more-pending"),
             &Value::from(2),
             &Value::from(1)
+        ),
+        "{out}"
+    );
+    s.close().await;
+    assert_eq!(pending(dir.path()), 2, "none cancelled");
+    assert_eq!(joined(dir.path(), &human()), vec![ch("news")], "kept");
+}
+
+/// A run over the store in `dir` with two posts to `#news` pending, the
+/// first attempted before the run starts -- as a run whose send went out
+/// and was not answered leaves it -- so it may have reached the channel.
+async fn with_one_attempted(node: &FakeNode, dir: &Path) -> Session<FakeNode, FakeNode> {
+    with_posts(node, dir, 2).await.close().await;
+    let mut held = store(dir, &human());
+    let first = held.pending_outbound().expect("the pending rows")[0].row_id;
+    held.record_attempt(first, 1).expect("an attempt");
+    drop(held);
+    with_posts(node, dir, 0).await
+}
+
+/// STATE.md, A 2026-12-07: the listing prints both counts and the flags
+/// that carry both; a confirming run carrying both leaves, and both
+/// posts, the attempted one too, are gone with the stored join.
+/// Mutation: `--may-have-reached` left out of the flags printed -- the
+/// flags read `--pending 2` alone.
+#[tokio::test(flavor = "multi_thread")]
+async fn leave_confirming_both_counts_cancels_the_attempted_post_too() {
+    let (_a, b) = FakeNetwork::pair(node(&[human()]), node(&[human()]));
+    let dir = joined_news();
+    let mut s = with_one_attempted(&b, dir.path()).await;
+    let (out, _) = run(&mut s, leave("news", None), false).await;
+    assert!(
+        out.contains("cancels 2 waiting to be sent, 1 of which may already have arrived"),
+        "{out}"
+    );
+    assert!(
+        out.ends_with("to leave, add: --confirm leave --pending 2 --may-have-reached 1\n"),
+        "{out}"
+    );
+    let (out, _) = run(&mut s, leave("news", None), true).await;
+    let line = &lines(&out)[0];
+    assert_eq!(
+        (
+            &line["pending"],
+            &line["may_have_reached"],
+            &line["confirm"]
+        ),
+        (
+            &Value::from(2),
+            &Value::from(1),
+            &Value::from("--confirm leave --pending 2 --may-have-reached 1")
+        ),
+        "{out}"
+    );
+    let (out, left) = run(&mut s, leave("news", Some(told(2, 1))), false).await;
+    left.expect("left");
+    assert_eq!(
+        out,
+        format!("left #news as {}\ncancelled 2\n", human().as_str())
+    );
+    s.close().await;
+    assert_eq!(pending(dir.path()), 0, "cancelled in the transaction");
+    assert!(joined(dir.path(), &human()).is_empty(), "the row is gone");
+}
+
+/// STATE.md, A 2026-12-07: the confirming run is refused where the
+/// recount is higher "in the posts that hold an attempt", the total no
+/// higher. Two posts wait, one of which may have reached; the run
+/// confirmed two and none of them as such: `more-pending` with both
+/// recounts and both counts confirmed, exit 1, nothing cancelled and the
+/// stored join kept. Mutation: the pre-check comparing the total alone --
+/// the dialog's own counts are carried and both posts are cancelled.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_leave_whose_recount_is_higher_only_in_may_have_reached_is_refused() {
+    let (_a, b) = FakeNetwork::pair(node(&[human()]), node(&[human()]));
+    let dir = joined_news();
+    let mut s = with_one_attempted(&b, dir.path()).await;
+    let (out, refused) = run(&mut s, leave("news", Some(told(2, 0))), false).await;
+    assert!(matches!(refused, Err(Failure::Refused(_))), "{refused:?}");
+    assert_eq!(
+        out,
+        format!(
+            "more-pending #news as {} pending 2 may-have-reached 1 confirmed 2 \
+             may-have-reached 0\n",
+            human().as_str()
+        )
+    );
+    let (out, _) = run(&mut s, leave("news", Some(told(2, 0))), true).await;
+    let line = &lines(&out)[0];
+    assert_eq!(
+        (
+            &line["ending"],
+            &line["pending"],
+            &line["may_have_reached"],
+            &line["confirmed"],
+            &line["confirmed_may_have_reached"]
+        ),
+        (
+            &Value::from("more-pending"),
+            &Value::from(2),
+            &Value::from(1),
+            &Value::from(2),
+            &Value::from(0)
         ),
         "{out}"
     );
@@ -547,7 +660,7 @@ async fn leave_with_confirm_deletes_the_stored_join_and_opens_no_session() {
     let (_a, b) = FakeNetwork::pair(node(&[human()]), node(&[human()]));
     let dir = joined_news();
     let mut s = with_posts(&b, dir.path(), 0).await;
-    let (out, left) = run(&mut s, leave("news", Some(0)), false).await;
+    let (out, left) = run(&mut s, leave("news", Some(told(0, 0))), false).await;
     left.expect("left");
     assert_eq!(
         out,
@@ -577,10 +690,10 @@ async fn the_configurations_channel_and_one_not_joined_are_refused_by_name() {
         .expect("a row");
     let mut s = session(&b, dir.path(), &human(), vec![ch("room")]);
     let me = human();
-    let (out, settings) = run(&mut s, leave("room", Some(0)), false).await;
+    let (out, settings) = run(&mut s, leave("room", Some(told(0, 0))), false).await;
     assert!(matches!(settings, Err(Failure::Refused(_))), "{settings:?}");
     assert_eq!(out, format!("settings #room as {}\n", me.as_str()));
-    let (out, none) = run(&mut s, leave("other", Some(0)), true).await;
+    let (out, none) = run(&mut s, leave("other", Some(told(0, 0))), true).await;
     assert!(matches!(none, Err(Failure::Refused(_))), "{none:?}");
     assert_eq!(lines(&out)[0]["ending"], "not-joined", "{out}");
     s.close().await;
