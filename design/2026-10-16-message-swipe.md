@@ -655,9 +655,11 @@ passed.
    - with a reachable peer and an attempt held in flight (a test build
      or a slowed link), a drag left shows "Sending canceled, may have
      reached the peer". If no device run can hold an attempt in flight,
-     the transport-client tests of the facade show that the cancel
-     says it may have reached (`a_cancel_after_an_unconfirmed_attempt_says_it_may_have_reached`),
-     and the ui-slint tests of the snackbar's text show the words
+     two tests show it instead. The transport-client test of the
+     facade shows that such a cancel is reported as one that may have
+     reached the peer
+     (`a_cancel_after_an_unconfirmed_attempt_says_it_may_have_reached`),
+     and the ui-slint test of the snackbar's text shows the words
      (`a_cancels_snackbar_says_whether_it_may_have_reached_the_peer`).
    - the same on a post in a channel's conversation shows "Sending
      canceled, may have reached the channel", never "the peer" (§9, a
