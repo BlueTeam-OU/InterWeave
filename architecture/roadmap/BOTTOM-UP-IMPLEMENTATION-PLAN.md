@@ -10369,7 +10369,8 @@ Replace shows" is passed by no run on the phone, for the first
 identity or an added one. Whether a first identity on the desktop can
 stand without a card was not read for this note.
 (Overtaken for what the design says, and for both of the two
-questions, by #835 and #853; the note of 2026-12-07 below.)
+questions, by #835 and #853; for what that page says of a saved name,
+by #857; the note of 2026-12-07 below and its mark.)
 
 *Not proved by these,* by #851's own account: any text a person reads,
 the dialog and the progress line being traced by focus key and not
@@ -10452,6 +10453,22 @@ it.
   its block (`KeyNoNewKey`, or Try again for "temporarily unusable")
   and nothing that says a saved name brings Replace. The
   build is asked of rust-ui-dev by REQUEST as this note is written.
+  (Overtaken by #857, rust-ui-dev-02's j232, on `main` at 95e5961d9.
+  The model carries the line where Replace would be offered and the
+  card has no name (d8a52658c,
+  `crates/human/ui-model/src/identity_replace.rs`); the view the
+  desktop and the APK share draws it as text and no Tab stop
+  (51c6a5000, `a_nameless_card_reads_that_a_saved_name_brings_replace`);
+  the desktop reads it through the window and reads Replace after a
+  Save of a name, for an added identity and for the first (dd23aafd0,
+  `apps/human-desktop/tests/replacing.rs`); on Android's root, which
+  #851 made say that it replaces the first identity, a host case
+  holds that every model made carries the line (8b2511eb3, a test and
+  no other change,
+  `every_model_made_says_a_saved_name_brings_replace_on_a_nameless_card`).
+  On Android that is the host case and the shared view's draw, and no
+  phone's run. The text is still the design's proposed one. Read by
+  this mark's writer on `main` at 95e5961d9; nothing was run for it.)
 
 *Still owed, of that paragraph:* the build of `KeyReplaceNeedsName` on
 the desktop and on Android; a run of "after a Save of a name, Replace
@@ -10460,6 +10477,11 @@ neither pull request changes; whether a first identity on the desktop
 can stand without a card, still unread. In the note of 2026-12-06
 (iii)'s owed list, "the first identity with no card" now reads as
 these three.
+(Overtaken for the first of the three by #857, as the mark above
+says. The other two stand: no phone has run "after a Save of a name,
+Replace shows", and the desktop's case of the first identity sets its
+state up over a scripted device, which does not say whether a start
+of the desktop app can leave a first identity without a card.)
 
 ### Record
 
