@@ -256,11 +256,38 @@ pub struct LeaveCounts {
     /// Its kept posts, which stay.
     pub kept: u64,
     /// The identity's posts waiting to be sent to it, which the Leave
-    /// cancels: the count the confirm carries ([`ChannelAct::Leave`]).
+    /// cancels: the total the confirm carries ([`ChannelAct::Leave`]).
     pub pending: u64,
     /// Of `pending`, those an attempt of which may have reached the
     /// channel: never said to be unsent (STATE.md, A 2026-12-05;
     /// `each_count_line_shows_only_when_not_zero`).
+    pub may_have_reached: u64,
+}
+
+impl LeaveCounts {
+    /// The two counts the dialog's pending lines tell, as they render:
+    /// the posts not sent are `pending - may_have_reached`, so a
+    /// `may_have_reached` above `pending` is told as `pending`
+    /// (`the_leave_carries_the_two_counts_the_dialog_tells`).
+    #[must_use]
+    pub fn told(&self) -> LeaveTold {
+        LeaveTold {
+            pending: self.pending,
+            may_have_reached: self.may_have_reached.min(self.pending),
+        }
+    }
+}
+
+/// The two counts a Leave's dialog told the person, which the Leave
+/// carries and its recount holds the person to: more posts in all, or more
+/// of them holding an attempt, refuses it with nothing changed (STATE.md,
+/// A 2026-12-07).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct LeaveTold {
+    /// The pending posts, in all.
+    pub pending: u64,
+    /// Of `pending`, those told as posts an attempt of which may have
+    /// reached the channel.
     pub may_have_reached: u64,
 }
 
@@ -289,11 +316,13 @@ pub enum LeaveEnding {
     },
     /// Nothing was changed: the store refused or the act was taken up past
     /// its bound. `LeaveFailed`, with Try again leaving again with the
-    /// count the person was told.
+    /// counts the person was told.
     Failed,
     /// Nothing was changed: more posts were pending than the person was
-    /// told of. `LeaveFailed`, with Try again counting again, so the
-    /// person is told the new count before anything is cancelled
+    /// told of, or more of them held an attempt than were told as posts
+    /// that may have reached the channel. `LeaveFailed`, with Try again
+    /// counting again, so the person is told the new counts before
+    /// anything is cancelled
     /// (`a_leave_refused_for_more_pending_counts_again_on_try_again`).
     MorePending,
 }
@@ -349,10 +378,10 @@ pub enum ChannelAct {
     Leave {
         /// The channel.
         channel: ChannelId,
-        /// The pending posts the person was told of: a recount above it
-        /// refuses the Leave with nothing changed (STATE.md, A
-        /// 2026-12-05).
-        told_pending: u64,
+        /// The two counts of pending posts the person was told of
+        /// ([`LeaveCounts::told`]): a recount above either refuses the
+        /// Leave with nothing changed (STATE.md, A 2026-12-07).
+        told: LeaveTold,
     },
 }
 
@@ -583,12 +612,12 @@ pub(crate) struct Channels {
     dialog: Option<Dialog>,
     /// The Leave whose counts are asked.
     counting: Option<ChannelId>,
-    /// The Leave being carried out, with the pending count it carries.
-    leaving: Option<(ChannelId, u64)>,
-    /// `LeaveFailed`'s Try again: the channel, and the pending count the
-    /// person was told, `None` where no dialog opened, so that Try again
-    /// counts again.
-    snack_retry: Option<(ChannelId, Option<u64>)>,
+    /// The Leave being carried out, with the counts it carries.
+    leaving: Option<(ChannelId, LeaveTold)>,
+    /// `LeaveFailed`'s Try again: the channel, and the counts the person
+    /// was told, `None` where no dialog opened or the recount was higher,
+    /// so that Try again counts again.
+    snack_retry: Option<(ChannelId, Option<LeaveTold>)>,
     /// The posts a Leave cancelled that may have reached the channel,
     /// shown while its snackbar is up.
     snack_holds: Vec<ItemKey>,
@@ -909,12 +938,9 @@ impl Channels {
                 if let Some(d) = self.dialog.as_mut().filter(|d| !d.running) {
                     // F12: focus stays on Leave, so none is asked.
                     d.running = true;
-                    let (channel, told_pending) = (d.channel.clone(), d.counts.pending);
-                    self.leaving = Some((channel.clone(), told_pending));
-                    return vec![ChannelAct::Leave {
-                        channel,
-                        told_pending,
-                    }];
+                    let (channel, told) = (d.channel.clone(), d.counts.told());
+                    self.leaving = Some((channel.clone(), told));
+                    return vec![ChannelAct::Leave { channel, told }];
                 }
             }
             ChannelsInput::SnackbarTryAgain(id) => {
@@ -924,14 +950,11 @@ impl Channels {
                 {
                     self.close_snack();
                     // Leave again with no second dialog, carrying the
-                    // count the person was told; where no dialog could
+                    // counts the person was told; where no dialog could
                     // open, the counts are asked again.
-                    if let Some(told_pending) = told {
-                        self.leaving = Some((channel.clone(), told_pending));
-                        return vec![ChannelAct::Leave {
-                            channel,
-                            told_pending,
-                        }];
+                    if let Some(told) = told {
+                        self.leaving = Some((channel.clone(), told));
+                        return vec![ChannelAct::Leave { channel, told }];
                     }
                     self.counting = Some(channel.clone());
                     return vec![ChannelAct::CountLeave(channel)];
@@ -1164,9 +1187,11 @@ impl Channels {
         // A post whose attempt may have reached the channel is never said
         // to be unsent: it has its own line (STATE.md, A 2026-12-05;
         // `each_count_line_shows_only_when_not_zero`).
-        let maybe = c.may_have_reached.min(c.pending);
+        // What the Leave carries is what these two lines say.
+        let told = c.told();
+        let maybe = told.may_have_reached;
         lines.extend(counted(
-            c.pending - maybe,
+            told.pending - maybe,
             UiText::LeavePendingOne,
             UiText::LeavePendingOther,
         ));
@@ -1227,7 +1252,7 @@ impl Channels {
     }
 
     /// `LeaveFailed`, with Try again; focus on the overflow button (F13).
-    fn leave_failed(&mut self, channel: &ChannelId, told: Option<u64>) {
+    fn leave_failed(&mut self, channel: &ChannelId, told: Option<LeaveTold>) {
         self.dialog = None;
         self.show_snackbar(
             Said::of(UiText::LeaveFailed).with("channel", drawn_channel(channel)),
@@ -1292,7 +1317,7 @@ impl Channels {
                 );
             }
             LeaveEnding::Failed => self.leave_failed(channel, told),
-            // The told count is stale: Try again asks for the counts.
+            // The told counts are stale: Try again asks for the counts.
             LeaveEnding::MorePending => self.leave_failed(channel, None),
         }
     }

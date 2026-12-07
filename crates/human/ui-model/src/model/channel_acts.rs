@@ -142,7 +142,7 @@ mod tests {
 
     use crate::channels::{
         CancelledPost, ChannelAct, ChannelFocus, ChannelStanding, ChannelsInput, JOIN_CAP,
-        JoinControl, JoinOutcome, JoinRefusalView, LEFT_CAP, LeaveCounts, LeaveEnding,
+        JoinControl, JoinOutcome, JoinRefusalView, LEFT_CAP, LeaveCounts, LeaveEnding, LeaveTold,
     };
     use crate::identities::{IdentityKey, IdentityState, Said};
     use crate::labels::{LabelKey, UiText};
@@ -734,8 +734,8 @@ mod tests {
         assert_eq!(reads(&model), [UiText::LeaveReadGoLater]);
     }
 
-    /// Design §7.2, F12: the confirm carries the pending count the person
-    /// was told; while Leave runs, Leave is named `Leaving` with its
+    /// Design §7.2, F12: the confirm carries the two pending counts the
+    /// person was told; while Leave runs, Leave is named `Leaving` with its
     /// progress, Cancel is disabled and out of the tab order, and nothing
     /// closes the dialog or starts a second Leave. Mutation: Cancel
     /// closing a running dialog.
@@ -745,13 +745,17 @@ mod tests {
         model.channels_listed(vec![(id("x"), 1)], Vec::new());
         let counts = LeaveCounts {
             pending: 2,
+            may_have_reached: 1,
             ..LeaveCounts::default()
         };
         assert_eq!(
             confirmed(&mut model, "x", counts),
             vec![ChannelAct::Leave {
                 channel: id("x"),
-                told_pending: 2
+                told: LeaveTold {
+                    pending: 2,
+                    may_have_reached: 1
+                }
             }]
         );
         let asked = focus(&model).0;
@@ -832,7 +836,7 @@ mod tests {
 
     /// Design §7.3, F13, F10: a Leave the root refused closes the dialog
     /// and changes nothing; `LeaveFailed`'s Try again runs Leave again
-    /// with the count the person was told and no second dialog; done, it
+    /// with the counts the person was told and no second dialog; done, it
     /// lands as from the dialog. A closed snackbar's Try again does
     /// nothing. Mutation: Try again opening the dialog again.
     #[test]
@@ -841,6 +845,7 @@ mod tests {
         model.channels_listed(vec![(id("x"), 1)], Vec::new());
         let counts = LeaveCounts {
             pending: 2,
+            may_have_reached: 1,
             ..LeaveCounts::default()
         };
         confirmed(&mut model, "x", counts);
@@ -862,8 +867,12 @@ mod tests {
             input(&mut model, ChannelsInput::SnackbarTryAgain(snack.id)),
             vec![ChannelAct::Leave {
                 channel: id("x"),
-                told_pending: 2
-            }]
+                told: LeaveTold {
+                    pending: 2,
+                    may_have_reached: 1
+                }
+            }],
+            "both told counts resent"
         );
         assert_eq!(model.leave_dialog(), None, "no second dialog");
         assert_eq!(model.channel_snackbar(), None);
@@ -884,17 +893,19 @@ mod tests {
         assert!(input(&mut closed, ChannelsInput::SnackbarTryAgain(id_closed)).is_empty());
     }
 
-    /// STATE.md A 2026-12-05: a Leave refused because more posts were
-    /// pending than the person was told of changes nothing, and its Try
-    /// again counts again rather than resending the stale count; the new
-    /// count opens the dialog. Mutation: `MorePending` mapped as `Failed`
-    /// -- Try again resends `told_pending: 2`.
+    /// STATE.md A 2026-12-05, A 2026-12-07: a Leave refused because more
+    /// posts were pending, or more held an attempt, than the person was
+    /// told of changes nothing, and its Try again counts again rather than
+    /// resending the stale counts; the new
+    /// counts open the dialog. Mutation: `MorePending` mapped as `Failed`
+    /// -- Try again resends the told counts `2` and `1`.
     #[test]
     fn a_leave_refused_for_more_pending_counts_again_on_try_again() {
         let mut model = UiModel::new();
         model.channels_listed(vec![(id("x"), 1)], Vec::new());
         let counts = LeaveCounts {
             pending: 2,
+            may_have_reached: 1,
             ..LeaveCounts::default()
         };
         confirmed(&mut model, "x", counts);
@@ -914,7 +925,8 @@ mod tests {
         model.leave_counted(
             &id("x"),
             Some(LeaveCounts {
-                pending: 3,
+                pending: 2,
+                may_have_reached: 2,
                 ..LeaveCounts::default()
             }),
         );
@@ -923,9 +935,67 @@ mod tests {
             input(&mut model, ChannelsInput::ConfirmLeave),
             vec![ChannelAct::Leave {
                 channel: id("x"),
-                told_pending: 3
-            }]
+                told: LeaveTold {
+                    pending: 2,
+                    may_have_reached: 2
+                }
+            }],
+            "the recounted two, the total unchanged"
         );
+    }
+
+    /// STATE.md A 2026-12-07: the Leave carries the two counts exactly as
+    /// the dialog's two pending lines say them -- the posts not sent and,
+    /// apart, those that may have reached -- a `may_have_reached` above
+    /// the total told as the total, as the line renders it. Mutations: the
+    /// second count carried as `0` -- the first case carries 0 of 1; as
+    /// `pending` -- the first carries 3 of 1; `may_have_reached` carried
+    /// unclamped -- the second carries 5 of 2.
+    #[test]
+    fn the_leave_carries_the_two_counts_the_dialog_tells() {
+        for (counts, lines, told) in [
+            (
+                LeaveCounts {
+                    pending: 3,
+                    may_have_reached: 1,
+                    ..LeaveCounts::default()
+                },
+                vec![
+                    counted(UiText::LeavePendingOther, 2),
+                    counted(UiText::LeavePendingMayHaveReachedOne, 1),
+                ],
+                LeaveTold {
+                    pending: 3,
+                    may_have_reached: 1,
+                },
+            ),
+            (
+                LeaveCounts {
+                    pending: 2,
+                    may_have_reached: 5,
+                    ..LeaveCounts::default()
+                },
+                vec![counted(UiText::LeavePendingMayHaveReachedOther, 2)],
+                LeaveTold {
+                    pending: 2,
+                    may_have_reached: 2,
+                },
+            ),
+        ] {
+            let mut model = UiModel::new();
+            model.channels_listed(vec![(id("x"), 1)], Vec::new());
+            input(&mut model, ChannelsInput::OpenLeave(id("x")));
+            model.leave_counted(&id("x"), Some(counts));
+            assert_eq!(dialog_lines(&model)[1..], lines, "{counts:?}");
+            assert_eq!(
+                input(&mut model, ChannelsInput::ConfirmLeave),
+                vec![ChannelAct::Leave {
+                    channel: id("x"),
+                    told
+                }],
+                "{counts:?}"
+            );
+        }
     }
 
     /// STATE.md A 2026-12-05: counts that cannot be read open no dialog;
