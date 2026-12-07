@@ -46,7 +46,7 @@ What part 2 adds and changes (§10): added `KeyReplace`,
 `KeyReplaceUnfinished`, `KeyReplaceTrustFull`, `KeyReplaceTrustFullRemove`,
 `KeyReplaceTrustFullOutside`, `KeyReplaceTrustFullInherited`, `KeyReplaceFinish`,
 `KeyReplaceFinishTitle`, `KeyReplaceUnknown`, `KeyReplaceNewKeyMissing`, `KeyReplaceOpenNew`,
-`KeyReplaceNewRemove`, `KeyReplaceNewUnknown`, `KeyReplaceRefused`, `KeyReplaceNeedsName`, `KeyShareAgainDone`; brought back changed: `KeyShareAgainTitle`; reused
+`KeyReplaceNewRemove`, `KeyReplaceNewUnknown`, `KeyReplaceRefused`, `KeyReplaceNeedsName`, `KeyCannotShareOff`, `KeyShareAgainDone`; brought back changed: `KeyShareAgainTitle`; reused
 unchanged from `design/2026-11-04-identities.md` §7: `IdentityRemoveLoses`,
 `IdentityRemoveKey`, `IdentityRemoveMayHaveReached`,
 `IdentityRemoveOthersKeep`. The other retired keys stay retired.
@@ -187,6 +187,28 @@ Every reason line is followed by the same consequence line,
 `KeyCannotShare`: messages are not affected, and its card cannot be
 shared; it names no time when the key works again, since for most
 kinds it never does.
+
+While the identity is off (cards §5.2's Turn off, a replacement's
+step 5, or the configuration; cards §5.7.6), the consequence line is
+`KeyCannotShareOff` instead (2026-12-07, j265): the identity cannot
+send or receive because it is off, and its card cannot be shared.
+`KeyCannotShare`'s "You can still send and receive messages" is false
+there (found in the desktop run of acceptance 47, on a replaced first
+identity), and a person who reads only that the key blocks sharing,
+on an identity that sends nothing, is left to guess why (Nielsen's
+heuristic 1, visibility of system status). The line says that the
+identity is off, not the key, is why nothing is sent, and does not
+name Turn on, which the overflow offers where it applies (cards
+§5.2). Wherever this note places `KeyCannotShare` on §4.1's block, in
+the text, in §8's table and in §9's checks, `KeyCannotShareOff` stands
+in its place while the identity is off, in the same position and read
+in the same order. The page shows the line for the state the identity
+is in when the block is drawn, and draws it again when a Turn off or a
+Turn on ends while the page is open; the line is text, not a stop of
+its own, and the change takes no focus and is not announced:
+`ConfirmIdentityOff` or `ConfirmIdentityOn` announces the change. The
+share sheet's `KeyCannotShareHere` (§4.3) names no message and is the
+same in both states.
 
 For every kind but "temporarily unusable" and "key folder not safe",
 whose Try again can still open the key, `KeyNoNewKey` follows
@@ -2483,6 +2505,14 @@ blocked.
     `IdentityNotInFront` and `KeyReplacedBy` with each name alone.
     The other lines identities §6.1 lists use the same rule; this item
     runs it on the three that item 47's run met, and not on the others.
+    (b) An identity that is off: on the first identity's page in (a),
+    the block shows `KeyCannotShareOff` where `KeyCannotShare` would
+    be, and no `KeyCannotShare`. Turn on chosen with the page open:
+    `KeyCannotShare` in its place, focus where it was (on the
+    overflow button), the screen reader reading `ConfirmIdentityOn`
+    and not the changed line (desktop); Turn off chosen: back to
+    `KeyCannotShareOff`. Item 47(c)'s page, which shows Replace on
+    the identity off, shows `KeyCannotShareOff` too.
     Waits for the first identity's replacement (§9's preamble).
 
 ## 10. Strings
@@ -2524,6 +2554,7 @@ count.
 | `KeyNotNow` | InterWeave could not use this identity's key. The problem may be temporary. Try again. | a platform error; must suggest trying again, not a loss |
 | `KeyMissing` | This identity's key is missing from this device. | a lost file (§7); must not suggest the person deleted it |
 | `KeyCannotShare` | You can still send and receive messages, but you cannot share this card. | after every reason; must say what is blocked and what is not, and name no time when the key works again, since for most kinds it never does (until 2026-11-23: "...until the key can be used.") |
+| `KeyCannotShareOff` | *proposed:* This identity is off, so it cannot send or receive messages. You cannot share this card. | §3, §4.1, in `KeyCannotShare`'s place while the identity is off (2026-12-07, j265); must say that the identity cannot send or receive because it is off, not because of the key, and that the card cannot be shared; names no time when the key works again, as `KeyCannotShare`; does not name Turn on |
 | `KeyMakeNew` | *retired* Make a new key | §4.1 action |
 | `KeyStateRow` | Key cannot be used | §4.2 row line |
 | `KeyNoNewKey` | InterWeave cannot give this identity a new key. | §3, §4.1, after `KeyCannotShare`, for every kind but `KeyNotNow` and `KeyDirUnsafe`; must say no new key can be made for this identity, so the person does not look for one; must not promise a later version, blame the person, or name an implementation term (EndpointId, derived); never in the share sheet (§4.3) |
