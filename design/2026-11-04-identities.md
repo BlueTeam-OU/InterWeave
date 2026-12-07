@@ -2936,11 +2936,12 @@ are on `main` (§1), so no case waits on one.
     chosen one, and then Move is pressed: nothing moves, the contact
     keeps both routes, and `MoveRouteNotMoved` shows. With
     `MoveRouteNotMoved` showing, opening the Contacts list and then the
-    contact page leaves it shown; switching identity closes it, and so
-    does leaving the Contacts list and contact pages. Move's Undo, with the store degraded
-    before Undo, leaves the route at the moved-to contact, closes the
-    snackbar, shows the storage notice, and a desktop screen reader
-    announces the refusal.
+    contact page leaves the snackbar shown; switching identity closes
+    it, and going to a page other than the Contacts list or a contact
+    page closes it too. Move's Undo, with the store degraded before Undo,
+    leaves the route at the moved-to contact, closes the snackbar, shows
+    the storage notice, and a desktop screen reader announces the
+    refusal.
 19. Remove from this contact: the route and its recorded key leave the
     contact, the conversation stays titled by the short PeerId, trust is
     unchanged, and the snackbar says so when the identity's trust list
