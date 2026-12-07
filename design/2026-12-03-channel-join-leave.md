@@ -1042,12 +1042,13 @@ observable on the running build, on the desktop and on Android.
    Leave (`human-client-android.md`, A 2026-10-27). There they need a
    test build that also stops every attempt from a moment the test
    chooses, while the service is still running: in the first and third
-   runs, before the first post is sent; in the fourth, after the counted
-   post is sent. Those runs are blocked until such a build exists, and
+   runs, from before the run's first post is written, so that no post
+   of the run is ever attempted; in the fourth, after the counted post
+   is sent. Those runs are blocked until such a build exists, and
    naming that build is also rust-ui-dev-02's task.
    In those Android runs B's session stays held, so the session's leave
-   follows the delete (§7.3); in the desktop runs it is held only in
-   the fourth. The person sees the same on both platforms: the dialog
+   follows the delete (§7.3); in the desktop runs it is held only
+   where the daemon is running, the second and the fourth. The person sees the same on both platforms: the dialog
    closes, and `ConfirmLeft` or `LeaveFailedMorePending` shows when the
    delete commits or is refused.
 9e. A pending post that may have reached the channel: with one post
