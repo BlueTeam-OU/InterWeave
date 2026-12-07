@@ -514,7 +514,10 @@ Leave opens a dialog. It does not leave at once with an undo:
     The two counts never overlap. The Leave carries both, and the store
     counts both again at the write (§7.2, "While Leave runs"). The
     build does not check the second count yet (acceptance 9d, third
-    run).
+    run). Nor does the build yet count a post whose only attempt is
+    known not to have left under `LeavePendingMayHaveReached` while
+    the process that made the attempt runs (acceptance 9e, second
+    pass).
   - **Where the pending posts cannot be counted** when the dialog is
     about to open, the dialog does not open, and the Leave is refused
     with nothing changed (STATE.md, A 2026-12-05): §7.3, "Leave
@@ -1049,14 +1052,22 @@ observable on the running build, on the desktop and on Android.
    post's row shows `Sending` or `NeedsAttention`: the dialog shows
    the post under `LeavePendingMayHaveReached`, as in the first pass,
    never under `LeavePending`, both before and after a restart of the
-   app's process (§7.2, the named cost). No person can set this pass
-   up on the running build: a post to a channel no peer has joined
-   is published, not kept pending (`PUBSUB.md` §Publish result), so
-   the pass needs a test build whose hook makes the post's attempt
-   fail with an error that says it did not leave. Naming that hook
-   is rust-ui-dev-02's task. Until it exists, the second pass is
-   blocked, not failed, and the store's tests of the two counts show
-   its answer.
+   app's process (§7.2, the named cost). A post to a channel that no
+   peer has joined does not set this pass up: the build publishes it
+   and does not keep it pending. The pass is set up on the desktop:
+   the profile's `transport.limits.max_payload_bytes` is set to its
+   lowest value, 1,024, and a post longer than that is sent. The
+   client's own limit stays at the contract's ceiling, so the attempt
+   is made, the transport refuses it as too large before it leaves,
+   and the row shows `NeedsAttention`. Today the build counts such a
+   post under `LeavePending` before the restart (the dialog's count
+   reads the row's status, not whether the post holds an attempt), so
+   that half of the pass fails until §7.2's rule is built; building
+   it is rust-ui-dev-02's task. After the restart, the app-core tests
+   `leave_cancels_the_pending_posts_in_the_facade_too` and
+   `the_leave_counts_are_read_beside_more_than_a_page_of_other_pending_rows`
+   show a post attempted before this process counted under
+   `LeavePendingMayHaveReached`.
 9f. The "Leave failed" snackbar: with nothing pressed, it closes at its
    timeout, and when its Try again had focus, focus then goes to the
    conversation's overflow button. After it closes, Leave channel in
