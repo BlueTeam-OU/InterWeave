@@ -29,9 +29,9 @@
 //! a Leave held past its bound (`apps/human-desktop/tests/channels.rs`
 //! holds it headless), the 65th Join (app-core's
 //! `the_65th_join_is_refused_before_the_session_is_asked` and the command
-//! line's `apps/human-cli/tests/process.rs`), a post whose attempt
-//! may have reached the channel at a Leave, Android, a screen reader's own
-//! reading.
+//! line's `apps/human-cli/tests/process.rs`), a post that did reach a
+//! peer before its Leave (the Leave case here holds an attempt refused
+//! before it left), Android, a screen reader's own reading.
 
 use std::collections::BTreeSet;
 use std::process::{Command, Output, Stdio};
