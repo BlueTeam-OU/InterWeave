@@ -2934,7 +2934,10 @@ are on `main` (§1), so no case waits on one.
     confirmation shown with `MoveRouteLast`, the command line's Move
     puts under that contact a route from a contact other than the
     chosen one, and then Move is pressed: nothing moves, the contact
-    keeps both routes, and `MoveRouteNotMoved` shows. Move's Undo, with the store degraded
+    keeps both routes, and `MoveRouteNotMoved` shows. With
+    `MoveRouteNotMoved` showing, opening the Contacts list and then the
+    contact page leaves it shown; switching identity closes it, and so
+    does leaving the Contacts list and contact pages. Move's Undo, with the store degraded
     before Undo, leaves the route at the moved-to contact, closes the
     snackbar, shows the storage notice, and a desktop screen reader
     announces the refusal.
