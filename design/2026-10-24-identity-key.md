@@ -46,7 +46,7 @@ What part 2 adds and changes (§10): added `KeyReplace`,
 `KeyReplaceUnfinished`, `KeyReplaceTrustFull`, `KeyReplaceTrustFullRemove`,
 `KeyReplaceTrustFullOutside`, `KeyReplaceTrustFullInherited`, `KeyReplaceFinish`,
 `KeyReplaceFinishTitle`, `KeyReplaceUnknown`, `KeyReplaceNewKeyMissing`, `KeyReplaceOpenNew`,
-`KeyReplaceNewRemove`, `KeyReplaceNewUnknown`, `KeyReplaceRefused`, `KeyReplaceNeedsName`, `KeyCannotShareOff`, `KeyShareAgainDone`; brought back changed: `KeyShareAgainTitle`; reused
+`KeyReplaceNewRemove`, `KeyReplaceNewUnknown`, `KeyReplaceRefused`, `KeyReplaceNeedsName`, `KeyReplaceStaysOff`, `KeyCannotShareOff`, `KeyShareAgainDone`; brought back changed: `KeyShareAgainTitle`; reused
 unchanged from `design/2026-11-04-identities.md` §7: `IdentityRemoveLoses`,
 `IdentityRemoveKey`, `IdentityRemoveMayHaveReached`,
 `IdentityRemoveOthersKeep`. The other retired keys stay retired.
@@ -430,8 +430,8 @@ dialog; on Android `AlertDialog`'s placement). In order:
   It says nothing of what becomes of messages sent to {identity}:
   that differs by case, and the case's own line says it (an added
   identity's Remove list, "People who write to {identity} will no
-  longer reach you"; the first identity's `KeyReplaceTurnsOff`, "while
-  it is off"), since a first identity turned on again receives them
+  longer reach you"; the first identity's `KeyReplaceTurnsOff` or
+  `KeyReplaceStaysOff`, "while it is off"), since a first identity turned on again receives them
   again (§5.4; ADR-0067 decision 5, A 2026-12-03).
   It says nothing of when contacts can see the new identity itself: a
   trusted peer's directory query shows the new endpoint once it is
@@ -452,7 +452,7 @@ dialog; on Android `AlertDialog`'s placement). In order:
     new card with (§5.4). That list is the one thing of a removed
     identity that outlives its Remove (Q-list), so it is said beside
     what goes;
-  - the first identity: `KeyReplaceTurnsOff`: it is turned off; its
+  - the first identity, on as the dialog opens: `KeyReplaceTurnsOff`: it is turned off; its
     conversations and contacts stay, to read; while it is off it
     cannot send or receive (identities §7's Turn off). The line names
     nothing as lost for good: the person can turn the first identity
@@ -465,6 +465,20 @@ dialog; on Android `AlertDialog`'s placement). In order:
     leave. This dialog opens on the first
     identity only on a client that offers it Replace (§5.1, ruling 6
     of REPLY 01a237a6-be74);
+  - the first identity already off when the dialog opens (a first
+    identity turned off before its key failed, or one whose earlier
+    replacement was finished and whose record a settle then discarded,
+    §9 acceptance 47(c)): `KeyReplaceStaysOff` in `KeyReplaceTurnsOff`'s
+    place (2026-12-07, j265). Step 5 leaves an identity that is already
+    off as it is (§5.3, Finish replacing), so "is then turned off"
+    would describe an act that does not happen. The line says that the
+    identity stays off, then what stays and what stops, as
+    `KeyReplaceTurnsOff` does. The dialog takes the line from the
+    state the identity is in when the dialog opens. The page's
+    overflow is behind the dialog, so the person cannot turn the
+    identity on or off while it shows; a change made outside the app
+    meanwhile does not redraw the dialog, and both lines are true of
+    the result, since step 5 leaves the first identity off either way;
 - `KeyReplaceListOver`, only when more of the old identity's
   conversations match §5.4's list than the list holds (Q-bound (a),
   §12): the list keeps the `{limit}` conversations where the card was
@@ -1851,7 +1865,8 @@ blocked.
     identities §7 with the same counts that identity's Remove would
     show, then `KeyReplaceKeepsList`, and Replace in `error`; for the
     first identity, `KeyReplaceBody`, `KeyReplaceCarries` and
-    `KeyReplaceTurnsOff`, no `KeyReplaceKeepsList`, and Replace not in
+    `KeyReplaceTurnsOff` (`KeyReplaceStaysOff` where it is already
+    off, item 48), no `KeyReplaceKeepsList`, and Replace not in
     `error`; for "possibly a
     newer version's", `KeyReplaceOldNewer` too and Replace in `error`.
     With an own-card row Not sent, `KeyReplacePending` shows.
@@ -2453,7 +2468,8 @@ blocked.
     and focus is on Replace;
     (c) the add refused (the key file deleted before the start): no
     `KeyReplaceFailed`; the page shows the block with Replace and no
-    `KeyReplacedBy`, and Replace then opens §5.2's dialog;
+    `KeyReplacedBy`, and Replace then opens §5.2's dialog, which
+    shows `KeyReplaceStaysOff` and no `KeyReplaceTurnsOff` (item 48);
     (d) from (a)'s state, Turn on chosen; then, with the app running,
     the new identity's endpoint removed outside the app again, and
     Turn off chosen on the first identity, the add answering `added`:
@@ -2513,6 +2529,13 @@ blocked.
     and not the changed line (desktop); Turn off chosen: back to
     `KeyCannotShareOff`. Item 47(c)'s page, which shows Replace on
     the identity off, shows `KeyCannotShareOff` too.
+    (c) The dialog on an identity that is off: item 47(c)'s Replace
+    opens §5.2's dialog with `KeyReplaceStaysOff` and no
+    `KeyReplaceTurnsOff`; item 22's first-identity run, with the
+    identity on, shows `KeyReplaceTurnsOff` and no
+    `KeyReplaceStaysOff`. Replace confirmed in item 47(c)'s dialog:
+    the identity stays off, as §5.3's step 5 leaves it, and the new
+    identity's page shows `KeyReplaced` as in (a).
     Waits for the first identity's replacement (§9's preamble).
 
 ## 10. Strings
@@ -2578,11 +2601,12 @@ count.
 | `KeyReplace` | *proposed:* Replace with a new identity | §5.1 action; must name the result, a new identity, not a new key |
 | `KeyReplaceNeedsName` | *proposed:* To replace this identity with a new identity, first save a name for this card. | §5.1, in Replace's place on a page whose card has no name, only where Replace would otherwise be offered and Save is allowed (2026-12-07, j258); must say that a saved name is what brings Replace, so the person does not read `KeyNoNewKey` as the end; must name the card's name as the thing to save, as `ShareCardNoName` does for sharing; must not promise that Replace makes a new key, nor name a time |
 | `KeyReplaceTitle` | *proposed:* Replace {identity} with a new identity? | §5.2 title |
-| `KeyReplaceBody` | *proposed (a sentence taken out of the final text):* InterWeave makes a new identity with this card's name and photo. To your contacts, the new identity is a different identity from {identity}, and they get the new identity's card only when you share that card with them. | §5.2, every case; must say: a new identity with the same name and photo; contacts see a different identity, and get its card only after a share. Says nothing of messages sent to the old identity, which the case's own line says (`IdentityRemoveLoses` for an added identity, `KeyReplaceTurnsOff` for the first), since for the first identity they stop only while it is off (ADR-0067 decision 5, A 2026-12-03). Never "key change"; never that contacts cannot see the new identity before a share, since a trusted peer's directory shows it once advertised (REPLY 01a20525) |
+| `KeyReplaceBody` | *proposed (a sentence taken out of the final text):* InterWeave makes a new identity with this card's name and photo. To your contacts, the new identity is a different identity from {identity}, and they get the new identity's card only when you share that card with them. | §5.2, every case; must say: a new identity with the same name and photo; contacts see a different identity, and get its card only after a share. Says nothing of messages sent to the old identity, which the case's own line says (`IdentityRemoveLoses` for an added identity, `KeyReplaceTurnsOff` or `KeyReplaceStaysOff` for the first), since for the first identity they stop only while it is off (ADR-0067 decision 5, A 2026-12-03). Never "key change"; never that contacts cannot see the new identity before a share, since a trusted peer's directory shows it once advertised (REPLY 01a20525) |
 | `KeyReplaceCarries` | The new identity trusts the people that {identity} trusts and gets a copy of the contacts of {identity}. Nothing is sent to these people. | §5.2, every case, after `KeyReplaceBody`; must say both copies, that they are the new identity's, and that nobody is told (Q-trust, Q-carry) |
 | `KeyReplaceRemoves` | *proposed:* {identity} is then removed: | §5.2, an added identity, before identities §7's Remove list; must say the removal follows the new identity |
 | `KeyReplaceKeepsList` | Only one thing of {identity} stays: a list of the conversations where you shared its card or tried to share it, so that you can share the new card with the same people. The list holds no messages. | §5.2, an added identity, after the Remove list; must say what stays (the list, Q-list) beside what goes, that it is the only thing kept, and that it holds no messages |
-| `KeyReplaceTurnsOff` | *proposed:* {identity} is then turned off. You can still read its conversations and contacts. While {identity} is off, it cannot send or receive messages. | §5.2, the first identity; must say what stays (to read) and what stops (send and receive) and that it stops because the identity is off; names nothing as lost for good, since Turn on gives it back (ADR-0067 decision 5, A 2026-12-03); does not name Turn on |
+| `KeyReplaceTurnsOff` | *proposed:* {identity} is then turned off. You can still read its conversations and contacts. While {identity} is off, it cannot send or receive messages. | §5.2, the first identity while it is on as the dialog opens (`KeyReplaceStaysOff` where it is off); must say what stays (to read) and what stops (send and receive) and that it stops because the identity is off; names nothing as lost for good, since Turn on gives it back (ADR-0067 decision 5, A 2026-12-03); does not name Turn on |
+| `KeyReplaceStaysOff` | *proposed:* {identity} stays turned off. You can still read its conversations and contacts. While {identity} is off, it cannot send or receive messages. | §5.2, the first identity when it is already off as the dialog opens, in `KeyReplaceTurnsOff`'s place (2026-12-07, j265); must say that it stays off, not that the replacement turns it off; then as `KeyReplaceTurnsOff`: what stays (to read) and what stops (send and receive) while it is off; names nothing as lost for good; does not name Turn on |
 | `KeyReplaceListOver` | one: InterWeave then shows a list of the conversations in which to share the new card. The list can show at most {limit} conversations. It shows the {limit} conversations where you most recently shared or tried to share the card of {identity}, and not the other {left} conversation. other: InterWeave then shows a list of the conversations in which to share the new card. The list can show at most {limit} conversations. It shows the {limit} conversations where you most recently shared or tried to share the card of {identity}, and not the other {left} conversations. | §5.2, after the old identity's lines, and §5.3's Finish replacing dialog, only when more conversations match the list than it holds (Q-bound (a)); must say the bound, which are kept (the most recently shared), and how many will not be on the list; `{limit}` and `{left}` are counts formatted per locale; `{left}` is always 1 or more here, the first form for 1 and the second for any other count; must not say the replacement is refused or limited in any other way; must be true for the first identity (its conversations stay) and for an added one (deleted) |
 | `KeyReplaceOldNewer` | *proposed:* A newer version of InterWeave may be able to use this identity's key. To try to keep this identity, update InterWeave first. | §5.2, "possibly a newer version's"; must say the choice is the update or the replacement, and claim no more than *may* |
 | `KeyReplacePending` | *proposed:* In some conversations, this identity's card has not reached the contact yet. If InterWeave has not sent the card yet, replacing the identity cancels it. If InterWeave has already sent the card, it cannot be canceled, and the contact may still receive it. | §5.2, only when the old identity has own-card rows not yet Accepted by remote transport, and not when they cannot be read; must not promise a cancellation the client cannot make |
