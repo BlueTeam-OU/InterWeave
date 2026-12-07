@@ -2060,6 +2060,7 @@ impl View {
         let action = block.and_then(|b| b.action.as_ref());
         window.set_own_key_replace(said(action.map(|a| &a.said)).into());
         window.set_own_key_replace_text(action.is_some_and(|a| a.text_button));
+        window.set_own_key_needs_name(said(block.and_then(|b| b.needs_name.as_ref())).into());
         window.set_own_key_progress(said(block.and_then(|b| b.progress.as_ref())).into());
         let after = block.and_then(|b| b.after.as_ref());
         window.set_own_key_after(said(after.map(|l| &l.said)).into());
