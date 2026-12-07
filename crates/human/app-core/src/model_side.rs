@@ -460,7 +460,8 @@ pub struct ModelSide<S: Surface, O: Opener> {
     /// [`Problem::MigratedNotRead`] was said: a relist carries the same
     /// failed read again, and the root logs it once.
     migrated_unread_said: bool,
-    /// The name each old identity was shown by as its replacement began,
+    /// The name each old identity was shown by as its replacement began, as
+    /// held and not isolated, read from its card while it still had one,
     /// the one `KeyReplaced` and a stop after its rows' delete name it by
     /// (identity-key §5.3): its card is gone by the time either is told.
     /// At most one an identity held.
@@ -1201,9 +1202,13 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
         }
         *self.model.identities_mut() = carried;
         let ids = self.model.identities_mut();
-        ids.replaced(&IdentityKey::new(owed.new.as_str()), owed.name.clone());
+        ids.replaced(
+            &IdentityKey::new(owed.new.as_str()),
+            &IdentityKey::new(owed.old.as_str()),
+            owed.name.clone(),
+        );
         if owed.rows_left {
-            ids.replace_remove_unfinished(owed.name);
+            ids.replace_remove_unfinished(&IdentityKey::new(owed.old.as_str()), &owed.name);
         }
         // The model left behind names its own identity again, as after a
         // choice in the switcher.
@@ -5842,10 +5847,23 @@ mod tests {
     /// told, the switch sent last as any switch is -- and its page shows
     /// `KeyReplaced` naming the old identity by the name it had when it
     /// ran, focused; where step 5 stopped after the rows' delete, Remove's
-    /// unfinished snackbar names it after. Mutations: the switch not
-    /// owed; the old name read after its card went (its alias).
+    /// unfinished snackbar names it after (acceptance 31's run with the
+    /// device's remove refused after the rows' delete). Where the new
+    /// identity's card name is that name too, both lines name the old
+    /// identity as `IdentityNameTwin` with the short `EndpointId` its row
+    /// shows, and `KeyReplaced` the new one so (identities §6.1 and §13,
+    /// j267), though the old row's alias differs. Mutations: the switch
+    /// not owed; the old name read after its card went (its alias) -- no
+    /// twin.
     #[test]
     fn a_replacement_done_switches_to_the_new_identity_with_its_line() {
+        a_replacement_done_names(Some("Cy"));
+        a_replacement_done_names(None);
+    }
+
+    /// The run of `a_replacement_done_switches_to_the_new_identity_with_its_line`,
+    /// the new identity named `new_name`, else as the old card was.
+    fn a_replacement_done_names(new_name: Option<&str>) {
         use crate::protocol::ReplaceState;
         use interweave_human_ui_model::{IdentityFocus, isolated};
         let log = Log::default();
@@ -5861,7 +5879,7 @@ mod tests {
             held(third().as_str(), false),
         ];
         list[1].state = interweave_human_ui_model::IdentityState::PartlyRemoved;
-        list[2].card_name = Some("Cy".to_owned());
+        list[2].card_name = Some(new_name.unwrap_or("Bea").to_owned());
         side.held_changed(&list).expect("three held");
         side.change_told(IdentityTold::Replaced {
             new: third(),
@@ -5888,12 +5906,27 @@ mod tests {
             Some(IdentityFocus::KeyReplaced)
         );
         let line = ids.replaced_line(&key_of(&third())).expect("KeyReplaced");
-        assert!(line.english().contains(&isolated("Bea")), "{line:?}");
-        let snack = ids.change_snackbar().map(|(_, s)| s.english());
-        assert!(
-            snack.as_ref().is_some_and(|s| s.contains(&isolated("Bea"))),
-            "{snack:?}"
-        );
+        let snack = ids.change_snackbar().map(|(_, s)| s.values.clone());
+        let twin = |e: &EndpointId| {
+            format!(
+                "{} (\u{2066}{}\u{2069})",
+                isolated("Bea"),
+                key_of(e).short()
+            )
+        };
+        if let Some(new_name) = new_name {
+            assert_eq!(
+                line.values,
+                vec![("new", isolated(new_name)), ("old", isolated("Bea"))]
+            );
+            assert_eq!(snack, Some(vec![("identity", isolated("Bea"))]));
+        } else {
+            assert_eq!(
+                line.values,
+                vec![("new", twin(&third())), ("old", twin(&second()))]
+            );
+            assert_eq!(snack, Some(vec![("identity", twin(&second()))]));
+        }
         // Nothing owed is carried out twice.
         log.borrow_mut().clear();
         act(&mut side, Vec::new());
