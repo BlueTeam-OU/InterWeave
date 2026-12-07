@@ -20,8 +20,8 @@ those that may have reached the channel is higher than the dialog said
 In the same change, the answers to rust-ui-dev-02's U1 to U9 (their
 QUESTION 01a2457e) are written where each applies. Revised again the
 same day for architect-cto's ruling of 2026-12-07 (their REPLY
-01a24df5, (a); STATE.md A 2026-12-07, which was on their supply branch
-then and lands with rust-ui-dev-02's j230 build): the two counts the
+01a24df5, (a); STATE.md A 2026-12-07, which was then on their supply
+branch and lands with rust-ui-dev-02's j230 build): the two counts the
 dialog shows, not a list of posts, are what the person consents to, so
 if, at the write, neither count is higher than the dialog showed, the
 Leave cancels the posts it finds, including a post queued while the
@@ -990,54 +990,61 @@ observable on the running build, on the desktop and on Android.
    Leave goes ahead, cancels the one that remains and shows
    `ConfirmLeft`. In a third run, with the daemon stopped as in the
    first, while the dialog is open and says 1 post under `LeavePending`
-   and none under `LeavePendingMayHaveReached`, that post gets its first
-   attempt from the test build's `attempt` race, which records the
-   attempt as an attempt's first step records it and sends nothing, so
-   the post stays pending; and Leave is chosen. `LeaveFailedMorePending`
-   shows and nothing changed, as in the first run, and Try again opens
+   and none under `LeavePendingMayHaveReached`, the test build's
+   `attempt` race records that post's first attempt. The race writes
+   the same record that a real attempt writes as its first step, and it
+   sends nothing, so the post stays pending. Then Leave is chosen:
+   `LeaveFailedMorePending` shows and nothing changed, as in the first
+   run, and Try again opens
    the dialog with `LeavePendingMayHaveReached` saying 1 and no
-   `LeavePending`. In a fourth run, the daemon is running and the
-   test build's `post-held` race is laid with a hold file named. While
-   the dialog is open and says 1 post under `LeavePending` and none
-   under `LeavePendingMayHaveReached`, that post is sent (its attempt
-   is confirmed, so it is no longer pending). Then, while the dialog
-   stays open, the hold file is made, so that nothing attempts a post,
-   and the race adds a second post under B, which the conversation
-   shows. Leave is chosen: the Leave goes ahead and shows
+   `LeavePending`. In a fourth run, the daemon is running, the test
+   build's race is `post-held`, and a hold file is named, but the file
+   does not exist yet. While the dialog is open and says 1 post under
+   `LeavePending` and none under `LeavePendingMayHaveReached`, that
+   post is sent (its attempt is confirmed, so it is no longer pending).
+   Then, while the dialog stays open, the hold file is created, so that
+   nothing attempts a post, and the race adds a second post under B,
+   which the conversation shows. Then Leave is chosen: the Leave goes
+   ahead and shows
    `ConfirmLeft`, never `LeaveFailedMorePending`. The second post,
    which the dialog never counted, is gone from the conversation at
    once, and no pending post of B to the channel remains. The second
    post never reaches a peer, not even after a restart (§7.2, the named
    limit).
    **How a post is added, or an attempt made, while the dialog is
-   open.** The command-line client cannot do it: it is refused while
-   the graphical client holds the profile's message store (exit 4,
-   `lock` in `apps/human-cli/src/startup.rs`), and Android has no
-   command line. On the desktop these runs, and F10's and F13's checks
-   with a post added while the dialog is open, use the client built
-   with its test hooks (`cargo build -p interweave-human-desktop
-   --features test-hooks`), started with `INTERWEAVE_TEST_LEAVE_RACE`
-   set to the run's race (`crates/human/app-core/src/test_hooks.rs`).
-   The race acts once in the process, right after the first Leave
-   dialog's counts are read, so the dialog shows the counts from before
-   it; any other value does nothing. `post` adds one pending post of
-   the dialog's identity to the channel (the first run, and F10's and
-   F13's checks, with the daemon stopped); `attempt` records an attempt
-   on the oldest pending post of that identity to the channel that
-   holds none (the third run); `post-held` adds that post at the first
-   moment attempts are held (the fourth run). Attempts are held while
-   the file that `INTERWEAVE_TEST_SEND_HOLD_FILE` names exists: no
-   post is attempted then, neither a first attempt nor a retry, and an
-   attempt already on the wire still lands. On Android, the same runs
-   and checks need more than these hooks: stopping the app's service,
-   the daemon's counterpart there, ends what the window shows and
-   refuses every command, including a Leave (`human-client-android.md`,
-   A 2026-10-27). There they need a test build that also stops every
-   attempt from a moment the test chooses, while the service is still
-   running: in the first and third runs, before the first post is
-   added; in the fourth, after the counted post is sent. Those runs are
-   blocked until such a build exists, and naming that build is also
-   rust-ui-dev-02's task.
+   open.** The command-line client cannot add a post or record an
+   attempt then: it is refused while the graphical client holds the
+   profile's message store (exit 4, `lock` in
+   `apps/human-cli/src/startup.rs`), and Android has no command line. On
+   the desktop, the first, third and fourth runs, and F10's and F13's
+   checks with a post added while the dialog is open, use the client
+   built with its test hooks (`cargo build -p interweave-human-desktop
+   --features test-hooks`). The client is started with
+   `INTERWEAVE_TEST_LEAVE_RACE` set to the run's race
+   (`crates/human/app-core/src/test_hooks.rs`). The race acts once in
+   the process, right after the counts of the first Leave dialog are
+   read, so that dialog shows the counts from before the race. The
+   variable takes one of three values, and any other value does nothing.
+   `post` adds one pending post of the dialog's identity to the channel
+   (the first run, and F10's and F13's checks, with the daemon stopped).
+   `attempt` records an attempt on a pending post of that identity to
+   the channel: the oldest such post that holds no attempt yet (the
+   third run). `post-held` adds a post as `post` does, but it waits
+   until attempts are held: it adds the post at the first moment, after
+   the counts are read, when the hold file exists (the fourth run).
+   Attempts are held while the file that
+   `INTERWEAVE_TEST_SEND_HOLD_FILE` names exists. While they are held,
+   no post is attempted, neither a first attempt nor a retry, and an
+   attempt that is already being sent still completes. On Android, the
+   runs and checks that use a race on the desktop need more than these
+   hooks: stopping the app's service, the daemon's counterpart there,
+   ends what the window shows and refuses every command, including a
+   Leave (`human-client-android.md`, A 2026-10-27). There they need a
+   test build that also stops every attempt from a moment the test
+   chooses, while the service is still running: in the first and third
+   runs, before the first post is sent; in the fourth, after the counted
+   post is sent. Those runs are blocked until such a build exists, and
+   naming that build is also rust-ui-dev-02's task.
    In those Android runs B's session stays held, so the session's leave
    follows the delete (§7.3); in the desktop runs it is held only in
    the fourth. The person sees the same on both platforms: the dialog
@@ -1048,14 +1055,15 @@ observable on the running build, on the desktop and on Android.
    the dialog shows `LeavePending` with 1 and
    `LeavePendingMayHaveReached` with 1, and nothing in it says the
    first is unsent. On the desktop, this first pass is set up with the
-   test build's `attempt` race (9d, "How a post is added"): with the
-   daemon stopped, two posts are sent to the channel; the dialog is
-   opened, saying 2 posts under `LeavePending`, and the race then
-   records an attempt on the older post; Cancel is chosen, and the
-   dialog is opened again. On Android, the first pass is blocked with
-   9d's Android runs. After Leave, both posts are gone from the
-   conversation at once, and no row shows a cancelled status. Neither
-   is sent again, not even after a restart. In a second pass, the
+   test build's `attempt` race (9d, "How a post is added, or an attempt
+   made"): with the daemon stopped, two posts are sent to the channel;
+   the dialog is opened, saying 2 posts under `LeavePending`, and the
+   race then records an attempt on the older post; Cancel is chosen, and
+   the dialog is opened again. On Android, the first pass is blocked, as
+   9d's Android runs are, until their test build exists. After Leave,
+   both posts are gone from the conversation at once, and no row shows a
+   cancelled status. Neither is sent again, not even after a restart. In
+   a second pass, the
    first post's only attempt is known not to have left, and the
    post's row shows `Sending` or `NeedsAttention`: the dialog shows
    the post under `LeavePendingMayHaveReached`, as in the first pass,
@@ -1073,8 +1081,8 @@ observable on the running build, on the desktop and on Android.
    debug build, in this order: the same profile value is written
    into the app's profile through `adb shell run-as`, with the file
    staying readable and writable by its owner alone; then the app's
-   process is restarted; and only then is the post sent. Beside the
-   pass, the app-core test
+   process is restarted; and only then is the post sent. In addition
+   to this pass, the app-core test
    `a_channel_whose_post_never_left_is_left_its_post_told_as_may_have_reached`
    shows the same count, read from the attempt the post's row holds.
 9f. The "Leave failed" snackbar: with nothing pressed, it closes at its
