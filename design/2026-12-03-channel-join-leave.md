@@ -20,11 +20,12 @@ those that may have reached the channel is higher than the dialog said
 In the same change, the answers to rust-ui-dev-02's U1 to U9 (their
 QUESTION 01a2457e) are written where each applies. Revised again the
 same day for architect-cto's ruling of 2026-12-07 (their REPLY
-01a24df5, (a); STATE.md A 2026-12-07, on their supply branch and not
-yet on main): the two counts the dialog shows, not a list of posts,
-are what the person consents to, so if, at the write, neither count
-is higher than the dialog showed, the Leave cancels the posts it finds,
-including a post queued while the dialog was open (§7.2).
+01a24df5, (a); STATE.md A 2026-12-07, which was on their supply branch
+then and lands with rust-ui-dev-02's j230 build): the two counts the
+dialog shows, not a list of posts, are what the person consents to, so
+if, at the write, neither count is higher than the dialog showed, the
+Leave cancels the posts it finds, including a post queued while the
+dialog was open (§7.2).
 
 Owner of the design: ux-designer. The words are language-culture-en's:
 §9 names each string, where it shows and what it must say, and the text
@@ -512,13 +513,8 @@ Leave opens a dialog. It does not leave at once with an undo:
       does not change the words of a single Cancel or the status of
       the post's row.
     The two counts never overlap. The Leave carries both, and the store
-    counts both again at the write (§7.2, "While Leave runs"). The
-    build does not check the second count yet (acceptance 9d, third
-    run). Nor does the build yet count under
-    `LeavePendingMayHaveReached` a post whose only attempt is known
-    not to have left, while the process that made the attempt is
-    running: it counts such a post under `LeavePending` (acceptance
-    9e, second pass).
+    counts both again at the write (§7.2, "While Leave runs";
+    acceptance 9d, third run).
   - **Where the pending posts cannot be counted** when the dialog is
     about to open, the dialog does not open, and the Leave is refused
     with nothing changed (STATE.md, A 2026-12-05): §7.3, "Leave
@@ -857,10 +853,10 @@ Identities §11's keys hold. Tab order:
 | F7 | Leave done | Join again, at the end of `ChannelLeftLine` | keyboard |
 | F8 | Join again, the not-joined line's Join (§6.4), or §8's Try again, done | the composer field | keyboard |
 | F9 | Join again, the not-joined line's Join (§6.4), or §8's Try again, refused | stays on the button, the new reason announced once | keyboard; desktop screen reader |
-| F10 | Try again of a snackbar of §7.3's "Leave failed" | after a store refusal or the bound: the conversation's header title while the Leave runs, `Leaving` announced once, then F7 when done or F13 when refused; after counts that could not be read, or after `LeaveFailedMorePending`: F6, the dialog's Cancel, when the dialog opens with the new counts, and F13 if the count fails again | keyboard, and the desktop screen reader for `Leaving`, with the store made to refuse once and then slow to answer, and Tab to the overflow and open it while the Leave runs: no Leave channel; with the count made to fail once; with a post added by the test build's hook while the dialog is open (9d) |
+| F10 | Try again of a snackbar of §7.3's "Leave failed" | after a store refusal or the bound: the conversation's header title while the Leave runs, `Leaving` announced once, then F7 when done or F13 when refused; after counts that could not be read, or after `LeaveFailedMorePending`: F6, the dialog's Cancel, when the dialog opens with the new counts, and F13 if the count fails again | keyboard, and the desktop screen reader for `Leaving`, with the store made to refuse once and then slow to answer, and Tab to the overflow and open it while the Leave runs: no Leave channel; with the count made to fail once; with a post added by the test build's `post` race while the dialog is open (9d) |
 | F11 | the Join page closes with nothing changed (Back, Escape, the back arrow) | the Chats menu's button (`AppOptions`), the opener of the menu Join was chosen from | keyboard, both layouts |
 | F12 | Leave runs (§7.2) | stays on Leave, read as `Leaving`; Tab does not reach the disabled Cancel | keyboard; desktop screen reader, with the store made slow to answer |
-| F13 | Leave ends with `LeaveFailed` or `LeaveFailedMorePending`, or Leave channel is chosen and the counts cannot be read (no dialog) | the conversation's overflow button; the snackbar's Try again is reached as any snackbar's action | keyboard, with the store made to refuse the delete; with the count made to fail; with a post added by the test build's hook while the dialog is open (9d) |
+| F13 | Leave ends with `LeaveFailed` or `LeaveFailedMorePending`, or Leave channel is chosen and the counts cannot be read (no dialog) | the conversation's overflow button; the snackbar's Try again is reached as any snackbar's action | keyboard, with the store made to refuse the delete; with the count made to fail; with a post added by the test build's `post` race while the dialog is open (9d) |
 | F14 | Join of a stored join the session does not hold (§5.1, step 4) | the Try again at the end of `ChannelNotJoinedLine` in the conversation that opens | keyboard, with acceptance 11b |
 | F15 | a §7.3 "Leave failed" snackbar closes while its Try again has focus (timeout, swipe away, replaced, the app to the background) | the conversation's overflow button | keyboard, both layouts |
 | F16 | a §7.3 "Leave failed" snackbar closes because the conversation was closed while its Try again had focus | the conversation's row on the Chats list | keyboard, narrow layout, with focus on Try again: on Android, Back; on the desktop, Escape, which closes the conversation as the conversation's back arrow does (identities §11). The wide layout has no way to close the conversation (there is no back arrow, and Back in that layout closes the app's window, and the snackbar closes with it), so this case does not occur in the wide layout. On the desktop, Escape does not yet close a conversation in the narrow layout (Escape reaches the back action only on card pages), so the desktop check is blocked, not failed, until that Escape is built |
@@ -985,68 +981,79 @@ observable on the running build, on the desktop and on Android.
    opens the dialog with the counts, Cancel focused.
 9d. More pending at the write: with the daemon stopped, so that nothing
    attempts a post, and the dialog open saying 1 pending post, a second
-   post to the channel is added under B by the test build's hook
+   post to the channel is added under B by the test build's `post` race
    (below), and Leave is chosen. `LeaveFailedMorePending` shows with Try
    again, never `LeaveFailed`, focus is on the overflow button, and
    nothing changed: the stored join stands, and both posts are pending.
    Try again opens the dialog with `LeavePending` saying 2. In a second
    run, one of two counted posts is sent before Leave is chosen: the
    Leave goes ahead, cancels the one that remains and shows
-   `ConfirmLeft`. In a third run, while the dialog is open and says 1
-   post under `LeavePending` and none under
-   `LeavePendingMayHaveReached`, that post gets its first attempt (the
-   peer is unreachable, so it stays pending), and Leave is chosen:
-   `LeaveFailedMorePending` shows and nothing changed, as in the first
-   run, and Try again opens the dialog with `LeavePendingMayHaveReached`
-   saying 1 and no `LeavePending`. **The third run is blocked until the
-   store compares both counts, not failed**: the store compares the one
-   count it is told (`leave_channel`,
-   `crates/human/store/src/store/channel_joins.rs`). STATE.md's
-   amendment for the two counts (A 2026-12-07) is on architect-cto's
-   supply branch for rust-ui-dev-02, who builds it as their j230
-   (architect-cto's REPLY 01a24df5). The third run is no longer blocked
-   once the pull request of that j230 is merged. In a fourth run, while
-   the dialog is open and says 1 post under `LeavePendingMayHaveReached`
-   and none under `LeavePending`, that post is sent (its attempt
-   is confirmed, so it is no longer pending). Then, while the dialog stays
-   open, the daemon is stopped, so that B holds no session and nothing
-   attempts a post (with no session held, deleting is the whole act,
-   §7.3). A second post is added under B by the test build's hook, and
-   Leave is chosen: the Leave goes ahead and shows `ConfirmLeft`, never
-   `LeaveFailedMorePending`. The second post, which the dialog never
-   counted, is gone from the conversation at once, and no pending post
-   of B to the channel remains. The second post never reaches a peer,
-   not even after a restart (§7.2, the named limit). This run is not
-   blocked by the store: its check of the total already lets this Leave
-   go ahead.
-   **How a post is added while the dialog is open.** The command-line
-   client cannot add it: it is refused while the graphical client holds
-   the profile's message store (exit 4, `lock` in
-   `apps/human-cli/src/startup.rs`), and Android has no command line.
-   The first and fourth runs, and F10's and F13's checks with a post
-   added while the dialog is open, need a test build whose hook commits
-   a pending post of B to the channel while the dialog shows. Naming
-   that hook is rust-ui-dev-02's task. Until it exists, those runs are
-   blocked, not failed, and the store's tests of `leave_channel` show
-   its answer to each. On Android, the same runs and checks need more than that
-   hook: stopping the app's service, the daemon's counterpart there,
-   ends what the window shows and refuses every command, including a
-   Leave (`human-client-android.md`, A 2026-10-27). There they need a
-   test build that also stops every attempt from a moment the test
-   chooses, while the service is still running: in the first run, before
-   the dialog opens; in the fourth, after the counted post is sent. Those
-   runs are blocked until such a build exists, and naming that build is also
+   `ConfirmLeft`. In a third run, with the daemon stopped as in the
+   first, while the dialog is open and says 1 post under `LeavePending`
+   and none under `LeavePendingMayHaveReached`, that post gets its first
+   attempt from the test build's `attempt` race, which records the
+   attempt as an attempt's first step records it and sends nothing, so
+   the post stays pending; and Leave is chosen. `LeaveFailedMorePending`
+   shows and nothing changed, as in the first run, and Try again opens
+   the dialog with `LeavePendingMayHaveReached` saying 1 and no
+   `LeavePending`. In a fourth run, the daemon is running and the
+   test build's `post-held` race is laid with a hold file named. While
+   the dialog is open and says 1 post under `LeavePending` and none
+   under `LeavePendingMayHaveReached`, that post is sent (its attempt
+   is confirmed, so it is no longer pending). Then, while the dialog
+   stays open, the hold file is made, so that nothing attempts a post,
+   and the race adds a second post under B, which the conversation
+   shows. Leave is chosen: the Leave goes ahead and shows
+   `ConfirmLeft`, never `LeaveFailedMorePending`. The second post,
+   which the dialog never counted, is gone from the conversation at
+   once, and no pending post of B to the channel remains. The second
+   post never reaches a peer, not even after a restart (§7.2, the named
+   limit).
+   **How a post is added, or an attempt made, while the dialog is
+   open.** The command-line client cannot do it: it is refused while
+   the graphical client holds the profile's message store (exit 4,
+   `lock` in `apps/human-cli/src/startup.rs`), and Android has no
+   command line. On the desktop these runs, and F10's and F13's checks
+   with a post added while the dialog is open, use the client built
+   with its test hooks (`cargo build -p interweave-human-desktop
+   --features test-hooks`), started with `INTERWEAVE_TEST_LEAVE_RACE`
+   set to the run's race (`crates/human/app-core/src/test_hooks.rs`).
+   The race acts once in the process, right after the first Leave
+   dialog's counts are read, so the dialog shows the counts from before
+   it; any other value does nothing. `post` adds one pending post of
+   the dialog's identity to the channel (the first run, and F10's and
+   F13's checks, with the daemon stopped); `attempt` records an attempt
+   on the oldest pending post of that identity to the channel that
+   holds none (the third run); `post-held` adds that post at the first
+   moment attempts are held (the fourth run). Attempts are held while
+   the file that `INTERWEAVE_TEST_SEND_HOLD_FILE` names exists: no
+   post is attempted then, neither a first attempt nor a retry, and an
+   attempt already on the wire still lands. On Android, the same runs
+   and checks need more than these hooks: stopping the app's service,
+   the daemon's counterpart there, ends what the window shows and
+   refuses every command, including a Leave (`human-client-android.md`,
+   A 2026-10-27). There they need a test build that also stops every
+   attempt from a moment the test chooses, while the service is still
+   running: in the first and third runs, before the first post is
+   added; in the fourth, after the counted post is sent. Those runs are
+   blocked until such a build exists, and naming that build is also
    rust-ui-dev-02's task.
    In those Android runs B's session stays held, so the session's leave
-   follows the delete (§7.3); the desktop runs hold no session. The
-   person sees the same on both platforms: the dialog closes, and
-   `ConfirmLeft` or `LeaveFailedMorePending` shows when the delete
-   commits or is refused.
+   follows the delete (§7.3); in the desktop runs it is held only in
+   the fourth. The person sees the same on both platforms: the dialog
+   closes, and `ConfirmLeft` or `LeaveFailedMorePending` shows when the
+   delete commits or is refused.
 9e. A pending post that may have reached the channel: with one post
    whose attempt was made and not confirmed, and one with no attempt,
    the dialog shows `LeavePending` with 1 and
    `LeavePendingMayHaveReached` with 1, and nothing in it says the
-   first is unsent. After Leave, both posts are gone from the
+   first is unsent. On the desktop, this first pass is set up with the
+   test build's `attempt` race (9d, "How a post is added"): with the
+   daemon stopped, two posts are sent to the channel; the dialog is
+   opened, saying 2 posts under `LeavePending`, and the race then
+   records an attempt on the older post; Cancel is chosen, and the
+   dialog is opened again. On Android, the first pass is blocked with
+   9d's Android runs. After Leave, both posts are gone from the
    conversation at once, and no row shows a cancelled status. Neither
    is sent again, not even after a restart. In a second pass, the
    first post's only attempt is known not to have left, and the
@@ -1066,16 +1073,10 @@ observable on the running build, on the desktop and on Android.
    debug build, in this order: the same profile value is written
    into the app's profile through `adb shell run-as`, with the file
    staying readable and writable by its owner alone; then the app's
-   process is restarted; and only then is the post sent. Today,
-   before the restart with the post still pending, the build counts
-   such a post under `LeavePending` (the dialog's count reads the
-   row's status, not whether the post holds an attempt), so the half of the pass before that restart fails until
-   §7.2's rule is built; building that rule is rust-ui-dev-02's task.
-   For the half after that restart, the app-core tests
-   `leave_cancels_the_pending_posts_in_the_facade_too` and
-   `the_leave_counts_are_read_beside_more_than_a_page_of_other_pending_rows`
-   show that a post whose attempt was made by an earlier process is
-   counted under `LeavePendingMayHaveReached`.
+   process is restarted; and only then is the post sent. Beside the
+   pass, the app-core test
+   `a_channel_whose_post_never_left_is_left_its_post_told_as_may_have_reached`
+   shows the same count, read from the attempt the post's row holds.
 9f. The "Leave failed" snackbar: with nothing pressed, it closes at its
    timeout, and when its Try again had focus, focus then goes to the
    conversation's overflow button. After it closes, Leave channel in
