@@ -2563,8 +2563,8 @@ as the platform shows it, isolated as a path, never translated;
 `{old}` is the replaced identity's name and `{new}` the new
 identity's, each as `{identity}` is, and each as identities §6.1's
 `IdentityNameTwin` ("{name} ({short})") where the line names two
-identities with the same name, which after a replacement is the usual
-case (§5.4; identities §6.1 lists the rows); `{limit}` and `{left}`
+identities with the same name, or is shown on the page of one and
+names the other, which after a replacement is the usual case (§5.4; identities §6.1 lists the rows); `{limit}` and `{left}`
 (`KeyReplaceListOver`) are counts, formatted as the locale formats a
 count.
 

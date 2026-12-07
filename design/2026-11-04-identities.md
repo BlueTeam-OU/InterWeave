@@ -506,24 +506,27 @@ Cards §5.1 stands, with these changes:
   (2026-12-07, j265; found in the desktop run of identity-key
   acceptance 47, where a replacement's new identity takes the old
   card's name and `KeyReplaced` read "Ada has replaced Ada"). Where
-  one line names two of the person's identities, or names one identity
-  on the page of another identity and calls that page's identity "this
-  identity", and the two names are the same by cards §5.4.1's rule
-  ("Same name"), each
+  one line names two of the person's identities, or is shown on the
+  page of one of them and names another, and the two names are the
+  same by cards §5.4.1's rule ("Same name"), each
   identity the line names is shown as `IdentityNameTwin` ("{name}
   ({short})"), `{short}` being its `ShortEndpoint`, the same text as
-  its row's second line here. "This identity" stays as written: the
-  page's title names it, and the short EndpointId shows that the
+  its row's second line here. Where the line calls the page's identity
+  "this identity", that stays as written: the page's title names it, and the short EndpointId shows that the
   identity the line names is a different one. Where the names differ,
   each identity is shown by its name alone, as above.
   The names compared are the ones held when the line is drawn; a line
   drawn again after a rename compares again. The lines this applies
   to are the ones that can refer to two identities: cards §10's
-  `IdentityNotInFront` and `ConfirmIdentityRemovedSwitched`, and
-  identity-key §10's `KeyReplaced`, `KeyReplacedBy`,
-  `KeyReplacedByUnknown`, `KeyReplaceUnfinished`, the three
-  `KeyReplaceTrustFull` lines, `KeyReplaceNewKeyMissing`,
-  `KeyReplaceNewRemove` and `KeyReplaceNewUnknown`. Each `{name}` and
+  `IdentityNotInFront` and `ConfirmIdentityRemovedSwitched`; §13's
+  `IdentityRemoveUnfinishedRows` where identity-key §5.3 shows it on
+  a replacement's new identity's page; and identity-key §10's
+  `KeyReplaced`, `KeyReplacedBy`, `KeyReplacedByUnknown`,
+  `KeyReplaceUnfinished`, `KeyReplaceTrustFull`,
+  `KeyReplaceTrustFullRemove`, `KeyReplaceTrustFullOutside`,
+  `KeyReplaceTrustFullInherited`, `KeyReplaceOpenNew`,
+  `KeyReplaceNewKeyMissing`, `KeyReplaceNewRemove` and
+  `KeyReplaceNewUnknown`. Each `{name}` and
   `{short}` is isolated (cards §3), `{short}` left to right, as
   `human-client-ui.md` §11 asks of an exact identifier; the screen
   reader reads the line as shown. The short EndpointId is used because
@@ -2279,7 +2282,7 @@ front.
 | `IdentityStarting` / `IdentityStartingOne` | {identity} is connecting and cannot send yet. / Connecting. You cannot send yet. | row, switcher, composer | the identity is starting and cannot send yet |
 | `IdentityNotHidden` / `IdentityNotHiddenOne` | {identity} is not connected. This device could not make sure that {identity} stays unlisted. / You are not connected. This device could not make sure that you stay unlisted. | row, switcher, composer | not connected: could not make sure it stays unlisted |
 | `ShortEndpoint` | …{tail} | Your identities, a row's second line; the switcher's rows; `DetailsIdentity` | the short id, built as `ShortPeer` |
-| `IdentityNameTwin` | {name} ({short}) | each identity a line names where it names two of the person's identities with the same name (§6.1, "Two of the person's identities with the same name in one line") | the name, then what tells the identity apart: its short id, as its row shows it; shaped as cards' `ContactTitleTwin`; language-culture-en's final English (2026-12-07, j544) |
+| `IdentityNameTwin` | {name} ({short}) | each identity a line names where it names two of the person's identities with the same name, or is shown on the page of one and names another of the same name (§6.1, "Two of the person's identities with the same name in one line") | the name, then what tells the identity apart: its short id, as its row shows it; shaped as cards' `ContactTitleTwin`; language-culture-en's final English (2026-12-07, j544) |
 | `IdentityIdLabel` | People who exchange messages with this identity see it as {short} | that line's accessible name | read as what others see, including people who write first (language-culture-en, OBSERVATION 01a211a6) |
 | `IdentitiesUnlisted` | Other devices cannot get a list of your identities from this device. A peer that already knows one of your identities can still send messages to that identity if that identity trusts the peer. | Your identities | identities are not listed to other devices; someone who knows one can still write to it if it trusts them |
 | `AddIdentityTitle` | New identity | the add form | a new identity |
