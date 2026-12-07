@@ -511,7 +511,8 @@ const FIRST_KEY_KEPT: &str = "interweave/state/profiles/human-android/case-first
 /// back, and a launch; the overlay and key files are as found. A first
 /// identity with no card (one made at onboarding) is given a name on its
 /// page first, which Replace needs and which stays on the phone
-/// (acceptance 21: "after a Save of a name on its page, Replace shows").
+/// (acceptance 21: a Save of a name on its page closes the page, as
+/// cards 5.2 says, and the page, when it is opened again, shows Replace).
 ///
 /// What this does NOT prove: that the first's conversations stay
 /// readable and its trusted peers and contacts are carried (no peer
