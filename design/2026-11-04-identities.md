@@ -1369,7 +1369,9 @@ Cards §5.2's Remove stands — who may be removed, when it is not offered,
 where focus lands — with its dialog changed for ADR-0067:
 
 - **What goes** (`IdentityRemoveLoses`), in this order: its conversations
-  and their messages (unread, kept and waiting to be sent); its
+  and their messages (unread, kept and waiting to be sent); the
+  channels it has joined (`IdentityRemoveLosesChannels`, shown whatever
+  their number, design/2026-12-03-channel-join-leave.md §12); its
   contacts; its trusted peers; its card; its key (`IdentityRemoveKey`:
   "The key of {identity}. No one can use this identity again."); and that people
   who write to it are no longer reached.
@@ -2249,7 +2251,7 @@ the same text, and so do `ContactRouteTrustedAs` and
 | key | text | what changed |
 |---|---|---|
 | `IdentitiesShareDevice` | First half as cards §10, each platform's, up to and not including "Any peer you trust who knows an identity's label"; then: Each identity trusts its own peers. A peer that any of your identities trusts can connect to this device. That peer reaches only the identities that trust it. In a channel, a peer can post if any of your identities trusts it or if it is in this device's own list of trusted peers, whichever of your identities reads the channel. | the second half, for ADR-0067 (§6.1). The first half is cards §10's Text column, each platform's; on Android it ends "On this phone, any two of your identities can be linked in this way." (rust-ui-dev-02's QUESTION 01a21fa9, T4). The note "Android ends instead" in that row's last column was left from the row's first proposal, whose last sentence it replaced, and is withdrawn there |
-| `IdentityRemoveLoses` | This deletes from this device: / The conversations of {identity}, with their unread and kept messages and the messages waiting to be sent / The contacts of {identity} / The list of peers that {identity} trusts / The card of {identity}, with its name and photo / `IdentityRemoveKey` / People who write to {identity} will no longer reach you. This cannot be undone. | its items are §7's, in its order, the trusted peers and the key added; one item a line, each "/" a line break |
+| `IdentityRemoveLoses` | This deletes from this device: / The conversations of {identity}, with their unread and kept messages and the messages waiting to be sent / `IdentityRemoveLosesChannels`: The channels that {identity} has joined / The contacts of {identity} / The list of peers that {identity} trusts / The card of {identity}, with its name and photo / `IdentityRemoveKey` / People who write to {identity} will no longer reach you. This cannot be undone. | its items are §7's, in its order, the trusted peers, the key and the joined channels added; one item a line, each "/" a line break |
 | `IdentityAddFailed` | The identity could not be created. Nothing was changed. Choose Create to try again. | it stands above Create now, not Save (§6.2), and names the button; shown only where the client knows that nothing was created (§6.2, "Refused, with nothing created"), never on `Internal`, which shows `IdentityAddUnknown` |
 | `PeerStateNeedsTrust` | unchanged | kept only with one identity held |
 | `IdentityDefaultHelp` | When people write to your PeerId without saying which identity the message is for, they reach your default identity. | for ADR-0067: an identity is reached by its own EndpointId, no label exists any more, and a message that names no identity reaches the default. language-culture-en's final English (a3d8ef33a), from the proposal of rust-ui-dev-02's QUESTION 01a21fa9, T2; must say who reaches the default: people who write to the PeerId without naming one of the identities; never "label" |
