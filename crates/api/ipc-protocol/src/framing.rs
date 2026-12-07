@@ -347,13 +347,16 @@ mod tests {
         assert!(decode_frame(&framed).is_ok());
     }
 
-    /// serde_json's own name for a raw value (its `raw_value` feature,
-    /// which the workspace builds). Parsing a `Value` refuses an object
-    /// whose FIRST member carries it, wherever that object sits, so a
-    /// request with it there in `params` is not JSON to this codec, and
-    /// the server answers a frame it cannot decode
+    /// serde_json's own name for a raw value. Under its `raw_value`
+    /// feature, which the workspace builds, parsing a `Value` reads an
+    /// object whose FIRST member carries it as a raw value written as a
+    /// string: any other value is refused, wherever that object sits, so
+    /// such a request is not JSON to this codec and the server answers it
     /// `close{ProtocolViolation}` (`LOCAL-IPC.md` §Framing; over a socket,
     /// ipc-server's `a_reserved_name_frame_after_hello_is_closed_with_no_response`).
+    /// A string holding JSON is read AS that JSON and decodes; the frame
+    /// layer refuses it (`frame.rs`,
+    /// `a_reserved_name_holding_json_text_first_in_params_is_a_violation`).
     const RESERVED: &str = "$serde_json::private::RawValue";
 
     /// Each refused case beside the same body with an ordinary name in

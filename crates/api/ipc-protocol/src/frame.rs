@@ -710,6 +710,46 @@ mod tests {
         assert!(matches!(frame, Frame::Request(r) if r.method == "admin.trust.add"));
     }
 
+    /// The reserved name with a STRING value holding JSON is what the
+    /// codec lets through: serde_json's `Value`, under `raw_value`,
+    /// reads that member as a raw value and puts the string's content
+    /// in the object's place, so `decode_frame` sees an ordinary object
+    /// (its own test, `a_reserved_name_first_in_a_params_object_is_not_a_frame`,
+    /// covers every other value). `Frame::parse` is then the guard:
+    /// serde_json 1.0.157's `RawValue` refuses such an object wherever
+    /// it sits inside the params, and 1.0.151's took it as text. Each
+    /// case is beside the same body with an ordinary name, which parses.
+    #[test]
+    fn a_reserved_name_holding_json_text_first_in_params_is_a_violation() {
+        use crate::framing::decode_frame;
+        let request = |params: &str| {
+            format!(r#"{{"type":"request","id":"1","method":"status.get","params":{params}}}"#)
+        };
+        let escaped = r"$serde_json::private::RawValue";
+        for (template, name, ordinary) in [
+            (r#"{"@":"{}"}"#, RESERVED, "plain"),
+            (r#"{"a":{"@":"7"}}"#, RESERVED, "plain"),
+            (r#"{"a":[0,{"@":"7"}]}"#, RESERVED, "plain"),
+            (r#"{"@":"{}"}"#, escaped, r"$plain"),
+        ] {
+            let refused = request(&template.replace('@', name));
+            let framed = crate::framing::encode_frame(&refused).expect("the codec takes it");
+            assert!(decode_frame(&framed).is_ok(), "{refused}");
+            assert_eq!(
+                Frame::parse(&refused).err(),
+                Some(TransportError::ProtocolViolation),
+                "{refused}"
+            );
+            let control = request(&template.replace('@', ordinary));
+            assert!(
+                matches!(Frame::parse(&control), Ok(Frame::Request(_))),
+                "{control}"
+            );
+        }
+    }
+
+    const RESERVED: &str = "$serde_json::private::RawValue";
+
     #[test]
     fn a_lease_is_both_halves_or_neither() {
         let base = || {
