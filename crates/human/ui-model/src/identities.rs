@@ -3740,8 +3740,6 @@ mod tests {
         assert_eq!(h.name(), "alias-a");
     }
 
-    /// With neither a card name nor an alias -- a first identity authored
-    /// without one -- the name is the short key, nothing invented.
     /// Identities §6.1, "Two of the person's identities with the same
     /// name in one line": a name beside the same name by cards §5.4.1's
     /// rule -- equal, another case, a lookalike -- is `IdentityNameTwin`,
@@ -3809,6 +3807,8 @@ mod tests {
         );
     }
 
+    /// With neither a card name nor an alias -- a first identity authored
+    /// without one -- the name is the short key, nothing invented.
     /// Mutation: `name` answering the empty alias -- the name is empty.
     #[test]
     fn with_no_card_name_and_no_alias_the_name_is_the_short_key() {

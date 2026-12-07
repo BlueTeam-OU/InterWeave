@@ -342,7 +342,7 @@ pub(crate) struct ReplaceDialog {
     pub(crate) newer: bool,
     /// The identity replaced is the first, and whether it was on or off
     /// as the dialog opened: `KeyReplaceTurnsOff`, or `KeyReplaceStaysOff`,
-    /// in the    /// Remove list's place.
+    /// in the Remove list's place.
     pub(crate) first: Option<FirstIs>,
     /// The Remove list's count.
     pub(crate) may_have_reached: u64,
@@ -1074,7 +1074,7 @@ mod tests {
         );
     }
 
-    /// `b` (first, its key `kind`) and `c` held with one card name, `a`
+    /// `a` (first, its key `kind`) and `c` held with one card name, `b`
     /// apart: a replacement's new identity takes the old card's name.
     fn twins(kind: KeyProblem) -> Identities {
         let mut held = holding(&["a", "b", "c"], &[("a", kind)]);
