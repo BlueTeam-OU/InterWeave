@@ -15,7 +15,7 @@ use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
 
 use interweave_human_chat_protocol::{HumanChatV2, MessageKind};
-use interweave_human_store::{HumanStore, Left, StoreOptions};
+use interweave_human_store::{HumanStore, LeaveTold, Left, StoreOptions};
 use interweave_human_transport_client::{
     ClientConfig, ClientEvent, Connectivity, Destination, FirstSeed, Inbound, NodePeer, Origin,
     OutboundStatus, Received, SendError, SendProblem, SessionProblem, SessionState,
@@ -2057,10 +2057,19 @@ async fn a_row_a_leave_through_another_handle_removed_is_not_counted() {
     assert_eq!(sender.may_have_reached_count(), 2, "control: both counted");
 
     // The other process: the identity joined the channel there, and
-    // leaves it, as the person confirmed one pending post.
+    // leaves it, as the person confirmed one pending post, one that may
+    // have reached the channel.
     let mut other = open();
     other.add_channel_join(&room(), 0).expect("join row");
-    let left = other.leave_channel(&room(), 1).expect("left");
+    let left = other
+        .leave_channel(
+            &room(),
+            LeaveTold {
+                pending: 1,
+                may_have_reached: 1,
+            },
+        )
+        .expect("left");
     assert!(
         matches!(&left, Left::Done { cancelled } if cancelled.len() == 1),
         "the Leave deleted the post: {left:?}"
