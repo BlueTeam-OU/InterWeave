@@ -515,16 +515,16 @@ When it waits longer than that on the facade's queue (a command ahead
 of it), it deletes nothing, and Leave ends with `LeaveFailed`, whose
 "Nothing was changed" is then true. Once the delete has begun, it
 waits only for the store's write lock. In the delete's transaction
-the store counts the pending posts again, both counts. Where it finds
-more pending posts than the dialog said, or more posts with an attempt
-behind them than `LeavePendingMayHaveReached` said, whether the total
-changed or not, the Leave is refused and nothing changes: a post that
-got its first attempt while the dialog was open would otherwise have
-been said "will never be sent" (STATE.md, A 2026-12-05; architect-cto's
-REPLY 01a24de3, A). Where it finds fewer, in either count (a post was
-sent or cancelled meanwhile), the Leave goes ahead and cancels those it
-finds. A post can gain an attempt and never lose one, so with the total
-unchanged the split can move only the way that is refused (§7.3, "Leave
+the store counts the pending posts again and compares two counts with
+what the dialog said: the total of its two lines, and
+`LeavePendingMayHaveReached`'s count. Where either is higher, whether
+the other changed or not, the Leave is refused and nothing changes: a
+post that got its first attempt while the dialog was open would
+otherwise have been said "will never be sent" (STATE.md, A 2026-12-05;
+architect-cto's REPLY 01a24de3, A). Where neither is higher, the Leave
+goes ahead and cancels the posts it finds, fewer included (a post was
+sent or cancelled meanwhile). A count found fewer refuses nothing, and
+never lets through the other count found higher (§7.3, "Leave
 failed").
 
 **Alternative named:** leave at once, with an Undo snackbar that joins
@@ -630,8 +630,9 @@ person waiting for it, and its outcome is the last bullet's.
   - the store could not delete the stored join, or the delete waited
     past its bound (§7.2): the dialog closes, and `LeaveFailed` says
     that the channel was not left and nothing changed. Try again runs
-    Leave again with no second dialog, carrying the count the person
-    was told. The snackbar closes as Try again is pressed, and focus
+    Leave again with no second dialog, carrying both counts the person
+    was told, which the store checks again at the write as for a Leave
+    from the dialog (§7.2). The snackbar closes as Try again is pressed, and focus
     goes to the conversation's header title, where it stays while this
     Leave runs; `Leaving` is announced once. The title is not a control,
     and the overflow offers no Leave channel while this Leave runs
