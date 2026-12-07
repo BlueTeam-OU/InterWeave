@@ -2925,10 +2925,14 @@ are on `main` (§1), so no case waits on one.
     contact with two routes, with the confirmation shown without
     `MoveRouteLast`, the command line removes the other route, then
     Move: the confirmation's sentence was unchanged, nothing moves, the
-    contact is not deleted, and `MoveRouteNotMoved` shows. Move's Undo,
-    with the store degraded before Undo, leaves the route at the
-    moved-to contact, closes the snackbar, and shows the storage
-    notice.
+    contact is not deleted, and `MoveRouteNotMoved` shows. On a contact
+    with one route, with the confirmation shown with `MoveRouteLast`,
+    the command line's Move puts another route under it, then Move:
+    nothing moves, the contact keeps both routes, and
+    `MoveRouteNotMoved` shows. Move's Undo, with the store degraded
+    before Undo, leaves the route at the moved-to contact, closes the
+    snackbar, shows the storage notice, and a desktop screen reader
+    announces the refusal.
 19. Remove from this contact: the route and its recorded key leave the
     contact, the conversation stays titled by the short PeerId, trust is
     unchanged, and the snackbar says so when the identity's trust list
