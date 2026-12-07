@@ -505,19 +505,20 @@ Leave opens a dialog. It does not leave at once with an undo:
       **The cost is named:** as long as the process that made the
       attempt is running, the dialog says "may already have arrived"
       of a post which that same process knows did not leave, and at
-      the same time the post's row shows `Sending` (an attempt the
-      client will try again) or `NeedsAttention` (one it will not),
+      the same time the post's row shows `Sending` (the client will
+      try the post again) or `NeedsAttention` (the client will not),
       never a status that says the post may have been received. The
-      dialog is cautious,
-      never false: it says what may be. This rule does not change the
-      words of a single Cancel or the status of the post's row.
+      dialog is cautious, never false: it says what may be. This rule
+      does not change the words of a single Cancel or the status of
+      the post's row.
     The two counts never overlap. The Leave carries both, and the store
     counts both again at the write (§7.2, "While Leave runs"). The
     build does not check the second count yet (acceptance 9d, third
-    run). Nor does the build yet count a post whose only attempt is
-    known not to have left under `LeavePendingMayHaveReached` while
-    the process that made the attempt runs (acceptance 9e, second
-    pass).
+    run). Nor does the build yet count under
+    `LeavePendingMayHaveReached` a post whose only attempt is known
+    not to have left, while the process that made the attempt is
+    running: it counts such a post under `LeavePending` (acceptance
+    9e, second pass).
   - **Where the pending posts cannot be counted** when the dialog is
     about to open, the dialog does not open, and the Leave is refused
     with nothing changed (STATE.md, A 2026-12-05): §7.3, "Leave
@@ -1051,27 +1052,30 @@ observable on the running build, on the desktop and on Android.
    first post's only attempt is known not to have left, and the
    post's row shows `Sending` or `NeedsAttention`: the dialog shows
    the post under `LeavePendingMayHaveReached`, as in the first pass,
-   never under `LeavePending`, both before and after a restart of the
-   app's process (§7.2, the named cost). A post to a channel that no
-   peer has joined does not set this pass up: the build publishes it
-   and does not keep it pending. The pass is set up on the desktop:
-   the profile's `transport.limits.max_payload_bytes` is set to its
-   lowest value, 1,024, and a post longer than that is sent. The
-   client's own limit stays at the contract's ceiling, so the attempt
-   is made, the transport refuses it as too large before it leaves,
-   and the row shows `NeedsAttention`. On Android the same setup is
-   made on the debug build: the same profile value is written into
-   the app's profile through `adb shell run-as`, the file is left
-   readable and writable by its owner alone, and the app's process
-   is restarted before the post is sent. Today the build counts such a
-   post under `LeavePending` before the restart (the dialog's count
-   reads the row's status, not whether the post holds an attempt), so
-   that half of the pass fails until §7.2's rule is built; building
-   it is rust-ui-dev-02's task. After the restart, the app-core tests
+   never under `LeavePending`, both before and after the app's process
+   is restarted with the post still pending (§7.2, the named cost).
+   This pass cannot use a post to a channel that no peer has joined:
+   the build publishes such a post, and the post does not stay
+   pending. On the desktop, the pass is set up this way: the
+   profile's `transport.limits.max_payload_bytes` is set to its
+   lowest allowed value, 1,024 bytes, and a post longer than 1,024
+   bytes is sent. The client's own limit stays at the contract's
+   ceiling, so the client makes the attempt, the transport refuses
+   the attempt as too large before the post leaves, and the row
+   shows `NeedsAttention`. On Android, the same setup is made on the
+   debug build, in this order: the same profile value is written
+   into the app's profile through `adb shell run-as`, with the file
+   staying readable and writable by its owner alone; then the app's
+   process is restarted; and only then is the post sent. Today,
+   before the restart with the post still pending, the build counts
+   such a post under `LeavePending` (the dialog's count reads the
+   row's status, not whether the post holds an attempt), so the half of the pass before that restart fails until
+   §7.2's rule is built; building that rule is rust-ui-dev-02's task.
+   For the half after that restart, the app-core tests
    `leave_cancels_the_pending_posts_in_the_facade_too` and
    `the_leave_counts_are_read_beside_more_than_a_page_of_other_pending_rows`
-   show a post attempted before this process counted under
-   `LeavePendingMayHaveReached`.
+   show that a post whose attempt was made by an earlier process is
+   counted under `LeavePendingMayHaveReached`.
 9f. The "Leave failed" snackbar: with nothing pressed, it closes at its
    timeout, and when its Try again had focus, focus then goes to the
    conversation's overflow button. After it closes, Leave channel in
