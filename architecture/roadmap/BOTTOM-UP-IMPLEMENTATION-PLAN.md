@@ -9823,6 +9823,9 @@ the notice stands as owed); and the design's own text, which
 (#835, open as this note is written), so that until it merges a
 reader of `design/2026-10-24-identity-key.md` §5 on `main` does not
 find what the build draws.
+(#835 is on `main` since, at 7fb4413b3, the note of 2026-12-07 below;
+whether its text is the state #838 was built against was not compared
+for this pointer.)
 
 **2026-12-05 (ii), step 3 on Android: the device cases ran on one
 phone, the A40.** #840 (rust-ui-dev-01's j353, on `main` at
