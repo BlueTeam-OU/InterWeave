@@ -1148,6 +1148,82 @@ mod tests {
         );
     }
 
+    /// STATE.md, A 2026-12-07: the left set handed to the model made next
+    /// in the process is told there, the oldest Leave first, and stays
+    /// bounded by `LEFT_CAP`, the oldest forgotten. Mutations run, each
+    /// failing it: `left_in_order` unsorted (by `ChannelId`); `carry_left`
+    /// with no bound; `carry_channels_left` doing nothing.
+    #[test]
+    fn left_channels_carried_are_bounded_and_keep_their_order() {
+        let mut model = UiModel::new();
+        model.channels_listed(vec![(id("zz"), 1), (id("aa"), 1)], Vec::new());
+        left(&mut model, "zz");
+        left(&mut model, "aa");
+        assert_eq!(model.channels_left(), vec![id("zz"), id("aa")]);
+
+        let mut next = UiModel::new();
+        next.carry_channels_left(model.channels_left());
+        next.channels_listed(Vec::new(), Vec::new());
+        assert_eq!(next.channels_left(), vec![id("zz"), id("aa")]);
+        assert_eq!(
+            next.channel_standing(&id("zz")),
+            Some(ChannelStanding::Left)
+        );
+        assert_eq!(
+            next.channel_line(&channel("aa")).map(|l| l.text),
+            Some(Said::of(UiText::ChannelLeftLine))
+        );
+
+        let many: Vec<_> = joins(LEFT_CAP + 1).into_iter().map(|(c, _)| c).collect();
+        let mut full = UiModel::new();
+        full.carry_channels_left(many.clone());
+        full.channels_listed(Vec::new(), Vec::new());
+        assert_eq!(full.channels_left().len(), LEFT_CAP);
+        assert_eq!(
+            full.channel_standing(&many[0]),
+            Some(ChannelStanding::NotHeld)
+        );
+        assert_eq!(
+            full.channel_standing(&many[LEFT_CAP]),
+            Some(ChannelStanding::Left)
+        );
+    }
+
+    /// STATE.md, A 2026-12-07: a channel is told left while no row and no
+    /// configuration stands for its join. For the first identity a
+    /// listing whose configuration names it ends the telling, so a later
+    /// one that no longer names it shows it not held, not left; a stored
+    /// join ends it for any identity; the configuration, not the second
+    /// identity's, ends nothing of its. Mutations run: `listed` not
+    /// pruning against the configuration -- `a` shows Left at the last
+    /// listing; pruning whatever `first` says -- `b`'s `x` is ended.
+    #[test]
+    fn a_start_whose_configuration_names_a_left_channel_ends_left() {
+        let mut a = two_held("a");
+        a.channels_listed(vec![(id("x"), 1), (id("y"), 1)], Vec::new());
+        left(&mut a, "x");
+        left(&mut a, "y");
+        a.channels_listed(Vec::new(), vec![id("x")]);
+        assert_eq!(
+            a.channel_standing(&id("x")),
+            Some(ChannelStanding::Settings)
+        );
+        a.channels_listed(vec![(id("y"), 2)], Vec::new());
+        assert_eq!(a.channel_standing(&id("y")), Some(ChannelStanding::Joined));
+        a.channels_listed(Vec::new(), Vec::new());
+        assert_eq!(a.channel_standing(&id("x")), Some(ChannelStanding::NotHeld));
+        assert_eq!(a.channel_standing(&id("y")), Some(ChannelStanding::NotHeld));
+        assert!(a.channels_left().is_empty());
+
+        let mut b = two_held("b");
+        b.channels_listed(vec![(id("x"), 1)], Vec::new());
+        left(&mut b, "x");
+        b.channels_listed(Vec::new(), vec![id("x")]);
+        assert_eq!(b.channel_standing(&id("x")), Some(ChannelStanding::Left));
+        b.channels_listed(Vec::new(), Vec::new());
+        assert_eq!(b.channel_standing(&id("x")), Some(ChannelStanding::Left));
+    }
+
     /// Design §10's focus table, the Leave rows: F6 on open and on Cancel,
     /// F12 asks nothing, F7 on Done, F13 on a failure, F10 its Try again
     /// done as F7. Mutation: Cancel sending focus to the line.

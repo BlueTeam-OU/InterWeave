@@ -152,10 +152,13 @@ const fn allowed(b: u8) -> bool {
 pub const JOIN_CAP: usize = 64;
 
 /// How many channels left in this run the model remembers as left, the
-/// oldest Leave forgotten first. A channel forgotten so is drawn as one
-/// not joined, which is what a restart draws it as anyway (STATE.md, A
-/// 2026-12-05: nothing of a Leave is kept), so the memory is bounded
-/// (`the_channels_remembered_as_left_are_bounded`).
+/// oldest Leave forgotten first, those carried from the model made before
+/// it in the same process included. A channel forgotten so is drawn as
+/// one not joined, which is what a new process draws it as anyway
+/// (STATE.md, A 2026-12-05: nothing of a Leave is kept; A 2026-12-07:
+/// the telling is the process's), so the memory is bounded
+/// (`the_channels_remembered_as_left_are_bounded`,
+/// `left_channels_carried_are_bounded_and_keep_their_order`).
 pub const LEFT_CAP: usize = 256;
 
 /// Where a channel stands for the identity whose model this is.
@@ -646,14 +649,64 @@ fn said_as(ctx: &Ctx, one: UiText, named: UiText) -> Said {
 }
 
 impl Channels {
-    pub(crate) fn listed(&mut self, joined: Vec<(ChannelId, u64)>, configured: Vec<ChannelId>) {
+    /// What the identity joined, `first` saying whether the
+    /// configuration's channels are its own.
+    pub(crate) fn listed(
+        &mut self,
+        first: bool,
+        joined: Vec<(ChannelId, u64)>,
+        configured: Vec<ChannelId>,
+    ) {
         self.told = true;
         self.joined = joined.into_iter().collect();
         self.configured = configured.into_iter().collect();
         self.refused.retain(|c| self.joined.contains_key(c));
         // A channel joined again elsewhere -- another window, the command
-        // line -- is no longer the one left here.
-        self.left.retain(|c, _| !self.joined.contains_key(c));
+        // line -- is no longer the one left here; nor is one the
+        // configuration names for the first identity, so that a later
+        // start whose configuration no longer names it does not tell it
+        // left again (STATE.md, A 2026-12-07: a row or the configuration
+        // standing for its join ends the telling;
+        // `a_start_whose_configuration_names_a_left_channel_ends_left`).
+        let configured = &self.configured;
+        let joined = &self.joined;
+        let stands = |c: &ChannelId| joined.contains_key(c) || (first && configured.contains(c));
+        self.left.retain(|c, _| !stands(c));
+    }
+
+    /// The channels left, the oldest Leave first, for the model made after
+    /// this one in the same process to be told ([`Self::carry_left`]).
+    pub(crate) fn left_in_order(&self) -> Vec<ChannelId> {
+        let mut left: Vec<(&ChannelId, u64)> = self.left.iter().map(|(c, s)| (c, *s)).collect();
+        left.sort_by_key(|(_, seq)| *seq);
+        left.into_iter().map(|(c, _)| c.clone()).collect()
+    }
+
+    /// `left`, the oldest first, told as left here after any left already:
+    /// a channel told again moves to the newest. Bounded as a Leave is
+    /// (`LEFT_CAP`); the next listing ends what a row or the
+    /// configuration now stands for.
+    pub(crate) fn carry_left(&mut self, left: Vec<ChannelId>) {
+        for channel in left {
+            self.remember_left(channel);
+        }
+    }
+
+    /// `channel` is the newest left, the oldest forgotten past
+    /// [`LEFT_CAP`].
+    fn remember_left(&mut self, channel: ChannelId) {
+        self.left_seq += 1;
+        self.left.insert(channel, self.left_seq);
+        while self.left.len() > LEFT_CAP {
+            let oldest = self
+                .left
+                .iter()
+                .min_by_key(|(_, seq)| **seq)
+                .map(|(c, _)| c.clone());
+            if let Some(oldest) = oldest {
+                self.left.remove(&oldest);
+            }
+        }
     }
 
     pub(crate) fn refused_changed(&mut self, refused: Vec<ChannelId>) {
@@ -1286,18 +1339,7 @@ impl Channels {
             LeaveEnding::Done { .. } => {
                 self.joined.remove(channel);
                 self.refused.remove(channel);
-                self.left_seq += 1;
-                self.left.insert(channel.clone(), self.left_seq);
-                while self.left.len() > LEFT_CAP {
-                    let oldest = self
-                        .left
-                        .iter()
-                        .min_by_key(|(_, seq)| **seq)
-                        .map(|(c, _)| c.clone());
-                    if let Some(oldest) = oldest {
-                        self.left.remove(&oldest);
-                    }
-                }
+                self.remember_left(channel.clone());
                 if self
                     .line_refusal
                     .as_ref()
