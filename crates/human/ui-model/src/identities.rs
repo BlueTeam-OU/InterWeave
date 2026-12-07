@@ -553,6 +553,16 @@ pub enum IdentityFocus {
     /// Finish replacing was refused before step 1 or a settle started,
     /// the line announced by being focused (identity-key §8).
     ReplaceRefused,
+    /// `KeyReplacedBy`, the first line read before the block's actions
+    /// ([`ReplaceBlockView::before`]), on the page of
+    /// [`Identities::replace_focus_page`], when focus is on Replace, the
+    /// line under the actions (`KeyReplacedByUnknown`) or
+    /// `KeyReplaceRefused` of that page: a list held the new identity of a
+    /// finished replacement kept `ReplacedByUnknown`, and those three
+    /// went with it. Focus anywhere else, or on a page not shown, stays
+    /// (identity-key §8, "a list holds the new identity while that page
+    /// is open"; acceptance 47 (g)).
+    ReplacedByIfOnBlock,
     /// The title of the page of [`Identities::replace_focus_page`]: a run
     /// the person asked for ended offered while its block draws no action
     /// (another change runs) and no line that takes focus (`KeyNoNewKey`
@@ -1765,7 +1775,7 @@ impl Identities {
                 disabled: running,
             });
         }
-        let replaced_now = matches!(self.standing(key), Some(ReplaceStanding::Running));
+        let replaced_now = self.standing(key).is_some_and(ReplaceStanding::runs);
         if self.shows_identity() && self.can_remove(key) && !replaced_now {
             items.push(OverflowItem {
                 item: PageItem::Remove,
@@ -1826,7 +1836,8 @@ impl Identities {
     /// and a Turn off with no Undo. Once the mark is set
     /// ([`ReplaceStanding::ReplacedBy`], or
     /// [`ReplaceStanding::ReplacedByUnknown`] after a settle that kept
-    /// the record) or the record goes, none of this holds.
+    /// the record, or [`ReplaceStanding::ReplacedBySettling`] while a
+    /// settle of it runs) or the record goes, none of this holds.
     fn first_unfinished(&self, h: &HeldIdentity) -> bool {
         h.is_first
             && matches!(
@@ -1990,9 +2001,18 @@ impl Identities {
             // identity is not offered (identity-key §5.3): its snackbar
             // carries none
             // (`a_turn_off_of_an_unfinished_first_identity_has_no_undo`).
-            let unfinished = self
-                .get(&change.page)
-                .is_some_and(|h| self.first_unfinished(h));
+            // Nor while a settle of a finished one's record runs, which
+            // started at this Turn off's own end (§5.4, "Where the settle
+            // starts at the end of that Turn off itself"): the snackbar
+            // still says `ConfirmIdentityOff`
+            // (`a_turn_off_ending_under_its_own_settle_has_no_undo`).
+            let unfinished = self.get(&change.page).is_some_and(|h| {
+                self.first_unfinished(h)
+                    || matches!(
+                        self.standing(&h.key),
+                        Some(ReplaceStanding::ReplacedBySettling { .. })
+                    )
+            });
             let undoes = match (ending, &change.kind) {
                 (DefaultEnding::Done, ChangeKind::Make { previous: Some(p) }) => {
                     Some(Undoes::Default(p.clone()))
@@ -2254,10 +2274,7 @@ impl Identities {
 
     /// Whether any replacement, or a settle of one, runs.
     fn replacement_runs(&self) -> bool {
-        self.change
-            .replace
-            .iter()
-            .any(|(_, s)| *s == ReplaceStanding::Running)
+        self.change.replace.iter().any(|(_, s)| s.runs())
     }
 
     /// Whether a Replace or Finish replacing pressed now would be refused
@@ -2531,18 +2548,27 @@ impl Identities {
         if was.as_ref().unwrap_or(&ReplaceStanding::Offered) != &standing {
             self.change.replace_refused.take_if(|(k, _)| k == key);
         }
-        if standing == ReplaceStanding::Running && asked {
+        let runs = standing.runs();
+        if runs && asked {
             self.change.replace_pressed = Some(key.clone());
         }
         let pressed = self.change.replace_pressed.as_ref() == Some(key);
         let to =
             crate::identity_replace::focus_on_change(was.as_ref(), &standing).filter(|_| pressed);
-        if standing != ReplaceStanding::Running {
+        // A list now holds the new identity of a finished replacement kept
+        // `ReplacedByUnknown` (§5.4, STATE.md A 2026-12-05 (ii)): Replace,
+        // `KeyReplacedByUnknown` and `KeyReplaceRefused` go, and focus on
+        // one of them moves to `KeyReplacedBy`; anywhere else it stays
+        // (§8; the view resolves where focus is;
+        // `a_list_holding_the_new_identity_moves_focus_off_the_block_only_from_it`).
+        let held_again = matches!(was, Some(ReplaceStanding::ReplacedByUnknown { .. }))
+            && matches!(standing, ReplaceStanding::ReplacedBy { .. });
+        if !runs {
             self.change.replace_pressed.take_if(|k| k == key);
         }
         // A dialog asked of a replacement that runs now -- a settle at
         // the app's open -- has nothing left to confirm.
-        if standing == ReplaceStanding::Running
+        if runs
             && self
                 .change
                 .replace_dialog
@@ -2566,6 +2592,9 @@ impl Identities {
             let to = self.drawn_or_title(key, to);
             self.change.replace_page = Some(key.clone());
             self.ask_focus(to);
+        } else if held_again {
+            self.change.replace_page = Some(key.clone());
+            self.ask_focus(IdentityFocus::ReplacedByIfOnBlock);
         }
         // A Turn off's Undo still up is a Turn on, which the first
         // identity is not offered while a record names it with its mark
@@ -2573,7 +2602,14 @@ impl Identities {
         // Turn off stands, and focus, which was never in the snackbar,
         // does not move (identity-key §5.3, Q12;
         // `a_turn_offs_undo_is_withdrawn_when_the_replacement_starts`).
-        let unfinished = self.get(key).is_some_and(|h| self.first_unfinished(h));
+        // The same as a finished replacement's settle starts, during which
+        // Turn on is disabled with the rest of the overflow (§5.4;
+        // `a_marked_settle_keeps_turn_on_disabled_and_withdraws_the_undo`).
+        let unfinished = self.get(key).is_some_and(|h| self.first_unfinished(h))
+            || matches!(
+                self.standing(key),
+                Some(ReplaceStanding::ReplacedBySettling { .. })
+            );
         if unfinished
             && self
                 .change
