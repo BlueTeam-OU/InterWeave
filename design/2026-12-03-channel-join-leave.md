@@ -495,17 +495,20 @@ Leave opens a dialog. It does not leave at once with an undo:
       never says that they were not sent or will never be sent, which
       may be false of them (STATE.md). Remove's
       `IdentityRemoveMayHaveReached` is the precedent (identities §7).
-      A post whose one attempt is known not to have left is counted
-      here too, not under `LeavePending` (STATE.md, A 2026-12-07 (ii)):
-      the store can read only whether a post holds an attempt, such a
-      post can be tried again while the dialog is open and then may
-      have arrived, and after a restart the client reads it so already.
-      **The cost is named:** while the process that made the attempt
-      runs, the dialog says "may already have arrived" of a post that
-      process knows did not leave, while that post's row shows
-      `NeedsAttention`, not `NeedsAttentionMayHaveBeenReceived`. The dialog is cautious, never false: it says
-      what may be. A single Cancel's words and the row's status are
-      unchanged by this.
+      A post whose only attempt is known not to have left is also
+      counted under `LeavePendingMayHaveReached`, not under
+      `LeavePending` (STATE.md, A 2026-12-07 (ii)), for three reasons:
+      the store can read only whether a post holds an attempt; such a
+      post can be tried again while the dialog is open, and then the
+      post may have arrived; and after a restart, the
+      client already reads such a post as one that may have arrived.
+      **The cost is named:** as long as the process that made the
+      attempt is running, the dialog says "may already have arrived"
+      of a post which that same process knows did not leave, and at
+      the same time the post's row shows `NeedsAttention`, not
+      `NeedsAttentionMayHaveBeenReceived`. The dialog is cautious,
+      never false: it says what may be. This rule does not change the
+      words of a single Cancel or the status of the post's row.
     The two counts never overlap. The Leave carries both, and the store
     counts both again at the write (§7.2, "While Leave runs"). The
     build does not check the second count yet (acceptance 9d, third
@@ -803,7 +806,7 @@ any other count.
 | `LeaveKeepsUnread` | one: 1 unread post stays in this conversation until you read it. other: {n} unread posts stay in this conversation until you read them. | dialog body, only when the unread count is not zero (§7.2) | unread posts stay, and until when |
 | `LeaveKeepsKept` | one: 1 kept post stays in this conversation until you stop keeping it. other: {n} kept posts stay in this conversation until you stop keeping them. | dialog body, only when the kept count is not zero (§7.2) | kept posts stay, and until when |
 | `LeavePending` | one: 1 post to this channel has not been sent. Leaving cancels it, so it will never be sent. other: {n} posts to this channel have not been sent. Leaving cancels them, so they will never be sent. | dialog body, only when its count is not zero (§7.2) | how many waiting posts, with no attempt behind them, the Leave cancels; that they will never be sent |
-| `LeavePendingMayHaveReached` | one: 1 post to this channel may already have arrived. Leaving cancels it but does not take it back. other: {n} posts to this channel may already have arrived. Leaving cancels them but does not take them back. | dialog body, after `LeavePending`, only when its count is not zero (§7.2) | how many posts that hold an attempt the Leave cancels, whatever their last attempt said (§7.2); that they may have arrived, and that leaving does not take them back; never that they were not sent or will never be sent (STATE.md, A 2026-12-05); `IdentityRemoveMayHaveReached` is the precedent |
+| `LeavePendingMayHaveReached` | one: 1 post to this channel may already have arrived. Leaving cancels it but does not take it back. other: {n} posts to this channel may already have arrived. Leaving cancels them but does not take them back. | dialog body, after `LeavePending`, only when its count is not zero (§7.2) | how many of the posts the Leave cancels hold an attempt, whatever their last attempt said (§7.2); that they may have arrived, and that leaving does not take them back; never that they were not sent or will never be sent (STATE.md, A 2026-12-05); `IdentityRemoveMayHaveReached` is the precedent |
 | `LeaveReadGo` | Posts you have read and not kept will no longer be shown once you close this conversation. | dialog body, only when such posts are shown and nothing unread or kept is held (§7.2) | read, not kept posts go from view after closing; no promise that they stay until then, since the session's bound can end them sooner (identities §5.4) |
 | `LeaveReadGoLater` | Posts you have read and not kept will no longer be shown once nothing unread or kept is left here and you close this conversation, or once InterWeave stops running. They can go sooner if you read or send many more posts and messages. | dialog body, when such posts are shown and an unread or kept post is held (§7.2) | read, not kept posts go when the conversation empties and is closed, or when the app's process ends, and can go sooner; no promise that they stay until then |
 | `LeaveOthers` | Your other identities are not changed. | dialog body, two or more identities | the others are not changed; names none |
@@ -1040,9 +1043,10 @@ observable on the running build, on the desktop and on Android.
    first is unsent. After Leave, both posts are gone from the
    conversation at once, and no row shows a cancelled status. Neither
    is sent again, not even after a restart. In a second pass, the
-   first post's one attempt is known not to have left (no peer of the
-   channel is reachable, and its row shows `NeedsAttention`): the dialog still
-   shows it under `LeavePendingMayHaveReached`, never under
+   first post's only attempt is known not to have left (no peer of
+   the channel is reachable, and the post's row shows
+   `NeedsAttention`): the dialog shows the post under
+   `LeavePendingMayHaveReached`, as in the first pass, never under
    `LeavePending`, both before and after a restart of the app's
    process (§7.2, the named cost).
 9f. The "Leave failed" snackbar: with nothing pressed, it closes at its
