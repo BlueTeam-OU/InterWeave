@@ -1500,10 +1500,16 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
 
     /// What the Leave dialog of `channel` says (design §7.2): the store's
     /// counts of the channel's unread, kept and pending posts, this
-    /// identity's alone, and of the pending ones those an attempt of which
-    /// may have reached the channel -- one on the wire now, one the facade
-    /// last reported so, or, not reported yet, one the store says was
-    /// attempted. `None`, so that no dialog opens and nothing changes,
+    /// identity's alone, and of the pending ones those that may have
+    /// reached the channel: every one whose row holds an attempt, and one
+    /// on the wire now. That is what the Leave's transaction recounts
+    /// ([`HumanStore::leave_channel`]), so a post whose last attempt said
+    /// it never left is counted here as the store counts it, whatever the
+    /// facade last reported of it; counted by that report, its Leave was
+    /// refused on every Try again (STATE.md, A 2026-12-07 (ii);
+    /// `a_channel_whose_post_never_left_is_left_its_post_told_as_may_have_reached`).
+    /// A single Cancel's words and a row's status do not read this.
+    /// `None`, so that no dialog opens and nothing changes,
     /// where they cannot be read (STATE.md, A 2026-12-05;
     /// `counts_that_cannot_be_read_refuse_the_leave`) or the channel is
     /// the configuration's, which no Leave leaves.
@@ -1511,7 +1517,6 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
         &mut self,
         channel: &ChannelId,
     ) -> Option<interweave_human_ui_model::LeaveCounts> {
-        use interweave_human_client_api::OutboundStatus;
         if self.configured.contains(channel) || !self.admits(Hooked::LeaveCounts) {
             return None;
         }
@@ -1523,17 +1528,7 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
         let pending = store.channel_pending(channel).ok()?;
         let may_have_reached = pending
             .iter()
-            .filter(|p| {
-                self.client.in_flight(p.row_id)
-                    || match self.outbound.get(&p.row_id).map(|u| &u.status) {
-                        Some(OutboundStatus::Unconfirmed { .. }) => true,
-                        Some(OutboundStatus::NeedsAttention {
-                            may_have_reached, ..
-                        }) => *may_have_reached,
-                        Some(_) => false,
-                        None => p.attempted,
-                    }
-            })
+            .filter(|p| p.attempted || self.client.in_flight(p.row_id))
             .count();
         Some(interweave_human_ui_model::LeaveCounts {
             unread: counts.unread,

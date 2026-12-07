@@ -893,6 +893,60 @@ async fn a_leave_after_an_attempt_gained_since_the_count_deletes_nothing() {
     assert_eq!(pending_of(&device, &human()), 0);
 }
 
+/// STATE.md, A 2026-12-07 (ii): for a Leave's counts a post that holds
+/// an attempt may have reached the channel, whatever its last attempt
+/// said. A post whose one attempt was refused as never having left
+/// (`Overloaded`) is still being sent, the facade reporting nothing of it
+/// that may have reached; the dialog counts it as may have reached, as
+/// the store's recount does, and the Leave is done. Mutation: the counts
+/// reading the facade's last report (the code before (ii)) -- the dialog
+/// tells `(1, 0)`, which the store's recount of one attempted post would
+/// refuse on every Try again.
+#[tokio::test]
+async fn a_channel_whose_post_never_left_is_left_its_post_told_as_may_have_reached() {
+    let device = Device::new(0);
+    let news = ch("news");
+    device
+        .open(StoreOptions::default())
+        .add_channel_join(&news, 1)
+        .expect("a row");
+    device.log.with(|s| {
+        s.refuse_broadcasts.insert(news.clone());
+    });
+    let mut roster = device.roster(None);
+    started(&mut roster).await;
+    let row = post(&mut roster, &human(), &news, 3).await;
+    let mut attempted = false;
+    for now in 4..40 {
+        roster.turn(now).await;
+        if broadcasts_to(&device, &news) > 0 {
+            attempted = true;
+            break;
+        }
+    }
+    assert!(attempted, "the post was attempted and refused");
+    let stored = device
+        .open(StoreOptions::default())
+        .handle_speaking_as(human())
+        .channel_pending(&news)
+        .expect("pending");
+    assert_eq!(stored.len(), 1);
+    assert_eq!(stored[0].row_id, row);
+    assert!(stored[0].attempted, "the row holds the attempt");
+    let counts = counted(&mut roster, &human(), &news).await.expect("read");
+    assert_eq!(
+        (counts.pending, counts.may_have_reached),
+        (1, 1),
+        "told as may have reached"
+    );
+    assert!(matches!(
+        leave(&mut roster, &human(), &news, counts.told(), 0, 0).await,
+        LeaveEnding::Done { .. }
+    ));
+    assert_eq!(pending_of(&device, &human()), 0, "left, the post cancelled");
+    assert!(device.joined(&human()).is_empty(), "the row is gone");
+}
+
 /// STATE.md: after a Leave no later post is stored for that identity --
 /// one still reaching its session, queued before the leave was answered,
 /// is dropped uncommitted -- while another identity that joined the
