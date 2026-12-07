@@ -1072,13 +1072,20 @@ observable on the running build, on the desktop and on Android.
    is restarted with the post still pending (§7.2, the named cost).
    This pass cannot use a post to a channel that no peer has joined:
    the build publishes such a post, and the post does not stay
-   pending. On the desktop, the pass is set up this way: the
+   pending. On the desktop, the pass is set up in this order: the
    profile's `transport.limits.max_payload_bytes` is set to its
-   lowest allowed value, 1,024 bytes, and a post longer than 1,024
-   bytes is sent. The client's own limit stays at the contract's
-   ceiling, so the client makes the attempt, the transport refuses
-   the attempt as too large before the post leaves, and the row
-   shows `NeedsAttention`. On Android, the same setup is made on the
+   lowest allowed value, 1,024 bytes; then the daemon is started, or
+   restarted if it runs, because it reads the profile only when it
+   starts (`ProfileConfig::load` in
+   `apps/transport-daemon/src/daemon.rs`; SIGHUP is a restart, not a
+   reload); and only then is a post longer than 1,024 bytes sent. The
+   client's own limit stays at the contract's ceiling
+   (`MAX_PAYLOAD_BYTES`, `apps/human-desktop/src/ipc.rs`; on Android,
+   `crates/human/android-platform/src/service.rs`), so the client
+   sends the post uncompressed, since it fits that limit (ADR-0050
+   rule 4 compresses only a post above it), and makes the attempt; the
+   transport refuses the attempt as too large before the post leaves,
+   and the row shows `NeedsAttention`. On Android, the same setup is made on the
    debug build, in this order: the same profile value is written
    into the app's profile through `adb shell run-as`, with the file
    staying readable and writable by its owner alone; then the app's
