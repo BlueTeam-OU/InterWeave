@@ -277,6 +277,19 @@ fn pending(home: &Home, identity: &EndpointId, name: &str) -> i64 {
         .expect("a count")
 }
 
+/// How many of `pending`'s posts hold an attempt (`attempts > 0`), as
+/// the Leave dialog's may-have-reached count reads them.
+fn attempted(home: &Home, identity: &EndpointId, name: &str) -> i64 {
+    app_conn(home)
+        .query_row(
+            "SELECT COUNT(*) FROM pending_outbound \
+             WHERE local_endpoint_id = ?1 AND channel_id = ?2 AND attempts > 0",
+            [identity.as_str(), name],
+            |r| r.get(0),
+        )
+        .expect("a count")
+}
+
 /// Every stored join of the app's store, as `(identity, channel)`.
 fn joins(home: &Home) -> BTreeSet<(String, String)> {
     let conn = app_conn(home);
@@ -729,7 +742,10 @@ async fn a_post_is_committed_once_under_each_joined_identity_and_read_and_kept_a
 
 /// §13's Leave clauses: Leave under B, whose conversation of #news holds
 /// an unread post, a kept one and one waiting to be sent, is confirmed by
-/// a dialog that says each count; after it B's join is gone and A's is
+/// a dialog that says each count. The waiting post is larger than the
+/// profile's payload limit, so its first attempt is refused before it
+/// leaves; it holds an attempt, and the dialog tells it as one that may
+/// already have arrived (STATE.md A 2026-12-07 (ii)). After it B's join is gone and A's is
 /// not, the unread and kept posts are still B's, the waiting one is
 /// cancelled, and a later post to the channel is committed under A and
 /// under B nowhere; after a restart the channel B left is shown as a
@@ -751,6 +767,17 @@ async fn leave_under_b_keeps_its_posts_cancels_the_waiting_one_and_takes_no_late
     let (mut client, window) = started(&world, &bus, &b).await;
     let log = || format!("{}\n{}", client.log(), world.logs());
 
+    // The waiting post's refused attempt is recorded before the dialog
+    // counts, so the dialog's line does not depend on which comes first.
+    let deadline = tokio::time::Instant::now() + PATIENCE;
+    while attempted(&world.a, &b, NEWS) != 1 {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "the waiting post attempted\n{}",
+            log()
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
     // Not read by being shown: the unread post is still unread at the Leave.
     blur(&window, &log).await;
     open(&window, NEWS, &log).await;
@@ -771,7 +798,7 @@ async fn leave_under_b_keeps_its_posts_cancels_the_waiting_one_and_takes_no_late
     for line in [
         UiText::LeaveKeepsUnreadOne,
         UiText::LeaveKeepsKeptOne,
-        UiText::LeavePendingOne,
+        UiText::LeavePendingMayHaveReachedOne,
     ] {
         window.until(text(line), named(text(line)), &log).await;
     }
