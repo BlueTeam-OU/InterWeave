@@ -19,8 +19,8 @@ use std::time::Duration;
 use i_slint_backend_testing::ElementHandle;
 use interweave_human_ui_model::{
     HeldIdentity, IdentityIntent, IdentityKey, IdentityState, IdentityView, KeyProblem, OwnKey,
-    ReplaceStanding, RuntimeHost, ShareAgainEntry, TrustLineKind, UiModel, UiText, isolated,
-    placeholder_en,
+    ProfileEndpoint, ProfileFacts, ReplaceStanding, RuntimeHost, ShareAgainEntry, TrustLineKind,
+    UiModel, UiText, isolated, placeholder_en,
 };
 use interweave_human_ui_slint::{CardsPage, View, ViewEvent};
 use interweave_profile_identity::ProfileIdentity;
@@ -1202,5 +1202,219 @@ fn a_marked_settle_ending_added_focuses_replaced_by_and_tab_passes_it() {
     assert!(
         !passed.iter().any(|s| s.starts_with("own-key-before")),
         "KeyReplacedBy is no stop once left: {passed:?}"
+    );
+}
+
+/// The overflow as drawn: each item's text and whether it is enabled.
+fn overflow_drawn(view: &View) -> Vec<(String, bool)> {
+    view.window()
+        .get_own_overflow()
+        .iter()
+        .map(|e| (e.text.to_string(), e.enabled))
+        .collect()
+}
+
+/// Focus put on `id` of the page, as a person's Tab would leave it.
+fn focus_on(view: &View, id: &str) {
+    let window = view.window();
+    window.set_focus_target(id.into());
+    window.set_focus_seq(window.get_focus_seq() + 1);
+    settle();
+    assert_eq!(focus_id(view), id, "the premise: focus on {id}");
+}
+
+/// The first identity `a`'s page open, its key missing, `a` turned off
+/// and not the default (`c` is), its record's second mark set: told
+/// `ReplacedBy`, as the root tells it at the first turn.
+fn replaced_first_off() -> (View, UiModel) {
+    let (mut view, mut model) = paged("a", OwnKey::Unusable(KeyProblem::Missing), None);
+    let ids = model.identities_mut();
+    let mut list = held(None);
+    list[0].key_problem = Some(KeyProblem::Missing);
+    list[0].is_default = false;
+    list[2].is_default = true;
+    ids.held_changed(list).expect("held");
+    ids.profile_told(ProfileFacts {
+        endpoints: ["a", "b", "c"]
+            .iter()
+            .map(|t| ProfileEndpoint {
+                key: key(t),
+                on: *t != "a",
+            })
+            .collect(),
+        default: Some(key("c")),
+    })
+    .expect("the facts");
+    ids.replace_told(&key("a"), ReplaceStanding::ReplacedBy { new: key("b") });
+    turn(&mut view, &mut model);
+    (view, model)
+}
+
+/// Identity-key §5.4, §8's row for a settle starting at a list moment,
+/// acceptance 47 (d), (e): with focus on the overflow button of the
+/// first identity, off and replaced, a settle of its record -- told as
+/// the root tells a marked record's, `ReplacedBySettling` -- draws
+/// `KeyReplacing`, and the button stays drawn, its Turn on disabled, with
+/// focus on it; when the settle ends, Turn on is enabled again and focus
+/// is still on the button. Mutation: the model counting the settle as an
+/// unfinished replacement, as it counted `Running`, which the root told
+/// before -- the overflow is left with no item and the button goes.
+#[test]
+fn a_marked_settle_keeps_the_overflow_button_and_its_focus() {
+    let (mut view, mut model) = replaced_first_off();
+    let turn_on = en(UiText::TurnOnIdentity).to_owned();
+    assert_eq!(overflow_drawn(&view), [(turn_on.clone(), true)]);
+    focus_on(&view, "own-options");
+
+    model.identities_mut().replace_told(
+        &key("a"),
+        ReplaceStanding::ReplacedBySettling { new: key("b") },
+    );
+    turn(&mut view, &mut model);
+    let replacing = format!("Replacing {}…", name("a"));
+    assert!(shows(&view, &replacing), "KeyReplacing");
+    assert!(view.window().get_own_overflow_shown(), "the button stays");
+    assert!(shows(&view, en(UiText::IdentityOptions)), "drawn");
+    assert_eq!(overflow_drawn(&view), [(turn_on.clone(), false)]);
+    assert_eq!(focus_id(&view), "own-options", "focus stays on it");
+
+    model
+        .identities_mut()
+        .replace_told(&key("a"), ReplaceStanding::ReplacedBy { new: key("b") });
+    turn(&mut view, &mut model);
+    assert_eq!(overflow_drawn(&view), [(turn_on, true)]);
+    assert_eq!(focus_id(&view), "own-options", "nor does the end move it");
+}
+
+/// `a`'s page (the first identity, its key missing) with its finished
+/// replacement's record kept by a settle that Replace started:
+/// `KeyReplacedByUnknown` focused under Replace.
+fn kept_replaced_by_unknown() -> (View, UiModel) {
+    let (mut view, mut model) = paged(
+        "a",
+        OwnKey::Unusable(KeyProblem::Missing),
+        Some(&KeyProblem::Missing),
+    );
+    let ids = model.identities_mut();
+    ids.replace_told(&key("a"), ReplaceStanding::ReplacedBy { new: key("b") });
+    ids.replace_pressed_for_test(&key("a"));
+    ids.replace_told(
+        &key("a"),
+        ReplaceStanding::ReplacedBySettling { new: key("b") },
+    );
+    turn(&mut view, &mut model);
+    model.identities_mut().replace_told(
+        &key("a"),
+        ReplaceStanding::ReplacedByUnknown { new: key("b") },
+    );
+    turn(&mut view, &mut model);
+    (view, model)
+}
+
+/// Identity-key §5.4 and acceptance 47 (b): `KeyReplacedByUnknown` is the
+/// block's last line, drawn under Replace, not in `error`; Tab from the
+/// page's title reaches Replace and then the page's next control, and no
+/// `KeyReplacedBy` or `KeyReplaceUnknown` is drawn. Mutations: the line a
+/// Tab stop (the build before) -- Tab from Replace lands on it; the line
+/// drawn above the actions (as `before`) -- it is above Replace.
+#[test]
+fn key_replaced_by_unknown_is_drawn_under_replace_and_tab_reaches_replace() {
+    let (view, model) = kept_replaced_by_unknown();
+    let block = model.identities().replace_block(&key("a")).expect("block");
+    let line = block.after.expect("the line").said.english();
+    assert!(shows(&view, &line), "{line}");
+    assert_eq!(focus_id(&view), "own-key-after", "focused as it shows");
+    assert!(!view.window().get_own_key_after_error(), "not in error");
+    let replace_y = one(&view, en(UiText::KeyReplace)).absolute_position().y;
+    assert!(
+        one(&view, &line).absolute_position().y > replace_y,
+        "under the actions"
+    );
+    let by = en(UiText::KeyReplacedBy).replace("{new}", &name("b"));
+    assert!(!shows(&view, &by), "no KeyReplacedBy");
+    let unknown = en(UiText::KeyReplaceUnknown).replace("{identity}", &name("a"));
+    assert!(!shows(&view, &unknown), "no KeyReplaceUnknown");
+
+    tab_to(&view, "own-key-replace");
+    press(&view, Key::Tab);
+    let next = focus_id(&view);
+    assert!(
+        !next.starts_with("own-key") && !next.is_empty(),
+        "the page's next control: {next:?}"
+    );
+}
+
+/// Identity-key §8's row "a list holds the new identity while that page
+/// is open with `KeyReplacedByUnknown`" and acceptance 47 (g): told
+/// `ReplacedBy` as a list holds the new identity, the page draws
+/// `KeyReplacedBy` and no Replace; focus that was on
+/// `KeyReplacedByUnknown`, on Replace or on `KeyReplaceRefused` moves to
+/// `KeyReplacedBy`, and focus anywhere else stays. Mutation: the view's
+/// arm for `ReplacedByIfOnBlock` dropped -- focus is left on a line that
+/// is gone.
+#[test]
+fn a_list_holding_the_new_identity_focuses_replaced_by_from_the_block_alone() {
+    let held_again = |view: &mut View, model: &mut UiModel| {
+        model
+            .identities_mut()
+            .replace_told(&key("a"), ReplaceStanding::ReplacedBy { new: key("b") });
+        turn(view, model);
+        assert!(!shows(view, en(UiText::KeyReplace)), "no Replace");
+        focus_id(view)
+    };
+
+    let (mut view, mut model) = kept_replaced_by_unknown();
+    assert_eq!(focus_id(&view), "own-key-after", "on KeyReplacedByUnknown");
+    assert_eq!(held_again(&mut view, &mut model), "own-key-before:0");
+    let by = en(UiText::KeyReplacedBy).replace("{new}", &name("b"));
+    assert!(shows(&view, &by), "{by}");
+
+    let (mut view, mut model) = kept_replaced_by_unknown();
+    focus_on(&view, "own-key-replace");
+    assert_eq!(held_again(&mut view, &mut model), "own-key-before:0");
+
+    let (mut view, mut model) = kept_replaced_by_unknown();
+    one(&view, en(UiText::KeyReplace)).invoke_accessible_default_action();
+    assert_eq!(
+        turn(&mut view, &mut model),
+        [IdentityIntent::ReplaceAction(key("a"))]
+    );
+    model.identities_mut().replace_refused(&key("a"), false);
+    turn(&mut view, &mut model);
+    assert_eq!(focus_id(&view), "own-key-refused", "the premise");
+    assert_eq!(held_again(&mut view, &mut model), "own-key-before:0");
+
+    let (mut view, mut model) = kept_replaced_by_unknown();
+    focus_on(&view, "cards-title");
+    assert_eq!(held_again(&mut view, &mut model), "cards-title", "stays");
+}
+
+/// Identity-key §5.3 and acceptance 45 (a), (d): the new identity's page
+/// while the record naming it is kept with `KeyReplaceUnknown` on the old
+/// identity's page reads `KeyReplaceNewUnknown`, naming the old identity,
+/// in `KeyNoNewKey`'s place after `KeyCannotShare`, and draws no Replace;
+/// the line is text, no Tab stop, so Tab from the page's title passes no
+/// line of the block and reaches no Replace. Mutation: the model's
+/// `new_page_line` giving `KeyReplaceNewRemove` -- the line differs.
+#[test]
+fn key_replace_new_unknown_is_read_after_key_cannot_share_and_tab_passes_it() {
+    let (mut view, mut model) = lost_b(KeyProblem::Missing);
+    model
+        .identities_mut()
+        .replace_told(&key("a"), ReplaceStanding::Unknown { new: key("b") });
+    turn(&mut view, &mut model);
+    let line = en(UiText::KeyReplaceNewUnknown).replace("{old}", &name("a"));
+    assert!(shows(&view, &line), "{line}");
+    assert!(!shows(&view, en(UiText::KeyNoNewKey)), "in its place");
+    assert!(!shows(&view, en(UiText::KeyReplace)), "no Replace");
+    let cannot = one(&view, en(UiText::KeyCannotShare)).absolute_position().y;
+    assert!(
+        one(&view, &line).absolute_position().y > cannot,
+        "after KeyCannotShare"
+    );
+    let stops = tab_stops(&view);
+    assert!(
+        !stops.iter().any(|s| s.starts_with("own-key")),
+        "no stop of the block: {stops:?}"
     );
 }
