@@ -691,10 +691,14 @@ last bullet's.
   button (F15), except where the snackbar closed because the
   conversation was closed (by Back or Escape in the narrow layout):
   focus then goes to the conversation's row on the Chats list, as the
-  swipe note §5 says of leaving the conversation (F16). Another page
-  opens over the conversation only from one of the conversation's
-  own controls, so Try again no longer has focus when that page opens
-  and closes the snackbar.
+  swipe note §5 says of leaving the conversation (F16). A press that
+  opens another page over the conversation, or in its place (one of
+  the conversation's own controls, or the Chats menu in the wide
+  layout), takes focus off Try again before the snackbar closes, so
+  neither F15 nor F16 applies to it: focus goes where that page's own
+  rule sends it. Opening a notification while the snackbar shows is
+  not such a press, and where the open no longer shows the
+  conversation, focus goes where F17 says.
   If the stored join was
   deleted and the session's leave then fails, the person is told that
   the channel was left, which is true: the client commits a post of a
@@ -840,6 +844,7 @@ Identities §11's keys hold. Tab order:
 | F14 | Join of a stored join the session does not hold (§5.1, step 4) | the Try again at the end of `ChannelNotJoinedLine` in the conversation that opens | keyboard, with acceptance 11b |
 | F15 | a §7.3 "Leave failed" snackbar closes while its Try again has focus (timeout, swipe away, replaced, the app to the background) | the conversation's overflow button | keyboard, both layouts |
 | F16 | a §7.3 "Leave failed" snackbar closes because the conversation was closed while its Try again had focus | the conversation's row on the Chats list | keyboard, narrow layout, with focus on Try again: on Android, Back; on the desktop, Escape, which closes the conversation as the conversation's back arrow does (identities §11). The wide layout has no way to close the conversation (there is no back arrow, and Back in that layout closes the app's window, and the snackbar closes with it), so this case does not occur in the wide layout. On the desktop, Escape does not yet close a conversation in the narrow layout (Escape reaches the back action only on card pages), so the desktop check is blocked, not failed, until that Escape is built |
+| F17 | a notification is opened while a §7.3 "Leave failed" snackbar shows with focus on its Try again, and the open no longer shows the conversation (§7.3) | a notification of the identity in front whose open shows that identity's Chats: the conversation's row on the Chats list, as F16; of another identity: identities F18; the lock-screen entry or the summary that shows the switcher: identities F19. Where the app went to the background first and F15 put focus on the overflow button, the target is the same, since that button is no longer shown. Where the open leaves the conversation shown, the snackbar does not close for it, and focus stays | keyboard, narrow layout, with focus on Try again, on Android and on the desktop (the notification opened from outside the window): once a notification of the identity in front, once one of another identity |
 
 TalkBack does not reach the app yet (identities §11), so the TalkBack
 checks of these rows are blocked until it does. That is a
