@@ -510,6 +510,9 @@ fn standing(state: crate::protocol::ReplaceState) -> interweave_human_ui_model::
         ReplaceState::ReplacedByUnknown { new } => {
             ReplaceStanding::ReplacedByUnknown { new: key(&new) }
         }
+        ReplaceState::ReplacedBySettling { new } => {
+            ReplaceStanding::ReplacedBySettling { new: key(&new) }
+        }
     }
 }
 

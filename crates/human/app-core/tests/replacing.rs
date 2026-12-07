@@ -144,10 +144,14 @@ fn key_files(device: &Device) -> usize {
     std::fs::read_dir(device.paths.state_dir().join("endpoint-keys")).map_or(0, Iterator::count)
 }
 
-/// A state told that ends an act: anything but `Running`.
+/// A state told that ends an act: anything but `Running` and
+/// `ReplacedBySettling`.
 fn ends(told: &IdentityTold) -> bool {
     match told {
-        IdentityTold::Replace { state, .. } => *state != ReplaceState::Running,
+        IdentityTold::Replace { state, .. } => !matches!(
+            state,
+            ReplaceState::Running | ReplaceState::ReplacedBySettling { .. }
+        ),
         IdentityTold::Replaced { .. } | IdentityTold::ReplaceRefused { .. } => true,
         _ => false,
     }
@@ -1935,7 +1939,7 @@ async fn a_marked_record_whose_new_identity_is_gone_is_discarded_and_offered() {
         states(&told, &human()),
         [
             ReplaceState::ReplacedBy { new: new.clone() },
-            ReplaceState::Running,
+            ReplaceState::ReplacedBySettling { new: new.clone() },
             ReplaceState::Offered
         ],
         "{told:?}"
@@ -2003,13 +2007,13 @@ async fn a_kept_settle_of_the_first_is_not_owed_again_by_a_list_this_run() {
     );
     assert_eq!(adds(&device), 1, "no add sent again by a list");
     assert!(
-        !states(&told, &human()).contains(&ReplaceState::Running),
+        !states(&told, &human()).contains(&ReplaceState::ReplacedBySettling { new: new.clone() }),
         "{told:?}"
     );
     let told = act(&mut roster, replace(&human(), 0), 100).await;
     assert_eq!(
         states(&told, &human()).first(),
-        Some(&ReplaceState::Running)
+        Some(&ReplaceState::ReplacedBySettling { new: new.clone() })
     );
     assert_eq!(adds(&device), 2, "a press settles it");
 }
@@ -2172,7 +2176,7 @@ async fn a_marked_settle_not_known_is_replaced_by_unknown_and_replace_settles_it
         states(&told, &human()),
         [
             ReplaceState::ReplacedBy { new: new.clone() },
-            ReplaceState::Running,
+            ReplaceState::ReplacedBySettling { new: new.clone() },
             ReplaceState::ReplacedByUnknown { new: new.clone() },
         ],
         "{told:?}"
@@ -2190,7 +2194,7 @@ async fn a_marked_settle_not_known_is_replaced_by_unknown_and_replace_settles_it
     assert_eq!(
         states(&told, &human()),
         [
-            ReplaceState::Running,
+            ReplaceState::ReplacedBySettling { new: new.clone() },
             ReplaceState::ReplacedBy { new: new.clone() }
         ],
         "{told:?}"
@@ -2224,7 +2228,10 @@ async fn a_marked_settle_not_known_is_replaced_by_unknown_and_replace_settles_it
     let told = act(&mut roster, replace(&human(), 0), 30).await;
     assert_eq!(
         states(&told, &human()),
-        [ReplaceState::Running, ReplaceState::Offered],
+        [
+            ReplaceState::ReplacedBySettling { new: new.clone() },
+            ReplaceState::Offered
+        ],
         "{told:?}"
     );
     assert!(marks(&device).is_empty(), "discarded");
@@ -2276,6 +2283,245 @@ async fn a_marked_settle_not_known_is_replaced_by_unknown_and_replace_settles_it
         "{told:?}"
     );
     assert_eq!(trusted(&device, &new), [p2], "the copy made");
+}
+
+/// Acceptance 47 (a)'s state: a third identity C held, on and the
+/// default; the first identity's record marked, its new identity listed
+/// and its key sealed; the first identity listed on where `on`. The
+/// roster after its first turns, which tell `ReplacedBy` and settle
+/// nothing.
+async fn finished_listed(on: bool) -> (Device, Held, EndpointId, EndpointId) {
+    let device = Device::new(1);
+    let c = device.added(0);
+    let new = first_record(&device, true);
+    device.script(|s| s.listed = listed_first(on, &[c.clone(), new.clone()]));
+    let mut roster = device.roster(Some(c.clone())).replacing_first().cleaning();
+    let told = turns(&mut roster, 0, 10).await;
+    assert_eq!(
+        states(&told, &human()),
+        [ReplaceState::ReplacedBy { new: new.clone() }],
+        "{told:?}"
+    );
+    (device, roster, c, new)
+}
+
+/// Where `f` first holds in `told`.
+fn place(told: &[IdentityTold], f: impl Fn(&IdentityTold) -> bool) -> Option<usize> {
+    told.iter().position(f)
+}
+
+/// A Turn off of the first identity that ended made.
+fn turned_off(told: &IdentityTold) -> bool {
+    matches!(
+        told,
+        IdentityTold::EnabledEnded {
+            on: false,
+            ending: DefaultEnding::Done,
+            ..
+        }
+    )
+}
+
+/// Identity-key §5.4 ("Where the settle starts at the end of that Turn
+/// off itself ..., `ConfirmIdentityOff` shows without Undo"), §8 and
+/// acceptance 47 (d): a Turn off of a finished first identity whose new
+/// identity was removed outside the app. Its end is a list moment, whose
+/// list lacks the new identity and starts a settle; the end is told after
+/// the facts that show the identity off and after the settle's
+/// `ReplacedBySettling`, so the model offers no Undo at any moment, and
+/// once. The settle's add answers `added`: `ReplacedBy` again. Mutation:
+/// nothing held in `end_or_hold` -- the end is told before the settle.
+#[tokio::test]
+async fn a_turn_off_whose_settle_starts_at_its_end_is_told_after_it() {
+    let (device, mut roster, c, new) = finished_listed(true).await;
+    device.script(|s| s.listed = listed_first(false, std::slice::from_ref(&c)));
+    roster.change(turn(&human(), false), 20, 20).await;
+    let told = turns(&mut roster, 21, 20).await;
+    let settling = place(&told, |t| {
+        matches!(
+            t,
+            IdentityTold::Replace {
+                state: ReplaceState::ReplacedBySettling { .. },
+                ..
+            }
+        )
+    })
+    .unwrap_or_else(|| panic!("a settle: {told:?}"));
+    let ended = place(&told, turned_off).unwrap_or_else(|| panic!("the end: {told:?}"));
+    let off = place(&told, |t| match t {
+        IdentityTold::Profile(facts) => facts
+            .endpoints
+            .iter()
+            .any(|e| e.key.as_str() == human().as_str() && !e.on),
+        _ => false,
+    })
+    .unwrap_or_else(|| panic!("the facts: {told:?}"));
+    assert!(settling < ended, "the settle first: {told:?}");
+    assert!(off < ended, "Done after the facts that show it: {told:?}");
+    assert_eq!(told.iter().filter(|t| turned_off(t)).count(), 1);
+    assert_eq!(
+        states(&told, &human()).last(),
+        Some(&ReplaceState::ReplacedBy { new: new.clone() })
+    );
+    assert_eq!(
+        device
+            .log
+            .count(|s| matches!(s, Step::Added { endpoint, .. } if endpoint == &new)),
+        1
+    );
+}
+
+/// The hold of a Turn off's end never waits for what will not come, and
+/// holds nothing where no settle may start at its end: on a roster that
+/// reads no list, the end is told at once; where the list read fails, it
+/// is told once that read failed, with no settle; for a first identity
+/// told `ReplacedByUnknown` -- the kept record no list moment settles
+/// (STATE.md A 2026-12-05 (ii)) -- it is told at once although the list
+/// read never answers, so that Turn off keeps its Undo (acceptance 47
+/// (d)'s last part); a Turn off that ended refused, which offers no Undo,
+/// is told at once too. Mutations: the read's answer marked only for a
+/// list that answered -- the failed read never lets it go; the
+/// `ReplacedBy` condition widened to `ReplacedByUnknown` -- the kept
+/// record's end is held; `list_owed` dropped from the condition -- the
+/// roster that reads no list holds it for ever; any ending held -- the
+/// refused end waits on the read that never answers.
+#[tokio::test]
+async fn a_turn_off_end_is_held_only_while_a_list_may_start_its_settle() {
+    // No list read at its moments: told at once.
+    let device = Device::new(1);
+    let c = device.added(0);
+    let _ = first_record(&device, true);
+    device.script(|s| s.listed = listed_first(true, std::slice::from_ref(&c)));
+    let mut roster = device.roster(Some(c.clone())).replacing_first();
+    let _ = turns(&mut roster, 0, 5).await;
+    roster.change(turn(&human(), false), 10, 10).await;
+    let told = turns(&mut roster, 11, 5).await;
+    assert!(told.iter().any(turned_off), "not cleaning: {told:?}");
+
+    // The read fails: told then, no settle.
+    let (device, mut roster, _, new2) = finished_listed(true).await;
+    device.script(|s| {
+        s.listed = listed_first(false, &[]);
+        s.lists.push_back(Reply::Now(Err(TransportError::Internal)));
+    });
+    roster.change(turn(&human(), false), 20, 20).await;
+    let told = turns(&mut roster, 21, 10).await;
+    assert!(told.iter().any(turned_off), "after a failed read: {told:?}");
+    assert!(
+        !states(&told, &human()).contains(&ReplaceState::ReplacedBySettling { new: new2 }),
+        "{told:?}"
+    );
+
+    // Kept `ReplacedByUnknown`: told at once, the list never answering.
+    let (device, mut roster, _, _, _) = marked_settle(vec![Err(TransportError::Internal)]).await;
+    let _ = act(&mut roster, turn(&human(), true), 20).await;
+    device.script(|s| s.lists.push_back(Reply::Holds));
+    roster.change(turn(&human(), false), 70, 70).await;
+    let told = turns(&mut roster, 71, 5).await;
+    assert!(told.iter().any(turned_off), "a kept record: {told:?}");
+
+    // A Turn off refused -- its answer lost, the list read back naming the
+    // identity still on -- offers no Undo: told at once, the list moment's
+    // read never answering.
+    let (device, mut roster, c, new) = finished_listed(true).await;
+    device.script(|s| {
+        s.enables
+            .push_back(Reply::Now(Err(TransportError::Internal)));
+        s.lists.push_back(Reply::Now(Ok(listed_first(
+            true,
+            &[c.clone(), new.clone()],
+        ))));
+        s.lists.push_back(Reply::Holds);
+    });
+    roster.change(turn(&human(), false), 20, 20).await;
+    let told = turns(&mut roster, 21, 10).await;
+    assert!(
+        told.contains(&IdentityTold::EnabledEnded {
+            identity: human(),
+            on: false,
+            ending: DefaultEnding::Refused,
+        }),
+        "a refused end: {told:?}"
+    );
+}
+
+/// A Turn off's end held while its list read is waited for is told once
+/// that read is dropped unanswered at its bound (`ADD_WAIT_MS`, as a read
+/// that failed), and, where the app stops first, at the close: nothing
+/// the person asked goes untold. Mutations: the close not telling it --
+/// no end at the close; the read's bound not letting it go (the answer
+/// marked for a list that answered alone) -- no end at the bound.
+#[tokio::test]
+async fn a_held_turn_off_end_is_told_at_the_reads_bound_or_the_close() {
+    use interweave_human_transport_client::ADD_WAIT_MS;
+    let (device, mut roster, _, _) = finished_listed(true).await;
+    device.script(|s| s.lists.push_back(Reply::Holds));
+    roster.change(turn(&human(), false), 20, 20).await;
+    let told = turns(&mut roster, 21, 5).await;
+    assert!(!told.iter().any(turned_off), "held: {told:?}");
+    roster.close().await;
+    let told = roster.take_change_told();
+    assert!(told.iter().any(turned_off), "told at the close: {told:?}");
+
+    let (device, mut roster, _, _) = finished_listed(true).await;
+    device.script(|s| s.lists.push_back(Reply::Holds));
+    roster.change(turn(&human(), false), 20, 20).await;
+    let told = turns(&mut roster, 21, 5).await;
+    assert!(!told.iter().any(turned_off), "held: {told:?}");
+    let told = turns(&mut roster, 20 + ADD_WAIT_MS, 3).await;
+    assert!(told.iter().any(turned_off), "told at the bound: {told:?}");
+}
+
+/// Identity-key §5.4's last paragraph and acceptance 47 (f): a finished
+/// replacement whose new identity is listed with its key file missing
+/// (an add applied late). No settle runs -- not at the open, not at a
+/// list moment -- and the first identity is `ReplacedBy`; the new
+/// identity, the record's second mark set, is replaceable: its dialog's
+/// count is told, and its Replace is taken up as step 1, not refused
+/// (STATE.md A 2026-12-04). Mutations: the new identity of a marked
+/// record refused in `replace_refused` -- Replace refused; a listed new
+/// identity owed a settle -- an add is sent.
+#[tokio::test]
+async fn a_finished_replacements_new_identity_with_its_key_missing_is_not_settled_and_replaceable()
+{
+    use interweave_human_app_core::AddAct;
+    let device = Device::new(2);
+    let c = device.added(0);
+    let new = device.added(1);
+    let mut store = device.open(StoreOptions::default());
+    store.write_replaces(&human(), &new).expect("a record");
+    store.mark_turned_off(&human()).expect("marked");
+    drop(store);
+    std::fs::remove_file(identity_key::key_path(&device.paths, &new)).expect("the key gone");
+    device.script(|s| s.listed = listed_first(false, &[c.clone(), new.clone()]));
+    let mut roster = device.roster(Some(c)).replacing_first().cleaning();
+    let mut told = turns(&mut roster, 0, 10).await;
+    roster.add(AddAct::ListOpened, 20);
+    told.extend(turns(&mut roster, 21, 10).await);
+    assert_eq!(
+        states(&told, &human()),
+        [ReplaceState::ReplacedBy { new: new.clone() }],
+        "no settle: {told:?}"
+    );
+    let adds = device.log.count(|s| matches!(s, Step::Added { .. }));
+    assert_eq!(adds, 0, "no add sent");
+
+    roster
+        .change(IdentityAct::ReplaceAsked(new.clone()), 40, 40)
+        .await;
+    let told = roster.take_change_told();
+    assert!(
+        told.iter()
+            .any(|t| matches!(t, IdentityTold::ReplaceCount { identity, .. } if identity == &new)),
+        "the dialog's count: {told:?}"
+    );
+    let told = act(&mut roster, replace(&new, 0), 50).await;
+    assert!(!any_refused(&told), "{told:?}");
+    assert_eq!(
+        states(&told, &new).first(),
+        Some(&ReplaceState::Running),
+        "step 1 runs: {told:?}"
+    );
 }
 
 /// A roster that replaces the first identity tells the model side that

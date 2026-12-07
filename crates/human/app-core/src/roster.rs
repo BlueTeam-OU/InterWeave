@@ -352,6 +352,10 @@ pub struct Roster<B: SessionBinding, A: AdminBinding> {
     /// At most one entry an identity held: a Turn is asked of a held one.
     enabled_ends: u64,
     turned: BTreeMap<EndpointId, (bool, u64)>,
+    /// A Turn off's end held back until the list read its end owes has
+    /// answered and the settle that read starts has been told
+    /// ([`replace::HeldEnd`]).
+    held_end: Option<replace::HeldEnd>,
     /// The one change of the default whose answer is waited for.
     default_change: Option<DefaultChange<A>>,
     /// How many changes of the default have ended in this run: a list
@@ -895,6 +899,7 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
             enabled_change: None,
             enabled_ends: 0,
             turned: BTreeMap::new(),
+            held_end: None,
             default_change: None,
             default_ends: 0,
             migrated_acknowledged: false,
@@ -1022,6 +1027,9 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
         let stale_default = *started_at != self.default_ends;
         let enabled_at = *enabled_at;
         self.list = None;
+        // Answered or failed, a read started after a held Turn off's end
+        // lets that end go once the settle it owes is told.
+        self.end_list_answered(enabled_at);
         // A list that failed says nothing of the endpoints.
         let Ok(mut views) = answer else {
             return;
@@ -1455,6 +1463,7 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
         self.poll_default(now);
         self.poll_enabled(now);
         self.poll_list(now);
+        self.release_end(now).await;
         routed
     }
 
@@ -2242,6 +2251,7 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
             }
         }
         self.poll_list(now);
+        self.release_end(now).await;
     }
 
     /// A Leave's counts or its Leave, carried out by the identity's side
@@ -2448,7 +2458,7 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
         let on = change.on();
         self.enabled_change = None;
         let ending = self.enabled_ended(&identity, on, end, now);
-        self.change_told.push(IdentityTold::EnabledEnded {
+        self.end_or_hold(IdentityTold::EnabledEnded {
             identity,
             on,
             ending,
@@ -2831,6 +2841,12 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
     /// identity whose rows a Remove deleted was closed then, and is not
     /// closed again.
     pub async fn close(&mut self) {
+        // A Turn off's end still held is told now: no list read answers
+        // after the close
+        // (`a_held_turn_off_end_is_told_at_the_reads_bound_or_the_close`).
+        if let Some(held) = self.held_end.take() {
+            self.change_told.push(held.told);
+        }
         for held in &mut self.held {
             if !self.closed.contains(&held.endpoint) {
                 held.side.close().await;
