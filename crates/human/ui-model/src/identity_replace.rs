@@ -321,6 +321,16 @@ pub(crate) enum Counted {
     },
 }
 
+/// Whether the first identity was on or off as its Replace dialog opened
+/// (§5.2), which its line is taken from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum FirstIs {
+    /// On: `KeyReplaceTurnsOff`.
+    On,
+    /// Already off: `KeyReplaceStaysOff`.
+    Off,
+}
+
 /// A dialog held by [`crate::Identities`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ReplaceDialog {
@@ -330,16 +340,22 @@ pub(crate) struct ReplaceDialog {
     pub(crate) kind: ReplaceDialogKind,
     /// "Possibly a newer version's": `KeyReplaceOldNewer`.
     pub(crate) newer: bool,
-    /// The identity replaced is the first: `KeyReplaceTurnsOff` in the
-    /// Remove list's place.
-    pub(crate) first: bool,
+    /// The identity replaced is the first, and whether it was on or off
+    /// as the dialog opened: `KeyReplaceTurnsOff`, or `KeyReplaceStaysOff`,
+    /// in the    /// Remove list's place.
+    pub(crate) first: Option<FirstIs>,
     /// The Remove list's count.
     pub(crate) may_have_reached: u64,
     pub(crate) counted: Counted,
 }
 
 impl ReplaceDialog {
-    pub(crate) const fn replace(key: IdentityKey, name: String, newer: bool, first: bool) -> Self {
+    pub(crate) const fn replace(
+        key: IdentityKey,
+        name: String,
+        newer: bool,
+        first: Option<FirstIs>,
+    ) -> Self {
         Self {
             key,
             name,
@@ -357,7 +373,7 @@ impl ReplaceDialog {
             name,
             kind: ReplaceDialogKind::Finish,
             newer: false,
-            first: false,
+            first: None,
             may_have_reached: 0,
             counted: Counted::Told {
                 matching: Some(matching),
@@ -403,11 +419,17 @@ impl ReplaceDialog {
                     self.naming(UiText::KeyReplaceBody),
                     self.naming(UiText::KeyReplaceCarries),
                 ];
-                if self.first {
+                if let Some(first) = self.first {
                     // The first identity is turned off, not removed: its
                     // conversations stay to read, so no Remove list and
-                    // nothing said to stay apart from them (§5.2).
-                    lines.push(self.naming(UiText::KeyReplaceTurnsOff));
+                    // nothing said to stay apart from them (§5.2). One
+                    // already off stays off, since step 5 leaves it as it
+                    // is: "is then turned off" would name an act that
+                    // does not happen.
+                    lines.push(self.naming(match first {
+                        FirstIs::On => UiText::KeyReplaceTurnsOff,
+                        FirstIs::Off => UiText::KeyReplaceStaysOff,
+                    }));
                 } else {
                     lines.push(self.naming(UiText::KeyReplaceRemoves));
                     lines.extend(RemoveList::of(&self.name, self.may_have_reached).lines());
@@ -423,7 +445,7 @@ impl ReplaceDialog {
                 if joined {
                     lines.push(Said::of(UiText::KeyReplaceChannels));
                 }
-                if self.first && desired_channels {
+                if self.first.is_some() && desired_channels {
                     lines.push(Said::of(UiText::KeyReplaceDesired));
                 }
                 ReplaceDialogView {
@@ -437,7 +459,7 @@ impl ReplaceDialog {
                     // deleted with no Undo, and a newer version's key may
                     // be one an update could keep; replacing the first
                     // identity otherwise deletes nothing (§5.2).
-                    danger: !self.first || self.newer,
+                    danger: self.first.is_none() || self.newer,
                 }
             }
             ReplaceDialogKind::Finish => ReplaceDialogView {
@@ -960,6 +982,247 @@ mod tests {
             ]
         );
         assert!(d.danger, "a newer version's key: in error");
+    }
+
+    /// §5.2 and acceptance 48 (c): the first identity already off as its
+    /// dialog opens reads `KeyReplaceStaysOff` in `KeyReplaceTurnsOff`'s
+    /// place, and one on reads `KeyReplaceTurnsOff` and no
+    /// `KeyReplaceStaysOff`; the line is the state's at the opening, so
+    /// the identity turned on while the dialog shows changes nothing.
+    /// Mutations: `FirstIs::Off` drawn as `KeyReplaceTurnsOff`; the
+    /// opening reading the identity as on whatever the list says.
+    #[test]
+    fn the_first_identitys_dialog_says_it_stays_off_where_it_already_is() {
+        let a = name("a");
+        let mut m = first_lost(KeyProblem::Missing, &["a"]);
+        let d = first_opened(&mut m, Some(1), false);
+        let texts: Vec<UiText> = d.lines.iter().map(|l| l.text).collect();
+        assert_eq!(
+            texts,
+            vec![
+                UiText::KeyReplaceBody,
+                UiText::KeyReplaceCarries,
+                UiText::KeyReplaceStaysOff,
+            ]
+        );
+        assert!(!d.danger, "nothing is deleted");
+        assert_eq!(
+            d.lines[2].english(),
+            format!(
+                "{a} stays turned off. You can still read its conversations and contacts. While {a} is off, it cannot send or receive messages."
+            )
+        );
+        m.profile_told(facts(&["a", "b", "c"], &[], "c")).unwrap();
+        assert_eq!(
+            m.replace_dialog().unwrap().lines[2].text,
+            UiText::KeyReplaceStaysOff,
+            "as it opened"
+        );
+
+        let mut m = first_lost(KeyProblem::Missing, &[]);
+        let texts: Vec<UiText> = first_opened(&mut m, Some(1), false)
+            .lines
+            .iter()
+            .map(|l| l.text)
+            .collect();
+        assert!(texts.contains(&UiText::KeyReplaceTurnsOff), "on: {texts:?}");
+        assert!(
+            !texts.contains(&UiText::KeyReplaceStaysOff),
+            "on: {texts:?}"
+        );
+    }
+
+    /// Identity-key §3, §8 and acceptance 48 (b): the key block's
+    /// consequence line is `KeyCannotShareOff` while the newest list names
+    /// the identity off, and `KeyCannotShare` while it is on, asked again
+    /// as a Turn on or a Turn off ends; an identity a list does not name,
+    /// or before any list, is on. Mutations: `listed_off` read as
+    /// `!is_on` -- an identity the list does not name off; the line fixed
+    /// to `KeyCannotShare`.
+    #[test]
+    fn the_consequence_line_says_off_while_the_list_names_the_identity_off() {
+        let mut m = first_lost(KeyProblem::Missing, &["a"]);
+        assert_eq!(m.cannot_share_line(&key("a")), UiText::KeyCannotShareOff);
+        assert_eq!(m.cannot_share_line(&key("b")), UiText::KeyCannotShare);
+        m.profile_told(facts(&["a", "b", "c"], &[], "c")).unwrap();
+        assert_eq!(
+            m.cannot_share_line(&key("a")),
+            UiText::KeyCannotShare,
+            "turned on"
+        );
+        m.profile_told(facts(&["a", "b", "c"], &["a"], "c"))
+            .unwrap();
+        assert_eq!(
+            m.cannot_share_line(&key("a")),
+            UiText::KeyCannotShareOff,
+            "off again"
+        );
+        m.profile_told(facts(&["b", "c"], &[], "c")).unwrap();
+        assert_eq!(
+            m.cannot_share_line(&key("a")),
+            UiText::KeyCannotShare,
+            "a list that does not name it"
+        );
+        assert_eq!(
+            lost_b().cannot_share_line(&key("b")),
+            UiText::KeyCannotShare,
+            "no list yet"
+        );
+        assert_eq!(
+            Said::of(UiText::KeyCannotShareOff).english(),
+            "This identity is off, so it cannot send or receive messages. You cannot share this card because this identity's key cannot be used."
+        );
+    }
+
+    /// `b` (first, its key `kind`) and `c` held with one card name, `a`
+    /// apart: a replacement's new identity takes the old card's name.
+    fn twins(kind: KeyProblem) -> Identities {
+        let mut held = holding(&["a", "b", "c"], &[("a", kind)]);
+        held[0].is_default = false;
+        held[2].is_default = true;
+        held[0].card_name = Some("Ada".to_owned());
+        held[2].card_name = Some("Ada".to_owned());
+        let mut m = Identities::new();
+        m.set_changes(true);
+        m.set_replaces_first(true);
+        m.held_changed(held).unwrap();
+        m.start(Some(key("c")));
+        m
+    }
+
+    fn twin(tag: &str) -> String {
+        format!("\u{2068}Ada\u{2069} (\u{2066}{}\u{2069})", key(tag).short())
+    }
+
+    /// Identities §6.1 and acceptance 48 (a): the lines of a replacement
+    /// that name its other identity name it as `IdentityNameTwin` where
+    /// the names are the same -- `KeyReplacedBy` on the old identity's
+    /// page and the record's lines naming {new}, `KeyReplaceNewRemove` on
+    /// the new one's naming {old} -- each `{short}` the identity's row's
+    /// second line; renamed, each by its name alone. Mutation:
+    /// `replace_block` passing `isolated_name` as `name_of` -- the name
+    /// alone; `named_beside` comparing with the other identity itself.
+    #[test]
+    fn a_replacements_lines_name_the_other_identity_apart_from_a_twin() {
+        let mut m = twins(KeyProblem::Missing);
+        m.replace_told(&key("a"), ReplaceStanding::ReplacedBy { new: key("c") });
+        let line = m.replace_block(&key("a")).unwrap().before[0].said.english();
+        assert_eq!(line, format!("{} has replaced this identity.", twin("c")));
+        act(&mut m, IdentityIntent::OpenIdentities);
+        assert!(line.contains(&m.your_identities().unwrap().rows[2].second_line));
+
+        let mut m = twins(KeyProblem::Missing);
+        m.replace_told(&key("a"), ReplaceStanding::NewKeyMissing { new: key("c") });
+        let block = m.replace_block(&key("a")).unwrap();
+        assert_eq!(
+            block.before[0].said.english(),
+            Said::of(UiText::KeyReplaceNewKeyMissing)
+                .with("new", twin("c"))
+                .english()
+        );
+        assert_eq!(
+            block.action.unwrap().said.english(),
+            Said::of(UiText::KeyReplaceOpenNew)
+                .with("new", twin("c"))
+                .english()
+        );
+
+        let mut m = twins(KeyProblem::Missing);
+        let mut held = m.held().to_vec();
+        held[2].key_problem = Some(KeyProblem::Missing);
+        m.held_changed(held).unwrap();
+        m.replace_told(
+            &key("a"),
+            ReplaceStanding::Unfinished {
+                new: key("c"),
+                trust: None,
+            },
+        );
+        let old = m.replace_block(&key("c")).unwrap().no_new_key.unwrap();
+        assert_eq!(old.values, vec![("old", twin("a"))]);
+
+        // Renamed: the names compared as held when the line is drawn.
+        let mut m = twins(KeyProblem::Missing);
+        let mut held = m.held().to_vec();
+        held[2].card_name = Some("Bea".to_owned());
+        m.held_changed(held).unwrap();
+        m.replace_told(&key("a"), ReplaceStanding::ReplacedBy { new: key("c") });
+        assert_eq!(
+            m.replace_block(&key("a")).unwrap().before[0].said.values,
+            vec![("new", isolated("Bea"))]
+        );
+    }
+
+    /// Identities §6.1, identity-key §5.4 and acceptance 48 (a):
+    /// `KeyReplaced` names both identities, each as `IdentityNameTwin`
+    /// where the names are the same, {new} once; named apart, each alone.
+    /// Mutation: `replaced_line` naming {old} by the name alone.
+    #[test]
+    fn replaced_names_both_identities_apart_from_a_twin() {
+        let mut m = twins(KeyProblem::Missing);
+        m.replaced(&key("c"), &key("a"), "Ada".to_owned());
+        assert_eq!(
+            m.replaced_line(&key("c")).unwrap().english(),
+            format!(
+                "{} has replaced {}. Your contacts get the new card only when you share it with them.",
+                twin("c"),
+                twin("a")
+            )
+        );
+        let mut m = twins(KeyProblem::Missing);
+        m.replaced(&key("c"), &key("a"), "Ann".to_owned());
+        assert_eq!(
+            m.replaced_line(&key("c")).unwrap().values,
+            vec![("new", isolated("Ada")), ("old", isolated("Ann"))]
+        );
+    }
+
+    /// Identities §6.1 and §13, identity-key §5.3 and acceptance 31 (j267):
+    /// step 5 stopped after the rows' delete, the snackbar on the new
+    /// identity's page names the old identity as `IdentityNameTwin` where
+    /// the name read from its card before step 5 and the new identity's
+    /// card name are the same, with the short `EndpointId` its row shows,
+    /// and by that name alone where they differ -- never compared by the
+    /// alias its row falls back to once the card is gone; a plain Remove's
+    /// snackbar names it alone. Mutations: the old identity named by its
+    /// held name now (`shown_name`, its alias) -- no twin; named alone.
+    #[test]
+    fn an_unfinished_remove_after_a_replacement_names_the_old_identity_apart_only_from_a_twin() {
+        // `a` partly removed: its card gone, so its row reads its alias.
+        let partly = |m: &mut Identities| {
+            let mut held = m.held().to_vec();
+            held[0].card_name = None;
+            held[0].state = IdentityState::PartlyRemoved;
+            m.held_changed(held).unwrap();
+        };
+        let mut m = twins(KeyProblem::Missing);
+        let old = m.shown_name(&key("a")).unwrap();
+        assert_eq!(old, "Ada", "as held, not isolated");
+        partly(&mut m);
+        assert_eq!(m.shown_name(&key("a")).unwrap(), "alias-a");
+        m.replaced(&key("c"), &key("a"), old.clone());
+        m.replace_remove_unfinished(&key("a"), &old);
+        let snack = m.change_snackbar().unwrap().1.clone();
+        assert_eq!(snack.values, vec![("identity", twin("a"))]);
+        act(&mut m, IdentityIntent::OpenIdentities);
+        assert!(
+            snack
+                .english()
+                .contains(&m.your_identities().unwrap().rows[0].second_line)
+        );
+
+        let mut m = twins(KeyProblem::Missing);
+        let mut held = m.held().to_vec();
+        held[2].card_name = Some("Bea".to_owned());
+        m.held_changed(held).unwrap();
+        partly(&mut m);
+        m.replaced(&key("c"), &key("a"), "Ada".to_owned());
+        m.replace_remove_unfinished(&key("a"), "Ada");
+        assert_eq!(
+            m.change_snackbar().unwrap().1.values,
+            vec![("identity", isolated("Ada"))],
+            "named apart"
+        );
     }
 
     /// §5.2 and acceptance 42: `KeyReplaceChannels` only where a stored
@@ -2409,7 +2672,7 @@ mod tests {
         let old = m.shown_name(&key("b")).unwrap();
         m.held_changed(holding(&["a", "c"], &[])).unwrap();
         assert_eq!(m.shown_name(&key("b")), Some(old.clone()), "as it left");
-        m.replaced(&key("c"), old.clone());
+        m.replaced(&key("c"), &key("b"), old.clone());
         assert_eq!(m.front(), Some(&key("c")));
         assert_eq!(m.switch_snackbar(), None);
         assert_eq!(m.identity_page().unwrap().key, key("c"));
@@ -2417,13 +2680,12 @@ mod tests {
         assert_eq!(
             english(m.replaced_line(&key("c")).as_ref()),
             Some(format!(
-                "{} has replaced {}. Your contacts get the card of {} only when you share that card with them.",
+                "{} has replaced {}. Your contacts get the new card only when you share it with them.",
                 name("c"),
-                name("b"),
-                name("c")
+                name("b")
             ))
         );
-        m.replace_remove_unfinished(old);
+        m.replace_remove_unfinished(&key("b"), &old);
         assert_eq!(
             m.change_snackbar().map(|(_, s)| s.english()),
             Some(format!(
