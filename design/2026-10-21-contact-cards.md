@@ -1743,9 +1743,10 @@ subtitle while two or more are held, overflow with **Delete contact**
   are other contacts that hold no route of this route's PeerId. Move
   takes this one route (ADR-0061 d. 4, ADR-0059 d. 4 (ii)): a contact
   holds at most one route per PeerId, so a contact that already holds
-  one of this PeerId when the picker opens is not offered (one given
-  one while the picker or the confirmation shows stays listed, and Move
-  to it is refused, identities §10), and the picker says why when that
+  a route of this PeerId when the picker opens is not offered (a
+  contact given such a route after the picker opens stays in the
+  picker, and a Move to it is refused when Move is pressed in the
+  confirmation, identities §10), and the picker says why when that
   leaves it shorter (`MoveRouteNoneSameDevice`). First a picker of
   contacts (a dialog titled `MoveRoutePickerTitle`, the eligible
   contacts as rows, with Cancel; the identities note's §10, "Move's
@@ -2242,9 +2243,10 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
    (case N): Delete's Undo is gone. Move a route, then accept a card on
    it: the Move's Undo is gone. No action and no Undo leaves a contact
    holding two routes of one PeerId (the Move picker omits a contact
-   that holds one when it opens, and a Move to a contact given one
-   since is refused, `MoveRouteNotMoved`). Accept then Undo leaves the store as before the
-   Accept; Decline then restart leaves nothing of the card in the store;
+   that holds a route of that PeerId when the picker opens, and a Move
+   to a contact given one after the picker opened is refused with
+   `MoveRouteNotMoved`). Accept then Undo leaves the store as before
+   the Accept; Decline then restart leaves nothing of the card in the store;
    an unanswered, shown proposal is gone after a restart; an unshown one
    survives it.
 9. The title and the list show the accepted name; two contacts with one
