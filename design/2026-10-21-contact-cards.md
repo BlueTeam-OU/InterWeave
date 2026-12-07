@@ -1745,10 +1745,11 @@ subtitle while two or more are held, overflow with **Delete contact**
   one of this PeerId is not offered, and the picker says why when that
   leaves it shorter (`MoveRouteNoneSameDevice`). First a picker of
   contacts (a dialog titled `MoveRoutePickerTitle`, the eligible
-  contacts as rows, with Cancel; its rows, where the note stands, what
-  Cancel ends, and what the picker and the confirmation do when a
-  contact or the route changes while they show are the identities
-  note's §10, "Move's picker and confirmation"),
+  contacts as rows, with Cancel; the identities note's §10, "Move's
+  picker and confirmation", gives its rows, where
+  `MoveRouteNoneSameDevice` stands, what Cancel ends, and what happens
+  when a contact or the route changes while the picker or the
+  confirmation shows),
   then a confirmation
   dialog `MoveRouteConfirm` naming both contacts and the route's
   conversation in its sentence, saying that trust does not carry
