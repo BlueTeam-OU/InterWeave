@@ -9823,6 +9823,9 @@ the notice stands as owed); and the design's own text, which
 (#835, open as this note is written), so that until it merges a
 reader of `design/2026-10-24-identity-key.md` §5 on `main` does not
 find what the build draws.
+(#835 is on `main` since, at 7fb4413b3, the note of 2026-12-07 below;
+whether its text is the state #838 was built against was not compared
+for this pointer.)
 
 **2026-12-05 (ii), step 3 on Android: the device cases ran on one
 phone, the A40.** #840 (rust-ui-dev-01's j353, on `main` at
@@ -10337,6 +10340,8 @@ earlier failed run having saved it, so "after a Save of a name,
 Replace shows" is passed by no run on the phone, for the first
 identity or an added one. Whether a first identity on the desktop can
 stand without a card was not read for this note.
+(Overtaken for what the design says, and for both of the two
+questions, by #835 and #853; the note of 2026-12-07 below.)
 
 *Not proved by these,* by #851's own account: any text a person reads,
 the dialog and the progress line being traced by focus key and not
@@ -10375,6 +10380,58 @@ this note the §13 replacement bullet is met on Android on one phone
 and one API level for what a focus trace and the app's files show,
 and for the carry and for every text by the desktop's cases and the
 shared code alone.
+
+**2026-12-07, the design names the first identity with no card.** #835
+(ux-designer-01's, on `main` at 7fb4413b3; its commit baadcbd23)
+overtakes, in the note of 2026-12-06 (iii)'s paragraph "Found by the
+phone's run", the sentence that the design said the rule of an added
+identity alone and named no first identity without a card. That was
+true of `main` at ea0d61dbc, where that note was read, and #835 landed
+after it. #853 (ux-designer-01's, on `main` at 5f117edad; its commit
+e26f3fc20 adds the line, 1413dd151 and 3dd70355a give §5.1 the text
+read here) then answers the first of that paragraph's two questions.
+Read by this note's writer on `main` at d425ca412; nothing was run for
+it.
+
+- **What the design now says.** `design/2026-10-24-identity-key.md`
+  §5.1: the first identity is not offered Replace while it has no card
+  to take a name from, its card never saved (rust-ui-dev-02's Q10,
+  #835); its page shows the block with no Replace, Try again and no
+  `KeyNoNewKey` for "temporarily unusable" and `KeyNoNewKey`
+  otherwise, and once a name is saved there Replace is offered.
+  Acceptance 21 carries the case beside the added identity's, as the
+  next bullet gives it. So the
+  build's rule (`offers_replace`,
+  `crates/human/ui-model/src/identities.rs`) is the design's for the
+  first identity too, a decision of this case and no longer a rule
+  carried over.
+- **Of the two questions left to ux-designer,** both are answered.
+  The second, by #835: the replacement of a first identity with no
+  card takes its name no other way than a Save on its page. The first,
+  whether that page tells the person so, by #853: where the page
+  allows Save, a line stands in Replace's place saying that a saved
+  name brings Replace (`KeyReplaceNeedsName`, §5.1 and its row in the
+  design's table of texts, a proposed text there), after `KeyNoNewKey`,
+  or after Try again for "temporarily unusable"; it is text and not a
+  stop of its own, and it shows where the card has no name and this
+  client would offer Replace on this page if the card had one.
+  Acceptance 21 carries it for the added identity and for the first:
+  `KeyNoNewKey`, `KeyReplaceNeedsName` and no Replace, then Replace
+  when the page is opened again after a Save of a name.
+- **Not built.** No file under `apps/` or `crates/` names
+  `KeyReplaceNeedsName` on `main` at d425ca412 (a search of the tree
+  for the name), so on the desktop and on Android such a page shows
+  its block (`KeyNoNewKey`, or Try again for "temporarily unusable")
+  and nothing that says a saved name brings Replace. The
+  build is asked of rust-ui-dev by REQUEST as this note is written.
+
+*Still owed, of that paragraph:* the build of `KeyReplaceNeedsName` on
+the desktop and on Android; a run of "after a Save of a name, Replace
+shows" on a phone, for the first identity or an added one, which
+neither pull request changes; whether a first identity on the desktop
+can stand without a card, still unread. In the note of 2026-12-06
+(iii)'s owed list, "the first identity with no card" now reads as
+these three.
 
 ### Record
 
