@@ -502,6 +502,42 @@ Cards §5.1 stands, with these changes:
   release a counterparty's client shows a route as this same short
   EndpointId, in `DirectTitle` and on Details, so this line is what
   the people the identity writes to see.
+- **Two of the person's identities with the same name in one line**
+  (2026-12-07, j265; found in the desktop run of identity-key
+  acceptance 47, where a replacement's new identity takes the old
+  card's name and `KeyReplaced` read "Ada has replaced Ada"). Where
+  one line names two of the person's identities, or names one on the
+  page of another, which the line calls "this identity", and the two
+  names are the same by cards §5.4.1's rule ("Same name"), each
+  identity the line names is shown as `IdentityNameTwin` ("{name}
+  ({short})"), `{short}` being its `ShortEndpoint`, the same text as
+  its row's second line here. "This identity" stays as written: the
+  page's title names it, and the named one now reads as another
+  identity. Where the names differ, each is its name alone, as above.
+  The names compared are the ones held when the line is drawn; a line
+  drawn again after a rename compares again. The lines this applies
+  to are the ones that name two identities: cards §10's
+  `IdentityNotInFront` and `ConfirmIdentityRemovedSwitched`, and
+  identity-key §10's `KeyReplaced`, `KeyReplacedBy`,
+  `KeyReplacedByUnknown`, `KeyReplaceUnfinished`, the three
+  `KeyReplaceTrustFull` lines, `KeyReplaceNewKeyMissing`,
+  `KeyReplaceNewRemove` and `KeyReplaceNewUnknown`. Each `{name}` and
+  `{short}` is isolated (cards §3), `{short}` left to right, as
+  `human-client-ui.md` §11 asks of an exact identifier; the screen
+  reader reads the line as shown. The short EndpointId is used because
+  two identities of one device differ by their keys and never by a
+  word the person chose (the bullet above), and because it is what
+  their rows already show, so the person can match a line to a row
+  (Nielsen's heuristic 6, recognition rather than recall); contacts of
+  the same name are told apart in the same shape (`ContactTitleTwin`,
+  cards §6.1). **Alternatives named:** giving the new identity a
+  different name, rejected because `KeyReplaceBody` promises the
+  same name and photo, which is what the person's contacts recognise;
+  the twin form in every such line whatever the names, rejected
+  because after a rename it adds an identifier the person no longer
+  needs (heuristic 8, minimalist design). **Hypothesis:** a person who
+  reads `KeyReplaced` in the twin form can say which row of Your
+  identities is the new identity; falsified if, in a test, they cannot.
 - **The shared-device statement** `IdentitiesShareDevice` keeps its
   first half (one PeerId and one device's addresses; a second profile on
   the desktop, which the phone cannot run). Its second half changes for
@@ -2241,6 +2277,7 @@ front.
 | `IdentityStarting` / `IdentityStartingOne` | {identity} is connecting and cannot send yet. / Connecting. You cannot send yet. | row, switcher, composer | the identity is starting and cannot send yet |
 | `IdentityNotHidden` / `IdentityNotHiddenOne` | {identity} is not connected. This device could not make sure that {identity} stays unlisted. / You are not connected. This device could not make sure that you stay unlisted. | row, switcher, composer | not connected: could not make sure it stays unlisted |
 | `ShortEndpoint` | …{tail} | Your identities, a row's second line; the switcher's rows; `DetailsIdentity` | the short id, built as `ShortPeer` |
+| `IdentityNameTwin` | *proposed:* {name} ({short}) | each identity a line names where it names two of the person's identities with the same name (§6.1, "Two of the person's identities with the same name in one line") | the name, then what tells the identity apart: its short id, as its row shows it; shaped as cards' `ContactTitleTwin` |
 | `IdentityIdLabel` | People who exchange messages with this identity see it as {short} | that line's accessible name | read as what others see, including people who write first (language-culture-en, OBSERVATION 01a211a6) |
 | `IdentitiesUnlisted` | Other devices cannot get a list of your identities from this device. A peer that already knows one of your identities can still send messages to that identity if that identity trusts the peer. | Your identities | identities are not listed to other devices; someone who knows one can still write to it if it trusts them |
 | `AddIdentityTitle` | New identity | the add form | a new identity |

@@ -1190,7 +1190,11 @@ the app restarts, it does not show again; the list below does.
 
 The person learns of the switch from `KeyReplaced` itself, on the new
 identity's page: it names both identities, and it is focused and so
-announced (§8). Cards §5.7.5's transition is not drawn for this switch
+announced (§8). The new identity takes the old card's name (§5.2), so
+the line shows each identity as identities §6.1's `IdentityNameTwin`,
+the name with its short EndpointId, wherever the two names are the
+same; the same rule holds for every line of this note that names the
+other identity of a replacement (identities §6.1 lists them). Cards §5.7.5's transition is not drawn for this switch
 on any platform (rust-ui-dev-02's QUESTION 01a238a2-cf2f, option (b)).
 That transition is drawn only for the switch made by opening a
 notification of another identity. The person does not make that
@@ -2461,6 +2465,25 @@ blocked.
     In no run is the second mark changed, and a restart after each
     leaves the page as the run ended. Waits for the first identity's
     replacement (§9's preamble).
+48. Lines that were wrong after a replacement (2026-12-07, j265; found
+    in the desktop run of item 47), on each platform that offers
+    Replace on the first identity (§5.1); the runs from item 47(c)'s
+    state are desktop only, as item 47 is:
+    (a) Two identities with the same name: item 23's first-identity
+    run done, the new identity keeping the old card's name. On the
+    new identity's page, `KeyReplaced` names each identity as
+    `IdentityNameTwin` (identities §6.1), and each `{short}` is the
+    second line of that identity's row in Your identities; the screen
+    reader reads the line once, as shown (desktop). The first
+    identity's page, opened from Your identities while the new
+    identity is in front, shows `IdentityNotInFront` with both
+    identities in that form, and `KeyReplacedBy` names the new
+    identity in that form. Then the new identity's card saved with
+    another name: the first identity's page, opened again, shows
+    `IdentityNotInFront` and `KeyReplacedBy` with each name alone.
+    The other lines identities §6.1 lists use the same rule; this item
+    runs it on the three that item 47's run met, and not on the others.
+    Waits for the first identity's replacement (§9's preamble).
 
 ## 10. Strings
 
@@ -2483,7 +2506,10 @@ ux-designer's proposals for language-culture-en to finalise, marked
 label without one (cards §5.7.6); `{path}` is the folder's full path
 as the platform shows it, isolated as a path, never translated;
 `{old}` is the replaced identity's name and `{new}` the new
-identity's, each as `{identity}` is; `{limit}` and `{left}`
+identity's, each as `{identity}` is, and each as identities §6.1's
+`IdentityNameTwin` ("{name} ({short})") where the line names two
+identities with the same name, which after a replacement is the usual
+case (§5.4; identities §6.1 lists the rows); `{limit}` and `{left}`
 (`KeyReplaceListOver`) are counts, formatted as the locale formats a
 count.
 
@@ -2533,7 +2559,7 @@ count.
 | `KeyReplaceDesired` | *proposed:* This device's settings automatically join some channels as this identity. After the replacement, while this identity is off, the settings do not join these channels as any of your identities. You can join them yourself as the new identity. | §5.2, only when the identity replaced is the first and `channels.desired` names a channel; must say: the settings' channels are joined for no identity while the first identity is off (turned on, it joins them again; ADR-0067 decision 5, A 2026-12-03); an identity holds one only by its own Join; names no channel |
 | `KeyReplaceConfirm` | *proposed:* Replace | §5.2 confirm |
 | `KeyReplacing` | *proposed:* Replacing {identity}… | §5.3 |
-| `KeyReplaced` | {new} has replaced {old}. Your contacts get the card of {new} only when you share that card with them. | §5.4, the new identity's page, that session only; must name both identities and that contacts get the new card only after a share; as `KeyReplaceBody`, never that they cannot see the identity before it |
+| `KeyReplaced` | {new} has replaced {old}. Your contacts get the card of {new} only when you share that card with them. | §5.4, the new identity's page, that session only; must name both identities so that the person can tell them apart, each as `IdentityNameTwin` where the names are the same (§5.4), and that contacts get the new card only after a share; as `KeyReplaceBody`, never that they cannot see the identity before it |
 | `KeyReplacedBy` | {new} has replaced this identity. | §5.4, the first identity's page after it was replaced, off or turned on again, while the record names it, except while a settle has left the record kept and no list since has held the new identity (`KeyReplacedByUnknown`) |
 | `KeyReplacedByUnknown` | *proposed:* {new} has replaced this identity. InterWeave could not check whether {new} is still on this device. Choose Replace with a new identity to check again. Checking again does not make a second new identity. | §5.4, a finished replacement of the first identity whose new identity the list lacks, the record kept after a settle; must say the replacement happened, must not say anything failed or that {identity} has not changed, and must say that no second new identity is made |
 | `KeyReplaceFailed` | *proposed:* InterWeave could not make the new identity. {identity} has not changed. Choose Replace with a new identity to try again. | §5.4, step 1 failed and no record left; true only because nothing of the old identity is touched before step 1 (§5.3) and because it is never shown while a record is kept |
