@@ -284,6 +284,19 @@ impl<S: Surface, O: Opener> ViewSide<S, O> {
                 if let Some(carry) = last.take_add_carry() {
                     self.side.carry_add(carry, running);
                 }
+                // That a channel was left is told for the life of this
+                // process, and a stop and a start of the service are a new
+                // reading of the configuration in it, ending nothing of the
+                // telling (STATE.md, "An identity's joined channels", A
+                // 2026-12-07): each identity's left channels go from the
+                // model shown to the one made now, at a stop as at a
+                // start, ended there by a row or the start's configuration
+                // standing for the join. No Leave runs while nothing
+                // serves, so the model a stop sets aside holds none the
+                // model shown since does not
+                // (`a_leave_is_still_told_after_a_stop_and_a_start`,
+                // `a_leave_is_still_told_after_a_stop_under_the_lock`).
+                self.side.carry_held_left(last.held_left());
                 if running {
                     // The model set aside first, then the one shown since,
                     // whose edits are the later.
@@ -1428,6 +1441,154 @@ mod tests {
         side.apply(ToView::Running(false)).expect("applied");
         side.apply(ToView::Running(true)).expect("applied");
         assert_eq!(model(&side).composer(&key).draft, "half written");
+    }
+
+    fn ch(c: &str) -> interweave_transport_api::ChannelId {
+        interweave_transport_api::ChannelId::parse(c).expect("a channel")
+    }
+
+    /// `identity`'s start, its stored joins `joined` and the
+    /// configuration's channels `configured`.
+    fn start_of(identity: &EndpointId, joined: &[&str], configured: &[&str]) -> ToView {
+        ToView::Update(
+            identity.clone(),
+            Box::new(Update::Started(Box::new(
+                interweave_human_app_core::Start {
+                    pending: Vec::new(),
+                    summaries: Vec::new(),
+                    counted_through: None,
+                    undecodable_unread: 0,
+                    undecodable_other: 0,
+                    kept: 0,
+                    contacts: Ok(Vec::new()),
+                    identity: None,
+                    migrated: None,
+                    migrated_unread: None,
+                    channels: interweave_human_app_core::ChannelsStart {
+                        joined: joined.iter().map(|c| (ch(c), 1)).collect(),
+                        configured: configured.iter().map(|c| ch(c)).collect(),
+                        refused: Vec::new(),
+                    },
+                },
+            ))),
+        )
+    }
+
+    /// `identity`'s Leave of `c` done, as the hub tells it.
+    fn left_done(identity: &EndpointId, c: &str) -> ToView {
+        ToView::Identity(IdentityTold::LeaveEnded {
+            identity: identity.clone(),
+            channel: ch(c),
+            ending: interweave_human_ui_model::LeaveEnding::Done {
+                cancelled: Vec::new(),
+            },
+        })
+    }
+
+    fn standing(
+        side: &ViewSide<Blank, Blank>,
+        identity: &EndpointId,
+        c: &str,
+    ) -> Option<interweave_human_ui_model::ChannelStanding> {
+        side.side()
+            .model_of(identity)
+            .expect("held")
+            .channel_standing(&ch(c))
+    }
+
+    /// STATE.md, "An identity's joined channels", A 2026-12-07: that a
+    /// channel was left is told in the process that ran the Leave, and a
+    /// stop and a start of the service in it end nothing of the telling.
+    /// Each identity's Leave is still told after both, in its own model --
+    /// the tag and the conversation's line -- never in the other's; the
+    /// next start whose stored join stands for one ends it. Mutations
+    /// run, each failing it: the carry made at a start alone, or at a
+    /// stop alone -- `x` reads `NotHeld`; `ModelSide::held_left` over the
+    /// front's model alone -- `other`'s `y` reads `NotHeld`;
+    /// `carry_held_left` writing every channel into the front's model --
+    /// `other`'s `y` reads `NotHeld`, being `me`'s now.
+    #[test]
+    fn a_leave_is_still_told_after_a_stop_and_a_start() {
+        use interweave_human_ui_model::{ChannelStanding, UiText};
+        let mut side = ViewSide::new(|| ModelSide::new(Blank, Blank));
+        side.apply(ToView::Held(Held {
+            held: vec![me(), other()],
+            front: me(),
+        }))
+        .expect("applied");
+        side.apply(ToView::Running(true)).expect("applied");
+        side.apply(start_of(&me(), &["x"], &[])).expect("applied");
+        side.apply(start_of(&other(), &["y"], &[]))
+            .expect("applied");
+        side.apply(left_done(&me(), "x")).expect("applied");
+        side.apply(left_done(&other(), "y")).expect("applied");
+        assert_eq!(standing(&side, &me(), "x"), Some(ChannelStanding::Left));
+
+        side.apply(ToView::Running(false)).expect("applied");
+        side.apply(ToView::Running(true)).expect("applied");
+        side.apply(start_of(&me(), &[], &[])).expect("applied");
+        side.apply(start_of(&other(), &[], &[])).expect("applied");
+        assert_eq!(standing(&side, &me(), "x"), Some(ChannelStanding::Left));
+        assert_eq!(
+            ChannelStanding::Left.row_tag(),
+            Some(UiText::ChannelLeftTag),
+            "control: the tag Left draws"
+        );
+        let line = model(&side)
+            .channel_line(&interweave_human_ui_model::ConversationKey::Channel(ch(
+                "x",
+            )))
+            .expect("a line");
+        assert_eq!(line.text.text, UiText::ChannelLeftLine);
+        assert_eq!(standing(&side, &other(), "y"), Some(ChannelStanding::Left));
+        assert_eq!(standing(&side, &me(), "y"), Some(ChannelStanding::NotHeld));
+        assert_eq!(
+            standing(&side, &other(), "x"),
+            Some(ChannelStanding::NotHeld)
+        );
+
+        // A row standing for the join at the next start ends the telling.
+        side.apply(ToView::Running(false)).expect("applied");
+        side.apply(ToView::Running(true)).expect("applied");
+        side.apply(start_of(&me(), &["x"], &[])).expect("applied");
+        assert_eq!(standing(&side, &me(), "x"), Some(ChannelStanding::Joined));
+        side.apply(ToView::Running(false)).expect("applied");
+        side.apply(ToView::Running(true)).expect("applied");
+        side.apply(start_of(&me(), &[], &[])).expect("applied");
+        assert_eq!(standing(&side, &me(), "x"), Some(ChannelStanding::NotHeld));
+    }
+
+    /// The same through the lock: a stop the lock follows shows the model
+    /// set aside, and the next start still tells the Leave; a start whose
+    /// configuration names the channel ends the telling for the first
+    /// identity, so the start after, whose configuration no longer names
+    /// it, shows it not held. Mutation run, failing it: `listed` not
+    /// pruning against the configuration -- the last start reads `Left`.
+    #[test]
+    fn a_leave_is_still_told_after_a_stop_under_the_lock() {
+        use interweave_human_ui_model::ChannelStanding;
+        let mut side = view_side();
+        side.apply(ToView::Running(true)).expect("applied");
+        side.apply(start_of(&me(), &["x"], &[])).expect("applied");
+        side.apply(left_done(&me(), "x")).expect("applied");
+        side.apply(ToView::Running(false)).expect("applied");
+        side.apply(ToView::AuthenticationNeeded(true))
+            .expect("applied");
+        assert_eq!(standing(&side, &me(), "x"), Some(ChannelStanding::Left));
+        side.apply(ToView::AuthenticationNeeded(false))
+            .expect("applied");
+        side.apply(ToView::Running(true)).expect("applied");
+        side.apply(start_of(&me(), &[], &[])).expect("applied");
+        assert_eq!(standing(&side, &me(), "x"), Some(ChannelStanding::Left));
+
+        side.apply(ToView::Running(false)).expect("applied");
+        side.apply(ToView::Running(true)).expect("applied");
+        side.apply(start_of(&me(), &[], &["x"])).expect("applied");
+        assert_eq!(standing(&side, &me(), "x"), Some(ChannelStanding::Settings));
+        side.apply(ToView::Running(false)).expect("applied");
+        side.apply(ToView::Running(true)).expect("applied");
+        side.apply(start_of(&me(), &[], &[])).expect("applied");
+        assert_eq!(standing(&side, &me(), "x"), Some(ChannelStanding::NotHeld));
     }
 
     type Presses = std::rc::Rc<std::cell::RefCell<Vec<IdentityIntent>>>;
