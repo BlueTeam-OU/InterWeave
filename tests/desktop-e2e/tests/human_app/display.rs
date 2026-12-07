@@ -276,6 +276,24 @@ impl Hand {
         ])
     }
 
+    /// The wheel turned `notches` steps toward the person (X button 5) with
+    /// the pointer at `(x, y)` of the viewable top-level window of process
+    /// `pid`, raised first: what scrolls the view under the pointer down,
+    /// and moves no keyboard focus, as no button 1 press is sent.
+    pub(crate) fn wheel_down(&self, pid: u32, x: i32, y: i32, notches: usize) {
+        use x11rb::protocol::xproto::{
+            BUTTON_PRESS_EVENT, BUTTON_RELEASE_EVENT, MOTION_NOTIFY_EVENT,
+        };
+        let (root_x, root_y) = self.on_screen(pid, x, y);
+        self.send([(MOTION_NOTIFY_EVENT, 0, root_x, root_y)]);
+        for _ in 0..notches {
+            self.send([
+                (BUTTON_PRESS_EVENT, 5, root_x, root_y),
+                (BUTTON_RELEASE_EVENT, 5, root_x, root_y),
+            ]);
+        }
+    }
+
     /// `(x, y)` of the viewable top-level window of process `pid`, raised
     /// first, on the screen.
     fn on_screen(&self, pid: u32, x: i32, y: i32) -> (i16, i16) {
