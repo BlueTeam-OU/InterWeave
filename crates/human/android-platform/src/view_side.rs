@@ -2807,6 +2807,76 @@ mod tests {
         }
     }
 
+    /// Identity-key §5.1 and acceptance 21 (j258) on Android's root: every
+    /// model made -- at a start, a stop, a start again -- shows the first
+    /// identity made at onboarding whose card page was never saved, its
+    /// key missing, `KeyReplaceNeedsName` and no Replace once the root
+    /// says its roster replaces the first, and neither on a root that
+    /// does not; with the card's name told, Replace in the line's place.
+    /// The added identity in the same state reads the line on both roots.
+    /// What is drawn of it is ui-slint's shared view, which the APK draws
+    /// too. Mutation (as run): `made` not telling the model it makes that
+    /// the root replaces the first -- the first round, a model made at
+    /// the start, shows no line.
+    #[test]
+    fn every_model_made_says_a_saved_name_brings_replace_on_a_nameless_card() {
+        use interweave_human_ui_model::{IdentityKey, ReplaceActionKind, UiText};
+        let lost = |named: bool| {
+            let mut rows = rows(&[(me(), "mine"), (other(), "work")]);
+            for row in &mut rows {
+                row.card_name = named.then(|| "A name".to_owned());
+                row.key_problem = Some(interweave_human_ui_model::KeyProblem::Missing);
+            }
+            rows
+        };
+        let parts = |side: &ViewSide<Forming, Blank>, who: &EndpointId| {
+            let block = side
+                .side()
+                .model()
+                .identities()
+                .replace_block(&IdentityKey::new(who.as_str()))
+                .expect("a block");
+            (
+                block.no_new_key.map(|s| s.text),
+                block.needs_name.map(|s| s.text),
+                block.action.map(|a| a.kind),
+            )
+        };
+        let no_new_key = Some(UiText::KeyNoNewKey);
+        let line = Some(UiText::KeyReplaceNeedsName);
+        for replaces in [false, true] {
+            let (side, _) = forming_with(true, true);
+            let mut side = if replaces {
+                side.replacing_first()
+            } else {
+                side
+            };
+            for running in [true, false, true] {
+                side.apply(ToView::Running(running)).expect("applied");
+                side.apply(ToView::Identities(lost(false)))
+                    .expect("applied");
+                let first = if replaces { line } else { None };
+                assert_eq!(
+                    parts(&side, &me()),
+                    (no_new_key, first, None),
+                    "replaces {replaces}, running {running}"
+                );
+                assert_eq!(
+                    parts(&side, &other()),
+                    (no_new_key, line, None),
+                    "replaces {replaces}, running {running}: the added"
+                );
+                side.apply(ToView::Identities(lost(true))).expect("applied");
+                let first = replaces.then_some(ReplaceActionKind::Replace);
+                assert_eq!(
+                    parts(&side, &me()),
+                    (no_new_key, None, first),
+                    "replaces {replaces}, running {running}: named"
+                );
+            }
+        }
+    }
+
     /// An identity act no facade took is dropped, the rest of its batch
     /// not sent, and none is owed to a facade that starts later; the drop
     /// is logged by class. Mutation (as run): `take_identity_change_acts`
