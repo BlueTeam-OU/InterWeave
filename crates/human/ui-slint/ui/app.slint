@@ -6214,6 +6214,10 @@ export component AppWindow inherits Window {
     // none (section 5.4).
     in property <string> own-key-replace;
     in property <bool> own-key-replace-text;
+    // `KeyReplaceNeedsName` (section 5.1): in Replace's place on a page
+    // whose card has no name -- after KeyNoNewKey, or after Try again --
+    // text, read in order and no stop of its own (section 8).
+    in property <string> own-key-needs-name;
     in property <[KeyLineShown]> own-key-before;
     in property <string> own-key-progress;
     in property <string> own-key-refused;
@@ -9311,6 +9315,21 @@ export component AppWindow inherits Window {
                                         pressed => { root.own-key-replace-pressed(); }
                                         focused(k) => { root.focus-id = k; }
                                     }
+                                }
+                                // Where Replace would stand: under Try again's
+                                // row where the kind keeps one, else after
+                                // KeyNoNewKey. Text, so Tab from the block goes
+                                // to the page's next control
+                                // (`a_nameless_card_reads_that_a_saved_name_brings_replace`).
+                                if root.own-key-needs-name != "": Text {
+                                    text: root.own-key-needs-name;
+                                    font-size: Type.body-medium;
+                                    wrap: word-wrap;
+                                    min-height: self.preferred-height;
+                                    min-width: 0px;
+                                    color: Palette.on-surface;
+                                    accessible-role: text;
+                                    accessible-label: Drawn.spoken(self.text);
                                 }
                                 if root.own-key-progress != "": HorizontalLayout {
                                     alignment: start;

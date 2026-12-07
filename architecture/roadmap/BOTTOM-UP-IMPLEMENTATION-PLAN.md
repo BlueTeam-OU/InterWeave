@@ -10087,10 +10087,26 @@ the source.
   daemon `a_held_channel_and_the_65th_are_answered_with_no_daemon`
   (`apps/human-cli/tests/process.rs`).
 - A Leave on a graphical client whose count cannot be read or whose
-  recount is higher: over the fake,
-  `counts_that_cannot_be_read_refuse_the_leave` and
-  `a_leave_with_more_pending_than_told_deletes_nothing`
-  (`crates/human/app-core/tests/channels.rs`). The command line's
+  recount is higher, in either of the two counts the dialog told, the
+  posts waiting and those of them that may have reached the channel:
+  over the fake, `counts_that_cannot_be_read_refuse_the_leave`; for
+  the total, `a_leave_with_more_pending_than_told_deletes_nothing` and
+  `a_post_raced_after_the_count_refuses_the_leave_it_was_not_told_of`;
+  for the posts that hold an attempt, the total no higher,
+  `a_leave_after_an_attempt_gained_since_the_count_deletes_nothing`
+  and
+  `an_attempt_raced_after_the_count_refuses_the_leave_it_was_not_told_of`
+  (`crates/human/app-core/tests/channels.rs`). The Leave act carries
+  both counts from the dialog, a unit case of the model,
+  `the_leave_carries_the_two_counts_the_dialog_tells`
+  (`crates/human/ui-model/src/model/channel_acts.rs`), and the store
+  compares both inside the Leave's transaction, in
+  `crates/human/store/tests/channel_joins.rs`:
+  `leave_with_more_pending_than_told_deletes_nothing_and_says_how_many`,
+  `a_leave_refused_for_an_attempt_gained_since_the_count_deletes_nothing`
+  and `a_higher_total_refuses_whatever_the_told_attempted_count`
+  refuse, and `fewer_attempted_than_told_with_more_unattempted_leaves`
+  and `fewer_in_both_counts_leaves` leave. The command line's
   refusal of a confirmed leave with more pending is reached end to
   end, in `the_channel_verbs_name_their_identity_and_join_list_and_leave_as_it`
   above, which also runs a verb that names no identity with two held;
@@ -10098,16 +10114,28 @@ the source.
   `a_leave_whose_recount_is_higher_than_confirmed_is_refused_and_changes_nothing`
   (`apps/human-cli/src/channels_tests.rs`) and the process with no
   daemon `a_channel_verb_naming_no_identity_with_two_held_is_refused`
-  (`apps/human-cli/tests/process.rs`).
+  (`apps/human-cli/tests/process.rs`). The command line's second
+  count, `--may-have-reached`, is reached by no end-to-end case: unit
+  cases over the fake network,
+  `a_leave_whose_recount_is_higher_only_in_may_have_reached_is_refused`
+  and `leave_confirming_both_counts_cancels_the_attempted_post_too`
+  (`apps/human-cli/src/channels_tests.rs`), and of the arguments
+  `may_have_reached_goes_with_confirm_leave_alone_and_is_never_echoed`
+  (`apps/human-cli/src/cli.rs`).
 - A waiting post whose attempt may have reached the channel, said by
   nothing to be unsent: the Leave dialog's line for one is read by a
   unit case of the model, `each_count_line_shows_only_when_not_zero`
   (`crates/human/ui-model/src/model/channel_acts.rs`), and the count
-  is the facade side's `leave_counts`, which reads each waiting row as
-  in flight, else by its last reported status, else by the store's
-  attempt, over the fake
-  (`leave_cancels_the_pending_posts_in_the_facade_too`,
-  `crates/human/app-core/tests/channels.rs`); no case was
+  is the facade side's `leave_counts`, which counts a waiting row
+  where the store holds an attempt of it or it is in flight, and does
+  not read what its last attempt reported, so that the dialog tells
+  what the store's recount will compare: over the fake,
+  `leave_cancels_the_pending_posts_in_the_facade_too` for a post
+  attempted before this process, and
+  `a_channel_whose_post_never_left_is_left_its_post_told_as_may_have_reached`
+  for a post whose one attempt was refused as never having left
+  (`crates/human/app-core/tests/channels.rs`). No case was found that
+  counts a row in flight with no attempt stored, and no case was
   found that reads the dialog's or the snackbar's words for one
   against a session.
 - A Leave held past its bound: over the fake,

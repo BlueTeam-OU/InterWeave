@@ -144,6 +144,21 @@ impl ReplaceStanding {
     }
 }
 
+/// Whether an identity is offered Replace by what it is (§5.1), apart
+/// from where a replacement of it stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Offer {
+    /// Not offered, and no line in its place: a root that does not
+    /// replace this identity, a partly removed one (Save is not allowed
+    /// there), or a key that opens.
+    No,
+    /// Offered.
+    Yes,
+    /// Offered once the card has a name, which it has not:
+    /// `KeyReplaceNeedsName` stands where Replace would.
+    NeedsName,
+}
+
 /// What the block's action does.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ReplaceActionKind {
@@ -193,6 +208,12 @@ pub struct ReplaceBlockView {
     pub before: Vec<BlockLine>,
     /// The action, if one is offered.
     pub action: Option<ReplaceAction>,
+    /// `KeyReplaceNeedsName`, text and no Tab stop (§8), in Replace's
+    /// place -- after `KeyNoNewKey`, or after Try again for "temporarily
+    /// unusable" -- exactly where the card has no name and Replace would
+    /// stand here if it had one (§5.1;
+    /// `a_page_whose_card_has_no_name_says_a_saved_name_brings_replace`).
+    pub needs_name: Option<Said>,
     /// `KeyReplacing`, with its progress indicator, in place of every
     /// action of the block (Try again included).
     pub progress: Option<Said>,
@@ -472,7 +493,7 @@ pub struct ShareAgainView {
 }
 
 /// The block on `name`'s page, by its key's kind, whether it is offered
-/// Replace (`offers`), and where a replacement of it stands. `new_of` is
+/// Replace (`offers`, [`Offer`]), and where a replacement of it stands. `new_of` is
 /// set on a new identity a record names, with the old identity's name.
 /// `held_off` is set while another act runs that the root would refuse a
 /// Replace or Finish replacing under: the block's lines stay, and neither
@@ -480,7 +501,7 @@ pub struct ShareAgainView {
 pub(crate) fn block(
     problem: &KeyProblem,
     name: &str,
-    offers: bool,
+    offers: Offer,
     held_off: bool,
     standing: Option<&ReplaceStanding>,
     new_of: Option<(&str, UiText)>,
@@ -513,7 +534,27 @@ pub(crate) fn block(
         });
         return view;
     }
-    if !offers || new_of.is_some() || matches!(problem, KeyProblem::DirUnsafe { .. }) {
+    if offers == Offer::No || new_of.is_some() || matches!(problem, KeyProblem::DirUnsafe { .. }) {
+        return view;
+    }
+    // No card name to make the new card and alias from (§5.1): the line
+    // that a saved name brings Replace, where Replace itself would be
+    // drawn -- offered, or offered again after a failure or a kept record
+    // -- and not while another act holds Replace off. A standing that
+    // draws Finish replacing or Open {new} is left as a nameless card had
+    // it before: those name the new identity, not the card's name.
+    if offers == Offer::NeedsName {
+        let would_draw_replace = !held_off
+            && matches!(
+                standing.unwrap_or(&ReplaceStanding::Offered),
+                ReplaceStanding::Offered
+                    | ReplaceStanding::Failed
+                    | ReplaceStanding::Unknown { .. }
+                    | ReplaceStanding::ReplacedByUnknown { .. }
+            );
+        if would_draw_replace {
+            view.needs_name = Some(Said::of(UiText::KeyReplaceNeedsName));
+        }
         return view;
     }
     let replace = ReplaceAction {
@@ -1409,6 +1450,136 @@ mod tests {
             None,
             "no changes"
         );
+    }
+
+    /// The model `held` in, its first identity `a` replaced by this root
+    /// where `replaces_first`.
+    fn holding_model(held: Vec<HeldIdentity>, replaces_first: bool) -> Identities {
+        let mut m = Identities::new();
+        m.set_changes(true);
+        m.set_replaces_first(replaces_first);
+        m.held_changed(held).unwrap();
+        m.start(None);
+        m
+    }
+
+    /// The block's `KeyNoNewKey` line, `KeyReplaceNeedsName` line and
+    /// action kind on `tag`'s page.
+    fn needs_name_parts(
+        m: &Identities,
+        tag: &str,
+    ) -> (Option<UiText>, Option<UiText>, Option<ReplaceActionKind>) {
+        let b = m.replace_block(&key(tag)).unwrap();
+        (
+            b.no_new_key.map(|s| s.text),
+            b.needs_name.map(|s| s.text),
+            b.action.map(|a| a.kind),
+        )
+    }
+
+    /// §5.1 and acceptance 21 (j258): a page whose card has no name, where
+    /// Replace would otherwise be offered and Save is allowed, shows
+    /// `KeyNoNewKey`, then `KeyReplaceNeedsName`, and no Replace -- on an
+    /// added identity and on the first identity whose card was never
+    /// saved -- and once a name is saved (the held row told with it, as
+    /// the page opened again reads it) Replace in the line's place and no
+    /// line. "temporarily unusable": no `KeyNoNewKey`, the line (after Try
+    /// again, which the view draws). No line where Replace would not be
+    /// offered with a name either: a root that does not replace the first
+    /// identity (before and after a Save), a partly removed identity
+    /// (whose page allows no Save), "key folder not safe", a root that
+    /// changes no identity, or while another replacement holds Replace
+    /// off. Mutations (as run): `Offer::NeedsName` answered `Offer::No` in
+    /// `offers_replace` -- no line; the line set whatever the offer
+    /// (`offers == Offer::NeedsName` dropped, the line set before the
+    /// `Offer::No` return) -- a line on the root that does not replace
+    /// the first; the name check dropped from `offers_replace` (`Yes`
+    /// for every replaceable identity) -- Replace with no name.
+    #[test]
+    fn a_page_whose_card_has_no_name_says_a_saved_name_brings_replace() {
+        assert_eq!(
+            placeholder_en::text(UiText::KeyReplaceNeedsName),
+            "To replace this identity with a new identity, first save a name for this card."
+        );
+        let no_new_key = Some(UiText::KeyNoNewKey);
+        let line = Some(UiText::KeyReplaceNeedsName);
+        let replace = Some(ReplaceActionKind::Replace);
+        // The added identity `b`, then the first `a`, each with no card.
+        for tag in ["b", "a"] {
+            let i = usize::from(tag == "b");
+            let mut held = holding(&["a", "b"], &[(tag, KeyProblem::Missing)]);
+            held[i].card_name = None;
+            let mut m = holding_model(held.clone(), true);
+            assert_eq!(needs_name_parts(&m, tag), (no_new_key, line, None), "{tag}");
+            held[i].card_name = Some(String::new());
+            m.held_changed(held.clone()).unwrap();
+            assert_eq!(
+                needs_name_parts(&m, tag),
+                (no_new_key, line, None),
+                "{tag}: an empty name is none"
+            );
+            held[i].card_name = Some(format!("Name {tag}"));
+            m.held_changed(held.clone()).unwrap();
+            assert_eq!(
+                needs_name_parts(&m, tag),
+                (no_new_key, None, replace.clone()),
+                "{tag}: saved"
+            );
+            // "temporarily unusable": Try again, then the line.
+            held[i].card_name = None;
+            held[i].key_problem = Some(KeyProblem::NotNow);
+            m.held_changed(held).unwrap();
+            assert_eq!(needs_name_parts(&m, tag), (None, line, None), "{tag}");
+        }
+        // The first identity held alone, its page the one Your card opens.
+        let mut held = holding(&["a"], &[("a", KeyProblem::Missing)]);
+        held[0].card_name = None;
+        let m = holding_model(held, true);
+        assert_eq!(needs_name_parts(&m, "a"), (no_new_key, line, None));
+
+        // A root that does not replace the first: neither, before and
+        // after a Save of a name; an added identity on it still has the
+        // line.
+        let mut held = holding(
+            &["a", "b"],
+            &[("a", KeyProblem::Missing), ("b", KeyProblem::Missing)],
+        );
+        held[0].card_name = None;
+        held[1].card_name = None;
+        let mut m = holding_model(held.clone(), false);
+        assert_eq!(needs_name_parts(&m, "a"), (no_new_key, None, None));
+        assert_eq!(needs_name_parts(&m, "b"), (no_new_key, line, None));
+        held[0].card_name = Some("Name a".to_owned());
+        m.held_changed(held.clone()).unwrap();
+        assert_eq!(needs_name_parts(&m, "a"), (no_new_key, None, None), "saved");
+
+        // Partly removed: no Save, no line.
+        let mut partly = held.clone();
+        partly[1].state = IdentityState::PartlyRemoved;
+        let m = holding_model(partly, true);
+        assert_eq!(needs_name_parts(&m, "b"), (no_new_key, None, None));
+        // A root that changes no identity.
+        let mut m = holding_model(held.clone(), true);
+        m.set_changes(false);
+        assert_eq!(needs_name_parts(&m, "b"), (no_new_key, None, None));
+        // "key folder not safe": Try again alone.
+        let mut unsafe_dir = held.clone();
+        unsafe_dir[1].key_problem = Some(KeyProblem::DirUnsafe {
+            folder: "/x/endpoint-keys".to_owned(),
+        });
+        let m = holding_model(unsafe_dir, true);
+        assert_eq!(needs_name_parts(&m, "b"), (None, None, None));
+        // Another replacement runs: Replace would be held off, so is the
+        // line, and it comes back once that run ends.
+        let mut m = holding_model(held, true);
+        m.replace_told(&key("a"), ReplaceStanding::Running);
+        assert_eq!(
+            needs_name_parts(&m, "b"),
+            (no_new_key, None, None),
+            "held off"
+        );
+        m.replace_told(&key("a"), ReplaceStanding::Offered);
+        assert_eq!(needs_name_parts(&m, "b"), (no_new_key, line, None));
     }
 
     /// §5.2 and acceptance 22: the lines in the design's order, the Remove

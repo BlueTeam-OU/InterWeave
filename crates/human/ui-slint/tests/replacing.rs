@@ -398,6 +398,159 @@ fn while_another_replacement_runs_replace_is_not_drawn() {
     assert!(shows(&view, en(UiText::KeyReplace)), "offered again");
 }
 
+/// `front`'s page open over Your identities, its key of `problem`, on a
+/// root that changes identities and replaces the first where
+/// `replaces_first`; its card named `card` (`None`: never saved, as
+/// its held row and its card both read).
+fn carded(
+    front: &str,
+    problem: &KeyProblem,
+    replaces_first: bool,
+    card: Option<&str>,
+) -> (View, UiModel) {
+    let mut model = UiModel::new();
+    let mut view = view();
+    show_carded(&mut view, &mut model, front, problem, replaces_first, card);
+    (view, model)
+}
+
+/// What [`carded`] tells, told to `model` and drawn in `view`: also the
+/// page opened again after a Save, its held row now naming the card.
+fn show_carded(
+    view: &mut View,
+    model: &mut UiModel,
+    front: &str,
+    problem: &KeyProblem,
+    replaces_first: bool,
+    card: Option<&str>,
+) {
+    let ids = model.identities_mut();
+    ids.set_changes(true);
+    ids.set_replaces_first(replaces_first);
+    let mut list = held(None);
+    for h in &mut list {
+        if h.key == key(front) {
+            h.key_problem = Some(problem.clone());
+            h.card_name = card.map(str::to_owned);
+        }
+    }
+    ids.held_changed(list).expect("held");
+    ids.start(Some(key(front)));
+    model.identity_shown(IdentityView {
+        endpoint: endpoint_id(front),
+        name: card.unwrap_or_default().to_owned(),
+        given: card.unwrap_or_default().to_owned(),
+        surname: None,
+        has_photo: false,
+        photo: None,
+        key: OwnKey::Unusable(problem.clone()),
+        peer: None,
+    });
+    turn(view, model);
+    let ids = model.identities_mut();
+    ids.act(IdentityIntent::OpenIdentities, false);
+    ids.act(IdentityIntent::OpenRow(key(front)), false);
+    turn(view, model);
+    turn(view, model);
+    assert_eq!(view.window().get_cards_page(), CardsPage::OwnCard);
+}
+
+/// Every Tab stop from the page's title, in order, until one comes again.
+fn tab_stops(view: &View) -> Vec<String> {
+    let window = view.window();
+    window.set_focus_target("cards-title".into());
+    window.set_focus_seq(window.get_focus_seq() + 1);
+    settle();
+    let mut stops: Vec<String> = Vec::new();
+    for _ in 0..80 {
+        press(view, Key::Tab);
+        slint::platform::update_timers_and_animations();
+        let on = focus_id(view);
+        if stops.contains(&on) {
+            return stops;
+        }
+        stops.push(on);
+    }
+    panic!("Tab never came round: {stops:?}");
+}
+
+/// §5.1, §8 and acceptance 21 (j258), drawn: on a page whose card has no
+/// name, where Replace would otherwise be offered and Save is allowed --
+/// an added identity's, and the first identity's whose card was never
+/// saved -- the block reads `KeyNoNewKey`, then `KeyReplaceNeedsName`,
+/// text, and draws no Replace; the page's Tab stops are those of the
+/// named page less Replace, so the line is no stop of its own. The page
+/// opened again once a name is saved draws Replace in the line's place
+/// and no line. "temporarily unusable": Try again, then the line under
+/// it. A root that does not replace the first identity draws neither,
+/// before and after a name. Mutations (as run): the line drawn as a
+/// `FocusLine` (focus-key `own-key-needs-name`) -- the stops differ;
+/// `set_own_key_needs_name` not called -- no line; the model's line set
+/// whatever the offer -- a line on the root that does not replace the
+/// first.
+#[test]
+fn a_nameless_card_reads_that_a_saved_name_brings_replace() {
+    let needs = en(UiText::KeyReplaceNeedsName);
+    for front in ["b", "a"] {
+        let (mut view, mut model) = carded(front, &KeyProblem::Missing, true, None);
+        assert!(shows(&view, en(UiText::KeyNoNewKey)), "{front}");
+        let line = one(&view, needs);
+        assert_eq!(
+            line.accessible_role(),
+            Some(i_slint_backend_testing::AccessibleRole::Text),
+            "{front}: text"
+        );
+        assert!(!shows(&view, en(UiText::KeyReplace)), "{front}: no Replace");
+        let no_new_key = one(&view, en(UiText::KeyNoNewKey)).absolute_position().y;
+        assert!(line.absolute_position().y > no_new_key, "after KeyNoNewKey");
+        let nameless = tab_stops(&view);
+
+        // A Save of a name, and the page opened again.
+        show_carded(
+            &mut view,
+            &mut model,
+            front,
+            &KeyProblem::Missing,
+            true,
+            Some(&format!("Name {front}")),
+        );
+        assert!(
+            shows(&view, en(UiText::KeyReplace)),
+            "{front}: saved, Replace"
+        );
+        assert!(!shows(&view, needs), "{front}: saved, no line");
+        let named = tab_stops(&view);
+        let less_replace: Vec<String> = named
+            .iter()
+            .filter(|s| *s != "own-key-replace")
+            .cloned()
+            .collect();
+        assert_ne!(named, less_replace, "control: Replace is a stop");
+        assert_eq!(nameless, less_replace, "{front}: the line is no stop");
+    }
+
+    // "temporarily unusable": Try again, then the line.
+    let (view, _) = carded("b", &KeyProblem::NotNow, true, None);
+    assert!(!shows(&view, en(UiText::KeyNoNewKey)));
+    assert!(!shows(&view, en(UiText::KeyReplace)));
+    let try_again = one(&view, en(UiText::TryAgain)).absolute_position().y;
+    assert!(
+        one(&view, needs).absolute_position().y > try_again,
+        "after Try again"
+    );
+
+    // A root that does not replace the first: neither, before and after.
+    for card in [None, Some("Name a")] {
+        let (view, _) = carded("a", &KeyProblem::Missing, false, card);
+        assert!(shows(&view, en(UiText::KeyNoNewKey)), "{card:?}");
+        assert!(!shows(&view, needs), "{card:?}: no line");
+        assert!(
+            !shows(&view, en(UiText::KeyReplace)),
+            "{card:?}: no Replace"
+        );
+    }
+}
+
 /// The dialog's Replace pressed from the keyboard: the dialog gone.
 fn confirm(view: &mut View, model: &mut UiModel) {
     press(view, Key::Tab);

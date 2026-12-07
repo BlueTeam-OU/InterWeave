@@ -1834,6 +1834,50 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
         }
     }
 
+    /// Every channel each identity held, in front or behind, still tells
+    /// as left ([`UiModel::channels_left`]), each named by its identity,
+    /// the oldest Leave of each first, for the side made in this one's
+    /// place in the same process: a stop and a start of the service end
+    /// nothing of the telling (STATE.md, "An identity's joined channels",
+    /// A 2026-12-07). Before the held identities are named there are none
+    /// to give, as for [`Self::held_drafts`].
+    #[must_use]
+    pub fn held_left(&self) -> Vec<(EndpointId, ChannelId)> {
+        let front = self.identity.iter().map(|e| (e, &self.model));
+        let behind = self.behind.iter().map(|(e, b)| (e, &b.model));
+        front
+            .chain(behind)
+            .flat_map(|(identity, model)| {
+                model
+                    .channels_left()
+                    .into_iter()
+                    .map(|channel| (identity.clone(), channel))
+            })
+            .collect()
+    }
+
+    /// Carry `left` over from the side before this one, each channel into
+    /// the model of the identity that left it, in the order given: what
+    /// one identity left is never told as another's. A channel of an
+    /// identity this side does not hold is dropped
+    /// (`left_channels_carry_over_into_the_model_of_each_identity`).
+    pub fn carry_held_left(&mut self, left: Vec<(EndpointId, ChannelId)>) {
+        let mut by_identity: Vec<(EndpointId, Vec<ChannelId>)> = Vec::new();
+        for (identity, channel) in left {
+            match by_identity.iter_mut().find(|(e, _)| *e == identity) {
+                Some((_, channels)) => channels.push(channel),
+                None => by_identity.push((identity, vec![channel])),
+            }
+        }
+        for (identity, channels) in by_identity {
+            if self.identity.as_ref() == Some(&identity) {
+                self.model.carry_channels_left(channels);
+            } else if let Some((_, behind)) = self.behind.iter_mut().find(|(e, _)| *e == identity) {
+                behind.model.carry_channels_left(channels);
+            }
+        }
+    }
+
     /// This model is shown again over its surface, after another was:
     /// what the surface reported to that one is reported again, as to a
     /// model made new ([`Surface::model_made`]).
@@ -2425,11 +2469,8 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
                 self.leave_act(channel, None);
                 return;
             }
-            ChannelAct::Leave {
-                channel,
-                told_pending,
-            } => {
-                self.leave_act(channel, Some(told_pending));
+            ChannelAct::Leave { channel, told } => {
+                self.leave_act(channel, Some(told));
                 return;
             }
         };
@@ -2437,29 +2478,33 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
         commands.push(command);
     }
 
-    /// A Leave's counts (`told_pending` `None`) or its Leave, as an act of
+    /// A Leave's counts (`told` `None`) or its Leave, as an act of
     /// the identity in front: sent with the identity acts
     /// ([`Self::take_identity_change_acts`]), which the root stamps with
     /// the press's moment, the facade bounding the Leave from it. On a
     /// root that changes no identity, or before the identities are named,
     /// nothing is carried out: no dialog opens, and `LeaveFailed` says
     /// nothing changed (`a_leave_on_a_root_that_changes_nothing_ends_failed`).
-    fn leave_act(&mut self, channel: ChannelId, told_pending: Option<u64>) {
+    fn leave_act(
+        &mut self,
+        channel: ChannelId,
+        told: Option<interweave_human_ui_model::LeaveTold>,
+    ) {
         let Some(identity) = self.identity.clone().filter(|_| self.add.changes) else {
-            match told_pending {
+            match told {
                 None => self.model.leave_counted(&channel, None),
                 Some(_) => self.model.leave_ended(&channel, &LeaveEnding::Failed),
             }
             return;
         };
         self.leaves
-            .push((identity.clone(), channel.clone(), told_pending.is_none()));
-        self.add.change_out.push(match told_pending {
+            .push((identity.clone(), channel.clone(), told.is_none()));
+        self.add.change_out.push(match told {
             None => IdentityAct::LeaveAsked { identity, channel },
-            Some(told_pending) => IdentityAct::LeaveChannel {
+            Some(told) => IdentityAct::LeaveChannel {
                 identity,
                 channel,
-                told_pending,
+                told,
             },
         });
     }
@@ -2949,7 +2994,7 @@ mod tests {
     }
 
     /// Leave channel is an act of the identity in front, its counts asked
-    /// first and the dialog's Leave carrying the pending count it showed;
+    /// first and the dialog's Leave carrying the two pending counts it showed;
     /// what is told lands on that identity's model; a stop tells a Leave
     /// still waiting failed. Mutations: the counts told not applied -- no
     /// dialog; a stop leaving the Leave waiting -- no snackbar.
@@ -2970,6 +3015,7 @@ mod tests {
             channel: x(),
             counts: Some(LeaveCounts {
                 pending: 2,
+                may_have_reached: 1,
                 ..LeaveCounts::default()
             }),
         });
@@ -2981,7 +3027,10 @@ mod tests {
             vec![IdentityAct::LeaveChannel {
                 identity: me,
                 channel: x(),
-                told_pending: 2,
+                told: interweave_human_ui_model::LeaveTold {
+                    pending: 2,
+                    may_have_reached: 1,
+                },
             }]
         );
         assert!(!leave_failed_shown(&side), "control: waiting");
@@ -3083,6 +3132,57 @@ mod tests {
         let draft = |e: &EndpointId| new.model_of(e).expect("held").composer(&general()).draft;
         assert_eq!(draft(&first()), "of first");
         assert_eq!(draft(&second()), "of second");
+    }
+
+    /// `model` left `c`, a stored join standing for it before.
+    fn left_in(model: &mut UiModel, c: &str) {
+        use interweave_human_ui_model::{ChannelsInput, LeaveCounts};
+        let channel = ChannelId::parse(c).expect("valid");
+        model.channels_listed(vec![(channel.clone(), 1)], Vec::new());
+        model.channels_input(ChannelsInput::OpenLeave(channel.clone()));
+        model.leave_counted(&channel, Some(LeaveCounts::default()));
+        model.channels_input(ChannelsInput::ConfirmLeave);
+        model.leave_ended(
+            &channel,
+            &LeaveEnding::Done {
+                cancelled: Vec::new(),
+            },
+        );
+    }
+
+    /// STATE.md, A 2026-12-07: the channels each held identity left carry
+    /// into a new side made with the same held list, each into its own
+    /// identity's model, the oldest Leave first; one of an identity the
+    /// new side does not hold is dropped. Mutations run, each failing it:
+    /// `held_left` listing only the front's model -- the second's `y` is
+    /// gone; `carry_held_left` writing every channel into the front's
+    /// model -- the front tells `y` left.
+    #[test]
+    fn left_channels_carry_over_into_the_model_of_each_identity() {
+        use interweave_human_ui_model::ChannelStanding;
+        let ch = |c: &str| ChannelId::parse(c).expect("valid");
+        let mut old = ModelSide::new(Nothing, Nothing);
+        old.hold(&[first(), second()], &first());
+        left_in(&mut old.model, "zz");
+        left_in(&mut old.model, "aa");
+        let (_, behind) = old.behind.first_mut().expect("second behind");
+        left_in(&mut behind.model, "y");
+        let mut left = old.held_left();
+        left.push((endpoint_id("gone"), ch("w")));
+
+        let mut new = ModelSide::new(Nothing, Nothing);
+        new.hold(&[first(), second()], &first());
+        new.carry_held_left(left);
+        let front = new.model_of(&first()).expect("held");
+        assert_eq!(front.channels_left(), vec![ch("zz"), ch("aa")]);
+        let other = new.model_of(&second()).expect("held");
+        assert_eq!(other.channels_left(), vec![ch("y")]);
+        new.model.channels_listed(Vec::new(), Vec::new());
+        assert_eq!(
+            new.model.channel_standing(&ch("y")),
+            Some(ChannelStanding::NotHeld),
+            "the second's Leave is not the front's"
+        );
     }
 
     fn started(undecodable_unread: usize, undecodable_other: usize) -> Update {

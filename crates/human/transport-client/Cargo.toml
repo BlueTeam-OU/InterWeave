@@ -37,6 +37,14 @@ rand = { workspace = true }
 # An outbound envelope is round-tripped through HumanChatV2::parse.
 serde_json = { workspace = true }
 
+[features]
+# TEST BUILDS ONLY: a send committed with no wait, and attempts held while
+# a file exists (`TransportClient::send_now`, `hold_attempts_while`), for
+# app-core's Leave race hooks. Turned on through app-core's `test-hooks`
+# alone; tools/checks/check_shipped_test_hooks.sh fails a shipped graph
+# that resolves `test-hooks` anywhere.
+test-hooks = []
+
 [dev-dependencies]
 # TEST-ONLY: the derived EndpointId a test store opens as (ADR-0067).
 interweave-test-support = { path = "../../../tests/support" }

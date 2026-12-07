@@ -451,9 +451,9 @@ pub enum IdentityAct {
         identity: EndpointId,
         /// The channel.
         channel: ChannelId,
-        /// The pending posts the person was told of: a recount above it
-        /// deletes nothing.
-        told_pending: u64,
+        /// The two counts of pending posts the person was told of: a
+        /// recount above either deletes nothing (STATE.md, A 2026-12-07).
+        told: interweave_human_ui_model::LeaveTold,
     },
 }
 

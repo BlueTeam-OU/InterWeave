@@ -17,7 +17,10 @@
 //! identity's pending posts to the channel in the row's transaction
 //! (RETENTION.md's edge for a cancel by the person, which the Leave is once
 //! its confirmation said how many there are), and keeps nothing of
-//! itself: no tombstone, no unread or kept row changed.
+//! itself: no tombstone, no unread or kept row changed. It carries both
+//! counts the confirmation told ([`LeaveTold`]) and counts both again in
+//! that transaction: more posts in all, or more of them holding an
+//! attempt, refuses it with nothing deleted (STATE.md, A 2026-12-07).
 
 use rusqlite::{TransactionBehavior, params};
 
@@ -51,6 +54,18 @@ pub struct ChannelPending {
     pub attempted: bool,
 }
 
+/// The two counts a Leave's confirmation told the person, which
+/// [`HumanStore::leave_channel`] holds its recount to (STATE.md, A
+/// 2026-12-07).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct LeaveTold {
+    /// The pending posts to the channel, in all.
+    pub pending: u64,
+    /// Of `pending`, those told as posts an attempt of which may have
+    /// reached the channel.
+    pub may_have_reached: u64,
+}
+
 /// What [`HumanStore::leave_channel`] did.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Left {
@@ -62,11 +77,15 @@ pub enum Left {
     },
     /// The identity holds no row of the channel: nothing was deleted.
     NotJoined,
-    /// More pending posts stand than the person was told of: nothing was
-    /// deleted, and `pending` is how many stand now.
+    /// More pending posts stand than the person was told of, or more of
+    /// them hold an attempt than were told as posts that may have reached
+    /// the channel: nothing was deleted, and both recounts are said.
     MorePending {
         /// The pending posts to the channel at the Leave's transaction.
         pending: u64,
+        /// Of `pending`, those holding an attempt (`attempts > 0`) at the
+        /// Leave's transaction.
+        attempted: u64,
     },
 }
 
@@ -166,10 +185,16 @@ impl HumanStore {
     /// posts to it, in ONE immediate transaction that counts the pending
     /// posts again
     /// (`a_leave_refused_at_its_last_statement_keeps_the_row_and_every_pending_post`).
-    /// `told_pending` is how many pending posts the person's confirmation
-    /// said; where more stand now the Leave deletes nothing and answers
-    /// [`Left::MorePending`], and fewer is no refusal
-    /// (`leave_with_more_pending_than_told_deletes_nothing_and_says_how_many`).
+    /// `told` is what the person's confirmation said: where more pending
+    /// posts stand now than `told.pending`
+    /// (`leave_with_more_pending_than_told_deletes_nothing_and_says_how_many`),
+    /// or, the total no higher, more of them hold an attempt than
+    /// `told.may_have_reached`
+    /// (`a_leave_refused_for_an_attempt_gained_since_the_count_deletes_nothing`),
+    /// the Leave deletes nothing and answers [`Left::MorePending`]. Fewer
+    /// in either is no refusal, and so is a post without an attempt that
+    /// stands where one with an attempt was told, the total no higher (`fewer_attempted_than_told_with_more_unattempted_leaves`,
+    /// `fewer_in_both_counts_leaves`).
     /// Without a row it deletes nothing and answers [`Left::NotJoined`]
     /// (`leave_of_a_channel_with_no_row_deletes_nothing`). No unread or
     /// kept row changes (`leave_keeps_the_unread_and_kept_rows_of_the_channel`),
@@ -186,9 +211,9 @@ impl HumanStore {
     pub fn leave_channel(
         &mut self,
         channel: &ChannelId,
-        told_pending: u64,
+        told: LeaveTold,
     ) -> Result<Left, StoreError> {
-        self.lock().leave_channel(channel, told_pending)
+        self.lock().leave_channel(channel, told)
     }
 }
 
@@ -285,7 +310,7 @@ impl Core {
     pub(crate) fn leave_channel(
         &mut self,
         channel: &ChannelId,
-        told_pending: u64,
+        told: LeaveTold,
     ) -> Result<Left, StoreError> {
         let local = self.identity.as_str();
         let left = (|| -> rusqlite::Result<Left> {
@@ -304,21 +329,27 @@ impl Core {
             if !joined {
                 return Ok(Left::NotJoined);
             }
-            let cancelled: Vec<RowId> = {
+            let rows: Vec<(RowId, bool)> = {
                 let mut stmt = tx.prepare(
-                    "SELECT row_id FROM pending_outbound
+                    "SELECT row_id, attempts > 0 FROM pending_outbound
                       WHERE local_endpoint_id = ?1 AND channel_id = ?2
                       ORDER BY row_id",
                 )?;
                 stmt.query_map(params![local, channel.as_str()], |r| {
-                    r.get::<_, i64>(0).map(RowId::from_stored)
+                    Ok((RowId::from_stored(r.get::<_, i64>(0)?), r.get(1)?))
                 })?
                 .collect::<Result<_, _>>()?
             };
-            let pending = u64::try_from(cancelled.len()).unwrap_or(u64::MAX);
-            if pending > told_pending {
-                return Ok(Left::MorePending { pending });
+            let pending = u64::try_from(rows.len()).unwrap_or(u64::MAX);
+            let attempted =
+                u64::try_from(rows.iter().filter(|(_, a)| *a).count()).unwrap_or(u64::MAX);
+            // Both counts the person was told hold: a post that gained its
+            // first attempt while the confirmation stood open was told as
+            // unsent, which no post that may have reached is said to be.
+            if pending > told.pending || attempted > told.may_have_reached {
+                return Ok(Left::MorePending { pending, attempted });
             }
+            let cancelled: Vec<RowId> = rows.into_iter().map(|(row, _)| row).collect();
             tx.execute(
                 "DELETE FROM pending_outbound WHERE local_endpoint_id = ?1 AND channel_id = ?2",
                 params![local, channel.as_str()],

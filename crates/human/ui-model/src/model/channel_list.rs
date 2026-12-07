@@ -65,8 +65,28 @@ impl UiModel {
     /// identity alone, whatever the root passes. Until the root says, every
     /// channel is listed as before: only while it holds a message, with no
     /// line in its composer's place.
+    ///
+    /// A channel left here that a stored join now stands for, or, for the
+    /// first identity, one the configuration names, is no longer told left.
     pub fn channels_listed(&mut self, joined: Vec<(ChannelId, u64)>, configured: Vec<ChannelId>) {
-        self.channels.listed(joined, configured);
+        let first = self.channel_ctx().first;
+        self.channels.listed(first, joined, configured);
+    }
+
+    /// The channels this identity left that its model still tells as
+    /// left, the oldest Leave first: for the model made in its place in
+    /// the same process, where they are still told (STATE.md, A
+    /// 2026-12-07: a stop and a start of the service ends nothing of it).
+    #[must_use]
+    pub fn channels_left(&self) -> Vec<ChannelId> {
+        self.channels.left_in_order()
+    }
+
+    /// `left`, from the model this one replaces for the same identity,
+    /// the oldest first: told as left here until a Join or a listing ends
+    /// it, at most [`crate::LEFT_CAP`] of them.
+    pub fn carry_channels_left(&mut self, left: Vec<ChannelId>) {
+        self.channels.carry_left(left);
     }
 
     /// The stored joins the session does not hold now: refused at its open

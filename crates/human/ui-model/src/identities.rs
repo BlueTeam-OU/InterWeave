@@ -2281,14 +2281,25 @@ impl Identities {
     /// held alone, its page then the one Your card opens
     /// (`the_first_identity_is_offered_replace_alone_or_among_others`;
     /// `a_root_that_does_not_replace_the_first_offers_it_no_replace`) --
-    /// whose key cannot be used, that has a card's name for the new card
-    /// and the new alias to take, and is not partly removed.
-    fn offers_replace(&self, h: &HeldIdentity) -> bool {
-        self.changes
+    /// whose key cannot be used, and is not partly removed (whose page
+    /// allows no Save). Offered only once the card has a name for the new
+    /// card and the new alias to take; before that,
+    /// [`crate::identity_replace::Offer::NeedsName`], whose line says a
+    /// saved name brings Replace
+    /// (`a_page_whose_card_has_no_name_says_a_saved_name_brings_replace`).
+    fn offers_replace(&self, h: &HeldIdentity) -> crate::identity_replace::Offer {
+        use crate::identity_replace::Offer;
+        let replaceable = self.changes
             && (!h.is_first || self.change.replaces_first)
             && h.state != IdentityState::PartlyRemoved
-            && h.key_problem.is_some()
-            && h.card_name.as_deref().is_some_and(|n| !n.is_empty())
+            && h.key_problem.is_some();
+        if !replaceable {
+            Offer::No
+        } else if h.card_name.as_deref().is_some_and(|n| !n.is_empty()) {
+            Offer::Yes
+        } else {
+            Offer::NeedsName
+        }
     }
 
     /// A held identity's name, isolated, or its short key where it is not

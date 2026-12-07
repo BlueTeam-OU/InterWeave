@@ -149,6 +149,10 @@ pub(crate) struct Script {
     /// Joins of these channels are refused, as the runtime refuses a
     /// full subscription table.
     pub(crate) refuse_joins: BTreeSet<ChannelId>,
+    /// Broadcasts to these channels are refused `Overloaded`, an error
+    /// that says the message never left: the row holds an attempt that
+    /// reached no one.
+    pub(crate) refuse_broadcasts: BTreeSet<ChannelId>,
     /// Joins of these channels are made on the node and answered only
     /// once their gate opens; a gate never opened is an answer lost.
     pub(crate) held_joins: BTreeMap<ChannelId, Arc<AtomicBool>>,
@@ -263,6 +267,9 @@ impl DataSessionPort for Session {
         if let Some(endpoint) = &self.endpoint {
             self.log
                 .with(|s| s.broadcasts.push((endpoint.clone(), channel.clone())));
+        }
+        if self.log.with(|s| s.refuse_broadcasts.contains(&channel)) {
+            return Err(TransportError::Overloaded);
         }
         self.inner.broadcast(channel, message).await
     }
