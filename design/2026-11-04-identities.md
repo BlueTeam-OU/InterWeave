@@ -502,6 +502,48 @@ Cards §5.1 stands, with these changes:
   release a counterparty's client shows a route as this same short
   EndpointId, in `DirectTitle` and on Details, so this line is what
   the people the identity writes to see.
+- **Two of the person's identities with the same name in one line**
+  (2026-12-07, j265; found in the desktop run of identity-key
+  acceptance 47, where a replacement's new identity takes the old
+  card's name and `KeyReplaced` read "Ada has replaced Ada"). Where
+  one line names two of the person's identities, or is shown on the
+  page of one of them and names another, and in either case the two
+  names are the same by cards §5.4.1's rule ("Same name"), each
+  identity the line names is shown as `IdentityNameTwin` ("{name}
+  ({short})"), `{short}` being its `ShortEndpoint`, the same text as
+  its row's second line here. Where the line calls the page's identity
+  "this identity", that stays as written: the page's title names it,
+  and the short EndpointId after the other identity's name shows that
+  the other identity is not the page's identity. Where the names differ,
+  each identity is shown by its name alone, as above.
+  The names compared are the ones held when the line is drawn; a line
+  drawn again after a rename compares again. The lines this applies
+  to are the ones that can refer to two identities: cards §10's
+  `IdentityNotInFront` and `ConfirmIdentityRemovedSwitched`; §13's
+  `IdentityRemoveUnfinishedRows` where identity-key §5.3 shows it on
+  the page of the new identity of a replacement; and identity-key §10's
+  `KeyReplaced`, `KeyReplacedBy`, `KeyReplacedByUnknown`,
+  `KeyReplaceUnfinished`, `KeyReplaceTrustFull`,
+  `KeyReplaceTrustFullRemove`, `KeyReplaceTrustFullOutside`,
+  `KeyReplaceTrustFullInherited`, `KeyReplaceOpenNew`,
+  `KeyReplaceNewKeyMissing`, `KeyReplaceNewRemove` and
+  `KeyReplaceNewUnknown`. Each `{name}` and
+  `{short}` is isolated (cards §3), `{short}` left to right, as
+  `human-client-ui.md` §11 asks of an exact identifier; the screen
+  reader reads the line as shown. The short EndpointId is used because
+  two identities of one device differ by their keys and never by a
+  word the person chose (the bullet above), and because it is what
+  their rows already show, so the person can match a line to a row
+  (Nielsen's heuristic 6, recognition rather than recall); contacts of
+  the same name are told apart in the same shape (`ContactTitleTwin`,
+  cards §6.1). **Alternatives named:** giving the new identity a
+  different name, rejected because `KeyReplaceBody` promises the
+  same name and photo, which is what the person's contacts recognise;
+  the twin form in every such line whatever the names, rejected
+  because after a rename it adds an identifier the person no longer
+  needs (heuristic 8, minimalist design). **Hypothesis:** a person who
+  reads `KeyReplaced` in the twin form can say which row of Your
+  identities is the new identity; falsified if, in a test, they cannot.
 - **The shared-device statement** `IdentitiesShareDevice` keeps its
   first half (one PeerId and one device's addresses; a second profile on
   the desktop, which the phone cannot run). Its second half changes for
@@ -1961,8 +2003,8 @@ offered and what it does):
   in the confirmation would need a rule other than §11's "close with
   nothing changed". Focus: §11, F33.
 - **The picker and the confirmation do not change while they show**:
-  a contact that is deleted, or that is given a route of this PeerId by
-  the command line's Move, does not leave the picker's rows, and the
+  a contact that is deleted, or that is given a route of this PeerId,
+  while they show does not leave the picker's rows, and the
   confirmation keeps its sentence. When Move is pressed and what the
   confirmation said no longer holds, nothing moves. What the
   confirmation said no longer holds in three cases: the chosen contact
@@ -2113,7 +2155,7 @@ can, and the TalkBack rows of §14 are blocked until it does.
 | F30 | Create ends Done with the identity made and not held yet (§6.2) | the title of the screen Done lands on: Your identities with two or more held before, the card editor with one; when the identity is held later, F28 in the card editor, and otherwise focus stays where it was | keyboard, with acceptance 11b's runs |
 | F31 | Make default leaves the identity page's overflow with no item (§6.2's settle, the overflow button's rule) | the page's title; on its Undo, as cards §9 item 1's focus table gives it (the overflow button, back with Make default); on an Undo the device refuses, the page's title, with no button drawn | keyboard, with acceptance 14a and its refused-Undo run |
 | F32 | Create is inert while the form's photo is being prepared, and the preparation ends (§6.2, "A photo still being prepared") | stays where it was throughout: on Create, Create stays focused while inert and after it takes input again; on a photo button, as cards §5.2's photo step gives it | keyboard, with acceptance 11e: focus on Create while the picture is prepared, once to each of its three ends; desktop screen reader: Create read as `IdentityAddPhotoPreparing` while inert |
-| F33 | Move ends with nothing changed: Cancel, Escape or Back in its picker or its confirmation, or Move pressed when what the confirmation said no longer holds (`MoveRouteNotMoved`) (§10, "Move's picker and confirmation") | the route's menu button; when that button is no longer drawn (its menu would hold nothing now), the route row's Open conversation; when the route's row is no longer on the page, the page's title | keyboard: Cancel, Escape and, on the Pixel, Back, from the picker and from the confirmation; and one run on a contact with one route whose only eligible target is deleted by the command line's `contacts` while the picker is open, then Cancel: focus on the row's Open conversation; and, on a contact with two routes (so the menu keeps Remove), one run with the chosen contact deleted by the command line while the confirmation shows, then Move: `MoveRouteNotMoved`, focus on the route's menu button, and a desktop screen reader announces `MoveRouteNotMoved`; and one run with the route itself removed from the contact by the command line while the confirmation shows, then Move: `MoveRouteNotMoved`, focus on the page's title |
+| F33 | Move ends with nothing changed: Cancel, Escape or Back in its picker or its confirmation, or Move pressed when what the confirmation said no longer holds (`MoveRouteNotMoved`) (§10, "Move's picker and confirmation") | the route's menu button; when that button is no longer drawn (its menu would hold nothing now), the route row's Open conversation; when the route's row is no longer on the page, the page's title | keyboard: Cancel, Escape and, on the Pixel, Back, from the picker and from the confirmation; and three runs in which a contact or a route changes while a dialog shows: one run on a contact with one route whose only eligible target is deleted while the picker is open, then Cancel: focus on the row's Open conversation; one run, on a contact with two routes (so the menu keeps Remove), with the chosen contact deleted while the confirmation shows, then Move: `MoveRouteNotMoved`, focus on the route's menu button, and a desktop screen reader announces `MoveRouteNotMoved`; and one run with the route itself removed from its contact while the confirmation shows, then Move: `MoveRouteNotMoved`, focus on the page's title. **How the change is made while a dialog shows:** the command-line client cannot make it, since it is refused while the graphical client holds the profile's message store (exit 4, `lock` in `apps/human-cli/src/startup.rs`), and Android has no command line. The three runs need a test build's hook that makes the change when the dialog opens. rust-ui-dev-02 holds it (their job j239, on the branch after #857) and proposes `INTERWEAVE_TEST_MOVE_RACE`, read by the desktop's `test-hooks` build once per process: `delete-only-target` deletes the one eligible target when the picker opens, after the picker's list is read (the first run); `delete-chosen` deletes the chosen contact when the confirmation shows (the second run); `remove-route` removes the route from its contact when the confirmation shows (the third run). Each acts through the store, as the command line's `contacts` would. The name is a proposal until the hook is on `main`, where its PR names the final form, and this row then quotes it. Until the hook is on `main`, the three runs are blocked, not failed. They are desktop runs: on the Pixel they stay blocked until an Android form of the hook exists, which rust-ui-dev-02 has said comes later |
 
 ## 12. Accessibility beyond focus
 
@@ -2241,6 +2283,7 @@ front.
 | `IdentityStarting` / `IdentityStartingOne` | {identity} is connecting and cannot send yet. / Connecting. You cannot send yet. | row, switcher, composer | the identity is starting and cannot send yet |
 | `IdentityNotHidden` / `IdentityNotHiddenOne` | {identity} is not connected. This device could not make sure that {identity} stays unlisted. / You are not connected. This device could not make sure that you stay unlisted. | row, switcher, composer | not connected: could not make sure it stays unlisted |
 | `ShortEndpoint` | …{tail} | Your identities, a row's second line; the switcher's rows; `DetailsIdentity` | the short id, built as `ShortPeer` |
+| `IdentityNameTwin` | {name} ({short}) | each identity a line names where it names two of the person's identities with the same name, or is shown on the page of one and names another with the same name (§6.1, "Two of the person's identities with the same name in one line") | the name, then what tells the identity apart: its short id, as its row shows it; shaped as cards' `ContactTitleTwin`; language-culture-en's final English (2026-12-07, j544) |
 | `IdentityIdLabel` | People who exchange messages with this identity see it as {short} | that line's accessible name | read as what others see, including people who write first (language-culture-en, OBSERVATION 01a211a6) |
 | `IdentitiesUnlisted` | Other devices cannot get a list of your identities from this device. A peer that already knows one of your identities can still send messages to that identity if that identity trusts the peer. | Your identities | identities are not listed to other devices; someone who knows one can still write to it if it trusts them |
 | `AddIdentityTitle` | New identity | the add form | a new identity |
@@ -2919,22 +2962,36 @@ are on `main` (§1), so no case waits on one.
     for an eligible contact with two routes; a desktop screen reader
     reads such a row as its title, then `ContactRoutes`, and reads
     `MoveRouteNoneSameDevice`, when shown, with the picker's title as
-    it opens. A contact that the command line deletes while the picker
-    is open stays listed; when that contact is chosen and Move is
+    it opens. A contact that is deleted while the picker is open stays
+    listed; when that contact is chosen and Move is
     pressed in the confirmation, nothing moves and `MoveRouteNotMoved`
-    shows, with no Undo. The same when, in place of a deletion, the
-    command line's Move gives a listed contact a route of this PeerId:
+    shows, with no Undo. The same when, in place of a deletion, a listed
+    contact is given a route of this PeerId while the picker is open:
     the contact stays listed, Move to it moves nothing and shows
     `MoveRouteNotMoved`, and the store holds no contact with two routes
     of one PeerId. On a contact with two routes, with the confirmation
-    shown without `MoveRouteLast`, the command line removes the other
-    route, and then Move is pressed: the confirmation's sentence stays
+    shown without `MoveRouteLast`, the contact's other route is removed,
+    and then Move is pressed: the confirmation's sentence stays
     the same, nothing moves, the contact is not deleted, and
     `MoveRouteNotMoved` shows. On a contact with one route, with the
-    confirmation shown with `MoveRouteLast`, the command line's Move
-    puts under that contact a route from a contact other than the
-    chosen one, and then Move is pressed: nothing moves, the contact
-    keeps both routes, and `MoveRouteNotMoved` shows. With
+    confirmation shown with `MoveRouteLast`, a route of a contact other
+    than the chosen one is moved under that contact, and then Move is
+    pressed: nothing moves, the contact keeps both routes, and
+    `MoveRouteNotMoved` shows. These four changes are made by a test
+    build's hook while the picker or the confirmation shows, as F33's
+    runs are, never by the command line, which F33 says is refused
+    while the graphical client holds the profile's message store. The
+    deletion is made by the hook's
+    `delete-only-target`, on a contact whose picker lists only one
+    contact, the one the hook deletes. The other three are made by
+    forms of the hook not yet proposed (a route of this PeerId given
+    to a listed contact while the picker is open; the contact's other
+    route removed, and another contact's route moved under the
+    contact, while the confirmation shows), requested from
+    rust-ui-dev-02.
+    Each of the four runs is blocked, not failed, until its form of
+    the hook is on `main`, and on the Pixel until an Android form of
+    it exists. With
     `MoveRouteNotMoved` showing, opening the Contacts list and then the
     contact page leaves the snackbar shown; switching identity closes
     it, and going to a page other than the Contacts list or a contact
@@ -2965,7 +3022,11 @@ are on `main` (§1), so no case waits on one.
     focus on the opener, except the identity Remove dialog while Remove
     runs, which they leave open (13a), and Move's picker and
     confirmation, which F33 governs; no key switches identity without the switcher.
-21. Focus table: each row F1–F33 holds, checked as its row says.
+21. Focus table: each row F1–F33 holds, checked as its row says;
+    F33's three runs that change a contact or a route while a dialog
+    shows are blocked, not failed, until the hook F33 names
+    (`INTERWEAVE_TEST_MOVE_RACE`, proposed) is on `main`, and on the
+    Pixel until an Android form of it exists.
 22. Contrast: one row per mark and surface named in §12, each measured
     at or above its ratio, light and dark.
 23. TalkBack: each "as" line is read with its control, and each
