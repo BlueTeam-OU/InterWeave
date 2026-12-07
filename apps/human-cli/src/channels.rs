@@ -339,7 +339,7 @@ async fn counted<B: interweave_human_transport_client::SessionBinding, A: AdminB
 }
 
 /// `channels leave <channel> [--confirm leave [--pending <n>]
-/// [--may-have-reached <n>]]`: what the
+/// [--may-have-reached <m>]]`: what the
 /// channel's Leave dialog does (design §7.2), as the identity the run
 /// speaks as. It opens no session: with none the delete is the whole act
 /// (§7.3). The configuration's channel (`settings`) and one no stored

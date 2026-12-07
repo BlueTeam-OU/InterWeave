@@ -90,7 +90,7 @@ or more it is required (exit 2). A <channel> is a channel ID, with or without on
 leading #. `channels leave` without --confirm leave lists what Leave
 keeps and cancels, leaves nothing and exits 1, and prints the flags that
 confirm it; --pending <n> confirms the n posts waiting to be sent that
-it cancels and --may-have-reached <n> the n of them that may already
+it cancels and --may-have-reached <m> the m of them that may already
 have arrived (each 0 when absent), and a Leave that would cancel more,
 or more of them with an attempt behind it, is refused (`more-pending`).
 
