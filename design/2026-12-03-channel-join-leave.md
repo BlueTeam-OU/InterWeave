@@ -678,7 +678,11 @@ person waiting for it, and its outcome is the last bullet's.
   is gone, and nothing was changed, so nothing is lost: Leave channel
   in the overflow is the way to try again. Where Try again had focus
   when the snackbar closed, focus goes to the conversation's overflow
-  button (F15).
+  button (F15), except where it closed because the conversation was
+  closed: focus then goes to the conversation's row on the Chats list,
+  as the swipe note §5 says of leaving the conversation (F16). Another
+  page opens over the conversation only from a control of its own, so
+  Try again no longer has focus when that closes the snackbar.
   If the stored join was
   deleted and the session's leave then fails, the person is told that
   the channel was left, which is true: the client commits a post of a
@@ -823,6 +827,7 @@ Identities §11's keys hold. Tab order:
 | F13 | Leave ends with `LeaveFailed` or `LeaveFailedMorePending`, or Leave channel is chosen and the counts cannot be read (no dialog) | the conversation's overflow button; the snackbar's Try again is reached as any snackbar's action | keyboard, with the store made to refuse the delete; with the count made to fail; with a post added from the command line while the dialog is open |
 | F14 | Join of a stored join the session does not hold (§5.1, step 4) | the Try again at the end of `ChannelNotJoinedLine` in the conversation that opens | keyboard, with acceptance 11b |
 | F15 | a §7.3 "Leave failed" snackbar closes while its Try again has focus (timeout, swipe away, replaced, the app to the background) | the conversation's overflow button | keyboard, both layouts |
+| F16 | a §7.3 "Leave failed" snackbar closes because the conversation was closed while its Try again had focus | the conversation's row on the Chats list | keyboard, both layouts: the conversation closed (Back on Android, the desktop's close of the conversation) with focus on Try again |
 
 TalkBack does not reach the app yet (identities §11), so the TalkBack
 checks of these rows are blocked until it does. That is a
