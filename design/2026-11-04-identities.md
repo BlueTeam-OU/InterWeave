@@ -507,20 +507,21 @@ Cards §5.1 stands, with these changes:
   acceptance 47, where a replacement's new identity takes the old
   card's name and `KeyReplaced` read "Ada has replaced Ada"). Where
   one line names two of the person's identities, or is shown on the
-  page of one of them and names another, and the two names are the
-  same by cards §5.4.1's rule ("Same name"), each
+  page of one of them and names another, and in either case the two
+  names are the same by cards §5.4.1's rule ("Same name"), each
   identity the line names is shown as `IdentityNameTwin` ("{name}
   ({short})"), `{short}` being its `ShortEndpoint`, the same text as
   its row's second line here. Where the line calls the page's identity
-  "this identity", that stays as written: the page's title names it, and the short EndpointId shows that the
-  identity the line names is a different one. Where the names differ,
+  "this identity", that stays as written: the page's title names it,
+  and the short EndpointId after the other identity's name shows that
+  the other identity is not the page's identity. Where the names differ,
   each identity is shown by its name alone, as above.
   The names compared are the ones held when the line is drawn; a line
   drawn again after a rename compares again. The lines this applies
   to are the ones that can refer to two identities: cards §10's
   `IdentityNotInFront` and `ConfirmIdentityRemovedSwitched`; §13's
   `IdentityRemoveUnfinishedRows` where identity-key §5.3 shows it on
-  a replacement's new identity's page; and identity-key §10's
+  the page of the new identity of a replacement; and identity-key §10's
   `KeyReplaced`, `KeyReplacedBy`, `KeyReplacedByUnknown`,
   `KeyReplaceUnfinished`, `KeyReplaceTrustFull`,
   `KeyReplaceTrustFullRemove`, `KeyReplaceTrustFullOutside`,
@@ -2282,7 +2283,7 @@ front.
 | `IdentityStarting` / `IdentityStartingOne` | {identity} is connecting and cannot send yet. / Connecting. You cannot send yet. | row, switcher, composer | the identity is starting and cannot send yet |
 | `IdentityNotHidden` / `IdentityNotHiddenOne` | {identity} is not connected. This device could not make sure that {identity} stays unlisted. / You are not connected. This device could not make sure that you stay unlisted. | row, switcher, composer | not connected: could not make sure it stays unlisted |
 | `ShortEndpoint` | …{tail} | Your identities, a row's second line; the switcher's rows; `DetailsIdentity` | the short id, built as `ShortPeer` |
-| `IdentityNameTwin` | {name} ({short}) | each identity a line names where it names two of the person's identities with the same name, or is shown on the page of one and names another of the same name (§6.1, "Two of the person's identities with the same name in one line") | the name, then what tells the identity apart: its short id, as its row shows it; shaped as cards' `ContactTitleTwin`; language-culture-en's final English (2026-12-07, j544) |
+| `IdentityNameTwin` | {name} ({short}) | each identity a line names where it names two of the person's identities with the same name, or is shown on the page of one and names another with the same name (§6.1, "Two of the person's identities with the same name in one line") | the name, then what tells the identity apart: its short id, as its row shows it; shaped as cards' `ContactTitleTwin`; language-culture-en's final English (2026-12-07, j544) |
 | `IdentityIdLabel` | People who exchange messages with this identity see it as {short} | that line's accessible name | read as what others see, including people who write first (language-culture-en, OBSERVATION 01a211a6) |
 | `IdentitiesUnlisted` | Other devices cannot get a list of your identities from this device. A peer that already knows one of your identities can still send messages to that identity if that identity trusts the peer. | Your identities | identities are not listed to other devices; someone who knows one can still write to it if it trusts them |
 | `AddIdentityTitle` | New identity | the add form | a new identity |
@@ -2976,15 +2977,18 @@ are on `main` (§1), so no case waits on one.
     confirmation shown with `MoveRouteLast`, a route of a contact other
     than the chosen one is moved under that contact, and then Move is
     pressed: nothing moves, the contact keeps both routes, and
-    `MoveRouteNotMoved` shows. These four changes are made while the
-    dialog shows by a test build's hook, as F33's runs are, never by
-    the command line, which F33 says is refused beside the graphical
-    client: the deletion by the hook's `delete-only-target`, on a
-    contact whose picker lists the one contact deleted; the other three
-    by forms of the hook not yet proposed (a route of this PeerId given
+    `MoveRouteNotMoved` shows. These four changes are made by a test
+    build's hook while the picker or the confirmation shows, as F33's
+    runs are, never by the command line, which F33 says is refused
+    while the graphical client holds the profile's message store. The
+    deletion is made by the hook's
+    `delete-only-target`, on a contact whose picker lists only one
+    contact, the one the hook deletes. The other three are made by
+    forms of the hook not yet proposed (a route of this PeerId given
     to a listed contact while the picker is open; the contact's other
     route removed, and another contact's route moved under the
-    contact, while the confirmation shows), asked of rust-ui-dev-02.
+    contact, while the confirmation shows), requested from
+    rust-ui-dev-02.
     Each of the four runs is blocked, not failed, until its form of
     the hook is on `main`, and on the Pixel until an Android form of
     it exists. With
