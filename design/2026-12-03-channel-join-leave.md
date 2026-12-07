@@ -1047,8 +1047,9 @@ observable on the running build, on the desktop and on Android.
    is sent. Those runs are blocked until such a build exists, and
    naming that build is also rust-ui-dev-02's task.
    In those Android runs B's session stays held, so the session's leave
-   follows the delete (§7.3); in the desktop runs it is held only
-   where the daemon is running, the second and the fourth. The person sees the same on both platforms: the dialog
+   follows the delete (§7.3); in the desktop runs B's session is held
+   only in the two runs where the daemon is running: the second and
+   the fourth. The person sees the same on both platforms: the dialog
    closes, and `ConfirmLeft` or `LeaveFailedMorePending` shows when the
    delete commits or is refused.
 9e. A pending post that may have reached the channel: with one post
@@ -1075,22 +1076,22 @@ observable on the running build, on the desktop and on Android.
    pending. On the desktop, the pass is set up in this order: the
    profile's `transport.limits.max_payload_bytes` is set to its
    lowest allowed value, 1,024 bytes; then the daemon is started, or
-   restarted if it runs, because it reads the profile only when it
-   starts (`ProfileConfig::load` in
+   restarted if it is already running, because it reads the profile
+   only when it starts (`ProfileConfig::load` in
    `apps/transport-daemon/src/daemon.rs`; SIGHUP is a restart, not a
    reload); and only then is a post longer than 1,024 bytes sent. The
    client's own limit stays at the contract's ceiling
    (`MAX_PAYLOAD_BYTES`, `apps/human-desktop/src/ipc.rs`; on Android,
-   `crates/human/android-platform/src/service.rs`), so the client
-   sends the post uncompressed, since it fits that limit (ADR-0050
-   rule 4 compresses only a post above it), and makes the attempt; the
-   transport refuses the attempt as too large before the post leaves,
-   and the row shows `NeedsAttention`. On Android, the same setup is made on the
-   debug build, in this order: the same profile value is written
-   into the app's profile through `adb shell run-as`, with the file
-   staying readable and writable by its owner alone; then the app's
-   process is restarted; and only then is the post sent. In addition
-   to this pass, the app-core test
+   `crates/human/android-platform/src/service.rs`). The post fits the
+   client's limit, so the client sends it uncompressed (ADR-0050
+   rule 4 compresses only a post larger than the client's limit) and
+   makes the attempt; the transport refuses the attempt as too large
+   before the post leaves, and the row shows `NeedsAttention`. On
+   Android, the same setup is made on the debug build, in this order:
+   the same profile value is written into the app's profile through
+   `adb shell run-as`, with the file staying readable and writable by
+   its owner alone; then the app's process is restarted; and only then
+   is the post sent. In addition to this pass, the app-core test
    `a_channel_whose_post_never_left_is_left_its_post_told_as_may_have_reached`
    shows the same count, read from the attempt the post's row holds.
 9f. The "Leave failed" snackbar: with nothing pressed, it closes at its
