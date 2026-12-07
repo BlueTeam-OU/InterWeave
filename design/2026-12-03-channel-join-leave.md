@@ -505,8 +505,10 @@ Leave opens a dialog. It does not leave at once with an undo:
       **The cost is named:** as long as the process that made the
       attempt is running, the dialog says "may already have arrived"
       of a post which that same process knows did not leave, and at
-      the same time the post's row shows `NeedsAttention`, not
-      `NeedsAttentionMayHaveBeenReceived`. The dialog is cautious,
+      the same time the post's row shows `Sending` (an attempt the
+      client will try again) or `NeedsAttention` (one it will not),
+      never a status that says the post may have been received. The
+      dialog is cautious,
       never false: it says what may be. This rule does not change the
       words of a single Cancel or the status of the post's row.
     The two counts never overlap. The Leave carries both, and the store
@@ -1043,12 +1045,18 @@ observable on the running build, on the desktop and on Android.
    first is unsent. After Leave, both posts are gone from the
    conversation at once, and no row shows a cancelled status. Neither
    is sent again, not even after a restart. In a second pass, the
-   first post's only attempt is known not to have left (no peer of
-   the channel is reachable, and the post's row shows
-   `NeedsAttention`): the dialog shows the post under
-   `LeavePendingMayHaveReached`, as in the first pass, never under
-   `LeavePending`, both before and after a restart of the app's
-   process (§7.2, the named cost).
+   first post's only attempt is known not to have left, and the
+   post's row shows `Sending` or `NeedsAttention`: the dialog shows
+   the post under `LeavePendingMayHaveReached`, as in the first pass,
+   never under `LeavePending`, both before and after a restart of the
+   app's process (§7.2, the named cost). No person can set this pass
+   up on the running build: a post to a channel no peer has joined
+   is published, not kept pending (`PUBSUB.md` §Publish result), so
+   the pass needs a test build whose hook makes the post's attempt
+   fail with an error that says it did not leave. Naming that hook
+   is rust-ui-dev-02's task. Until it exists, the second pass is
+   blocked, not failed, and the store's tests of the two counts show
+   its answer.
 9f. The "Leave failed" snackbar: with nothing pressed, it closes at its
    timeout, and when its Try again had focus, focus then goes to the
    conversation's overflow button. After it closes, Leave channel in
