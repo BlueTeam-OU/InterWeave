@@ -1101,6 +1101,10 @@ ui_texts! {
     KeyReplacedByUnknown => "{new} has replaced this identity. InterWeave could not check whether {new} is still on this device. Choose Replace with a new identity to check again. Checking again does not make a second new identity.",
     /// IDENTITY KEY (section 10): §5.4, step 1 failed and no record left; never while a record is kept
     KeyReplaceFailed => "InterWeave could not make the new identity. {identity} has not changed. Choose Replace with a new identity to try again.",
+    /// IDENTITY KEY (section 10): §5.4, "Refused before step 1", the Replace form: a Replace refused before step 1 or a settle starts, in `error` under the actions; one whole text per action, as `IdentityChangeFailed`; no cause and no next step
+    KeyReplaceRefused => "Could not replace {identity}. Nothing was changed.",
+    /// IDENTITY KEY (section 10): §5.4, "Refused before step 1", the Finish replacing form; must not suggest the new identity made earlier was undone
+    KeyReplaceRefusedFinish => "Could not finish replacing {identity}. Nothing was changed.",
     /// IDENTITY KEY (section 10): §5.3, the old identity's page after a stop between steps 1 and 5
     KeyReplaceUnfinished => "{new} was made to replace this identity, but the replacement did not finish.",
     /// IDENTITY KEY (section 10): §5.3, under `KeyReplaceUnfinished` at the trust overlay's row bound, an identity other than the two with its own set trusting someone
@@ -2990,6 +2994,8 @@ mod tests {
             UiText::IdentityChangeFailedRemove,
             UiText::IdentityChangeFailedOff,
             UiText::IdentityChangeFailedOn,
+            UiText::KeyReplaceRefused,
+            UiText::KeyReplaceRefusedFinish,
         ];
         for text in refused.map(placeholder_en::text) {
             assert!(text.ends_with(" Nothing was changed."), "{text}");

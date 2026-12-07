@@ -148,9 +148,31 @@ fn key_files(device: &Device) -> usize {
 fn ends(told: &IdentityTold) -> bool {
     match told {
         IdentityTold::Replace { state, .. } => *state != ReplaceState::Running,
-        IdentityTold::Replaced { .. } | IdentityTold::ReplaceRefused(_) => true,
+        IdentityTold::Replaced { .. } | IdentityTold::ReplaceRefused { .. } => true,
         _ => false,
     }
+}
+
+/// A Replace of `identity` refused before step 1.
+fn refused(identity: &EndpointId) -> IdentityTold {
+    IdentityTold::ReplaceRefused {
+        identity: identity.clone(),
+        finishing: false,
+    }
+}
+
+/// A Finish replacing of `identity` refused before its settle.
+fn finish_refused(identity: &EndpointId) -> IdentityTold {
+    IdentityTold::ReplaceRefused {
+        identity: identity.clone(),
+        finishing: true,
+    }
+}
+
+/// Whether any press was refused.
+fn any_refused(told: &[IdentityTold]) -> bool {
+    told.iter()
+        .any(|t| matches!(t, IdentityTold::ReplaceRefused { .. }))
 }
 
 /// Carry out `act` at `now`, then turn until it ends: everything told.
@@ -639,13 +661,13 @@ async fn replace_is_refused_on_the_first_identity_and_while_a_remove_runs() {
     started(&mut roster).await;
 
     let told = act(&mut roster, replace(&human(), 0), 10).await;
-    assert_eq!(told, [IdentityTold::ReplaceRefused(human())]);
+    assert_eq!(told, [refused(&human())]);
     assert_eq!(key_files(&device), 2, "no key minted");
 
     roster.change(IdentityAct::Remove(b.clone()), 20, 20).await;
     let _ = roster.take_change_told();
     let told = act(&mut roster, replace(&a, 0), 21).await;
-    assert_eq!(told, [IdentityTold::ReplaceRefused(a.clone())]);
+    assert_eq!(told, [refused(&a)]);
     assert!(records(&device).is_empty());
 
     let device = Device::new(2);
@@ -665,10 +687,109 @@ async fn replace_is_refused_on_the_first_identity_and_while_a_remove_runs() {
     );
     assert!(device.key_file(&b), "its key at its path");
     let told = act(&mut roster, replace(&b, 0), 12).await;
-    assert_eq!(told[0], IdentityTold::ReplaceRefused(b));
+    assert_eq!(told[0], refused(&b));
     let new = records(&device)[0].1.clone();
     let told = act(&mut roster, replace(&new, 0), 13).await;
-    assert_eq!(told[0], IdentityTold::ReplaceRefused(new));
+    assert_eq!(told[0], refused(&new));
+}
+
+/// Replace and then Finish replacing pressed on `identity` at `now`: each
+/// refused, and told with the action it refused (identity-key §5.4,
+/// "Refused before step 1": `KeyReplaceRefused` has one form for each),
+/// with no key minted and no add sent.
+async fn refused_both(device: &Device, roster: &mut Held, identity: &EndpointId, now: u64) {
+    let keys = key_files(device);
+    let adds = device.log.count(|s| matches!(s, Step::Added { .. }));
+    let refusals = |told: &[IdentityTold]| -> Vec<IdentityTold> {
+        told.iter()
+            .filter(|t| matches!(t, IdentityTold::ReplaceRefused { .. }))
+            .cloned()
+            .collect()
+    };
+    let told = act(roster, replace(identity, 0), now).await;
+    assert_eq!(refusals(&told), [refused(identity)], "Replace: {told:?}");
+    let told = act(roster, finish(identity, None), now + 50).await;
+    assert_eq!(
+        refusals(&told),
+        [finish_refused(identity)],
+        "Finish replacing: {told:?}"
+    );
+    assert_eq!(key_files(device), keys, "no key minted");
+    assert_eq!(
+        device.log.count(|s| matches!(s, Step::Added { .. })),
+        adds,
+        "no add sent"
+    );
+}
+
+/// The refusal names the action refused, Replace or Finish replacing, for
+/// each cause a test reaches: a degraded store, `replaces` records that
+/// cannot be read, another replacement running, a Remove running, the
+/// first identity on a roster that does not replace it, and the new
+/// identity of a record. A press the model did not ask -- none of these
+/// pages offers it -- is answered the same way. Mutation: `finishing`
+/// told false from Finish replacing's guard -- every Finish replacing
+/// case fails; each cause's guard dropped from `replace_refused` -- that
+/// case mints a key or starts a settle.
+#[tokio::test]
+async fn a_refusal_names_the_action_refused() {
+    // The store degraded.
+    let device = Device::new(1);
+    let a = device.added(0);
+    let tight = device.open(StoreOptions { max_pages: Some(1) });
+    let mut roster = device.roster_with(tight, None, Arc::new(FilesystemCustody));
+    started(&mut roster).await;
+    refused_both(&device, &mut roster, &a, 10).await;
+    assert!(records(&device).is_empty(), "no record written");
+
+    // The `replaces` records cannot be read: the table hidden by a second
+    // connection.
+    let device = Device::new(1);
+    let a = device.added(0);
+    let mut roster = device.roster(None);
+    started(&mut roster).await;
+    let hide = |sql: &str| {
+        device.sql().execute_batch(sql).expect("the table renamed");
+    };
+    hide("ALTER TABLE replaces RENAME TO replaces_hidden;");
+    refused_both(&device, &mut roster, &a, 10).await;
+    hide("ALTER TABLE replaces_hidden RENAME TO replaces;");
+    assert!(records(&device).is_empty(), "no record written");
+
+    // Another replacement running: `a`'s add held.
+    let device = Device::new(2);
+    let (a, b) = (device.added(0), device.added(1));
+    device.script(|s| s.adds.push_back(Reply::Holds));
+    let mut roster = device.roster(None);
+    started(&mut roster).await;
+    roster.change(replace(&a, 0), 10, 10).await;
+    let _ = roster.take_change_told();
+    refused_both(&device, &mut roster, &b, 11).await;
+
+    // A Remove running: `b`'s remove held.
+    let device = Device::new(2);
+    let (a, b) = (device.added(0), device.added(1));
+    device.script(|s| s.removes.push_back(Reply::Holds));
+    let mut roster = device.roster(None);
+    started(&mut roster).await;
+    roster.change(IdentityAct::Remove(b.clone()), 10, 10).await;
+    let _ = roster.take_change_told();
+    refused_both(&device, &mut roster, &a, 11).await;
+    assert!(records(&device).is_empty(), "no record written");
+
+    // No page offers the action: the first identity on a roster that
+    // does not replace it, and the new identity of a record.
+    let device = Device::new(2);
+    let (a, b) = (device.added(0), device.added(1));
+    device
+        .open(StoreOptions::default())
+        .write_replaces(&a, &b)
+        .expect("a record");
+    let mut roster = device.roster(None);
+    started(&mut roster).await;
+    refused_both(&device, &mut roster, &human(), 10).await;
+    refused_both(&device, &mut roster, &b, 200).await;
+    assert_eq!(records(&device).len(), 1, "the record alone");
 }
 
 /// A record left ahead -- the key sealed, the add never answered -- with
@@ -1483,10 +1604,7 @@ async fn finish_of_the_first_by_its_three_cases() {
     started(&mut roster).await;
     let _ = turns(&mut roster, 3, 3).await;
     let told = act(&mut roster, finish(&human(), None), 10).await;
-    assert!(
-        told.contains(&IdentityTold::ReplaceRefused(human())),
-        "{told:?}"
-    );
+    assert!(told.contains(&finish_refused(&human())), "{told:?}");
     assert_eq!(first_offs(&device), 0, "nothing sent");
     assert_eq!(marks(&device), [(human(), new, true)]);
 
@@ -1540,12 +1658,12 @@ async fn no_second_replacement_of_the_first_while_a_record_names_it() {
         let mut roster = device.roster(Some(a)).replacing_first().cleaning();
         started(&mut roster).await;
         let _ = turns(&mut roster, 3, 3).await;
-        for asked in [replace(&human(), 0), finish(&human(), None)] {
+        for (asked, answer) in [
+            (replace(&human(), 0), refused(&human())),
+            (finish(&human(), None), finish_refused(&human())),
+        ] {
             let told = act(&mut roster, asked, 10).await;
-            assert!(
-                told.contains(&IdentityTold::ReplaceRefused(human())),
-                "on {on}: {told:?}"
-            );
+            assert!(told.contains(&answer), "on {on}: {told:?}");
         }
         assert_eq!(key_files(&device), 2, "on {on}: no key minted");
         assert_eq!(marks(&device), [(human(), new, true)], "on {on}");
@@ -1662,10 +1780,7 @@ async fn a_replace_is_taken_up_while_a_turn_runs() {
     let _ = roster.take_change_told();
     assert_eq!(first_offs(&device), 1, "the Turn runs");
     let told = act(&mut roster, replace(&a, 0), 11).await;
-    assert!(
-        !told.contains(&IdentityTold::ReplaceRefused(a.clone())),
-        "{told:?}"
-    );
+    assert!(!any_refused(&told), "{told:?}");
     assert_eq!(key_files(&device), 2, "the new key minted");
 }
 
@@ -2067,7 +2182,7 @@ async fn a_marked_settle_not_known_is_replaced_by_unknown_and_replace_settles_it
 
     let told = act(&mut roster, finish(&human(), None), 20).await;
     assert!(
-        told.contains(&IdentityTold::ReplaceRefused(human())),
+        told.contains(&finish_refused(&human())),
         "no Finish replacing: {told:?}"
     );
 
@@ -2452,10 +2567,7 @@ async fn a_join_table_that_cannot_be_read_says_nothing_and_refuses_no_replacemen
         .expect("a row this build does not write");
     assert_eq!(joined_told(&mut roster, &a).await, None);
     let told = act(&mut roster, replace(&a, 0), 10).await;
-    assert!(
-        !told.contains(&IdentityTold::ReplaceRefused(a.clone())),
-        "{told:?}"
-    );
+    assert!(!any_refused(&told), "{told:?}");
     assert_eq!(
         states(&told, &a).first(),
         Some(&ReplaceState::Running),
