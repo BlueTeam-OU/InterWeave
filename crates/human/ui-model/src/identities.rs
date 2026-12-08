@@ -29,8 +29,8 @@ use crate::identity_default::{
 use crate::identity_profile::ProfileFacts;
 use crate::identity_remove::{RemoveDialog, RemoveDialogView, RemoveEnding};
 use crate::identity_replace::{
-    ReplaceActionKind, ReplaceBlockView, ReplaceDialog, ReplaceDialogKind, ReplaceDialogView,
-    ReplaceStanding, SHARE_AGAIN_LIMIT, ShareAgainEntry, ShareAgainView,
+    FirstIs, ReplaceActionKind, ReplaceBlockView, ReplaceDialog, ReplaceDialogKind,
+    ReplaceDialogView, ReplaceStanding, SHARE_AGAIN_LIMIT, ShareAgainEntry, ShareAgainView,
 };
 use crate::labels::{HostText, UiText, by_count, fill, isolated, placeholder_en};
 use crate::model::cards::KeyProblem;
@@ -144,6 +144,32 @@ impl HeldIdentity {
             _ if !self.alias.is_empty() => self.alias.as_str().into(),
             _ => self.key.short().into(),
         }
+    }
+}
+
+/// `name`, isolated, as a line that names two of the person's identities
+/// shows the identity `key` beside the other one's name `beside`
+/// (identities §6.1, "Two of the person's identities with the same name
+/// in one line"): `IdentityNameTwin`, the name with the identity's short
+/// `EndpointId` -- the text its row's second line shows, isolated left to
+/// right (`human-client-ui.md` §11) -- where the two are the same name by
+/// cards §5.4.1's rule, and the name alone where they differ. The rule is
+/// the one contacts' twin titles ask (`interweave_human_core::same_name`),
+/// so a lookalike pair is told apart too
+/// (`a_lookalike_pair_is_named_with_short_ids_and_a_differing_pair_alone`).
+/// Each caller passes the names as held when its line is drawn, so a line
+/// drawn again after a rename compares again.
+pub(crate) fn named_beside(name: &str, key: &IdentityKey, beside: &str) -> String {
+    if !beside.is_empty() && interweave_human_core::same_name(name, beside) {
+        fill(
+            placeholder_en::text(UiText::IdentityNameTwin),
+            &[
+                ("name", &isolated(name)),
+                ("short", &format!("\u{2066}{}\u{2069}", key.short())),
+            ],
+        )
+    } else {
+        isolated(name)
     }
 }
 
@@ -553,6 +579,16 @@ pub enum IdentityFocus {
     /// Finish replacing was refused before step 1 or a settle started,
     /// the line announced by being focused (identity-key §8).
     ReplaceRefused,
+    /// `KeyReplacedBy`, the first line read before the block's actions
+    /// ([`ReplaceBlockView::before`]), on the page of
+    /// [`Identities::replace_focus_page`], when focus is on Replace, the
+    /// line under the actions (`KeyReplacedByUnknown`) or
+    /// `KeyReplaceRefused` of that page: a list held the new identity of a
+    /// finished replacement kept `ReplacedByUnknown`, and those three
+    /// went with it. Focus anywhere else, or on a page not shown, stays
+    /// (identity-key §8, "a list holds the new identity while that page
+    /// is open"; acceptance 47 (g)).
+    ReplacedByIfOnBlock,
     /// The title of the page of [`Identities::replace_focus_page`]: a run
     /// the person asked for ended offered while its block draws no action
     /// (another change runs) and no line that takes focus (`KeyNoNewKey`
@@ -1006,7 +1042,9 @@ struct ChangeState {
     replace_pressed: Option<IdentityKey>,
     /// `KeyReplaced`, this session's, on the new identity's page until
     /// that page is left: the new identity and the old one's name.
-    replaced: Option<(IdentityKey, String)>,
+    /// The old one's key, for its short `EndpointId` where the two names
+    /// are the same, and its name as held, not isolated.
+    replaced: Option<(IdentityKey, IdentityKey, String)>,
     /// The page Open {new} was chosen on, which Back from the new
     /// identity's page returns to.
     opened_new_from: Option<IdentityKey>,
@@ -1023,7 +1061,8 @@ struct ChangeState {
 )]
 struct Departed {
     key: IdentityKey,
-    /// Its name, isolated.
+    /// Its name as it was held, not isolated: a line naming it beside
+    /// another identity compares it ([`named_beside`]).
     name: String,
     /// Its place in the list it left.
     index: usize,
@@ -1276,7 +1315,7 @@ impl Identities {
             }
             self.change.departed.push(Departed {
                 key: h.key.clone(),
-                name: isolated(&h.name()),
+                name: h.name().into_owned(),
                 index,
                 was_front: self.front.as_ref() == Some(&h.key),
                 page_shown: self.page.as_ref() == Some(&h.key),
@@ -1765,7 +1804,7 @@ impl Identities {
                 disabled: running,
             });
         }
-        let replaced_now = matches!(self.standing(key), Some(ReplaceStanding::Running));
+        let replaced_now = self.standing(key).is_some_and(ReplaceStanding::runs);
         if self.shows_identity() && self.can_remove(key) && !replaced_now {
             items.push(OverflowItem {
                 item: PageItem::Remove,
@@ -1826,7 +1865,8 @@ impl Identities {
     /// and a Turn off with no Undo. Once the mark is set
     /// ([`ReplaceStanding::ReplacedBy`], or
     /// [`ReplaceStanding::ReplacedByUnknown`] after a settle that kept
-    /// the record) or the record goes, none of this holds.
+    /// the record, or [`ReplaceStanding::ReplacedBySettling`] while a
+    /// settle of it runs) or the record goes, none of this holds.
     fn first_unfinished(&self, h: &HeldIdentity) -> bool {
         h.is_first
             && matches!(
@@ -1990,9 +2030,18 @@ impl Identities {
             // identity is not offered (identity-key §5.3): its snackbar
             // carries none
             // (`a_turn_off_of_an_unfinished_first_identity_has_no_undo`).
-            let unfinished = self
-                .get(&change.page)
-                .is_some_and(|h| self.first_unfinished(h));
+            // Nor while a settle of a finished one's record runs, which
+            // started at this Turn off's own end (§5.4, "Where the settle
+            // starts at the end of that Turn off itself"): the snackbar
+            // still says `ConfirmIdentityOff`
+            // (`a_turn_off_ending_under_its_own_settle_has_no_undo`).
+            let unfinished = self.get(&change.page).is_some_and(|h| {
+                self.first_unfinished(h)
+                    || matches!(
+                        self.standing(&h.key),
+                        Some(ReplaceStanding::ReplacedBySettling { .. })
+                    )
+            });
             let undoes = match (ending, &change.kind) {
                 (DefaultEnding::Done, ChangeKind::Make { previous: Some(p) }) => {
                     Some(Undoes::Default(p.clone()))
@@ -2086,7 +2135,7 @@ impl Identities {
         if !offered || self.change.remove.is_some() {
             return FrontOutcome::Unchanged;
         }
-        let Some(name) = self.get(&key).map(|h| isolated(&h.name())) else {
+        let Some(name) = self.get(&key).map(|h| h.name().into_owned()) else {
             return FrontOutcome::Unchanged;
         };
         self.change.remove = Some(RemoveDialog::open(key.clone(), name));
@@ -2139,7 +2188,7 @@ impl Identities {
             self.ask_focus(IdentityFocus::OverflowButton);
             return;
         }
-        self.land(key, Some(dialog.name()), Landing::RemoveDone);
+        self.land(key, Some(dialog.held_name()), Landing::RemoveDone);
     }
 
     /// `key` left the list by the rule "An identity that cannot come back
@@ -2168,21 +2217,29 @@ impl Identities {
             return;
         };
         let gone = self.change.departed.remove(at);
-        let name = dialog_name.map_or(gone.name.clone(), str::to_owned);
+        // Held names, not isolated: the dialog's as it opened, else the
+        // one the list that dropped it held.
+        let gone_name = dialog_name.unwrap_or(&gone.name);
         let one_left = self.held.len() == 1;
         let snackbar = match (how, gone.was_front) {
-            (_, true) if !one_left => Some(
-                Said::of(UiText::ConfirmIdentityRemovedSwitched)
-                    .with("identity", name)
-                    .with(
-                        "front",
-                        self.front_held()
-                            .map(|h| isolated(&h.name()))
-                            .unwrap_or_default(),
-                    ),
-            ),
+            // Both identities named, each in its twin form where the names
+            // are the same (identities §6.1).
+            (_, true) if !one_left => {
+                let front = self.front_held();
+                let front_name = front.map(|h| h.name().into_owned()).unwrap_or_default();
+                Some(
+                    Said::of(UiText::ConfirmIdentityRemovedSwitched)
+                        .with("identity", named_beside(gone_name, &gone.key, &front_name))
+                        .with(
+                            "front",
+                            front
+                                .map(|h| named_beside(&front_name, &h.key, gone_name))
+                                .unwrap_or_default(),
+                        ),
+                )
+            }
             (Landing::RemoveDone, _) | (Landing::Rule, true) => {
-                Some(Said::of(UiText::ConfirmIdentityRemoved).with("identity", name))
+                Some(Said::of(UiText::ConfirmIdentityRemoved).with("identity", isolated(gone_name)))
             }
             (Landing::Rule, false) => None,
         };
@@ -2254,10 +2311,7 @@ impl Identities {
 
     /// Whether any replacement, or a settle of one, runs.
     fn replacement_runs(&self) -> bool {
-        self.change
-            .replace
-            .iter()
-            .any(|(_, s)| *s == ReplaceStanding::Running)
+        self.change.replace.iter().any(|(_, s)| s.runs())
     }
 
     /// Whether a Replace or Finish replacing pressed now would be refused
@@ -2319,6 +2373,24 @@ impl Identities {
             .map(|(old, s)| (old, s))
     }
 
+    /// The key block's consequence line on `key`'s page
+    /// (design/2026-10-24-identity-key.md §3): `KeyCannotShareOff` while
+    /// the newest endpoint list names the identity off -- Turn off, a
+    /// replacement's step 5 or the configuration -- since
+    /// `KeyCannotShare`'s "You can still send and receive messages" is
+    /// false there, else `KeyCannotShare`. Asked each time the block is
+    /// drawn, so a Turn on or Turn off that ends while the page is open
+    /// changes it, in the same place
+    /// (`the_consequence_line_says_off_while_the_list_names_the_identity_off`).
+    #[must_use]
+    pub fn cannot_share_line(&self, key: &IdentityKey) -> UiText {
+        if self.get(key).is_some_and(|h| self.listed_off(h)) {
+            UiText::KeyCannotShareOff
+        } else {
+            UiText::KeyCannotShare
+        }
+    }
+
     /// What a replacement adds to `key`'s key block, while its key cannot
     /// be used (identity-key §4.1, §5): `None` for an identity not held or
     /// whose key opens.
@@ -2326,10 +2398,22 @@ impl Identities {
     pub fn replace_block(&self, key: &IdentityKey) -> Option<ReplaceBlockView> {
         let h = self.get(key)?;
         let problem = h.key_problem.as_ref()?;
+        // Every other identity a line of the block names -- the new one on
+        // the old one's page, the old one on the new one's -- is named
+        // beside the page's own identity, in its twin form where the two
+        // names are the same (identities §6.1); the page's identity is
+        // "this identity" or its title.
+        let held_name = h.name();
+        let beside = |k: &IdentityKey| {
+            let other = self
+                .get(k)
+                .map_or_else(|| k.short(), |o| o.name().into_owned());
+            named_beside(&other, k, &held_name)
+        };
         let new_of = self
             .replaced_by_record(key)
-            .map(|(old, s)| (self.isolated_name(old), s.new_page_line()));
-        let name = isolated(&h.name());
+            .map(|(old, s)| (beside(old), s.new_page_line()));
+        let name = isolated(&held_name);
         let view = crate::identity_replace::block(
             problem,
             &name,
@@ -2337,7 +2421,7 @@ impl Identities {
             self.replace_held_off(),
             self.standing(key),
             new_of.as_ref().map(|(old, line)| (old.as_str(), *line)),
-            &|k| self.isolated_name(k),
+            &beside,
         );
         Some(match self.refused_shown(key) {
             Some(finishing) => view.with_refused(&name, finishing),
@@ -2427,7 +2511,16 @@ impl Identities {
                 let newer = self
                     .get(&key)
                     .is_some_and(|h| matches!(h.key_problem, Some(KeyProblem::NewerVersion)));
-                let first = self.get(&key).is_some_and(|h| h.is_first);
+                // The first identity's line is taken from its state as
+                // the dialog opens (§5.2): `KeyReplaceStaysOff` where it
+                // is already off.
+                let first = self.get(&key).filter(|h| h.is_first).map(|h| {
+                    if self.listed_off(h) {
+                        FirstIs::Off
+                    } else {
+                        FirstIs::On
+                    }
+                });
                 let name = self.isolated_name(&key);
                 self.change.replace_dialog =
                     Some(ReplaceDialog::replace(key.clone(), name, newer, first));
@@ -2531,18 +2624,27 @@ impl Identities {
         if was.as_ref().unwrap_or(&ReplaceStanding::Offered) != &standing {
             self.change.replace_refused.take_if(|(k, _)| k == key);
         }
-        if standing == ReplaceStanding::Running && asked {
+        let runs = standing.runs();
+        if runs && asked {
             self.change.replace_pressed = Some(key.clone());
         }
         let pressed = self.change.replace_pressed.as_ref() == Some(key);
         let to =
             crate::identity_replace::focus_on_change(was.as_ref(), &standing).filter(|_| pressed);
-        if standing != ReplaceStanding::Running {
+        // A list now holds the new identity of a finished replacement kept
+        // `ReplacedByUnknown` (§5.4, STATE.md A 2026-12-05 (ii)): Replace,
+        // `KeyReplacedByUnknown` and `KeyReplaceRefused` go, and focus on
+        // one of them moves to `KeyReplacedBy`; anywhere else it stays
+        // (§8; the view resolves where focus is;
+        // `a_list_holding_the_new_identity_moves_focus_off_the_block_only_from_it`).
+        let held_again = matches!(was, Some(ReplaceStanding::ReplacedByUnknown { .. }))
+            && matches!(standing, ReplaceStanding::ReplacedBy { .. });
+        if !runs {
             self.change.replace_pressed.take_if(|k| k == key);
         }
         // A dialog asked of a replacement that runs now -- a settle at
         // the app's open -- has nothing left to confirm.
-        if standing == ReplaceStanding::Running
+        if runs
             && self
                 .change
                 .replace_dialog
@@ -2566,6 +2668,9 @@ impl Identities {
             let to = self.drawn_or_title(key, to);
             self.change.replace_page = Some(key.clone());
             self.ask_focus(to);
+        } else if held_again {
+            self.change.replace_page = Some(key.clone());
+            self.ask_focus(IdentityFocus::ReplacedByIfOnBlock);
         }
         // A Turn off's Undo still up is a Turn on, which the first
         // identity is not offered while a record names it with its mark
@@ -2573,7 +2678,14 @@ impl Identities {
         // Turn off stands, and focus, which was never in the snackbar,
         // does not move (identity-key §5.3, Q12;
         // `a_turn_offs_undo_is_withdrawn_when_the_replacement_starts`).
-        let unfinished = self.get(key).is_some_and(|h| self.first_unfinished(h));
+        // The same as a finished replacement's settle starts, during which
+        // Turn on is disabled with the rest of the overflow (§5.4;
+        // `a_marked_settle_keeps_turn_on_disabled_and_withdraws_the_undo`).
+        let unfinished = self.get(key).is_some_and(|h| self.first_unfinished(h))
+            || matches!(
+                self.standing(key),
+                Some(ReplaceStanding::ReplacedBySettling { .. })
+            );
         if unfinished
             && self
                 .change
@@ -2639,8 +2751,9 @@ impl Identities {
     /// front with no switch's snackbar -- there is nothing to switch back
     /// to -- its page opens over Your identities, and `KeyReplaced` is
     /// focused on it (§8). `old_name` is the name the old identity was
-    /// shown by while it ran.
-    pub fn replaced(&mut self, new: &IdentityKey, old_name: String) {
+    /// shown by while it ran, as held ([`Self::shown_name`]), not
+    /// isolated: `KeyReplaced` compares it with the new identity's.
+    pub fn replaced(&mut self, new: &IdentityKey, old: &IdentityKey, old_name: String) {
         if self.get(new).is_none() {
             return;
         }
@@ -2654,18 +2767,19 @@ impl Identities {
         self.page = Some(new.clone());
         self.change.replace_dialog = None;
         self.change.opened_new_from = None;
-        self.change.replaced = Some((new.clone(), old_name));
+        self.change.replaced = Some((new.clone(), old.clone(), old_name));
         self.change.replace_refused = None;
         self.change.replace_page = Some(new.clone());
         self.ask_focus(IdentityFocus::KeyReplaced);
     }
 
-    /// The name `key` is shown by now, isolated, for a replacement's
-    /// later words about it: held, else as the held list that dropped it
-    /// recorded it.
+    /// The name `key` is shown by now, as held and not isolated, for a
+    /// replacement's later words about it, which compare it with the new
+    /// identity's (identities §6.1): held, else as the held list that
+    /// dropped it recorded it.
     #[must_use]
     pub fn shown_name(&self, key: &IdentityKey) -> Option<String> {
-        self.get(key).map(|h| isolated(&h.name())).or_else(|| {
+        self.get(key).map(|h| h.name().into_owned()).or_else(|| {
             self.change
                 .departed
                 .iter()
@@ -2677,9 +2791,28 @@ impl Identities {
     /// Step 5 stopped after the old identity's rows were deleted (§5.3):
     /// after `KeyReplaced`, identities §7's `IdentityRemoveUnfinishedRows`
     /// naming it by `old_name`, with no Undo; focus stays on
-    /// `KeyReplaced`.
-    pub fn replace_remove_unfinished(&mut self, old_name: String) {
-        self.show_change(Said::of(UiText::IdentityRemoveUnfinishedRows).with("identity", old_name));
+    /// `KeyReplaced`. `old_name` is the name read from the old identity's
+    /// card before step 5 deleted it, as held ([`Self::shown_name`] while
+    /// it ran), never the alias its row shows once the card is gone: the
+    /// line is on the new identity's page, so where that name and the new
+    /// identity's card name at this moment are the same, the old identity
+    /// is `IdentityNameTwin` with the short `EndpointId` its row shows
+    /// (identities §6.1 and §13, j267;
+    /// `an_unfinished_remove_after_a_replacement_names_the_old_identity_apart_only_from_a_twin`).
+    /// A plain Remove's snackbar names the identity alone
+    /// ([`Self::remove_ended`]).
+    pub fn replace_remove_unfinished(&mut self, old: &IdentityKey, old_name: &str) {
+        let new_name = self
+            .change
+            .replaced
+            .as_ref()
+            .and_then(|(new, ..)| self.get(new))
+            .and_then(|h| h.card_name.clone())
+            .unwrap_or_default();
+        self.show_change(
+            Said::of(UiText::IdentityRemoveUnfinishedRows)
+                .with("identity", named_beside(old_name, old, &new_name)),
+        );
     }
 
     /// The replacement of `old` is done, told to every model whatever
@@ -2699,11 +2832,16 @@ impl Identities {
     /// left.
     #[must_use]
     pub fn replaced_line(&self, key: &IdentityKey) -> Option<Said> {
-        let (new, old) = self.change.replaced.as_ref().filter(|(n, _)| n == key)?;
+        let (new, old, old_name) = self.change.replaced.as_ref().filter(|(n, ..)| n == key)?;
+        let new_name = self.get(new)?.name();
+        // Both named, each in its twin form where the names are the same
+        // (§5.4; identities §6.1): the new identity takes the old card's
+        // name. The old one by the name it was shown by while it ran,
+        // not the alias a partly removed row falls back to.
         Some(
             Said::of(UiText::KeyReplaced)
-                .with("new", self.isolated_name(new))
-                .with("old", old.clone()),
+                .with("new", named_beside(&new_name, new, old_name))
+                .with("old", named_beside(old_name, old, &new_name)),
         )
     }
 
@@ -3291,8 +3429,19 @@ impl Identities {
     pub fn not_in_front_line(&self, page: &IdentityKey) -> Option<Said> {
         let front = self.front_named()?;
         let page = self.named(page)?;
+        // Both identities named, each in its twin form where the names
+        // are the same (identities §6.1): a replacement's new identity
+        // takes the old one's name.
         (front.key != page.key).then(|| {
-            Said::naming(UiText::IdentityNotInFront, page).with("front", isolated(&front.name()))
+            Said::of(UiText::IdentityNotInFront)
+                .with(
+                    "front",
+                    named_beside(&front.name(), &front.key, &page.name()),
+                )
+                .with(
+                    "identity",
+                    named_beside(&page.name(), &page.key, &front.name()),
+                )
         })
     }
 
@@ -3589,6 +3738,73 @@ mod tests {
         assert_eq!(h.name(), "alias-a");
         h.card_name = Some(String::new());
         assert_eq!(h.name(), "alias-a");
+    }
+
+    /// Identities §6.1, "Two of the person's identities with the same
+    /// name in one line": a name beside the same name by cards §5.4.1's
+    /// rule -- equal, another case, a lookalike -- is `IdentityNameTwin`,
+    /// the isolated name then the identity's short `EndpointId` isolated
+    /// left to right, the text its row's second line shows; beside a
+    /// different name, or none, the isolated name alone. Mutations:
+    /// `named_beside` comparing names exactly -- no twin for "ian" or
+    /// "Βob"; the `{short}` not isolated.
+    #[test]
+    fn a_lookalike_pair_is_named_with_short_ids_and_a_differing_pair_alone() {
+        let k = key("a");
+        for (name, beside) in [("Ada", "Ada"), ("Ian", "ian"), ("\u{392}ob", "Bob")] {
+            assert_eq!(
+                named_beside(name, &k, beside),
+                format!("\u{2068}{name}\u{2069} (\u{2066}{}\u{2069})", k.short()),
+                "{name:?} beside {beside:?}"
+            );
+        }
+        assert_eq!(
+            Said::of(UiText::IdentityNameTwin)
+                .with("name", "N".to_owned())
+                .with("short", "S".to_owned())
+                .english(),
+            "N (S)"
+        );
+        assert_eq!(named_beside("Ada", &k, "Bea"), isolated("Ada"));
+        assert_eq!(
+            named_beside("Ada", &k, ""),
+            isolated("Ada"),
+            "no other name"
+        );
+    }
+
+    /// Cards §10's `IdentityNotInFront` and acceptance 48 (a): with the
+    /// identity in front and the page's identity of one name, the line
+    /// names each as `IdentityNameTwin` with its own short `EndpointId`;
+    /// once one is renamed, the line drawn again names each alone.
+    /// Mutation: `not_in_front_line` naming both by the name alone.
+    #[test]
+    fn not_in_front_names_two_identities_of_one_name_each_with_its_short_id() {
+        let mut held = holding(&["a", "b"]);
+        for h in &mut held {
+            h.card_name = Some("Ada".to_owned());
+        }
+        let mut m = Identities::new();
+        m.held_changed(held.clone()).unwrap();
+        m.start(Some(key("b")));
+        let twin = |t: &str| format!("\u{2068}Ada\u{2069} (\u{2066}{}\u{2069})", key(t).short());
+        assert_eq!(
+            m.not_in_front_line(&key("a")).map(|s| s.english()),
+            Some(format!(
+                "You are using {}. What you change on this page applies to {}.",
+                twin("b"),
+                twin("a")
+            ))
+        );
+        held[1].card_name = Some("Bea".to_owned());
+        m.held_changed(held).unwrap();
+        assert_eq!(
+            m.not_in_front_line(&key("a")).map(|s| s.values),
+            Some(vec![
+                ("front", isolated("Bea")),
+                ("identity", isolated("Ada"))
+            ])
+        );
     }
 
     /// With neither a card name nor an alias -- a first identity authored

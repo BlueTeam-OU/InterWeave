@@ -9379,8 +9379,14 @@ export component AppWindow inherits Window {
                                     focused(k) => { root.focus-id = k; }
                                 }
                                 // Under the actions (section 5.4): in `error`
-                                // for KeyReplaceFailed alone.
+                                // for KeyReplaceFailed alone. Focused as it
+                                // shows and announced so, but no Tab stop of
+                                // its own: Tab from Replace reaches the page's
+                                // next control (section 8's rows for "failed",
+                                // KeyReplaceUnknown and KeyReplacedByUnknown;
+                                // key_replaced_by_unknown_is_drawn_under_replace_and_tab_reaches_replace).
                                 if root.own-key-after != "": FocusLine {
+                                    focus-on-tab-navigation: false;
                                     text: root.own-key-after;
                                     font-size: Type.body-medium;
                                     ink: root.own-key-after-error ? Palette.error : Palette.on-surface;

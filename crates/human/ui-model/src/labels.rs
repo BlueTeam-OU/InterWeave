@@ -1045,6 +1045,12 @@ ui_texts! {
     /// IDENTITY KEY (design/2026-10-24-identity-key.md section 10): after every reason; must say what is blocked and what is not
     KeyCannotShare => "You can still send and receive messages, but you cannot share this card.",
     /// IDENTITY KEY (design/2026-10-24-identity-key.md section 10): §3,
+    /// §4.1, in `KeyCannotShare`'s place while the identity is off; says
+    /// it cannot send or receive because it is off, and that the card
+    /// cannot be shared because of the key; names no time when the key
+    /// works again, and does not name Turn on
+    KeyCannotShareOff => "This identity is off, so it cannot send or receive messages. You cannot share this card because this identity's key cannot be used.",
+    /// IDENTITY KEY (design/2026-10-24-identity-key.md section 10): §3,
     /// §4.1, after `KeyCannotShare`, for every kind but `KeyNotNow` and
     /// `KeyDirUnsafe`; says no new key can be made for this identity, so
     /// the person does not look for one (ADR-0067 decision 5); never in
@@ -1078,6 +1084,8 @@ ui_texts! {
     KeyReplaceKeepsList => "Only one thing of {identity} stays: a list of the conversations where you shared its card or tried to share it, so that you can share the new card with the same people. The list holds no messages.",
     /// IDENTITY KEY (section 10): §5.2, the first identity, in place of the Remove list; says what stays (to read) and that sending and receiving stop while it is off; names nothing as lost for good, and does not name Turn on
     KeyReplaceTurnsOff => "{identity} is then turned off. You can still read its conversations and contacts. While {identity} is off, it cannot send or receive messages.",
+    /// IDENTITY KEY (section 10): §5.2, the first identity already off as the dialog opens, in `KeyReplaceTurnsOff`'s place; says it stays off, not that the replacement turns it off, then what stays and what stops while it is off; names nothing as lost for good, and does not name Turn on
+    KeyReplaceStaysOff => "{identity} stays turned off. You can still read its conversations and contacts. While {identity} is off, it cannot send or receive messages.",
     /// IDENTITY KEY (section 10): §5.2 and §5.3's Finish dialog, only past the list's bound, `{left}` 1
     KeyReplaceListOverOne => "InterWeave then shows a list of the conversations in which to share the new card. The list can show at most {limit} conversations. It shows the {limit} conversations where you most recently shared or tried to share the card of {identity}, and not the other {left} conversation.",
     /// IDENTITY KEY (section 10): the same, `{left}` any other count
@@ -1092,8 +1100,8 @@ ui_texts! {
     KeyReplaceDesired => "This device's settings automatically join some channels as this identity. After the replacement, while this identity is off, the settings do not join these channels as any of your identities. You can join them yourself as the new identity.",
     /// IDENTITY KEY (section 10): §5.3, the block while the step or a settle runs
     KeyReplacing => "Replacing {identity}…",
-    /// IDENTITY KEY (section 10): §5.4, the new identity's page, that session only
-    KeyReplaced => "{new} has replaced {old}. Your contacts get the card of {new} only when you share that card with them.",
+    /// IDENTITY KEY (section 10): §5.4, the new identity's page, that session only; names both identities, each as `IdentityNameTwin` where the names are the same, and {new} once
+    KeyReplaced => "{new} has replaced {old}. Your contacts get the new card only when you share it with them.",
     /// IDENTITY KEY (section 10): §5.4, the first identity's page after it was replaced, off or turned on again, while the record names it
     KeyReplacedBy => "{new} has replaced this identity.",
     /// IDENTITY KEY (section 10): §5.4, a finished replacement of the first identity whose new identity the list lacks, the record kept after a settle, the block's last line under the actions; says the replacement happened, nothing failed and no second new identity is made. ux-designer's proposal; the wording waits on language-culture (REQUEST 01a24213)
@@ -1677,6 +1685,12 @@ ui_texts! {
     /// The accessible name of an identity's short `EndpointId` line;
     /// `{short}` is that line's text (`ShortPeer`'s template).
     IdentityIdLabel => "People who exchange messages with this identity see it as {short}",
+    /// Each identity a line names where it names two of the person's
+    /// identities with the same name, or is shown on the page of one and
+    /// names another with the same name (identities §6.1, "Two of the
+    /// person's identities with the same name in one line"): the name,
+    /// then its short `EndpointId` as its row's second line shows it.
+    IdentityNameTwin => "{name} ({short})",
     /// Your identities: that other devices get no list of them, and who
     /// can still write to one (identities §6.1).
     IdentitiesUnlisted => "Other devices cannot get a list of your identities from this device. A peer that already knows one of your identities can still send messages to that identity if that identity trusts the peer.",

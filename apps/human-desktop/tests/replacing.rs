@@ -434,8 +434,11 @@ fn replacing_the_first_identity_alone_turns_it_off_and_switches_to_the_new_one()
 /// same files, the record marked and the first identity off on the
 /// device, shows `KeyReplacedBy` on the first identity's page with no
 /// Replace and no Finish replacing, and its overflow offers Turn on,
-/// which turns it on with the record kept. Mutation: ui-model's block
-/// offering Replace beside `KeyReplacedBy` -- Replace is drawn. (The
+/// which turns it on with the record kept; its block reads
+/// `KeyCannotShareOff` while it is off and `KeyCannotShare` once Turn on
+/// ends (acceptance 48 (b)). Mutations: ui-model's block offering Replace
+/// beside `KeyReplacedBy` -- Replace is drawn; ui-slint drawing
+/// `KeyCannotShare` whatever the state -- no `KeyCannotShareOff`. (The
 /// reopened roster built without `replacing_first` passes: a marked
 /// record is read and told `ReplacedBy` whatever the roster replaces.)
 #[test]
@@ -482,11 +485,20 @@ fn a_desk_opened_after_it_shows_replaced_by_and_offers_turn_on() {
     assert!(!desk.shows(text(UiText::KeyReplace)), "no Replace");
     assert!(!desk.shows(text(UiText::KeyReplaceFinish)), "no Finish");
     assert_eq!(desk.state_of(&human()), Some(IdentityState::Unavailable));
+    // Acceptance 48 (b): off, the consequence line says so.
+    assert!(desk.shows(text(UiText::KeyCannotShareOff)), "off");
+    assert!(!desk.shows(text(UiText::KeyCannotShare)), "off");
     desk.press(text(UiText::IdentityOptions));
     desk.until("Turn on offered", |d| d.shows(text(UiText::TurnOnIdentity)));
+    // The fake lists what it was scripted with: the device's list after
+    // the Turn on names the first identity on, as a daemon's would.
+    desk.device.script(|s| s.listed[0].enabled = true);
     desk.press(text(UiText::TurnOnIdentity));
     desk.until("turned on", |_| {
         logged("identity: an identity was turned on")
+    });
+    desk.until("KeyCannotShare in its place", |d| {
+        d.shows(text(UiText::KeyCannotShare)) && !d.shows(text(UiText::KeyCannotShareOff))
     });
     assert_eq!(desk.sent(&Step::Enabled(human(), true)), 1);
     assert_eq!(desk.sent(&Step::Enabled(human(), false)), 0);

@@ -37,7 +37,8 @@
 //! identity, told after the result (Q1). For the first identity step 5
 //! is done once the mark is set: the result, then `ReplacedBy`, which a
 //! marked record is told from the store at the first turn with no call;
-//! a marked record whose settle discards it tells `Offered`, never
+//! a marked record's settle runs told `ReplacedBySettling`, not
+//! `Running`; one whose settle discards it tells `Offered`, never
 //! `Failed`, the person having seen that replacement finish, and one
 //! whose settle's add is not known `ReplacedByUnknown`, whose Replace
 //! settles it again.
@@ -159,6 +160,36 @@ enum Phase<A> {
         new: EndpointId,
         change: EnabledChange<A>,
     },
+}
+
+/// A Turn off of a finished first identity whose end is held back
+/// (identity-key §5.4, "Where the settle starts at the end of that Turn
+/// off itself ..., `ConfirmIdentityOff` shows without Undo"; acceptance
+/// 47 (d)). The end is a list moment, and its settle starts once that
+/// list answers lacking the new identity: told at once, the end would
+/// offer an Undo for as long as the read takes, and the settle would then
+/// withdraw it. So the end waits for the read the end owed -- one started
+/// at or after it -- to answer or fail, and for the settle start that
+/// follows, and is told after the settle's standing,
+/// `ReplacedBySettling`, and before the settle is advanced, so before its
+/// outcome even where it ends in its first poll: its model then offers no
+/// Undo (`a_turn_off_whose_settle_starts_at_its_end_is_told_after_it`,
+/// `a_turn_off_whose_settle_fails_in_its_first_poll_is_told_before_it_ends`).
+/// A Turn off that ended refused or not known offers no Undo, and is told
+/// at once, as any change's refusal is
+/// (`a_turn_off_end_is_held_only_while_a_list_may_start_its_settle`,
+/// which also holds none on a roster that reads no list, and lets one go
+/// at a read that failed). A read never answered is dropped at its bound,
+/// which lets the end go, and the close tells one still held
+/// (`a_held_turn_off_end_is_told_at_the_reads_bound_or_the_close`).
+pub(super) struct HeldEnd {
+    /// The end, as it is told.
+    pub(super) told: IdentityTold,
+    /// The Turn ends counted when it ended: a read started at this count
+    /// or later is one the end owed.
+    at: u64,
+    /// That read has answered or failed.
+    answered: bool,
 }
 
 /// The one act running: whose, the count the person was told, where.
@@ -554,6 +585,16 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
         let Some(factory) = self.factory.as_ref() else {
             return;
         };
+        // A marked record's settle is told as its own standing: the
+        // replacement stays finished while it runs, so Turn on stays in the
+        // first identity's overflow, disabled, where `Running` would take
+        // it away and the overflow button with it (§5.4, §8;
+        // `a_marked_settle_not_known_is_replaced_by_unknown_and_replace_settles_it`).
+        let running = if turned_off {
+            ReplaceState::ReplacedBySettling { new: new.clone() }
+        } else {
+            ReplaceState::Running
+        };
         let replace = Replace::settle(
             Arc::clone(&factory.admin),
             vec![self.client_kind.clone()],
@@ -561,7 +602,7 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
             new,
             &self.old_name(old),
         );
-        self.tell_replace(old, ReplaceState::Running);
+        self.tell_replace(old, running);
         self.replacing.run = Some(Run {
             old: old.clone(),
             told,
@@ -604,6 +645,73 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
         }
     }
 
+    /// Tell a Turn's end, or hold it back ([`HeldEnd`]) where it is a Turn
+    /// off made of the first identity told `ReplacedBy` -- a finished
+    /// replacement whose list moment may start a settle -- on a roster
+    /// that reads lists at their moments. Not one told
+    /// `ReplacedByUnknown`: while its kept record's new identity is
+    /// lacking no list moment settles it, so its Turn off keeps its Undo
+    /// (§5.4; acceptance 47 (d)'s last part). An end still held is told
+    /// first.
+    pub(super) fn end_or_hold(&mut self, told: IdentityTold) {
+        if let Some(earlier) = self.held_end.take() {
+            self.change_told.push(earlier.told);
+        }
+        let holds = matches!(
+            &told,
+            IdentityTold::EnabledEnded {
+                identity,
+                on: false,
+                ending: interweave_human_ui_model::DefaultEnding::Done,
+            } if matches!(
+                self.replacing.states.get(identity),
+                Some(ReplaceState::ReplacedBy { .. })
+            )
+        ) && self.cleaning
+            && self.factory.is_some();
+        if holds {
+            self.held_end = Some(HeldEnd {
+                told,
+                at: self.enabled_ends,
+                answered: false,
+            });
+        } else {
+            self.change_told.push(told);
+        }
+    }
+
+    /// A list read started at Turn end count `enabled_at` answered or
+    /// failed: a held end it was owed by may go.
+    pub(super) fn end_list_answered(&mut self, enabled_at: u64) {
+        if let Some(held) = self.held_end.as_mut().filter(|h| enabled_at >= h.at) {
+            held.answered = true;
+        }
+    }
+
+    /// A held end whose read answered: the settle the read owes is
+    /// started first, so its standing, `ReplacedBySettling`, is told
+    /// before the end; the end is told before the settle is advanced, so
+    /// a settle that ends in its first poll -- every admin call ready at
+    /// once, as when the admin socket is gone -- still tells its outcome
+    /// after the end, never `ReplacedBy` or `ReplacedByUnknown` ahead of
+    /// it, which would offer an Undo
+    /// (`a_turn_off_whose_settle_starts_at_its_end_is_told_after_it`,
+    /// `a_turn_off_whose_settle_fails_in_its_first_poll_is_told_before_it_ends`).
+    /// Where no settle starts the end is told as it is.
+    pub(super) async fn release_end(&mut self, now: u64)
+    where
+        A: AssertingBinding,
+    {
+        if !self.held_end.as_ref().is_some_and(|h| h.answered) {
+            return;
+        }
+        self.start_owed();
+        if let Some(held) = self.held_end.take() {
+            self.change_told.push(held.told);
+        }
+        self.poll_replace(now).await;
+    }
+
     /// Tell `old`'s state, kept as last told.
     fn tell_replace(&mut self, old: &EndpointId, state: ReplaceState) {
         if state == ReplaceState::Offered {
@@ -642,7 +750,33 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
     /// no call: its replacement is finished, and only a list that lacks
     /// its new identity owes it a settle ([`Roster::listed`];
     /// `a_marked_record_is_told_replaced_by_at_the_first_turn_with_no_call`).
+    /// What is owed is started first ([`Self::start_owed`]), then the
+    /// run is advanced.
     pub(super) async fn poll_replace(&mut self, now: u64)
+    where
+        A: AssertingBinding,
+    {
+        if self.factory.is_none() {
+            return;
+        }
+        self.start_owed();
+        while let Some(run) = self.replacing.run.take() {
+            match self.advance(run, now).await {
+                Went::Wait(run) => {
+                    self.replacing.run = Some(run);
+                    return;
+                }
+                Went::Next(run) => self.replacing.run = Some(run),
+                Went::Ended => return,
+            }
+        }
+    }
+
+    /// The first turn's records, and a settle owed started where no act
+    /// runs, without advancing it: a settle started tells its standing
+    /// here, before any of its calls is polled, so [`Self::release_end`]
+    /// can tell a held end between the two.
+    fn start_owed(&mut self)
     where
         A: AssertingBinding,
     {
@@ -682,16 +816,6 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
             // (`a_marked_record_whose_new_identity_is_gone_is_discarded_and_offered`).
             if !self.closed.contains(&old) {
                 self.start_settle(&old, false, None);
-            }
-        }
-        while let Some(run) = self.replacing.run.take() {
-            match self.advance(run, now).await {
-                Went::Wait(run) => {
-                    self.replacing.run = Some(run);
-                    return;
-                }
-                Went::Next(run) => self.replacing.run = Some(run),
-                Went::Ended => return,
             }
         }
     }
@@ -1248,8 +1372,12 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
             .states
             .iter()
             .filter(|(old, state)| {
-                !matches!(state, ReplaceState::Failed | ReplaceState::Running)
-                    && !records.iter().any(|r| &r.old == *old)
+                !matches!(
+                    state,
+                    ReplaceState::Failed
+                        | ReplaceState::Running
+                        | ReplaceState::ReplacedBySettling { .. }
+                ) && !records.iter().any(|r| &r.old == *old)
             })
             .map(|(old, _)| old.clone())
             .collect();
