@@ -510,6 +510,17 @@ pub enum ReplaceState {
         /// The new identity the kept record names.
         new: EndpointId,
     },
+    /// A settle of the first identity's record whose second mark is set
+    /// runs (§5.4, "A finished replacement whose new identity the list
+    /// lacks"), at a list moment, the app's open or Replace pressed on
+    /// `ReplacedByUnknown`: `KeyReplacing` and the overflow disabled, as
+    /// [`Self::Running`]'s, but the replacement stays finished, so Turn
+    /// on stays in the overflow, disabled
+    /// (`a_marked_settle_not_known_is_replaced_by_unknown_and_replace_settles_it`).
+    ReplacedBySettling {
+        /// The new identity the record names.
+        new: EndpointId,
+    },
 }
 
 /// The line under `KeyReplaceUnfinished` where step 2 stopped at the
@@ -753,6 +764,7 @@ impl IdentityTold {
                 ReplaceState::ReplacedByUnknown { .. } => {
                     "replaced, the new identity not known, the record kept"
                 }
+                ReplaceState::ReplacedBySettling { .. } => "replaced, the record settling",
             },
             Self::ReplaceRefused {
                 finishing: false, ..
@@ -1329,6 +1341,7 @@ mod tests {
             replace(super::ReplaceState::NewKeyMissing { new: id.clone() }),
             replace(super::ReplaceState::ReplacedBy { new: id.clone() }),
             replace(super::ReplaceState::ReplacedByUnknown { new: id.clone() }),
+            replace(super::ReplaceState::ReplacedBySettling { new: id.clone() }),
             IdentityTold::ReplaceRefused {
                 identity: id.clone(),
                 finishing: false,

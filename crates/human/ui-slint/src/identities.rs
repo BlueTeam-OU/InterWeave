@@ -559,6 +559,25 @@ impl IdentityViews {
             IdentityFocus::ReplaceTitle if Self::replace_page_shown(window, model) => {
                 Some((crate::cards::CARDS_TITLE_FOCUS.to_owned(), false))
             }
+            // A list held the new identity of a record kept
+            // `ReplacedByUnknown`: focus on Replace, `KeyReplacedByUnknown`
+            // or `KeyReplaceRefused`, which the render takes away, goes to
+            // `KeyReplacedBy`; anywhere else, or on another page, it stays
+            // (identity-key §8;
+            // `a_list_holding_the_new_identity_focuses_replaced_by_from_the_block_alone`).
+            IdentityFocus::ReplacedByIfOnBlock
+                if Self::replace_page_shown(window, model)
+                    && [
+                        IdentityFocus::ReplaceAction,
+                        IdentityFocus::ReplaceAfter,
+                        IdentityFocus::ReplaceRefused,
+                    ]
+                    .into_iter()
+                    .filter_map(replace_focus_key)
+                    .any(|k| k == on.as_str()) =>
+            {
+                Some((replace_focus_key(IdentityFocus::ReplaceBefore(0))?, true))
+            }
             IdentityFocus::RowIfOnLeft => {
                 let (left, row) = (ids.focus_from()?, ids.focus_row()?);
                 let was = |place: Option<&str>, keys: &[IdentityKey]| {

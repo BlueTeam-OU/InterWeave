@@ -18,6 +18,10 @@
 //! so the case Tabs to what it reads and Tabs the whole page round for
 //! what must be absent.
 //!
+//! A finished replacement whose new identity the daemon's list lacks
+//! (acceptance 47 (d), (e) and (f)) starts from this run and is
+//! `replaced_lacking.rs`'s.
+//!
 //! What this does NOT prove: a cut between the turning off and the
 //! record's second mark, or before the turning off (46 g and h,
 //! acceptance 24's first-identity cuts): they need a seam the shipped
@@ -59,15 +63,15 @@ use crate::turning_off::{until_views, view};
 use crate::world::app_conn;
 
 /// The first identity's card name.
-const NAME: &str = "Ada";
+pub(crate) const NAME: &str = "Ada";
 
 /// `IdentityUnavailable`'s English after the name: how a row reads an
 /// identity listed as off.
-const OFF: &str = "cannot send or receive right now.";
+pub(crate) const OFF: &str = "cannot send or receive right now.";
 
 /// An element whose name is `t` with its `{placeholders}` filled: every
 /// run of `t`'s own words between them is in the name, in order.
-fn filled(t: UiText) -> impl Fn(&Element) -> bool {
+pub(crate) fn filled(t: UiText) -> impl Fn(&Element) -> bool {
     let runs: Vec<&'static str> = text(t)
         .split('{')
         .map(|part| part.split_once('}').map_or(part, |(_, rest)| rest))
@@ -89,7 +93,7 @@ fn filled(t: UiText) -> impl Fn(&Element) -> bool {
 /// A profile with its daemon serving and the first identity alone: its
 /// key file absent, its card named [`NAME`] in the human store. The
 /// window is not started.
-async fn first_alone() -> (Home, Daemon) {
+pub(crate) async fn first_alone() -> (Home, Daemon) {
     let home = Home::new("human-desktop");
     home.write_key();
     let listen = format!(
@@ -126,7 +130,7 @@ async fn first_alone() -> (Home, Daemon) {
 }
 
 /// The window of `app`, given the display's focus.
-async fn window_of<'b>(bus: &'b Bus, app: &App, log: &dyn Fn() -> String) -> Window<'b> {
+pub(crate) async fn window_of<'b>(bus: &'b Bus, app: &App, log: &dyn Fn() -> String) -> Window<'b> {
     let pid = app.child.id();
     let window = bus.window_of(pid, || app.log()).await;
     display::focus(pid, log).await;
@@ -134,7 +138,11 @@ async fn window_of<'b>(bus: &'b Bus, app: &App, log: &dyn Fn() -> String) -> Win
 }
 
 /// Wait until `element` holds the keyboard focus.
-async fn until_focused(window: &Window<'_>, element: &Element, log: &dyn Fn() -> String) {
+pub(crate) async fn until_focused(
+    window: &Window<'_>,
+    element: &Element,
+    log: &dyn Fn() -> String,
+) {
     let deadline = tokio::time::Instant::now() + PATIENCE;
     while window.focused_now(element).await != Some(true) {
         assert!(
@@ -147,12 +155,12 @@ async fn until_focused(window: &Window<'_>, element: &Element, log: &dyn Fn() ->
 }
 
 /// More Tabs than a page holds stops.
-const MOST_TABS: usize = 40;
+pub(crate) const MOST_TABS: usize = 40;
 
 /// The control `found`, Tab pressed until the tree holds it: a control
 /// below the page's scrolled view is clipped, and the tree leaves out
 /// what is clipped until focus scrolls it in, as a person's Tab does.
-async fn tab_to(
+pub(crate) async fn tab_to(
     window: &Window<'_>,
     found: impl Fn(&Element) -> bool,
     log: &dyn Fn() -> String,
@@ -175,7 +183,7 @@ async fn tab_to(
 
 /// The store's replacement records, old, new and the second mark, read
 /// read-only while the app runs.
-fn records(home: &Home) -> Vec<(String, String, bool)> {
+pub(crate) fn records(home: &Home) -> Vec<(String, String, bool)> {
     let conn = app_conn(home);
     let mut stmt = conn
         .prepare("SELECT old_endpoint_id, new_endpoint_id, turned_off FROM replaces")
@@ -184,6 +192,84 @@ fn records(home: &Home) -> Vec<(String, String, bool)> {
         .expect("query")
         .collect::<Result<_, _>>()
         .expect("rows")
+}
+
+/// Acceptance 46 (k)'s run, from the window just started over
+/// [`first_alone`]'s profile to the new identity's page: Your card opens
+/// the first identity's page, its key missing, Replace opens the dialog,
+/// which reads `KeyReplaceTurnsOff`, and the dialog's Replace ends on the
+/// new identity's page, `KeyReplaced` focused. The daemon then lists the
+/// first identity disabled and unleased, still listed, and the new one
+/// enabled, the default and leased, its key sealed; the store's record
+/// names both with its second mark set. The new identity is returned.
+pub(crate) async fn replace_first(
+    home: &Home,
+    app: &App,
+    window: &Window<'_>,
+    log: &dyn Fn() -> String,
+) -> EndpointId {
+    let binding = home.binding();
+    // 1. Your card: the first identity's page, its key missing, Replace.
+    press(window, "App options", button(text(UiText::AppOptions)), log).await;
+    press(window, "Your card", named(text(UiText::OwnCardTitle)), log).await;
+    window
+        .until("KeyMissing", named(text(UiText::KeyMissing)), log)
+        .await;
+    let replace = tab_to(window, button(text(UiText::KeyReplace)), log).await;
+    window.activate(&replace, "click").await;
+
+    // 2. The dialog says the first identity is then turned off.
+    window
+        .until(
+            "KeyReplaceTurnsOff",
+            filled(UiText::KeyReplaceTurnsOff),
+            log,
+        )
+        .await;
+    press(
+        window,
+        "the dialog's Replace",
+        button(text(UiText::KeyReplaceConfirm)),
+        log,
+    )
+    .await;
+
+    // 3. The new identity's page, KeyReplaced focused.
+    let line = window
+        .until("KeyReplaced", filled(UiText::KeyReplaced), log)
+        .await;
+    until_focused(window, &line, log).await;
+
+    // 4. The daemon: the first disabled, still listed, its lease gone; the
+    // new one enabled, the default, leased.
+    let views = until_views(
+        home,
+        "the first disabled, another the default",
+        |v| {
+            v.iter().any(|r| r.endpoint == human() && !r.enabled)
+                && v.iter().any(|r| r.endpoint != human() && r.default)
+        },
+        log,
+    )
+    .await;
+    let new: EndpointId = views
+        .iter()
+        .find(|r| r.default)
+        .map(|r| r.endpoint.clone())
+        .expect("a default");
+    assert!(view(&views, &new).enabled, "{views:?}");
+    until_lease_of(&binding, &human(), false, app).await;
+    until_lease_of(&binding, &new, true, app).await;
+    assert!(
+        identity_key::key_path(&home.paths, &new).exists(),
+        "the new key sealed"
+    );
+    assert_eq!(
+        records(home),
+        [(human().as_str().to_owned(), new.as_str().to_owned(), true)],
+        "the record, its second mark set"
+    );
+    new
 }
 
 /// ADR-0067 decision 5 (A 2026-12-03) and acceptance 22, 23 and 46 (d)
@@ -210,78 +296,7 @@ async fn replacing_the_first_identity_turns_it_off_and_turn_on_brings_it_back() 
     until_lease_of(&binding, &human(), true, &app).await;
     let window = window_of(&bus, &app, &log).await;
 
-    // 1. Your card: the first identity's page, its key missing, Replace.
-    press(
-        &window,
-        "App options",
-        button(text(UiText::AppOptions)),
-        &log,
-    )
-    .await;
-    press(
-        &window,
-        "Your card",
-        named(text(UiText::OwnCardTitle)),
-        &log,
-    )
-    .await;
-    window
-        .until("KeyMissing", named(text(UiText::KeyMissing)), &log)
-        .await;
-    let replace = tab_to(&window, button(text(UiText::KeyReplace)), &log).await;
-    window.activate(&replace, "click").await;
-
-    // 2. The dialog says the first identity is then turned off.
-    window
-        .until(
-            "KeyReplaceTurnsOff",
-            filled(UiText::KeyReplaceTurnsOff),
-            &log,
-        )
-        .await;
-    press(
-        &window,
-        "the dialog's Replace",
-        button(text(UiText::KeyReplaceConfirm)),
-        &log,
-    )
-    .await;
-
-    // 3. The new identity's page, KeyReplaced focused.
-    let line = window
-        .until("KeyReplaced", filled(UiText::KeyReplaced), &log)
-        .await;
-    until_focused(&window, &line, &log).await;
-
-    // 4. The daemon: the first disabled, still listed, its lease gone; the
-    // new one enabled, the default, leased.
-    let views = until_views(
-        &home,
-        "the first disabled, another the default",
-        |v| {
-            v.iter().any(|r| r.endpoint == human() && !r.enabled)
-                && v.iter().any(|r| r.endpoint != human() && r.default)
-        },
-        &log,
-    )
-    .await;
-    let new: EndpointId = views
-        .iter()
-        .find(|r| r.default)
-        .map(|r| r.endpoint.clone())
-        .expect("a default");
-    assert!(view(&views, &new).enabled, "{views:?}");
-    until_lease_of(&binding, &human(), false, &app).await;
-    until_lease_of(&binding, &new, true, &app).await;
-    assert!(
-        identity_key::key_path(&home.paths, &new).exists(),
-        "the new key sealed"
-    );
-    assert_eq!(
-        records(&home),
-        [(human().as_str().to_owned(), new.as_str().to_owned(), true)],
-        "the record, its second mark set"
-    );
+    let new = replace_first(&home, &app, &window, &log).await;
 
     // 5. The client started again.
     assert!(app.running(), "{}", app.report());

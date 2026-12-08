@@ -1964,7 +1964,6 @@ impl View {
         let step = model.key_step().cloned();
         window.set_own_key_problem(problem.is_some());
         window.set_own_key_title(text(UiText::KeyStateTitle).into());
-        window.set_own_key_cannot_share(text(UiText::KeyCannotShare).into());
         window.set_own_key_try_label(text(UiText::TryAgain).into());
         let (label, _) = text(UiText::KeyDirUnsafePath)
             .split_once("{path}")
@@ -1985,6 +1984,18 @@ impl View {
             .identity()
             .map(|own| IdentityKey::new(own.endpoint.as_str()));
         let ids = model.identities();
+        // Section 3: `KeyCannotShareOff` while the identity is off, in the
+        // same place and as plain text, so a Turn on or Turn off that ends
+        // with the page open changes it with no focus moved
+        // (`the_consequence_line_follows_the_identity_on_and_off`).
+        window.set_own_key_cannot_share(
+            text(
+                owner
+                    .as_ref()
+                    .map_or(UiText::KeyCannotShare, |k| ids.cannot_share_line(k)),
+            )
+            .into(),
+        );
         let block = owner
             .as_ref()
             .filter(|_| problem.is_some())

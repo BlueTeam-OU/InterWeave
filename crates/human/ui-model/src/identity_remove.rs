@@ -154,6 +154,10 @@ pub(crate) struct RemoveDialog {
     /// The name it shows, isolated, kept from its opening: every text of
     /// the dialog and of its end names the identity so (identities §7).
     name: String,
+    /// The same name as it was held, not isolated: what the snackbar that
+    /// names it beside the identity in front compares
+    /// (`crate::identities::named_beside`).
+    held_name: String,
     /// The messages waiting to be sent that may already have arrived, as
     /// the root told it; 0 until told.
     may_have_reached: u64,
@@ -162,10 +166,12 @@ pub(crate) struct RemoveDialog {
 }
 
 impl RemoveDialog {
-    pub(crate) const fn open(key: IdentityKey, name: String) -> Self {
+    /// The dialog on `key`, held by `held_name`, which it shows isolated.
+    pub(crate) fn open(key: IdentityKey, held_name: String) -> Self {
         Self {
             key,
-            name,
+            name: crate::labels::isolated(&held_name),
+            held_name,
             may_have_reached: 0,
             running: false,
         }
@@ -177,6 +183,10 @@ impl RemoveDialog {
 
     pub(crate) fn name(&self) -> &str {
         &self.name
+    }
+
+    pub(crate) fn held_name(&self) -> &str {
+        &self.held_name
     }
 
     pub(crate) const fn is_running(&self) -> bool {
@@ -598,6 +608,77 @@ mod tests {
         m.remove_ended(&key("b"), RemoveEnding::Refused);
         assert!(m.remove_dialog().is_some(), "not pressed: not ended");
         assert_eq!(snackbar(&m), None);
+    }
+
+    /// `tags` held, `twins` all named "Ada".
+    fn named_ada(tags: &[&str], twins: &[&str]) -> Vec<HeldIdentity> {
+        let mut held = holding(tags);
+        for h in &mut held {
+            if twins.iter().any(|t| key(t) == h.key) {
+                h.card_name = Some("Ada".to_owned());
+            }
+        }
+        held
+    }
+
+    fn twin(tag: &str) -> String {
+        format!("\u{2068}Ada\u{2069} (\u{2066}{}\u{2069})", key(tag).short())
+    }
+
+    /// Cards §10 and identities §6.1: `ConfirmIdentityRemovedSwitched`
+    /// names the identity removed and the one now in front each as
+    /// `IdentityNameTwin` where their names are the same, each `{short}`
+    /// the identity's row's second line, and each by its name alone where
+    /// they differ. Mutation: `land` naming both by the name alone.
+    #[test]
+    fn removed_switched_names_two_identities_of_one_name_apart() {
+        for (twins, want) in [
+            (
+                &["a", "c"][..],
+                format!("{} removed. You are now using {}.", twin("c"), twin("a")),
+            ),
+            (
+                &["c"][..],
+                format!(
+                    "{} removed. You are now using {}.",
+                    isolated("Ada"),
+                    name("a")
+                ),
+            ),
+        ] {
+            let mut m = Identities::new();
+            m.set_changes(true);
+            m.held_changed(named_ada(&["a", "b", "c"], twins)).unwrap();
+            m.start(Some(key("c")));
+            run_remove(&mut m, "c");
+            m.held_changed(
+                named_ada(&["a", "b", "c"], twins)
+                    .into_iter()
+                    .filter(|h| h.key != key("c"))
+                    .collect(),
+            )
+            .unwrap();
+            m.remove_ended(&key("c"), RemoveEnding::Done);
+            assert_eq!(snackbar(&m), Some(want), "{twins:?}");
+        }
+    }
+
+    /// Identities §13 (j267): after a plain Remove, whose snackbar is
+    /// shown on the page of the identity it names, `IdentityRemoveUnfinishedRows`
+    /// names it alone, whatever other identity shares its name. Mutation:
+    /// `remove_ended` naming it beside the identity in front.
+    #[test]
+    fn a_plain_removes_unfinished_snackbar_names_the_identity_alone() {
+        let mut m = Identities::new();
+        m.set_changes(true);
+        m.held_changed(named_ada(&["a", "b"], &["a", "b"])).unwrap();
+        m.start(None);
+        run_remove(&mut m, "b");
+        m.remove_ended(&key("b"), RemoveEnding::UnfinishedRows);
+        assert_eq!(
+            m.change_snackbar().map(|(_, s)| s.values.clone()),
+            Some(vec![("identity", isolated("Ada"))])
+        );
     }
 
     fn partly(tags: &[&str], tag: &str) -> Vec<HeldIdentity> {
