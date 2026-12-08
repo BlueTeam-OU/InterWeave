@@ -19,8 +19,8 @@ use interweave_transport_api::{ChannelId, EndpointId};
 
 use crate::facade::CANCELLED_CAP;
 use crate::protocol::{
-    AddAct, AddTold, CardSaved, Command, Crossing, Failure, IdentityAct, IdentityTold, Update,
-    WindowCommand,
+    AddAct, AddTold, CardSaved, Command, Crossing, Failure, IdentityAct, IdentityTold, RouteMove,
+    Update, WindowCommand,
 };
 
 /// A view as the root drives it: show the model, then hand back what the
@@ -2278,18 +2278,12 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
                         endpoint: endpoint.clone(),
                     }),
                     // A Move the store refused, the same (section 10).
-                    Command::MoveRoute {
-                        source,
-                        peer,
-                        endpoint,
-                        target,
-                        said_last,
-                    } => Some(Intent::MoveRoute {
-                        source: source.clone(),
-                        peer: peer.clone(),
-                        endpoint: endpoint.clone(),
-                        target: target.clone(),
-                        said_last: *said_last,
+                    Command::MoveRoute(mv) => Some(Intent::MoveRoute {
+                        source: mv.source.clone(),
+                        peer: mv.peer.clone(),
+                        endpoint: mv.endpoint.clone(),
+                        target: mv.target.clone(),
+                        said_last: mv.said_last,
                     }),
                     _ => None,
                 };
@@ -2852,13 +2846,13 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
                 endpoint,
                 target,
                 said_last,
-            } => Command::MoveRoute {
+            } => Command::MoveRoute(Box::new(RouteMove {
                 source,
                 peer,
                 endpoint,
                 target,
                 said_last,
-            },
+            })),
         };
         if !self.in_flight.insert(InFlight::of(&command)) {
             return None;

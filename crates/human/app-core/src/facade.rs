@@ -35,7 +35,7 @@ use interweave_human_ui_model::{
 use interweave_local_client_api::AdminBinding;
 use interweave_transport_api::{ChannelId, EndpointId, TransportIdentity};
 
-use crate::protocol::{Command, Failure, Start, Update, WindowCommand};
+use crate::protocol::{Command, Failure, RouteMove, Start, Update, WindowCommand};
 use crate::{cards, listing};
 use interweave_human_ui_model::CardOutcome;
 
@@ -1591,13 +1591,16 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
                 peer,
                 endpoint,
             } => self.delete_route(contact_id, peer, endpoint, &mut updates),
-            Command::MoveRoute {
-                source,
-                peer,
-                endpoint,
-                target,
-                said_last,
-            } => self.move_route(source, peer, endpoint, target, *said_last, &mut updates),
+            Command::MoveRoute(mv) => {
+                let RouteMove {
+                    source,
+                    peer,
+                    endpoint,
+                    target,
+                    said_last,
+                } = &**mv;
+                self.move_route(source, peer, endpoint, target, *said_last, &mut updates)
+            }
         };
         updates.push(match outcome {
             Ok(()) => Update::Done(command),

@@ -275,7 +275,7 @@ const fn command_name(command: &Command) -> &'static str {
         Command::DeleteContact(_) => "deleting a contact",
         Command::UndoContact { .. } => "undoing a contact's change",
         Command::DeleteRoute { .. } => "deleting a route",
-        Command::MoveRoute { .. } => "moving a route",
+        Command::MoveRoute(_) => "moving a route",
         Command::SetContactPhoto { .. } => "setting a contact's photo",
     }
 }

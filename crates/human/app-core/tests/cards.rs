@@ -16,7 +16,9 @@ use interweave_test_support::endpoint_keys::endpoint_id;
 use std::collections::VecDeque;
 
 use base64::Engine as _;
-use interweave_human_app_core::{Command, FacadeSide, Failure, ModelSide, Opener, Surface, Update};
+use interweave_human_app_core::{
+    Command, FacadeSide, Failure, ModelSide, Opener, RouteMove, Surface, Update,
+};
 use interweave_human_store::identity_key::{self, FilesystemCustody, IdentityKey};
 use interweave_human_store::{
     AppMessageId, HumanStore, InboundOrigin, NewInbound, OwnCard, StoreOptions,
@@ -4011,13 +4013,13 @@ async fn an_accepts_undo_on_a_contact_that_gained_a_route_is_answered_as_withdra
     let cee = another_contact(&mut t, "Cee", &cee_peer, &human(), 7).await;
     t.bob
         .run(
-            Command::MoveRoute {
+            Command::MoveRoute(Box::new(RouteMove {
                 source: cee,
                 peer: cee_peer,
                 endpoint: human(),
                 target: t.contact_id.clone(),
                 said_last: Some(true),
-            },
+            })),
             8,
         )
         .await;

@@ -38,6 +38,23 @@ pub enum Crossing {
     Front(EndpointId),
 }
 
+/// What [`Command::MoveRoute`] carries: one route of a contact, the contact
+/// it moves to, and what the person was told. A named struct behind a box
+/// so that [`Command`] stays small.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct RouteMove {
+    /// The contact the route is under.
+    pub source: String,
+    /// The route's `PeerId`.
+    pub peer: TransportIdentity,
+    /// The route's `EndpointId`.
+    pub endpoint: EndpointId,
+    /// The contact it moves to.
+    pub target: String,
+    /// Whether the person was told the Move deletes `source`.
+    pub said_last: Option<bool>,
+}
+
 /// A person's intent, resolved by the model, for the facade side to carry
 /// out against the facade and the store.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -200,18 +217,9 @@ pub enum Command {
     /// design section 6.3); the store checks every condition again in the
     /// transaction that moves. `said_last` is what the person was told,
     /// `None` when nothing was (the command line).
-    MoveRoute {
-        /// The contact the route is under.
-        source: String,
-        /// The route's `PeerId`.
-        peer: TransportIdentity,
-        /// The route's `EndpointId`.
-        endpoint: EndpointId,
-        /// The contact it moves to.
-        target: String,
-        /// Whether the person was told the Move deletes `source`.
-        said_last: Option<bool>,
-    },
+    /// Boxed so the variant does not make every [`Command`] (and every
+    /// `Result<_, Command>`) large.
+    MoveRoute(Box<RouteMove>),
     /// Open the identity in front's key once more.
     RetryKey,
     /// What the windowed mode reads from the store as the person moves
