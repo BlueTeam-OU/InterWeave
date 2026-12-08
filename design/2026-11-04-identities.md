@@ -2224,7 +2224,7 @@ can, and the TalkBack rows of §14 are blocked until it does.
 | F30 | Create ends Done with the identity made and not held yet (§6.2) | the title of the screen Done lands on: Your identities with two or more held before, the card editor with one; when the identity is held later, F28 in the card editor, and otherwise focus stays where it was | keyboard, with acceptance 11b's runs |
 | F31 | Make default leaves the identity page's overflow with no item (§6.2's settle, the overflow button's rule) | the page's title; on its Undo, as cards §9 item 1's focus table gives it (the overflow button, back with Make default); on an Undo the device refuses, the page's title, with no button drawn | keyboard, with acceptance 14a and its refused-Undo run |
 | F32 | Create is inert while the form's photo is being prepared, and the preparation ends (§6.2, "A photo still being prepared") | stays where it was throughout: on Create, Create stays focused while inert and after it takes input again; on a photo button, as cards §5.2's photo step gives it | keyboard, with acceptance 11e: focus on Create while the picture is prepared, once to each of its three ends; desktop screen reader: Create read as `IdentityAddPhotoPreparing` while inert |
-| F33 | Move ends with nothing changed: Cancel, Escape or Back in its picker or its confirmation, or Move pressed when what the confirmation said no longer holds (`MoveRouteNotMoved`) (§10, "Move's picker and confirmation"); or a Move or a Remove from this contact that the store refuses (§10, "A Move or a Remove from this contact that the store refuses") | the route's menu button; when that button is no longer drawn (its menu would hold nothing now), the route row's Open conversation; when the route's row is no longer on the page, the page's title | keyboard: Cancel, Escape and, on the Pixel, Back, from the picker and from the confirmation; Move pressed in the confirmation, and Remove from this contact chosen in the route's menu, each with the store degraded before it is pressed or chosen: focus on the route's menu button; and three runs in which a contact or a route changes while a dialog shows: one run on a contact with one route whose only eligible target is deleted while the picker is open, then Cancel: focus on the row's Open conversation; one run, on a contact with two routes (so the menu keeps Remove), with the chosen contact deleted while the confirmation shows, then Move: `MoveRouteNotMoved`, focus on the route's menu button, and a desktop screen reader announces `MoveRouteNotMoved`; and one run with the route itself removed from its contact while the confirmation shows, then Move: `MoveRouteNotMoved`, focus on the page's title. **How the change is made while a dialog shows:** the command-line client cannot make it, since it is refused while the graphical client holds the profile's message store (exit 4, `lock` in `apps/human-cli/src/startup.rs`), and Android has no command line. The three runs need a test build's hook that makes the change when the dialog opens. rust-ui-dev-02 holds it (their job j239, on the branch after #857) and proposes `INTERWEAVE_TEST_MOVE_RACE`, read by the desktop's `test-hooks` build once per process: `delete-only-target` deletes the one eligible target when the picker opens, after the picker's list is read (the first run); `delete-chosen` deletes the chosen contact when the confirmation shows (the second run); `remove-route` removes the route from its contact when the confirmation shows (the third run). Each acts through the store, as the command line's `contacts` would. The name is a proposal until the hook is on `main`, where its PR names the final form, and this row then quotes it. Until the hook is on `main`, the three runs are blocked, not failed. They are desktop runs: on the Pixel they stay blocked until an Android form of the hook exists, which rust-ui-dev-02 has said comes later |
+| F33 | Move ends with nothing changed: Cancel, Escape or Back in its picker or its confirmation, or Move pressed when what the confirmation said no longer holds (`MoveRouteNotMoved`) (§10, "Move's picker and confirmation"); or a Move or a Remove from this contact that the store refuses (§10, "A Move or a Remove from this contact that the store refuses") | the route's menu button; when that button is no longer drawn (its menu would hold nothing now), the route row's Open conversation; when the route's row is no longer on the page, the page's title | keyboard: Cancel, Escape and, on the Pixel, Back, from the picker and from the confirmation; Move pressed in the confirmation, and Remove from this contact chosen in the route's menu, each with the store degraded before it is pressed or chosen: focus on the route's menu button; and three runs in which a contact or a route changes while a dialog shows: one run on a contact with one route whose only eligible target is deleted while the picker is open, then Cancel: focus on the row's Open conversation; one run, on a contact with two routes (so the menu keeps Remove), with the chosen contact deleted while the confirmation shows, then Move: `MoveRouteNotMoved`, focus on the route's menu button, and a desktop screen reader announces `MoveRouteNotMoved`; and one run with the route itself removed from its contact while the confirmation shows, then Move: `MoveRouteNotMoved`, focus on the page's title. **How the change is made while a dialog shows:** the command-line client cannot make it, since it is refused while the graphical client holds the profile's message store (exit 4, `lock` in `apps/human-cli/src/startup.rs`), and Android has no command line. The three runs need a test build's hook that makes the change when the dialog opens: `INTERWEAVE_TEST_MOVE_RACE`, read by the desktop built with `--features test-hooks`, once per process, so each run starts the client afresh with one value. rust-ui-dev-02 builds it with Move, and gave these names as final (QUESTION 01a25464-c649, 2026-12-08). The three values F33's runs use: `delete-only-target` deletes the one eligible target when the picker opens, after the picker's list is read (the first run); `delete-chosen` deletes the chosen contact when the confirmation shows (the second run); `remove-route` removes the route from its contact when the confirmation shows (the third run). Acceptance 18 uses the hook's other three values. Each value acts through the store, as the command line's `contacts` would. When the state a value needs is missing, the hook writes nothing and says so on the client's standard error; that run is then not a check, and is set up again, never counted as passed. Until the hook is on `main`, the three runs are blocked, not failed. They are desktop runs: on the Pixel they stay blocked until an Android form of the hook exists, which rust-ui-dev-02 has said comes later |
 
 ## 12. Accessibility beyond focus
 
@@ -3076,15 +3076,17 @@ are on `main` (§1), so no case waits on one.
     while the graphical client holds the profile's message store. The
     deletion is made by the hook's
     `delete-only-target`, on a contact whose picker lists only one
-    contact, the one the hook deletes. The other three are made by
-    forms of the hook not yet proposed (a route of this PeerId given
-    to a listed contact while the picker is open; the contact's other
-    route removed, and another contact's route moved under the
-    contact, while the confirmation shows), requested from
-    rust-ui-dev-02.
-    Each of the four runs is blocked, not failed, until its form of
-    the hook is on `main`, and on the Pixel until an Android form of
-    it exists. With
+    contact, the one the hook deletes. The other three are made by the
+    hook's `route-to-listed` (a route of this PeerId given to a listed
+    contact while the picker is open), `remove-other-route` (the
+    contact's other route removed while the confirmation shows) and
+    `move-other-route-in` (another contact's route moved under the
+    contact while the confirmation shows), each as F33 gives the hook:
+    one value per process, and a run whose value finds its state
+    missing writes nothing, says so on the client's standard error, and
+    is set up again, never counted as passed.
+    Each of the four runs is blocked, not failed, until the hook is on
+    `main`, and on the Pixel until an Android form of it exists. With
     `MoveRouteNotMoved` showing, opening the Contacts list and then the
     contact page leaves the snackbar shown; switching identity closes
     it, and going to a page other than the Contacts list or a contact
@@ -3125,8 +3127,9 @@ are on `main` (§1), so no case waits on one.
 21. Focus table: each row F1–F33 holds, checked as its row says;
     F33's three runs that change a contact or a route while a dialog
     shows are blocked, not failed, until the hook F33 names
-    (`INTERWEAVE_TEST_MOVE_RACE`, proposed) is on `main`, and on the
-    Pixel until an Android form of it exists.
+    (`INTERWEAVE_TEST_MOVE_RACE`, with its values `delete-only-target`,
+    `delete-chosen` and `remove-route`) is on `main`, and on the Pixel
+    until an Android form of it exists.
 22. Contrast: one row per mark and surface named in §12, each measured
     at or above its ratio, light and dark.
 23. TalkBack: each "as" line is read with its control, and each
