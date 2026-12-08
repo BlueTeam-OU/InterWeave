@@ -865,7 +865,6 @@ fn photo_of(flags: &mut Flags) -> Result<PhotoArg, String> {
     }
 }
 
-/// A contact's route: `<peer>/<endpoint>`, as `contacts show` prints it.
 /// `contacts route delete <contact> <route>` and `contacts route move
 /// <contact> <route> <to>`, and whether each takes `--json`.
 fn route_verb(words: &[&str]) -> Result<(Verb, bool), String> {
@@ -897,6 +896,7 @@ fn route_verb(words: &[&str]) -> Result<(Verb, bool), String> {
     }
 }
 
+/// A contact's route: `<peer>/<endpoint>`, as `contacts show` prints it.
 fn route_of(text: &str) -> Result<(TransportIdentity, EndpointId), String> {
     match conversation(text)? {
         ConversationKey::Direct {
