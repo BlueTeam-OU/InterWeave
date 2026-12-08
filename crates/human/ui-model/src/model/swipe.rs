@@ -336,7 +336,7 @@ struct Open {
     undo: Undo,
     /// Where the action sent focus: for a conversation hide, the hidden
     /// row's place on the list, which the list no longer holds.
-    sent_focus: Option<FocusTarget>,
+    sent_focus: Option<Box<FocusTarget>>,
     /// Its words as they were filled when it opened ([`Snackbar::said`]).
     said: Option<crate::Said>,
     /// The contact a snackbar with no Undo is about, shown on the card
@@ -375,12 +375,14 @@ pub(super) struct SwipeState {
     released: Released,
     /// Where the answer a card Undo takes back sent focus: where a
     /// refused Undo sends it again.
-    card_focus: Option<FocusTarget>,
+    card_focus: Option<Box<FocusTarget>>,
     /// A contact's Undo raised and not answered yet, by its hold.
     contact_awaiting: Option<(String, ContactChange, u64)>,
     /// Where that Undo, done, sends focus when its change was a route's:
     /// the restored row's Open conversation (F15).
-    contact_restore_focus: Option<FocusTarget>,
+    // Boxed: a `FocusTarget` is 80 bytes, and the model is held by value
+    // across the awaits of every root loop.
+    contact_restore_focus: Option<Box<FocusTarget>>,
 }
 
 impl SwipeState {
@@ -881,7 +883,7 @@ impl UiModel {
                 // The answer stands, as the snackbar said; what its Undo
                 // needed is let go.
                 self.swipe.released.cards.push(row);
-                let focus = self.swipe.card_focus.take();
+                let focus = self.swipe.card_focus.take().map(|focus| *focus);
                 self.set_outcome(None, focus, None);
             }
         }
@@ -979,12 +981,13 @@ impl UiModel {
                 route,
             } => {
                 self.swipe.contact_awaiting = Some((contact_id.clone(), change, hold));
-                self.swipe.contact_restore_focus =
-                    route.map(|(peer, endpoint)| FocusTarget::RouteOpen {
+                self.swipe.contact_restore_focus = route.map(|(peer, endpoint)| {
+                    Box::new(FocusTarget::RouteOpen {
                         contact_id: contact_id.clone(),
                         peer,
                         endpoint,
-                    });
+                    })
+                });
                 Some(Intent::UndoContact {
                     contact_id,
                     change,
@@ -1114,7 +1117,7 @@ impl UiModel {
             return;
         }
         self.swipe.awaiting = None;
-        let sent = self.swipe.card_focus.take();
+        let sent = self.swipe.card_focus.take().map(|focus| *focus);
         self.set_outcome(Some(Announce::Restored), focus.or(sent), None);
     }
 
@@ -1324,7 +1327,7 @@ impl UiModel {
             return;
         }
         self.swipe.contact_awaiting = None;
-        let route = self.swipe.contact_restore_focus.take();
+        let route = self.swipe.contact_restore_focus.take().map(|focus| *focus);
         let focus = match change {
             ContactChange::Deleted => FocusTarget::Contact(contact_id.to_owned()),
             ContactChange::PhotoRemoved => FocusTarget::ContactRemovePhoto(contact_id.to_owned()),
@@ -1362,7 +1365,7 @@ impl UiModel {
             confirms,
             conversation,
             undo,
-            sent_focus: focus.clone(),
+            sent_focus: focus.clone().map(Box::new),
             said: None,
             contact: None,
         });
@@ -1447,7 +1450,7 @@ impl UiModel {
                 if self.conversations().iter().any(|row| &row.key == c) {
                     Some(FocusTarget::Conversation(c.clone()))
                 } else {
-                    open.sent_focus.clone()
+                    open.sent_focus.as_deref().cloned()
                 }
             }
             Undo::Unhide { items, .. } => items.first().and_then(|k| about(*k)),
@@ -1457,7 +1460,7 @@ impl UiModel {
                 if self.cards.shows(*row) {
                     Some(FocusTarget::Proposal(*row))
                 } else {
-                    open.sent_focus.clone()
+                    open.sent_focus.as_deref().cloned()
                 }
             }
             Undo::Contact {
