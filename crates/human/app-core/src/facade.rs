@@ -2486,11 +2486,15 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
         Ok(())
     }
 
-    /// The Undo of a contact's delete or photo removal (design section
-    /// 6.3): what the store removed is written back as it was. Refused,
-    /// nothing written, when the facade side no longer holds it, when a
-    /// route the deleted contact held is under another contact now, or
-    /// when a photo was set since the removal.
+    /// The Undo of a contact's delete, photo removal, route removal or
+    /// route Move (contact-cards design section 6.3, identities design
+    /// section 10): what the store changed is written back as it was.
+    /// Refused, nothing written, when the facade side no longer holds it,
+    /// or when the store does not answer it restored: a route the deleted
+    /// contact held, or the removed route, is under another contact now;
+    /// the contact is gone, or holds a route of that `PeerId`; a moved
+    /// route is gone from its target, or is all the target holds; a
+    /// deleted source exists again; or a photo was set since the removal.
     fn undo_contact(
         &mut self,
         contact_id: &str,
