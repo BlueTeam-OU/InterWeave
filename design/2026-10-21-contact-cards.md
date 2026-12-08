@@ -1686,10 +1686,11 @@ none is specified here (§11).
   conversation's own route, never by the name alone and never by a
   route label alone (`human-client-ui.md` §13, A 2026-12-05, which
   leaves the form to this section). This bullet, not the first
-  bullet's `DirectTitle` form, titles these conversations. Each
-  conversation is judged by its own route, not by the contact's first
-  route, and by every other conversation of the identity in front
-  with that route's PeerId, whatever contact it is under, if any:
+  bullet's `DirectTitle` form, titles these conversations. The title
+  of each conversation depends on its own route, not on the contact's
+  first route, and on whether the identity in front has another
+  conversation with that route's PeerId, under any contact or under
+  none:
   - no other conversation with the route's PeerId →
     `ContactTitleTwin` "{name} ({peer})", `{peer}` the route's own
     short PeerId. Where another contact of that name is on another
@@ -1700,17 +1701,17 @@ none is specified here (§11).
     `ContactTitleTwinBoth` "{name} ({peer}, {route})", `{peer}` and
     `{route}` the route's own. This is the route label that
     `human-client-ui.md` §4 asks for on every title for a peer with two
-    conversations on two routes, and it covers a contact of that name
-    holding a route of that PeerId (another identity on that device),
-    a contact of another name holding one, and a conversation under no
-    contact alike.
+    conversations on two routes. It applies alike whether the other
+    conversation with the PeerId is under a contact of that name
+    (another identity on that device), under a contact of another
+    name, or under no contact.
 
   No two titles are one line, judged title by title: two routes of
   one contact have two PeerIds (a contact holds at most one route per
   PeerId); a conversation's title is "{name} ({peer})" only when no
   other conversation of the identity in front is with its PeerId, so
   two such titles differ in their PeerId; and where two conversations
-  are with one PeerId, the title of each that this bullet gives
+  are with one PeerId, the title this bullet gives each of them
   carries its route's label, and two routes of one PeerId differ in
   their label. For example, after a Move, with no other conversation
   with either PeerId, the two conversations read "Ana (P1)" and
@@ -1718,10 +1719,10 @@ none is specified here (§11).
   **Alternatives named:** the name alone where no other contact
   shares it. Rejected: the two conversations would read as one line,
   and the person could not tell which device each reaches
-  (`human-client-ui.md` §13's ruling). And, beside another
-  conversation with the PeerId, the first bullet's `DirectTitle` form,
-  the name and the route label. Rejected: it drops the short PeerId
-  that §13 asks for, and a route label alone is what another device
+  (`human-client-ui.md` §13's ruling). Second, where another
+  conversation is with the PeerId, the first bullet's `DirectTitle`
+  form: the name and the route label. Rejected: it leaves out the short
+  PeerId that §13 asks for, and a route label alone is what another device
   can forge.
 - **Long names**: one line, ellipsised at the end (the logical end, so
   RTL ellipsises on the left); the full name is in the accessible label
