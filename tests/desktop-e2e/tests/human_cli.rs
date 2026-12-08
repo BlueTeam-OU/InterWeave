@@ -909,8 +909,8 @@ fn share_heard(a: &Home, b: &Home, to_b: &str) -> Value {
 /// fingerprint, B accepts A's first card (the withdrawn --accept-key-change is a usage error), A's key
 /// file is damaged and `identity show` reports it, leaving the file as it
 /// was. B's contact has one route, A's, so its deletion is refused as a
-/// contact delete and nothing changes: no flow makes a second route yet
-/// (moving one is Stage 22's). No verb makes or changes a key now, so the
+/// contact delete and nothing changes (a second route is
+/// `route_move_and_route_delete_run_as_the_binary`'s). No verb makes or changes a key now, so the
 /// key-change half this case once held is gone with that flow.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_first_card_is_accepted_the_only_route_is_kept_and_a_damaged_key_file_is_shown() {
@@ -978,6 +978,176 @@ async fn a_first_card_is_accepted_the_only_route_is_kept_and_a_damaged_key_file_
         damaged,
         "nothing removed"
     );
+
+    a_daemon.terminate().await;
+    b_daemon.terminate().await;
+}
+
+/// Contacts written in A's store while no client holds it, by the store's
+/// own Accept, each with one route on the human endpoint: `(name, peer,
+/// endpoint)`, keys `[1; 32]`, `[2; 32]`... in order. Their ids, in order.
+fn seed_contacts(home: &Home, cards: &[(&str, &TransportIdentity, &EndpointId)]) -> Vec<String> {
+    let mut store = interweave_human_store::HumanStore::open_profile(
+        &home.paths,
+        &interweave_human_store::key_custody::FilesystemCustody,
+        &human_endpoint(),
+        interweave_human_store::StoreOptions::default(),
+    )
+    .expect("the store");
+    cards
+        .iter()
+        .zip(1_u8..)
+        .map(|((name, peer, endpoint), key)| {
+            store
+                .accept_card(
+                    &interweave_human_store::AcceptedCard {
+                        peer,
+                        endpoint,
+                        name,
+                        surname: None,
+                        identity_key: [key; 32],
+                        photo: None,
+                    },
+                    1_786_600_000_000,
+                )
+                .expect("accepted")
+                .contact_id
+        })
+        .collect()
+}
+
+/// A contact's routes as `contacts show --json` prints them: each
+/// `<peer>/<endpoint>`, sorted.
+fn shown_routes(home: &Home, contact: &str) -> Vec<String> {
+    let out = human(home, &["contacts", "show", contact, "--json"], "");
+    assert_eq!(code(&out), Some(0), "{}", said(&out));
+    let mut routes: Vec<String> = lines(&out)[0]["routes"]
+        .as_array()
+        .expect("routes")
+        .iter()
+        .map(|r| {
+            format!(
+                "{}/{}",
+                r["peer"].as_str().expect("a peer"),
+                r["endpoint"].as_str().expect("an endpoint")
+            )
+        })
+        .collect();
+    routes.sort();
+    routes
+}
+
+/// Plan §4 case 6 of the Move build (architect-cto's ruling M3; cards
+/// design §6.3; identities design §10 and acceptance 19's last line), as
+/// the binary: `contacts route move` moves at once, prints the move and,
+/// when the source's last route went, `<contact> deleted` on its own line;
+/// `--json` gives `deleted_contact`; a refusal exits 1 with nothing
+/// written; and `contacts route delete` removes a route the move put
+/// there. Mutation: the deleted line printed on every move.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn route_move_and_route_delete_run_as_the_binary() {
+    let (a, mut a_daemon, _a_peer, _b, mut b_daemon, b_peer) = two_daemons().await;
+    // The store made as a run makes it, then the contacts written in it.
+    let out = human(&a, &["contacts", "--json"], "");
+    assert_eq!(code(&out), Some(0), "{}", said(&out));
+    let ep = human_endpoint();
+    let other = interweave_test_support::endpoint_keys::endpoint_id("other");
+    let p = |s: &str| TransportIdentity::parse(s).expect("a PeerId");
+    let (bea_peer, cee_peer) = (
+        p("12D3KooWRBy97UB99e3J6hiPesre1MZeuNQvfan4gBziswrRJsNK"),
+        p("12D3KooWDpJ7As7BWAwRMfu1VU2WCqNjvq387JEYKDBj4kx6nXTN"),
+    );
+    let ids = seed_contacts(
+        &a,
+        &[
+            ("Ada", &b_peer, &ep),
+            ("Bea", &bea_peer, &ep),
+            ("Cee", &cee_peer, &ep),
+            // Dan holds Cee's PeerId on another endpoint.
+            ("Dan", &cee_peer, &other),
+        ],
+    );
+    let (ada, bea, cee, dan) = (&ids[0], &ids[1], &ids[2], &ids[3]);
+    let route = |peer: &TransportIdentity, endpoint: &EndpointId| {
+        format!("{}/{}", peer.as_str(), endpoint.as_str())
+    };
+    let (to_b, to_bea, to_cee) = (
+        route(&b_peer, &ep),
+        route(&bea_peer, &ep),
+        route(&cee_peer, &ep),
+    );
+
+    // Bea's only route, to Ada: Bea deleted, on its own line.
+    let out = human(&a, &["contacts", "route", "move", bea, &to_bea, ada], "");
+    assert_eq!(code(&out), Some(0), "{}", said(&out));
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout),
+        format!("{to_bea} moved from {bea} to {ada}\n{bea} deleted\n")
+    );
+    let mut both = vec![to_b.clone(), to_bea.clone()];
+    both.sort();
+    assert_eq!(shown_routes(&a, ada), both);
+    let out = human(&a, &["contacts", "show", bea, "--json"], "");
+    assert_eq!(code(&out), Some(1), "Bea is gone: {}", said(&out));
+
+    // That route on to Cee, as JSON: Ada keeps B's, nothing deleted.
+    let out = human(
+        &a,
+        &["contacts", "route", "move", ada, &to_bea, cee, "--json"],
+        "",
+    );
+    assert_eq!(code(&out), Some(0), "{}", said(&out));
+    let line = &lines(&out)[0];
+    assert_eq!(line["peer"], bea_peer.as_str());
+    assert_eq!(line["endpoint"], ep.as_str());
+    assert_eq!(line["from"], ada.as_str());
+    assert_eq!(line["to"], cee.as_str());
+    assert_eq!(line["deleted_contact"], Value::Null);
+
+    // Refused, exit 1, nothing written: the target holds the PeerId, the
+    // route is not in the source, the same contact, no such contact.
+    let before: Vec<Vec<String>> = [ada, cee, dan]
+        .iter()
+        .map(|c| shown_routes(&a, c))
+        .collect();
+    for (why, args) in [
+        (
+            "the target holds the PeerId",
+            [cee.as_str(), to_cee.as_str(), dan.as_str()],
+        ),
+        (
+            "not in the source",
+            [ada.as_str(), to_cee.as_str(), dan.as_str()],
+        ),
+        (
+            "the same contact",
+            [ada.as_str(), to_b.as_str(), ada.as_str()],
+        ),
+        (
+            "no such contact",
+            [ada.as_str(), to_b.as_str(), "no-such-contact"],
+        ),
+    ] {
+        let mut full = vec!["contacts", "route", "move"];
+        full.extend(args);
+        let out = human(&a, &full, "");
+        assert_eq!(code(&out), Some(1), "{why}: {}", said(&out));
+        assert!(out.stdout.is_empty(), "{why}: {}", said(&out));
+    }
+    let after: Vec<Vec<String>> = [ada, cee, dan]
+        .iter()
+        .map(|c| shown_routes(&a, c))
+        .collect();
+    assert_eq!(after, before, "nothing written");
+
+    // The route the move put under Cee, deleted by the command line.
+    let out = human(&a, &["contacts", "route", "delete", cee, &to_bea], "");
+    assert_eq!(code(&out), Some(0), "{}", said(&out));
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout),
+        format!("{to_bea} deleted from {cee}\n")
+    );
+    assert_eq!(shown_routes(&a, cee), vec![to_cee.clone()]);
 
     a_daemon.terminate().await;
     b_daemon.terminate().await;
