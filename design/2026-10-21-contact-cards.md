@@ -1650,10 +1650,10 @@ none is specified here (§11).
   different routes exist, the title is `DirectTitle` with the name in
   `{peer}`.
 - **Two contacts with the same name** (of the identity in front, by
-  §5.4.1's rule, so a lookalike spelling counts): each title carries
-  what tells it apart from every other contact of that name, both when
-  both are needed (`human-client-ui.md` §4, §13), on a conversation's
-  title, on the contact's row and on its contact page's title (§6.3):
+  §5.4.1's rule, so a lookalike spelling counts): each title (of a
+  conversation, on the contact's row, and of its contact page, §6.3)
+  carries what tells it apart from every other contact of that name,
+  both when both are needed (`human-client-ui.md` §4, §13):
   - another contact of that name on **another PeerId** → the short
     PeerId, never a route label alone, which another device can forge;
   - another contact of that name on **the same PeerId** (another
@@ -1773,10 +1773,10 @@ conversations") only when there is more than one. A row opens the contact page.
 **Since ADR-0067 (A 2026-10-28):** `design/2026-11-04-identities.md` governs where Move sits and the route's Remove from this contact (§10) where the two differ.
 
 App bar: back arrow, the contact's title as §6.1 gives it for the
-contact's own row (the name, with the mark that tells it from another
-contact of that name when there is one; never a mark for holding
-several routes), the identity in front as the
-subtitle while two or more are held, overflow with **Delete contact**
+contact's own row (the name, with the mark that tells it apart from
+another contact of that name when such a contact exists; never a mark
+for holding several routes), the identity in front as the subtitle
+while two or more are held, overflow with **Delete contact**
 (`DeleteContact`).
 
 - the 96 dp avatar, and **Remove photo** when there is one;
