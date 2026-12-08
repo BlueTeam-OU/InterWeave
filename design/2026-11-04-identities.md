@@ -299,21 +299,25 @@ front, and only that identity admits the peer at the route. So:
   could be false. Opening the contact page while the set is not known
   asks for its read. While no read has answered, nothing stands in the
   words' place. Once the set is unread, one line stands above the
-  first route row, saying why the words are
-  missing, as Peers says it (add-a-peer §5.2): `PeersTrustUnread`, or
-  `PeersTrustNotPermitted` when the read was refused. The line has no
-  Try again: opening the page again reads the set again, and acting on
-  trust is Trust's and Peers', not this page's. It is plain text,
-  read in its place in the reading order and not announced, and holds
-  no focus; when a read answers while the page shows, the words come
-  and the line leaves, and focus stays where it was. With two or more
-  identities held, the set is the identity in front's, named by the
-  page's subtitle. **Alternative named:** no line, the words simply
-  missing. Rejected: the person sees route rows without a trust state
-  and nothing that says whether trust is unknown or absent (a missed
-  state, the visibility-of-status heuristic). (rust-ui-dev-02's
-  QUESTION 01a25464, U3; language-culture confirms that the two Peers
-  texts fit this page or gives its own.)
+  first route row and says why the words are missing:
+  `ContactTrustUnread` (`ContactTrustUnreadAs` with two or more
+  identities held), or `ContactTrustNotPermitted` when the read was
+  refused. These three texts are the Peers texts of add-a-peer §5.2,
+  reworded for this page (§13): "whether each peer is trusted" would
+  suggest that the page lists peers, and this page shows the routes of
+  one contact, each with its PeerId. The line has no Try again: opening
+  the page again reads the set again, and acting on trust is Trust's and
+  Peers', not this page's. It is plain text, read in its place in the
+  reading order and not announced, and holds no focus; when a read
+  answers while the page shows, the trust words appear and the line is
+  no longer shown, and focus stays where it was. With two or more
+  identities held, the set is that of the identity in front, which the
+  page's subtitle names. **Alternative named:** no line, the words
+  simply missing. Rejected: the person sees route rows without a
+  trust state and nothing that says whether trust is unknown or
+  absent (a missed state, the visibility-of-status heuristic).
+  (rust-ui-dev-02's QUESTION 01a25464, U3; the texts are
+  language-culture's, j550.)
 - **The trust step after adding an address** (N9) trusts as the
   identity in front, and its button's label says so (`TrustStepAs`).
 - **Channels**: a channel's publishers are admitted by the device, for
@@ -2106,7 +2110,8 @@ apply, as after a refused Undo (message-swipe §8). Focus: §11, F33.
 keeps a proposal after a refused Accept. Rejected: while the store
 stays degraded, Move pressed again is refused again, and a dialog left
 open reads as a Move still to come; cards §5.2's "When the device
-refuses" closes a refused Remove's dialog first for the same reason.
+refuses" closes the dialog of a refused identity Remove first for the
+same reason.
 (rust-ui-dev-02's QUESTION 01a25464, U2.)
 
 ## 11. Keyboard and focus
@@ -2196,7 +2201,7 @@ can, and the TalkBack rows of §14 are blocked until it does.
 | F30 | Create ends Done with the identity made and not held yet (§6.2) | the title of the screen Done lands on: Your identities with two or more held before, the card editor with one; when the identity is held later, F28 in the card editor, and otherwise focus stays where it was | keyboard, with acceptance 11b's runs |
 | F31 | Make default leaves the identity page's overflow with no item (§6.2's settle, the overflow button's rule) | the page's title; on its Undo, as cards §9 item 1's focus table gives it (the overflow button, back with Make default); on an Undo the device refuses, the page's title, with no button drawn | keyboard, with acceptance 14a and its refused-Undo run |
 | F32 | Create is inert while the form's photo is being prepared, and the preparation ends (§6.2, "A photo still being prepared") | stays where it was throughout: on Create, Create stays focused while inert and after it takes input again; on a photo button, as cards §5.2's photo step gives it | keyboard, with acceptance 11e: focus on Create while the picture is prepared, once to each of its three ends; desktop screen reader: Create read as `IdentityAddPhotoPreparing` while inert |
-| F33 | Move ends with nothing changed: Cancel, Escape or Back in its picker or its confirmation, or Move pressed when what the confirmation said no longer holds (`MoveRouteNotMoved`) (§10, "Move's picker and confirmation"); or a Move or a Remove from this contact that the store refuses (§10, "A Move or a Remove from this contact that the store refuses") | the route's menu button; when that button is no longer drawn (its menu would hold nothing now), the route row's Open conversation; when the route's row is no longer on the page, the page's title | keyboard: Cancel, Escape and, on the Pixel, Back, from the picker and from the confirmation; Move pressed in the confirmation, and Remove from this contact chosen in the route's menu, each with the store degraded before it is pressed: focus on the route's menu button; and three runs in which a contact or a route changes while a dialog shows: one run on a contact with one route whose only eligible target is deleted while the picker is open, then Cancel: focus on the row's Open conversation; one run, on a contact with two routes (so the menu keeps Remove), with the chosen contact deleted while the confirmation shows, then Move: `MoveRouteNotMoved`, focus on the route's menu button, and a desktop screen reader announces `MoveRouteNotMoved`; and one run with the route itself removed from its contact while the confirmation shows, then Move: `MoveRouteNotMoved`, focus on the page's title. **How the change is made while a dialog shows:** the command-line client cannot make it, since it is refused while the graphical client holds the profile's message store (exit 4, `lock` in `apps/human-cli/src/startup.rs`), and Android has no command line. The three runs need a test build's hook that makes the change when the dialog opens. rust-ui-dev-02 holds it (their job j239, on the branch after #857) and proposes `INTERWEAVE_TEST_MOVE_RACE`, read by the desktop's `test-hooks` build once per process: `delete-only-target` deletes the one eligible target when the picker opens, after the picker's list is read (the first run); `delete-chosen` deletes the chosen contact when the confirmation shows (the second run); `remove-route` removes the route from its contact when the confirmation shows (the third run). Each acts through the store, as the command line's `contacts` would. The name is a proposal until the hook is on `main`, where its PR names the final form, and this row then quotes it. Until the hook is on `main`, the three runs are blocked, not failed. They are desktop runs: on the Pixel they stay blocked until an Android form of the hook exists, which rust-ui-dev-02 has said comes later |
+| F33 | Move ends with nothing changed: Cancel, Escape or Back in its picker or its confirmation, or Move pressed when what the confirmation said no longer holds (`MoveRouteNotMoved`) (§10, "Move's picker and confirmation"); or a Move or a Remove from this contact that the store refuses (§10, "A Move or a Remove from this contact that the store refuses") | the route's menu button; when that button is no longer drawn (its menu would hold nothing now), the route row's Open conversation; when the route's row is no longer on the page, the page's title | keyboard: Cancel, Escape and, on the Pixel, Back, from the picker and from the confirmation; Move pressed in the confirmation, and Remove from this contact chosen in the route's menu, each with the store degraded before it is pressed or chosen: focus on the route's menu button; and three runs in which a contact or a route changes while a dialog shows: one run on a contact with one route whose only eligible target is deleted while the picker is open, then Cancel: focus on the row's Open conversation; one run, on a contact with two routes (so the menu keeps Remove), with the chosen contact deleted while the confirmation shows, then Move: `MoveRouteNotMoved`, focus on the route's menu button, and a desktop screen reader announces `MoveRouteNotMoved`; and one run with the route itself removed from its contact while the confirmation shows, then Move: `MoveRouteNotMoved`, focus on the page's title. **How the change is made while a dialog shows:** the command-line client cannot make it, since it is refused while the graphical client holds the profile's message store (exit 4, `lock` in `apps/human-cli/src/startup.rs`), and Android has no command line. The three runs need a test build's hook that makes the change when the dialog opens. rust-ui-dev-02 holds it (their job j239, on the branch after #857) and proposes `INTERWEAVE_TEST_MOVE_RACE`, read by the desktop's `test-hooks` build once per process: `delete-only-target` deletes the one eligible target when the picker opens, after the picker's list is read (the first run); `delete-chosen` deletes the chosen contact when the confirmation shows (the second run); `remove-route` removes the route from its contact when the confirmation shows (the third run). Each acts through the store, as the command line's `contacts` would. The name is a proposal until the hook is on `main`, where its PR names the final form, and this row then quotes it. Until the hook is on `main`, the three runs are blocked, not failed. They are desktop runs: on the Pixel they stay blocked until an Android form of the hook exists, which rust-ui-dev-02 has said comes later |
 
 ## 12. Accessibility beyond focus
 
@@ -2362,6 +2367,8 @@ front.
 | `ConfirmRouteRemovedTrusted` / `ConfirmRouteRemovedTrustedAs` | Conversation removed from {contact}. You still trust {peer}. / Conversation removed from {contact}. {identity} still trusts {peer}. | the same snackbar when, as Remove runs, the identity's trust list was read, it holds {peer}, and no trust change of {peer} is unfinished (§10), with one identity / with two or more | removed, and trust is unchanged; each case one whole template, never a clause added to another |
 | `ChatsLoading` | Loading your conversations | the accessible name of Chats' progress row after a switch (§5.4); never visible text | that the identity's conversations are being read |
 | `ChatsLoadFailed` | Could not load your conversations. | Chats' failure row after a switch (§5.4), before Try again | the conversations could not be read; Try again reads them again |
+| `ContactTrustUnread` / `ContactTrustUnreadAs` | The list of trusted peers could not be read, so this page does not show whether the PeerId of each route is trusted. / The list of peers that {identity} trusts could not be read, so this page does not show whether {identity} trusts the PeerId of each route. | a contact page, above the first route row, while the trust set is unread (§5.1, "The contact page's route rows"); the `As` form with two or more identities held | the trust list could not be read, so no route shows whether its PeerId is trusted; claims nothing changed and no PeerId's trust; offers no Try again |
+| `ContactTrustNotPermitted` | daemon: This app is not allowed to read the list of trusted peers on this transport daemon, so this page does not show whether the PeerId of each route is trusted. / embedded: This app is not allowed to read the list of trusted peers, so this page does not show whether the PeerId of each route is trusted. | a contact page, in place of `ContactTrustUnread` when the read was refused (§5.1); daemon and embedded forms as `PeersTrustNotPermitted` | this app is not allowed to read trust here, so no route shows whether its PeerId is trusted; no Try again |
 
 **Existing trust strings, their form with two or more identities.**
 Each is shown in place of the key it names, with two or more
@@ -2459,11 +2466,12 @@ are on `main` (§1), so no case waits on one.
    On a contact page in front of A, with P a route's PeerId: with A's
    trust read held back by a test seam, the route row shows no trust
    word and no line stands above the rows; with the read made to fail,
-   it shows no trust word, `PeersTrustUnread` stands above the first
-   row, and leaving the page and opening it again with the read
-   allowed shows the row's trust word and no line. A refused read's
-   `PeersTrustNotPermitted` is not run here: no recorded method makes
-   the trust read refused, and it is carried as unchecked by name.
+   it shows no trust word, `ContactTrustUnreadAs` naming A stands above
+   the first row, and leaving the page and opening it again with the
+   read allowed shows the row's trust word and no line. The refused
+   read (`ContactTrustNotPermitted`) is not run here: no recorded method
+   makes the trust read refused, and it is carried as unchecked by
+   name.
 5. An identity's trust rows carry no configuration origin. Needs D2 and
    #553 (§16 Q5).
 6. In front of an identity whose set is empty while the address list is
