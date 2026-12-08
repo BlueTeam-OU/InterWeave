@@ -1276,6 +1276,50 @@ ui_texts! {
     /// held: `{identity}` the identity in front.
     // PLACEHOLDER (en)
     ConfirmRouteRemovedTrustedAs => "Conversation removed from {contact}. {identity} still trusts {peer}.",
+    /// The route menu's first item: move this one route to another
+    /// contact of the identity (contact-cards design section 6.3,
+    /// identities design section 10).
+    // PLACEHOLDER (en)
+    MoveRoute => "Move to another contact",
+    /// Move's picker, its title: what the person picks a contact for
+    /// (contact-cards design section 10).
+    // PLACEHOLDER (en)
+    MoveRoutePickerTitle => "Choose a contact for this conversation",
+    /// Move's picker, under its title and above the rows, when a contact
+    /// was left out for holding a route of this `PeerId` (identities
+    /// design section 10).
+    // PLACEHOLDER (en)
+    MoveRouteNoneSameDevice => "Contacts that already have a conversation with this conversation's device are not listed. A contact can have only one conversation with each device.",
+    /// Move's confirmation, with one identity held: `{name}` the contact
+    /// the route is under, `{other}` the chosen one, `{peer}` the route's
+    /// short `PeerId`; says one conversation moves and trust does not
+    /// follow (contact-cards design section 10).
+    // PLACEHOLDER (en)
+    MoveRouteConfirm => "Move this conversation from {name} to {other}? Moving does not change whether you trust {peer}.",
+    /// [`UiText::MoveRouteConfirm`] with two or more identities held:
+    /// `{identity}` the identity in front (identities design section 13).
+    // PLACEHOLDER (en)
+    MoveRouteConfirmAs => "Move this conversation from {name} to {other}? Moving does not change whether {identity} trusts {peer}.",
+    /// Added to Move's confirmation when the route is all `{name}` has:
+    /// moving it deletes the contact.
+    // PLACEHOLDER (en)
+    MoveRouteLast => "{name} has no other conversations, so moving this one deletes the contact {name}.",
+    /// Move's confirmation, its primary button.
+    // PLACEHOLDER (en)
+    Move => "Move",
+    /// SNACKBAR, with Undo, after a Move: `{other}` the contact the route
+    /// moved to.
+    // PLACEHOLDER (en)
+    ConfirmRouteMoved => "Conversation moved to {other}",
+    /// SNACKBAR, with no Undo, when Move was pressed and what its
+    /// confirmation said no longer held: nothing moved, and the text
+    /// names neither contact (identities design section 13).
+    // PLACEHOLDER (en)
+    MoveRouteNotMoved => "Could not move this conversation, because your contacts changed while you were choosing.",
+    /// A contact's row, with two or more routes: `{n}` their number
+    /// (contact-cards design section 10).
+    // PLACEHOLDER (en)
+    ContactRoutes => "{n} conversations",
     /// A contact's page and the own card: remove the photo.
     // PLACEHOLDER (en)
     RemovePhoto => "Remove photo",
@@ -3174,6 +3218,7 @@ mod tests {
             ("contact", "Ada"),
             ("date", "24 October 2026"),
             ("title", "Ada"),
+            ("other", "Bea"),
             ("routetitle", "…abcd1234 / human"),
             ("old", "0123456789abcdef"),
             ("new", "fedcba9876543210"),

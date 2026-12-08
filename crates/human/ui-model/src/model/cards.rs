@@ -430,6 +430,24 @@ impl RouteActions {
     }
 }
 
+/// Why the command line's Move of a route is refused, nothing sent
+/// ([`UiModel::move_route_now`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MoveRefusal {
+    /// No contact of the identity in front has the source's id.
+    NoSuchContact,
+    /// The source holds no such route.
+    NotInSource,
+    /// The source is the target.
+    SameContact,
+    /// No contact of the identity in front has the target's id: another
+    /// identity's contact is never one (ADR-0061 decision 4).
+    NoSuchTarget,
+    /// The target holds a route of the route's `PeerId` already: a
+    /// contact holds one route per `PeerId`.
+    PeerHeld,
+}
+
 /// One route of a contact, for its page.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RouteView {
@@ -1389,6 +1407,46 @@ impl UiModel {
             move_: false,
             remove: self.delete_route(contact_id, peer, endpoint).is_some(),
         }
+    }
+
+    /// The command line's Move of a route (architect-cto's ruling M3: at
+    /// once, with no confirmation): the intent, or why it is refused,
+    /// judged on the contacts the model holds. The intent says nothing
+    /// was told (`said_last: None`), and the store checks the rest again
+    /// in the transaction that moves
+    /// (`the_command_lines_move_is_refused_for_each_reason_before_anything_is_sent`).
+    ///
+    /// # Errors
+    /// The [`MoveRefusal`] that stops it.
+    pub fn move_route_now(
+        &self,
+        source: &str,
+        peer: &TransportIdentity,
+        endpoint: &EndpointId,
+        target: &str,
+    ) -> Result<Intent, MoveRefusal> {
+        let from = self.contact(source).ok_or(MoveRefusal::NoSuchContact)?;
+        if !from
+            .routes
+            .iter()
+            .any(|r| &r.peer == peer && &r.endpoint == endpoint)
+        {
+            return Err(MoveRefusal::NotInSource);
+        }
+        if source == target {
+            return Err(MoveRefusal::SameContact);
+        }
+        let to = self.contact(target).ok_or(MoveRefusal::NoSuchTarget)?;
+        if to.routes.iter().any(|r| &r.peer == peer) {
+            return Err(MoveRefusal::PeerHeld);
+        }
+        Ok(Intent::MoveRoute {
+            source: source.to_owned(),
+            peer: peer.clone(),
+            endpoint: endpoint.clone(),
+            target: target.to_owned(),
+            said_last: None,
+        })
     }
 
     /// A route's trust, from its `PeerId`'s alone (contact-cards design
@@ -2568,6 +2626,233 @@ mod tests {
         );
 
         model.route_removed("c1".to_owned(), peer(P), endpoint("human"), 2);
+        model.contact_undo_withdrawn(2);
+        assert!(model.snackbar().is_none());
+        assert_eq!(model.take_released().contacts, vec![2]);
+        assert_eq!(
+            model.undo_closed().map(|u| u.focus.clone()),
+            Some(FocusTarget::CardsTitle)
+        );
+    }
+
+    const R: &str = "12D3KooWRBy97UB99e3J6hiPesre1MZeuNQvfan4gBziswrRJsNK";
+
+    /// A contact `id` named `name` holding the routes `(p, e)`.
+    fn contact_with(id: &str, name: &str, routes: &[(&str, &str)]) -> ContactView {
+        ContactView {
+            routes: routes
+                .iter()
+                .map(|(p, e)| RouteView {
+                    peer: peer(p),
+                    endpoint: endpoint(e),
+                    fingerprint: None,
+                })
+                .collect(),
+            ..contact(id, name, P)
+        }
+    }
+
+    /// Architect-cto's ruling M3: the command line's Move runs at once
+    /// and is refused, nothing sent, when the source does not hold the
+    /// route, the target is the source, is no contact of the identity in
+    /// front, or holds a route of the `PeerId`. Mutation: the target's
+    /// `PeerId` check dropped.
+    #[test]
+    fn the_command_lines_move_is_refused_for_each_reason_before_anything_is_sent() {
+        use super::MoveRefusal;
+        let mut model = UiModel::new();
+        model.contacts_listed(vec![
+            contact_with("c1", "Ada", &[(P, "human"), (Q, "human")]),
+            contact_with("c2", "Bea", &[(R, "human")]),
+            contact_with("c3", "Cee", &[(Q, "other")]),
+        ]);
+        let human = endpoint("human");
+        let now = |s: &str, p: &str, t: &str| model.move_route_now(s, &peer(p), &human, t);
+        assert_eq!(
+            now("c1", Q, "c2"),
+            Ok(Intent::MoveRoute {
+                source: "c1".to_owned(),
+                peer: peer(Q),
+                endpoint: human.clone(),
+                target: "c2".to_owned(),
+                said_last: None,
+            })
+        );
+        assert!(now("c1", P, "c3").is_ok(), "Cee holds Q, not P");
+        assert_eq!(now("c9", Q, "c2"), Err(MoveRefusal::NoSuchContact));
+        assert_eq!(now("c2", Q, "c1"), Err(MoveRefusal::NotInSource));
+        assert_eq!(now("c1", Q, "c1"), Err(MoveRefusal::SameContact));
+        assert_eq!(
+            now("c1", Q, "c9"),
+            Err(MoveRefusal::NoSuchTarget),
+            "another identity's contact is none the model holds"
+        );
+        assert_eq!(now("c1", Q, "c3"), Err(MoveRefusal::PeerHeld));
+    }
+
+    /// Contact-cards design section 6.3: `ConfirmRouteMoved` names the
+    /// target as it was when the snackbar opened, offers Undo on the card
+    /// pages, sends focus to the target's page title (F20), and its Undo,
+    /// done, to the moved route's row on the source's page (section 9).
+    /// Mutation: a restored Move's focus sent to the page title.
+    #[test]
+    fn a_moves_snackbar_names_its_target_and_its_undo_returns_focus_to_the_route() {
+        let mut model = UiModel::new();
+        model.contacts_listed(vec![
+            contact_with("c1", "Ada", &[(P, "human"), (Q, "human")]),
+            contact_with("c2", "Bea", &[(R, "human")]),
+        ]);
+        model.route_moved("c1".to_owned(), "c2", peer(Q), endpoint("human"), 4);
+        let snack = model.snackbar().expect("up");
+        assert_eq!(snack.confirms, Confirmation::RouteMoved);
+        assert!(snack.undo);
+        assert_eq!(snack.contact.as_deref(), Some("c1"), "on the card pages");
+        assert_eq!(
+            snack.said.as_ref().map(crate::Said::english),
+            Some(crate::labels::fill(
+                placeholder_en::text(UiText::ConfirmRouteMoved),
+                &[("other", &crate::labels::isolated("Bea"))]
+            ))
+        );
+        assert_eq!(
+            model.outcome().and_then(|o| o.focus.clone()),
+            Some(FocusTarget::ContactPage("c2".to_owned())),
+            "F20"
+        );
+        // Renamed while it shows: it says what it said.
+        model.contacts_listed(vec![
+            contact_with("c1", "Ada", &[(P, "human")]),
+            contact_with("c2", "Beatrice", &[(R, "human"), (Q, "human")]),
+        ]);
+        assert_eq!(model.snackbar().expect("up").said, snack.said);
+
+        let undo = model.undo(snack.id).expect("raised");
+        assert_eq!(
+            undo,
+            Intent::UndoContact {
+                contact_id: "c1".to_owned(),
+                change: super::super::swipe::ContactChange::RouteMoved,
+                hold: 4,
+            }
+        );
+        model.contact_restored("c1", super::super::swipe::ContactChange::RouteMoved);
+        let outcome = model.outcome().expect("restored");
+        assert_eq!(outcome.announce, Some(crate::Announce::Restored));
+        assert_eq!(
+            outcome.focus,
+            Some(FocusTarget::RouteOpen {
+                contact_id: "c1".to_owned(),
+                peer: peer(Q),
+                endpoint: endpoint("human"),
+            })
+        );
+    }
+
+    /// Identities design section 10: `MoveRouteNotMoved` opens on the card
+    /// pages with no Undo, is announced, and sends focus as F33 gives it on
+    /// the contacts as they are now: the route's menu button, its Open
+    /// conversation when the menu would hold nothing, the page's title
+    /// when the route left the contact. Mutation: the snackbar opened with
+    /// no contact, so it shows off the card pages.
+    #[test]
+    fn a_move_not_moved_shows_its_snackbar_on_the_card_pages_with_no_undo() {
+        let mut model = UiModel::new();
+        let human = endpoint("human");
+        let route = |p: &str| (peer(p), endpoint("human"));
+        model.contacts_listed(vec![contact_with(
+            "c1",
+            "Ada",
+            &[(P, "human"), (Q, "human")],
+        )]);
+        model.route_not_moved("c1", &peer(Q), &human);
+        let snack = model.snackbar().expect("up");
+        assert_eq!(snack.confirms, Confirmation::RouteNotMoved);
+        assert!(!snack.undo, "nothing moved");
+        assert_eq!(snack.contact.as_deref(), Some("c1"), "on the card pages");
+        let outcome = model.outcome().expect("said");
+        assert_eq!(
+            outcome.announce,
+            Some(crate::Announce::Confirmed(Confirmation::RouteNotMoved))
+        );
+        let (p, e) = route(Q);
+        assert_eq!(
+            outcome.focus,
+            Some(FocusTarget::RouteMenu {
+                contact_id: "c1".to_owned(),
+                peer: p,
+                endpoint: e,
+            })
+        );
+
+        model.contacts_listed(vec![contact_with("c1", "Ada", &[(P, "human")])]);
+        model.route_not_moved("c1", &peer(P), &human);
+        let (p, e) = route(P);
+        assert_eq!(
+            model.outcome().and_then(|o| o.focus.clone()),
+            Some(FocusTarget::RouteOpen {
+                contact_id: "c1".to_owned(),
+                peer: p,
+                endpoint: e,
+            }),
+            "the menu would hold nothing"
+        );
+        model.route_not_moved("c1", &peer(Q), &human);
+        assert_eq!(
+            model.outcome().and_then(|o| o.focus.clone()),
+            Some(FocusTarget::CardsTitle),
+            "the route left the contact"
+        );
+    }
+
+    /// Identities design section 10, "A Move or a Remove from this contact
+    /// that the store refuses": nothing changed, so no snackbar opens --
+    /// not `ConfirmRouteMoved`, not `MoveRouteNotMoved` -- and focus goes as
+    /// F33 gives it. Mutation: the refused Move not answered by the route's
+    /// F33 arm (no focus set).
+    #[test]
+    fn a_move_the_store_refuses_opens_no_snackbar_and_sends_focus_as_f33() {
+        let mut model = UiModel::new();
+        model.contacts_listed(vec![
+            contact_with("c1", "Ada", &[(P, "human"), (Q, "human")]),
+            contact_with("c2", "Bea", &[(R, "human")]),
+        ]);
+        let intent = model
+            .move_route_now("c1", &peer(Q), &endpoint("human"), "c2")
+            .expect("offered");
+        model.intent_refused(&intent);
+        assert!(model.snackbar().is_none());
+        assert_eq!(
+            model.outcome().and_then(|o| o.focus.clone()),
+            Some(FocusTarget::RouteMenu {
+                contact_id: "c1".to_owned(),
+                peer: peer(Q),
+                endpoint: endpoint("human"),
+            })
+        );
+    }
+
+    /// Identities design section 11, F16: a Move's Undo refused when
+    /// pressed, or withdrawn while it shows, sends focus to the title of
+    /// the card page shown and lets go of its hold. Mutation:
+    /// `contact_closed_focus` sending a Move's to the source's page.
+    #[test]
+    fn a_moves_undo_refused_or_withdrawn_sends_focus_to_the_page_title() {
+        let mut model = UiModel::new();
+        model.contacts_listed(vec![
+            contact_with("c1", "Ada", &[(P, "human"), (Q, "human")]),
+            contact_with("c2", "Bea", &[(R, "human")]),
+        ]);
+        model.route_moved("c1".to_owned(), "c2", peer(Q), endpoint("human"), 1);
+        let id = model.snackbar().expect("up").id;
+        let undo = model.undo(id).expect("raised");
+        model.intent_refused(&undo);
+        assert_eq!(model.take_released().contacts, vec![1]);
+        assert_eq!(
+            model.outcome().and_then(|o| o.focus.clone()),
+            Some(FocusTarget::CardsTitle)
+        );
+
+        model.route_moved("c1".to_owned(), "c2", peer(Q), endpoint("human"), 2);
         model.contact_undo_withdrawn(2);
         assert!(model.snackbar().is_none());
         assert_eq!(model.take_released().contacts, vec![2]);

@@ -600,6 +600,25 @@ pub enum Intent {
         /// The route's `EndpointId`.
         endpoint: EndpointId,
     },
+    /// Move one route of a contact to another contact of the identity,
+    /// deleting the source when the route is its last (contact-cards
+    /// design section 6.3). The store checks every condition in the
+    /// transaction that moves and refuses, writing nothing, when one no
+    /// longer holds; `said_last` is what the person was told, `None` for
+    /// the command line, which tells nothing first
+    /// ([`UiModel::move_route_now`]).
+    MoveRoute {
+        /// The contact the route is under.
+        source: String,
+        /// The route's `PeerId`.
+        peer: TransportIdentity,
+        /// The route's `EndpointId`.
+        endpoint: EndpointId,
+        /// The contact it moves to.
+        target: String,
+        /// Whether the person was told the Move deletes `source`.
+        said_last: Option<bool>,
+    },
     /// Read the addresses this device holds for reaching peers (ADR-0062):
     /// Peers opened, the app started, or a change's list was not read
     /// back.

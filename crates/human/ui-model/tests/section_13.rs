@@ -105,9 +105,11 @@ fn reaches_trust_admin_or_recovery(intent: &Intent) -> bool {
         // Deleting a contact removes what the person accepted about
         // someone; the trust allowlist is not the contacts, and stays.
         | Intent::DeleteContact { .. }
-        // So does deleting one of its routes, and writing back a deleted
-        // contact or a removed photo: contacts, never trust.
+        // So does deleting one of its routes, moving one to another
+        // contact (trust is the route's, and does not follow), and writing
+        // back a deleted contact or a removed photo: contacts, never trust.
         | Intent::DeleteRoute { .. }
+        | Intent::MoveRoute { .. }
         | Intent::UndoContact { .. }
         // OK on the migration notice deletes one content-free row of
         // counts: no trust, no route.
