@@ -1996,17 +1996,18 @@ blocked.
     the device's remove after the rows are deleted (ruling 1) shows
     the result instead: the switch to the new identity, `KeyReplaced`
     focused and the list, then the snackbar
-    `IdentityRemoveUnfinishedRows` naming the old identity. In this
-    run the old identity was added as "Anna Rossi", so its alias is
-    `anna-rossi`, which is not the same name by cards §5.4.1. The new
-    identity has the old card's name, so both `KeyReplaced` and the
-    snackbar show the old identity as `IdentityNameTwin` with "Anna
-    Rossi" as its `{name}`, never `anna-rossi`, and the second line of
-    the old identity's row in Your identities as its `{short}`; no
+    `IdentityRemoveUnfinishedRows` naming the old identity; no
     `KeyReplaceUnfinished`, no Finish replacing and no record; the old
     identity listed with `IdentityPartlyRemoved`, its page offering
     Remove and no Replace; and Remove there, with the seam lifted,
-    ends done.
+    ends done. In the run where the device's remove is refused, the
+    old identity was added as "Anna Rossi", so its alias is
+    `anna-rossi`. By cards §5.4.1's rule, `anna-rossi` and "Anna Rossi"
+    are not the same name. The new identity has the old card's name,
+    so `KeyReplaced` and the snackbar both show the old identity as
+    `IdentityNameTwin`: the `{name}` is "Anna Rossi" (never
+    `anna-rossi`), and the `{short}` is the second line of the old
+    identity's row in Your identities.
     The default is read when step 4 runs, not when Replace is
     confirmed (§5.3 step 4). Two more runs test this, cut before the
     write of the list, on an added identity, with the old identity on

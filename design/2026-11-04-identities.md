@@ -517,19 +517,21 @@ Cards §5.1 stands, with these changes:
   the other identity is not the page's identity. Where the names differ,
   each identity is shown by its name alone, as above.
   The names compared are the ones held when the line is drawn; a line
-  drawn again after a rename compares again. Two lines compare a
-  different name for the old identity of a replacement, on the new
-  identity's page, when they are drawn after step 5 deleted the old
-  identity's card: `KeyReplaced` and `IdentityRemoveUnfinishedRows`
-  (2026-12-07, j267; 2026-12-08, j276). By then the old identity's
-  card is gone, so the old identity's row in Your identities names it
-  by its alias (the bullet "The row's second line", above). For the
-  old identity, each of these lines compares the name read from the
-  old identity's card just before step 5 deleted the card
-  (identity-key §5.3; `KeyReplaced`'s {old} is that session's,
-  identity-key §12, "Q-link"), and shows that name too. Each compares
-  that name with the new identity's card name at the moment the line
-  is drawn.
+  drawn again after a rename compares again. For the old identity of a
+  replacement, two lines, `KeyReplaced` and
+  `IdentityRemoveUnfinishedRows`, compare a name other than the one
+  held, when they are drawn on the new identity's page after step 5
+  deleted the old identity's card (2026-12-07, j267; 2026-12-08,
+  j276). By then the
+  old identity's card is gone, so the old identity's row in Your
+  identities names it by its alias (the bullet "The row's second
+  line", above). For the old identity, each of these lines compares
+  the name read from the old identity's card just before step 5
+  deleted the card (identity-key §5.3), and also shows that name. In
+  `KeyReplaced`, that name is {old}. It exists only in the session
+  that made the replacement and is not stored (identity-key §12,
+  "Q-link"). Each line compares that name with the new identity's
+  card name at the moment the line is drawn.
   The alias need not match the new identity's card name, so a
   comparison by the alias could leave the person reading "Could not
   finish removing Ada" on the page of the new identity, also named
