@@ -1968,13 +1968,17 @@ describe their purpose).
 **Move's picker and confirmation** (cards §6.3 says when Move is
 offered and what it does):
 
-- **The picker's rows** are the eligible contacts, each drawn as the
-  Contacts list draws its row (cards §6.2): the avatar, the title, in
+- **The picker's rows** are the eligible contacts, each drawn as
+  cards §6.2 gives the Contacts list's row: the avatar, the title, in
   `ContactTitleTwin`'s form when another contact of the identity in
-  front shares the name (cards §6.1, so two contacts of one name are
-  told apart here as they are there), and `ContactRoutes` when the
-  contact holds two or more routes; in the list's order. A row's
-  accessible name is its title, then `ContactRoutes` when shown.
+  front shares the name (cards §6.1, its rule for a contact with two or
+  more routes included, so two contacts of one name are told apart
+  here as they are there), and `ContactRoutes` when the contact holds
+  two or more routes; in the list's order (cards §6.2). The rows follow
+  those sections and not a build's list where the two differ: a list
+  drawn without the twin title or `ContactRoutes` is that build's gap,
+  and the picker does not copy it. A row's accessible name is its
+  title, then `ContactRoutes` when shown.
 - **Choosing a row** (tap, click, Enter or Space) replaces the picker
   with the confirmation, `MoveRouteConfirm`; nothing has moved yet.
   The rows carry no radio mark, since no second press follows them in
@@ -2951,7 +2955,9 @@ are on `main` (§1), so no case waits on one.
     On a contact with two routes on two PeerIds, the two menu buttons'
     accessible names differ, each naming its row's text. Move's picker:
     with two eligible contacts named "Ana" on two PeerIds, the rows read
-    `{name} ({peer})` with different PeerIds, as the Contacts list does;
+    `{name} ({peer})` with different PeerIds, as cards §6.1 gives a
+    Contacts row; when one of them holds two routes, its `{peer}` is
+    that of its first route in cards §6.2's order;
     with a contact left out for holding the route's PeerId,
     `MoveRouteNoneSameDevice` stands above the first row, and with none
     left out it is absent; choosing a row opens the confirmation and
