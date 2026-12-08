@@ -331,6 +331,9 @@ fn confirmation_words(confirms: Confirmation) -> &'static str {
         // Its words are its snackbar's, filled as it opened; a route's
         // removal opened without them names no contact.
         Confirmation::RouteRemoved { .. } => placeholder_en::text(UiText::RemoveRoute),
+        // The same for a Move's, which names its target.
+        Confirmation::RouteMoved => placeholder_en::text(UiText::MoveRoute),
+        Confirmation::RouteNotMoved => placeholder_en::text(UiText::MoveRouteNotMoved),
     }
 }
 

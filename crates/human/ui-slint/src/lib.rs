@@ -6194,7 +6194,8 @@ fn action_text(intent: &Intent) -> Option<&'static str> {
         | Intent::RenameContact { .. }
         | Intent::SetContactPhoto { .. }
         | Intent::DeleteContact { .. }
-        | Intent::DeleteRoute { .. } => return None,
+        | Intent::DeleteRoute { .. }
+        | Intent::MoveRoute { .. } => return None,
     };
     Some(placeholder_en::text(text))
 }
