@@ -3041,7 +3041,11 @@ struct UndoneAnswer {
 /// - Withheld, `Ok(None)`, when the store wrote nothing because the
 ///   contact the Accept created holds a route that Accept did not write
 ///   (architect-cto's ruling M5): the Accept stands and no proposal
-///   returns (`an_accepts_undo_on_a_contact_that_gained_a_route_is_answered_as_withdrawn`).
+///   returns (`an_accepts_undo_on_a_contact_that_gained_a_route_is_answered_as_withdrawn`);
+///   or because the contact the Accept updated no longer holds the route
+///   whose first key that Accept recorded (a Move took it), the same
+///   answer (the store's
+///   `an_accepts_undo_is_withheld_once_a_move_took_its_route_to_another_contact`).
 fn undo_answer<S: CardStore>(
     store: &mut S,
     answer: UndoneAnswer,
