@@ -1299,9 +1299,9 @@ impl UiModel {
     /// contact held, or the route a Remove took, came under a contact,
     /// which would put one route under two (contact-cards design section
     /// 6.3, identities design section 10); a card on a moved route was
-    /// accepted, whose write no Move undo can tell apart; an Accept's
-    /// created contact holds a route that Accept did not write. Its
-    /// snackbar closes, as by its timeout.
+    /// accepted, whose write no Move undo can tell apart. Its snackbar
+    /// closes, as by its timeout. An Accept's Undo that the store withholds
+    /// is answered as a failed `UndoCard` instead.
     pub fn contact_undo_withdrawn(&mut self, hold: u64) {
         let offered = self
             .swipe
