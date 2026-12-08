@@ -10531,13 +10531,22 @@ pull request held no comment when this note was read.
   `a_moves_undo_is_refused_once_what_it_needs_has_changed`; all in
   `crates/human/store/tests/contacts.rs`).
 - **An Accept's Undo** answers `Undone`, `Gone` or `Withheld`
-  (`undo_accept_outcome`). `Withheld` is the case Move makes possible:
-  the contact the Accept created holds a route the Accept did not
-  write, so nothing is deleted and the caller answers the Undo as
-  withdrawn (`an_accepts_undo_never_deletes_a_route_the_accept_did_not_write`
+  (`undo_accept_outcome`). `Withheld` is the two cases Move makes
+  possible, and in both the store writes nothing and the caller
+  answers the Undo as withdrawn. In the first, the contact the Accept
+  created holds a route the Accept did not write, so nothing is
+  deleted (`an_accepts_undo_never_deletes_a_route_the_accept_did_not_write`
   at the store, the layer that deletes;
   `an_accepts_undo_on_a_contact_that_gained_a_route_is_answered_as_withdrawn`,
-  `crates/human/app-core/tests/cards.rs`).
+  `crates/human/app-core/tests/cards.rs`). In the second, the Accept
+  updated a contact and recorded its route's first key, and a Move
+  then took that route to another contact, where the Undo cannot take
+  the key back
+  (`an_accepts_undo_is_withheld_once_a_move_took_its_route_to_another_contact`).
+  An Accept that found the key already recorded wrote nothing to the
+  route, so its Undo is still `Undone` after such a Move
+  (`an_accepts_undo_of_a_recorded_key_commits_once_a_move_took_its_route`;
+  both in `crates/human/store/tests/contacts.rs`).
 - **The model and the facade.** A contact page's route row says its
   PeerId's trust, and only from a trust list the daemon gave; while
   that list is unread one line above the rows says so
