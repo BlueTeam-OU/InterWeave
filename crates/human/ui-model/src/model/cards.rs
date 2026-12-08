@@ -1793,6 +1793,126 @@ mod tests {
         assert_eq!(model.title(&direct(Q, "human")), "Max", "the control");
     }
 
+    /// `contact()` with a route on each of `peers`.
+    fn contact_on(id: &str, name: &str, peers: &[&str]) -> ContactView {
+        ContactView {
+            routes: peers
+                .iter()
+                .map(|p| RouteView {
+                    peer: peer(p),
+                    endpoint: endpoint("human"),
+                    fingerprint: None,
+                })
+                .collect(),
+            ..contact(id, name, P)
+        }
+    }
+
+    /// `ContactTitle` filled with `name` and the short form of `p`.
+    fn marked(name: &str, p: &str) -> String {
+        crate::labels::fill(
+            placeholder_en::text(UiText::ContactTitle),
+            &[("name", name), ("peer", &crate::labels::short_peer(p))],
+        )
+    }
+
+    /// A message received on `p`, so the list holds its conversation.
+    fn received_on(model: &mut UiModel, n: i64, p: &str) {
+        model.unread_listed(vec![crate::ListedInbound {
+            row: row(n),
+            origin: interweave_human_client_api::Origin::Direct {
+                peer: peer(p),
+                endpoint: endpoint("human"),
+            },
+            envelope: interweave_human_chat_protocol::HumanChatV2 {
+                v: 2,
+                kind: interweave_human_chat_protocol::MessageKind::Text,
+                app_message_id: format!("{n:032x}"),
+                text: "hello".to_owned(),
+                reply_to: None,
+                sent_at_ms: None,
+                from_endpoint: None,
+            },
+            received_at: u64::try_from(n).expect("small"),
+        }]);
+    }
+
+    /// `human-client-ui.md` §13 (A 2026-12-05): a contact holding two
+    /// routes titles each conversation with the name and that route's
+    /// short `PeerId`, in the title, the drawn title and the list's
+    /// summary alike. Mutation: `>= 2` read as `> 2`.
+    #[test]
+    fn a_contact_with_two_routes_titles_each_conversation_with_its_short_peer_id() {
+        let mut model = UiModel::new();
+        received_on(&mut model, 1, P);
+        received_on(&mut model, 2, Q);
+        model.contacts_listed(vec![contact_on("c1", "Ada", &[P, Q])]);
+        for p in [P, Q] {
+            assert_eq!(model.title(&direct(p, "human")), marked("Ada", p));
+            assert_eq!(
+                model.drawn_title(&direct(p, "human")),
+                marked(&crate::labels::isolated("Ada"), p)
+            );
+        }
+        assert_ne!(
+            model.title(&direct(P, "human")),
+            model.title(&direct(Q, "human"))
+        );
+        let mut summaries: Vec<(String, String)> = model
+            .conversations()
+            .into_iter()
+            .map(|s| (s.title, s.drawn_title))
+            .collect();
+        summaries.sort();
+        let mut expected: Vec<(String, String)> = [P, Q]
+            .iter()
+            .map(|p| (marked("Ada", p), marked(&crate::labels::isolated("Ada"), p)))
+            .collect();
+        expected.sort();
+        assert_eq!(summaries, expected, "the list's rows say the same");
+    }
+
+    /// A contact back to one route (Remove from this contact, or a Move
+    /// away) is titled by its name alone again.
+    #[test]
+    fn a_contact_back_to_one_route_is_titled_by_its_name_alone() {
+        let mut model = UiModel::new();
+        model.contacts_listed(vec![contact_on("c1", "Ada", &[P, Q])]);
+        assert_eq!(model.title(&direct(P, "human")), marked("Ada", P));
+        model.contacts_listed(vec![contact_on("c1", "Ada", &[P])]);
+        assert_eq!(model.title(&direct(P, "human")), "Ada");
+        assert_eq!(model.title(&direct(Q, "human")), short_title(Q));
+    }
+
+    /// The untitled form of a conversation on `p` with no contact.
+    fn short_title(p: &str) -> String {
+        UiModel::new().title(&direct(p, "human"))
+    }
+
+    /// `human-client-ui.md` §13: where a two-route contact's name is
+    /// shared too, the one `PeerId` mark stands once, never twice.
+    /// Mutation: the shared-name mark and the route mark applied one
+    /// after the other.
+    #[test]
+    fn a_two_route_contact_whose_name_is_shared_carries_its_peer_id_once() {
+        const R: &str = "12D3KooW9tHTtS3inCZiYykw4u5G4frbjVFqhkmJX12gSNCVeH3e";
+        let mut model = UiModel::new();
+        model.contacts_listed(vec![
+            contact_on("c1", "Ada", &[P, Q]),
+            contact_on("c2", "Ada", &[R]),
+        ]);
+        for p in [P, Q] {
+            let title = model.title(&direct(p, "human"));
+            assert_eq!(title, marked("Ada", p));
+            assert_eq!(
+                title.matches(&crate::labels::short_peer(p)).count(),
+                1,
+                "{title}"
+            );
+        }
+        assert_eq!(model.title(&direct(R, "human")), marked("Ada", R));
+    }
+
     #[test]
     fn a_route_is_deleted_only_while_its_contact_holds_another() {
         let route = |p: &str| RouteView {

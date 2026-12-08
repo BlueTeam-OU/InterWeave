@@ -1571,8 +1571,15 @@ impl UiModel {
     /// The title, its contact's name once the route belongs to one (plan
     /// §29 step 2, `human-client-ui.md` §4), with the short `PeerId` beside
     /// it when another contact's name is the same by the same-name rule
-    /// (contact-cards design 5.4.1), a lookalike included; else as before. `isolate`
-    /// wraps the name for a view that draws it in other text.
+    /// (contact-cards design 5.4.1), a lookalike included, or when the
+    /// contact holds two or more routes (`human-client-ui.md` §13, A
+    /// 2026-12-05: a contact holds one route per `PeerId`, so the `PeerId`
+    /// tells its routes apart); else as before. Both reasons give the one
+    /// mark, once
+    /// (`a_two_route_contact_whose_name_is_shared_carries_its_peer_id_once`).
+    /// The same-`PeerId` twin's route mark (`ContactTitleTwinBoth`) is not
+    /// built: architect-cto's ruling of 2026-12-08 on the Move plan's Q1.
+    /// `isolate` wraps the name for a view that draws it in other text.
     fn contact_title(
         &self,
         key: &ConversationKey,
@@ -1589,9 +1596,10 @@ impl UiModel {
         } = key
             && let Some(contact) = self.cards.contact_for(peer, at)
         {
-            if self
-                .cards
-                .name_is_shared(&contact.contact_id, &contact.name)
+            if contact.routes.len() >= 2
+                || self
+                    .cards
+                    .name_is_shared(&contact.contact_id, &contact.name)
             {
                 return fill(
                     placeholder_en::text(UiText::ContactTitle),

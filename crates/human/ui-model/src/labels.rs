@@ -936,9 +936,11 @@ ui_texts! {
     /// R and K after a discard that failed.
     StoreDiscardFailed => "The stored data could not be deleted. Try again.",
     /// A conversation's title once its route belongs to a contact who
-    /// shares a name with another: `{name}` is the contact's name as the
-    /// person accepted or edited it, `{peer}` the short `PeerId` that tells
-    /// the two apart (human-client-ui.md §13). Plain text, never markdown.
+    /// shares a name with another, or who holds two or more routes:
+    /// `{name}` is the contact's name as the person accepted or edited it,
+    /// `{peer}` the route's short `PeerId`, which tells the two contacts,
+    /// or the contact's routes, apart (human-client-ui.md §13). Plain
+    /// text, never markdown.
     ContactTitle => "{name} ({peer})",
     /// CARD PROPOSAL, in a conversation, before Accept: what the
     /// counterparty says about themselves. `{name}` is the card's name and
