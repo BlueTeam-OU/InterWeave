@@ -1661,6 +1661,26 @@ none is specified here (§11).
   So `ContactTitleTwin` is "{name} ({peer})", "{name} ({route})" or
   `ContactTitleTwinBoth` "{name} ({peer}, {route})", and no two titles
   are one line twice. Never told apart by colour alone.
+- **A contact with two or more routes** (after a Move, §6.3), on a
+  contact's own row (the Contacts list, Move's picker), is told apart
+  by its first route in §6.2's order, the route it sorts by: `{peer}`
+  and `{route}` are that route's, and another contact of that name is
+  on **the same PeerId** when it holds any route of that route's
+  PeerId, and on **another PeerId** otherwise. With one route each,
+  this is the rule above unchanged. No two titles become one line: two
+  titles of the short form `{peer}` would need two contacts whose first
+  routes share a PeerId, and then each holds a route of the other's
+  PeerId, so neither takes that form; two of the form `{route}` need
+  each contact to hold a route of the other's first PeerId, and since
+  a first route is the smallest, both first routes are then on one
+  PeerId, and two routes of one PeerId differ in their label. Without
+  a same-name contact, the row is the bare name, never marked for
+  holding several routes (`human-client-ui.md` §13, A 2026-12-05);
+  its conversations' titles are that section's, each with its own
+  route's short PeerId. **Alternative named:** the PeerId of every
+  route the contact holds. Rejected: a row grows with each device and
+  the one mark needed to tell two contacts apart is lost among them.
+  (rust-ui-dev-02's QUESTION 01a25464, U1.)
 - **Long names**: one line, ellipsised at the end (the logical end, so
   RTL ellipsises on the left); the full name is in the accessible label
   and on Details.
