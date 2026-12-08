@@ -2001,9 +2001,10 @@ blocked.
     identity listed with `IdentityPartlyRemoved`, its page offering
     Remove and no Replace; and Remove there, with the seam lifted,
     ends done. In the run where the device's remove is refused, the
-    old identity was added with the Name "Anna Rossi" and no Family
-    name, so its alias is `anna-rossi`. By cards §5.4.1's rule, `anna-rossi` and "Anna Rossi"
-    are not the same name. The new identity has the old card's name,
+    old identity was added with "Anna Rossi" in the Name field and
+    the Family name field empty, so its alias is `anna-rossi`. By
+    cards §5.4.1's rule, `anna-rossi` and "Anna Rossi" are not the
+    same name. The new identity has the old card's name,
     so `KeyReplaced` and the snackbar both show the old identity as
     `IdentityNameTwin`: the `{name}` is "Anna Rossi" (never
     `anna-rossi`), and the `{short}` is the second line of the old
