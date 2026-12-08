@@ -2084,6 +2084,104 @@ mod tests {
         assert_eq!(model.title(&direct(R, "human")), marked("Ada", R));
     }
 
+    /// `ContactTitleTwinBoth` filled with `name`, the short form of `p`
+    /// and the route `route`.
+    fn marked_both(name: &str, p: &str, route: &str) -> String {
+        crate::labels::fill(
+            placeholder_en::text(UiText::ContactTitleTwinBoth),
+            &[
+                ("name", name),
+                ("peer", &crate::labels::short_peer(p)),
+                ("route", endpoint(route).as_str()),
+            ],
+        )
+    }
+
+    /// A one-route contact on `p` at the route `route`.
+    fn contact_at(id: &str, name: &str, p: &str, route: &str) -> ContactView {
+        ContactView {
+            routes: vec![RouteView {
+                peer: peer(p),
+                endpoint: endpoint(route),
+                fingerprint: None,
+            }],
+            ..contact(id, name, p)
+        }
+    }
+
+    /// Contact-cards design 6.1 as ux-designer's 1e9b4e14b gives it: a
+    /// conversation of a contact with two routes carries the route's label
+    /// after its short `PeerId` whenever the identity in front has another
+    /// conversation with that `PeerId` -- under a contact of the same name,
+    /// of another name, or under none -- and only the `PeerId` with none;
+    /// never the `DirectTitle` form. Mutation: the other conversation
+    /// looked for among same-name contacts alone (the other-name and
+    /// no-contact runs keep the `PeerId` alone).
+    #[test]
+    fn a_two_route_contacts_title_adds_its_route_beside_any_other_conversation_with_its_peer_id() {
+        type Run = (&'static str, fn(&mut UiModel));
+        let ada = || contact_on("c1", "Ada", &[P, Q]);
+        // None: each route by its PeerId alone.
+        let mut model = UiModel::new();
+        model.contacts_listed(vec![ada()]);
+        assert_eq!(model.title(&direct(P, "human")), marked("Ada", P));
+        assert_eq!(model.title(&direct(Q, "human")), marked("Ada", Q));
+
+        let runs: [Run; 3] = [
+            ("a same-name contact on P", |m| {
+                m.contacts_listed(vec![
+                    contact_on("c1", "Ada", &[P, Q]),
+                    contact_at("c2", "Ada", P, "other"),
+                ]);
+            }),
+            ("another name's contact on P", |m| {
+                m.contacts_listed(vec![
+                    contact_on("c1", "Ada", &[P, Q]),
+                    contact_at("c2", "Bea", P, "other"),
+                ]);
+            }),
+            ("a conversation with P under no contact", |m| {
+                m.unread_listed(vec![crate::ListedInbound {
+                    row: row(9),
+                    origin: interweave_human_client_api::Origin::Direct {
+                        peer: peer(P),
+                        endpoint: endpoint("other"),
+                    },
+                    envelope: interweave_human_chat_protocol::HumanChatV2 {
+                        v: 2,
+                        kind: interweave_human_chat_protocol::MessageKind::Text,
+                        app_message_id: format!("{:032x}", 9),
+                        text: "hello".to_owned(),
+                        reply_to: None,
+                        sent_at_ms: None,
+                        from_endpoint: None,
+                    },
+                    received_at: 9,
+                }]);
+                m.contacts_listed(vec![contact_on("c1", "Ada", &[P, Q])]);
+            }),
+        ];
+        for (run, set) in runs {
+            let mut model = UiModel::new();
+            set(&mut model);
+            assert_eq!(
+                model.title(&direct(P, "human")),
+                marked_both("Ada", P, "human"),
+                "{run}"
+            );
+            assert_eq!(
+                model.drawn_title(&direct(P, "human")),
+                marked_both(&crate::labels::isolated("Ada"), P, "human"),
+                "{run}"
+            );
+            assert_eq!(
+                model.title(&direct(Q, "human")),
+                marked("Ada", Q),
+                "{run}: Q has no other conversation"
+            );
+        }
+    }
+
     /// Identities design section 10 as ux-designer's 0c787f2d4 extends
     /// it: a Remove from this contact the store refuses changes nothing
     /// and opens no snackbar, and focus goes as F33 gives it -- the route's

@@ -942,6 +942,12 @@ ui_texts! {
     /// or the contact's routes, apart (human-client-ui.md §13). Plain
     /// text, never markdown.
     ContactTitle => "{name} ({peer})",
+    /// A conversation's title when its route belongs to a contact holding
+    /// two or more routes and the identity in front has another
+    /// conversation with that route's `PeerId`: `{peer}` the route's short
+    /// `PeerId`, `{route}` its label (contact-cards design 6.1, 10).
+    // PLACEHOLDER (en)
+    ContactTitleTwinBoth => "{name} ({peer}, {route})",
     /// CARD PROPOSAL, in a conversation, before Accept: what the
     /// counterparty says about themselves. `{name}` is the card's name and
     /// surname as plain text; the full `PeerId` is shown beside it, always.

@@ -1577,7 +1577,14 @@ impl UiModel {
     /// tells its routes apart); else as before. Both reasons give the one
     /// mark, once
     /// (`a_two_route_contact_whose_name_is_shared_carries_its_peer_id_once`).
-    /// The same-`PeerId` twin's route mark (`ContactTitleTwinBoth`) is not
+    /// A conversation of a contact with two or more routes, where the
+    /// identity in front has another conversation with that route's
+    /// `PeerId` -- under a contact of the same name, of another name, or
+    /// none -- adds that route's label after the `PeerId`,
+    /// `ContactTitleTwinBoth`, and never takes the `DirectTitle` form
+    /// (contact-cards design 6.1 as ux-designer's 1e9b4e14b gives it;
+    /// `a_two_route_contacts_title_adds_its_route_beside_any_other_conversation_with_its_peer_id`).
+    /// The same-`PeerId` twin's route mark for a one-route contact is not
     /// built: architect-cto's ruling of 2026-12-08 on the Move plan's Q1.
     /// `isolate` wraps the name for a view that draws it in other text.
     fn contact_title(
@@ -1596,6 +1603,16 @@ impl UiModel {
         } = key
             && let Some(contact) = self.cards.contact_for(peer, at)
         {
+            if contact.routes.len() >= 2 && self.other_conversation_with(peer, at) {
+                return fill(
+                    placeholder_en::text(UiText::ContactTitleTwinBoth),
+                    &[
+                        ("name", &name(&contact.name)),
+                        ("peer", &short_peer(peer.as_str())),
+                        ("route", at.as_str()),
+                    ],
+                );
+            }
             if contact.routes.len() >= 2
                 || self
                     .cards
@@ -1612,6 +1629,24 @@ impl UiModel {
             return name(&contact.name);
         }
         title(key, shared)
+    }
+
+    /// Whether the identity in front has a conversation with `peer` on a
+    /// route other than `at`: one the session holds, one the store lists,
+    /// or a route of any contact, the same name's, another name's or
+    /// none's alike (contact-cards design 6.1, 1e9b4e14b).
+    fn other_conversation_with(&self, peer: &TransportIdentity, at: &EndpointId) -> bool {
+        let other = |key: &ConversationKey| matches!(key, ConversationKey::Direct { peer: p, endpoint: Some(e) } if p == peer && e != at);
+        self.items.values().any(|item| other(&item.conversation))
+            || self
+                .windowed
+                .as_ref()
+                .is_some_and(|w| w.iter().any(|stored| other(&stored.conversation)))
+            || self.contacts().iter().any(|c| {
+                c.routes
+                    .iter()
+                    .any(|r| &r.peer == peer && &r.endpoint != at)
+            })
     }
 
     /// The peers this session holds direct conversations with on more than
