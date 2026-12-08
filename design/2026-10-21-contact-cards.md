@@ -1652,7 +1652,8 @@ none is specified here (§11).
 - **Two contacts with the same name** (of the identity in front, by
   §5.4.1's rule, so a lookalike spelling counts): each title carries
   what tells it apart from every other contact of that name, both when
-  both are needed (`human-client-ui.md` §4, §13):
+  both are needed (`human-client-ui.md` §4, §13), on a conversation's
+  title, on the contact's row and on its contact page's title (§6.3):
   - another contact of that name on **another PeerId** → the short
     PeerId, never a route label alone, which another device can forge;
   - another contact of that name on **the same PeerId** (another
@@ -1662,7 +1663,8 @@ none is specified here (§11).
   `ContactTitleTwinBoth` "{name} ({peer}, {route})", and no two titles
   are one line twice. Never told apart by colour alone.
 - **A contact with two or more routes** (after a Move, §6.3), on a
-  contact's own row (the Contacts list, Move's picker), is told apart
+  contact's own row (the Contacts list, Move's picker) and on its
+  contact page's title (§6.3), is told apart
   by its first route in §6.2's order, the route it sorts by: `{peer}`
   and `{route}` are that route's, and another contact of that name is
   on **the same PeerId** when it holds any route of that route's
@@ -1674,8 +1676,11 @@ none is specified here (§11).
   each contact to hold a route of the other's first PeerId, and since
   a first route is the smallest, both first routes are then on one
   PeerId, and two routes of one PeerId differ in their label. Without
-  a same-name contact, the row shows the name alone, never marked for
-  holding several routes (`human-client-ui.md` §13, A 2026-12-05).
+  a same-name contact, the row and the page's title show the name
+  alone, never marked for holding several routes (`human-client-ui.md`
+  §13, A 2026-12-05, which applies the same-name bullet to the
+  Contacts row and the contact page's title alike; architect-cto's
+  REPLY 01a25479-8f80).
   **Alternative named:** the PeerId of
   every route the contact holds. Rejected: a row grows with each
   device and the one mark needed to tell two contacts apart is hard to
@@ -1767,7 +1772,10 @@ conversations") only when there is more than one. A row opens the contact page.
 
 **Since ADR-0067 (A 2026-10-28):** `design/2026-11-04-identities.md` governs where Move sits and the route's Remove from this contact (§10) where the two differ.
 
-App bar: back arrow, the name as title, the identity in front as the
+App bar: back arrow, the contact's title as §6.1 gives it for the
+contact's own row (the name, with the mark that tells it from another
+contact of that name when there is one; never a mark for holding
+several routes), the identity in front as the
 subtitle while two or more are held, overflow with **Delete contact**
 (`DeleteContact`).
 
@@ -2316,8 +2324,11 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
    name on two PeerIds each show `{name} ({peer})`, two on one PeerId
    `{name} ({route})`; three named "Anna Rossi", two on PeerId A (routes
    `x` and `y`) and one on B, show A's two as `{name} ({peer}, {route})`
-   with different routes and B's as `{name} ({peer})`; the list preview and the notification of a card
-   never contain the claimed name.
+   with different routes and B's as `{name} ({peer})`, each the same on
+   its Contacts row and on its contact page's title (§6.3); a contact
+   with two routes and no other contact of its name shows the name
+   alone on its row and on its page's title; the list preview and the
+   notification of a card never contain the claimed name.
 10. A right-to-left name inside the proposal heading and the same-name
     note does not reorder the surrounding words (a fixture with an
     Arabic name and a name containing U+202E, which must be refused as a
