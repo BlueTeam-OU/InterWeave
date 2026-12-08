@@ -1996,10 +1996,13 @@ blocked.
     the device's remove after the rows are deleted (ruling 1) shows
     the result instead: the switch to the new identity, `KeyReplaced`
     focused and the list, then the snackbar
-    `IdentityRemoveUnfinishedRows` naming the old identity (the new
-    identity has the old card's name, so the old identity is shown as
-    `IdentityNameTwin`, with the second line of the old identity's row
-    in Your identities as its `{short}`); no
+    `IdentityRemoveUnfinishedRows` naming the old identity. In this
+    run the old identity was added as "Anna Rossi", so its alias is
+    `anna-rossi`, which is not the same name by cards §5.4.1. The new
+    identity has the old card's name, so both `KeyReplaced` and the
+    snackbar show the old identity as `IdentityNameTwin` with "Anna
+    Rossi" as its `{name}`, never `anna-rossi`, and the second line of
+    the old identity's row in Your identities as its `{short}`; no
     `KeyReplaceUnfinished`, no Finish replacing and no record; the old
     identity listed with `IdentityPartlyRemoved`, its page offering
     Remove and no Replace; and Remove there, with the seam lifted,

@@ -517,17 +517,19 @@ Cards §5.1 stands, with these changes:
   the other identity is not the page's identity. Where the names differ,
   each identity is shown by its name alone, as above.
   The names compared are the ones held when the line is drawn; a line
-  drawn again after a rename compares again. One line compares a
-  different name for one of its identities:
-  `IdentityRemoveUnfinishedRows` on the page of the new identity of a
-  replacement (2026-12-07, j267). When that snackbar shows, the old
-  identity's card is gone, so the old identity's row in Your
-  identities names it by its alias (the bullet "The row's second
-  line", above). For the old identity, the snackbar compares the name
-  read from the old identity's card just before step 5 deleted the
-  card (identity-key §5.3), and the snackbar shows that name too. The
-  snackbar compares that name with the new identity's card name at
-  the moment the snackbar shows.
+  drawn again after a rename compares again. Two lines compare a
+  different name for the old identity of a replacement, on the new
+  identity's page, when they are drawn after step 5 deleted the old
+  identity's card: `KeyReplaced` and `IdentityRemoveUnfinishedRows`
+  (2026-12-07, j267; 2026-12-08, j276). By then the old identity's
+  card is gone, so the old identity's row in Your identities names it
+  by its alias (the bullet "The row's second line", above). For the
+  old identity, each of these lines compares the name read from the
+  old identity's card just before step 5 deleted the card
+  (identity-key §5.3; `KeyReplaced`'s {old} is that session's,
+  identity-key §12, "Q-link"), and shows that name too. Each compares
+  that name with the new identity's card name at the moment the line
+  is drawn.
   The alias need not match the new identity's card name, so a
   comparison by the alias could leave the person reading "Could not
   finish removing Ada" on the page of the new identity, also named
@@ -2323,7 +2325,7 @@ front.
 | `IdentityRemoving` | Removing {identity} | Remove's accessible name in the identity Remove dialog while Remove runs (§7, "While Remove runs"); never visible text | new text, proposal; the identity is being removed now, and the button is not waiting to be pressed; as `IdentityCreating` |
 | `IdentityRemoveKey` | The key of {identity}. No one can use this identity again. | Remove dialog, an item of `IdentityRemoveLoses` | its key, so it can never be used again |
 | `IdentityRemoveUnfinished` | Could not finish removing {identity}. Its key was removed, but the identity is still here. Choose Remove again to finish. | snackbar after a Remove that failed after its key path was taken and before its rows were deleted, and after one that stopped at a key path, removed now or found empty, whose directory cannot be synced (§7, "Its key path", which says why one text serves both) | the key is gone, the identity is still there; Remove chosen again finishes it |
-| `IdentityRemoveUnfinishedRows` | Could not finish removing {identity}. Its key, conversations, contacts and card were removed. If this identity is still listed, choose Remove again. | snackbar after a Remove that failed after its rows were deleted, or whose answer from the device was lost, and before the device was known to have removed the endpoint (§7) | the key, conversations, contacts and card are gone; the identity may still be listed, or may leave the list a moment later or at the device's next start, so the text never says it is still here or that Remove again will finish it; while it is listed, Remove again is the way on; on the page of the new identity of a replacement (identity-key §5.3), `{identity}` is `IdentityNameTwin` where the old identity's name, as read from its card before step 5, and the new identity's card name are the same (§6.1, "Two of the person's identities with the same name in one line"), and the name alone where they differ; after a Remove (§7), the snackbar is shown on the page of the identity it names, so `{identity}` is the name alone |
+| `IdentityRemoveUnfinishedRows` | Could not finish removing {identity}. Its key, conversations, contacts and card were removed. If this identity is still listed, choose Remove again. | snackbar after a Remove that failed after its rows were deleted, or whose answer from the device was lost, and before the device was known to have removed the endpoint (§7) | the key, conversations, contacts and card are gone; the identity may still be listed, or may leave the list a moment later or at the device's next start, so the text never says it is still here or that Remove again will finish it; while it is listed, Remove again is the way on; on the page of the new identity of a replacement (identity-key §5.3), `{identity}` is `IdentityNameTwin` where the old identity's name, as read from its card just before step 5 deleted the card, and the new identity's card name are the same (§6.1, "Two of the person's identities with the same name in one line"), and the name alone where they differ; after a Remove (§7), the snackbar is shown on the page of the identity it names, so `{identity}` is the name alone |
 | `IdentityPartlyRemoved` | {identity} was only partly removed. It cannot send or receive. | the identity's row in Your identities and in the switcher, and its composer line in place of `ComposerAs`, from the end of a Remove that did not finish after deleting its rows until the identity leaves or the app's process ends (§7) | new text, proposal; Remove of this identity was begun and did not end; it sends and receives nothing now; never "right now" or "try again later", since waiting does not end it; never that Remove again will finish it (`IdentityRemoveUnfinishedRows`'s reason) |
 | `IdentityRemoveOthersKeep` | People who saved {identity} as a contact still have its name and photo. Their messages to it reach no one. To them, an identity that you add later is a different one. | Remove dialog | others keep its name and photo, their messages reach no one, a new identity is a different one to them |
 | `MessagesWaitingLocked` | New messages | lock screen | new messages, no count, no name; the same text as `MessagesChannel`, so the key may be that one |
