@@ -65,10 +65,10 @@ pub use store::channel_joins::{
     CHANNEL_JOIN_CAP, ChannelJoin, ChannelPending, JoinWritten, LeaveCounts, LeaveTold, Left,
 };
 pub use store::contacts::{
-    AcceptUndo, Accepted, AcceptedCard, CardStanding, Contact, ContactListing, ContactName,
-    ContactRestored, ContactRoute, DeletedContact, KeyStanding, OwnCard, PhotoAccepted,
-    RemovedPhoto, RemovedRoute, RouteDeleted, RouteRemoved, RouteRestored, ValueSource,
-    direct_conversation_id, name_key,
+    AcceptUndo, AcceptUndone, Accepted, AcceptedCard, CardStanding, Contact, ContactListing,
+    ContactName, ContactRestored, ContactRoute, DeletedContact, KeyStanding, OwnCard,
+    PhotoAccepted, RemovedPhoto, RemovedRoute, RouteDeleted, RouteRemoved, RouteRestored,
+    ValueSource, direct_conversation_id, name_key,
 };
 pub use store::pending_adds::PENDING_ADD_CAP;
 pub use store::replaces::Replacement;

@@ -10,8 +10,8 @@ mod common;
 
 use interweave_human_core::NameKeys;
 use interweave_human_store::{
-    AcceptedCard, ContactListing, ContactRestored, HumanStore, KeyStanding, OwnCard, PhotoAccepted,
-    RouteDeleted, RouteRemoved, RouteRestored, StoreOptions, ValueSource, name_key,
+    AcceptUndone, AcceptedCard, ContactListing, ContactRestored, HumanStore, KeyStanding, OwnCard,
+    PhotoAccepted, RouteDeleted, RouteRemoved, RouteRestored, StoreOptions, ValueSource, name_key,
 };
 use interweave_transport_api::{EndpointId, TransportIdentity};
 
@@ -808,6 +808,70 @@ fn seed_route(path: &std::path::Path, contact_id: &str, peer: &TransportIdentity
         ],
     )
     .expect("seeded");
+}
+
+/// Architect-cto's ruling M5: an Accept's Undo deletes only what that
+/// Accept wrote. A contact it created that holds another route now (one
+/// a Move put under it), or holds another route in place of its own, is
+/// not deleted: the Undo is withheld and nothing is written. Mutation:
+/// the Created arm deletes the contact unconditionally (the code before
+/// the ruling), and the foreign route's row goes with it.
+#[test]
+fn an_accepts_undo_never_deletes_a_route_the_accept_did_not_write() {
+    let (p, q, human) = (peer(P), peer(Q), endpoint("human"));
+    let dir = common::private_tempdir();
+    let path = dir.path().join("state").join("human.sqlite3");
+    let mut store = HumanStore::open(&path, &human, StoreOptions::default()).expect("opens");
+    let ada = store
+        .accept_card(&card(&p, &human, "Ada", 1), 10)
+        .expect("accepted");
+    assert!(ada.created);
+    drop(store);
+    seed_route(&path, &ada.contact_id, &q, &[7; 32]);
+    let mut store = HumanStore::open(&path, &human, StoreOptions::default()).expect("reopens");
+
+    // Beside the Accept's own route.
+    let rows = route_rows(&path);
+    assert_eq!(rows.len(), 2, "the setup: Ada holds P and Q");
+    assert_eq!(
+        store.undo_accept_outcome(&ada.undo).expect("asked"),
+        AcceptUndone::Withheld
+    );
+    assert_eq!(route_rows(&path), rows, "nothing written");
+    assert!(store.contact(&ada.contact_id).expect("read").is_some());
+
+    // In place of the Accept's own route: Ada holds Q alone.
+    assert_eq!(
+        store
+            .delete_route(&ada.contact_id, &p, &human)
+            .expect("deleted"),
+        RouteDeleted::Deleted
+    );
+    let rows = route_rows(&path);
+    assert_eq!(
+        store.undo_accept_outcome(&ada.undo).expect("asked"),
+        AcceptUndone::Withheld
+    );
+    assert!(!store.undo_accept(&ada.undo).expect("asked"));
+    assert_eq!(route_rows(&path), rows, "nothing written");
+    assert!(store.contact(&ada.contact_id).expect("read").is_some());
+
+    // The control: a contact holding the Accept's route alone is
+    // deleted, and once gone it is answered Gone.
+    let bea = store
+        .accept_card(&card(&p, &human, "Bea", 2), 20)
+        .expect("accepted");
+    assert!(bea.created);
+    assert_eq!(
+        store.undo_accept_outcome(&bea.undo).expect("asked"),
+        AcceptUndone::Undone
+    );
+    assert!(store.contact(&bea.contact_id).expect("read").is_none());
+    assert_eq!(
+        store.undo_accept_outcome(&bea.undo).expect("asked"),
+        AcceptUndone::Gone
+    );
+    assert_eq!(route_rows(&path), rows, "Ada's route untouched");
 }
 
 #[test]

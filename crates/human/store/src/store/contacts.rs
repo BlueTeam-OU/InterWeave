@@ -307,9 +307,10 @@ pub enum PhotoAccepted {
 
 /// What an Accept changed, kept by the caller for the person's Undo
 /// (contact-cards design section 5.4.2): a created contact is deleted
-/// with its route, an updated one gets back the values it had and its
-/// route the key it had. Held in memory only: a process that ends inside
-/// the window leaves the Accept as it was.
+/// with its route while that route is all it holds, an updated one gets
+/// back the values it had and its route the key it had. Held in memory
+/// only: a process that ends inside the window leaves the Accept as it
+/// was.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AcceptUndo(UndoOf);
 
@@ -317,6 +318,10 @@ pub struct AcceptUndo(UndoOf);
 enum UndoOf {
     Created {
         contact_id: String,
+        // The route the Accept wrote: the Undo deletes the contact only
+        // while this is the one route it holds.
+        peer: String,
+        endpoint: String,
     },
     Updated {
         contact_id: String,
@@ -367,6 +372,23 @@ pub enum ContactRestored {
     RouteTaken,
     /// A contact of its id exists: nothing is written.
     Exists,
+}
+
+/// What [`HumanStore::undo_accept_outcome`] did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AcceptUndone {
+    /// The Accept is undone: the contact it created is deleted with its
+    /// route, or the contact it updated has its values and key back.
+    Undone,
+    /// The contact is gone since: nothing is written, and nothing is
+    /// made again.
+    Gone,
+    /// The contact the Accept created holds a route the Accept did not
+    /// write (a Move put one under it): deleting the contact would
+    /// delete that route too, so nothing is written and the caller
+    /// answers the Undo as withdrawn (architect-cto's ruling M5,
+    /// `an_accepts_undo_never_deletes_a_route_the_accept_did_not_write`).
+    Withheld,
 }
 
 /// A contact's photo the person removed, as it was stored, for the
@@ -469,7 +491,7 @@ impl AcceptUndo {
     #[must_use]
     pub fn contact_id(&self) -> &str {
         match &self.0 {
-            UndoOf::Created { contact_id } | UndoOf::Updated { contact_id, .. } => contact_id,
+            UndoOf::Created { contact_id, .. } | UndoOf::Updated { contact_id, .. } => contact_id,
         }
     }
 }
@@ -720,12 +742,25 @@ impl HumanStore {
 
     /// Undo an Accept: delete the contact it created, with its route, or
     /// write back the values the contact it updated had and the key its
-    /// route had. Whether there was a contact to undo on: a contact
-    /// deleted since is not made again.
+    /// route had. Whether it was undone: a contact deleted since is not
+    /// made again, and a created contact that holds another route now is
+    /// not deleted ([`HumanStore::undo_accept_outcome`] says which).
     ///
     /// # Errors
     /// A storage error; nothing is written then.
     pub fn undo_accept(&mut self, undo: &AcceptUndo) -> Result<bool, StoreError> {
+        Ok(self.undo_accept_outcome(undo)? == AcceptUndone::Undone)
+    }
+
+    /// [`HumanStore::undo_accept`], saying what it did. An Undo deletes
+    /// only what its Accept wrote: a contact the Accept created is
+    /// deleted only while the route that Accept wrote is the one route it
+    /// holds, and is otherwise [`AcceptUndone::Withheld`], nothing written
+    /// (`an_accepts_undo_never_deletes_a_route_the_accept_did_not_write`).
+    ///
+    /// # Errors
+    /// A storage error; nothing is written then.
+    pub fn undo_accept_outcome(&mut self, undo: &AcceptUndo) -> Result<AcceptUndone, StoreError> {
         self.lock().undo_accept(undo)
     }
 
@@ -1395,6 +1430,8 @@ impl Core {
                 Accepted {
                     undo: AcceptUndo(UndoOf::Created {
                         contact_id: contact_id.clone(),
+                        peer: card.peer.as_str().to_owned(),
+                        endpoint: card.endpoint.as_str().to_owned(),
                     }),
                     contact_id,
                     created: true,
@@ -1409,16 +1446,20 @@ impl Core {
         result.map_err(|e| self.note_store_failure(e))
     }
 
-    pub(crate) fn undo_accept(&mut self, undo: &AcceptUndo) -> Result<bool, StoreError> {
-        let UndoOf::Updated {
-            contact_id,
-            peer,
-            endpoint,
-            before,
-            key,
-        } = &undo.0
-        else {
-            return self.delete_contact(undo.contact_id());
+    pub(crate) fn undo_accept(&mut self, undo: &AcceptUndo) -> Result<AcceptUndone, StoreError> {
+        let (contact_id, peer, endpoint, before, key) = match &undo.0 {
+            UndoOf::Created {
+                contact_id,
+                peer,
+                endpoint,
+            } => return self.undo_created(contact_id, peer, endpoint),
+            UndoOf::Updated {
+                contact_id,
+                peer,
+                endpoint,
+                before,
+                key,
+            } => (contact_id, peer, endpoint, before, key),
         };
         let keys = NameKeys::of(&before.display_name);
         let result = (|| -> Result<bool, StoreError> {
@@ -1456,7 +1497,61 @@ impl Core {
             // contact's does.
             self.release_done();
         }
-        Ok(restored)
+        Ok(if restored {
+            AcceptUndone::Undone
+        } else {
+            AcceptUndone::Gone
+        })
+    }
+
+    /// The Undo of an Accept that created `contact_id` with the route
+    /// (`peer`, `endpoint`): the contact and that route are deleted in one
+    /// transaction that reads the contact's routes first, and only while
+    /// that route is the one route the contact holds.
+    fn undo_created(
+        &mut self,
+        contact_id: &str,
+        peer: &str,
+        endpoint: &str,
+    ) -> Result<AcceptUndone, StoreError> {
+        let local = self.identity.as_str();
+        let result = (|| -> Result<AcceptUndone, StoreError> {
+            let tx = self.conn.transaction()?;
+            let ours: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM contacts
+                                WHERE contact_id = ?1 AND local_endpoint_id = ?2)",
+                params![contact_id, local],
+                |r| r.get(0),
+            )?;
+            if !ours {
+                return Ok(AcceptUndone::Gone);
+            }
+            let routes: Vec<(String, String)> = {
+                let mut stmt = tx.prepare(
+                    "SELECT peer_id, endpoint_id FROM contact_routes WHERE contact_id = ?1",
+                )?;
+                stmt.query_map(params![contact_id], |r| Ok((r.get(0)?, r.get(1)?)))?
+                    .collect::<rusqlite::Result<_>>()?
+            };
+            if routes != [(peer.to_owned(), endpoint.to_owned())] {
+                return Ok(AcceptUndone::Withheld);
+            }
+            tx.execute(
+                "DELETE FROM contact_routes WHERE contact_id = ?1",
+                params![contact_id],
+            )?;
+            tx.execute(
+                "DELETE FROM contacts WHERE contact_id = ?1",
+                params![contact_id],
+            )?;
+            tx.commit()?;
+            Ok(AcceptUndone::Undone)
+        })();
+        let undone = result.map_err(|e| self.note_store_failure(e))?;
+        if undone == AcceptUndone::Undone {
+            self.release_done();
+        }
+        Ok(undone)
     }
 
     pub(crate) fn set_contact_name(
