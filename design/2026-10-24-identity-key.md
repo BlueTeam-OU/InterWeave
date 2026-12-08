@@ -1180,9 +1180,12 @@ already knows**:
   After it, the snackbar `IdentityRemoveUnfinishedRows` names the old
   identity by the name the step read from its card just before step 5
   deleted the card, under Replace and under Finish replacing alike,
-  as it does after a Remove
-  (identities §7), announced after `KeyReplaced` and never over it,
-  with no Undo; focus stays on `KeyReplaced`. The old identity stays
+  as it does after a Remove (identities §7). Where that name and the
+  new identity's card name are the same, the snackbar shows the old
+  identity as `IdentityNameTwin` (identities §6.1, which compares that
+  name and not the old identity's alias). The snackbar is announced
+  after `KeyReplaced` and never over it, with no Undo; focus stays on
+  `KeyReplaced`. The old identity stays
   listed as identities §7 says for that state, `IdentityPartlyRemoved`
   on its row and in the switcher, until its Remove again ends done or
   it leaves by the clean-up rule; its page is the one identities §7
@@ -1997,7 +2000,15 @@ blocked.
     `KeyReplaceUnfinished`, no Finish replacing and no record; the old
     identity listed with `IdentityPartlyRemoved`, its page offering
     Remove and no Replace; and Remove there, with the seam lifted,
-    ends done.
+    ends done. In the run where the device's remove is refused, the
+    old identity was added with "Anna Rossi" in the Name field and
+    the Family name field empty, so its alias is `anna-rossi`. By
+    cards §5.4.1's rule, `anna-rossi` and "Anna Rossi" are not the
+    same name. The new identity has the old card's name,
+    so `KeyReplaced` and the snackbar both show the old identity as
+    `IdentityNameTwin`: the `{name}` is "Anna Rossi" (never
+    `anna-rossi`), and the `{short}` is the second line of the old
+    identity's row in Your identities.
     The default is read when step 4 runs, not when Replace is
     confirmed (§5.3 step 4). Two more runs test this, cut before the
     write of the list, on an added identity, with the old identity on
