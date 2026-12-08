@@ -2009,11 +2009,11 @@ and the menu button is absent when it would hold nothing. The contact's
 The menu button is named by the row's text and never by the
 conversation's title, because the button sits on one route's row and
 acts on that route. The row's text names the route by its short PeerId
-and its label. The conversation's title names the contact and the
-route's short PeerId, and it adds the route's label only when another
-contact of the same name holds a route of that PeerId (cards §6.1). A
-name that reads as its row does ties the button to the row it sits on
-(WCAG 2.4.6, labels that describe their purpose).
+and its label. The conversation's title names the contact, and names
+the route only as far as cards §6.1 needs to tell conversations apart:
+on a contact with one route it can be the name alone. A name that
+reads as its row does ties the button to the row it sits on (WCAG
+2.4.6, labels that describe their purpose).
 
 **Move's picker and confirmation** (cards §6.3 says when Move is
 offered and what it does):
@@ -2384,7 +2384,7 @@ front.
 | `MessagesWaitingLocked` | New messages | lock screen | new messages, no count, no name; the same text as `MessagesChannel`, so the key may be that one |
 | `NotificationIdentityLine` | — | not shown: since 2026-12-04 the group's summary names no identity (§9, the lock screen); the keys `NotificationIdentityLine` and `NotificationIdentityLineOne` are rust-ui-dev's to retire | — |
 | `MoveRouteNotMoved` | Could not move this conversation, because your contacts changed while you were choosing. | snackbar, no Undo, when Move is pressed in the confirmation and what it said no longer holds (§10): the chosen contact was deleted or was given a route of this PeerId, the route left the contact it was under, or the route became or stopped being that contact's last route; the text names neither contact, since what changed may be either one, the source contact or the chosen one | new text, proposal; nothing moved, because the conversation or a contact changed while the dialog showed (the chosen contact, or the contact the conversation is under); never a fault of the person's; announced (§12) |
-| `RouteMenu` | Options for {routetitle} | a route row's menu button, its accessible name (§10) | the options of this route, named as its row shows it, never by the conversation's title, which names the contact and the route's short PeerId, and names the route's label only when another contact of the same name holds a route of that PeerId |
+| `RouteMenu` | Options for {routetitle} | a route row's menu button, its accessible name (§10) | the options of this route, named as its row shows it, never by the conversation's title, which names the contact and names the route only as far as cards §6.1 needs, so can be the name alone |
 | `RemoveRoute` | Remove from this contact | route menu | remove from this contact |
 | `ConfirmRouteRemoved` | Conversation removed from {contact} | snackbar, with Undo, whenever the Trusted forms are not used: the identity's trust list not holding {peer} or not read yet, its read failed, or a trust change of {peer} not finished (§10) | removed the route from {contact}; says nothing about trust |
 | `ConfirmRouteRemovedTrusted` / `ConfirmRouteRemovedTrustedAs` | Conversation removed from {contact}. You still trust {peer}. / Conversation removed from {contact}. {identity} still trusts {peer}. | the same snackbar when, as Remove runs, the identity's trust list was read, it holds {peer}, and no trust change of {peer} is unfinished (§10), with one identity / with two or more | removed, and trust is unchanged; each case one whole template, never a clause added to another |
@@ -3037,12 +3037,14 @@ are on `main` (§1), so no case waits on one.
     after a Move, the contact the route was moved to has two
     conversations, and they read `{name} ({peer})` with different
     PeerIds, in Chats and in each conversation's app bar, also when
-    another contact of that name is on a third PeerId; when
-    another contact of that name holds a route of one of the two
-    PeerIds (another identity on that device), that route's
-    conversation reads `{name} ({peer}, {route})` with its own PeerId
-    and label, and the other conversation reads `{name} ({peer})`
-    (cards §6.1);
+    another contact of that name is on a third PeerId; when the
+    identity in front has another conversation with one of the two
+    PeerIds on another route, that route's conversation reads
+    `{name} ({peer}, {route})` with its own PeerId and label, and the
+    other conversation reads `{name} ({peer})` (cards §6.1), in three
+    runs: that other conversation under another contact of that name
+    (another identity on that device), under a contact of another
+    name, and under no contact;
     with a contact left out for holding the route's PeerId,
     `MoveRouteNoneSameDevice` stands above the first row, and with none
     left out it is absent; choosing a row opens the confirmation and
