@@ -2089,6 +2089,12 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
                 change,
                 hold,
             } => self.model.contact_changed(contact_id, change, hold),
+            Update::RouteRemoved {
+                contact_id,
+                peer,
+                endpoint,
+                hold,
+            } => self.model.route_removed(contact_id, peer, endpoint, hold),
             Update::ContactRestored { contact_id, change } => {
                 self.model.contact_restored(&contact_id, change);
             }
@@ -2229,6 +2235,18 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
                         contact_id: contact_id.clone(),
                         change: *change,
                         hold: *hold,
+                    }),
+                    // A Remove from this contact the store refused: no
+                    // snackbar, focus as F33 (identities design section
+                    // 10, ux-designer's 0c787f2d4).
+                    Command::DeleteRoute {
+                        contact_id,
+                        peer,
+                        endpoint,
+                    } => Some(Intent::DeleteRoute {
+                        contact_id: contact_id.clone(),
+                        peer: peer.clone(),
+                        endpoint: endpoint.clone(),
                     }),
                     _ => None,
                 };

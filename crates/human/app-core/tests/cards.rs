@@ -3382,3 +3382,356 @@ async fn a_basis_finds_its_photo_under_an_answer_not_taken() {
         .and_then(|i| i.photo.as_ref().map(|p| (p.width, p.height)));
     assert_eq!(photo, Some((64, 64)), "P1, under the untaken P2");
 }
+
+/// Bob's side on a plain store at `path`, with Alice's card accepted on
+/// her route and a second route, on `other`, seeded under that contact
+/// with key `[7; 32]` -- a second route no flow makes until Move -- as the
+/// store's writer inserts one. `hook` speaks to the same store, so a test
+/// can make it refuse writes under the session.
+struct TwoRoutes {
+    alice: Root,
+    bob: Root,
+    a: FakeNode,
+    b: FakeNode,
+    dir: tempfile::TempDir,
+    path: std::path::PathBuf,
+    hook: HumanStore,
+    contact_id: String,
+    other: TransportIdentity,
+}
+
+async fn two_routes() -> TwoRoutes {
+    let (a, b) = FakeNetwork::pair(node(), node());
+    let pa = profile();
+    let dir = common::private_tempdir();
+    let path = dir.path().join("human.sqlite3");
+    let mut alice = Root::new(facade(&a, &pa, Some(key_of(&pa))));
+    let store = HumanStore::open(&path, &human(), StoreOptions::default()).expect("store");
+    let hook = store.handle_speaking_as(human());
+    let client = TransportClient::new(
+        b.clone(),
+        b.clone(),
+        store,
+        ClientConfig {
+            client_kind: "human-client".to_owned(),
+            endpoints: vec![human()],
+            channels: vec![],
+            max_payload_bytes: 49_152,
+        },
+        Box::new(|| WALL),
+        0,
+    )
+    .expect("facade");
+    let mut bob = Root::new(FacadeSide::new(client, || WALL));
+    alice.pump(0).await;
+    bob.pump(0).await;
+    bob.open(&direct(a.peer()), 0).await;
+    shared(&mut alice, &mut bob, &b).await;
+    let first = bob.model().proposals(&direct(a.peer()))[0].row;
+    bob.will(Intent::AcceptCard(first));
+    bob.pump(5).await;
+    let contact_id = bob.model().contacts()[0].contact_id.clone();
+    let other = ProfileIdentity::generate()
+        .transport_identity()
+        .expect("peer id");
+    seed_route_under(&path, &contact_id, &other, &human());
+    // The model reads the contacts again at a change: a rename to the
+    // name it has is one that reads them.
+    bob.will(Intent::RenameContact {
+        contact_id: contact_id.clone(),
+        name: "Ada".to_owned(),
+    });
+    bob.pump(6).await;
+    assert_eq!(bob.model().contacts()[0].routes.len(), 2, "the setup");
+    TwoRoutes {
+        alice,
+        bob,
+        a,
+        b,
+        dir,
+        path,
+        hook,
+        contact_id,
+        other,
+    }
+}
+
+/// A route of `peer` on `endpoint` under `contact_id`, its key `[7; 32]`.
+fn seed_route_under(
+    path: &std::path::Path,
+    contact_id: &str,
+    peer: &TransportIdentity,
+    endpoint: &EndpointId,
+) {
+    let conn = rusqlite::Connection::open(path).expect("open");
+    conn.execute(
+        "INSERT INTO contact_routes
+             (contact_id, local_endpoint_id, peer_id, endpoint_id, identity_key)
+         VALUES (?1, ?5, ?2, ?3, ?4)",
+        rusqlite::params![
+            contact_id,
+            peer.as_str(),
+            endpoint.as_str(),
+            [7_u8; 32].as_slice(),
+            human().as_str()
+        ],
+    )
+    .expect("seeded");
+}
+
+/// Every route row of the store, every column, in a stable order.
+fn route_rows(path: &std::path::Path) -> Vec<Vec<rusqlite::types::Value>> {
+    let conn = rusqlite::Connection::open(path).expect("open");
+    let mut stmt = conn
+        .prepare("SELECT * FROM contact_routes ORDER BY peer_id, endpoint_id")
+        .expect("prepared");
+    let width = stmt.column_count();
+    stmt.query_map([], |row| {
+        (0..width)
+            .map(|i| row.get::<_, rusqlite::types::Value>(i))
+            .collect::<rusqlite::Result<Vec<_>>>()
+    })
+    .expect("read")
+    .collect::<rusqlite::Result<Vec<_>>>()
+    .expect("rows")
+}
+
+impl Root {
+    /// The hold of the last route removal the facade side answered.
+    fn last_route_hold(&self) -> u64 {
+        self.updates
+            .iter()
+            .rev()
+            .find_map(|u| match u {
+                Update::RouteRemoved { hold, .. } => Some(*hold),
+                _ => None,
+            })
+            .expect("a route removal")
+    }
+}
+
+/// Identities design section 10: Remove from this contact takes the route
+/// and its key, opens its snackbar, and its Undo puts both back. Mutation:
+/// `undo_contact` restoring nothing for a route and answering Ok.
+#[tokio::test]
+async fn a_removed_route_comes_back_by_its_undo_with_its_key() {
+    use interweave_human_ui_model::{Confirmation, ContactChange};
+    let mut t = Box::pin(two_routes()).await;
+    let before = route_rows(&t.path);
+    let remove = t
+        .bob
+        .model()
+        .delete_route(&t.contact_id, &t.other, &human())
+        .expect("offered");
+    t.bob.will(remove);
+    t.bob.pump(7).await;
+    assert!(t.bob.failed().is_empty(), "{:?}", t.bob.failed());
+    assert_eq!(route_rows(&t.path).len(), 1, "the route and its key left");
+    assert_eq!(t.bob.model().contacts()[0].routes.len(), 1);
+    let snack = t.bob.model().snackbar().expect("its snackbar");
+    assert_eq!(
+        snack.confirms,
+        Confirmation::RouteRemoved { trusted: false },
+        "no trust list read here"
+    );
+    assert!(snack.undo);
+    t.bob.undo_snackbar();
+    t.bob.pump(8).await;
+    assert!(t.bob.failed().is_empty(), "{:?}", t.bob.failed());
+    assert_eq!(route_rows(&t.path), before, "route and key back");
+    assert_eq!(t.bob.model().contacts()[0].routes.len(), 2);
+    assert!(t.bob.updates.contains(&Update::ContactRestored {
+        contact_id: t.contact_id.clone(),
+        change: ContactChange::RouteRemoved,
+    }));
+}
+
+/// Section 10: a removal's Undo is withdrawn when the route comes under a
+/// contact by an Accept, is replaced (its hold answering no row) by the
+/// contact's delete, and is refused, nothing written, once a route of its
+/// `PeerId` came under the contact -- the event Move makes, seeded here.
+/// Mutation: the Accept's withdrawal not looking at a held removal.
+#[tokio::test]
+async fn a_removed_routes_undo_is_withdrawn_on_each_of_its_three_events() {
+    use interweave_human_ui_model::ContactChange;
+    let undo = |t: &TwoRoutes, hold: u64| Command::UndoContact {
+        contact_id: t.contact_id.clone(),
+        change: ContactChange::RouteRemoved,
+        hold,
+    };
+
+    // An Accept on the removed route: Alice's, removed while `other` stays.
+    let mut t = Box::pin(two_routes()).await;
+    let remove = t
+        .bob
+        .model()
+        .delete_route(&t.contact_id, t.a.peer(), &human())
+        .expect("offered");
+    t.bob.will(remove);
+    t.bob.pump(7).await;
+    let hold = t.bob.last_route_hold();
+    let shown = shared_again(
+        &mut t.alice,
+        &mut t.bob,
+        (&t.a, &t.b),
+        ("Ada", None, PhotoEdit::Keep),
+        10,
+    )
+    .await;
+    t.bob.will(Intent::AcceptCard(shown.row));
+    t.bob.pump(20).await;
+    assert!(
+        t.bob.updates.contains(&Update::ContactUndoWithdrawn(hold)),
+        "withdrawn"
+    );
+    assert!(t.bob.model().snackbar().is_none_or(|s| s.contact.is_none()));
+    let asked = t.bob.facade.execute(undo(&t, hold), 21).await;
+    assert!(
+        asked.contains(&Update::Failed {
+            command: undo(&t, hold),
+            why: Failure::NoSuchRow
+        }),
+        "{asked:?}"
+    );
+
+    // The contact deleted: its delete's hold replaces the removal's.
+    let mut t = Box::pin(two_routes()).await;
+    let remove = t
+        .bob
+        .model()
+        .delete_route(&t.contact_id, &t.other, &human())
+        .expect("offered");
+    t.bob.will(remove);
+    t.bob.pump(7).await;
+    let hold = t.bob.last_route_hold();
+    t.bob.will(Intent::DeleteContact {
+        contact_id: t.contact_id.clone(),
+    });
+    t.bob.pump(8).await;
+    let rows = route_rows(&t.path);
+    let asked = t.bob.facade.execute(undo(&t, hold), 9).await;
+    assert!(
+        asked.contains(&Update::Failed {
+            command: undo(&t, hold),
+            why: Failure::NoSuchRow
+        }),
+        "{asked:?}"
+    );
+    assert_eq!(route_rows(&t.path), rows, "nothing written");
+
+    // A route of the same PeerId under the contact: refused, nothing
+    // written.
+    let mut t = Box::pin(two_routes()).await;
+    let remove = t
+        .bob
+        .model()
+        .delete_route(&t.contact_id, &t.other, &human())
+        .expect("offered");
+    t.bob.will(remove);
+    t.bob.pump(7).await;
+    let hold = t.bob.last_route_hold();
+    seed_route_under(&t.path, &t.contact_id, &t.other, &endpoint_id("claude"));
+    let rows = route_rows(&t.path);
+    let asked = t.bob.facade.execute(undo(&t, hold), 8).await;
+    assert!(
+        asked.contains(&Update::Failed {
+            command: undo(&t, hold),
+            why: Failure::Refused
+        }),
+        "{asked:?}"
+    );
+    assert_eq!(route_rows(&t.path), rows, "nothing written");
+}
+
+/// Section 10 and acceptance 19: an Undo the store refuses leaves the
+/// route removed; and a Remove the store refuses (ux-designer's
+/// 0c787f2d4) leaves route and key under the contact and opens no
+/// snackbar, focus on the route's menu button (F33). Mutation: the
+/// refused Remove not handed back to the model (focus left unset).
+#[tokio::test]
+async fn a_refused_route_undo_or_remove_writes_nothing() {
+    use interweave_human_ui_model::FocusTarget;
+    let mut t = Box::pin(two_routes()).await;
+    let remove = t
+        .bob
+        .model()
+        .delete_route(&t.contact_id, &t.other, &human())
+        .expect("offered");
+    t.bob.will(remove.clone());
+    t.bob.pump(7).await;
+    let removed = route_rows(&t.path);
+    t.hook.refuse_writes().expect("the hook runs");
+    t.bob.undo_snackbar();
+    t.bob.pump(8).await;
+    assert!(!t.bob.failed().is_empty(), "the Undo refused");
+    assert_eq!(route_rows(&t.path), removed, "the route stays removed");
+    assert!(t.bob.model().snackbar().is_none());
+    assert_eq!(
+        t.bob.model().outcome().and_then(|o| o.focus.clone()),
+        Some(FocusTarget::CardsTitle),
+        "F16"
+    );
+
+    let mut t = Box::pin(two_routes()).await;
+    let before = route_rows(&t.path);
+    // The Accept's own snackbar, from the setup.
+    let shown = t.bob.model().snackbar().map(|s| s.id);
+    let remove = t
+        .bob
+        .model()
+        .delete_route(&t.contact_id, &t.other, &human())
+        .expect("offered");
+    t.hook.refuse_writes().expect("the hook runs");
+    t.bob.will(remove);
+    t.bob.pump(7).await;
+    assert!(!t.bob.failed().is_empty(), "the Remove refused");
+    assert_eq!(route_rows(&t.path), before, "route and key stay");
+    assert_eq!(
+        t.bob.model().snackbar().map(|s| s.id),
+        shown,
+        "no snackbar of its own"
+    );
+    assert_eq!(
+        t.bob.model().outcome().and_then(|o| o.focus.clone()),
+        Some(FocusTarget::RouteMenu {
+            contact_id: t.contact_id.clone(),
+            peer: t.other.clone(),
+            endpoint: human(),
+        }),
+        "F33"
+    );
+}
+
+/// Acceptance 19's last line: the command line's `contacts route delete`
+/// (the store's `delete_route`) and the window's Remove from this contact
+/// leave the same rows, from one store copied before either ran.
+#[tokio::test]
+async fn the_command_lines_route_delete_and_remove_leave_the_same_rows() {
+    let mut t = Box::pin(two_routes()).await;
+    // A copy of the store as it is now, the WAL folded in.
+    let copy = t.dir.path().join("copy.sqlite3");
+    {
+        let conn = rusqlite::Connection::open(&t.path).expect("open");
+        conn.execute("VACUUM INTO ?1", [copy.to_str().expect("utf-8")])
+            .expect("copied");
+    }
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::set_permissions(&copy, std::fs::Permissions::from_mode(0o600)).expect("private");
+    }
+    let remove = t
+        .bob
+        .model()
+        .delete_route(&t.contact_id, &t.other, &human())
+        .expect("offered");
+    t.bob.will(remove);
+    t.bob.pump(7).await;
+    let mut line = HumanStore::open(&copy, &human(), StoreOptions::default()).expect("opens");
+    assert_eq!(
+        line.delete_route(&t.contact_id, &t.other, &human())
+            .expect("deleted"),
+        interweave_human_store::RouteDeleted::Deleted
+    );
+    drop(line);
+    assert_eq!(route_rows(&copy), route_rows(&t.path));
+}

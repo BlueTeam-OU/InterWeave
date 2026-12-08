@@ -20,7 +20,7 @@ use interweave_human_client_api::{
 use interweave_human_store::identity_key::IdentityKey;
 use interweave_human_store::{
     AcceptUndo, ContactRestored, DeletedContact, HumanStore, PhotoAccepted, ReadEphemeral,
-    RemovedPhoto, RowId, StoreError,
+    RemovedPhoto, RemovedRoute, RouteRestored, RowId, StoreError,
 };
 use interweave_human_store::{CHANNEL_JOIN_CAP, JoinWritten};
 use interweave_human_transport_client::{
@@ -470,6 +470,13 @@ enum ContactUndo {
     },
     /// A removed photo.
     Photo(RemovedPhoto),
+    /// A route removed from its contact, by its `PeerId` and `EndpointId`:
+    /// an Accept that puts the route under a contact withdraws it.
+    Route {
+        removed: RemovedRoute,
+        peer: TransportIdentity,
+        endpoint: EndpointId,
+    },
 }
 
 impl ContactUndo {
@@ -477,6 +484,7 @@ impl ContactUndo {
         match self {
             Self::Deleted { deleted, .. } => deleted.contact_id(),
             Self::Photo(removed) => removed.contact_id(),
+            Self::Route { removed, .. } => removed.contact_id(),
         }
     }
 
@@ -484,6 +492,7 @@ impl ContactUndo {
         match self {
             Self::Deleted { .. } => interweave_human_ui_model::ContactChange::Deleted,
             Self::Photo(_) => interweave_human_ui_model::ContactChange::PhotoRemoved,
+            Self::Route { .. } => interweave_human_ui_model::ContactChange::RouteRemoved,
         }
     }
 }
@@ -1975,13 +1984,25 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
             held,
             accept: Some(accepted.undo),
         }));
-        // The route is under a contact now: a deleted contact that held it
-        // cannot come back without putting it under two (design 6.3).
-        let held_route = matches!(
-            self.contact_undo.as_deref(),
-            Some(HeldContact { undo: ContactUndo::Deleted { routes, .. }, .. })
-                if routes.iter().any(|(p, e)| *p == peer && *e == endpoint)
-        );
+        // The route is under a contact now: a deleted contact that held it,
+        // or the contact a removal took it from, cannot have it back without
+        // putting it under two (cards design 6.3, identities design 10).
+        let held_route = match self.contact_undo.as_deref() {
+            Some(HeldContact {
+                undo: ContactUndo::Deleted { routes, .. },
+                ..
+            }) => routes.iter().any(|(p, e)| *p == peer && *e == endpoint),
+            Some(HeldContact {
+                undo:
+                    ContactUndo::Route {
+                        peer: p,
+                        endpoint: e,
+                        ..
+                    },
+                ..
+            }) => *p == peer && *e == endpoint,
+            _ => false,
+        };
         if held_route && let Some(held) = self.contact_undo.take() {
             updates.push(Update::ContactUndoWithdrawn(held.hold));
         }
@@ -2457,6 +2478,9 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
                 .restore_contact(deleted)
                 .map(|r| r == ContactRestored::Restored),
             ContactUndo::Photo(removed) => store.restore_contact_photo(removed),
+            ContactUndo::Route { removed, .. } => store
+                .restore_route(removed)
+                .map(|r| r == RouteRestored::Restored),
         };
         // A refusal and a storage error alike write nothing, and the change
         // stands: the snackbar closed when its Undo was pressed, and what
@@ -2475,11 +2499,15 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
         Ok(())
     }
 
-    /// Delete one route of a contact: the contacts read back, and the
-    /// proposals judged again, since a card from that route now makes a
-    /// contact rather than updating this one. The store refuses the
-    /// contact's last route, which the model never offers
-    /// (`a_route_is_deleted_and_its_contact_keeps_the_other`).
+    /// Remove one route from a contact (identities design section 10),
+    /// held for its Undo: the contacts read back, and the proposals judged
+    /// again, since a card from that route now makes a contact rather than
+    /// updating this one. The store refuses the contact's last route,
+    /// which the model never offers
+    /// (`a_route_is_deleted_and_its_contact_keeps_the_other`). Its Undo is
+    /// withdrawn by an Accept on the route, and replaced by any later
+    /// change held, a contact's delete included
+    /// (`a_removed_routes_undo_is_withdrawn_on_each_of_its_three_events`).
     fn delete_route(
         &mut self,
         contact_id: &str,
@@ -2487,17 +2515,30 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
         endpoint: &EndpointId,
         updates: &mut Vec<Update>,
     ) -> Result<(), Failure> {
-        use interweave_human_store::RouteDeleted;
+        use interweave_human_store::RouteRemoved;
         let store = self.client.store_mut();
-        match store
-            .delete_route(contact_id, peer, endpoint)
+        let removed = match store
+            .delete_route_for_undo(contact_id, peer, endpoint)
             .map_err(|e| store_failure(&e))?
         {
-            RouteDeleted::Deleted => {}
-            RouteDeleted::LastRoute => return Err(Failure::Refused),
-            RouteDeleted::NoSuchRoute => return Err(Failure::NoSuchRow),
-        }
-        updates.push(contacts_now(store).map_err(|e| store_failure(&e))?);
+            RouteRemoved::Removed(removed) => removed,
+            RouteRemoved::LastRoute => return Err(Failure::Refused),
+            RouteRemoved::NoSuchRoute => return Err(Failure::NoSuchRow),
+        };
+        let hold = self.hold(ContactUndo::Route {
+            removed,
+            peer: peer.clone(),
+            endpoint: endpoint.clone(),
+        });
+        // Before the contacts are read again: the model places focus by
+        // the route's row while it still holds it (F14).
+        updates.push(Update::RouteRemoved {
+            contact_id: contact_id.to_owned(),
+            peer: peer.clone(),
+            endpoint: endpoint.clone(),
+            hold,
+        });
+        say(updates, contacts_update(self.client.store_mut()));
         self.proposals_again(updates);
         Ok(())
     }

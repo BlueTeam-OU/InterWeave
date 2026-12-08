@@ -967,6 +967,19 @@ pub enum Update {
         /// and its release name.
         hold: u64,
     },
+    /// A route was removed from its contact, and the facade side holds
+    /// what its Undo writes back, under the contact Undo's hold
+    /// (identities design section 10).
+    RouteRemoved {
+        /// The contact it left.
+        contact_id: String,
+        /// The route's `PeerId`.
+        peer: TransportIdentity,
+        /// The route's `EndpointId`.
+        endpoint: EndpointId,
+        /// The facade side's hold for it.
+        hold: u64,
+    },
     /// That Undo was carried out.
     ContactRestored {
         /// The contact.
@@ -974,8 +987,9 @@ pub enum Update {
         /// What was taken back.
         change: ContactChange,
     },
-    /// The facade side let go of a deleted contact's Undo: a route it held
-    /// came under another contact, and one route is never under two.
+    /// The facade side let go of a deleted contact's Undo, or a removed
+    /// route's: a route it held, or the route, came under a contact by an
+    /// Accept, and one route is never under two.
     ContactUndoWithdrawn(u64),
     /// The facade side let go of the Undo of every own card row's Cancel:
     /// a replacement's step 3, whether or not it then withdrew a row. A
