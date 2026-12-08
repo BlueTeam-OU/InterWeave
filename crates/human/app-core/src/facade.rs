@@ -19,8 +19,9 @@ use interweave_human_client_api::{
 };
 use interweave_human_store::identity_key::IdentityKey;
 use interweave_human_store::{
-    AcceptUndo, ContactRestored, DeletedContact, HumanStore, PhotoAccepted, ReadEphemeral,
-    RemovedPhoto, RemovedRoute, RouteRestored, RowId, StoreError,
+    AcceptUndo, AcceptUndone, ContactRestored, DeletedContact, HumanStore, MoveUndone, MovedRoute,
+    PhotoAccepted, ReadEphemeral, RemovedPhoto, RemovedRoute, RouteMoved, RouteRestored, RowId,
+    StoreError,
 };
 use interweave_human_store::{CHANNEL_JOIN_CAP, JoinWritten};
 use interweave_human_transport_client::{
@@ -477,6 +478,13 @@ enum ContactUndo {
         peer: TransportIdentity,
         endpoint: EndpointId,
     },
+    /// A route moved to another contact, by its `PeerId` and
+    /// `EndpointId`: an Accept on the route withdraws it.
+    Moved {
+        moved: MovedRoute,
+        peer: TransportIdentity,
+        endpoint: EndpointId,
+    },
 }
 
 impl ContactUndo {
@@ -485,6 +493,7 @@ impl ContactUndo {
             Self::Deleted { deleted, .. } => deleted.contact_id(),
             Self::Photo(removed) => removed.contact_id(),
             Self::Route { removed, .. } => removed.contact_id(),
+            Self::Moved { moved, .. } => moved.source(),
         }
     }
 
@@ -493,6 +502,7 @@ impl ContactUndo {
             Self::Deleted { .. } => interweave_human_ui_model::ContactChange::Deleted,
             Self::Photo(_) => interweave_human_ui_model::ContactChange::PhotoRemoved,
             Self::Route { .. } => interweave_human_ui_model::ContactChange::RouteRemoved,
+            Self::Moved { .. } => interweave_human_ui_model::ContactChange::RouteMoved,
         }
     }
 }
@@ -1581,6 +1591,13 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
                 peer,
                 endpoint,
             } => self.delete_route(contact_id, peer, endpoint, &mut updates),
+            Command::MoveRoute {
+                source,
+                peer,
+                endpoint,
+                target,
+                said_last,
+            } => self.move_route(source, peer, endpoint, target, *said_last, &mut updates),
         };
         updates.push(match outcome {
             Ok(()) => Update::Done(command),
@@ -1987,6 +2004,9 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
         // The route is under a contact now: a deleted contact that held it,
         // or the contact a removal took it from, cannot have it back without
         // putting it under two (cards design 6.3, identities design 10).
+        // A Move of the route is withdrawn too: the Accept may have written
+        // its name and photo to the target, which no Move undo can tell
+        // apart from the target's own (cards 6.3, section 9 item 8).
         let held_route = match self.contact_undo.as_deref() {
             Some(HeldContact {
                 undo: ContactUndo::Deleted { routes, .. },
@@ -1995,6 +2015,11 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
             Some(HeldContact {
                 undo:
                     ContactUndo::Route {
+                        peer: p,
+                        endpoint: e,
+                        ..
+                    }
+                    | ContactUndo::Moved {
                         peer: p,
                         endpoint: e,
                         ..
@@ -2080,7 +2105,11 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
                 self.card_undo = Some(undo);
                 Err(why)
             }
-            Ok(restored) => {
+            // Withheld, nothing written: answered as a withdrawn Undo
+            // (architect-cto's ruling M5), its hold let go and no proposal
+            // back, since the Accept stands.
+            Ok(None) => Err(Failure::NoSuchRow),
+            Ok(Some(restored)) => {
                 if restored {
                     self.copies.insert((Table::Unread, row), undo.held);
                 }
@@ -2481,6 +2510,9 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
             ContactUndo::Route { removed, .. } => store
                 .restore_route(removed)
                 .map(|r| r == RouteRestored::Restored),
+            ContactUndo::Moved { moved, .. } => {
+                store.undo_move(moved).map(|r| r == MoveUndone::Restored)
+            }
         };
         // A refusal and a storage error alike write nothing, and the change
         // stands: the snackbar closed when its Undo was pressed, and what
@@ -2597,6 +2629,66 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
             return Err(Failure::NoSuchRow);
         }
         updates.push(contacts_now(store).map_err(|e| store_failure(&e))?);
+        self.proposals_again(updates);
+        Ok(())
+    }
+
+    /// Move a route to another contact (contact-cards design section 6.3),
+    /// held for its Undo; the contacts read back and the proposals judged
+    /// again, since a card from the route now updates another contact. The
+    /// store checks what the Move was asked under in its transaction: a
+    /// refusal there wrote nothing, and is answered, the contacts read
+    /// again first so the model judges F33 on them, with
+    /// [`Update::RouteNotMoved`] and a command done
+    /// (`a_move_whose_confirmation_no_longer_holds_writes_nothing_and_says_not_moved`).
+    /// A store that cannot write is a failure, which opens no snackbar
+    /// (identities design section 10). Its Undo is withdrawn by an Accept on
+    /// the route, and replaced by any later change held: a route of its
+    /// `PeerId` coming under the source is such a change, a Move.
+    fn move_route(
+        &mut self,
+        source: &str,
+        peer: &TransportIdentity,
+        endpoint: &EndpointId,
+        target: &str,
+        said_last: Option<bool>,
+        updates: &mut Vec<Update>,
+    ) -> Result<(), Failure> {
+        let store = self.client.store_mut();
+        let moved = match store
+            .move_route(source, peer, endpoint, target, said_last)
+            .map_err(|e| store_failure(&e))?
+        {
+            RouteMoved::Moved(moved) => moved,
+            RouteMoved::NoSuchRoute
+            | RouteMoved::NoSuchTarget
+            | RouteMoved::SameContact
+            | RouteMoved::PeerHeld
+            | RouteMoved::LastChanged => {
+                say(updates, contacts_update(self.client.store_mut()));
+                updates.push(Update::RouteNotMoved {
+                    source: source.to_owned(),
+                    peer: peer.clone(),
+                    endpoint: endpoint.clone(),
+                });
+                return Ok(());
+            }
+        };
+        let source_deleted = moved.source_deleted();
+        let hold = self.hold(ContactUndo::Moved {
+            moved,
+            peer: peer.clone(),
+            endpoint: endpoint.clone(),
+        });
+        updates.push(Update::RouteMoved {
+            source: source.to_owned(),
+            target: target.to_owned(),
+            peer: peer.clone(),
+            endpoint: endpoint.clone(),
+            source_deleted,
+            hold,
+        });
+        say(updates, contacts_update(self.client.store_mut()));
         self.proposals_again(updates);
         Ok(())
     }
@@ -2880,8 +2972,8 @@ fn judged(proposal: Result<Proposal, StoreError>) -> Update {
 pub(crate) trait CardStore {
     /// What an Accept handed back for its Undo.
     type Undo;
-    /// Write back what the Accept changed.
-    fn undo_accept(&mut self, undo: &Self::Undo) -> Result<bool, StoreError>;
+    /// Write back what the Accept changed, or say why it was not.
+    fn undo_accept(&mut self, undo: &Self::Undo) -> Result<AcceptUndone, StoreError>;
     /// Judge the card again, as the store stands.
     fn judge(
         &mut self,
@@ -2898,8 +2990,8 @@ pub(crate) trait CardStore {
 impl CardStore for HumanStore {
     type Undo = AcceptUndo;
 
-    fn undo_accept(&mut self, undo: &AcceptUndo) -> Result<bool, StoreError> {
-        Self::undo_accept(self, undo)
+    fn undo_accept(&mut self, undo: &AcceptUndo) -> Result<AcceptUndone, StoreError> {
+        Self::undo_accept_outcome(self, undo)
     }
 
     fn judge(
@@ -2936,16 +3028,23 @@ struct UndoneAnswer {
 /// - Done, `Ok`, once an Accept's write-back is in the store: the
 ///   proposal returns judged as the store stands (`Ok(true)`), or, when it
 ///   cannot be judged, [`Update::CardsNotRead`] and
-///   [`Update::ProposalNotRestored`] say so (`Ok(false)`); a contacts list
-///   that cannot be read is [`Update::CardsNotRead`] too, never a refusal.
+///   [`Update::ProposalNotRestored`] say so (`Ok(Some(false))`); a contacts
+///   list that cannot be read is [`Update::CardsNotRead`] too, never a
+///   refusal.
+/// - Withheld, `Ok(None)`, when the store wrote nothing because the
+///   contact the Accept created holds a route that Accept did not write
+///   (architect-cto's ruling M5): the Accept stands and no proposal
+///   returns (`an_accepts_undo_on_a_contact_that_gained_a_route_is_answered_as_withdrawn`).
 fn undo_answer<S: CardStore>(
     store: &mut S,
     answer: UndoneAnswer,
     accept: Option<&S::Undo>,
     updates: &mut Vec<Update>,
-) -> Result<bool, Failure> {
-    if let Some(accept) = accept {
-        store.undo_accept(accept).map_err(|e| store_failure(&e))?;
+) -> Result<Option<bool>, Failure> {
+    if let Some(accept) = accept
+        && store.undo_accept(accept).map_err(|e| store_failure(&e))? == AcceptUndone::Withheld
+    {
+        return Ok(None);
     }
     let restored = match store.judge(&answer.peer, &answer.endpoint, &answer.card) {
         Ok(context) => {
@@ -2969,7 +3068,7 @@ fn undo_answer<S: CardStore>(
     if accept.is_some() {
         say(updates, contacts_update(store));
     }
-    Ok(restored)
+    Ok(Some(restored))
 }
 
 /// A read of the cards after a change, or `None` with its failure said:
@@ -3397,10 +3496,10 @@ mod tests {
     impl super::CardStore for Failing {
         type Undo = ();
 
-        fn undo_accept(&mut self, (): &()) -> Result<bool, StoreError> {
+        fn undo_accept(&mut self, (): &()) -> Result<AcceptUndone, StoreError> {
             self.fails(Step::Write)?;
             self.written = true;
-            Ok(true)
+            Ok(AcceptUndone::Undone)
         }
 
         fn judge(
@@ -3482,7 +3581,10 @@ mod tests {
         let mut s = Failing::at(Step::Judge);
         assert_eq!(
             run(&mut s, true),
-            (Ok(false), vec!["not read", "not restored", "contacts"])
+            (
+                Ok(Some(false)),
+                vec!["not read", "not restored", "contacts"]
+            )
         );
         assert!(s.written);
         // An Accept written, neither its card nor the contacts read: the
@@ -3490,17 +3592,23 @@ mod tests {
         let mut s = Failing::at_each(vec![Step::Judge, Step::Contacts]);
         assert_eq!(
             run(&mut s, true),
-            (Ok(false), vec!["not read", "not restored"])
+            (Ok(Some(false)), vec!["not read", "not restored"])
         );
         // An Accept written and judged, its contacts unread: done, back.
         let mut s = Failing::at(Step::Contacts);
-        assert_eq!(run(&mut s, true), (Ok(true), vec!["restored", "not read"]));
+        assert_eq!(
+            run(&mut s, true),
+            (Ok(Some(true)), vec!["restored", "not read"])
+        );
         // Everything read: back, with the contacts.
         let mut s = Failing::default();
-        assert_eq!(run(&mut s, true), (Ok(true), vec!["restored", "contacts"]));
+        assert_eq!(
+            run(&mut s, true),
+            (Ok(Some(true)), vec!["restored", "contacts"])
+        );
         assert_eq!(
             run(&mut Failing::default(), false),
-            (Ok(true), vec!["restored"])
+            (Ok(Some(true)), vec!["restored"])
         );
     }
 

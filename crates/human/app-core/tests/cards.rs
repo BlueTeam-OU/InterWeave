@@ -3385,8 +3385,8 @@ async fn a_basis_finds_its_photo_under_an_answer_not_taken() {
 
 /// Bob's side on a plain store at `path`, with Alice's card accepted on
 /// her route and a second route, on `other`, seeded under that contact
-/// with key `[7; 32]` -- a second route no flow makes until Move -- as the
-/// store's writer inserts one. `hook` speaks to the same store, so a test
+/// with key `[7; 32]` -- a key of the test's choosing, which a Move would
+/// carry from another contact -- as the store's writer inserts one. `hook` speaks to the same store, so a test
 /// can make it refuse writes under the session.
 struct TwoRoutes {
     alice: Root,
@@ -3547,10 +3547,11 @@ async fn a_removed_route_comes_back_by_its_undo_with_its_key() {
 }
 
 /// Section 10: a removal's Undo is withdrawn when the route comes under a
-/// contact by an Accept, is replaced (its hold answering no row) by the
-/// contact's delete, and is refused, nothing written, once a route of its
-/// `PeerId` came under the contact -- the event Move makes, seeded here.
-/// Mutation: the Accept's withdrawal not looking at a held removal.
+/// contact by an Accept, and is replaced (its hold answering no row) by the
+/// contact's delete and by a Move that puts a route of its `PeerId` under
+/// the contact; the store itself refuses that Undo, nothing written, once
+/// such a route is there. Mutation: the Accept's withdrawal not looking at
+/// a held removal.
 #[tokio::test]
 async fn a_removed_routes_undo_is_withdrawn_on_each_of_its_three_events() {
     use interweave_human_ui_model::ContactChange;
@@ -3619,8 +3620,47 @@ async fn a_removed_routes_undo_is_withdrawn_on_each_of_its_three_events() {
     );
     assert_eq!(route_rows(&t.path), rows, "nothing written");
 
-    // A route of the same PeerId under the contact: refused, nothing
-    // written.
+    // A route of the same PeerId moved under the contact, from Cee: the
+    // Move's hold replaces the removal's.
+    let mut t = Box::pin(two_routes()).await;
+    let other = t.other.clone();
+    let cee = another_contact(&mut t, "Cee", &other, &endpoint_id("claude"), 7).await;
+    let remove = t
+        .bob
+        .model()
+        .delete_route(&t.contact_id, &t.other, &human())
+        .expect("offered");
+    t.bob.will(remove);
+    t.bob.pump(8).await;
+    let hold = t.bob.last_route_hold();
+    let moving = t
+        .bob
+        .model()
+        .move_route_now(&cee, &other, &endpoint_id("claude"), &t.contact_id)
+        .expect("offered");
+    t.bob.will(moving);
+    t.bob.pump(9).await;
+    assert!(t.bob.failed().is_empty(), "{:?}", t.bob.failed());
+    assert!(
+        t.bob
+            .model()
+            .snackbar()
+            .is_some_and(|s| s.confirms == interweave_human_ui_model::Confirmation::RouteMoved),
+        "the removal's snackbar closed under the Move's"
+    );
+    let rows = route_rows(&t.path);
+    let asked = t.bob.facade.execute(undo(&t, hold), 10).await;
+    assert!(
+        asked.contains(&Update::Failed {
+            command: undo(&t, hold),
+            why: Failure::NoSuchRow
+        }),
+        "{asked:?}"
+    );
+    assert_eq!(route_rows(&t.path), rows, "nothing written");
+
+    // And the store refuses it on its own, nothing written: a route of the
+    // PeerId put under the contact past the facade.
     let mut t = Box::pin(two_routes()).await;
     let remove = t
         .bob
@@ -3734,4 +3774,346 @@ async fn the_command_lines_route_delete_and_remove_leave_the_same_rows() {
     );
     drop(line);
     assert_eq!(route_rows(&copy), route_rows(&t.path));
+}
+
+/// A contact named `name` accepted past the facade on `peer`/`endpoint`
+/// (one route, key `[9; 32]`), and the model's contacts read again, as
+/// `two_routes` reads them, by a rename of Ada to her own name.
+async fn another_contact(
+    t: &mut TwoRoutes,
+    name: &str,
+    peer: &TransportIdentity,
+    endpoint: &EndpointId,
+    now: u64,
+) -> String {
+    let id = t
+        .hook
+        .accept_card(
+            &interweave_human_store::AcceptedCard {
+                peer,
+                endpoint,
+                name,
+                surname: None,
+                identity_key: [9; 32],
+                photo: None,
+            },
+            WALL,
+        )
+        .expect("accepted")
+        .contact_id;
+    t.bob.will(Intent::RenameContact {
+        contact_id: t.contact_id.clone(),
+        name: "Ada".to_owned(),
+    });
+    t.bob.pump(now).await;
+    assert!(t.bob.model().contact(&id).is_some(), "the setup");
+    id
+}
+
+impl Root {
+    /// The last Move the facade side answered as done.
+    fn last_move(&self) -> (u64, bool) {
+        self.updates
+            .iter()
+            .rev()
+            .find_map(|u| match u {
+                Update::RouteMoved {
+                    hold,
+                    source_deleted,
+                    ..
+                } => Some((*hold, *source_deleted)),
+                _ => None,
+            })
+            .expect("a Move")
+    }
+}
+
+/// Contact-cards design section 6.3: Move puts the route under the target
+/// and opens its snackbar; its Undo puts it back, and, when the Move
+/// deleted the source, writes the source back first. Mutation:
+/// `undo_contact` restoring nothing for a Move and answering Ok.
+#[tokio::test]
+async fn a_move_is_carried_out_and_its_undo_puts_the_route_and_a_deleted_source_back() {
+    use interweave_human_ui_model::{Confirmation, ContactChange};
+    let mut t = Box::pin(two_routes()).await;
+    let bea_peer = ProfileIdentity::generate()
+        .transport_identity()
+        .expect("peer id");
+    let bea = another_contact(&mut t, "Bea", &bea_peer, &human(), 7).await;
+    let before = route_rows(&t.path);
+    let ada = t.contact_id.clone();
+
+    let moving = t
+        .bob
+        .model()
+        .move_route_now(&ada, &t.other, &human(), &bea)
+        .expect("offered");
+    t.bob.will(moving);
+    t.bob.pump(8).await;
+    assert!(t.bob.failed().is_empty(), "{:?}", t.bob.failed());
+    assert!(!t.bob.last_move().1, "Ada keeps a route");
+    let model = t.bob.model();
+    assert_eq!(model.contact(&ada).expect("stays").routes.len(), 1);
+    assert_eq!(model.contact(&bea).expect("there").routes.len(), 2);
+    let snack = model.snackbar().expect("its snackbar");
+    assert_eq!(snack.confirms, Confirmation::RouteMoved);
+    assert!(snack.undo);
+    t.bob.undo_snackbar();
+    t.bob.pump(9).await;
+    assert!(t.bob.failed().is_empty(), "{:?}", t.bob.failed());
+    assert_eq!(route_rows(&t.path), before, "back under Ada, every column");
+    assert!(t.bob.updates.contains(&Update::ContactRestored {
+        contact_id: ada.clone(),
+        change: ContactChange::RouteMoved,
+    }));
+
+    // Bea's only route: the Move deletes Bea, its Undo writes her back.
+    let contacts = |path: &std::path::Path| {
+        let conn = rusqlite::Connection::open(path).expect("open");
+        let mut stmt = conn
+            .prepare("SELECT * FROM contacts ORDER BY contact_id")
+            .expect("prepared");
+        let width = stmt.column_count();
+        stmt.query_map([], |row| {
+            (0..width)
+                .map(|i| row.get::<_, rusqlite::types::Value>(i))
+                .collect::<rusqlite::Result<Vec<_>>>()
+        })
+        .expect("read")
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .expect("rows")
+    };
+    let held = contacts(&t.path);
+    t.bob.will(Intent::MoveRoute {
+        source: bea.clone(),
+        peer: bea_peer.clone(),
+        endpoint: human(),
+        target: ada.clone(),
+        said_last: Some(true),
+    });
+    t.bob.pump(10).await;
+    assert!(t.bob.failed().is_empty(), "{:?}", t.bob.failed());
+    assert!(t.bob.last_move().1, "Bea deleted");
+    assert!(t.bob.model().contact(&bea).is_none());
+    assert_eq!(t.bob.model().contact(&ada).expect("there").routes.len(), 3);
+    t.bob.undo_snackbar();
+    t.bob.pump(11).await;
+    assert!(t.bob.failed().is_empty(), "{:?}", t.bob.failed());
+    assert_eq!(contacts(&t.path), held, "Bea back with her values");
+    assert_eq!(route_rows(&t.path), before);
+    assert!(t.bob.model().contact(&bea).is_some());
+}
+
+/// Identities design section 10: a Move whose confirmation no longer
+/// holds -- here it said the route was Ada's last, and Ada holds two --
+/// writes nothing and is answered `MoveRouteNotMoved`, with no Undo.
+/// Mutation: the facade passing `said_last: None` to the store.
+#[tokio::test]
+async fn a_move_whose_confirmation_no_longer_holds_writes_nothing_and_says_not_moved() {
+    use interweave_human_ui_model::Confirmation;
+    let mut t = Box::pin(two_routes()).await;
+    let bea_peer = ProfileIdentity::generate()
+        .transport_identity()
+        .expect("peer id");
+    let bea = another_contact(&mut t, "Bea", &bea_peer, &human(), 7).await;
+    let before = route_rows(&t.path);
+    let moving = Intent::MoveRoute {
+        source: t.contact_id.clone(),
+        peer: t.other.clone(),
+        endpoint: human(),
+        target: bea,
+        said_last: Some(true),
+    };
+    t.bob.will(moving);
+    t.bob.pump(8).await;
+    assert!(t.bob.failed().is_empty(), "{:?}", t.bob.failed());
+    assert_eq!(route_rows(&t.path), before, "nothing moved");
+    assert!(t.bob.updates.contains(&Update::RouteNotMoved {
+        source: t.contact_id.clone(),
+        peer: t.other.clone(),
+        endpoint: human(),
+    }));
+    let snack = t.bob.model().snackbar().expect("its snackbar");
+    assert_eq!(snack.confirms, Confirmation::RouteNotMoved);
+    assert!(!snack.undo);
+}
+
+/// Contact-cards design section 6.3 and section 9 item 8: a card accepted
+/// on the moved route withdraws the Move's Undo, whose hold then answers
+/// no row. Mutation: the Accept's withdrawal not looking at a held Move.
+#[tokio::test]
+async fn a_moves_undo_is_withdrawn_once_a_card_on_the_moved_route_is_accepted() {
+    use interweave_human_ui_model::ContactChange;
+    let mut t = Box::pin(two_routes()).await;
+    let bea_peer = ProfileIdentity::generate()
+        .transport_identity()
+        .expect("peer id");
+    let bea = another_contact(&mut t, "Bea", &bea_peer, &human(), 7).await;
+    let moving = t
+        .bob
+        .model()
+        .move_route_now(&t.contact_id, t.a.peer(), &human(), &bea)
+        .expect("offered");
+    t.bob.will(moving);
+    t.bob.pump(8).await;
+    let (hold, _) = t.bob.last_move();
+    let shown = shared_again(
+        &mut t.alice,
+        &mut t.bob,
+        (&t.a, &t.b),
+        ("Ada", None, PhotoEdit::Keep),
+        10,
+    )
+    .await;
+    t.bob.will(Intent::AcceptCard(shown.row));
+    t.bob.pump(20).await;
+    assert!(
+        t.bob.updates.contains(&Update::ContactUndoWithdrawn(hold)),
+        "withdrawn"
+    );
+    let undo = Command::UndoContact {
+        contact_id: t.contact_id.clone(),
+        change: ContactChange::RouteMoved,
+        hold,
+    };
+    let asked = t.bob.facade.execute(undo.clone(), 21).await;
+    assert!(
+        asked.contains(&Update::Failed {
+            command: undo,
+            why: Failure::NoSuchRow
+        }),
+        "{asked:?}"
+    );
+}
+
+/// Architect-cto's ruling M5: the Undo of an Accept whose created contact
+/// gained a route by a Move deletes nothing and is answered as a withdrawn
+/// Undo -- no row, no proposal back, the contact with both routes.
+/// Mutation: `undo_answer` ignoring the store's answer, as before the
+/// ruling.
+#[tokio::test]
+async fn an_accepts_undo_on_a_contact_that_gained_a_route_is_answered_as_withdrawn() {
+    let mut t = Box::pin(two_routes()).await;
+    let accepted = t
+        .bob
+        .updates
+        .iter()
+        .find_map(|u| match u {
+            Update::CardResolved { row, .. } => Some(*row),
+            _ => None,
+        })
+        .expect("the setup's Accept");
+    // Ada's second route came from SQL; a third comes by a Move, run on
+    // the facade side directly so the Accept's Undo is still held.
+    let cee_peer = ProfileIdentity::generate()
+        .transport_identity()
+        .expect("peer id");
+    let cee = another_contact(&mut t, "Cee", &cee_peer, &human(), 7).await;
+    t.bob
+        .run(
+            Command::MoveRoute {
+                source: cee,
+                peer: cee_peer,
+                endpoint: human(),
+                target: t.contact_id.clone(),
+                said_last: Some(true),
+            },
+            8,
+        )
+        .await;
+    let before = route_rows(&t.path);
+    assert_eq!(before.len(), 3, "the setup");
+    let asked = t.bob.facade.execute(Command::UndoCard(accepted), 9).await;
+    assert!(
+        asked.contains(&Update::Failed {
+            command: Command::UndoCard(accepted),
+            why: Failure::NoSuchRow
+        }),
+        "{asked:?}"
+    );
+    assert!(
+        !asked
+            .iter()
+            .any(|u| matches!(u, Update::ProposalRestored(_))),
+        "{asked:?}"
+    );
+    assert_eq!(route_rows(&t.path), before, "nothing deleted");
+    let again = t.bob.facade.execute(Command::UndoCard(accepted), 10).await;
+    assert!(
+        again.contains(&Update::Failed {
+            command: Command::UndoCard(accepted),
+            why: Failure::NoSuchRow
+        }),
+        "its hold let go: {again:?}"
+    );
+}
+
+/// Identities design section 10: a Move's Undo the store refuses leaves
+/// the route at the target and closes its snackbar, focus on the page's
+/// title (F16); a Move the store refuses leaves the route where it was,
+/// opens no snackbar -- not `MoveRouteNotMoved` either -- and sends focus
+/// as F33. Mutation: a refused Move answered with `RouteNotMoved`.
+#[tokio::test]
+async fn a_refused_move_or_move_undo_writes_nothing() {
+    use interweave_human_ui_model::FocusTarget;
+    let mut t = Box::pin(two_routes()).await;
+    let bea_peer = ProfileIdentity::generate()
+        .transport_identity()
+        .expect("peer id");
+    let bea = another_contact(&mut t, "Bea", &bea_peer, &human(), 7).await;
+    let moving = t
+        .bob
+        .model()
+        .move_route_now(&t.contact_id, &t.other, &human(), &bea)
+        .expect("offered");
+    t.bob.will(moving.clone());
+    t.bob.pump(8).await;
+    let moved = route_rows(&t.path);
+    t.hook.refuse_writes().expect("the hook runs");
+    t.bob.undo_snackbar();
+    t.bob.pump(9).await;
+    assert!(!t.bob.failed().is_empty(), "the Undo refused");
+    assert_eq!(route_rows(&t.path), moved, "the route stays at Bea");
+    assert!(t.bob.model().snackbar().is_none());
+    assert_eq!(
+        t.bob.model().outcome().and_then(|o| o.focus.clone()),
+        Some(FocusTarget::CardsTitle),
+        "F16"
+    );
+
+    let mut t = Box::pin(two_routes()).await;
+    let bea = another_contact(&mut t, "Bea", &bea_peer, &human(), 7).await;
+    let before = route_rows(&t.path);
+    let shown = t.bob.model().snackbar().map(|s| s.id);
+    let moving = t
+        .bob
+        .model()
+        .move_route_now(&t.contact_id, &t.other, &human(), &bea)
+        .expect("offered");
+    t.hook.refuse_writes().expect("the hook runs");
+    t.bob.will(moving);
+    t.bob.pump(8).await;
+    assert!(!t.bob.failed().is_empty(), "the Move refused");
+    assert_eq!(route_rows(&t.path), before, "nothing moved");
+    assert!(
+        !t.bob
+            .updates
+            .iter()
+            .any(|u| matches!(u, Update::RouteNotMoved { .. })),
+        "not MoveRouteNotMoved"
+    );
+    assert_eq!(
+        t.bob.model().snackbar().map(|s| s.id),
+        shown,
+        "no snackbar of its own"
+    );
+    assert_eq!(
+        t.bob.model().outcome().and_then(|o| o.focus.clone()),
+        Some(FocusTarget::RouteMenu {
+            contact_id: t.contact_id.clone(),
+            peer: t.other.clone(),
+            endpoint: human(),
+        }),
+        "F33"
+    );
 }
