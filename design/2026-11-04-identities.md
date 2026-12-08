@@ -524,11 +524,13 @@ Cards §5.1 stands, with these changes:
   deleted the old identity's card (2026-12-07, j267; 2026-12-08,
   j276). By then the
   old identity's card is gone, so no card name is held for it: after
-  a finished step 5 it is in no list (identity-key §5.4), and after a
-  stop in step 5 its row in Your identities names it by its alias
-  (the bullet "The row's second line", above). For the old identity, each of these lines compares
-  the name read from the old identity's card just before step 5
-  deleted the card (identity-key §5.3), and also shows that name. In
+  a finished step 5 the old identity is in no list (identity-key
+  §5.4), and after a stop in step 5 (identity-key §5.3, "stopped in
+  step 5") its row in Your identities names it by its alias
+  (the bullet "The row's second line", above). For the old identity,
+  each of these lines compares the name read from the old identity's
+  card just before step 5 deleted the card (identity-key §5.3), and
+  also shows that name. In
   `KeyReplaced`, that name is {old}. It exists only in the session
   that made the replacement and is not stored (identity-key §12,
   "Q-link"). Each line compares that name with the new identity's
