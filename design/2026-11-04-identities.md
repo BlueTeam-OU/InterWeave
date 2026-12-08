@@ -291,6 +291,29 @@ front, and only that identity admits the peer at the route. So:
   identity's trust, which §4 forbids.
 - **The contact page's route rows** show `ContactRouteTrusted` or
   `ContactRouteNotTrusted` from the set of the identity in front (cards §6.3).
+  They show a trust word only while that set is known. While it is
+  not — no read has answered yet, or the set is unread as add-a-peer
+  §5.2's "trust unread" defines it (its read failed or was refused, or
+  a Trust's answer was lost and not read back) — no route row shows a
+  trust word, since either word would be a guess, and "Not trusted"
+  could be false. Opening the contact page while the set is not known
+  asks for its read. While no read has answered, nothing stands in the
+  words' place. Once the set is unread, one line stands above the
+  first route row, saying why the words are
+  missing, as Peers says it (add-a-peer §5.2): `PeersTrustUnread`, or
+  `PeersTrustNotPermitted` when the read was refused. The line has no
+  Try again: opening the page again reads the set again, and acting on
+  trust is Trust's and Peers', not this page's. It is plain text,
+  read in its place in the reading order and not announced, and holds
+  no focus; when a read answers while the page shows, the words come
+  and the line leaves, and focus stays where it was. With two or more
+  identities held, the set is the identity in front's, named by the
+  page's subtitle. **Alternative named:** no line, the words simply
+  missing. Rejected: the person sees route rows without a trust state
+  and nothing that says whether trust is unknown or absent (a missed
+  state, the visibility-of-status heuristic). (rust-ui-dev-02's
+  QUESTION 01a25464, U3; language-culture confirms that the two Peers
+  texts fit this page or gives its own.)
 - **The trust step after adding an address** (N9) trusts as the
   identity in front, and its button's label says so (`TrustStepAs`).
 - **Channels**: a channel's publishers are admitted by the device, for
@@ -2433,6 +2456,14 @@ are on `main` (§1), so no case waits on one.
 4. In front of A, with P trusted only by B, P's Peers row reads
    `PeerStateNeedsTrustAs` naming A and nothing about connecting; no
    screen in front of A says that another identity trusts P. Needs D2.
+   On a contact page in front of A, with P a route's PeerId: with A's
+   trust read held back by a test seam, the route row shows no trust
+   word and no line stands above the rows; with the read made to fail,
+   it shows no trust word, `PeersTrustUnread` stands above the first
+   row, and leaving the page and opening it again with the read
+   allowed shows the row's trust word and no line. A refused read's
+   `PeersTrustNotPermitted` is not run here: no recorded method makes
+   the trust read refused, and it is carried as unchecked by name.
 5. An identity's trust rows carry no configuration origin. Needs D2 and
    #553 (§16 Q5).
 6. In front of an identity whose set is empty while the address list is
