@@ -523,9 +523,10 @@ Cards §5.1 stands, with these changes:
   held, when they are drawn on the new identity's page after step 5
   deleted the old identity's card (2026-12-07, j267; 2026-12-08,
   j276). By then the
-  old identity's card is gone, so the old identity's row in Your
-  identities names it by its alias (the bullet "The row's second
-  line", above). For the old identity, each of these lines compares
+  old identity's card is gone, so no card name is held for it: after
+  a finished step 5 it is in no list (identity-key §5.4), and after a
+  stop in step 5 its row in Your identities names it by its alias
+  (the bullet "The row's second line", above). For the old identity, each of these lines compares
   the name read from the old identity's card just before step 5
   deleted the card (identity-key §5.3), and also shows that name. In
   `KeyReplaced`, that name is {old}. It exists only in the session
