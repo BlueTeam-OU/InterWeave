@@ -10,10 +10,12 @@ mod common;
 
 use interweave_human_core::NameKeys;
 use interweave_human_store::{
-    AcceptUndone, AcceptedCard, ContactListing, ContactRestored, HumanStore, KeyStanding, OwnCard,
-    PhotoAccepted, RouteDeleted, RouteRemoved, RouteRestored, StoreOptions, ValueSource, name_key,
+    AcceptUndone, AcceptedCard, ContactListing, ContactRestored, HumanStore, KeyStanding,
+    MoveUndone, OwnCard, PhotoAccepted, RouteDeleted, RouteMoved, RouteRemoved, RouteRestored,
+    StoreOptions, ValueSource, name_key,
 };
 use interweave_transport_api::{EndpointId, TransportIdentity};
+use rusqlite::OptionalExtension;
 
 const P: &str = "12D3KooWDpJ7As7BWAwRMfu1VU2WCqNjvq387JEYKDBj4kx6nXTN";
 const Q: &str = "12D3KooWK99VoVxNE7XzyBwXEzW7xhK7Gpv85r9F3V3fyKSUKPH5";
@@ -792,9 +794,10 @@ fn the_conversations_a_card_was_shared_in_come_most_recent_first() {
     );
 }
 
-/// A second route under `contact_id`, as no flow writes one yet (moving a
-/// route between contacts is Stage 22's): inserted as the store's own
-/// writer inserts a route.
+/// A second route under `contact_id`, written past the store: a Move
+/// makes one only from another contact's route, and these tests want
+/// the row with a key of their choosing, so it is inserted as the
+/// store's own writer inserts a route.
 fn seed_route(path: &std::path::Path, contact_id: &str, peer: &TransportIdentity, key: &[u8]) {
     let conn = rusqlite::Connection::open(path).expect("open");
     conn.execute(
@@ -1561,4 +1564,344 @@ fn an_own_cards_creation_time_is_its_first_write() {
         Some(7),
         "an edit is no creation"
     );
+}
+
+const R: &str = "12D3KooWRBy97UB99e3J6hiPesre1MZeuNQvfan4gBziswrRJsNK";
+
+/// Every column of every row of `table`, in a stable order.
+fn table_rows(path: &std::path::Path, table: &str) -> Vec<Vec<rusqlite::types::Value>> {
+    let conn = rusqlite::Connection::open(path).expect("open");
+    let mut stmt = conn
+        .prepare(&format!("SELECT * FROM {table} ORDER BY 1, 2, 3"))
+        .expect("prepared");
+    let width = stmt.column_count();
+    stmt.query_map([], |row| {
+        (0..width)
+            .map(|i| row.get::<_, rusqlite::types::Value>(i))
+            .collect::<rusqlite::Result<Vec<_>>>()
+    })
+    .expect("read")
+    .collect::<rusqlite::Result<Vec<_>>>()
+    .expect("rows")
+}
+
+/// The route row of `peer`: its contact, and every other column by name.
+fn route_of(
+    path: &std::path::Path,
+    peer: &str,
+) -> Option<(String, Vec<(String, rusqlite::types::Value)>)> {
+    let conn = rusqlite::Connection::open(path).expect("open");
+    let mut stmt = conn
+        .prepare("SELECT * FROM contact_routes WHERE peer_id = ?1")
+        .expect("prepared");
+    let names: Vec<String> = stmt.column_names().map(str::to_owned).collect();
+    stmt.query_row([peer], |row| {
+        let mut contact = String::new();
+        let mut rest = Vec::new();
+        for (i, name) in names.iter().enumerate() {
+            let value: rusqlite::types::Value = row.get(i)?;
+            if name == "contact_id" {
+                if let rusqlite::types::Value::Text(t) = &value {
+                    contact.clone_from(t);
+                }
+            } else {
+                rest.push((name.clone(), value));
+            }
+        }
+        Ok((contact, rest))
+    })
+    .optional()
+    .expect("read")
+}
+
+/// [`ada_with_two_routes`] and Bea, accepted on R with a photo: one route.
+fn ada_and_bea() -> (
+    tempfile::TempDir,
+    std::path::PathBuf,
+    HumanStore,
+    String,
+    String,
+) {
+    let (dir, path, mut store, ada) = ada_with_two_routes();
+    let bea = store
+        .accept_card(
+            &AcceptedCard {
+                photo: Some(b"bea's photo"),
+                ..card(&peer(R), &endpoint("human"), "Bea", 3)
+            },
+            20,
+        )
+        .expect("accepted");
+    assert!(bea.created);
+    (dir, path, store, ada, bea.contact_id)
+}
+
+fn moved(answer: RouteMoved) -> interweave_human_store::MovedRoute {
+    match answer {
+        RouteMoved::Moved(moved) => moved,
+        other => panic!("the route moves, not {other:?}"),
+    }
+}
+
+/// ADR-0059 decision 4, STATE.md's `contact_routes` (A 2026-12-05,
+/// architect-cto's ruling M4): a Move changes the route row's
+/// `contact_id` and nothing else -- its key, label, note and last-seen
+/// time go with it -- and its Undo puts the same row back. Mutation: the
+/// Move deletes the row and inserts (peer, endpoint, key) under the
+/// target.
+#[test]
+fn a_moved_route_keeps_every_column_but_its_contact() {
+    let (_dir, path, mut store, ada, bea) = ada_and_bea();
+    let before = route_rows(&path);
+    let (contact, row) = route_of(&path, Q).expect("Q's route");
+    assert_eq!(contact, ada);
+    let m = moved(
+        store
+            .move_route(&ada, &peer(Q), &endpoint("human"), &bea, Some(false))
+            .expect("asked"),
+    );
+    assert!(!m.source_deleted());
+    assert_eq!((m.source(), m.target()), (ada.as_str(), bea.as_str()));
+    let (contact, moved_row) = route_of(&path, Q).expect("Q's route");
+    assert_eq!(contact, bea, "under the target");
+    assert_eq!(moved_row, row, "every other column as it was");
+    let ada_now = store.contact(&ada).expect("read").expect("stays");
+    assert_eq!(ada_now.routes.len(), 1, "Ada keeps P");
+
+    assert_eq!(store.undo_move(&m).expect("asked"), MoveUndone::Restored);
+    assert_eq!(route_rows(&path), before, "the same row back");
+    assert_eq!(
+        store.undo_move(&m).expect("asked"),
+        MoveUndone::RouteGone,
+        "undone once"
+    );
+    assert_eq!(route_rows(&path), before);
+}
+
+/// Contact-cards design section 6.3: moving a contact's last route
+/// deletes the contact, and the Undo writes it back with its values and
+/// their sources, the route under it again. Mutation: the source deleted
+/// before the route's UPDATE, so the cascade takes the route.
+#[test]
+fn moving_a_contacts_last_route_deletes_the_contact_and_the_undo_writes_it_back_with_its_values_and_sources()
+ {
+    let (_dir, path, mut store, ada, bea) = ada_and_bea();
+    let contacts_before = table_rows(&path, "contacts");
+    let routes_before = route_rows(&path);
+    let m = moved(
+        store
+            .move_route(&bea, &peer(R), &endpoint("human"), &ada, Some(true))
+            .expect("asked"),
+    );
+    assert!(m.source_deleted());
+    assert!(store.contact(&bea).expect("read").is_none(), "Bea deleted");
+    let (contact, _) = route_of(&path, R).expect("R's route survives");
+    assert_eq!(contact, ada, "under Ada");
+    assert_eq!(
+        store
+            .contact(&ada)
+            .expect("read")
+            .expect("there")
+            .routes
+            .len(),
+        3
+    );
+
+    assert_eq!(store.undo_move(&m).expect("asked"), MoveUndone::Restored);
+    assert_eq!(
+        table_rows(&path, "contacts"),
+        contacts_before,
+        "Bea back with every value and source"
+    );
+    assert_eq!(route_rows(&path), routes_before);
+    let bea_now = store.contact(&bea).expect("read").expect("back");
+    assert_eq!(bea_now.photo_source, Some(ValueSource::Card));
+    assert_eq!(bea_now.name_source, ValueSource::Card);
+}
+
+/// Contact-cards design section 6.3, identities design section 10 and
+/// architect-cto's ruling M3: each refusal is a typed answer with
+/// nothing written and the store healthy. Mutation, per row: that check
+/// dropped (the target's `PeerId` check's absence surfaces the UNIQUE
+/// error; `LastChanged`'s lets a two-route source move under `Some(true)`).
+#[test]
+fn a_move_is_refused_and_writes_nothing() {
+    let (_dir, path, mut store, ada, bea) = ada_and_bea();
+    let human = endpoint("human");
+    // Cee holds Q on another EndpointId: Ada holds Q already.
+    let cee = store
+        .accept_card(&card(&peer(Q), &endpoint("other"), "Cee", 4), 30)
+        .expect("accepted")
+        .contact_id;
+    // A contact of another identity of this store.
+    let mut theirs = store.handle_speaking_as(endpoint("claude"));
+    let dan = theirs
+        .accept_card(&card(&peer(R), &endpoint("other"), "Dan", 5), 40)
+        .expect("accepted")
+        .contact_id;
+    let contacts = table_rows(&path, "contacts");
+    let routes = route_rows(&path);
+    let (q, r, other) = (peer(Q), peer(R), endpoint("other"));
+    let cases = [
+        (
+            "the target holds the PeerId",
+            RouteMoved::PeerHeld,
+            cee.as_str(),
+            &q,
+            &other,
+            ada.as_str(),
+            None,
+        ),
+        (
+            "the route is not in the source",
+            RouteMoved::NoSuchRoute,
+            bea.as_str(),
+            &q,
+            &human,
+            ada.as_str(),
+            None,
+        ),
+        (
+            "the same contact",
+            RouteMoved::SameContact,
+            ada.as_str(),
+            &q,
+            &human,
+            ada.as_str(),
+            None,
+        ),
+        (
+            "another identity's target",
+            RouteMoved::NoSuchTarget,
+            ada.as_str(),
+            &q,
+            &human,
+            dan.as_str(),
+            None,
+        ),
+        (
+            "no such target",
+            RouteMoved::NoSuchTarget,
+            ada.as_str(),
+            &q,
+            &human,
+            "no-such-contact",
+            None,
+        ),
+        (
+            "another identity's source",
+            RouteMoved::NoSuchRoute,
+            dan.as_str(),
+            &r,
+            &other,
+            ada.as_str(),
+            None,
+        ),
+        (
+            "said last, two routes",
+            RouteMoved::LastChanged,
+            ada.as_str(),
+            &q,
+            &human,
+            bea.as_str(),
+            Some(true),
+        ),
+        (
+            "said not last, one route",
+            RouteMoved::LastChanged,
+            bea.as_str(),
+            &r,
+            &human,
+            cee.as_str(),
+            Some(false),
+        ),
+    ];
+    for (why, answer, source, p, e, target, said) in cases {
+        assert_eq!(
+            store
+                .move_route(source, p, e, target, said)
+                .expect("a typed answer"),
+            answer,
+            "{why}"
+        );
+        assert_eq!(route_rows(&path), routes, "{why}: nothing written");
+        assert_eq!(table_rows(&path, "contacts"), contacts, "{why}");
+    }
+    assert!(store.contacts().is_ok(), "the store stays healthy");
+}
+
+/// Contact-cards design section 6.3: a Move's Undo is a typed refusal,
+/// nothing written, once the route left the target, the source holds a
+/// route of that `PeerId`, the source was deleted since, or the route is
+/// all the target holds. No answer leaves a contact holding two routes of
+/// one `PeerId`. Mutation, per case: that check dropped.
+#[test]
+fn a_moves_undo_is_refused_once_what_it_needs_has_changed() {
+    let human = endpoint("human");
+    let refused = |store: &mut HumanStore,
+                   path: &std::path::Path,
+                   m: &interweave_human_store::MovedRoute,
+                   answer: MoveUndone| {
+        let contacts = table_rows(path, "contacts");
+        let routes = route_rows(path);
+        assert_eq!(store.undo_move(m).expect("a typed answer"), answer);
+        assert_eq!(route_rows(path), routes, "{answer:?}: nothing written");
+        assert_eq!(table_rows(path, "contacts"), contacts, "{answer:?}");
+        assert!(store.contacts().is_ok(), "the store stays healthy");
+    };
+
+    // The route left the target: removed from it.
+    let (_dir, path, mut store, ada, bea) = ada_and_bea();
+    let m = moved(
+        store
+            .move_route(&ada, &peer(Q), &human, &bea, None)
+            .expect("asked"),
+    );
+    assert_eq!(
+        store.delete_route(&bea, &peer(Q), &human).expect("asked"),
+        RouteDeleted::Deleted
+    );
+    refused(&mut store, &path, &m, MoveUndone::RouteGone);
+
+    // The source holds a route of that PeerId: Cee's, moved under Ada.
+    let (_dir, path, mut store, ada, bea) = ada_and_bea();
+    let m = moved(
+        store
+            .move_route(&ada, &peer(Q), &human, &bea, None)
+            .expect("asked"),
+    );
+    let cee = store
+        .accept_card(&card(&peer(Q), &endpoint("other"), "Cee", 4), 30)
+        .expect("accepted")
+        .contact_id;
+    moved(
+        store
+            .move_route(&cee, &peer(Q), &endpoint("other"), &ada, Some(true))
+            .expect("asked"),
+    );
+    refused(&mut store, &path, &m, MoveUndone::PeerHeld);
+
+    // The source deleted since.
+    let (_dir, path, mut store, ada, bea) = ada_and_bea();
+    let m = moved(
+        store
+            .move_route(&ada, &peer(Q), &human, &bea, None)
+            .expect("asked"),
+    );
+    assert!(store.delete_contact(&ada).expect("deleted"));
+    refused(&mut store, &path, &m, MoveUndone::SourceGone);
+
+    // The route is all the target holds: Bea's own route moved on.
+    let (_dir, path, mut store, ada, bea) = ada_and_bea();
+    let m = moved(
+        store
+            .move_route(&ada, &peer(Q), &human, &bea, None)
+            .expect("asked"),
+    );
+    moved(
+        store
+            .move_route(&bea, &peer(R), &human, &ada, Some(false))
+            .expect("asked"),
+    );
+    refused(&mut store, &path, &m, MoveUndone::TargetLeftEmpty);
 }
