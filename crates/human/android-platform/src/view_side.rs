@@ -373,13 +373,10 @@ impl<S: Surface, O: Opener> ViewSide<S, O> {
                 self.side.add_told(told);
             }
             ToView::Identity(told) => {
-                if self.change_classes.len() == ADD_CLASS_CAP {
-                    self.change_classes.remove(0);
-                }
                 // The class alone, never the identity, its alias or the
                 // card's name (app-core's
                 // `every_identity_told_class_names_no_id_alias_or_name`).
-                self.change_classes.push(told.class());
+                self.change_class(told.class());
                 // After the held list it lands on, in the order told: a
                 // Remove done, a leaving and the profile's facts reach
                 // the models as on the desktop.
@@ -414,7 +411,11 @@ impl<S: Surface, O: Opener> ViewSide<S, O> {
             // An identity not held has no model to apply to: with the
             // hub saying the held before the start it names, none comes.
             ToView::Update(identity, update) => {
+                let class = own_card_class(self.side.model_of(&identity), &update);
                 let _ = self.side.apply_as(&identity, *update);
+                if let Some(class) = class {
+                    self.change_class(class);
+                }
             }
             ToView::ListingFailed => return Err(ListingFailed),
             ToView::Unlock(said) => {
@@ -464,6 +465,15 @@ impl<S: Surface, O: Opener> ViewSide<S, O> {
         std::mem::take(&mut self.change_classes)
     }
 
+    /// One class more for [`Self::take_change_classes`], the oldest going
+    /// past [`ADD_CLASS_CAP`].
+    fn change_class(&mut self, class: &'static str) {
+        if self.change_classes.len() == ADD_CLASS_CAP {
+            self.change_classes.remove(0);
+        }
+        self.change_classes.push(class);
+    }
+
     /// What the person did that changes an identity (app-core's
     /// `IdentityAct`), taken as the desktop's pump takes it
     /// (`ModelSide::take_identity_change_acts`) and handed to `send` --
@@ -486,11 +496,7 @@ impl<S: Surface, O: Opener> ViewSide<S, O> {
         for act in self.side.take_identity_change_acts() {
             if !stopped && send(act).is_err() {
                 stopped = true;
-                if self.change_classes.len() == ADD_CLASS_CAP {
-                    self.change_classes.remove(0);
-                }
-                self.change_classes
-                    .push("an identity act found no running network service");
+                self.change_class("an identity act found no running network service");
             }
         }
         stopped
@@ -796,15 +802,37 @@ impl<S: Surface, O: Opener> ViewSide<S, O> {
             self.fronted(&to, seq);
         }
         for (identity, command) in failed {
-            let _ = self.side.apply_as(
-                &identity,
-                Update::Failed {
-                    command,
-                    why: Failure::ServiceStopped,
-                },
-            );
+            let failed = Update::Failed {
+                command,
+                why: Failure::ServiceStopped,
+            };
+            // A Save no service took is refused as much as one the store
+            // refused, and logged as one, as [`Self::refused`] does
+            // (`an_own_card_save_logs_a_rename_and_a_refusal_naming_nothing`).
+            let class = own_card_class(self.side.model_of(&identity), &failed);
+            let _ = self.side.apply_as(&identity, failed);
+            if let Some(class) = class {
+                self.change_class(class);
+            }
         }
         stopped
+    }
+
+    /// A command of the front's that no running service took, failed
+    /// explicitly to the front's model so it lets go of it rather than
+    /// holding it in flight with no answer (owner's finding P2-2); a
+    /// Save of the own card's is logged refused by class
+    /// ([`Self::take_change_classes`]).
+    pub fn refused(&mut self, command: Command) {
+        let failed = Update::Failed {
+            command,
+            why: Failure::ServiceStopped,
+        };
+        let class = own_card_class(Some(self.side.model()), &failed);
+        self.side.apply(failed);
+        if let Some(class) = class {
+            self.change_class(class);
+        }
     }
 
     /// The model side, for the root's turn.
@@ -816,6 +844,31 @@ impl<S: Surface, O: Opener> ViewSide<S, O> {
     #[must_use]
     pub const fn side(&self) -> &ModelSide<S, O> {
         &self.side
+    }
+}
+
+/// What an update says of an identity's own card, as a class for the
+/// platform log ([`ViewSide::take_change_classes`]): its Save refused,
+/// or the name it is shown by changed -- the rename a Save makes.
+/// Read against
+/// `model`, the identity's model before the update applies: a first
+/// view, or one told again with the same name (a key read again), is
+/// no rename. Never the name itself
+/// (`an_own_card_save_logs_a_rename_and_a_refusal_naming_nothing`).
+fn own_card_class(
+    model: Option<&interweave_human_ui_model::UiModel>,
+    update: &Update,
+) -> Option<&'static str> {
+    match update {
+        Update::IdentityShown(view) => model
+            .and_then(interweave_human_ui_model::UiModel::identity)
+            .is_some_and(|was| was.name != view.name)
+            .then_some("an identity's own card renamed it"),
+        Update::Failed {
+            command: Command::SetOwnCard { .. },
+            ..
+        } => Some("the own card's save refused, nothing changed"),
+        _ => None,
     }
 }
 
@@ -1044,6 +1097,78 @@ mod tests {
         );
         hub.retire(generation);
         assert!(!side.add(AddAct::Left, |act| hub.add(act)), "nothing runs");
+    }
+
+    /// What an own card's Save came to reaches the log as a class, never
+    /// the name: a first view of an identity, and one told again with
+    /// the same name, are no rename; a view with another name is; a Save
+    /// the facade failed, and one no service took, are refused; another
+    /// command no service took says nothing of the card. Mutations: the
+    /// rename read without the model's view (every view a rename) -- the
+    /// first assert fails; `refused` not classing -- the last list lacks
+    /// its entry.
+    #[test]
+    fn an_own_card_save_logs_a_rename_and_a_refusal_naming_nothing() {
+        use interweave_human_ui_model::{IdentityView, OwnKey, PhotoEdit};
+        let view = |name: &str| IdentityView {
+            endpoint: me(),
+            name: name.to_owned(),
+            given: name.to_owned(),
+            surname: None,
+            has_photo: false,
+            photo: None,
+            key: OwnKey::Ready {
+                fingerprint: "0123456789abcdef".to_owned(),
+            },
+            peer: None,
+        };
+        let save = || Command::SetOwnCard {
+            name: "Bettina".to_owned(),
+            surname: None,
+            photo: PhotoEdit::Keep,
+        };
+        let mut side = view_side();
+        side.apply(ToView::Running(true)).expect("applied");
+        for name in ["Alda", "Alda"] {
+            side.apply(ToView::Update(
+                me(),
+                Box::new(Update::IdentityShown(view(name))),
+            ))
+            .expect("applied");
+        }
+        assert!(side.take_change_classes().is_empty(), "no rename yet");
+
+        side.apply(ToView::Update(
+            me(),
+            Box::new(Update::IdentityShown(view("Bettina"))),
+        ))
+        .expect("applied");
+        side.apply(ToView::Update(
+            me(),
+            Box::new(Update::Failed {
+                command: save(),
+                why: Failure::OutOfBounds,
+            }),
+        ))
+        .expect("applied");
+        let classes = side.take_change_classes();
+        assert_eq!(
+            classes,
+            [
+                "an identity's own card renamed it",
+                "the own card's save refused, nothing changed",
+            ]
+        );
+
+        side.refused(save());
+        side.refused(Command::ForgetOwnPhoto);
+        let refused = side.take_change_classes();
+        assert_eq!(refused, ["the own card's save refused, nothing changed"]);
+        for class in classes.iter().chain(&refused) {
+            for word in ["Alda", "Bettina", me().as_str()] {
+                assert!(!class.contains(word), "{class}");
+            }
+        }
     }
 
     /// Every model made again at a change of the running state is named

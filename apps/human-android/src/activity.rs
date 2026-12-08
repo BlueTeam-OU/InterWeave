@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use interweave_human_android_platform::start_rules::StartRules;
 use interweave_human_android_platform::{ServiceHost, ViewLink, ViewSide, onboarding};
-use interweave_human_app_core::{Failure, ModelSide, Opener, Problem, Surface, Update};
+use interweave_human_app_core::{ModelSide, Opener, Problem, Surface};
 use interweave_human_ui_model::{
     AddIntent, IdentityIntent, RuntimeHost, UiModel, ViewEvent, WindowEvent,
 };
@@ -863,10 +863,10 @@ impl Root {
             // rather than holding it in flight with no answer (owner's
             // finding P2-2).
             log("a command found no running network service");
-            self.side.side_mut().apply(Update::Failed {
-                command,
-                why: Failure::ServiceStopped,
-            });
+            self.side.refused(command);
+        }
+        for class in self.side.take_change_classes() {
+            log(&format!("identity change: {class}"));
         }
         // The page of an identity behind the front, drawn from its own
         // model; what the person did there is carried out as it.
