@@ -1674,12 +1674,13 @@ none is specified here (§11).
   each contact to hold a route of the other's first PeerId, and since
   a first route is the smallest, both first routes are then on one
   PeerId, and two routes of one PeerId differ in their label. Without
-  a same-name contact, the row is the bare name, never marked for
+  a same-name contact, the row shows the name alone, never marked for
   holding several routes (`human-client-ui.md` §13, A 2026-12-05);
-  its conversations' titles are that section's, each with its own
-  route's short PeerId. **Alternative named:** the PeerId of every
-  route the contact holds. Rejected: a row grows with each device and
-  the one mark needed to tell two contacts apart is lost among them.
+  the titles of its conversations follow that section, each with the
+  short PeerId of its own route. **Alternative named:** the PeerId of
+  every route the contact holds. Rejected: a row grows with each
+  device and the one mark needed to tell two contacts apart is hard to
+  find among them.
   (rust-ui-dev-02's QUESTION 01a25464, U1.)
 - **Long names**: one line, ellipsised at the end (the logical end, so
   RTL ellipsises on the left); the full name is in the accessible label
