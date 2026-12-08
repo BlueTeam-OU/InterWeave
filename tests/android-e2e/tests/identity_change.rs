@@ -264,7 +264,7 @@ fn a_name_saved_on_an_added_identitys_page_renames_it_on_the_phone() {
     });
     assert_eq!(count(&s, REFUSED), refused, "no Save refused");
 
-    to_list(&mut s);
+    // Already on the list: the Save closed the page to the identity's row.
     remove_from_list(&mut s, base, &id);
     assert_eq!(disk(), before, "the phone is as it was found");
 }
