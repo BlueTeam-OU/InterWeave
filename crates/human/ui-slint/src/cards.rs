@@ -94,6 +94,11 @@ pub(crate) enum CardsInput {
     OpenCardFromShare,
     /// An identity's page's Copy beside its alias.
     CopyAlias,
+    /// A contact page's route row's Open conversation, by the row's place
+    /// as drawn.
+    RouteOpen(i32),
+    /// A route menu's Remove from this contact, by the row's place.
+    RouteRemove(i32),
 }
 
 /// One opening of the photo picker, minted by the editor before the
@@ -216,6 +221,10 @@ pub(crate) fn wire(window: &AppWindow, shared: &Rc<RefCell<Shared>>) {
     // The add form's Add a photo opens the same picker, for the form.
     window.on_add_choose_photo(on(shared, CardsInput::ChoosePhoto));
     window.on_page_alias_copy(on(shared, CardsInput::CopyAlias));
+    let s = Rc::clone(shared);
+    window.on_route_open(move |at| enqueue(&s, Input::Cards(CardsInput::RouteOpen(at))));
+    let s = Rc::clone(shared);
+    window.on_route_remove(move |at| enqueue(&s, Input::Cards(CardsInput::RouteRemove(at))));
     // Unsaved, as Save would write it: names trimmed, an empty surname
     // none, and the photo as the model judges it (design 5.2).
     let s = Rc::clone(shared);
@@ -748,6 +757,23 @@ pub(crate) struct CardScreens {
     /// The page the identities' model shows that this render opened,
     /// whose controls may not be laid out yet (`View::focus_page_control`).
     pub(crate) opened_now: Option<ModelPage>,
+    /// The contact page's routes, in the order their rows are drawn: what
+    /// a row's place names, for its presses and for focus.
+    routes_drawn: Vec<(interweave_transport_api::TransportIdentity, EndpointId)>,
+    /// What the route rows said beyond the contact as last drawn -- each
+    /// row's trust word and menu, and the trust line -- so the rows are
+    /// set again only when it changes (a list set again drops focus).
+    routes_said: Option<RoutesSaid>,
+    /// The contact whose page opened since the last take: its route rows
+    /// ask for the trust set's read (identities design section 5.1).
+    trust_read_owed: Option<String>,
+}
+
+/// What a contact page's route rows say beyond the contact itself.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct RoutesSaid {
+    rows: Vec<(String, interweave_human_ui_model::RouteActions)>,
+    line: String,
 }
 
 /// The most inputs held for the page of an identity behind the front
@@ -980,6 +1006,22 @@ impl View {
             }
             CardsInput::ShareAgainRow(at) => {
                 return self.open_share_again_row(model, at);
+            }
+            CardsInput::RouteOpen(at) => return self.open_route(model, at),
+            CardsInput::RouteRemove(at) => {
+                // The model's own offer for the route as drawn: a row whose
+                // contact changed since raises nothing.
+                if let (Some(id), Some((peer, endpoint))) = (
+                    self.cards.contact.clone(),
+                    usize::try_from(at)
+                        .ok()
+                        .and_then(|i| self.cards.routes_drawn.get(i)),
+                ) {
+                    return model
+                        .delete_route(&id, peer, endpoint)
+                        .into_iter()
+                        .collect();
+                }
             }
             CardsInput::CopyAlias => self.copy_alias(),
             CardsInput::OpenCardFromShare => {
@@ -1375,6 +1417,7 @@ impl View {
     /// `a_contact_page_waits_for_its_photo_and_an_unreadable_one_keeps_remove_photo`).
     fn open_contact_with_photo(&mut self, model: &UiModel, window: &AppWindow, id: String) {
         if model.contact_photo(&id) == PhotoState::Initials {
+            self.cards.trust_read_owed = Some(id.clone());
             self.cards.contact_waiting = Some(id);
         } else {
             self.cards.contact_waiting = None;
@@ -1387,6 +1430,9 @@ impl View {
         self.cards.page = Some(CardsPage::Contact);
         self.cards.contact = Some(id);
         self.cards.contact_drawn = None;
+        self.cards.routes_said = None;
+        self.cards.trust_read_owed = self.cards.contact.clone();
+        window.set_route_menu(-1);
         self.cards.contact_error.clear();
         window.set_cards_page(CardsPage::Contact);
         self.focus_key_after_draw("close-cards".to_owned());
@@ -1416,6 +1462,7 @@ impl View {
         self.cards.contact = None;
         window.set_cards_page(CardsPage::None);
         window.set_contact_confirming_delete(false);
+        window.set_route_menu(-1);
         window.set_own_discard_open(false);
     }
 
@@ -1445,6 +1492,38 @@ impl View {
             FocusTarget::ContactRemovePhoto(id) => (page == Some(CardsPage::Contact)
                 && self.cards.contact.as_ref() == Some(id))
             .then(|| "contact-remove-photo".to_owned()),
+            // A route row's controls, by the row's place as drawn: the rows
+            // are drawn before focus is placed.
+            FocusTarget::RouteOpen {
+                contact_id,
+                peer,
+                endpoint,
+            }
+            | FocusTarget::RouteMenu {
+                contact_id,
+                peer,
+                endpoint,
+            } => {
+                let at = (page == Some(CardsPage::Contact)
+                    && self.cards.contact.as_ref() == Some(contact_id))
+                .then(|| {
+                    self.cards
+                        .routes_drawn
+                        .iter()
+                        .position(|(p, e)| p == peer && e == endpoint)
+                })
+                .flatten()?;
+                Some(if matches!(focus, FocusTarget::RouteOpen { .. }) {
+                    format!("route-open:{at}")
+                } else {
+                    format!("route-menu:{at}")
+                })
+            }
+            // The title of the card page shown (F16).
+            FocusTarget::CardsTitle => {
+                matches!(page, Some(CardsPage::Contact | CardsPage::Contacts))
+                    .then(|| CARDS_TITLE_FOCUS.to_owned())
+            }
             _ => None,
         }
     }
@@ -2182,6 +2261,38 @@ impl View {
         }
     }
 
+    /// The trust set's read a contact page opened since the last take
+    /// asks for, once (identities design section 5.1).
+    pub(crate) fn take_trust_read(&mut self) -> Option<ViewEvent> {
+        self.cards
+            .trust_read_owed
+            .take()
+            .map(|_| ViewEvent::Trust(interweave_human_ui_model::TrustInput::ContactPageOpened))
+    }
+
+    /// A route row's Open conversation (contact-cards design section 6.3):
+    /// that route's direct conversation, as a share-again row opens one --
+    /// an empty one when nothing of it is held
+    /// (`open_conversation_opens_a_route_with_nothing_held`).
+    fn open_route(&mut self, model: &UiModel, at: i32) -> Vec<Intent> {
+        if self.cards.behind {
+            return Vec::new();
+        }
+        let Some((peer, endpoint)) = usize::try_from(at)
+            .ok()
+            .and_then(|i| self.cards.routes_drawn.get(i).cloned())
+        else {
+            return Vec::new();
+        };
+        let key = ConversationKey::Direct {
+            peer,
+            endpoint: Some(endpoint),
+        };
+        let raised = self.take_cards(model, CardsInput::CloseOnward);
+        enqueue(&self.shared, Input::Select(key));
+        raised
+    }
+
     /// A share-again row (identity-key §5.4): the conversation of the
     /// identity in front with that row's route -- a new one where it has
     /// none -- with the share sheet open on it.
@@ -2618,6 +2729,7 @@ impl View {
         window.set_contact_photo(photo.unwrap_or_default());
         let stored = model.contact_has_photo(&contact.contact_id);
         window.set_contact_has_photo(stored);
+        self.render_routes(model, window, &contact);
         if self.cards.contact_drawn.as_ref() == Some(&contact) {
             return;
         }
@@ -2663,11 +2775,57 @@ impl View {
                 .unwrap_or_default()
                 .into(),
         );
+        self.cards.contact_drawn = Some(contact);
+    }
+
+    /// A contact page's route rows (contact-cards design section 6.3,
+    /// identities design sections 5.1 and 10): each row's title, its full
+    /// `PeerId`, fingerprint and sharing lines, its trust in words while
+    /// the trust set is known, Open conversation, and its menu button when
+    /// the menu holds an item; the trust line above the rows once the set
+    /// is unread. Set again only when the contact or what the rows say
+    /// changed, since setting the rows again drops focus held in them.
+    fn render_routes(&mut self, model: &UiModel, window: &AppWindow, contact: &ContactView) {
+        window.set_open_conversation_label(text(UiText::OpenConversation).into());
+        window.set_remove_route_label(text(UiText::RemoveRoute).into());
+        let said = RoutesSaid {
+            rows: contact
+                .routes
+                .iter()
+                .map(|r| {
+                    (
+                        model
+                            .route_trust_word(&r.peer)
+                            .map(|w| w.english())
+                            .unwrap_or_default(),
+                        model.route_actions(&contact.contact_id, &r.peer, &r.endpoint),
+                    )
+                })
+                .collect(),
+            line: match model.contact_trust_line() {
+                Some(interweave_human_ui_model::ContactTrustLine::Unread(said)) => said.english(),
+                Some(interweave_human_ui_model::ContactTrustLine::NotPermitted) => {
+                    placeholder_en::host_text(
+                        self.host,
+                        interweave_human_ui_model::HostText::ContactTrustNotPermitted,
+                    )
+                    .to_owned()
+                }
+                None => String::new(),
+            },
+        };
+        if self.cards.contact_drawn.as_ref() == Some(contact)
+            && self.cards.routes_said.as_ref() == Some(&said)
+        {
+            return;
+        }
+        window.set_contact_trust_line(said.line.as_str().into());
         let mut shares = false;
         let routes: Vec<ContactRouteRow> = contact
             .routes
             .iter()
-            .map(|r| {
+            .zip(&said.rows)
+            .map(|(r, (trust, actions))| {
                 let sharing: Vec<SharedString> = model
                     .contacts_sharing(&contact.contact_id, &r.peer)
                     .iter()
@@ -2680,21 +2838,38 @@ impl View {
                     })
                     .collect();
                 shares |= !sharing.is_empty();
+                let title = route_title(&r.peer, &r.endpoint);
                 ContactRouteRow {
-                    title: route_title(&r.peer, &r.endpoint).into(),
+                    menu_name: fill(text(UiText::RouteMenu), &[("routetitle", &title)]).into(),
+                    title: title.into(),
                     peer: r.peer.as_str().into(),
                     fingerprint: r.fingerprint.clone().unwrap_or_default().into(),
                     sharing: ModelRc::new(VecModel::from(sharing)),
+                    trust: trust.as_str().into(),
+                    menu: actions.any(),
+                    can_move: actions.move_,
+                    can_remove: actions.remove,
                 }
             })
             .collect();
+        // A menu open on a row whose menu is now empty, or on a row gone,
+        // closes.
+        let open = usize::try_from(window.get_route_menu()).ok();
+        if open.is_some_and(|i| routes.get(i).is_none_or(|r| !r.menu)) {
+            window.set_route_menu(-1);
+        }
         window.set_contact_routes(ModelRc::new(VecModel::from(routes)));
         window.set_contact_shares_note(if shares {
             text(UiText::ContactSharesDeviceNote).into()
         } else {
             SharedString::new()
         });
-        self.cards.contact_drawn = Some(contact);
+        self.cards.routes_drawn = contact
+            .routes
+            .iter()
+            .map(|r| (r.peer.clone(), r.endpoint.clone()))
+            .collect();
+        self.cards.routes_said = Some(said);
     }
 
     /// The editor's photo (design 5.2): the circle, its label, the

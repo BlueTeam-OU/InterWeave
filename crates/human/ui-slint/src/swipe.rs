@@ -291,8 +291,20 @@ pub(crate) const fn action_text(action: RowAction) -> &'static str {
 }
 
 /// What a snackbar says, and its announcement: what just happened, a
-/// cancel saying whether an attempt may have reached the peer (§8).
-pub(crate) fn confirmation_text(confirms: Confirmation) -> &'static str {
+/// cancel saying whether an attempt may have reached the peer (§8). A
+/// snackbar that names what it acted on carries its words, filled as it
+/// opened ([`interweave_human_ui_model::Snackbar::said`]): those are said.
+pub(crate) fn confirmation_text(
+    confirms: Confirmation,
+    said: Option<&interweave_human_ui_model::Said>,
+) -> String {
+    if let Some(said) = said {
+        return said.english();
+    }
+    confirmation_words(confirms).to_owned()
+}
+
+fn confirmation_words(confirms: Confirmation) -> &'static str {
     match confirms {
         Confirmation::Kept => placeholder_en::text(UiText::ConfirmKept),
         Confirmation::Hidden => placeholder_en::text(UiText::ConfirmDismissed),
@@ -316,6 +328,9 @@ pub(crate) fn confirmation_text(confirms: Confirmation) -> &'static str {
         Confirmation::CardDeclined => placeholder_en::text(UiText::ConfirmCardDeclined),
         Confirmation::ContactDeleted => placeholder_en::text(UiText::ConfirmContactDeleted),
         Confirmation::PhotoRemoved => placeholder_en::text(UiText::ConfirmPhotoRemoved),
+        // Its words are its snackbar's, filled as it opened; a route's
+        // removal opened without them names no contact.
+        Confirmation::RouteRemoved { .. } => placeholder_en::text(UiText::RemoveRoute),
     }
 }
 

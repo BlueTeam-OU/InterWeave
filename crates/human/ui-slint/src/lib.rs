@@ -2619,7 +2619,8 @@ impl View {
     /// conversation selected in it is rendered, and a render's "viewed" is
     /// resolved against the focus and conversation of that moment.
     pub fn take_events(&mut self, model: &UiModel) -> Vec<ViewEvent> {
-        let mut out = Vec::new();
+        // A contact page a render opened asks for its trust read first.
+        let mut out: Vec<ViewEvent> = self.take_trust_read().into_iter().collect();
         // A conversation a Join opened is queued before anything is
         // judged against what is on screen.
         self.channel_open(model);
@@ -3067,6 +3068,8 @@ impl View {
                 .into_iter()
                 .map(ViewEvent::Intent),
         );
+        // A contact page opened by this input.
+        out.extend(self.take_trust_read());
         self.selection_unrendered = true;
         if opens && leaving {
             out.push(ViewEvent::Trust(TrustInput::Cancel));
@@ -4218,7 +4221,7 @@ impl View {
             window.set_snack_on_cards(s.contact.is_some());
             window.set_snack_on_list(s.conversation.is_none() && s.contact.is_none());
             window.set_snack_id(i32::try_from(s.id).unwrap_or(i32::MAX));
-            window.set_snack_text(swipe::confirmation_text(s.confirms).into());
+            window.set_snack_text(swipe::confirmation_text(s.confirms, s.said.as_ref()).into());
             window.set_snack_undo(s.undo);
         }
         self.shared.borrow_mut().snack = up;
@@ -4325,7 +4328,14 @@ impl View {
                 focus_moved = self.focus_on(focus);
             }
             outcome.announce.map(|announce| match announce {
-                Announce::Confirmed(confirms) => swipe::confirmation_text(confirms).to_owned(),
+                // The snackbar that opened with it: its words, filled.
+                Announce::Confirmed(confirms) => swipe::confirmation_text(
+                    confirms,
+                    snack
+                        .as_ref()
+                        .filter(|s| s.confirms == confirms)
+                        .and_then(|s| s.said.as_ref()),
+                ),
                 Announce::Restored => placeholder_en::text(UiText::ActionUndone).to_owned(),
             })
         });
@@ -4475,7 +4485,10 @@ impl View {
             FocusTarget::Contacts
             | FocusTarget::Contact(_)
             | FocusTarget::ContactPage(_)
-            | FocusTarget::ContactRemovePhoto(_) => self.contact_focus(focus),
+            | FocusTarget::ContactRemovePhoto(_)
+            | FocusTarget::RouteOpen { .. }
+            | FocusTarget::RouteMenu { .. }
+            | FocusTarget::CardsTitle => self.contact_focus(focus),
         };
         let Some(target) = target else {
             return false;
@@ -4490,6 +4503,9 @@ impl View {
                 | FocusTarget::Contact(_)
                 | FocusTarget::ContactPage(_)
                 | FocusTarget::ContactRemovePhoto(_)
+                | FocusTarget::RouteOpen { .. }
+                | FocusTarget::RouteMenu { .. }
+                | FocusTarget::CardsTitle
         ) {
             self.focus_key_after_draw(target);
         } else {

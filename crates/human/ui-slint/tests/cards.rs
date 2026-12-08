@@ -6487,3 +6487,233 @@ fn a_page_focus_retry_never_takes_focus_back_from_the_person() {
     }
     assert_eq!(focus(&view), "add-surname", "not taken back");
 }
+
+/// Ada with a route on each of `peers`.
+fn ada_on(peers: &[&str]) -> ContactView {
+    ContactView {
+        routes: peers
+            .iter()
+            .map(|p| RouteView {
+                peer: peer(p),
+                endpoint: human(),
+                fingerprint: None,
+            })
+            .collect(),
+        ..contact("c1", "Ada", P)
+    }
+}
+
+/// A route row's own text, as `DirectTitle` builds it: what its menu
+/// button is named by.
+fn route_row_text(p: &str) -> String {
+    fill(
+        text(UiText::DirectTitle),
+        &[
+            ("peer", &interweave_human_ui_model::short_peer(p)),
+            ("route", human().as_str()),
+        ],
+    )
+}
+
+/// The menu button's name for the row of `p`.
+fn route_menu_name(p: &str) -> String {
+    fill(
+        text(UiText::RouteMenu),
+        &[("routetitle", &route_row_text(p))],
+    )
+}
+
+/// The page shown on a contact with routes on `peers`.
+fn contact_page(peers: &[&str]) -> (View, UiModel) {
+    let mut view = view();
+    let mut model = UiModel::new();
+    model.contacts_listed(vec![ada_on(peers)]);
+    view.render(&model);
+    open_contact(&mut view, &mut model, "Ada");
+    (view, model)
+}
+
+/// Identities design section 10 and acceptance 18: a route row's menu
+/// holds Remove from this contact while the contact holds two routes; on
+/// its only route the menu would hold nothing, so no button is drawn.
+/// Mutation: the button drawn whatever the menu holds.
+#[test]
+fn a_route_rows_menu_holds_remove_only_with_two_routes_and_is_absent_when_empty() {
+    let (mut view, mut model) = contact_page(&[P, Q]);
+    assert!(shows(&view, text(UiText::OpenConversation)));
+    press(&view, &route_menu_name(P));
+    settle();
+    assert!(
+        shows(&view, text(UiText::RemoveRoute)),
+        "Remove in the menu"
+    );
+
+    // Down to its route on P, while the menu is open: the menu closes
+    // with its button, which is no longer drawn.
+    model.contacts_listed(vec![ada_on(&[P])]);
+    let _ = intents(&mut view, &mut model);
+    assert!(shows(&view, text(UiText::OpenConversation)));
+    assert!(!shows(&view, &route_menu_name(P)), "no menu button");
+    assert!(!shows(&view, text(UiText::RemoveRoute)));
+}
+
+/// Identities design section 10: two routes' menu buttons are named by
+/// their rows' own text, so they differ, even where the conversations'
+/// titles could be one. Mutation: the button named by the conversation's
+/// title.
+#[test]
+fn two_route_menus_are_named_by_their_rows_text() {
+    let (view, _model) = contact_page(&[P, Q]);
+    assert_ne!(route_menu_name(P), route_menu_name(Q));
+    assert_eq!(labelled(&view, &route_menu_name(P)).len(), 1);
+    assert_eq!(labelled(&view, &route_menu_name(Q)).len(), 1);
+}
+
+/// Identities design section 11, F14 and F15, on the page: Remove from
+/// this contact raises the model's own intent; once the facade answers,
+/// focus goes to the next row's Open conversation, and the Undo, done, to
+/// the restored row's; the snackbar says its words, naming the contact.
+/// Mutation: the view mapping a route's Open conversation to the page's
+/// title.
+#[test]
+fn remove_from_this_contact_moves_focus_to_the_next_rows_open_conversation() {
+    use interweave_human_ui_model::ContactChange;
+    let (mut view, mut model) = contact_page(&[P, Q, R]);
+    press(&view, &route_menu_name(Q));
+    settle();
+    press(&view, text(UiText::RemoveRoute));
+    assert_eq!(
+        intents(&mut view, &mut model),
+        vec![Intent::DeleteRoute {
+            contact_id: "c1".to_owned(),
+            peer: peer(Q),
+            endpoint: human(),
+        }]
+    );
+    // As the facade answers: the change, then the contacts read again.
+    model.route_removed("c1".to_owned(), peer(Q), human(), 1);
+    model.contacts_listed(vec![ada_on(&[P, R])]);
+    let _ = intents(&mut view, &mut model);
+    settle();
+    assert_eq!(view.window().get_focus_id().as_str(), "route-open:1", "R's");
+    assert!(shows(
+        &view,
+        &fill(
+            text(UiText::ConfirmRouteRemoved),
+            &[("contact", &isolated("Ada"))]
+        )
+    ));
+    press(&view, text(UiText::Undo));
+    assert_eq!(
+        intents(&mut view, &mut model),
+        vec![Intent::UndoContact {
+            contact_id: "c1".to_owned(),
+            change: ContactChange::RouteRemoved,
+            hold: 1,
+        }]
+    );
+    model.contacts_listed(vec![ada_on(&[P, Q, R])]);
+    model.contact_restored("c1", ContactChange::RouteRemoved);
+    let _ = intents(&mut view, &mut model);
+    settle();
+    assert_eq!(
+        view.window().get_focus_id().as_str(),
+        "route-open:1",
+        "Q's, restored"
+    );
+}
+
+/// Identities design section 11, F12 and F13: the route menu opens with
+/// focus on its first item, and Escape closes it with focus on its
+/// button. Mutation: Escape not handing focus back to the button.
+#[test]
+fn the_route_menu_closes_on_escape_with_focus_on_its_button() {
+    let (view, _model) = contact_page(&[P, Q]);
+    press(&view, &route_menu_name(Q));
+    settle();
+    assert_eq!(view.window().get_focus_id().as_str(), "route-remove:1");
+    key(&view, slint::platform::Key::Escape);
+    settle();
+    assert!(!shows(&view, text(UiText::RemoveRoute)), "closed");
+    assert_eq!(view.window().get_focus_id().as_str(), "route-menu:1");
+}
+
+/// Contact-cards design section 6.3 and the Move plan's Q9: Open
+/// conversation opens the route's direct conversation, an empty one when
+/// nothing of it is held, and leaves the card pages. Mutation: the row's
+/// place resolved against another row.
+#[test]
+fn open_conversation_opens_a_route_with_nothing_held() {
+    let (mut view, mut model) = contact_page(&[P, Q]);
+    assert!(model.conversations().is_empty(), "nothing held");
+    let open = labelled(&view, text(UiText::OpenConversation));
+    assert_eq!(open.len(), 2);
+    open[1].invoke_accessible_default_action();
+    slint::platform::update_timers_and_animations();
+    let _ = intents(&mut view, &mut model);
+    settle();
+    assert!(!shows(&view, &route_menu_name(Q)), "the card page left");
+    assert_eq!(
+        view.window().get_header_title().as_str(),
+        model.drawn_title(&direct(Q)),
+        "Q's conversation, empty"
+    );
+}
+
+/// Identities design section 5.1 (43a5c587e, 19e9426a3): opening a
+/// contact page asks for the trust set's read; while it has not answered
+/// the rows say no trust and no line stands; a failed read puts
+/// `ContactTrustUnread` above the rows; a read that answers gives each row
+/// its word and takes the line away. Mutation: the line drawn while the
+/// read is on its way.
+#[test]
+fn a_route_row_says_its_trust_only_from_a_known_set_and_the_line_once_unread() {
+    use interweave_human_client_api::{TrustList, TrustProblem, TrustRow};
+    let mut view = view();
+    let mut model = UiModel::new();
+    model.contacts_listed(vec![ada_on(&[P, Q])]);
+    view.render(&model);
+    press(&view, text(UiText::AppOptions));
+    press(&view, text(UiText::ContactsTitle));
+    let _ = intents(&mut view, &mut model);
+    let spoken = interweave_human_ui_model::cluster::spoken(
+        &isolated("Ada"),
+        text(UiText::ReplacedCharacter),
+    )
+    .into_owned();
+    press(&view, &spoken);
+    assert_eq!(
+        intents(&mut view, &mut model),
+        vec![Intent::ReadTrust],
+        "the page asks for the read"
+    );
+    assert!(!shows(&view, text(UiText::ContactRouteTrusted)));
+    assert!(!shows(&view, text(UiText::ContactRouteNotTrusted)));
+    assert!(
+        !shows(&view, text(UiText::ContactTrustUnread)),
+        "on its way"
+    );
+
+    model
+        .trust_settings_mut()
+        .read(Err(TrustProblem::Unavailable));
+    view.render(&model);
+    assert!(shows(&view, text(UiText::ContactTrustUnread)));
+    assert!(
+        !shows(&view, text(UiText::ContactRouteNotTrusted)),
+        "no guess"
+    );
+
+    let _ = model.trust_settings_mut().opened();
+    model.trust_settings_mut().read(Ok(TrustList {
+        local_peer: None,
+        allowed: vec![TrustRow::configured(peer(P))],
+    }));
+    view.render(&model);
+    assert!(!shows(&view, text(UiText::ContactTrustUnread)));
+    assert_eq!(labelled(&view, text(UiText::ContactRouteTrusted)).len(), 1);
+    assert_eq!(
+        labelled(&view, text(UiText::ContactRouteNotTrusted)).len(),
+        1
+    );
+}
