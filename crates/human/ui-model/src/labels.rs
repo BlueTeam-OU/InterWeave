@@ -1269,7 +1269,8 @@ ui_texts! {
     /// The same snackbar when, as Remove ran, the identity's trust list
     /// was read, held `{peer}` and no trust change of it was unfinished,
     /// with one identity held. One whole template, never a clause added
-    /// to another.
+    /// to another
+    /// (`removes_snackbar_says_still_trusted_only_on_a_read_list_holding_the_peer_with_no_change_unfinished`).
     // PLACEHOLDER (en)
     ConfirmRouteRemovedTrusted => "Conversation removed from {contact}. You still trust {peer}.",
     /// [`UiText::ConfirmRouteRemovedTrusted`] with two or more identities
