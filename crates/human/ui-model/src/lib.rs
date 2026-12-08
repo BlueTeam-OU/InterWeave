@@ -81,10 +81,10 @@ pub use labels::{
 pub use look::{Avatar, AvatarHue, Day, LocalTime, Weekday, local_time};
 pub use migrated::{MigratedCounts, MigratedLine, MigratedNotice};
 pub use model::cards::{
-    AcceptLine, CardAnswer, CardOutcome, CardSwipe, ContactRef, ContactView, IdentityView,
-    KeyProblem, KeyStep, KeyView, NameProblem, OwnKey, OwnPhotoStep, Photo, PhotoBasis,
-    PhotoChange, PhotoEdit, Proposal, ProposalContext, ProposalItem, ProposalNote,
-    READ_PROPOSAL_CAP, RouteView, SentCard, ValueChanges, name_problem,
+    AcceptLine, CardAnswer, CardOutcome, CardSwipe, ContactRef, ContactTrustLine, ContactView,
+    IdentityView, KeyProblem, KeyStep, KeyView, NameProblem, OwnKey, OwnPhotoStep, Photo,
+    PhotoBasis, PhotoChange, PhotoEdit, Proposal, ProposalContext, ProposalItem, ProposalNote,
+    READ_PROPOSAL_CAP, RouteActions, RouteView, SentCard, ValueChanges, name_problem,
 };
 pub use model::directory::{ContactsState, DirectoryContact, PHOTO_CAP, PhotoAsk, PhotoState};
 pub use model::replies::ReplyAsk;

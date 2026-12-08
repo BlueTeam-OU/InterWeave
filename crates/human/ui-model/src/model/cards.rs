@@ -402,6 +402,34 @@ pub struct CardSwipe {
     pub decline: bool,
 }
 
+/// Why a contact page's route rows show no trust word, said once above
+/// the first of them ([`UiModel::contact_trust_line`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ContactTrustLine {
+    /// `ContactTrustUnread`, or its "As" form: the words, filled.
+    Unread(crate::Said),
+    /// `ContactTrustNotPermitted`, a host text with no "As" form.
+    NotPermitted,
+}
+
+/// What a route row's menu holds, in its order (identities design
+/// section 10); the menu button is drawn only when one of them is true.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct RouteActions {
+    /// Move to another contact.
+    pub move_: bool,
+    /// Remove from this contact.
+    pub remove: bool,
+}
+
+impl RouteActions {
+    /// Whether the menu holds anything, so its button is drawn.
+    #[must_use]
+    pub const fn any(self) -> bool {
+        self.move_ || self.remove
+    }
+}
+
 /// One route of a contact, for its page.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RouteView {
@@ -1346,6 +1374,149 @@ impl UiModel {
         })
     }
 
+    /// What a route row's menu holds (identities design section 10):
+    /// Remove from this contact while the contact holds the route and
+    /// another, as [`UiModel::delete_route`] offers it. Move is not built
+    /// yet, so `move_` is false. The menu button is absent when both are.
+    #[must_use]
+    pub fn route_actions(
+        &self,
+        contact_id: &str,
+        peer: &TransportIdentity,
+        endpoint: &EndpointId,
+    ) -> RouteActions {
+        RouteActions {
+            move_: false,
+            remove: self.delete_route(contact_id, peer, endpoint).is_some(),
+        }
+    }
+
+    /// A route's trust, from its `PeerId`'s alone (contact-cards design
+    /// section 6.3, never another route's): `None` while the identity's
+    /// trust list is not the daemon's word -- not read yet, its read
+    /// failed, or a change may have altered it -- so a row never says
+    /// "Not trusted" of a peer it cannot tell; a trust step's allow
+    /// answered as made reads trusted meanwhile, as Peers' rows do
+    /// (`a_route_rows_trust_is_said_only_from_a_list_the_daemon_gave`).
+    #[must_use]
+    pub fn route_trust(&self, peer: &TransportIdentity) -> Option<bool> {
+        match self.trust.confirmed_list() {
+            Some(list) => Some(list.allows(peer)),
+            None => self.trust.trusted_here(peer).then_some(true),
+        }
+    }
+
+    /// [`UiModel::route_trust`] in words: `ContactRouteTrusted` or
+    /// `ContactRouteNotTrusted`, their "As" forms naming the identity in
+    /// front while two or more are held; `None` when it is unknown.
+    #[must_use]
+    pub fn route_trust_word(&self, peer: &TransportIdentity) -> Option<crate::Said> {
+        let trusted = self.route_trust(peer)?;
+        let (one, held) = if trusted {
+            (UiText::ContactRouteTrusted, UiText::ContactRouteTrustedAs)
+        } else {
+            (
+                UiText::ContactRouteNotTrusted,
+                UiText::ContactRouteNotTrustedAs,
+            )
+        };
+        Some(
+            self.identities
+                .naming_front(held)
+                .unwrap_or_else(|| crate::Said::of(one)),
+        )
+    }
+
+    /// Whether Remove from this contact's snackbar may say the identity
+    /// still trusts `peer` (identities design section 10): the trust list
+    /// is the daemon's word, it holds `peer`, and no change of `peer`'s
+    /// trust is unfinished
+    /// (`removes_snackbar_says_still_trusted_only_on_a_read_list_holding_the_peer_with_no_change_unfinished`,
+    /// its revoke run and its lost-answer run). A change whose answer was
+    /// lost already leaves the list not the daemon's word
+    /// ([`crate::trust::TrustSettings::confirmed_list`] is `None` while
+    /// [`crate::trust::TrustSettings::is_pending`] holds), so the one clause of its own
+    /// is a change on its way, during which the list read before it is
+    /// still the daemon's word.
+    pub(super) fn still_trusted(&self, peer: &TransportIdentity) -> bool {
+        self.trust.confirmed_list().is_some_and(|l| l.allows(peer))
+            && self.trust.in_flight().is_none_or(|c| &c.peer != peer)
+    }
+
+    /// The line above a contact page's first route row while its rows
+    /// show no trust word because the trust set is unread (identities
+    /// design section 5.1 as 43a5c587e and 19e9426a3 give it; add-a-peer
+    /// section 5.2 defines unread): `ContactTrustNotPermitted` when the
+    /// read was refused, else `ContactTrustUnread`, its "As" form naming
+    /// the identity in front while two or more are held; never with Try
+    /// again. `None` while the set is the daemon's word, and while no
+    /// read has answered or one is on its way, when nothing stands in the
+    /// words' place
+    /// (`a_contact_pages_trust_line_stands_only_once_the_set_is_unread`).
+    #[must_use]
+    pub fn contact_trust_line(&self) -> Option<ContactTrustLine> {
+        if self.trust.read_answered() != Some(false) {
+            return None;
+        }
+        Some(match self.trust.outcome().0 {
+            Some(
+                crate::trust::TrustOutcome::Problem(
+                    interweave_human_client_api::TrustProblem::NotPermitted,
+                )
+                | crate::trust::TrustOutcome::NotReadAgain(
+                    interweave_human_client_api::TrustProblem::NotPermitted,
+                ),
+            ) => ContactTrustLine::NotPermitted,
+            _ => ContactTrustLine::Unread(
+                self.identities
+                    .naming_front(UiText::ContactTrustUnreadAs)
+                    .unwrap_or_else(|| crate::Said::of(UiText::ContactTrustUnread)),
+            ),
+        })
+    }
+
+    /// Where focus goes when a route's action ends with nothing changed
+    /// (identities design section 11, F33, as extended by ux-designer's
+    /// 0c787f2d4 to a Remove from this contact the store refuses): the
+    /// route's menu button; when the menu would hold nothing now, the row's
+    /// Open conversation; when the contact no longer holds the route, the
+    /// page's title. Judged on the contacts as they are now.
+    pub(super) fn route_unchanged_focus(
+        &self,
+        contact_id: &str,
+        peer: &TransportIdentity,
+        endpoint: &EndpointId,
+    ) -> FocusTarget {
+        let held = self.contact(contact_id).is_some_and(|c| {
+            c.routes
+                .iter()
+                .any(|r| &r.peer == peer && &r.endpoint == endpoint)
+        });
+        if !held {
+            return FocusTarget::CardsTitle;
+        }
+        let route = (contact_id.to_owned(), peer.clone(), endpoint.clone());
+        if self.route_actions(contact_id, peer, endpoint).any() {
+            FocusTarget::RouteMenu {
+                contact_id: route.0,
+                peer: route.1,
+                endpoint: route.2,
+            }
+        } else {
+            FocusTarget::RouteOpen {
+                contact_id: route.0,
+                peer: route.1,
+                endpoint: route.2,
+            }
+        }
+    }
+
+    /// A contact's page opened: [`crate::trust::TrustSettings::contact_page_opened`],
+    /// which a view reaches as `ViewEvent::Trust(TrustInput::ContactPageOpened)`.
+    pub fn contact_page_opened(&mut self) -> Option<Intent> {
+        self.trust.contact_page_opened()
+    }
+
     /// The contact a direct conversation's route belongs to, if any.
     #[must_use]
     pub fn contact_on(&self, key: &ConversationKey) -> Option<&ContactView> {
@@ -1911,6 +2082,401 @@ mod tests {
             );
         }
         assert_eq!(model.title(&direct(R, "human")), marked("Ada", R));
+    }
+
+    /// Identities design section 10 as ux-designer's 0c787f2d4 extends
+    /// it: a Remove from this contact the store refuses changes nothing
+    /// and opens no snackbar, and focus goes as F33 gives it -- the route's
+    /// menu button, else its Open conversation when the menu holds nothing
+    /// now, else the page's title. Mutation: the refusal of a Remove
+    /// taking the generic path (focus left where it was).
+    #[test]
+    fn a_refused_remove_opens_no_snackbar_and_sends_focus_as_f33() {
+        let route = |p: &str| (peer(p), endpoint("human"));
+        let mut model = UiModel::new();
+        model.contacts_listed(vec![contact_on("c1", "Ada", &[P, Q])]);
+        let (p, human) = route(P);
+        let remove = model.delete_route("c1", &p, &human).expect("offered");
+        model.intent_refused(&remove);
+        assert!(model.snackbar().is_none(), "no snackbar of any kind");
+        assert_eq!(
+            model.outcome().and_then(|o| o.focus.clone()),
+            Some(FocusTarget::RouteMenu {
+                contact_id: "c1".to_owned(),
+                peer: p.clone(),
+                endpoint: human.clone(),
+            })
+        );
+        // The contact down to that route since: its menu holds nothing.
+        model.contacts_listed(vec![contact_on("c1", "Ada", &[P])]);
+        model.intent_refused(&remove);
+        assert_eq!(
+            model.outcome().and_then(|o| o.focus.clone()),
+            Some(FocusTarget::RouteOpen {
+                contact_id: "c1".to_owned(),
+                peer: p,
+                endpoint: human,
+            })
+        );
+        // The route no longer under the contact: the page's title.
+        model.contacts_listed(vec![contact_on("c1", "Ada", &[Q])]);
+        model.intent_refused(&remove);
+        assert_eq!(
+            model.outcome().and_then(|o| o.focus.clone()),
+            Some(FocusTarget::CardsTitle)
+        );
+        assert!(model.snackbar().is_none());
+    }
+
+    /// Identities design section 10 as ux-designer's 43a5c587e amends it:
+    /// while no read of the trust set has answered, or one is on its way,
+    /// nothing stands above the route rows; once the set is unread, the
+    /// Peers line does -- `PeersTrustNotPermitted` for a refused read --
+    /// with no Try again; a read that answers takes it away. Mutation:
+    /// the line given while a read is still on its way.
+    #[test]
+    fn a_contact_pages_trust_line_stands_only_once_the_set_is_unread() {
+        use interweave_human_client_api::TrustProblem;
+        let mut model = UiModel::new();
+        assert_eq!(model.contact_trust_line(), None, "no read answered");
+        assert_eq!(model.contact_page_opened(), Some(Intent::ReadTrust));
+        assert_eq!(model.contact_trust_line(), None, "held back on its way");
+        model
+            .trust_settings_mut()
+            .read(Err(TrustProblem::Unavailable));
+        assert_eq!(
+            model.contact_trust_line(),
+            Some(ContactTrustLine::Unread(crate::Said::of(
+                UiText::ContactTrustUnread
+            )))
+        );
+        assert_eq!(model.route_trust(&peer(P)), None, "and no word");
+        // Opened again: the read goes out, and the line waits for it.
+        assert_eq!(model.contact_page_opened(), Some(Intent::ReadTrust));
+        assert_eq!(model.contact_trust_line(), None, "a read on its way");
+        model
+            .trust_settings_mut()
+            .read(Err(TrustProblem::NotPermitted));
+        assert_eq!(
+            model.contact_trust_line(),
+            Some(ContactTrustLine::NotPermitted)
+        );
+        assert_eq!(model.contact_page_opened(), Some(Intent::ReadTrust));
+        model
+            .trust_settings_mut()
+            .read(Ok(interweave_human_client_api::TrustList {
+                local_peer: None,
+                allowed: vec![interweave_human_client_api::TrustRow::configured(peer(P))],
+            }));
+        assert_eq!(model.contact_trust_line(), None, "the words came");
+        assert_eq!(model.route_trust(&peer(P)), Some(true));
+
+        // Two identities held (acceptance 4): the As form names A.
+        let mut model = crate::model::channel_list::tests::two_held("a");
+        assert_eq!(model.contact_page_opened(), Some(Intent::ReadTrust));
+        model
+            .trust_settings_mut()
+            .read(Err(TrustProblem::Unavailable));
+        let Some(ContactTrustLine::Unread(said)) = model.contact_trust_line() else {
+            panic!("the line stands");
+        };
+        assert_eq!(said.text, UiText::ContactTrustUnreadAs);
+        assert_eq!(
+            said.english(),
+            "The list of peers that \u{2068}Ann a\u{2069} trusts could not be read, so this page does not show whether \u{2068}Ann a\u{2069} trusts the PeerId of each route."
+        );
+    }
+
+    /// The identity's trust list read as allowing `peers`.
+    fn trust_read(model: &mut UiModel, peers: &[&str]) {
+        let trust = model.trust_settings_mut();
+        assert_eq!(trust.opened(), Some(Intent::ReadTrust));
+        trust.read(Ok(interweave_human_client_api::TrustList {
+            local_peer: None,
+            allowed: peers
+                .iter()
+                .map(|p| interweave_human_client_api::TrustRow::configured(peer(p)))
+                .collect(),
+        }));
+    }
+
+    /// Identities design section 10: a route row's menu holds Remove from
+    /// this contact only while the contact holds the route and another, and
+    /// holds nothing on a contact's only route while Move is not built.
+    /// Mutation: `delete_route`'s `len() > 1` read as `>= 1`.
+    #[test]
+    fn the_route_menu_holds_remove_only_while_the_contact_holds_two_routes() {
+        const R: &str = "12D3KooW9tHTtS3inCZiYykw4u5G4frbjVFqhkmJX12gSNCVeH3e";
+        let mut model = UiModel::new();
+        model.contacts_listed(vec![
+            contact_on("c1", "Ada", &[P, Q]),
+            contact_on("c2", "Bea", &[R]),
+        ]);
+        let human = endpoint("human");
+        for p in [P, Q] {
+            let actions = model.route_actions("c1", &peer(p), &human);
+            assert_eq!(
+                actions,
+                RouteActions {
+                    move_: false,
+                    remove: true
+                }
+            );
+            assert!(actions.any());
+        }
+        let only = model.route_actions("c2", &peer(R), &human);
+        assert_eq!(only, RouteActions::default(), "no Remove on the last route");
+        assert!(!only.any(), "the menu button is absent");
+        assert!(
+            !model.route_actions("c1", &peer(R), &human).any(),
+            "a route the contact does not hold"
+        );
+    }
+
+    /// Contact-cards design section 6.3 and the Move plan's Q6: a route
+    /// row says its trust only from a list that is the daemon's word, the
+    /// "As" form with two identities held, and nothing while the list is
+    /// unread or its read failed. Opening a contact's page asks for the
+    /// read the row needs, once. Mutation: `route_trust` reading the list
+    /// as last read (`list()`), which says "Not trusted" after a failure.
+    #[test]
+    fn a_route_rows_trust_is_said_only_from_a_list_the_daemon_gave() {
+        let mut model = UiModel::new();
+        assert_eq!(model.route_trust(&peer(P)), None, "unread");
+        assert_eq!(model.route_trust_word(&peer(P)), None);
+        assert_eq!(model.contact_page_opened(), Some(Intent::ReadTrust));
+        assert_eq!(model.contact_page_opened(), None, "one read at a time");
+        model
+            .trust_settings_mut()
+            .read(Ok(interweave_human_client_api::TrustList {
+                local_peer: None,
+                allowed: vec![interweave_human_client_api::TrustRow::configured(peer(P))],
+            }));
+        assert_eq!(model.contact_page_opened(), None, "read");
+        assert_eq!(model.route_trust(&peer(P)), Some(true));
+        assert_eq!(model.route_trust(&peer(Q)), Some(false));
+        assert_eq!(
+            model.route_trust_word(&peer(P)),
+            Some(crate::Said::of(UiText::ContactRouteTrusted))
+        );
+        assert_eq!(
+            model.route_trust_word(&peer(Q)),
+            Some(crate::Said::of(UiText::ContactRouteNotTrusted))
+        );
+
+        // A later read that fails: the list is no longer the daemon's
+        // word, and the row says nothing rather than a guess.
+        assert_eq!(model.trust_settings_mut().opened(), Some(Intent::ReadTrust));
+        model
+            .trust_settings_mut()
+            .read(Err(interweave_human_client_api::TrustProblem::Unavailable));
+        assert_eq!(model.route_trust(&peer(P)), None);
+        assert_eq!(
+            model.route_trust(&peer(Q)),
+            None,
+            "never a false Not trusted"
+        );
+
+        let mut model = crate::model::channel_list::tests::two_held("a");
+        trust_read(&mut model, &[P]);
+        let trusted = model.route_trust_word(&peer(P)).expect("known");
+        assert_eq!(trusted.text, UiText::ContactRouteTrustedAs);
+        assert_eq!(trusted.english(), "Trusted by \u{2068}Ann a\u{2069}");
+        let not = model.route_trust_word(&peer(Q)).expect("known");
+        assert_eq!(not.text, UiText::ContactRouteNotTrustedAs);
+    }
+
+    /// Identities design section 10 and acceptance 19: Remove's snackbar
+    /// says the peer is still trusted only when, as Remove ran, the trust
+    /// list was read, held the `PeerId`, and no trust change of it was
+    /// unfinished; in every other run it is the plain
+    /// `ConfirmRouteRemoved`, naming the contact. Mutation: the clause on
+    /// a change on its way dropped (the revoke run says "still trust").
+    #[test]
+    fn removes_snackbar_says_still_trusted_only_on_a_read_list_holding_the_peer_with_no_change_unfinished()
+     {
+        use super::super::swipe::ContactChange;
+        let two = || {
+            let mut model = UiModel::new();
+            model.contacts_listed(vec![contact_on("c1", "Ada", &[P, Q])]);
+            model
+        };
+        let removed = |model: &mut UiModel| {
+            model.route_removed("c1".to_owned(), peer(P), endpoint("human"), 1);
+            model.snackbar().expect("up")
+        };
+        let plain = |model: &mut UiModel, run: &str| {
+            let snack = removed(model);
+            assert_eq!(
+                snack.confirms,
+                Confirmation::RouteRemoved { trusted: false },
+                "{run}"
+            );
+            let said = snack.said.expect("named");
+            assert_eq!(said.text, UiText::ConfirmRouteRemoved, "{run}");
+            assert_eq!(
+                said.english(),
+                "Conversation removed from \u{2068}Ada\u{2069}",
+                "{run}"
+            );
+        };
+
+        // Read, holding P, nothing unfinished: the Trusted form.
+        let mut model = two();
+        trust_read(&mut model, &[P]);
+        let snack = removed(&mut model);
+        assert_eq!(snack.confirms, Confirmation::RouteRemoved { trusted: true });
+        assert_eq!(snack.contact.as_deref(), Some("c1"), "on the card pages");
+        assert!(snack.undo);
+        let said = snack.said.expect("named");
+        assert_eq!(said.text, UiText::ConfirmRouteRemovedTrusted);
+        assert_eq!(
+            said.english(),
+            format!(
+                "Conversation removed from \u{2068}Ada\u{2069}. You still trust {}.",
+                crate::labels::short_peer(P)
+            )
+        );
+        assert_eq!(
+            model.outcome().and_then(|o| o.announce),
+            Some(crate::Announce::Confirmed(Confirmation::RouteRemoved {
+                trusted: true
+            })),
+            "announced"
+        );
+        // Renamed while it shows: the words stay what they were.
+        model.contacts_listed(vec![contact_on("c1", "Countess", &[Q])]);
+        assert_eq!(
+            model.snackbar().expect("up").said.expect("named").english(),
+            said.english()
+        );
+        assert_eq!(
+            model.undo(model.snackbar().expect("up").id),
+            Some(Intent::UndoContact {
+                contact_id: "c1".to_owned(),
+                change: ContactChange::RouteRemoved,
+                hold: 1,
+            })
+        );
+
+        // The list not read yet.
+        plain(&mut two(), "unread");
+        // Its read failed after it held P.
+        let mut model = two();
+        trust_read(&mut model, &[P]);
+        let _ = model.trust_settings_mut().opened();
+        model
+            .trust_settings_mut()
+            .read(Err(interweave_human_client_api::TrustProblem::Unavailable));
+        plain(&mut model, "read failed");
+        // A revoke of P on its way.
+        let mut model = two();
+        trust_read(&mut model, &[P]);
+        let revoke = crate::trust::TrustChange {
+            peer: peer(P),
+            allowed: false,
+        };
+        model.trust_settings_mut().propose_revoke(&peer(P));
+        assert!(model.trust_settings_mut().confirm(&revoke).is_some());
+        plain(&mut model, "revoke unfinished");
+        // That revoke's answer lost.
+        model.trust_settings_mut().answer_lost(&peer(P));
+        plain(&mut model, "revoke lost");
+        // P not trusted, and a Trust of it on its way.
+        let mut model = two();
+        trust_read(&mut model, &[]);
+        let allow = model
+            .trust_settings_mut()
+            .propose_allow_of(&peer(P))
+            .expect("proposed");
+        assert!(model.trust_settings_mut().confirm(&allow).is_some());
+        plain(&mut model, "trust unfinished");
+
+        // With two identities held, the As form names the one in front.
+        let mut model = crate::model::channel_list::tests::two_held("a");
+        model.contacts_listed(vec![contact_on("c1", "Ada", &[P, Q])]);
+        trust_read(&mut model, &[P]);
+        let said = removed(&mut model).said.expect("named");
+        assert_eq!(said.text, UiText::ConfirmRouteRemovedTrustedAs);
+        assert_eq!(
+            said.english(),
+            format!(
+                "Conversation removed from \u{2068}Ada\u{2069}. \u{2068}Ann a\u{2069} still trusts {}.",
+                crate::labels::short_peer(P)
+            )
+        );
+    }
+
+    /// Identities design section 11, F14 and F15: Remove sends focus to
+    /// the next route row's Open conversation, else the previous one's;
+    /// its Undo, done, to the restored row's. Mutation: F14 taking the
+    /// previous row first.
+    #[test]
+    fn removes_focus_goes_to_the_next_rows_open_conversation_and_its_undo_to_the_restored_row() {
+        use super::super::swipe::ContactChange;
+        const R: &str = "12D3KooW9tHTtS3inCZiYykw4u5G4frbjVFqhkmJX12gSNCVeH3e";
+        let open = |p: &str| FocusTarget::RouteOpen {
+            contact_id: "c1".to_owned(),
+            peer: peer(p),
+            endpoint: endpoint("human"),
+        };
+        let mut model = UiModel::new();
+        model.contacts_listed(vec![contact_on("c1", "Ada", &[P, Q, R])]);
+        model.route_removed("c1".to_owned(), peer(Q), endpoint("human"), 1);
+        assert_eq!(model.outcome().and_then(|o| o.focus.clone()), Some(open(R)));
+        let id = model.snackbar().expect("up").id;
+        let undo = model.undo(id).expect("raised");
+        assert_eq!(
+            undo,
+            Intent::UndoContact {
+                contact_id: "c1".to_owned(),
+                change: ContactChange::RouteRemoved,
+                hold: 1,
+            }
+        );
+        model.contact_restored("c1", ContactChange::RouteRemoved);
+        let outcome = model.outcome().expect("restored");
+        assert_eq!(outcome.announce, Some(crate::Announce::Restored));
+        assert_eq!(outcome.focus, Some(open(Q)), "the restored row");
+
+        // The last row: the previous one.
+        model.route_removed("c1".to_owned(), peer(R), endpoint("human"), 2);
+        assert_eq!(model.outcome().and_then(|o| o.focus.clone()), Some(open(Q)));
+    }
+
+    /// Identities design section 11, F16: a route's Undo refused when
+    /// pressed, or withdrawn while it shows, sends focus to the title of
+    /// the card page shown, and lets go of its hold. Mutation:
+    /// `contact_closed_focus` sending a route's to the contact page's
+    /// title by its id.
+    #[test]
+    fn a_refused_or_withdrawn_route_undo_sends_focus_to_the_page_title() {
+        let mut model = UiModel::new();
+        model.contacts_listed(vec![contact_on("c1", "Ada", &[P, Q])]);
+        model.route_removed("c1".to_owned(), peer(P), endpoint("human"), 1);
+        let id = model.snackbar().expect("up").id;
+        let undo = model.undo(id).expect("raised");
+        model.intent_refused(&undo);
+        assert_eq!(model.take_released().contacts, vec![1]);
+        assert_eq!(
+            model.outcome().and_then(|o| o.focus.clone()),
+            Some(FocusTarget::CardsTitle)
+        );
+        model.contact_restored("c1", super::super::swipe::ContactChange::RouteRemoved);
+        assert_ne!(
+            model.outcome().and_then(|o| o.announce),
+            Some(crate::Announce::Restored),
+            "nothing awaited any more"
+        );
+
+        model.route_removed("c1".to_owned(), peer(P), endpoint("human"), 2);
+        model.contact_undo_withdrawn(2);
+        assert!(model.snackbar().is_none());
+        assert_eq!(model.take_released().contacts, vec![2]);
+        assert_eq!(
+            model.undo_closed().map(|u| u.focus.clone()),
+            Some(FocusTarget::CardsTitle)
+        );
     }
 
     #[test]
