@@ -1988,7 +1988,7 @@ async fn marked_settle(
 /// sent again with nothing pressed -- while a Replace pressed still
 /// settles it (the lack's end: `a_kept_record_is_owed_again_once_its_lack_ended`). Here the list moment is a Turn on's
 /// end. Mutation: the list moment's `kept` check dropped -- a second add
-/// is sent and the first identity is told `Running` again.
+/// is sent and the first identity is told `ReplacedBySettling` again.
 #[tokio::test]
 async fn a_kept_settle_of_the_first_is_not_owed_again_by_a_list_this_run() {
     let (device, mut roster, new, _, _) = marked_settle(vec![Err(TransportError::Internal)]).await;
@@ -2291,6 +2291,14 @@ async fn a_marked_settle_not_known_is_replaced_by_unknown_and_replace_settles_it
 /// roster after its first turns, which tell `ReplacedBy` and settle
 /// nothing.
 async fn finished_listed(on: bool) -> (Device, Held, EndpointId, EndpointId) {
+    let (device, roster, c, new, _) = finished_listed_told(on).await;
+    (device, roster, c, new)
+}
+
+/// [`finished_listed`], with what its first turns told.
+async fn finished_listed_told(
+    on: bool,
+) -> (Device, Held, EndpointId, EndpointId, Vec<IdentityTold>) {
     let device = Device::new(1);
     let c = device.added(0);
     let new = first_record(&device, true);
@@ -2302,7 +2310,7 @@ async fn finished_listed(on: bool) -> (Device, Held, EndpointId, EndpointId) {
         [ReplaceState::ReplacedBy { new: new.clone() }],
         "{told:?}"
     );
-    (device, roster, c, new)
+    (device, roster, c, new, told)
 }
 
 /// Where `f` first holds in `told`.
@@ -2322,52 +2330,222 @@ fn turned_off(told: &IdentityTold) -> bool {
     )
 }
 
-/// Identity-key §5.4 ("Where the settle starts at the end of that Turn
-/// off itself ..., `ConfirmIdentityOff` shows without Undo"), §8 and
-/// acceptance 47 (d): a Turn off of a finished first identity whose new
-/// identity was removed outside the app. Its end is a list moment, whose
-/// list lacks the new identity and starts a settle; the end is told after
-/// the facts that show the identity off and after the settle's
-/// `ReplacedBySettling`, so the model offers no Undo at any moment, and
-/// once. The settle's add answers `added`: `ReplacedBy` again. Mutation:
-/// nothing held in `end_or_hold` -- the end is told before the settle.
-#[tokio::test]
-async fn a_turn_off_whose_settle_starts_at_its_end_is_told_after_it() {
-    let (device, mut roster, c, new) = finished_listed(true).await;
-    device.script(|s| s.listed = listed_first(false, std::slice::from_ref(&c)));
-    roster.change(turn(&human(), false), 20, 20).await;
-    let told = turns(&mut roster, 21, 20).await;
-    let settling = place(&told, |t| {
-        matches!(
-            t,
-            IdentityTold::Replace {
-                state: ReplaceState::ReplacedBySettling { .. },
-                ..
-            }
-        )
+/// A surface that hands over the person's identity acts, one batch a
+/// take, and draws nothing.
+#[derive(Default)]
+struct Asks {
+    intents: std::collections::VecDeque<Vec<interweave_human_ui_model::IdentityIntent>>,
+}
+
+impl interweave_human_app_core::Surface for Asks {
+    fn render(&mut self, _model: &interweave_human_ui_model::UiModel) {}
+    fn take_events(
+        &mut self,
+        _model: &interweave_human_ui_model::UiModel,
+    ) -> Vec<interweave_human_ui_model::ViewEvent> {
+        Vec::new()
+    }
+    fn take_identity_intents(&mut self) -> Vec<interweave_human_ui_model::IdentityIntent> {
+        self.intents.pop_front().unwrap_or_default()
+    }
+}
+
+type Side = interweave_human_app_core::ModelSide<Asks, NoOpener>;
+
+/// The held list, where it changed, then what was told, each in turn to
+/// `side`, as the root tells them: what was told, and whether a Turn
+/// off's Undo was offered after any of it.
+fn tell_side(side: &mut Side, roster: &mut Held) -> (Vec<IdentityTold>, bool) {
+    if let Some(held) = roster.held_if_changed() {
+        side.held_changed(&held).expect("the held list");
+    }
+    let told = roster.take_change_told();
+    let mut undo = false;
+    for t in &told {
+        side.change_told(t.clone());
+        undo |= side.model().identities().change_undo().is_some();
+    }
+    (told, undo)
+}
+
+/// A model side whose front is the first identity, holding what `roster`
+/// holds, told `told` (its first turns').
+fn side_of(roster: &mut Held, told: Vec<IdentityTold>) -> Side {
+    let mut side = Side::new(Asks::default(), NoOpener);
+    let held = roster.held_if_changed().expect("the held list");
+    let endpoints: Vec<EndpointId> = held
+        .iter()
+        .map(|h| EndpointId::parse_derived(h.key.as_str()).expect("an endpoint"))
+        .collect();
+    assert!(side.hold(&endpoints, &human()));
+    side.can_change(true);
+    side.can_replace_first(true);
+    side.held_changed(&held).expect("the held list");
+    for t in told {
+        side.change_told(t);
+    }
+    side
+}
+
+/// The person turns the first identity off on `side`'s page at `now`, and
+/// `roster` carries it out over twenty turns: what was told, and whether
+/// the model offered a Turn off's Undo at any moment.
+async fn turn_off_on_side(
+    side: &mut Side,
+    roster: &mut Held,
+    now: u64,
+) -> (Vec<IdentityTold>, bool) {
+    use interweave_human_ui_model::{IdentityIntent, IdentityKey};
+    let key = IdentityKey::new(human().as_str());
+    side.surface_mut().intents.push_back(vec![
+        IdentityIntent::OpenIdentities,
+        IdentityIntent::OpenRow(key.clone()),
+        IdentityIntent::TurnOff(key),
+    ]);
+    side.take_identity_acts(now, |_| {});
+    let acts = side.take_identity_change_acts();
+    assert_eq!(acts, [turn(&human(), false)], "the person's Turn off");
+    let mut told = Vec::new();
+    let mut undo = false;
+    for act in acts {
+        roster.change(act, now, now).await;
+    }
+    for t in now..now + 20 {
+        if t > now {
+            roster.turn(t).await;
+        }
+        let (more, offered) = tell_side(side, roster);
+        told.extend(more);
+        undo |= offered;
+    }
+    (told, undo)
+}
+
+/// The first `ReplacedBySettling` of the first identity in `told`, and
+/// the first Replace state told of it after that: the settle's outcome.
+fn settle_places(told: &[IdentityTold]) -> (usize, usize) {
+    let of_first = |t: &IdentityTold| matches!(t, IdentityTold::Replace { identity, .. } if identity == &human());
+    let settling = place(told, |t| {
+        of_first(t)
+            && matches!(
+                t,
+                IdentityTold::Replace {
+                    state: ReplaceState::ReplacedBySettling { .. },
+                    ..
+                }
+            )
     })
     .unwrap_or_else(|| panic!("a settle: {told:?}"));
-    let ended = place(&told, turned_off).unwrap_or_else(|| panic!("the end: {told:?}"));
-    let off = place(&told, |t| match t {
+    let after = told[settling + 1..]
+        .iter()
+        .position(of_first)
+        .unwrap_or_else(|| panic!("the settle's outcome: {told:?}"));
+    (settling, settling + 1 + after)
+}
+
+/// Where the facts that show the first identity off are first told.
+fn off_place(told: &[IdentityTold]) -> usize {
+    place(told, |t| match t {
         IdentityTold::Profile(facts) => facts
             .endpoints
             .iter()
             .any(|e| e.key.as_str() == human().as_str() && !e.on),
         _ => false,
     })
-    .unwrap_or_else(|| panic!("the facts: {told:?}"));
+    .unwrap_or_else(|| panic!("the facts: {told:?}"))
+}
+
+/// Identity-key §5.4 ("Where the settle starts at the end of that Turn
+/// off itself ..., `ConfirmIdentityOff` shows without Undo"), §8 and
+/// acceptance 47 (d): a Turn off, pressed on a model side, of a finished
+/// first identity whose new identity was removed outside the app. Its end
+/// is a list moment, whose list lacks the new identity and starts a
+/// settle. The end is told once, after the facts that show the identity
+/// off and after the settle's `ReplacedBySettling`, and before the
+/// settle's outcome -- here `ReplacedBy` again, its add answering
+/// `added` in the same poll as the settle's start; the model fed what was
+/// told, in its order, offers the Turn off's Undo at no moment, and
+/// shows its snackbar. Mutations: nothing held in `end_or_hold` -- the
+/// end is told before the settle; the settle advanced before the held end
+/// is told in `release_end` -- the end is told after `ReplacedBy`, and
+/// the model offers Undo.
+#[tokio::test]
+async fn a_turn_off_whose_settle_starts_at_its_end_is_told_after_it() {
+    let (device, mut roster, c, new, start) = finished_listed_told(true).await;
+    let mut side = side_of(&mut roster, start);
+    device.script(|s| s.listed = listed_first(false, std::slice::from_ref(&c)));
+    let (told, undo) = turn_off_on_side(&mut side, &mut roster, 20).await;
+    let (settling, outcome) = settle_places(&told);
+    let ended = place(&told, turned_off).unwrap_or_else(|| panic!("the end: {told:?}"));
     assert!(settling < ended, "the settle first: {told:?}");
-    assert!(off < ended, "Done after the facts that show it: {told:?}");
+    assert!(
+        ended < outcome,
+        "the end before the settle's outcome: {told:?}"
+    );
+    assert!(
+        off_place(&told) < ended,
+        "Done after the facts that show it: {told:?}"
+    );
     assert_eq!(told.iter().filter(|t| turned_off(t)).count(), 1);
     assert_eq!(
-        states(&told, &human()).last(),
-        Some(&ReplaceState::ReplacedBy { new: new.clone() })
+        told[outcome],
+        IdentityTold::Replace {
+            identity: human(),
+            state: ReplaceState::ReplacedBy { new: new.clone() },
+        }
     );
     assert_eq!(
         device
             .log
             .count(|s| matches!(s, Step::Added { endpoint, .. } if endpoint == &new)),
         1
+    );
+    assert!(!undo, "no Undo at any moment: {told:?}");
+    assert!(
+        side.model().identities().change_snackbar().is_some(),
+        "ConfirmIdentityOff shows"
+    );
+}
+
+/// The same Turn off where the settle ends in its own first poll, not
+/// known: the end's list read lacks the new identity, and the settle's
+/// own list read answers an error at once, as one whose admin socket is
+/// gone does. The end is still told between the settle's
+/// `ReplacedBySettling` and its `ReplacedByUnknown`, and the model fed
+/// what was told offers no Undo at any moment. Mutation: the settle
+/// advanced before the held end is told in `release_end` -- the end
+/// follows `ReplacedByUnknown`, and the model offers Undo.
+#[tokio::test]
+async fn a_turn_off_whose_settle_fails_in_its_first_poll_is_told_before_it_ends() {
+    let (device, mut roster, c, new, start) = finished_listed_told(true).await;
+    let mut side = side_of(&mut roster, start);
+    device.script(|s| {
+        let lacking = listed_first(false, std::slice::from_ref(&c));
+        s.listed = lacking.clone();
+        s.lists.push_back(Reply::Now(Ok(lacking)));
+        s.lists.push_back(Reply::Now(Err(TransportError::Internal)));
+    });
+    let (told, undo) = turn_off_on_side(&mut side, &mut roster, 20).await;
+    let (settling, outcome) = settle_places(&told);
+    let ended = place(&told, turned_off).unwrap_or_else(|| panic!("the end: {told:?}"));
+    assert!(settling < ended, "the settle first: {told:?}");
+    assert!(
+        ended < outcome,
+        "the end before the settle's outcome: {told:?}"
+    );
+    assert_eq!(
+        told[outcome],
+        IdentityTold::Replace {
+            identity: human(),
+            state: ReplaceState::ReplacedByUnknown { new },
+        },
+        "{told:?}"
+    );
+    assert_eq!(told.iter().filter(|t| turned_off(t)).count(), 1);
+    assert!(!undo, "no Undo at any moment: {told:?}");
+    assert!(
+        side.model().identities().change_snackbar().is_some(),
+        "ConfirmIdentityOff shows"
     );
 }
 
@@ -2382,7 +2560,7 @@ async fn a_turn_off_whose_settle_starts_at_its_end_is_told_after_it() {
 /// is told at once too. Mutations: the read's answer marked only for a
 /// list that answered -- the failed read never lets it go; the
 /// `ReplacedBy` condition widened to `ReplacedByUnknown` -- the kept
-/// record's end is held; `list_owed` dropped from the condition -- the
+/// record's end is held; `cleaning` dropped from the condition -- the
 /// roster that reads no list holds it for ever; any ending held -- the
 /// refused end waits on the read that never answers.
 #[tokio::test]
