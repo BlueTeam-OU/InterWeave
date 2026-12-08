@@ -1685,34 +1685,44 @@ none is specified here (§11).
   titled by the contact's name and the short PeerId of that
   conversation's own route, never by the name alone and never by a
   route label alone (`human-client-ui.md` §13, A 2026-12-05, which
-  leaves the form to this section). Each conversation is told apart by
-  its own route, not by the contact's first route: another contact of
-  that name is on **the same PeerId** when it holds a route of this
-  route's PeerId, and on **another PeerId** otherwise.
-  - no other contact of that name, or one only on another PeerId →
+  leaves the form to this section). This bullet, not the first
+  bullet's `DirectTitle` form, titles these conversations. Each
+  conversation is judged by its own route, not by the contact's first
+  route, and by every other conversation of the identity in front
+  with that route's PeerId, whatever contact it is under, if any:
+  - no other conversation with the route's PeerId →
     `ContactTitleTwin` "{name} ({peer})", `{peer}` the route's own
-    short PeerId. Where a contact of that name is on another PeerId,
-    the mark that `human-client-ui.md` §13 asks for beside a contact of
-    the same name is that same short PeerId, so it is shown once and
-    not twice;
-  - another contact of that name on the same PeerId, with or without
-    one on another PeerId → `ContactTitleTwinBoth`
-    "{name} ({peer}, {route})", `{peer}` and `{route}` the route's own.
+    short PeerId. Where another contact of that name is on another
+    PeerId, the mark that `human-client-ui.md` §13 asks for beside a
+    contact of the same name is that same short PeerId, so it is shown
+    once and not twice;
+  - another conversation with the route's PeerId, on another route →
+    `ContactTitleTwinBoth` "{name} ({peer}, {route})", `{peer}` and
+    `{route}` the route's own. This is the route label that
+    `human-client-ui.md` §4 asks for on every title for a peer with two
+    conversations on two routes, and it covers a contact of that name
+    holding a route of that PeerId (another identity on that device),
+    a contact of another name holding one, and a conversation under no
+    contact alike.
 
   No two titles are one line, judged title by title: two routes of
   one contact have two PeerIds (a contact holds at most one route per
   PeerId); a conversation's title is "{name} ({peer})" only when no
-  other contact of that name holds a route of its PeerId, so two such
-  titles differ in their PeerId; and where two contacts of that name
-  each hold a route of one PeerId, the title of the conversation of
-  each of those routes carries that route's label, and two routes of
-  one PeerId differ in their label. For example, after a Move, with no
-  other contact named Ana holding a route of either PeerId, the two
-  conversations read "Ana (P1)" and "Ana (P2)", P1 and P2 standing for
-  two short PeerIds. **Alternative named:** the name alone where no
-  other contact shares it. Rejected: the two conversations
-  would read as one line, and the person could not tell which device
-  each reaches (`human-client-ui.md` §13's ruling).
+  other conversation of the identity in front is with its PeerId, so
+  two such titles differ in their PeerId; and where two conversations
+  are with one PeerId, the title of each that this bullet gives
+  carries its route's label, and two routes of one PeerId differ in
+  their label. For example, after a Move, with no other conversation
+  with either PeerId, the two conversations read "Ana (P1)" and
+  "Ana (P2)", P1 and P2 standing for two short PeerIds.
+  **Alternatives named:** the name alone where no other contact
+  shares it. Rejected: the two conversations would read as one line,
+  and the person could not tell which device each reaches
+  (`human-client-ui.md` §13's ruling). And, beside another
+  conversation with the PeerId, the first bullet's `DirectTitle` form,
+  the name and the route label. Rejected: it drops the short PeerId
+  that §13 asks for, and a route label alone is what another device
+  can forge.
 - **Long names**: one line, ellipsised at the end (the logical end, so
   RTL ellipsises on the left); the full name is in the accessible label
   and on Details.
@@ -2654,7 +2664,7 @@ and are for them to write.
 | `DetailsNoCard` | You have not shared your card here. | Details |
 | `ContactsEmpty` | One identity: You have no contacts yet. Someone becomes a contact when you accept a card they share, or when you use Add as a contact in a conversation's Details. Two or more: {front} has no contacts yet. Someone becomes a contact when you accept a card they share, or when you use Add as a contact in a conversation's Details. | §6.2 empty; with two or more identities it is this identity's list that is empty, and the text must not suggest the person has no contacts at all (language-culture to judge whether it needs saying) |
 | `ContactRoutes` | {n} conversations | contact row, n ≥ 2: the number of the contact's conversations, called conversations as every other string does (plural rules language-culture's) |
-| `ContactTitleTwinBoth` | {name} ({peer}, {route}) | title of a contact sharing a name both with a contact on another PeerId and with one on its own PeerId, and of a conversation of a contact with two or more routes when another contact of that name holds a route of that conversation's PeerId (§6.1) |
+| `ContactTitleTwinBoth` | {name} ({peer}, {route}) | title of a contact sharing a name both with a contact on another PeerId and with one on its own PeerId, and of a conversation of a contact with two or more routes when the identity in front has another conversation with that conversation's PeerId (§6.1) |
 | `ContactTitleTwin` | {name} ({peer}) | title of a contact sharing a name: `{peer}` the short PeerId across devices, the route label within one device; and of each conversation of a contact with two or more routes, `{peer}` that conversation's own short PeerId, unless `ContactTitleTwinBoth` applies (§6.1) |
 | `ContactName` | Name | contact page field |
 | `ContactNameFromCard` | Name from their card, {date} | provenance |
