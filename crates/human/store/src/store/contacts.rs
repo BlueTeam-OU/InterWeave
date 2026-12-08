@@ -136,6 +136,64 @@ pub enum RouteDeleted {
     NoSuchRoute,
 }
 
+/// A route the person removed from its contact, as it was stored, kept
+/// by the caller for the person's Undo (identities design section 10,
+/// Remove from this contact): its row, every column as read, so the Undo
+/// writes back the same key and values. Held in memory only, like
+/// [`DeletedContact`]: a process that ends inside the window leaves the
+/// route removed.
+#[derive(Clone, PartialEq)]
+pub struct RemovedRoute {
+    contact_id: String,
+    row: StoredRow,
+}
+
+impl RemovedRoute {
+    /// The contact the route was removed from.
+    #[must_use]
+    pub fn contact_id(&self) -> &str {
+        &self.contact_id
+    }
+}
+
+// The row holds the route's recorded key: a log line says which contact
+// only.
+impl std::fmt::Debug for RemovedRoute {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RemovedRoute")
+            .field("contact_id", &self.contact_id)
+            .finish_non_exhaustive()
+    }
+}
+
+/// What [`HumanStore::delete_route_for_undo`] did.
+#[derive(Debug, Clone, PartialEq)]
+pub enum RouteRemoved {
+    /// The route and its recorded key are gone; the contact stays. What
+    /// was deleted, for the Undo.
+    Removed(RemovedRoute),
+    /// The contact's only route: nothing was written.
+    LastRoute,
+    /// The contact holds no such route, or there is no such contact.
+    NoSuchRoute,
+}
+
+/// What [`HumanStore::restore_route`] found. Every answer but
+/// `Restored` wrote nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RouteRestored {
+    /// The route is back under its contact with its key.
+    Restored,
+    /// The route is under a contact again (another, by an Accept or a
+    /// Move): one route is never under two contacts.
+    RouteTaken,
+    /// The contact holds another route of the route's `PeerId` now: a
+    /// contact holds one route per `PeerId`.
+    PeerHeld,
+    /// The contact was deleted since.
+    ContactGone,
+}
+
 /// A card the person accepted, as the parser gave it.
 #[derive(Debug, Clone, Copy)]
 pub struct AcceptedCard<'a> {
@@ -792,7 +850,49 @@ impl HumanStore {
         peer: &TransportIdentity,
         endpoint: &EndpointId,
     ) -> Result<RouteDeleted, StoreError> {
-        self.lock().delete_route(contact_id, peer, endpoint)
+        Ok(
+            match self
+                .lock()
+                .delete_route_for_undo(contact_id, peer, endpoint)?
+            {
+                RouteRemoved::Removed(_) => RouteDeleted::Deleted,
+                RouteRemoved::LastRoute => RouteDeleted::LastRoute,
+                RouteRemoved::NoSuchRoute => RouteDeleted::NoSuchRoute,
+            },
+        )
+    }
+
+    /// [`HumanStore::delete_route`], returning what it deleted for the
+    /// person's Undo ([`HumanStore::restore_route`]): the row is read in
+    /// the transaction that deletes it, by the one statement
+    /// [`HumanStore::delete_route`] runs, so the command line's delete and
+    /// the window's Remove from this contact leave the same rows
+    /// (identities design acceptance 19).
+    ///
+    /// # Errors
+    /// A storage error; nothing is written then.
+    pub fn delete_route_for_undo(
+        &mut self,
+        contact_id: &str,
+        peer: &TransportIdentity,
+        endpoint: &EndpointId,
+    ) -> Result<RouteRemoved, StoreError> {
+        self.lock()
+            .delete_route_for_undo(contact_id, peer, endpoint)
+    }
+
+    /// The person's Undo of a route's removal (identities design section
+    /// 10): the row written back whole, key included, under the contact
+    /// it left -- unless that contact is gone, the route is under a
+    /// contact again, or the contact holds another route of its `PeerId`,
+    /// when the answer says which and nothing is written
+    /// (`a_removed_routes_undo_is_refused_once_it_is_under_another_contact`
+    /// and its two siblings).
+    ///
+    /// # Errors
+    /// A storage error; nothing is written then.
+    pub fn restore_route(&mut self, removed: &RemovedRoute) -> Result<RouteRestored, StoreError> {
+        self.lock().restore_route(removed)
     }
 
     /// Record that the conversation on this route shared its identity's
@@ -1574,32 +1674,43 @@ impl Core {
         Ok(changed == 1)
     }
 
-    pub(crate) fn delete_route(
+    pub(crate) fn delete_route_for_undo(
         &mut self,
         contact_id: &str,
         peer: &TransportIdentity,
         endpoint: &EndpointId,
-    ) -> Result<RouteDeleted, StoreError> {
+    ) -> Result<RouteRemoved, StoreError> {
         let local = self.identity.as_str();
-        let result = (|| -> Result<RouteDeleted, StoreError> {
+        let result = (|| -> Result<RouteRemoved, StoreError> {
             let tx = self.conn.transaction()?;
             let routes: i64 = tx.query_row(
                 "SELECT COUNT(*) FROM contact_routes WHERE contact_id = ?1",
                 params![contact_id],
                 |r| r.get(0),
             )?;
-            let held: bool = tx.query_row(
-                "SELECT EXISTS(SELECT 1 FROM contact_routes
-                                WHERE contact_id = ?1 AND local_endpoint_id = ?4
-                                  AND peer_id = ?2 AND endpoint_id = ?3)",
-                params![contact_id, peer.as_str(), endpoint.as_str(), local],
-                |r| r.get(0),
-            )?;
-            if !held {
-                return Ok(RouteDeleted::NoSuchRoute);
-            }
+            let row = {
+                let mut stmt = tx.prepare(
+                    "SELECT * FROM contact_routes
+                      WHERE contact_id = ?1 AND local_endpoint_id = ?4
+                        AND peer_id = ?2 AND endpoint_id = ?3",
+                )?;
+                let columns: Vec<String> = stmt.column_names().map(str::to_owned).collect();
+                stmt.query_row(
+                    params![contact_id, peer.as_str(), endpoint.as_str(), local],
+                    |row| {
+                        (0..columns.len())
+                            .map(|i| row.get::<_, rusqlite::types::Value>(i))
+                            .collect::<rusqlite::Result<Vec<_>>>()
+                    },
+                )
+                .optional()?
+                .map(|values| StoredRow { columns, values })
+            };
+            let Some(row) = row else {
+                return Ok(RouteRemoved::NoSuchRoute);
+            };
             if routes <= 1 {
-                return Ok(RouteDeleted::LastRoute);
+                return Ok(RouteRemoved::LastRoute);
             }
             tx.execute(
                 "DELETE FROM contact_routes
@@ -1607,13 +1718,61 @@ impl Core {
                 params![contact_id, peer.as_str(), endpoint.as_str()],
             )?;
             tx.commit()?;
-            Ok(RouteDeleted::Deleted)
+            Ok(RouteRemoved::Removed(RemovedRoute {
+                contact_id: contact_id.to_owned(),
+                row,
+            }))
         })();
-        let deleted = result.map_err(|e| self.note_store_failure(e))?;
-        if deleted == RouteDeleted::Deleted {
+        let removed = result.map_err(|e| self.note_store_failure(e))?;
+        if matches!(removed, RouteRemoved::Removed(_)) {
             self.release_done();
         }
-        Ok(deleted)
+        Ok(removed)
+    }
+
+    pub(crate) fn restore_route(
+        &mut self,
+        removed: &RemovedRoute,
+    ) -> Result<RouteRestored, StoreError> {
+        let result = (|| -> Result<RouteRestored, StoreError> {
+            let tx = self.conn.transaction()?;
+            let local = removed.row.text("local_endpoint_id");
+            let peer = removed.row.text("peer_id");
+            // Each answer is checked before the insert, so a refusal is a
+            // typed answer and never a constraint's error on a healthy
+            // store.
+            let contact: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM contacts
+                                WHERE contact_id = ?1 AND local_endpoint_id = ?2)",
+                params![removed.contact_id, local],
+                |r| r.get(0),
+            )?;
+            if !contact {
+                return Ok(RouteRestored::ContactGone);
+            }
+            let taken: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM contact_routes
+                                WHERE local_endpoint_id = ?1 AND peer_id = ?2 AND endpoint_id = ?3)",
+                params![local, peer, removed.row.text("endpoint_id")],
+                |r| r.get(0),
+            )?;
+            if taken {
+                return Ok(RouteRestored::RouteTaken);
+            }
+            let held: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM contact_routes
+                                WHERE contact_id = ?1 AND peer_id = ?2)",
+                params![removed.contact_id, peer],
+                |r| r.get(0),
+            )?;
+            if held {
+                return Ok(RouteRestored::PeerHeld);
+            }
+            removed.row.insert(&tx, "contact_routes")?;
+            tx.commit()?;
+            Ok(RouteRestored::Restored)
+        })();
+        result.map_err(|e| self.note_store_failure(e))
     }
 
     pub(crate) fn mark_card_shared(

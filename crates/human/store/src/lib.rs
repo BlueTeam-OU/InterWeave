@@ -67,7 +67,8 @@ pub use store::channel_joins::{
 pub use store::contacts::{
     AcceptUndo, Accepted, AcceptedCard, CardStanding, Contact, ContactListing, ContactName,
     ContactRestored, ContactRoute, DeletedContact, KeyStanding, OwnCard, PhotoAccepted,
-    RemovedPhoto, RouteDeleted, ValueSource, direct_conversation_id, name_key,
+    RemovedPhoto, RemovedRoute, RouteDeleted, RouteRemoved, RouteRestored, ValueSource,
+    direct_conversation_id, name_key,
 };
 pub use store::pending_adds::PENDING_ADD_CAP;
 pub use store::replaces::Replacement;

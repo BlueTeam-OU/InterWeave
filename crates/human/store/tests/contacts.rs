@@ -11,7 +11,7 @@ mod common;
 use interweave_human_core::NameKeys;
 use interweave_human_store::{
     AcceptedCard, ContactListing, ContactRestored, HumanStore, KeyStanding, OwnCard, PhotoAccepted,
-    RouteDeleted, StoreOptions, ValueSource, name_key,
+    RouteDeleted, RouteRemoved, RouteRestored, StoreOptions, ValueSource, name_key,
 };
 use interweave_transport_api::{EndpointId, TransportIdentity};
 
@@ -885,6 +885,160 @@ fn a_deleted_route_leaves_both_files_and_the_last_is_refused() {
         .expect("stays");
     assert_eq!(contact.routes.len(), 1);
     assert_eq!(contact.routes[0].identity_key, Some([1; 32]));
+}
+
+/// Every column of every route row of the store, in a stable order: what
+/// a removal's Undo must give back whole.
+fn route_rows(path: &std::path::Path) -> Vec<Vec<rusqlite::types::Value>> {
+    let conn = rusqlite::Connection::open(path).expect("open");
+    let mut stmt = conn
+        .prepare("SELECT * FROM contact_routes ORDER BY contact_id, peer_id, endpoint_id")
+        .expect("prepared");
+    let width = stmt.column_count();
+    stmt.query_map([], |row| {
+        (0..width)
+            .map(|i| row.get::<_, rusqlite::types::Value>(i))
+            .collect::<rusqlite::Result<Vec<_>>>()
+    })
+    .expect("read")
+    .collect::<rusqlite::Result<Vec<_>>>()
+    .expect("rows")
+}
+
+/// Ada (accepted on P) given a second route on Q with `device_label`,
+/// `verification_note`, `last_seen` and a key set, in a store reopened
+/// after the seed.
+fn ada_with_two_routes() -> (tempfile::TempDir, std::path::PathBuf, HumanStore, String) {
+    let dir = common::private_tempdir();
+    let path = dir.path().join("state").join("human.sqlite3");
+    let human = endpoint("human");
+    let mut store = HumanStore::open(&path, &human, StoreOptions::default()).expect("opens");
+    let ada = store
+        .accept_card(&card(&peer(P), &human, "Ada", 1), 10)
+        .expect("accepted");
+    drop(store);
+    seed_route(&path, &ada.contact_id, &peer(Q), &[7; 32]);
+    let conn = rusqlite::Connection::open(&path).expect("open");
+    conn.execute(
+        "UPDATE contact_routes SET device_label = 'laptop', verification_note = 'met',
+                last_seen = 1234 WHERE peer_id = ?1",
+        rusqlite::params![Q],
+    )
+    .expect("columns set");
+    drop(conn);
+    let store = HumanStore::open(&path, &human, StoreOptions::default()).expect("reopens");
+    (dir, path, store, ada.contact_id)
+}
+
+/// Removes Ada's route on Q for its Undo.
+fn remove_q(store: &mut HumanStore, ada: &str) -> interweave_human_store::RemovedRoute {
+    match store
+        .delete_route_for_undo(ada, &peer(Q), &endpoint("human"))
+        .expect("asked")
+    {
+        RouteRemoved::Removed(removed) => removed,
+        other => panic!("the route is removed, not {other:?}"),
+    }
+}
+
+/// Identities design section 10: Remove from this contact's Undo puts
+/// the route back with its key and every column it had. Mutation: the
+/// restore inserts only the key columns.
+#[test]
+fn a_removed_route_is_written_back_with_its_key_and_every_column() {
+    let (_dir, path, mut store, ada) = ada_with_two_routes();
+    let before = route_rows(&path);
+    let removed = remove_q(&mut store, &ada);
+    assert_eq!(removed.contact_id(), ada);
+    assert_eq!(route_rows(&path).len(), 1, "the route left");
+    assert_eq!(
+        store.restore_route(&removed).expect("asked"),
+        RouteRestored::Restored
+    );
+    assert_eq!(route_rows(&path), before, "every column as it was");
+    assert_eq!(
+        store.restore_route(&removed).expect("asked"),
+        RouteRestored::RouteTaken,
+        "written once"
+    );
+    assert_eq!(route_rows(&path), before);
+    assert_eq!(
+        store
+            .delete_route_for_undo(&ada, &peer(Q), &endpoint("other"))
+            .expect("asked"),
+        RouteRemoved::NoSuchRoute
+    );
+}
+
+/// Section 10: the Undo is refused once the route is under another
+/// contact (an Accept on it makes one), nothing written and the store
+/// healthy. Mutation: the route check dropped, the UNIQUE error
+/// surfacing as a `StoreError`.
+#[test]
+fn a_removed_routes_undo_is_refused_once_it_is_under_another_contact() {
+    let (_dir, path, mut store, ada) = ada_with_two_routes();
+    let removed = remove_q(&mut store, &ada);
+    let bea = store
+        .accept_card(&card(&peer(Q), &endpoint("human"), "Bea", 2), 20)
+        .expect("accepted");
+    assert!(bea.created);
+    let rows = route_rows(&path);
+    assert_eq!(
+        store.restore_route(&removed).expect("a typed answer"),
+        RouteRestored::RouteTaken
+    );
+    assert_eq!(route_rows(&path), rows, "nothing written");
+    assert!(store.contacts().is_ok(), "the store stays healthy");
+}
+
+/// Section 10: the Undo is refused once its contact is deleted. Mutation:
+/// the contact check dropped (the foreign key's error, or an orphan row).
+#[test]
+fn a_removed_routes_undo_is_refused_once_its_contact_is_deleted() {
+    let (_dir, path, mut store, ada) = ada_with_two_routes();
+    let removed = remove_q(&mut store, &ada);
+    assert!(store.delete_contact(&ada).expect("deleted"));
+    assert_eq!(
+        store.restore_route(&removed).expect("a typed answer"),
+        RouteRestored::ContactGone
+    );
+    assert!(route_rows(&path).is_empty(), "nothing written");
+    assert!(store.contacts().is_ok(), "the store stays healthy");
+}
+
+/// Section 10: the Undo is refused once its contact holds another route
+/// of the `PeerId`, since a contact holds one route per `PeerId`. Mutation:
+/// the `PeerId` check dropped, the `UNIQUE(contact_id, peer_id)` error
+/// surfacing as a `StoreError`.
+#[test]
+fn a_removed_routes_undo_is_refused_once_its_contact_holds_a_route_of_that_peer() {
+    let (_dir, path, mut store, ada) = ada_with_two_routes();
+    let removed = remove_q(&mut store, &ada);
+    drop(store);
+    // Another route of Q, on another EndpointId, comes under Ada, as a
+    // Move will put one there.
+    let conn = rusqlite::Connection::open(&path).expect("open");
+    conn.execute(
+        "INSERT INTO contact_routes (contact_id, local_endpoint_id, peer_id, endpoint_id)
+         VALUES (?1, ?2, ?3, ?4)",
+        rusqlite::params![
+            ada,
+            endpoint("human").as_str(),
+            Q,
+            endpoint("other").as_str()
+        ],
+    )
+    .expect("seeded");
+    drop(conn);
+    let mut store =
+        HumanStore::open(&path, &endpoint("human"), StoreOptions::default()).expect("reopens");
+    let rows = route_rows(&path);
+    assert_eq!(
+        store.restore_route(&removed).expect("a typed answer"),
+        RouteRestored::PeerHeld
+    );
+    assert_eq!(route_rows(&path), rows, "nothing written");
+    assert!(store.contacts().is_ok(), "the store stays healthy");
 }
 
 /// Contact-cards design section 6.3: Delete's Undo writes the contact
