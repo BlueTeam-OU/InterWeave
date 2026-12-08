@@ -884,9 +884,19 @@ re-derived.
 - **Trusted peer only, active advertised admissible routes only.**
   `advertised_for` lists an endpoint only when enabled, `advertise:
   true`, actively leased, and admissible for the querier under its inbound
-  narrowing —
-  `a_trusted_peer_learns_only_active_advertised_admissible_routes`, one
-  test per conjunct. The query is refused locally for an untrusted peer
+  narrowing. Over the wire,
+  `a_trusted_peer_learns_only_active_advertised_admissible_routes` is one
+  test whose endpoints cover three of the four: unadvertised, unleased
+  and excluded by policy, beside the one listed. In the registry each of
+  those three has a unit test named for the endpoint it must not list.
+  `enabled` has none of its own, there or over the wire, because no
+  reachable state isolates it: a claim on a disabled endpoint is refused
+  and disabling revokes the lease, so a leased endpoint is always
+  enabled, and no test fails if the term is removed from the filter;
+  `a_disabled_endpoint_is_not_listed` pins the outcome through the
+  revocation (corrected 2026-12-07: this bullet said "one test per
+  conjunct" of the one socket test, which holds no disabled endpoint).
+  The query is refused locally for an untrusted peer
   (`querying_a_peer_you_do_not_trust_is_refused_locally`) and the rate is
   charged for every trust-admitted query
   (`a_disabled_directory_still_charges_the_query_rate`).
