@@ -1058,6 +1058,63 @@ fn a_removed_routes_undo_is_refused_once_it_is_under_another_contact() {
     assert!(store.contacts().is_ok(), "the store stays healthy");
 }
 
+/// The Debug of a removed route and of a moved route whose source was
+/// deleted says which contacts and nothing the rows hold: no key, name or
+/// photo reaches a log line. Mutation: `.field("row", &self.row)` on
+/// `RemovedRoute`'s Debug, or `.field("deleted_source", ..)` on
+/// `MovedRoute`'s.
+#[test]
+fn the_debug_of_a_removed_or_moved_route_names_no_key_name_or_photo() {
+    let (_dir, _path, mut store, ada) = ada_with_two_routes();
+    let removed = remove_q(&mut store, &ada);
+    let shown = format!("{removed:?}");
+    assert!(shown.contains(&ada), "it says which contact: {shown}");
+    let key_bytes = format!("{:?}", [7_u8; 4]);
+    let key_bytes = key_bytes.trim_matches(|c| c == '[' || c == ']');
+    assert!(
+        !shown.contains(key_bytes),
+        "the recorded key stays out: {shown}"
+    );
+
+    let name = "Zenobia Quillfeather";
+    let photo: &[u8] = b"quillphoto";
+    let zed = store
+        .accept_card(
+            &AcceptedCard {
+                photo: Some(photo),
+                ..card(&peer(R), &endpoint("human"), name, 3)
+            },
+            20,
+        )
+        .expect("accepted");
+    assert!(zed.created);
+    let m = moved(
+        store
+            .move_route(
+                &zed.contact_id,
+                &peer(R),
+                &endpoint("human"),
+                &ada,
+                Some(true),
+            )
+            .expect("asked"),
+    );
+    assert!(m.source_deleted(), "the source row is held");
+    let shown = format!("{m:?}");
+    assert!(shown.contains(&zed.contact_id) && shown.contains(&ada));
+    assert!(!shown.contains("Zenobia"), "the name stays out: {shown}");
+    assert!(
+        !shown.contains("Quillfeather"),
+        "the name stays out: {shown}"
+    );
+    let photo_bytes = format!("{:?}", &photo[..4]);
+    let photo_bytes = photo_bytes.trim_matches(|c| c == '[' || c == ']');
+    assert!(
+        !shown.contains(photo_bytes) && !shown.contains("quillphoto"),
+        "the photo stays out: {shown}"
+    );
+}
+
 /// Section 10: the Undo is refused once its contact is deleted. Mutation:
 /// the contact check dropped (the foreign key's error, or an orphan row).
 #[test]

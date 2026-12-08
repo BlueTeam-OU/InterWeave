@@ -157,7 +157,8 @@ impl RemovedRoute {
 }
 
 // The row holds the route's recorded key: a log line says which contact
-// only.
+// only (held by
+// `the_debug_of_a_removed_or_moved_route_names_no_key_name_or_photo`).
 impl std::fmt::Debug for RemovedRoute {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("RemovedRoute")
@@ -185,7 +186,8 @@ pub enum RouteRestored {
     /// The route is back under its contact with its key.
     Restored,
     /// The route is under a contact again (another, by an Accept or a
-    /// Move): one route is never under two contacts.
+    /// Move): one route is never under two contacts
+    /// (`a_removed_routes_undo_is_refused_once_it_is_under_another_contact`).
     RouteTaken,
     /// The contact holds another route of the route's `PeerId` now: a
     /// contact holds one route per `PeerId`.
@@ -243,7 +245,8 @@ impl MovedRoute {
 }
 
 // A deleted source's row holds its name and photo: a log line says which
-// contacts only.
+// contacts only (held by
+// `the_debug_of_a_removed_or_moved_route_names_no_key_name_or_photo`).
 impl std::fmt::Debug for MovedRoute {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("MovedRoute")
@@ -424,7 +427,8 @@ enum UndoOf {
     Created {
         contact_id: String,
         // The route the Accept wrote: the Undo deletes the contact only
-        // while this is the one route it holds.
+        // while this is the one route it holds (held by
+        // `an_accepts_undo_never_deletes_a_route_the_accept_did_not_write`).
         peer: String,
         endpoint: String,
     },
@@ -1655,7 +1659,8 @@ impl Core {
     /// The Undo of an Accept that created `contact_id` with the route
     /// (`peer`, `endpoint`): the contact and that route are deleted in one
     /// transaction that reads the contact's routes first, and only while
-    /// that route is the one route the contact holds.
+    /// that route is the one route the contact holds
+    /// (`an_accepts_undo_never_deletes_a_route_the_accept_did_not_write`).
     fn undo_created(
         &mut self,
         contact_id: &str,
@@ -1983,7 +1988,11 @@ impl Core {
             let peer = removed.row.text("peer_id");
             // Each answer is checked before the insert, so a refusal is a
             // typed answer and never a constraint's error on a healthy
-            // store.
+            // store (held by
+            // `a_removed_routes_undo_is_refused_once_it_is_under_another_contact`,
+            // `a_removed_routes_undo_is_refused_once_its_contact_is_deleted`
+            // and
+            // `a_removed_routes_undo_is_refused_once_its_contact_holds_a_route_of_that_peer`).
             let contact: bool = tx.query_row(
                 "SELECT EXISTS(SELECT 1 FROM contacts
                                 WHERE contact_id = ?1 AND local_endpoint_id = ?2)",
@@ -2030,7 +2039,8 @@ impl Core {
         let result = (|| -> Result<RouteMoved, StoreError> {
             let tx = self.conn.transaction()?;
             // Each refusal is checked before the write, so it is a typed
-            // answer and never a constraint's error on a healthy store.
+            // answer and never a constraint's error on a healthy store
+            // (held by `a_move_is_refused_and_writes_nothing`).
             if source == target {
                 return Ok(RouteMoved::SameContact);
             }
