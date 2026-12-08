@@ -496,7 +496,12 @@ pub enum AcceptUndone {
     /// write (a Move put one under it): deleting the contact would
     /// delete that route too, so nothing is written and the caller
     /// answers the Undo as withdrawn (architect-cto's ruling M5,
-    /// `an_accepts_undo_never_deletes_a_route_the_accept_did_not_write`).
+    /// `an_accepts_undo_never_deletes_a_route_the_accept_did_not_write`);
+    /// or the contact the Accept updated no longer holds the route the
+    /// Accept wrote (a Move put it under another contact, where it keeps
+    /// the key the Accept recorded), so nothing is written and the
+    /// contact's values are not given back either
+    /// (`an_accepts_undo_is_withheld_once_a_move_took_its_route_to_another_contact`).
     Withheld,
 }
 
@@ -866,6 +871,11 @@ impl HumanStore {
     /// deleted only while the route that Accept wrote is the one route it
     /// holds, and is otherwise [`AcceptUndone::Withheld`], nothing written
     /// (`an_accepts_undo_never_deletes_a_route_the_accept_did_not_write`).
+    /// The Undo of an Accept that updated a contact is likewise withheld
+    /// once a Move took the Accept's route to another contact: the route
+    /// keeps the key the Accept recorded, which the Undo cannot reset
+    /// there, so the contact's values stay too
+    /// (`an_accepts_undo_is_withheld_once_a_move_took_its_route_to_another_contact`).
     ///
     /// # Errors
     /// A storage error; nothing is written then.
@@ -1614,7 +1624,8 @@ impl Core {
             } => (contact_id, peer, endpoint, before, key),
         };
         let keys = NameKeys::of(&before.display_name);
-        let result = (|| -> Result<bool, StoreError> {
+        let local = self.identity.as_str();
+        let result = (|| -> Result<AcceptUndone, StoreError> {
             let tx = self.conn.transaction()?;
             let restored = tx.execute(
                 "UPDATE contacts SET display_name = ?2, name_key = ?9, shape_key = ?10,
@@ -1635,25 +1646,42 @@ impl Core {
                     keys.compat_shape
                 ],
             )?;
-            tx.execute(
+            let reset = tx.execute(
                 "UPDATE contact_routes SET identity_key = ?4
                   WHERE contact_id = ?1 AND peer_id = ?2 AND endpoint_id = ?3",
                 params![contact_id, peer, endpoint, key],
             )?;
+            if restored == 1 && reset == 0 {
+                // The route is not under this contact: a route deleted
+                // since has no key to reset, but one under another
+                // contact (a Move) keeps the key the Accept recorded, so
+                // the Undo is withheld and the transaction, dropped
+                // uncommitted, writes nothing
+                // (`an_accepts_undo_is_withheld_once_a_move_took_its_route_to_another_contact`).
+                let elsewhere: bool = tx.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM contact_routes
+                                    WHERE local_endpoint_id = ?1 AND peer_id = ?2 AND endpoint_id = ?3)",
+                    params![local, peer, endpoint],
+                    |r| r.get(0),
+                )?;
+                if elsewhere {
+                    return Ok(AcceptUndone::Withheld);
+                }
+            }
             tx.commit()?;
-            Ok(restored == 1)
+            Ok(if restored == 1 {
+                AcceptUndone::Undone
+            } else {
+                AcceptUndone::Gone
+            })
         })();
-        let restored = result.map_err(|e| self.note_store_failure(e))?;
-        if restored {
+        let undone = result.map_err(|e| self.note_store_failure(e))?;
+        if undone == AcceptUndone::Undone {
             // The card's photo, overwritten, leaves the log as a deleted
             // contact's does.
             self.release_done();
         }
-        Ok(if restored {
-            AcceptUndone::Undone
-        } else {
-            AcceptUndone::Gone
-        })
+        Ok(undone)
     }
 
     /// The Undo of an Accept that created `contact_id` with the route

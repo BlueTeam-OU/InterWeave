@@ -775,6 +775,72 @@ fn undo_of_an_accept_that_updated_writes_back_the_values_and_the_key_it_had() {
     );
 }
 
+/// An Accept that updated a contact and recorded its route's key is
+/// undone only while the route is still under that contact: once a Move
+/// took the route to another contact the Undo is withheld, since the key
+/// the Accept recorded stays on a route the Undo cannot reach, and nothing
+/// is written (the contact's name and photo included). Mutation: the
+/// `reset == 0` check removed, so the name comes back and the answer is
+/// `Undone` with the key still on the moved route.
+#[test]
+fn an_accepts_undo_is_withheld_once_a_move_took_its_route_to_another_contact() {
+    let (p, q, r, human) = (peer(P), peer(Q), peer(R), endpoint("human"));
+    let dir = common::private_tempdir();
+    let path = dir.path().join("state").join("human.sqlite3");
+    let mut store = HumanStore::open(&path, &human, StoreOptions::default()).expect("opens");
+    let ada = store
+        .accept_card(&card(&p, &human, "Ada", 1), 10)
+        .expect("accepted");
+    drop(store);
+    seed_route(&path, &ada.contact_id, &q, &[7; 32]);
+    rusqlite::Connection::open(&path)
+        .expect("raw")
+        .execute(
+            "UPDATE contact_routes SET identity_key = NULL WHERE peer_id = ?1",
+            [P],
+        )
+        .expect("unrecorded");
+    let mut store = HumanStore::open(&path, &human, StoreOptions::default()).expect("reopens");
+    let renamed = store
+        .accept_card(
+            &AcceptedCard {
+                photo: Some(b"ada's new photo"),
+                ..card(&p, &human, "Ada L.", 9)
+            },
+            20,
+        )
+        .expect("accepted");
+    assert!(!renamed.created);
+    assert_eq!(
+        renamed.key,
+        KeyStanding::Unrecorded,
+        "the Accept records it"
+    );
+    let bea = store
+        .accept_card(&card(&r, &human, "Bea", 3), 30)
+        .expect("accepted");
+    assert!(bea.created);
+    moved(
+        store
+            .move_route(&ada.contact_id, &p, &human, &bea.contact_id, Some(false))
+            .expect("asked"),
+    );
+    let contacts = table_rows(&path, "contacts");
+    let routes = route_rows(&path);
+
+    assert_eq!(
+        store.undo_accept_outcome(&renamed.undo).expect("asked"),
+        AcceptUndone::Withheld
+    );
+    assert_eq!(
+        table_rows(&path, "contacts"),
+        contacts,
+        "name and photo kept"
+    );
+    assert_eq!(route_rows(&path), routes, "route rows unchanged");
+    assert!(!store.undo_accept(&renamed.undo).expect("asked"));
+}
+
 /// The share-again list's source: every conversation that recorded a
 /// share of the card, most recently shared first, and none other.
 #[test]
