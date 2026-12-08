@@ -497,9 +497,9 @@ pub enum AcceptUndone {
     /// delete that route too, so nothing is written and the caller
     /// answers the Undo as withdrawn (architect-cto's ruling M5,
     /// `an_accepts_undo_never_deletes_a_route_the_accept_did_not_write`);
-    /// or the contact the Accept updated no longer holds the route the
-    /// Accept wrote (a Move put it under another contact, where it keeps
-    /// the key the Accept recorded), so nothing is written and the
+    /// or the contact the Accept updated no longer holds the route whose
+    /// first key the Accept recorded (a Move put it under another
+    /// contact, where it keeps that key), so nothing is written and the
     /// contact's values are not given back either
     /// (`an_accepts_undo_is_withheld_once_a_move_took_its_route_to_another_contact`).
     Withheld,
@@ -857,8 +857,10 @@ impl HumanStore {
     /// Undo an Accept: delete the contact it created, with its route, or
     /// write back the values the contact it updated had and the key its
     /// route had. Whether it was undone: a contact deleted since is not
-    /// made again, and a created contact that holds another route now is
-    /// not deleted ([`HumanStore::undo_accept_outcome`] says which).
+    /// made again, a created contact that holds another route now is
+    /// not deleted, and an updated contact whose route, with the first key
+    /// the Accept recorded, a Move took to another contact is not given
+    /// its values back ([`HumanStore::undo_accept_outcome`] says which).
     ///
     /// # Errors
     /// A storage error; nothing is written then.
@@ -872,9 +874,10 @@ impl HumanStore {
     /// holds, and is otherwise [`AcceptUndone::Withheld`], nothing written
     /// (`an_accepts_undo_never_deletes_a_route_the_accept_did_not_write`).
     /// The Undo of an Accept that updated a contact is likewise withheld
-    /// once a Move took the Accept's route to another contact: the route
-    /// keeps the key the Accept recorded, which the Undo cannot reset
-    /// there, so the contact's values stay too
+    /// once a Move took the route whose first key that Accept recorded to
+    /// another contact: the route keeps that key, which the Undo cannot
+    /// reset there, so the contact's values stay too (an Accept that
+    /// found the key already recorded wrote none, and its Undo commits)
     /// (`an_accepts_undo_is_withheld_once_a_move_took_its_route_to_another_contact`).
     ///
     /// # Errors
@@ -1651,13 +1654,17 @@ impl Core {
                   WHERE contact_id = ?1 AND peer_id = ?2 AND endpoint_id = ?3",
                 params![contact_id, peer, endpoint, key],
             )?;
-            if restored == 1 && reset == 0 {
-                // The route is not under this contact: a route deleted
-                // since has no key to reset, but one under another
-                // contact (a Move) keeps the key the Accept recorded, so
-                // the Undo is withheld and the transaction, dropped
-                // uncommitted, writes nothing
-                // (`an_accepts_undo_is_withheld_once_a_move_took_its_route_to_another_contact`).
+            if restored == 1 && reset == 0 && key.is_none() {
+                // The route is not under this contact and the Accept
+                // recorded its first key (an Accept that found the key
+                // already recorded wrote nothing to the route, so the
+                // contact's values alone are an exact Undo): a route
+                // deleted since has no key to reset, but one under
+                // another contact (a Move) keeps the key the Accept
+                // recorded, so the Undo is withheld and the transaction,
+                // dropped uncommitted, writes nothing
+                // (`an_accepts_undo_is_withheld_once_a_move_took_its_route_to_another_contact`,
+                // `an_accepts_undo_of_a_recorded_key_commits_once_a_move_took_its_route`).
                 let elsewhere: bool = tx.query_row(
                     "SELECT EXISTS(SELECT 1 FROM contact_routes
                                     WHERE local_endpoint_id = ?1 AND peer_id = ?2 AND endpoint_id = ?3)",

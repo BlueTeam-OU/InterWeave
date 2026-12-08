@@ -841,6 +841,83 @@ fn an_accepts_undo_is_withheld_once_a_move_took_its_route_to_another_contact() {
     assert!(!store.undo_accept(&renamed.undo).expect("asked"));
 }
 
+/// An Accept that updated a contact and found its route's key already
+/// recorded wrote nothing to the route, so the Undo has no key to reset
+/// and the contact's values alone are exact: it commits as `Undone` even
+/// once a Move took the route to another contact, and the moved route
+/// keeps its key under its new contact. Mutation: the `key.is_none()` gate
+/// removed from the withhold, so the answer is `Withheld` and the name
+/// stays.
+#[test]
+fn an_accepts_undo_of_a_recorded_key_commits_once_a_move_took_its_route() {
+    let (p, q, r, human) = (peer(P), peer(Q), peer(R), endpoint("human"));
+    let dir = common::private_tempdir();
+    let path = dir.path().join("state").join("human.sqlite3");
+    let mut store = HumanStore::open(&path, &human, StoreOptions::default()).expect("opens");
+    let ada = store
+        .accept_card(&card(&p, &human, "Ada", 1), 10)
+        .expect("accepted");
+    drop(store);
+    seed_route(&path, &ada.contact_id, &q, &[7; 32]);
+    let mut store = HumanStore::open(&path, &human, StoreOptions::default()).expect("reopens");
+    let before = store
+        .contact(&ada.contact_id)
+        .expect("read")
+        .expect("there");
+    let renamed = store
+        .accept_card(
+            &AcceptedCard {
+                photo: Some(b"ada's new photo"),
+                ..card(&p, &human, "Ada L.", 1)
+            },
+            20,
+        )
+        .expect("accepted");
+    assert!(!renamed.created);
+    assert_eq!(renamed.key, KeyStanding::Same, "the key was recorded");
+    assert_ne!(
+        store
+            .contact(&ada.contact_id)
+            .expect("read")
+            .expect("there")
+            .display_name,
+        before.display_name,
+        "the Accept changed the name"
+    );
+    let bea = store
+        .accept_card(&card(&r, &human, "Bea", 3), 30)
+        .expect("accepted");
+    moved(
+        store
+            .move_route(&ada.contact_id, &p, &human, &bea.contact_id, Some(false))
+            .expect("asked"),
+    );
+    let routes = route_rows(&path);
+
+    assert_eq!(
+        store.undo_accept_outcome(&renamed.undo).expect("asked"),
+        AcceptUndone::Undone
+    );
+    let after = store
+        .contact(&ada.contact_id)
+        .expect("read")
+        .expect("there");
+    assert_eq!(after.display_name, before.display_name);
+    assert_eq!(after.photo, before.photo);
+    assert_eq!(route_rows(&path), routes, "route rows unchanged");
+    let bea_now = store
+        .contact(&bea.contact_id)
+        .expect("read")
+        .expect("there");
+    assert!(
+        bea_now
+            .routes
+            .iter()
+            .any(|route| route.identity_key == Some([1; 32])),
+        "the moved route keeps its key under its new contact"
+    );
+}
+
 /// The share-again list's source: every conversation that recorded a
 /// share of the card, most recently shared first, and none other.
 #[test]
