@@ -1394,8 +1394,10 @@ impl UiModel {
 
     /// What a route row's menu holds (identities design section 10):
     /// Remove from this contact while the contact holds the route and
-    /// another, as [`UiModel::delete_route`] offers it. Move is not built
-    /// yet, so `move_` is false. The menu button is absent when both are.
+    /// another, as [`UiModel::delete_route`] offers it. The store's Move is
+    /// built (`Intent::MoveRoute`) but the window's picker and
+    /// confirmation are not, so `move_` is false. The menu button is absent
+    /// when both are.
     #[must_use]
     pub fn route_actions(
         &self,
@@ -2358,7 +2360,8 @@ mod tests {
 
     /// Identities design section 10: a route row's menu holds Remove from
     /// this contact only while the contact holds the route and another, and
-    /// holds nothing on a contact's only route while Move is not built.
+    /// holds nothing on a contact's only route while the window's Move is
+    /// not built.
     /// Mutation: `delete_route`'s `len() > 1` read as `>= 1`.
     #[test]
     fn the_route_menu_holds_remove_only_while_the_contact_holds_two_routes() {
