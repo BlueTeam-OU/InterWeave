@@ -1180,9 +1180,12 @@ already knows**:
   After it, the snackbar `IdentityRemoveUnfinishedRows` names the old
   identity by the name the step read from its card just before step 5
   deleted the card, under Replace and under Finish replacing alike,
-  as it does after a Remove
-  (identities §7), announced after `KeyReplaced` and never over it,
-  with no Undo; focus stays on `KeyReplaced`. The old identity stays
+  as it does after a Remove (identities §7). Where that name and the
+  new identity's card name are the same, the snackbar shows the old
+  identity as `IdentityNameTwin` (identities §6.1, which compares that
+  name and not the old identity's alias). The snackbar is announced
+  after `KeyReplaced` and never over it, with no Undo; focus stays on
+  `KeyReplaced`. The old identity stays
   listed as identities §7 says for that state, `IdentityPartlyRemoved`
   on its row and in the switcher, until its Remove again ends done or
   it leaves by the clean-up rule; its page is the one identities §7
@@ -1993,7 +1996,10 @@ blocked.
     the device's remove after the rows are deleted (ruling 1) shows
     the result instead: the switch to the new identity, `KeyReplaced`
     focused and the list, then the snackbar
-    `IdentityRemoveUnfinishedRows` naming the old identity; no
+    `IdentityRemoveUnfinishedRows` naming the old identity (the new
+    identity has the old card's name, so the old identity is shown as
+    `IdentityNameTwin`, with the second line of the old identity's row
+    in Your identities as its `{short}`); no
     `KeyReplaceUnfinished`, no Finish replacing and no record; the old
     identity listed with `IdentityPartlyRemoved`, its page offering
     Remove and no Replace; and Remove there, with the seam lifted,
