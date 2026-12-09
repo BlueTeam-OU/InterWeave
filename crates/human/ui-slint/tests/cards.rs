@@ -6595,7 +6595,9 @@ fn remove_from_this_contact_moves_focus_to_the_next_rows_open_conversation() {
     model.contacts_listed(vec![ada_on(&[P, R])]);
     let _ = intents(&mut view, &mut model);
     settle();
-    assert_eq!(view.window().get_focus_id().as_str(), "route-open:1", "R's");
+    // Each route's handle, given as its row was first drawn: P 0, Q 1, R
+    // 2; a route drawn again after it was gone, a new one.
+    assert_eq!(focus(&view), "route-open:2", "R's");
     assert!(shows(
         &view,
         &fill(
@@ -6616,11 +6618,93 @@ fn remove_from_this_contact_moves_focus_to_the_next_rows_open_conversation() {
     model.contact_restored("c1", ContactChange::RouteRemoved);
     let _ = intents(&mut view, &mut model);
     settle();
-    assert_eq!(
-        view.window().get_focus_id().as_str(),
-        "route-open:1",
-        "Q's, restored"
-    );
+    assert_eq!(focus(&view), "route-open:3", "Q's, restored");
+}
+
+/// When the facade's answer is drawn, as the desktop's turns can split
+/// it: in one render, or a render between its two updates.
+#[derive(Clone, Copy, Debug)]
+enum Turns {
+    Together,
+    Apart,
+}
+
+/// Ada on `[P, Q]` (P sorts first, as the store lists them), `removed`
+/// taken through its menu and the facade's two answers drawn as `turns`
+/// says: the change, then the contacts read again. With `undo`, the
+/// snackbar's Undo too, its answers -- the contacts, then the restore --
+/// drawn as `turns` says. Then Return on what holds focus, as a keyboard
+/// person reaches it -- `focus_id` still names a control gone with its
+/// rows: the `PeerId` of the conversation it opened, empty when it
+/// opened none.
+fn route_focus_after(removed: &str, turns: Turns, undo: bool) -> String {
+    use interweave_human_ui_model::ContactChange;
+    let kept = if removed == P { Q } else { P };
+    let (mut view, mut model) = contact_page(&[P, Q]);
+    press(&view, &route_menu_name(removed));
+    settle();
+    press(&view, text(UiText::RemoveRoute));
+    let _ = intents(&mut view, &mut model);
+    model.route_removed("c1".to_owned(), peer(removed), human(), 1);
+    if matches!(turns, Turns::Apart) {
+        let _ = intents(&mut view, &mut model);
+        settle();
+    }
+    model.contacts_listed(vec![ada_on(&[kept])]);
+    let _ = intents(&mut view, &mut model);
+    settle();
+    if undo {
+        press(&view, text(UiText::Undo));
+        let _ = intents(&mut view, &mut model);
+        model.contacts_listed(vec![ada_on(&[P, Q])]);
+        if matches!(turns, Turns::Apart) {
+            let _ = intents(&mut view, &mut model);
+            settle();
+        }
+        model.contact_restored("c1", ContactChange::RouteRemoved);
+        let _ = intents(&mut view, &mut model);
+        settle();
+    }
+    key(&view, slint::platform::Key::Return);
+    let _ = intents(&mut view, &mut model);
+    settle();
+    view.window().get_header_id().to_string()
+}
+
+/// Identities design section 11, F14, as the desktop's turns can deliver
+/// the facade's answer: the change drawn by one render and the contacts
+/// read again by the next. Focus is on the kept row's Open conversation
+/// once the rows are drawn again, the removed row standing first -- so
+/// the kept row's place changes -- and, in the next test, last; and in
+/// one render as well. Mutation: the route rows set as a new list each
+/// time instead of updated by route (each Apart case opened nothing).
+#[test]
+fn route_removed_focus_lands_on_the_kept_row_when_the_contacts_come_a_render_later() {
+    assert_eq!(route_focus_after(P, Turns::Apart, false), Q);
+}
+
+/// As above, the removed row standing last, so the kept row's place
+/// stays.
+#[test]
+fn route_removed_focus_lands_on_the_kept_first_row_when_the_contacts_come_a_render_later() {
+    assert_eq!(route_focus_after(Q, Turns::Apart, false), P);
+}
+
+/// As above, the change and the contacts drawn by one render.
+#[test]
+fn route_removed_focus_lands_on_the_kept_row_drawn_with_the_change() {
+    assert_eq!(route_focus_after(P, Turns::Together, false), Q);
+}
+
+/// F15 after F14 drawn a render apart: the Undo's contacts drawn by one
+/// render and the restore by the next, focus on the restored row's Open
+/// conversation. What it cannot show: the testing backend makes the
+/// restored row's controls before a focus request's bumps pass, so the
+/// request asked again until focus moves is proved by desktop-e2e
+/// `moving.rs` alone (its F15, measured failing without it).
+#[test]
+fn a_restored_routes_focus_lands_on_its_row_when_the_restore_comes_a_render_later() {
+    assert_eq!(route_focus_after(P, Turns::Apart, true), P);
 }
 
 /// Identities design section 11, F12 and F13: the route menu opens with
@@ -6631,11 +6715,11 @@ fn the_route_menu_closes_on_escape_with_focus_on_its_button() {
     let (view, _model) = contact_page(&[P, Q]);
     press(&view, &route_menu_name(Q));
     settle();
-    assert_eq!(view.window().get_focus_id().as_str(), "route-remove:1");
+    assert_eq!(focus(&view), "route-remove:1");
     key(&view, slint::platform::Key::Escape);
     settle();
     assert!(!shows(&view, text(UiText::RemoveRoute)), "closed");
-    assert_eq!(view.window().get_focus_id().as_str(), "route-menu:1");
+    assert_eq!(focus(&view), "route-menu:1");
 }
 
 /// Contact-cards design section 6.3 and the Move plan's Q9: Open

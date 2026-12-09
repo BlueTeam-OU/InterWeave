@@ -758,11 +758,17 @@ pub(crate) struct CardScreens {
     /// whose controls may not be laid out yet (`View::focus_page_control`).
     pub(crate) opened_now: Option<ModelPage>,
     /// The contact page's routes, in the order their rows are drawn: what
-    /// a row's place names, for its presses and for focus.
+    /// a row's place names, for its presses.
     routes_drawn: Vec<(interweave_transport_api::TransportIdentity, EndpointId)>,
+    /// The route rows, the window's `contact-routes`, updated by route.
+    route_rows: Option<Rc<VecModel<ContactRouteRow>>>,
+    /// Each drawn route's handle, its `ContactRouteRow.handle`: what its
+    /// controls' focus keys end with, so a key names the same route's
+    /// control whatever rows come or go before it.
+    route_handles: crate::Handles<(interweave_transport_api::TransportIdentity, EndpointId)>,
     /// What the route rows said beyond the contact as last drawn -- each
     /// row's trust word and menu, and the trust line -- so the rows are
-    /// set again only when it changes (a list set again drops focus).
+    /// updated only when it changes.
     routes_said: Option<RoutesSaid>,
     /// The contact whose page opened since the last take: its route rows
     /// ask for the trust set's read (identities design section 5.1).
@@ -1492,8 +1498,8 @@ impl View {
             FocusTarget::ContactRemovePhoto(id) => (page == Some(CardsPage::Contact)
                 && self.cards.contact.as_ref() == Some(id))
             .then(|| "contact-remove-photo".to_owned()),
-            // A route row's controls, by the row's place as drawn: the rows
-            // are drawn before focus is placed.
+            // A route row's controls, by the route, while its row is drawn:
+            // the rows are drawn before focus is placed.
             FocusTarget::RouteOpen {
                 contact_id,
                 peer,
@@ -1504,19 +1510,16 @@ impl View {
                 peer,
                 endpoint,
             } => {
-                let at = (page == Some(CardsPage::Contact)
-                    && self.cards.contact.as_ref() == Some(contact_id))
-                .then(|| {
-                    self.cards
-                        .routes_drawn
-                        .iter()
-                        .position(|(p, e)| p == peer && e == endpoint)
-                })
+                let route = (peer.clone(), endpoint.clone());
+                let handle = (page == Some(CardsPage::Contact)
+                    && self.cards.contact.as_ref() == Some(contact_id)
+                    && self.cards.routes_drawn.contains(&route))
+                .then(|| self.cards.route_handles.handle_of(&route))
                 .flatten()?;
                 Some(if matches!(focus, FocusTarget::RouteOpen { .. }) {
-                    format!("route-open:{at}")
+                    format!("route-open:{handle}")
                 } else {
-                    format!("route-menu:{at}")
+                    format!("route-menu:{handle}")
                 })
             }
             // The title of the card page shown (F16).
@@ -2783,8 +2786,8 @@ impl View {
     /// `PeerId`, fingerprint and sharing lines, its trust in words while
     /// the trust set is known, Open conversation, and its menu button when
     /// the menu holds an item; the trust line above the rows once the set
-    /// is unread. Set again only when the contact or what the rows say
-    /// changed, since setting the rows again drops focus held in them.
+    /// is unread. Updated only when the contact or what the rows say
+    /// changed, and then by route, in place.
     fn render_routes(&mut self, model: &UiModel, window: &AppWindow, contact: &ContactView) {
         window.set_open_conversation_label(text(UiText::OpenConversation).into());
         window.set_remove_route_label(text(UiText::RemoveRoute).into());
@@ -2821,11 +2824,19 @@ impl View {
         }
         window.set_contact_trust_line(said.line.as_str().into());
         let mut shares = false;
+        let keys: Vec<_> = contact
+            .routes
+            .iter()
+            .map(|r| (r.peer.clone(), r.endpoint.clone()))
+            .collect();
+        let handles = &mut self.cards.route_handles;
+        handles.retain(&keys);
         let routes: Vec<ContactRouteRow> = contact
             .routes
             .iter()
+            .zip(&keys)
             .zip(&said.rows)
-            .map(|(r, (trust, actions))| {
+            .map(|((r, key), (trust, actions))| {
                 let sharing: Vec<SharedString> = model
                     .contacts_sharing(&contact.contact_id, &r.peer)
                     .iter()
@@ -2840,6 +2851,7 @@ impl View {
                 shares |= !sharing.is_empty();
                 let title = route_title(&r.peer, &r.endpoint);
                 ContactRouteRow {
+                    handle: handles.of(key),
                     menu_name: fill(text(UiText::RouteMenu), &[("routetitle", &title)]).into(),
                     title: title.into(),
                     peer: r.peer.as_str().into(),
@@ -2858,17 +2870,22 @@ impl View {
         if open.is_some_and(|i| routes.get(i).is_none_or(|r| !r.menu)) {
             window.set_route_menu(-1);
         }
-        window.set_contact_routes(ModelRc::new(VecModel::from(routes)));
+        // By route, in place: a row set again in a new list is a control
+        // made anew, which drops focus held in it, and the facade's change
+        // and the contacts it reads again can be drawn by two renders, the
+        // first placing focus on a row the second would make anew (F14,
+        // `route_removed_focus_lands_on_the_kept_row_when_the_contacts_come_a_render_later`).
+        let rows = Rc::clone(self.cards.route_rows.get_or_insert_with(|| {
+            let rows = Rc::new(VecModel::default());
+            window.set_contact_routes(ModelRc::from(Rc::clone(&rows)));
+            rows
+        }));
+        crate::update_by_key(&*rows, &mut self.cards.routes_drawn, &keys, &routes);
         window.set_contact_shares_note(if shares {
             text(UiText::ContactSharesDeviceNote).into()
         } else {
             SharedString::new()
         });
-        self.cards.routes_drawn = contact
-            .routes
-            .iter()
-            .map(|r| (r.peer.clone(), r.endpoint.clone()))
-            .collect();
         self.cards.routes_said = Some(said);
     }
 

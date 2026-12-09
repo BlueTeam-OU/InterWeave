@@ -300,6 +300,9 @@ export struct ContactListRow {
 
 // One conversation of a contact, on its page: one route.
 export struct ContactRouteRow {
+    // The route's handle: its controls' focus keys end with it, so a key
+    // names the same route's control whatever rows come or go before it.
+    handle: int,
     title: string,
     peer: string,
     // The fingerprint of the key its accepted card recorded, or empty: a
@@ -6618,7 +6621,7 @@ export component AppWindow inherits Window {
         // A route's menu closes with nothing chosen, focus on its button
         // (identities design section 11, F13).
         if (root.cards-page == CardsPage.contact && root.route-menu >= 0) {
-            root.focus-target = "route-menu:" + root.route-menu;
+            root.focus-target = "route-menu:" + root.contact-routes[root.route-menu].handle;
             root.route-menu = -1;
             root.focus-seq += 1;
             return true;
@@ -8692,9 +8695,9 @@ export component AppWindow inherits Window {
                                             text: root.open-conversation-label;
                                             detail: route.title;
                                             target: 48px;
-                                            focus-key: "route-open:" + i;
+                                            focus-key: "route-open:" + route.handle;
                                             focus-seq: root.focus-seq;
-                                            focus-wanted: root.focus-target == "route-open:" + i;
+                                            focus-wanted: root.focus-target == "route-open:" + route.handle;
                                             pressed => { root.route-open(i); }
                                             focused(k) => { root.focus-id = k; }
                                         }
@@ -8705,9 +8708,9 @@ export component AppWindow inherits Window {
                                             glyph: Glyph.more;
                                             label: route.menu-name;
                                             rtl: root.rtl;
-                                            focus-key: "route-menu:" + i;
+                                            focus-key: "route-menu:" + route.handle;
                                             focus-seq: root.focus-seq;
-                                            focus-wanted: root.focus-target == "route-menu:" + i;
+                                            focus-wanted: root.focus-target == "route-menu:" + route.handle;
                                             pressed => {
                                                 root.route-menu = root.route-menu == i ? -1 : i;
                                             }
@@ -8722,7 +8725,7 @@ export component AppWindow inherits Window {
                                     if route.can-remove: MenuItem {
                                         text: root.remove-route-label;
                                         detail: route.title;
-                                        focus-key: "route-remove:" + i;
+                                        focus-key: "route-remove:" + route.handle;
                                         first: true;
                                         rtl: root.rtl;
                                         pressed => {
@@ -8731,7 +8734,7 @@ export component AppWindow inherits Window {
                                         }
                                         closed => {
                                             root.route-menu = -1;
-                                            root.focus-target = "route-menu:" + i;
+                                            root.focus-target = "route-menu:" + route.handle;
                                             root.focus-seq += 1;
                                         }
                                         focused(k) => { root.focus-id = k; }

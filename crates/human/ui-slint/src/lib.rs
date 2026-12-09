@@ -1075,6 +1075,12 @@ struct Handles<K> {
     next: i32,
 }
 
+impl<K: Ord + Clone> Default for Handles<K> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl<K: Ord + Clone> Handles<K> {
     const fn new() -> Self {
         Self {
@@ -4496,15 +4502,22 @@ impl View {
         // Once the rows it names exist: a restored row is drawn by this
         // render, and its controls are made after it. The card pages'
         // lists are replaced whole, so a contact's row is a control made
-        // by this render, which misses a first request.
+        // by this render, which misses a first request. A route row is
+        // updated in place, but a restored one is made by this render, and
+        // on the desktop's event loop both bumps passed before it was:
+        // its control is asked until focus moves (F15, desktop-e2e
+        // `moving.rs`, measured).
         if matches!(
+            focus,
+            FocusTarget::RouteOpen { .. } | FocusTarget::RouteMenu { .. }
+        ) {
+            self.focus_new_control(target, true);
+        } else if matches!(
             focus,
             FocusTarget::Contacts
                 | FocusTarget::Contact(_)
                 | FocusTarget::ContactPage(_)
                 | FocusTarget::ContactRemovePhoto(_)
-                | FocusTarget::RouteOpen { .. }
-                | FocusTarget::RouteMenu { .. }
                 | FocusTarget::CardsTitle
         ) {
             self.focus_key_after_draw(target);
