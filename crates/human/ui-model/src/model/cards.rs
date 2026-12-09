@@ -1392,12 +1392,12 @@ impl UiModel {
         })
     }
 
-    /// What a route row's menu holds (identities design section 10):
+    /// What a route row's menu holds (identities design section 10): Move
+    /// to another contact while the contact holds the route and another
+    /// contact holds no route of its `PeerId` (contact-cards design 6.3);
     /// Remove from this contact while the contact holds the route and
-    /// another, as [`UiModel::delete_route`] offers it. The store's Move is
-    /// built (`Intent::MoveRoute`) but the window's picker and
-    /// confirmation are not, so `move_` is false. The menu button is absent
-    /// when both are.
+    /// another, as [`UiModel::delete_route`] offers it. The menu button is
+    /// absent when both are false.
     #[must_use]
     pub fn route_actions(
         &self,
@@ -1405,8 +1405,13 @@ impl UiModel {
         peer: &TransportIdentity,
         endpoint: &EndpointId,
     ) -> RouteActions {
+        let held = self.contact(contact_id).is_some_and(|c| {
+            c.routes
+                .iter()
+                .any(|r| &r.peer == peer && &r.endpoint == endpoint)
+        });
         RouteActions {
-            move_: false,
+            move_: held && self.move_offered(contact_id, peer),
             remove: self.delete_route(contact_id, peer, endpoint).is_some(),
         }
     }
@@ -2358,10 +2363,11 @@ mod tests {
         }));
     }
 
-    /// Identities design section 10: a route row's menu holds Remove from
-    /// this contact only while the contact holds the route and another, and
-    /// holds nothing on a contact's only route while the window's Move is
-    /// not built.
+    /// Identities design section 10 and acceptance 18: a route row's menu
+    /// holds Remove from this contact only while the contact holds the
+    /// route and another; Move while another contact holds no route of its
+    /// `PeerId`; on a contact's only route with Move not offered either,
+    /// nothing, so no button.
     /// Mutation: `delete_route`'s `len() > 1` read as `>= 1`.
     #[test]
     fn the_route_menu_holds_remove_only_while_the_contact_holds_two_routes() {
@@ -2377,14 +2383,24 @@ mod tests {
             assert_eq!(
                 actions,
                 RouteActions {
-                    move_: false,
+                    move_: true,
                     remove: true
                 }
             );
             assert!(actions.any());
         }
         let only = model.route_actions("c2", &peer(R), &human);
-        assert_eq!(only, RouteActions::default(), "no Remove on the last route");
+        assert_eq!(
+            only,
+            RouteActions {
+                move_: true,
+                remove: false
+            },
+            "no Remove on the last route; Move to Ada"
+        );
+        model.contacts_listed(vec![contact_on("c2", "Bea", &[R])]);
+        let only = model.route_actions("c2", &peer(R), &human);
+        assert_eq!(only, RouteActions::default(), "nothing, alone");
         assert!(!only.any(), "the menu button is absent");
         assert!(
             !model.route_actions("c1", &peer(R), &human).any(),

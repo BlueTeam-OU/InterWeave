@@ -831,6 +831,8 @@ impl UiModel {
             ..
         } = intent
         {
+            // Move's confirmation closes (section 10).
+            self.move_answered(contact_id, peer, endpoint);
             let focus = self.route_unchanged_focus(contact_id, peer, endpoint);
             self.set_outcome(None, Some(focus), None);
             return;
@@ -1248,6 +1250,7 @@ impl UiModel {
         endpoint: EndpointId,
         hold: u64,
     ) {
+        self.move_answered(&source, &peer, &endpoint);
         let other = self
             .contact(target)
             .map_or_else(String::new, |c| crate::labels::isolated(&c.name));
@@ -1281,6 +1284,8 @@ impl UiModel {
         peer: &TransportIdentity,
         endpoint: &EndpointId,
     ) {
+        // Its confirmation closes first (section 10).
+        self.move_answered(source, peer, endpoint);
         let focus = self.route_unchanged_focus(source, peer, endpoint);
         self.open(
             Confirmation::RouteNotMoved,
@@ -1370,6 +1375,11 @@ impl UiModel {
             contact: None,
         });
         self.set_outcome(Some(Announce::Confirmed(confirms)), focus, moves_from);
+    }
+
+    /// An outcome that says nothing and sends focus to `focus`.
+    pub(super) fn set_focus_outcome(&mut self, focus: FocusTarget) {
+        self.set_outcome(None, Some(focus), None);
     }
 
     fn set_outcome(
