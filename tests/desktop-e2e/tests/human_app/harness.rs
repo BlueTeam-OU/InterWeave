@@ -269,6 +269,16 @@ async fn lease_on(
 /// being away is a turn too, retried to the deadline ([`held_port`]); a
 /// one-shot read opens through [`AdminOpen`], which asks again the same
 /// way.
+///
+/// The wait that ends closes its port, awaited ([`release`]): the client
+/// takes three of the profile's four admin places (its budget,
+/// transport-client's `budget_for`), and its trust read at a session's
+/// start asks the first identity's seed on a connection of its own. A
+/// port this wait left to the daemon's end of stream would still hold a
+/// place when [`until_seeded`] opens its own; the client's read, refused
+/// `Overloaded`, is not asked again in that session, so the seed wait
+/// ran out (measured 2026-12-09 with the client's trust open logged:
+/// `moving.rs`'s Remove and Move cases).
 pub(crate) async fn until_lease(binding: &IpcBinding, held: bool, app: &App) {
     until_lease_of(binding, &human(), held, app).await;
 }
@@ -305,7 +315,7 @@ async fn identity_set_on(
 /// first identity answered. A window's first trust read follows its
 /// session's start, so a case that compares what the run wrote waits
 /// for it before it stops the window. One admin port answers every
-/// turn, as [`until_lease`] says.
+/// turn and is closed when the wait ends, as [`until_lease`] says.
 pub(crate) async fn until_seeded(binding: &IpcBinding, endpoint: &EndpointId, app: &App) {
     let deadline = tokio::time::Instant::now() + PATIENCE;
     let mut admin = None;
@@ -328,7 +338,9 @@ pub(crate) async fn until_seeded(binding: &IpcBinding, endpoint: &EndpointId, ap
             )
             .await
             {
-                Ok(view) if view.set == interweave_local_client_api::EndpointSetKind::Own => return,
+                Ok(view) if view.set == interweave_local_client_api::EndpointSetKind::Own => {
+                    return release(port).await;
+                }
                 Ok(_) => admin = Some(port),
                 Err(TransportError::BackendUnavailable | TransportError::ShuttingDown) => {}
                 Err(e) => panic!("the identity's set: {e:?}\n{}", app.log()),
@@ -364,6 +376,15 @@ fn refusal_note(refused: Option<&TransportError>) -> String {
     refused.map_or_else(String::new, |e| {
         format!(" (no read: the last admin open was refused {e:?})")
     })
+}
+
+/// Close a wait's port and wait for the daemon to free its place: an
+/// orderly close frees it before the stream ends (ipc-server's
+/// `the_slot_is_released_before_the_stream_is_shut`), where a dropped
+/// port keeps it until the daemon reads the end. Whatever the close
+/// answers, the wait has its answer already.
+async fn release(port: IpcAdmin) {
+    let _ = port.close().await;
 }
 
 /// The port a wait asks this turn: the one it held, else a new one with
@@ -439,7 +460,7 @@ pub(crate) async fn until_lease_of(
         .await
         {
             match lease_on(&port, endpoint).await {
-                Ok(lease) if lease.is_some() == held => return,
+                Ok(lease) if lease.is_some() == held => return release(port).await,
                 Ok(_) => admin = Some(port),
                 Err(TransportError::BackendUnavailable | TransportError::ShuttingDown) => {}
                 Err(e) => panic!("the leases: {e:?}\n{}", app.log()),
