@@ -209,6 +209,14 @@ mod tests {
     /// the Move moves the route).
     #[test]
     fn a_contact_deleted_while_the_picker_shows_stays_listed_and_move_says_not_moved() {
+        // The confirmation's moment, which the laid race does not take,
+        // falls through to the race the environment names
+        // (`FacadeSide::race_move`): this test assumes none.
+        assert!(
+            std::env::var_os(interweave_human_app_core::test_hooks::MOVE_RACE_VARIABLE).is_none(),
+            "INTERWEAVE_TEST_MOVE_RACE is set: this test lays its own race and assumes no \
+             other, since a moment it does not take reads the environment's; unset it to run it"
+        );
         let (a, _b) = FakeNetwork::pair(
             FakeConfig {
                 peer: peer(),
