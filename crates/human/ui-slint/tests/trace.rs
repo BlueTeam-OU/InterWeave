@@ -73,6 +73,7 @@ fn intents(view: &mut View, model: &mut UiModel) -> Vec<Intent> {
                 ViewEvent::SnackbarClosed(id) => model.snackbar_closed(id),
                 ViewEvent::IdentifierCopied(key) => model.identifier_copied(key),
                 ViewEvent::MessageCopied(key) => model.message_copied(key),
+                ViewEvent::Move(input) => drop(model.move_input(input)),
             }
         }
         view.render(model);

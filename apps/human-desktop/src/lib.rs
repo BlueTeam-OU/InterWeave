@@ -25,6 +25,10 @@ pub mod run;
 // `cfg(test)`, and run.rs calls the hook under the feature alone.
 #[cfg(all(unix, any(test, feature = "test-hooks")))]
 mod refuse_writes;
+// TEST BUILDS ONLY: Move's race hook, watched as the refusal hook above is
+// built (src/move_race.rs).
+#[cfg(all(unix, any(test, feature = "test-hooks")))]
+mod move_race;
 #[cfg(unix)]
 mod signals;
 #[cfg(unix)]

@@ -1341,6 +1341,19 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
         self.held.iter().position(|h| &h.endpoint == endpoint)
     }
 
+    /// TEST BUILDS ONLY: Move's race for `identity`'s side, at `moment`
+    /// ([`FacadeSide::race_move`]), its updates routed to `identity`.
+    #[cfg(feature = "test-hooks")]
+    pub fn race_move(
+        &mut self,
+        identity: &EndpointId,
+        moment: &crate::test_hooks::MoveMoment,
+    ) -> Option<(Routed, String)> {
+        let i = self.index(identity)?;
+        let (updates, line) = self.held[i].side.race_move(moment)?;
+        Some((vec![(identity.clone(), updates)], line))
+    }
+
     /// The first identity.
     #[must_use]
     pub fn first(&self) -> &EndpointId {

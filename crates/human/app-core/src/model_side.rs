@@ -2515,6 +2515,16 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
                 unrendered = true;
                 self.model.message_copied(key);
             }
+            // Move's picker and confirmation: the model holds them, and
+            // raises Move's intent once, as it is pressed.
+            ViewEvent::Move(input) => {
+                unrendered = true;
+                for intent in self.model.move_input(input) {
+                    if let Some(command) = self.command_for(intent) {
+                        commands.push(command);
+                    }
+                }
+            }
         }
         unrendered
     }

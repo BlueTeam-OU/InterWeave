@@ -38,6 +38,7 @@ mod channel_acts;
 mod channel_list;
 pub(crate) mod directory;
 pub(crate) mod replies;
+pub(crate) mod route_move;
 pub(crate) mod summaries;
 mod swipe;
 pub(crate) mod window;
@@ -170,6 +171,10 @@ pub enum ViewEvent {
     /// The person copied a message's source, on a platform that confirms
     /// nothing itself: the root passes it to [`UiModel::message_copied`].
     MessageCopied(ConversationKey),
+    /// The person chose Move in a route's menu, or acted on Move's picker
+    /// or confirmation: the root passes it to [`UiModel::move_input`] and
+    /// carries out the intent it returns.
+    Move(route_move::MoveInput),
 }
 
 /// Which table an item's row is in: a row id names a row within one.
@@ -892,6 +897,8 @@ pub struct UiModel {
     /// The channels this identity joined, and its Join and Leave: boxed,
     /// as a root holds the model inline in every future it awaits.
     channels: Box<crate::channels::Channels>,
+    /// Move's picker or confirmation, while it shows.
+    moving: route_move::Moving,
 }
 
 impl Default for UiModel {
@@ -945,6 +952,7 @@ impl UiModel {
             bounds: Bounds::default(),
             identities: Identities::new(),
             channels: Box::default(),
+            moving: route_move::Moving::default(),
         }
     }
 
@@ -1788,6 +1796,22 @@ impl UiModel {
                 peer,
                 endpoint,
             } => return self.delete_route(contact_id, peer, endpoint).is_some(),
+            // The command line's, as `move_route_now` would make it now;
+            // the window's, only while the confirmation that says it shows
+            // (contact-cards design 6.3, identities design section 10;
+            // `move_is_offered_only_while_another_contact_holds_no_route_of_the_peer`).
+            Intent::MoveRoute {
+                source,
+                peer,
+                endpoint,
+                target,
+                said_last: None,
+            } => {
+                return self
+                    .move_route_now(source, peer, endpoint, target)
+                    .is_ok_and(|now| &now == intent);
+            }
+            Intent::MoveRoute { .. } => return self.move_confirmed(intent),
             // Not while the contacts are unread (design section 11).
             Intent::AcceptCard(row) => return self.card_actions(*row).contains(intent),
             // One start at a time: a second while the first runs would be
