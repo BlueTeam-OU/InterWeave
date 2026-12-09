@@ -75,6 +75,16 @@ pub enum ToFacade {
         /// When the window took it.
         asked: Instant,
     },
+    /// TEST BUILDS ONLY: Move's dialog of `identity` stands at `moment`;
+    /// the race `INTERWEAVE_TEST_MOVE_RACE` names acts there, once
+    /// (`src/move_race.rs`).
+    #[cfg(any(test, feature = "test-hooks"))]
+    MoveRace {
+        /// The identity whose model shows the dialog.
+        identity: EndpointId,
+        /// Where the dialog stands.
+        moment: interweave_human_app_core::test_hooks::MoveMoment,
+    },
     /// Close the session and stop. The lease is released; the daemon is
     /// not asked to stop (ADR-0040).
     Close,
@@ -385,6 +395,17 @@ impl FacadeThread {
                                 Some(ToFacade::Identity { act, asked }) => {
                                     side.change(act, at(asked), now()).await;
                                 }
+                                // The line on standard error is what a
+                                // tester reads to know what the race did,
+                                // or that it wrote nothing.
+                                #[cfg(any(test, feature = "test-hooks"))]
+                                Some(ToFacade::MoveRace { identity, moment }) => {
+                                    if let Some((answer, line)) = side.race_move(&identity, &moment)
+                                    {
+                                        eprintln!("human-desktop: test-hooks: {line}");
+                                        routed(answer);
+                                    }
+                                }
                                 Some(ToFacade::Close) | None => {
                                     closing = true;
                                     break;
@@ -503,6 +524,21 @@ impl FacadeThread {
     pub fn change(&self, act: IdentityAct, asked: Instant) -> bool {
         self.to_facade
             .send(ToFacade::Identity { act, asked })
+            .is_ok()
+    }
+
+    /// TEST BUILDS ONLY: tell the facade where `identity`'s Move dialog
+    /// stands ([`ToFacade::MoveRace`]). False once the facade thread has
+    /// ended.
+    #[cfg(any(test, feature = "test-hooks"))]
+    #[must_use]
+    pub fn race_move(
+        &self,
+        identity: EndpointId,
+        moment: interweave_human_app_core::test_hooks::MoveMoment,
+    ) -> bool {
+        self.to_facade
+            .send(ToFacade::MoveRace { identity, moment })
             .is_ok()
     }
 
