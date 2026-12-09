@@ -70,10 +70,12 @@ usage:
   --wait <ms>   how long to wait for the session and for an answer
                 (default 5000)
   --endpoint <endpoint>
-                the identity the verb acts as; every verb but identities,
-                identity show, store and peers takes it, and with one
-                identity held it may be left out, with two or more it is
-                required (exit 2)
+                the identity the verb acts as, named by alias or id. It
+                is required when the profile holds two or more
+                identities (without it, the verb fails with exit 2), and
+                can be left out when the profile holds one. These verbs
+                take no --endpoint: identities, identity show, store and
+                peers
 
 A <conversation> is <peer> (its default endpoint), <peer>/<endpoint>, or
 #<channel>. An <id> is a message's as messages and read print it: p<row>
@@ -797,10 +799,15 @@ pub(crate) fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Command, 
     let endpoint = match flags.endpoint.take() {
         Some(id) if acts_as_one_identity(&verb) => Some(endpoint(&id)?),
         Some(_) => {
-            return Err(
-                "--endpoint does not apply to identities, identity show, store and peers"
-                    .to_owned(),
-            );
+            // The verb's words as USAGE gives them: every verb that takes
+            // no --endpoint is `peers` alone or two words before its
+            // arguments (`identities rename <endpoint> <name>`).
+            let named = words[..words.len().min(2)].join(" ");
+            return Err(format!(
+                "--endpoint does not apply to {named}, so leave it out: the identities \
+                 verbs and identity show take an identity as an argument when they need \
+                 one, and the store and peers verbs act on the whole profile"
+            ));
         }
         None => None,
     };
@@ -1853,6 +1860,58 @@ mod tests {
             vec!["--profile", "p", "identities", "enable", "12D3KooWnot"],
         ] {
             assert!(run(&wrong).is_err(), "{wrong:?}");
+        }
+    }
+
+    /// `--endpoint` on a verb that takes none names that verb as USAGE
+    /// gives it, without its arguments. Mutation: the whole words slice
+    /// joined -- the endpoint and the name are printed too.
+    #[test]
+    fn endpoint_on_a_verb_that_takes_none_names_the_verb() {
+        for (line, verb) in [
+            (
+                vec!["--profile", "p", "peers", "--endpoint", "human"],
+                "peers",
+            ),
+            (
+                vec![
+                    "--profile",
+                    "p",
+                    "identity",
+                    "show",
+                    "added",
+                    "--endpoint",
+                    "human",
+                ],
+                "identity show",
+            ),
+            (
+                vec![
+                    "--profile",
+                    "p",
+                    "identities",
+                    "rename",
+                    "added",
+                    "Bo",
+                    "--endpoint",
+                    "human",
+                ],
+                "identities rename",
+            ),
+            (
+                vec!["--profile", "p", "store", "health", "--endpoint", "human"],
+                "store health",
+            ),
+        ] {
+            let Err(said) = run(&line) else {
+                panic!("{line:?} was admitted");
+            };
+            assert!(
+                said.starts_with(&format!(
+                    "--endpoint does not apply to {verb}, so leave it out:"
+                )),
+                "{line:?}: {said}"
+            );
         }
     }
 

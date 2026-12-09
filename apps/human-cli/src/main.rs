@@ -403,8 +403,8 @@ fn names_its_identity(
         return Ok(());
     }
     Err(Failure::Usage(
-        "--endpoint <endpoint> is required: this profile holds two or more identities \
-         (identities list names them)"
+        "this profile holds two or more identities, so --endpoint <endpoint> is required: \
+         name the identity to act as (run identities list to see them)"
             .to_owned(),
     ))
 }
