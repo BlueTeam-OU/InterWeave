@@ -164,6 +164,18 @@ pub(crate) fn start_with(home: &Home, extra: &[&str]) -> App {
 /// [`start_with`], running `binary` rather than [`app_binary`]: a test
 /// build of the client, such as the traced one `opening.rs` times.
 pub(crate) fn start_binary(binary: &std::path::Path, home: &Home, extra: &[&str]) -> App {
+    start_binary_env(binary, home, extra, &[])
+}
+
+/// [`start_binary`], with `vars` set in the client's environment: a test
+/// build's hook named by its variable, such as Move's race
+/// (`moving_races.rs`).
+pub(crate) fn start_binary_env(
+    binary: &std::path::Path,
+    home: &Home,
+    extra: &[&str],
+    vars: &[(&str, &str)],
+) -> App {
     // One log per start, never one per home: a case that starts a second
     // client on a home (refused as already open, or a restart) would
     // otherwise truncate the file the first still writes to at its own
@@ -191,6 +203,7 @@ pub(crate) fn start_binary(binary: &std::path::Path, home: &Home, extra: &[&str]
             command.env(name, value);
         }
     }
+    command.envs(vars.iter().copied());
     let child = command
         .args(["--profile", home.paths.profile()])
         .args(extra)

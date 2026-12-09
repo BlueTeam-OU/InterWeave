@@ -35,6 +35,7 @@ mod kept_disable;
 mod lifecycle;
 mod migrated;
 mod moving;
+mod moving_races;
 mod opening;
 mod package;
 mod reading;

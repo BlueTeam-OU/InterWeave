@@ -16,16 +16,24 @@
 //! `a_refused_route_undo_or_remove_writes_nothing`), the Undo withdrawn
 //! on its three events (app-core's
 //! `a_removed_routes_undo_is_withdrawn_on_each_of_its_three_events`), the
-//! removed route's conversation title (ui-model's title tests), Move in
-//! the window, which is not built yet, Android, a screen reader's own
-//! reading.
+//! removed route's conversation title (ui-model's title tests), Android,
+//! a screen reader's own reading.
+//!
+//! Move in the window, from the shipped binary (identities design
+//! section 10, acceptance 18, F33's half that changes nothing while a
+//! dialog shows, F20): the picker's rows and note, a row chosen by Enter
+//! asking nothing, Cancel and Escape ending the Move with focus on the
+//! route's menu button, and a Move done landing on the moved-to
+//! contact's page with its Undo writing the deleted source back. The
+//! runs that change a contact or a route while a dialog shows need the
+//! test build's hook and are `moving_races.rs`'s.
 
 use std::time::Duration;
 
 use interweave_human_store::{AcceptedCard, HumanStore, RouteMoved, StoreOptions};
 use interweave_human_ui_model::{UiText, fill, placeholder_en, short_peer};
 use interweave_local_client_api::TrustDirection;
-use interweave_transport_api::TransportIdentity;
+use interweave_transport_api::{EndpointId, TransportIdentity};
 
 use crate::a11y::{Element, Window};
 use crate::common::{Home, PATIENCE, human};
@@ -187,7 +195,7 @@ async fn press(
 }
 
 /// Ada's page, from App options and Contacts.
-async fn open_ada(window: &Window<'_>, log: &dyn Fn() -> String) {
+pub(crate) async fn open_ada(window: &Window<'_>, log: &dyn Fn() -> String) {
     press(
         window,
         "App options",
@@ -347,6 +355,349 @@ async fn remove_and_undo(other_first: bool) {
         "the route stays removed"
     );
     assert_eq!(trust().await, trust_before, "trust is not touched");
+    assert!(
+        world.a_daemon.terminate().await.success(),
+        "{}",
+        world.logs()
+    );
+    assert!(
+        world.b_daemon.terminate().await.success(),
+        "{}",
+        world.logs()
+    );
+}
+
+/// Contacts written in the app's store while the window is stopped, as
+/// the store's own Accept and Move write them: each named contact
+/// accepted on its first route, every further route accepted as a
+/// contact of its own and moved under it. Each contact's id, in order.
+pub(crate) fn seed(
+    home: &Home,
+    people: &[(&str, &[(TransportIdentity, EndpointId)])],
+) -> Vec<String> {
+    let mut store = HumanStore::open_profile(
+        &home.paths,
+        &interweave_human_store::key_custody::FilesystemCustody,
+        &human(),
+        StoreOptions::default(),
+    )
+    .expect("the app's store");
+    let mut accept = |peer: &TransportIdentity, endpoint: &EndpointId, name: &str| {
+        store
+            .accept_card(
+                &AcceptedCard {
+                    peer,
+                    endpoint,
+                    name,
+                    surname: None,
+                    identity_key: [1; 32],
+                    photo: None,
+                },
+                wall_ms(),
+            )
+            .expect("accepted")
+            .contact_id
+    };
+    let mut ids = Vec::new();
+    let mut moves = Vec::new();
+    for (name, routes) in people {
+        let id = accept(&routes[0].0, &routes[0].1, name);
+        for (peer, endpoint) in &routes[1..] {
+            let carrier = accept(peer, endpoint, "carrier");
+            moves.push((carrier, peer.clone(), endpoint.clone(), id.clone()));
+        }
+        ids.push(id);
+    }
+    for (carrier, peer, endpoint, to) in moves {
+        match store
+            .move_route(&carrier, &peer, &endpoint, &to, Some(true))
+            .expect("asked")
+        {
+            RouteMoved::Moved(_) => {}
+            refused => panic!("the setup's Move: {refused:?}"),
+        }
+    }
+    ids
+}
+
+/// Every route row of the app's store: its contact and its `PeerId`, in
+/// order.
+pub(crate) fn all_routes(home: &Home) -> Vec<(String, String)> {
+    let conn = app_conn(home);
+    let mut stmt = conn
+        .prepare("SELECT contact_id, peer_id FROM contact_routes ORDER BY contact_id, peer_id")
+        .expect("a select");
+    stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+        .expect("rows")
+        .map(|r| r.expect("a row"))
+        .collect()
+}
+
+/// The menu button of `peer`'s route row.
+pub(crate) fn menu_of(peer: &TransportIdentity) -> impl Fn(&Element) -> bool + use<> {
+    let menu = plain(&fill(
+        text(UiText::RouteMenu),
+        &[("routetitle", &route_title(peer))],
+    ));
+    move |e: &Element| e.role == "button" && plain(&e.name) == menu
+}
+
+/// Move to another contact chosen in `peer`'s route menu, which is
+/// tabbed to as a keyboard person reaches it.
+pub(crate) async fn open_move(
+    window: &Window<'_>,
+    peer: &TransportIdentity,
+    log: &dyn Fn() -> String,
+) {
+    let button = crate::replacing_first::tab_to(window, menu_of(peer), log).await;
+    window.activate(&button, "click").await;
+    press(
+        window,
+        "Move to another contact",
+        |e: &Element| e.role == "button" && e.name == text(UiText::MoveRoute),
+        log,
+    )
+    .await;
+}
+
+/// A picker row or a page's title of the contact `name`.
+pub(crate) fn row_of(name: &'static str) -> impl Fn(&Element) -> bool {
+    move |e: &Element| e.role == "button" && plain(&e.name) == name
+}
+
+/// Identities design section 10, acceptance 18 and F33's half with
+/// nothing changed under the dialog: on B's route, the picker lists Cee,
+/// in place, and leaves Dee out -- Dee holds B's `PeerId` on another
+/// route -- saying so under its title; focus opens on Cee's row; Enter
+/// on it shows the confirmation, with focus on its Cancel and the store
+/// unchanged; Cancel ends the Move with no picker and focus on B's menu
+/// button; and Escape in the picker does the same.
+/// Mutation: Escape in the picker unhandled (focus stays in the picker).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn moves_picker_lists_and_choosing_or_cancelling_changes_nothing() {
+    use crate::display::{ESCAPE, Hand, RETURN};
+    let _focus = display::exclusive().await;
+    let mut world = two_daemons().await;
+    let b = world.b_peer.clone();
+    let (x, y) = (
+        interweave_test_support::e2e::stranger(),
+        interweave_test_support::e2e::stranger(),
+    );
+    let second = interweave_test_support::endpoint_keys::endpoint_id("second");
+    let _ = seed(
+        &world.a,
+        &[
+            ("Ada", &[(b.clone(), human()), (x, human())]),
+            ("Cee", &[(y, human())]),
+            ("Dee", &[(b.clone(), second)]),
+        ],
+    );
+    let before = all_routes(&world.a);
+
+    let bus = crate::a11y::Bus::connect().await;
+    let mut client = app::start(&world.a);
+    let binding = world.a.binding();
+    until_lease(&binding, true, &client).await;
+    until_seeded(&binding, &human(), &client).await;
+    let pid = client.child.id();
+    let window = bus.window_of(pid, || client.log()).await;
+    display::focus(pid, &|| client.log()).await;
+    let log = || client.log();
+
+    open_ada(&window, &log).await;
+    open_move(&window, &b, &log).await;
+    window
+        .until(
+            "the picker's title",
+            |e: &Element| e.name == text(UiText::MoveRoutePickerTitle),
+            &log,
+        )
+        .await;
+    window
+        .until(
+            "MoveRouteNoneSameDevice",
+            |e: &Element| e.name == text(UiText::MoveRouteNoneSameDevice),
+            &log,
+        )
+        .await;
+    until_focused(&window, "Cee's row, first", row_of("Cee"), &log).await;
+    assert!(
+        !window
+            .read()
+            .await
+            .iter()
+            .any(|e| e.role == "button" && plain(&e.name) == "Dee"),
+        "Dee left out"
+    );
+    Hand::new().key(RETURN);
+    let said = plain(&fill(
+        text(UiText::MoveRouteConfirm),
+        &[
+            ("name", "Ada"),
+            ("other", "Cee"),
+            ("peer", &short_peer(b.as_str())),
+        ],
+    ));
+    window
+        .until(
+            "the confirmation",
+            move |e: &Element| plain(&e.name) == said,
+            &log,
+        )
+        .await;
+    until_focused(
+        &window,
+        "the confirmation's Cancel",
+        |e: &Element| e.role == "button" && e.name == text(UiText::Cancel),
+        &log,
+    )
+    .await;
+    assert_eq!(all_routes(&world.a), before, "choosing asks nothing");
+    press(
+        &window,
+        "Cancel",
+        |e: &Element| e.role == "button" && e.name == text(UiText::Cancel),
+        &log,
+    )
+    .await;
+    until_focused(&window, "B's menu button (F33)", menu_of(&b), &log).await;
+    assert!(
+        !window
+            .read()
+            .await
+            .iter()
+            .any(|e| e.name == text(UiText::MoveRoutePickerTitle)),
+        "no picker after the confirmation's Cancel"
+    );
+
+    open_move(&window, &b, &log).await;
+    until_focused(&window, "Cee's row again", row_of("Cee"), &log).await;
+    Hand::new().key(ESCAPE);
+    until_focused(&window, "B's menu button after Escape", menu_of(&b), &log).await;
+    assert_eq!(all_routes(&world.a), before, "nothing moved");
+    drop(window);
+    let _ = client.terminate();
+    assert!(
+        world.a_daemon.terminate().await.success(),
+        "{}",
+        world.logs()
+    );
+    assert!(
+        world.b_daemon.terminate().await.success(),
+        "{}",
+        world.logs()
+    );
+}
+
+/// Contact-cards design section 6.3, identities F20, cards section 9: B's
+/// route is all Ada has; Move to Cee says so (`MoveRouteLast`), moves the
+/// row and deletes Ada, opens Cee's page with focus on its title and
+/// `ConfirmRouteMoved`; its Undo writes Ada back with B's route and its
+/// key, focus on B's row's Open conversation on her page.
+/// Mutation: the view not opening the moved-to contact's page.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_move_lands_on_the_target_page_and_its_undo_restores_the_source() {
+    use crate::display::{Hand, RETURN};
+    let _focus = display::exclusive().await;
+    let mut world = two_daemons().await;
+    let b = world.b_peer.clone();
+    let y = interweave_test_support::e2e::stranger();
+    let ids = seed(
+        &world.a,
+        &[("Ada", &[(b.clone(), human())]), ("Cee", &[(y, human())])],
+    );
+    let (ada, cee) = (ids[0].clone(), ids[1].clone());
+    let before = all_routes(&world.a);
+    let keyed = routes_of(&world.a, &ada);
+
+    let bus = crate::a11y::Bus::connect().await;
+    let mut client = app::start(&world.a);
+    let binding = world.a.binding();
+    until_lease(&binding, true, &client).await;
+    until_seeded(&binding, &human(), &client).await;
+    let pid = client.child.id();
+    let window = bus.window_of(pid, || client.log()).await;
+    display::focus(pid, &|| client.log()).await;
+    let log = || client.log();
+
+    open_ada(&window, &log).await;
+    open_move(&window, &b, &log).await;
+    until_focused(&window, "Cee's row", row_of("Cee"), &log).await;
+    Hand::new().key(RETURN);
+    let last = plain(&fill(text(UiText::MoveRouteLast), &[("name", "Ada")]));
+    window
+        .until(
+            "MoveRouteLast",
+            move |e: &Element| plain(&e.name) == last,
+            &log,
+        )
+        .await;
+    press(
+        &window,
+        "Move",
+        |e: &Element| e.role == "button" && e.name == text(UiText::Move),
+        &log,
+    )
+    .await;
+    let deadline = tokio::time::Instant::now() + PATIENCE;
+    while all_routes(&world.a).iter().any(|(c, _)| *c == ada) {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "never moved\n{}",
+            log()
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(
+        all_routes(&world.a)
+            .iter()
+            .filter(|(c, _)| *c == cee)
+            .count()
+            == 2,
+        "Cee holds both"
+    );
+    until_focused(
+        &window,
+        "Cee's page title (F20)",
+        |e: &Element| (e.role == "label" || e.role == "text") && plain(&e.name) == "Cee",
+        &log,
+    )
+    .await;
+    let moved = plain(&fill(text(UiText::ConfirmRouteMoved), &[("other", "Cee")]));
+    window
+        .until(
+            "ConfirmRouteMoved",
+            move |e: &Element| plain(&e.name) == moved,
+            &log,
+        )
+        .await;
+    press(
+        &window,
+        "the snackbar's Undo",
+        |e: &Element| e.role == "button" && e.name == text(UiText::Undo),
+        &log,
+    )
+    .await;
+    let deadline = tokio::time::Instant::now() + PATIENCE;
+    while all_routes(&world.a) != before {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "never undone: {:?}\n{}",
+            all_routes(&world.a),
+            log()
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert_eq!(routes_of(&world.a, &ada), keyed, "with its key");
+    until_focused(
+        &window,
+        "B's row's Open conversation on Ada's page",
+        open_of(route_title(&b)),
+        &log,
+    )
+    .await;
+    drop(window);
+    let _ = client.terminate();
     assert!(
         world.a_daemon.terminate().await.success(),
         "{}",
