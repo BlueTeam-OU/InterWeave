@@ -810,8 +810,9 @@ impl<S: Surface, O: Opener> ViewSide<S, O> {
                 command,
                 why: Failure::ServiceStopped,
             };
-            // A Save no service took is refused as much as one the store
-            // refused, and logged as one, as [`Self::refused`] does
+            // A Save, or a route's Remove or Move, that no service took is
+            // refused as much as one the store refused, and logged as one,
+            // as [`Self::refused`] does
             // (`a_save_a_switch_drains_and_no_facade_takes_is_logged_refused_naming_nothing`).
             let class = act_class(self.side.model_of(&identity), &failed);
             let _ = self.side.apply_as(&identity, failed);
@@ -825,8 +826,8 @@ impl<S: Surface, O: Opener> ViewSide<S, O> {
     /// A command of the front's that no running service took, failed
     /// explicitly to the front's model so it lets go of it rather than
     /// holding it in flight with no answer (owner's finding P2-2); a
-    /// Save of the own card's is logged refused by class
-    /// ([`Self::take_change_classes`]).
+    /// Save of the own card's, or a route's Remove or Move, is logged
+    /// refused by class ([`Self::take_change_classes`]).
     pub fn refused(&mut self, command: Command) {
         let failed = Update::Failed {
             command,

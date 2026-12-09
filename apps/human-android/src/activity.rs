@@ -775,8 +775,9 @@ impl Root {
         for class in self.side.take_add_classes() {
             log(&format!("identity add: {class}"));
         }
-        // What an identity act came to, and one no facade took: the class
-        // alone, never the identity, its alias or its card's name.
+        // What an identity act or a contact's route act came to, and one
+        // no facade took: the class alone, never the identity, its alias,
+        // its card's name, a contact or a route.
         for class in self.side.take_change_classes() {
             log(&format!("identity change: {class}"));
         }
