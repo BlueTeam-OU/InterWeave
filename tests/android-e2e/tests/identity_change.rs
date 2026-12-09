@@ -260,7 +260,7 @@ fn a_name_saved_on_an_added_identitys_page_renames_it_on_the_phone() {
     wait_count(&mut s, RENAMED, renamed + 1, LONG);
     until("the Save landed on the identity's row", PATIENCE, || {
         refresh(&mut s);
-        s.focus().starts_with("identities-row:")
+        s.focus() == format!("identities-row:{base}")
     });
     assert_eq!(count(&s, REFUSED), refused, "no Save refused");
 
