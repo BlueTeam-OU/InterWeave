@@ -288,3 +288,62 @@ async fn the_row_follows_a_start_after_a_stopped_remove() {
     let held = roster.held_if_changed().expect("told with the start");
     assert_eq!(row_key(&held, &a), Some(KeyProblem::Missing));
 }
+
+/// A Save whose card the store wrote while the own view cannot be read:
+/// the Save is done, not failed, since a failed command must have changed
+/// nothing, and the page is told the new name at the next turn that reads
+/// the view. Mutations: the read failure answered as the Save's failure
+/// -- a `Failed` comes back; the view not owed -- the turn tells nothing.
+#[tokio::test]
+async fn a_save_written_whose_view_cannot_be_read_is_done_and_told_next_turn() {
+    use interweave_human_app_core::test_hooks::{Fault, StoreFaults};
+    let device = Device::new(1);
+    let a = device.added(0);
+    let mut roster = device.roster(None);
+    give_key_source(&mut roster, &device, &a);
+    started(&mut roster).await;
+
+    let faults = Arc::new(StoreFaults::default());
+    roster
+        .side_mut(&a)
+        .expect("held")
+        .lay_store_faults(faults.clone());
+    faults.set_own_view(Fault::Fail);
+    let save = Command::SetOwnCard {
+        name: "Bettina".to_owned(),
+        surname: None,
+        photo: interweave_human_ui_model::PhotoEdit::Keep,
+    };
+    let updates: Vec<Update> = roster
+        .execute(&a, save, 10)
+        .await
+        .expect("held")
+        .into_iter()
+        .filter(|(e, _)| e == &a)
+        .flat_map(|(_, updates)| updates)
+        .collect();
+    assert!(
+        !updates.iter().any(|u| matches!(u, Update::Failed { .. })),
+        "the card is written, the Save not failed: {updates:?}"
+    );
+    assert!(
+        !updates
+            .iter()
+            .any(|u| matches!(u, Update::IdentityShown(_))),
+        "no view could be read: {updates:?}"
+    );
+
+    faults.set_own_view(Fault::Pass);
+    let names: Vec<String> = roster
+        .turn(11)
+        .await
+        .into_iter()
+        .filter(|(e, _)| e == &a)
+        .flat_map(|(_, updates)| updates)
+        .filter_map(|u| match u {
+            Update::IdentityShown(view) => Some(view.name),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(names, ["Bettina"], "the next turn tells the saved name");
+}

@@ -2446,9 +2446,18 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
                 at,
             )
             .map_err(|e| store_failure(&e))?;
-        if let Some(view) = self.own_view().map_err(|e| store_failure(&e))? {
-            self.own_view_told();
-            updates.push(Update::IdentityShown(view));
+        // The card is written, so the Save is done whatever the view's
+        // read does: a failed command must have changed nothing. A view
+        // that cannot be read now is owed, and the next turn that reads it
+        // tells the page ([`Self::key_view_due`];
+        // `a_save_written_whose_view_cannot_be_read_is_done_and_told_next_turn`).
+        match self.own_view() {
+            Ok(Some(view)) => {
+                self.own_view_told();
+                updates.push(Update::IdentityShown(view));
+            }
+            Ok(None) => {}
+            Err(_) => self.key_view_owed = true,
         }
         Ok(())
     }
