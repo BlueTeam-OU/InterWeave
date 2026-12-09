@@ -59,8 +59,10 @@ enum Changes {
     Yes,
 }
 
-/// How many add classes wait for [`ViewSide::take_add_classes`] at most;
-/// past it the oldest goes (`add_classes_name_no_id_alias_or_card`).
+/// How many add classes wait for [`ViewSide::take_add_classes`], and how
+/// many change classes for [`ViewSide::take_change_classes`], at most;
+/// past it the oldest goes (`add_classes_name_no_id_alias_or_card`,
+/// `change_classes_keep_the_newest_past_the_cap`).
 const ADD_CLASS_CAP: usize = 32;
 
 /// The model side a view attached to the hub drives.
@@ -1186,6 +1188,51 @@ mod tests {
                 assert!(!class.contains(word), "{class}");
             }
         }
+    }
+
+    /// The change classes wait at most [`super::ADD_CLASS_CAP`], the oldest
+    /// going: a rename and then a cap's worth of refused Saves leave only
+    /// the Saves. Mutation: `change_class` with no cap -- one class too
+    /// many, the rename still first.
+    #[test]
+    fn change_classes_keep_the_newest_past_the_cap() {
+        use interweave_human_ui_model::{IdentityView, OwnKey, PhotoEdit};
+        let view = |name: &str| IdentityView {
+            endpoint: me(),
+            name: name.to_owned(),
+            given: name.to_owned(),
+            surname: None,
+            has_photo: false,
+            photo: None,
+            key: OwnKey::Ready {
+                fingerprint: "0123456789abcdef".to_owned(),
+            },
+            peer: None,
+        };
+        let mut side = view_side();
+        side.apply(ToView::Running(true)).expect("applied");
+        for name in ["Alda", "Bettina"] {
+            side.apply(ToView::Update(
+                me(),
+                Box::new(Update::IdentityShown(view(name))),
+            ))
+            .expect("applied");
+        }
+        for _ in 0..super::ADD_CLASS_CAP {
+            side.refused(Command::SetOwnCard {
+                name: "Carla".to_owned(),
+                surname: None,
+                photo: PhotoEdit::Keep,
+            });
+        }
+        let classes = side.take_change_classes();
+        assert_eq!(classes.len(), super::ADD_CLASS_CAP, "bounded");
+        assert!(
+            classes
+                .iter()
+                .all(|c| *c == "the own card's save refused, nothing changed"),
+            "the oldest, the rename, went: {classes:?}"
+        );
     }
 
     /// A contact's route acts are logged by class and name nothing: a
