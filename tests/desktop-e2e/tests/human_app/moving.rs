@@ -37,8 +37,20 @@ fn text(key: UiText) -> &'static str {
     placeholder_en::text(key)
 }
 
-/// A second peer of the contact's: a `PeerId` no daemon of the case runs.
-const OTHER: &str = "12D3KooWRBy97UB99e3J6hiPesre1MZeuNQvfan4gBziswrRJsNK";
+/// A second peer of the contact's: a `PeerId` no daemon of the case runs,
+/// sorting before B's when `first`, else after it. B's key is made anew
+/// each run, so a fixed `PeerId` would put the two rows in either order
+/// by chance; the page lists a contact's routes in `PeerId` order, and
+/// focus after a Remove and its Undo is checked with the removed row
+/// standing first and last.
+fn other_than(b: &TransportIdentity, first: bool) -> TransportIdentity {
+    loop {
+        let other = interweave_test_support::e2e::stranger();
+        if (other.as_str() < b.as_str()) == first {
+            return other;
+        }
+    }
+}
 
 /// `s` without the first-strong isolates a view puts around a name.
 fn plain(s: &str) -> String {
@@ -58,11 +70,11 @@ fn route_title(peer: &TransportIdentity) -> String {
     )
 }
 
-/// Ada, holding B's route (key `[1; 32]`) and one of [`OTHER`] (key
+/// Ada, holding B's route (key `[1; 32]`) and one of `other` (key
 /// `[2; 32]`), written in the app's store while the window is stopped:
 /// Ada and Bea accepted, then Bea's route moved under Ada, which deletes
 /// Bea. Ada's id.
-fn seed_ada(home: &Home, b: &TransportIdentity) -> String {
+fn seed_ada(home: &Home, b: &TransportIdentity, other: &TransportIdentity) -> String {
     let mut store = HumanStore::open_profile(
         &home.paths,
         &interweave_human_store::key_custody::FilesystemCustody,
@@ -70,7 +82,6 @@ fn seed_ada(home: &Home, b: &TransportIdentity) -> String {
         StoreOptions::default(),
     )
     .expect("the app's store");
-    let other = TransportIdentity::parse(OTHER).expect("a PeerId");
     let mut accept = |peer: &TransportIdentity, name: &str, key: u8| {
         store
             .accept_card(
@@ -88,9 +99,9 @@ fn seed_ada(home: &Home, b: &TransportIdentity) -> String {
             .contact_id
     };
     let ada = accept(b, "Ada", 1);
-    let bea = accept(&other, "Bea", 2);
+    let bea = accept(other, "Bea", 2);
     match store
-        .move_route(&bea, &other, &human(), &ada, Some(true))
+        .move_route(&bea, other, &human(), &ada, Some(true))
         .expect("asked")
     {
         RouteMoved::Moved(moved) => assert!(moved.source_deleted(), "Bea goes"),
@@ -206,13 +217,15 @@ async fn remove_b(window: &Window<'_>, b: &TransportIdentity, log: &dyn Fn() -> 
         text(UiText::RouteMenu),
         &[("routetitle", &route_title(b))],
     ));
-    press(
+    // Tabbed to: standing last, B's row is below the page's scrolled view,
+    // and the tree leaves out what is clipped until focus scrolls it in.
+    let button = crate::replacing_first::tab_to(
         window,
-        "B's route menu",
         move |e: &Element| e.role == "button" && plain(&e.name) == menu,
         log,
     )
     .await;
+    window.activate(&button, "click").await;
     press(
         window,
         "Remove from this contact",
@@ -227,23 +240,36 @@ async fn remove_b(window: &Window<'_>, b: &TransportIdentity, log: &dyn Fn() -> 
 /// the identity still trusts B, its list read and holding B; focus goes
 /// to the other row's Open conversation (F14); trust is not touched;
 /// Undo puts route and key back, focus on that route's Open conversation
-/// (F15); and a kill inside the window leaves the route removed.
+/// (F15); and a kill inside the window leaves the route removed. Here
+/// B's row stands first, so the other row's place changes as B's goes.
 /// Mutation: the window's Remove sent as a delete of the whole contact.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn remove_from_this_contact_and_its_undo() {
+    remove_and_undo(false).await;
+}
+
+/// As above, B's row standing last.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn remove_from_this_contact_and_its_undo_the_removed_row_last() {
+    remove_and_undo(true).await;
+}
+
+/// The case above, the other route's row standing first when
+/// `other_first`.
+async fn remove_and_undo(other_first: bool) {
     let _focus = display::exclusive().await;
     let mut world = two_daemons().await;
     let b = world.b_peer.clone();
-    let other = TransportIdentity::parse(OTHER).expect("a PeerId");
-    let ada = seed_ada(&world.a, &b);
+    let other = other_than(&b, other_first);
+    let ada = seed_ada(&world.a, &b, &other);
     let both = routes_of(&world.a, &ada);
     let mut seeded = vec![
         (b.as_str().to_owned(), Some(vec![1; 32])),
-        (OTHER.to_owned(), Some(vec![2; 32])),
+        (other.as_str().to_owned(), Some(vec![2; 32])),
     ];
     seeded.sort();
     assert_eq!(both, seeded, "the setup");
-    let other_only = vec![(OTHER.to_owned(), Some(vec![2; 32]))];
+    let other_only = vec![(other.as_str().to_owned(), Some(vec![2; 32]))];
 
     let bus = crate::a11y::Bus::connect().await;
     let mut client = app::start(&world.a);
