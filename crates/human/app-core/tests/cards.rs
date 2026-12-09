@@ -4165,6 +4165,8 @@ enum Others {
 /// What one race came to: the line, whether Move moved nothing, and the
 /// `PeerIds` of the routes each contact holds after.
 struct Raced {
+    /// The `PeerId` of Ada's `other` route.
+    other: String,
     line: Option<String>,
     not_moved: bool,
     routes: std::collections::BTreeMap<String, Vec<String>>,
@@ -4250,6 +4252,7 @@ async fn race_move(
         routes.entry(owner).or_insert_with(Vec::new).push(peer);
     }
     Raced {
+        other: t.other.as_str().to_owned(),
         line,
         not_moved,
         routes,
@@ -4330,8 +4333,8 @@ async fn each_move_race_makes_its_change_through_the_store() {
         match race {
             MoveRace::RemoveOtherRoute => {
                 assert_eq!(
-                    raced.routes.get("Ada").map(Vec::len),
-                    Some(1),
+                    raced.routes.get("Ada"),
+                    Some(&vec![raced.other.clone()]),
                     "Ada keeps the route, not deleted"
                 );
             }
