@@ -777,7 +777,11 @@ impl Root {
         }
         // What an identity act or a contact's route act came to, and one
         // no facade took: the class alone, never the identity, its alias,
-        // its card's name, a contact or a route.
+        // its card's name, a contact or a route (app-core's
+        // `every_identity_told_class_names_no_id_alias_or_name`;
+        // android-platform's
+        // `an_own_card_save_logs_a_rename_and_a_refusal_naming_nothing` and
+        // `a_contacts_route_acts_log_by_class_naming_nothing`).
         for class in self.side.take_change_classes() {
             log(&format!("identity change: {class}"));
         }
