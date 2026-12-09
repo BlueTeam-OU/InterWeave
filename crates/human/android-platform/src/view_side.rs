@@ -812,7 +812,7 @@ impl<S: Surface, O: Opener> ViewSide<S, O> {
             };
             // A Save no service took is refused as much as one the store
             // refused, and logged as one, as [`Self::refused`] does
-            // (`an_own_card_save_logs_a_rename_and_a_refusal_naming_nothing`).
+            // (`a_save_a_switch_drains_and_no_facade_takes_is_logged_refused_naming_nothing`).
             let class = act_class(self.side.model_of(&identity), &failed);
             let _ = self.side.apply_as(&identity, failed);
             if let Some(class) = class {
@@ -2107,6 +2107,55 @@ mod tests {
             .expect("applied");
         own(&side, false);
         assert_eq!(press(&mut side), 1, "the stop failed its send in flight");
+    }
+
+    /// A Save of the front's own card that a switch drains, and no
+    /// facade takes, is logged refused by class as the one `refused` and
+    /// the facade's refusal log are, and names nothing: the crossing is
+    /// handed back to `carry`, which fails it to its identity's model.
+    /// Mutation: `carry` not pushing the class -- the assert fails.
+    #[test]
+    fn a_save_a_switch_drains_and_no_facade_takes_is_logged_refused_naming_nothing() {
+        let events = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let intents = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let (e, i) = (std::rc::Rc::clone(&events), std::rc::Rc::clone(&intents));
+        let mut side = ViewSide::new(move || {
+            ModelSide::new(
+                Scripted {
+                    events: std::rc::Rc::clone(&e),
+                    intents: std::rc::Rc::clone(&i),
+                },
+                Blank,
+            )
+        });
+        side.apply(ToView::Held(Held {
+            held: vec![me(), other()],
+            front: me(),
+        }))
+        .expect("applied");
+        side.apply(ToView::Running(true)).expect("applied");
+        side.apply(ToView::Identities(rows(&[
+            (me(), "mine"),
+            (other(), "work"),
+        ])))
+        .expect("applied");
+        events.borrow_mut().push(ViewEvent::Intent(
+            interweave_human_ui_model::Intent::SetOwnCard {
+                name: "Bettina".to_owned(),
+                surname: None,
+                photo: interweave_human_ui_model::PhotoEdit::Keep,
+            },
+        ));
+        intents.borrow_mut().extend(choose(&other()));
+        assert!(
+            side.take_identity_acts(0, Err),
+            "the crossing was handed back"
+        );
+        let classes = side.take_change_classes();
+        assert_eq!(classes, ["the own card's save refused, nothing changed"]);
+        for word in ["Bettina", me().as_str(), other().as_str()] {
+            assert!(!classes[0].contains(word), "{}", classes[0]);
+        }
     }
 
     #[test]
