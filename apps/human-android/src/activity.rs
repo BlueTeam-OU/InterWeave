@@ -865,13 +865,15 @@ impl Root {
             log("a command found no running network service");
             self.side.refused(command);
         }
-        for class in self.side.take_change_classes() {
-            log(&format!("identity change: {class}"));
-        }
         // The page of an identity behind the front, drawn from its own
         // model; what the person did there is carried out as it.
         if self.side.page_turn(|crossing| hub.cross(crossing)) {
             log("a command found no running network service");
+        }
+        // After the page's turn, whose handed-back commands are classed
+        // too: each class is said in the turn that made it.
+        for class in self.side.take_change_classes() {
+            log(&format!("identity change: {class}"));
         }
         for problem in self.side.side_mut().take_problems() {
             match problem {
