@@ -1391,15 +1391,16 @@ fn own_card_owners(home: &Home) -> (Vec<String>, i64) {
 /// Mutation: opening the store as the narrowed endpoint.
 #[test]
 fn the_upgrade_gives_the_rows_to_the_first_identity_whatever_endpoint_is_named() {
-    // `--endpoint` is `listen`'s and `send`'s alone; with no daemon the
-    // send is refused (exit 3) after the store has opened and migrated.
+    // With two identities held a send names its identity (STATE.md, A
+    // 2026-12-05); with no daemon it is refused (exit 3) after the store
+    // has opened and migrated.
     let to = format!(
         "{}/{}",
         Home::new("human-desktop").write_key().as_str(),
         human_id()
     );
     for (extra, case) in [
-        (&[][..], "the control, no --endpoint"),
+        (&["--endpoint", "human"][..], "the control, the first named"),
         (&["--endpoint", "human-spare"][..], "--endpoint the second"),
     ] {
         let home = two_human_endpoints_home();
