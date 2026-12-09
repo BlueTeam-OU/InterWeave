@@ -300,6 +300,9 @@ export struct ContactListRow {
 
 // One conversation of a contact, on its page: one route.
 export struct ContactRouteRow {
+    // The route's handle: its controls' focus keys end with it, so a key
+    // names the same route's control whatever rows come or go before it.
+    handle: int,
     title: string,
     peer: string,
     // The fingerprint of the key its accepted card recorded, or empty: a
@@ -307,6 +310,20 @@ export struct ContactRouteRow {
     fingerprint: string,
     // "Same device as your contact {name}", one per other contact.
     sharing: [string],
+    // Its trust in words, or empty while the trust set is not known
+    // (identities design section 5.1): never a guess.
+    trust: string,
+    // Whether its menu button is drawn: only when the menu holds an item
+    // (identities design section 10).
+    menu: bool,
+    // The menu button's accessible name, `RouteMenu` filled with the
+    // row's own text, never the conversation's title.
+    menu-name: string,
+    // The menu's items, in order: Move (the window's picker is not built
+    // yet), then Remove from
+    // this contact.
+    can-move: bool,
+    can-remove: bool,
 }
 
 export struct ConversationRow {
@@ -6133,6 +6150,16 @@ export component AppWindow inherits Window {
     in-out property <string> contact-name-draft;
     in property <string> contact-name-error;
     in property <[ContactRouteRow]> contact-routes;
+    // Above the first route row while the trust set is unread: why the
+    // rows say no trust (identities design section 5.1). Plain text, no
+    // Try again, no focus stop.
+    in property <string> contact-trust-line;
+    in property <string> open-conversation-label;
+    in property <string> remove-route-label;
+    // A route row's menu open, by the row's place, or -1.
+    in-out property <int> route-menu: -1;
+    callback route-open(int);
+    callback route-remove(int);
     in property <string> contact-shares-note;
     in property <string> routes-heading;
     in property <string> name-label;
@@ -6367,6 +6394,7 @@ export component AppWindow inherits Window {
     // (contact-cards design 5.2; `saving_your_card_closes_it_back_to_the_list`).
     public function cards-left() {
         root.contact-confirming-delete = false;
+        root.route-menu = -1;
         root.list-shown = true;
         root.chats-menu-closed-seq += 1;
     }
@@ -6588,6 +6616,14 @@ export component AppWindow inherits Window {
         }
         if (root.cards-page == CardsPage.contact && root.contact-confirming-delete) {
             root.contact-confirming-delete = false;
+            return true;
+        }
+        // A route's menu closes with nothing chosen, focus on its button
+        // (identities design section 11, F13).
+        if (root.cards-page == CardsPage.contact && root.route-menu >= 0) {
+            root.focus-target = "route-menu:" + root.contact-routes[root.route-menu].handle;
+            root.route-menu = -1;
+            root.focus-seq += 1;
             return true;
         }
         if (root.cards-page != CardsPage.none) {
@@ -8617,7 +8653,17 @@ export component AppWindow inherits Window {
                                 accessible-role: text;
                                 accessible-label: Drawn.spoken(self.text);
                             }
-                            for route in root.contact-routes: VerticalLayout {
+                            if root.contact-trust-line != "": Text {
+                                text: root.contact-trust-line;
+                                wrap: word-wrap;
+                                min-height: self.preferred-height;
+                                min-width: 0;
+                                font-size: Type.body-medium;
+                                color: Palette.on-surface-variant;
+                                accessible-role: text;
+                                accessible-label: Drawn.spoken(self.text);
+                            }
+                            for route[i] in root.contact-routes: VerticalLayout {
                                 spacing: 4px;
                                 Text {
                                     text: route.title;
@@ -8627,6 +8673,72 @@ export component AppWindow inherits Window {
                                     min-height: self.preferred-height;
                                     accessible-role: text;
                                     accessible-label: Drawn.spoken(self.text);
+                                }
+                                if route.trust != "": Text {
+                                    text: route.trust;
+                                    font-size: Type.body-medium;
+                                    color: Palette.on-surface-variant;
+                                    wrap: word-wrap;
+                                    min-height: self.preferred-height;
+                                    min-width: 0;
+                                    accessible-role: text;
+                                    accessible-label: Drawn.spoken(self.text);
+                                }
+                                // Open conversation, the row's one visible
+                                // button, and the menu button at the row's
+                                // end when the menu holds an item.
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    HorizontalLayout {
+                                        alignment: start;
+                                        ActionButton {
+                                            text: root.open-conversation-label;
+                                            detail: route.title;
+                                            target: 48px;
+                                            focus-key: "route-open:" + route.handle;
+                                            focus-seq: root.focus-seq;
+                                            focus-wanted: root.focus-target == "route-open:" + route.handle;
+                                            pressed => { root.route-open(i); }
+                                            focused(k) => { root.focus-id = k; }
+                                        }
+                                    }
+                                    if route.menu: VerticalLayout {
+                                        alignment: center;
+                                        IconButton {
+                                            glyph: Glyph.more;
+                                            label: route.menu-name;
+                                            rtl: root.rtl;
+                                            focus-key: "route-menu:" + route.handle;
+                                            focus-seq: root.focus-seq;
+                                            focus-wanted: root.focus-target == "route-menu:" + route.handle;
+                                            pressed => {
+                                                root.route-menu = root.route-menu == i ? -1 : i;
+                                            }
+                                            focused(k) => { root.focus-id = k; }
+                                        }
+                                    }
+                                }
+                                // The route's menu, under its row: its first
+                                // item takes focus as it opens (F12), and
+                                // Escape closes it onto its button (F13).
+                                if root.route-menu == i && route.menu: VerticalLayout {
+                                    if route.can-remove: MenuItem {
+                                        text: root.remove-route-label;
+                                        detail: route.title;
+                                        focus-key: "route-remove:" + route.handle;
+                                        first: true;
+                                        rtl: root.rtl;
+                                        pressed => {
+                                            root.route-menu = -1;
+                                            root.route-remove(i);
+                                        }
+                                        closed => {
+                                            root.route-menu = -1;
+                                            root.focus-target = "route-menu:" + route.handle;
+                                            root.focus-seq += 1;
+                                        }
+                                        focused(k) => { root.focus-id = k; }
+                                    }
                                 }
                                 Text {
                                     text: root.peer-id-label;

@@ -95,6 +95,11 @@ pub enum TrustInput {
     Confirm(TrustChange),
     /// Drop the change on show.
     Cancel,
+    /// A contact's page opened: its route rows say their trust from the
+    /// list, so it is read when it is not the daemon's word
+    /// ([`TrustSettings::contact_page_opened`]). Unlike `Opened`, it is
+    /// not the settings opening.
+    ContactPageOpened,
 }
 
 /// The trust settings, as a view renders them.
@@ -187,7 +192,21 @@ impl TrustSettings {
                 self.cancel();
                 None
             }
+            TrustInput::ContactPageOpened => self.contact_page_opened(),
         }
+    }
+
+    /// A contact's page opened (identities design section 5.1): the list
+    /// is read when it is not the daemon's word -- not read yet, its read
+    /// failed, or a change may have altered it -- so the route rows can
+    /// say their trust; nothing while it is, or while a read or a change
+    /// is on its way
+    /// (`a_route_rows_trust_is_said_only_from_a_list_the_daemon_gave`).
+    pub fn contact_page_opened(&mut self) -> Option<Intent> {
+        if self.confirmed_list().is_some() {
+            return None;
+        }
+        self.opened()
     }
 
     /// The view opened: read the identity's trusted peers, unless a read

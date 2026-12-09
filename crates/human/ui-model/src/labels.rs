@@ -936,10 +936,18 @@ ui_texts! {
     /// R and K after a discard that failed.
     StoreDiscardFailed => "The stored data could not be deleted. Try again.",
     /// A conversation's title once its route belongs to a contact who
-    /// shares a name with another: `{name}` is the contact's name as the
-    /// person accepted or edited it, `{peer}` the short `PeerId` that tells
-    /// the two apart (human-client-ui.md §13). Plain text, never markdown.
+    /// shares a name with another, or who holds two or more routes:
+    /// `{name}` is the contact's name as the person accepted or edited it,
+    /// `{peer}` the route's short `PeerId`, which tells the two contacts,
+    /// or the contact's routes, apart (human-client-ui.md §13). Plain
+    /// text, never markdown.
     ContactTitle => "{name} ({peer})",
+    /// A conversation's title when its route belongs to a contact holding
+    /// two or more routes and the identity in front has another
+    /// conversation with that route's `PeerId`: `{peer}` the route's short
+    /// `PeerId`, `{route}` its label (contact-cards design 6.1, 10).
+    // PLACEHOLDER (en)
+    ContactTitleTwinBoth => "{name} ({peer}, {route})",
     /// CARD PROPOSAL, in a conversation, before Accept: what the
     /// counterparty says about themselves. `{name}` is the card's name and
     /// surname as plain text; the full `PeerId` is shown beside it, always.
@@ -1213,6 +1221,106 @@ ui_texts! {
     /// the contact. Its conversations and the peer's trust stay.
     // PLACEHOLDER (en)
     ContactDeleteConfirm => "Delete {name}? Your conversations with them stay, and so does whether you trust their PeerId.",
+    /// A contact's page, a route row's one visible button: opens that
+    /// route's direct conversation, an empty one when nothing of it is
+    /// held (contact-cards design section 6.3).
+    // PLACEHOLDER (en)
+    OpenConversation => "Open conversation",
+    /// A route row's menu button, its accessible name: `{routetitle}` the
+    /// row's own text (the short `PeerId` and the route label), never the
+    /// conversation's title, which two routes of one contact can share
+    /// (identities design section 10).
+    // PLACEHOLDER (en)
+    RouteMenu => "Options for {routetitle}",
+    /// The route menu's item that takes the route from its contact,
+    /// offered only while the contact holds two or more routes (section
+    /// 10).
+    // PLACEHOLDER (en)
+    RemoveRoute => "Remove from this contact",
+    /// A route row's trust in words, from its `PeerId`'s trust alone,
+    /// with one identity held (contact-cards design section 6.3).
+    // PLACEHOLDER (en)
+    ContactRouteTrusted => "Trusted",
+    /// The same, its `PeerId` not trusted.
+    // PLACEHOLDER (en)
+    ContactRouteNotTrusted => "Not trusted",
+    /// [`UiText::ContactRouteTrusted`] with two or more identities held:
+    /// `{identity}` the identity in front (identities design section 13).
+    // PLACEHOLDER (en)
+    ContactRouteTrustedAs => "Trusted by {identity}",
+    /// [`UiText::ContactRouteNotTrusted`] with two or more identities held.
+    // PLACEHOLDER (en)
+    ContactRouteNotTrustedAs => "Not trusted by {identity}",
+    /// A contact page, above the first route row, while the trust set is
+    /// unread (identities design section 5.1): why no route shows its
+    /// trust; no Try again. Language-culture-en's final English
+    /// (19e9426a3, identities section 13's new keys).
+    ContactTrustUnread => "The list of trusted peers could not be read, so this page does not show whether the PeerId of each route is trusted.",
+    /// [`UiText::ContactTrustUnread`] with two or more identities held:
+    /// `{identity}` the identity in front. Language-culture-en's final
+    /// English (19e9426a3).
+    ContactTrustUnreadAs => "The list of peers that {identity} trusts could not be read, so this page does not show whether {identity} trusts the PeerId of each route.",
+    /// SNACKBAR, with Undo, after Remove from this contact: says nothing
+    /// about trust, so it stays true whatever the trust list holds;
+    /// `{contact}` the contact the route left (identities design section
+    /// 10).
+    // PLACEHOLDER (en)
+    ConfirmRouteRemoved => "Conversation removed from {contact}",
+    /// The same snackbar when, as Remove ran, the identity's trust list
+    /// was read, held `{peer}` and no trust change of it was unfinished,
+    /// with one identity held. One whole template, never a clause added
+    /// to another
+    /// (`removes_snackbar_says_still_trusted_only_on_a_read_list_holding_the_peer_with_no_change_unfinished`).
+    // PLACEHOLDER (en)
+    ConfirmRouteRemovedTrusted => "Conversation removed from {contact}. You still trust {peer}.",
+    /// [`UiText::ConfirmRouteRemovedTrusted`] with two or more identities
+    /// held: `{identity}` the identity in front.
+    // PLACEHOLDER (en)
+    ConfirmRouteRemovedTrustedAs => "Conversation removed from {contact}. {identity} still trusts {peer}.",
+    /// The route menu's first item: move this one route to another
+    /// contact of the identity (contact-cards design section 6.3,
+    /// identities design section 10).
+    // PLACEHOLDER (en)
+    MoveRoute => "Move to another contact",
+    /// Move's picker, its title: what the person picks a contact for
+    /// (contact-cards design section 10).
+    // PLACEHOLDER (en)
+    MoveRoutePickerTitle => "Choose a contact for this conversation",
+    /// Move's picker, under its title and above the rows, when a contact
+    /// was left out for holding a route of this `PeerId` (identities
+    /// design section 10).
+    // PLACEHOLDER (en)
+    MoveRouteNoneSameDevice => "Contacts that already have a conversation with this conversation's device are not listed. A contact can have only one conversation with each device.",
+    /// Move's confirmation, with one identity held: `{name}` the contact
+    /// the route is under, `{other}` the chosen one, `{peer}` the route's
+    /// short `PeerId`; says one conversation moves and trust does not
+    /// follow (contact-cards design section 10).
+    // PLACEHOLDER (en)
+    MoveRouteConfirm => "Move this conversation from {name} to {other}? Moving does not change whether you trust {peer}.",
+    /// [`UiText::MoveRouteConfirm`] with two or more identities held:
+    /// `{identity}` the identity in front (identities design section 13).
+    // PLACEHOLDER (en)
+    MoveRouteConfirmAs => "Move this conversation from {name} to {other}? Moving does not change whether {identity} trusts {peer}.",
+    /// Added to Move's confirmation when the route is all `{name}` has:
+    /// moving it deletes the contact.
+    // PLACEHOLDER (en)
+    MoveRouteLast => "{name} has no other conversations, so moving this one deletes the contact {name}.",
+    /// Move's confirmation, its primary button.
+    // PLACEHOLDER (en)
+    Move => "Move",
+    /// SNACKBAR, with Undo, after a Move: `{other}` the contact the route
+    /// moved to.
+    // PLACEHOLDER (en)
+    ConfirmRouteMoved => "Conversation moved to {other}",
+    /// SNACKBAR, with no Undo, when Move was pressed and what its
+    /// confirmation said no longer held: nothing moved, and the text
+    /// names neither contact (identities design section 13).
+    // PLACEHOLDER (en)
+    MoveRouteNotMoved => "Could not move this conversation, because your contacts changed while you were choosing.",
+    /// A contact's row, with two or more routes: `{n}` their number
+    /// (contact-cards design section 10).
+    // PLACEHOLDER (en)
+    ContactRoutes => "{n} conversations",
     /// A contact's page and the own card: remove the photo.
     // PLACEHOLDER (en)
     RemovePhoto => "Remove photo",
@@ -2221,6 +2329,13 @@ host_texts! {
         daemon: "This app is not allowed to read the list of trusted peers on this transport daemon, so this page does not show whether each peer is trusted.",
         embedded: "This app is not allowed to read the list of trusted peers, so this page does not show whether each peer is trusted.",
     },
+    /// A contact page, in `ContactTrustUnread`'s place when the trust read
+    /// was refused (identities design section 5.1); no Try again, and no
+    /// "As" form. Language-culture-en's final English (19e9426a3).
+    ContactTrustNotPermitted => {
+        daemon: "This app is not allowed to read the list of trusted peers on this transport daemon, so this page does not show whether the PeerId of each route is trusted.",
+        embedded: "This app is not allowed to read the list of trusted peers, so this page does not show whether the PeerId of each route is trusted.",
+    },
     /// Show, in place of the code: the runtime does not serve the read;
     /// no Try again.
     ShowIncompatible => {
@@ -3104,6 +3219,8 @@ mod tests {
             ("contact", "Ada"),
             ("date", "24 October 2026"),
             ("title", "Ada"),
+            ("other", "Bea"),
+            ("routetitle", "…abcd1234 / human"),
             ("old", "0123456789abcdef"),
             ("new", "fedcba9876543210"),
             ("max", "64"),
@@ -3247,6 +3364,9 @@ mod tests {
         // Close of any page or sheet; the Join page's back arrow, which
         // closes it without joining (channel join §9).
         (UiText::Close, UiText::JoinClose),
+        // A trust step's done line; a contact's route row's trust in words
+        // (contact-cards design section 6.3).
+        (UiText::TrustStepDone, UiText::ContactRouteTrusted),
     ];
 
     #[test]

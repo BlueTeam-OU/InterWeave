@@ -884,9 +884,19 @@ re-derived.
 - **Trusted peer only, active advertised admissible routes only.**
   `advertised_for` lists an endpoint only when enabled, `advertise:
   true`, actively leased, and admissible for the querier under its inbound
-  narrowing —
-  `a_trusted_peer_learns_only_active_advertised_admissible_routes`, one
-  test per conjunct. The query is refused locally for an untrusted peer
+  narrowing. Over the wire,
+  `a_trusted_peer_learns_only_active_advertised_admissible_routes` is one
+  test whose endpoints cover three of the four: unadvertised, unleased
+  and excluded by policy, beside the one listed. In the registry each of
+  those three has a unit test named for the endpoint it must not list.
+  `enabled` has none of its own, there or over the wire, because no
+  reachable state isolates it: a claim on a disabled endpoint is refused
+  and disabling revokes the lease, so a leased endpoint is always
+  enabled, and no test fails if the term is removed from the filter;
+  `a_disabled_endpoint_is_not_listed` pins the outcome through the
+  revocation (corrected 2026-12-07: this bullet said "one test per
+  conjunct" of the one socket test, which holds no disabled endpoint).
+  The query is refused locally for an untrusted peer
   (`querying_a_peer_you_do_not_trust_is_refused_locally`) and the rate is
   charged for every trust-admitted query
   (`a_disabled_directory_still_charges_the_query_rate`).
@@ -9226,6 +9236,11 @@ through its `human-client-ui.md` §13 bullet.
 - Move of a route between two contacts, on every surface, and the
   route-delete control in the view (the store, the model and the
   command line have the delete).
+  (Overtaken in part by #867, rust-ui-dev-02's j225: the route-delete
+  control in the view on the desktop, and Move in the store, the
+  model, the facade and the command line. Move in the window stands
+  as not built, and nothing of either was run on Android; the note of
+  2026-12-08 below.)
 - Rename of an identity, on every surface.
   (Overtaken on the command line by #841, on `main` at 70e15d6ce:
   `identities rename` names its identity and writes its alias, then
@@ -10482,6 +10497,157 @@ says. The other two stand: no phone has run "after a Save of a name,
 Replace shows", and the desktop's case of the first identity sets its
 state up over a scripted device, which does not say whether a start
 of the desktop app can leave a first identity without a card.)
+
+**2026-12-08, Remove from this contact is built in the desktop's
+window, and Move below the window.** #867 (rust-ui-dev-02's j225, read
+at its head fd3ff7252, which carries this note) overtakes in part the
+"Move of a route between two contacts" line of the census's "Not
+built" list (the note of 2026-12-02) and builds part of what the
+owner's "Build" of 2026-12-03 asks of Move. It rests on the texts #865
+put on `main` (at 605e17041): `human-client-ui.md` §13's bullet on a
+contact that holds two or more routes, STATE.md's sentence that a Move
+changes the route row's contact and nothing else, and the design's
+(`design/2026-10-21-contact-cards.md` 6.1 and 6.3,
+`design/2026-11-04-identities.md` §10). Read by this note's writer in
+the tree at that head; nothing was run for it. The pull request's
+description gives its unit counts and says each check was mutated; it
+names a comment for the runs of its two desktop-e2e cases, and the
+pull request held no comment when this note was read.
+
+- **The store.** A Remove holds the route row it deleted, and its Undo
+  writes the row back whole, its key with it (`delete_route_for_undo`,
+  `restore_route`, `crates/human/store/src/store/contacts.rs`;
+  `a_removed_route_is_written_back_with_its_key_and_every_column`,
+  and three cases of an Undo refused once the route is under another
+  contact, its contact is deleted, or its contact holds a route of
+  that PeerId). A Move changes `contact_routes.contact_id` and no
+  other column, so the schema stays at version 18
+  (`a_moved_route_keeps_every_column_but_its_contact`). Where the
+  route was the source contact's last, the same transaction deletes
+  that contact, and the Move's Undo writes it back first, with its
+  values and their sources
+  (`moving_a_contacts_last_route_deletes_the_contact_and_the_undo_writes_it_back_with_its_values_and_sources`).
+  A refusal is typed and writes nothing (`a_move_is_refused_and_writes_nothing`,
+  `a_moves_undo_is_refused_once_what_it_needs_has_changed`; all in
+  `crates/human/store/tests/contacts.rs`).
+- **An Accept's Undo** answers `Undone`, `Gone` or `Withheld`
+  (`undo_accept_outcome`). `Withheld` is the two cases Move makes
+  possible, and in both the store writes nothing and the caller
+  answers the Undo as withdrawn. In the first, the contact the Accept
+  created holds a route the Accept did not write, so nothing is
+  deleted (`an_accepts_undo_never_deletes_a_route_the_accept_did_not_write`
+  at the store, the layer that deletes;
+  `an_accepts_undo_on_a_contact_that_gained_a_route_is_answered_as_withdrawn`,
+  `crates/human/app-core/tests/cards.rs`). In the second, the Accept
+  updated a contact and recorded its route's first key, and a Move
+  then took that route to another contact, where the Undo cannot take
+  the key back
+  (`an_accepts_undo_is_withheld_once_a_move_took_its_route_to_another_contact`).
+  An Accept that found the key already recorded wrote nothing to the
+  route, so its Undo is still `Undone` after such a Move
+  (`an_accepts_undo_of_a_recorded_key_commits_once_a_move_took_its_route`;
+  both in `crates/human/store/tests/contacts.rs`).
+- **The model and the facade.** A contact page's route row says its
+  PeerId's trust, and only from a trust list the daemon gave; while
+  that list is unread one line above the rows says so
+  (`ContactTrustUnread` and its forms;
+  `a_route_rows_trust_is_said_only_from_a_list_the_daemon_gave`,
+  `a_contact_pages_trust_line_stands_only_once_the_set_is_unread`,
+  `crates/human/ui-model/src/model/cards.rs`). The row carries Open
+  conversation and a route menu, and the menu holds Remove from this
+  contact while the contact holds that route and another, and nothing
+  on a contact's only route
+  (`the_route_menu_holds_remove_only_while_the_contact_holds_two_routes`).
+  Remove and Move each show a snackbar with an Undo, and each hold is
+  withdrawn on its events
+  (`a_removed_routes_undo_is_withdrawn_on_each_of_its_three_events`,
+  `a_moves_undo_is_withdrawn_once_a_card_on_the_moved_route_is_accepted`,
+  `crates/human/app-core/tests/cards.rs`). A Move whose confirmation
+  no longer holds writes nothing and is answered as not moved
+  (`a_move_whose_confirmation_no_longer_holds_writes_nothing_and_says_not_moved`).
+  Focus after each act and each refusal goes where the identities
+  design's F14, F15, F16, F20 and F33 put it.
+- **The title of a two-route contact.** Each conversation of a contact
+  that holds two or more routes is titled by the name and the short
+  PeerId, once where another contact's name is the same too
+  (`a_two_route_contact_whose_name_is_shared_carries_its_peer_id_once`),
+  and by the name alone again when the contact is back to one route.
+  Where the identity in front has another conversation with that
+  route's PeerId, the title adds the route's label after the PeerId
+  (`ContactTitleTwinBoth`, contact-cards design 6.1;
+  `a_two_route_contacts_title_adds_its_route_beside_any_other_conversation_with_its_peer_id`,
+  `crates/human/ui-model/src/model.rs` and its cases in
+  `model/cards.rs`). That is §13's two-route bullet for the
+  conversation titles.
+- **The view.** The view the desktop and the APK share draws the route
+  rows with their trust, Open conversation and the menu
+  (`crates/human/ui-slint/tests/cards.rs`, six cases, among them
+  `a_route_rows_menu_holds_remove_only_with_two_routes_and_is_absent_when_empty`
+  and `the_route_menu_closes_on_escape_with_focus_on_its_button`). The
+  menu's Move is off on every row, and no button of the view sends the
+  model's Move.
+- **The command line.** `contacts route move <contact>
+  <peer>/<endpoint> <to> [--json]` moves at once, with no `--confirm`.
+  It prints that the source contact was deleted when the route was its
+  last, and `--json` carries `deleted_contact`, the source's id or
+  null. A refusal exits 1 with nothing written
+  (`a_route_is_moved_at_once_and_a_source_left_empty_is_said_deleted`,
+  `a_move_is_refused_with_exit_1_and_nothing_written`,
+  `apps/human-cli/src/cards_tests.rs`).
+- **Through the programs.** `remove_from_this_contact_and_its_undo`
+  (`tests/desktop-e2e/tests/human_app/moving.rs`) takes Remove and its
+  Undo through the desktop's window over AT-SPI;
+  `route_move_and_route_delete_run_as_the_binary`
+  (`tests/desktop-e2e/tests/human_cli.rs`) runs both verbs as the
+  built binary.
+
+*Not built, and carried by name to this stage's close:*
+
+- **Move in the window.** No picker and no confirmation, on the
+  desktop or on Android, so a person moves a route from the command
+  line alone. The design's test hook for a Move raced by another
+  change (`INTERWEAVE_TEST_MOVE_RACE`, the identities design's acceptance
+  list) is named by no file under `apps/`, `crates/` or `tests/`. Both are
+  rust-ui-dev-02's next pull request (their j239 and j244).
+- **Copy PeerId in Move's confirmation.** The confirmation shows the
+  full PeerId (contact-cards design 6.3) and comes with the window's
+  Move. Its Copy PeerId is built there if the clipboard path serves
+  it; otherwise it stands beside the route row's expansion with Copy
+  PeerId, which this pull request does not build either. Whether
+  either is carried past this stage's close is the owner's to say.
+- **The same-name mark on the Contacts row and the contact page's
+  title.** §13 keeps its same-name bullet in force for both, and the
+  design gives the page title the mark its row has (ux-designer's
+  d80829a09, in this pull request). Not built here; rust-ui-dev-02's
+  j253.
+- **The route mark between two one-route contacts on one PeerId.** A
+  contact with one route, beside another conversation with the same
+  PeerId, is titled as before. The gap is older than Move: two
+  contacts of one name on one PeerId need no Move to exist. Ruled on
+  2026-12-08 as not owed with Move, and asked of no one as this note
+  is written.
+- **Delete contact as rust-ui-dev-02's j249 names it** ("Delete
+  contact inline", their list's words). Not read by this note's
+  writer.
+- **Android.** No file under `apps/human-android` changes, no host
+  case of the Android root draws a route row, and no phone ran any of
+  this. The pull request's description says Android shows no route
+  rows yet; this note's writer did not verify what the APK draws. The
+  note of 2026-12-06 (iii)'s owed line, "Move with the route-delete
+  control", stands whole for Android.
+
+*Added beyond the design:* `MoveUndone::TargetLeftEmpty`, the store's
+refusal of a Move's Undo that would leave the target contact with no
+route. The store's case holds it
+(`a_moves_undo_is_refused_once_what_it_needs_has_changed`). By the
+pull request's description no caller of the facade reaches it, because
+a later Move or Remove replaces the hold first; no test was found that
+holds that sentence.
+
+With this note, of "Move of a route between two contacts with the
+route-delete control in the view" the route-delete control is built on
+the desktop and Move is built for the command line; exit gate (a)
+still waits on the window's Move and on Android for both.
 
 ### Record
 

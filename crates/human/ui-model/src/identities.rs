@@ -3237,6 +3237,13 @@ impl Identities {
         self.front.as_ref().and_then(|k| self.named(k))
     }
 
+    /// `text`, an "As" form, naming the identity in front: only while two
+    /// or more identities are held, when the caller's one-identity form
+    /// would not say whose (identities design section 13).
+    pub(crate) fn naming_front(&self, text: UiText) -> Option<Said> {
+        self.front_named().map(|h| Said::naming(text, h))
+    }
+
     /// The switch's badge, over every identity but the one in front.
     #[must_use]
     pub fn badge(&self) -> Option<Badge> {

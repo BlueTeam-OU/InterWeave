@@ -883,7 +883,7 @@ async fn a_route_is_deleted_and_the_last_is_refused_as_a_contact_delete() {
     let (out, _) = run(&mut b_run, Verb::Contacts, true).await;
     let contact = lines(&out)[0]["id"].as_str().expect("id").to_owned();
     b_run.close().await;
-    // No flow makes a second route yet (moving one is Stage 22's): it is
+    // A second route with a key of the test's choosing: it is
     // seeded as the store's writer inserts one, under bob's identity --
     // his profile's first endpoint, `endpoint()` as the route's is.
     let other = ProfileIdentity::generate()
@@ -968,6 +968,205 @@ async fn a_key_folder_not_safe_is_shown_as_such_and_left() {
     std::fs::remove_file(&keys).expect("unlinked");
     std::fs::rename(&real, &keys).expect("moved back");
     assert_eq!(alice.key().fingerprint().to_string(), fingerprint);
+}
+
+/// Bob's contact made from Alice's card, his session closed, and two more
+/// contacts of one route each, Bea and Cee, accepted past the client into
+/// his store, with their `PeerId`s.
+async fn three_contacts() -> (
+    Side,
+    Side,
+    String,
+    (String, TransportIdentity),
+    (String, TransportIdentity),
+) {
+    let (alice, bob, mut b_run) = Box::pin(shared()).await;
+    let (out, _) = run(&mut b_run, Verb::Proposals, true).await;
+    let id = lines(&out)[0]["id"].as_str().expect("id").to_owned();
+    run(&mut b_run, read_with(alice.route(), &[&id]), false)
+        .await
+        .1
+        .expect("accepted");
+    let (out, _) = run(&mut b_run, Verb::Contacts, true).await;
+    let ada = lines(&out)[0]["id"].as_str().expect("id").to_owned();
+    b_run.close().await;
+    let mut store = HumanStore::open(
+        &bob.dir.path().join("human.sqlite3"),
+        &endpoint(),
+        StoreOptions::default(),
+    )
+    .expect("opens");
+    let mut other = |name: &str, key: u8| {
+        let peer = ProfileIdentity::generate()
+            .transport_identity()
+            .expect("peer id");
+        let id = store
+            .accept_card(
+                &interweave_human_store::AcceptedCard {
+                    peer: &peer,
+                    endpoint: &endpoint(),
+                    name,
+                    surname: None,
+                    identity_key: [key; 32],
+                    photo: None,
+                },
+                10,
+            )
+            .expect("accepted")
+            .contact_id;
+        (id, peer)
+    };
+    let bea = other("Bea", 8);
+    let cee = other("Cee", 9);
+    drop(store);
+    (alice, bob, ada, bea, cee)
+}
+
+fn route_move(from: &str, peer: &TransportIdentity, to: &str) -> Verb {
+    Verb::RouteMove {
+        contact: from.to_owned(),
+        peer: peer.clone(),
+        endpoint: endpoint(),
+        to: to.to_owned(),
+    }
+}
+
+/// Every route row of `bob`'s store, every column.
+fn route_rows(bob: &Side) -> Vec<Vec<rusqlite::types::Value>> {
+    let conn = rusqlite::Connection::open(bob.dir.path().join("human.sqlite3")).expect("open");
+    let mut stmt = conn
+        .prepare("SELECT * FROM contact_routes ORDER BY peer_id, endpoint_id, local_endpoint_id")
+        .expect("prepared");
+    let width = stmt.column_count();
+    stmt.query_map([], |row| {
+        (0..width)
+            .map(|i| row.get::<_, rusqlite::types::Value>(i))
+            .collect::<rusqlite::Result<Vec<_>>>()
+    })
+    .expect("read")
+    .collect::<rusqlite::Result<Vec<_>>>()
+    .expect("rows")
+}
+
+/// Architect-cto's ruling M3: `contacts route move` runs at once, prints
+/// the move, and prints `<contact> deleted` on its own line only when the
+/// source went with its last route; `--json` gives one object whose
+/// `deleted_contact` is the source's id or null. Mutation: the deleted
+/// line printed unconditionally.
+#[tokio::test]
+async fn a_route_is_moved_at_once_and_a_source_left_empty_is_said_deleted() {
+    let (alice, bob, ada, (bea, bea_peer), (cee, cee_peer)) = Box::pin(three_contacts()).await;
+    let mut s = bob.session();
+    let e = endpoint();
+
+    // Bea's only route, to Ada: Bea goes.
+    let (out, moved) = run(&mut s, route_move(&bea, &bea_peer, &ada), false).await;
+    moved.expect("moved");
+    assert_eq!(
+        out,
+        format!(
+            "{}/{} moved from {bea} to {ada}\n{bea} deleted\n",
+            bea_peer.as_str(),
+            e.as_str()
+        )
+    );
+    // That route again, from Ada to Cee: Ada keeps Alice's.
+    let (out, moved) = run(&mut s, route_move(&ada, &bea_peer, &cee), false).await;
+    moved.expect("moved");
+    assert_eq!(
+        out,
+        format!(
+            "{}/{} moved from {ada} to {cee}\n",
+            bea_peer.as_str(),
+            e.as_str()
+        )
+    );
+    // As JSON, back to Ada: nothing deleted, null.
+    let (out, moved) = run(&mut s, route_move(&cee, &bea_peer, &ada), true).await;
+    moved.expect("moved");
+    let line = &lines(&out)[0];
+    assert_eq!(line["peer"], bea_peer.as_str());
+    assert_eq!(line["endpoint"], e.as_str());
+    assert_eq!(line["from"], cee.as_str());
+    assert_eq!(line["to"], ada.as_str());
+    assert_eq!(line["deleted_contact"], Value::Null);
+    // Cee's last, as JSON: Cee goes, by its id.
+    let (out, moved) = run(&mut s, route_move(&cee, &cee_peer, &ada), true).await;
+    moved.expect("moved");
+    assert_eq!(lines(&out)[0]["deleted_contact"], cee.as_str());
+    let (out, _) = run(&mut s, Verb::ContactShow(ada.clone()), true).await;
+    let routes = lines(&out)[0]["routes"].clone();
+    assert_eq!(routes.as_array().expect("routes").len(), 3, "{out}");
+    assert!(
+        routes
+            .as_array()
+            .expect("routes")
+            .iter()
+            .any(|r| r["peer"] == alice.node.peer().as_str()),
+        "{out}"
+    );
+    s.close().await;
+}
+
+/// Architect-cto's ruling M3: a refused move exits 1 (`Refused`), prints
+/// nothing and writes nothing -- the target holds the `PeerId`, the route
+/// is not in the source, the source is the target, or the target is a
+/// contact of another identity. Mutation: the model's refusals said as a
+/// store failure (exit 5).
+#[tokio::test]
+async fn a_move_is_refused_with_exit_1_and_nothing_written() {
+    let (alice, bob, ada, (bea, bea_peer), (cee, cee_peer)) = Box::pin(three_contacts()).await;
+    // Dan holds Bea's PeerId on another EndpointId; Eve is another
+    // identity's contact in the same store.
+    let mut store = HumanStore::open(
+        &bob.dir.path().join("human.sqlite3"),
+        &endpoint(),
+        StoreOptions::default(),
+    )
+    .expect("opens");
+    let card = |peer, endpoint, name| interweave_human_store::AcceptedCard {
+        peer,
+        endpoint,
+        name,
+        surname: None,
+        identity_key: [5; 32],
+        photo: None,
+    };
+    let other = endpoint_id("other");
+    let dan = store
+        .accept_card(&card(&bea_peer, &other, "Dan"), 20)
+        .expect("accepted")
+        .contact_id;
+    let eve = store
+        .handle_speaking_as(endpoint_id("claude"))
+        .accept_card(&card(&cee_peer, &endpoint(), "Eve"), 20)
+        .expect("accepted")
+        .contact_id;
+    drop(store);
+    let before = route_rows(&bob);
+    let mut s = bob.session();
+    let alice_peer = alice.node.peer().clone();
+    for (why, verb) in [
+        (
+            "the target holds the PeerId",
+            route_move(&bea, &bea_peer, &dan),
+        ),
+        ("not in the source", route_move(&ada, &bea_peer, &cee)),
+        ("the same contact", route_move(&ada, &alice_peer, &ada)),
+        (
+            "another identity's contact",
+            route_move(&ada, &alice_peer, &eve),
+        ),
+    ] {
+        let (out, refused) = run(&mut s, verb, false).await;
+        assert!(
+            matches!(refused, Err(Failure::Refused(_))),
+            "{why}: {refused:?}"
+        );
+        assert!(out.is_empty(), "{why}: {out}");
+    }
+    s.close().await;
+    assert_eq!(route_rows(&bob), before, "nothing written");
 }
 
 /// `listen --consume` declines a card the store held unread when it

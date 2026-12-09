@@ -109,6 +109,12 @@ pub(crate) async fn run<B: interweave_human_transport_client::SessionBinding, A:
             peer,
             endpoint,
         } => crate::cards::route_delete(s, contact, peer, endpoint, out).await,
+        Verb::RouteMove {
+            contact,
+            peer,
+            endpoint,
+            to,
+        } => crate::cards::route_move(s, r, (contact, peer, endpoint), to, out).await,
         Verb::ContactPhoto(id, photo) => {
             crate::cards::contact_edit(s, id, None, Some(photo), out).await
         }
@@ -269,6 +275,7 @@ const fn command_name(command: &Command) -> &'static str {
         Command::DeleteContact(_) => "deleting a contact",
         Command::UndoContact { .. } => "undoing a contact's change",
         Command::DeleteRoute { .. } => "deleting a route",
+        Command::MoveRoute(_) => "moving a route",
         Command::SetContactPhoto { .. } => "setting a contact's photo",
     }
 }

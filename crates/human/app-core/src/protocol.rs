@@ -38,6 +38,23 @@ pub enum Crossing {
     Front(EndpointId),
 }
 
+/// What [`Command::MoveRoute`] carries: one route of a contact, the contact
+/// it moves to, and what the person was told. A named struct behind a box
+/// so that [`Command`] stays small.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct RouteMove {
+    /// The contact the route is under.
+    pub source: String,
+    /// The route's `PeerId`.
+    pub peer: TransportIdentity,
+    /// The route's `EndpointId`.
+    pub endpoint: EndpointId,
+    /// The contact it moves to.
+    pub target: String,
+    /// Whether the person was told the Move deletes `source`.
+    pub said_last: Option<bool>,
+}
+
 /// A person's intent, resolved by the model, for the facade side to carry
 /// out against the facade and the store.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -195,6 +212,14 @@ pub enum Command {
         /// The route's `EndpointId`.
         endpoint: EndpointId,
     },
+    /// Move one route of a contact to another contact of the identity,
+    /// deleting the source when the route was its last (contact-cards
+    /// design section 6.3); the store checks every condition again in the
+    /// transaction that moves. `said_last` is what the person was told,
+    /// `None` when nothing was (the command line).
+    /// Boxed so the variant does not make every [`Command`] (and every
+    /// `Result<_, Command>`) large.
+    MoveRoute(Box<RouteMove>),
     /// Open the identity in front's key once more.
     RetryKey,
     /// What the windowed mode reads from the store as the person moves
@@ -967,6 +992,47 @@ pub enum Update {
         /// and its release name.
         hold: u64,
     },
+    /// A route was removed from its contact, and the facade side holds
+    /// what its Undo writes back, under the contact Undo's hold
+    /// (identities design section 10).
+    RouteRemoved {
+        /// The contact it left.
+        contact_id: String,
+        /// The route's `PeerId`.
+        peer: TransportIdentity,
+        /// The route's `EndpointId`.
+        endpoint: EndpointId,
+        /// The facade side's hold for it.
+        hold: u64,
+    },
+    /// A route was moved to another contact, and the facade side holds
+    /// what its Undo writes back, under the contact Undo's hold
+    /// (contact-cards design section 6.3).
+    RouteMoved {
+        /// The contact it left.
+        source: String,
+        /// The contact it is under now.
+        target: String,
+        /// The route's `PeerId`.
+        peer: TransportIdentity,
+        /// The route's `EndpointId`.
+        endpoint: EndpointId,
+        /// Whether the Move deleted `source`, the route its last.
+        source_deleted: bool,
+        /// The facade side's hold for it.
+        hold: u64,
+    },
+    /// A Move moved nothing: what it was asked under no longer held when
+    /// the store checked it (identities design section 10). The contacts
+    /// were read again before it.
+    RouteNotMoved {
+        /// The contact the route was under when the Move was asked.
+        source: String,
+        /// The route's `PeerId`.
+        peer: TransportIdentity,
+        /// The route's `EndpointId`.
+        endpoint: EndpointId,
+    },
     /// That Undo was carried out.
     ContactRestored {
         /// The contact.
@@ -974,8 +1040,11 @@ pub enum Update {
         /// What was taken back.
         change: ContactChange,
     },
-    /// The facade side let go of a deleted contact's Undo: a route it held
-    /// came under another contact, and one route is never under two.
+    /// The facade side let go of a deleted contact's Undo, a removed
+    /// route's or a moved route's: a route it held, or the route, came
+    /// under a contact by an Accept, which one route never is under two
+    /// contacts for, and which no Move undo can tell apart from the
+    /// target's own values.
     ContactUndoWithdrawn(u64),
     /// The facade side let go of the Undo of every own card row's Cancel:
     /// a replacement's step 3, whether or not it then withdrew a row. A

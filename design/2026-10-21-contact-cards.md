@@ -1650,9 +1650,10 @@ none is specified here (§11).
   different routes exist, the title is `DirectTitle` with the name in
   `{peer}`.
 - **Two contacts with the same name** (of the identity in front, by
-  §5.4.1's rule, so a lookalike spelling counts): each title carries
-  what tells it apart from every other contact of that name, both when
-  both are needed (`human-client-ui.md` §4, §13):
+  §5.4.1's rule, so a lookalike spelling counts): each title (of a
+  conversation, on the contact's row, and of its contact page, §6.3)
+  carries what tells it apart from every other contact of that name,
+  both when both are needed (`human-client-ui.md` §4, §13):
   - another contact of that name on **another PeerId** → the short
     PeerId, never a route label alone, which another device can forge;
   - another contact of that name on **the same PeerId** (another
@@ -1661,6 +1662,73 @@ none is specified here (§11).
   So `ContactTitleTwin` is "{name} ({peer})", "{name} ({route})" or
   `ContactTitleTwinBoth` "{name} ({peer}, {route})", and no two titles
   are one line twice. Never told apart by colour alone.
+- **A contact with two or more routes** (after a Move, §6.3), on a
+  contact's own row (the Contacts list, Move's picker) and on its
+  contact page's title (§6.3), is told apart
+  by its first route in §6.2's order, the route it sorts by: `{peer}`
+  and `{route}` are that route's, and another contact of that name is
+  on **the same PeerId** when it holds any route of that route's
+  PeerId, and on **another PeerId** otherwise. With one route each,
+  this is the rule above unchanged. No two titles become one line: two
+  titles of the short form `{peer}` would need two contacts whose first
+  routes share a PeerId, and then each holds a route of the other's
+  PeerId, so neither takes that form; two of the form `{route}` need
+  each contact to hold a route of the other's first PeerId, and since
+  a first route is the smallest, both first routes are then on one
+  PeerId, and two routes of one PeerId differ in their label. Without
+  a same-name contact, the row and the page's title show the name
+  alone, never marked for holding several routes (`human-client-ui.md`
+  §13, A 2026-12-05, which applies the same-name bullet to the
+  Contacts row and the contact page's title alike; architect-cto's
+  REPLY 01a25479-8f80).
+  **Alternative named:** the PeerId of
+  every route the contact holds. Rejected: a row grows with each
+  device and the one mark needed to tell two contacts apart is hard to
+  find among them.
+  (rust-ui-dev-02's QUESTION 01a25464, U1.)
+- **The conversations of a contact with two or more routes** are each
+  titled by the contact's name and the short PeerId of that
+  conversation's own route, never by the name alone and never by a
+  route label alone (`human-client-ui.md` §13, A 2026-12-05, which
+  leaves the form to this section). This bullet, not the first
+  bullet's `DirectTitle` form, titles these conversations. The title
+  of each conversation depends on its own route, not on the contact's
+  first route, and on whether the identity in front has another
+  conversation with that route's PeerId, under any contact or under
+  none:
+  - no other conversation with the route's PeerId →
+    `ContactTitleTwin` "{name} ({peer})", `{peer}` the route's own
+    short PeerId. Where another contact of that name is on another
+    PeerId, the mark that `human-client-ui.md` §13 asks for beside a
+    contact of the same name is that same short PeerId, so it is shown
+    once and not twice;
+  - another conversation with the route's PeerId, on another route →
+    `ContactTitleTwinBoth` "{name} ({peer}, {route})", `{peer}` and
+    `{route}` the route's own. This is the route label that
+    `human-client-ui.md` §4 asks for on every title for a peer with two
+    conversations on two routes. It applies alike whether the other
+    conversation with the PeerId is under a contact of that name
+    (another identity on that device), under a contact of another
+    name, or under no contact.
+
+  No two titles are one line, judged title by title: two routes of
+  one contact have two PeerIds (a contact holds at most one route per
+  PeerId); a conversation's title is "{name} ({peer})" only when no
+  other conversation of the identity in front is with its PeerId, so
+  two such titles differ in their PeerId; and where two conversations
+  are with one PeerId, the title this bullet gives each of them
+  carries its route's label, and two routes of one PeerId differ in
+  their label. For example, after a Move, with no other conversation
+  with either PeerId, the two conversations read "Ana (P1)" and
+  "Ana (P2)", P1 and P2 standing for two short PeerIds.
+  **Alternatives named:** the name alone where no other contact
+  shares it. Rejected: the two conversations would read as one line,
+  and the person could not tell which device each reaches
+  (`human-client-ui.md` §13's ruling). Second, where another
+  conversation is with the PeerId, the first bullet's `DirectTitle`
+  form: the name and the route label. Rejected: it leaves out the short
+  PeerId that §13 asks for, and a route label alone is what another device
+  can forge.
 - **Long names**: one line, ellipsised at the end (the logical end, so
   RTL ellipsises on the left); the full name is in the accessible label
   and on Details.
@@ -1704,8 +1772,11 @@ conversations") only when there is more than one. A row opens the contact page.
 
 **Since ADR-0067 (A 2026-10-28):** `design/2026-11-04-identities.md` governs where Move sits and the route's Remove from this contact (§10) where the two differ.
 
-App bar: back arrow, the name as title, the identity in front as the
-subtitle while two or more are held, overflow with **Delete contact**
+App bar: back arrow, the contact's title as §6.1 gives it for the
+contact's own row (the name, with the mark that tells it apart from
+another contact of that name when such a contact exists; never a mark
+for holding several routes), the identity in front as the subtitle
+while two or more are held, overflow with **Delete contact**
 (`DeleteContact`).
 
 - the 96 dp avatar, and **Remove photo** when there is one;
@@ -2253,8 +2324,11 @@ and `work`, each with a card ("Anna Rossi" and "A. Rossi").
    name on two PeerIds each show `{name} ({peer})`, two on one PeerId
    `{name} ({route})`; three named "Anna Rossi", two on PeerId A (routes
    `x` and `y`) and one on B, show A's two as `{name} ({peer}, {route})`
-   with different routes and B's as `{name} ({peer})`; the list preview and the notification of a card
-   never contain the claimed name.
+   with different routes and B's as `{name} ({peer})`, each the same on
+   its Contacts row and on its contact page's title (§6.3); a contact
+   with two routes and no other contact of its name shows the name
+   alone on its row and on its page's title; the list preview and the
+   notification of a card never contain the claimed name.
 10. A right-to-left name inside the proposal heading and the same-name
     note does not reorder the surrounding words (a fixture with an
     Arabic name and a name containing U+202E, which must be refused as a
@@ -2602,8 +2676,8 @@ and are for them to write.
 | `DetailsNoCard` | You have not shared your card here. | Details |
 | `ContactsEmpty` | One identity: You have no contacts yet. Someone becomes a contact when you accept a card they share, or when you use Add as a contact in a conversation's Details. Two or more: {front} has no contacts yet. Someone becomes a contact when you accept a card they share, or when you use Add as a contact in a conversation's Details. | §6.2 empty; with two or more identities it is this identity's list that is empty, and the text must not suggest the person has no contacts at all (language-culture to judge whether it needs saying) |
 | `ContactRoutes` | {n} conversations | contact row, n ≥ 2: the number of the contact's conversations, called conversations as every other string does (plural rules language-culture's) |
-| `ContactTitleTwinBoth` | {name} ({peer}, {route}) | title of a contact sharing a name both with a contact on another PeerId and with one on its own (§6.1) |
-| `ContactTitleTwin` | {name} ({peer}) | title of a contact sharing a name: `{peer}` the short PeerId across devices, the route label within one device (§6.1) |
+| `ContactTitleTwinBoth` | {name} ({peer}, {route}) | title of a contact sharing a name both with a contact on another PeerId and with one on its own PeerId, and of a conversation of a contact with two or more routes when the identity in front has another conversation with that conversation's PeerId (§6.1) |
+| `ContactTitleTwin` | {name} ({peer}) | title of a contact sharing a name: `{peer}` the short PeerId across devices, the route label within one device; and of each conversation of a contact with two or more routes, `{peer}` that conversation's own short PeerId, unless `ContactTitleTwinBoth` applies (§6.1) |
 | `ContactName` | Name | contact page field |
 | `ContactNameFromCard` | Name from their card, {date} | provenance |
 | `ContactNameTyped` | Name you entered | provenance |
