@@ -447,6 +447,9 @@ enum Input {
     /// dialog or a channel snackbar, judged by the model when the root
     /// applies it.
     Channels(ChannelsInput),
+    /// What the person did with Move's picker or confirmation, judged by
+    /// the model when the root applies it.
+    Move(interweave_human_ui_model::MoveInput),
     /// The root's: Chats, with nothing open over it ([`View::show_chats`]).
     Chats,
 }
@@ -480,6 +483,7 @@ fn handed_over(input: Input) -> Result<ViewEvent, Input> {
         Input::Peers(input) => Ok(ViewEvent::Peers(input)),
         Input::Connect(input) => Ok(ViewEvent::Connect(input)),
         Input::Channels(input) => Ok(ViewEvent::Channels(input)),
+        Input::Move(input) => Ok(ViewEvent::Move(input)),
         other => Err(other),
     }
 }
@@ -2631,8 +2635,7 @@ impl View {
         // judged against what is on screen.
         self.channel_open(model);
         loop {
-            let next = self.shared.borrow_mut().inputs.pop_front();
-            let Some(input) = next else {
+            let Some(input) = self.shared.borrow_mut().inputs.pop_front() else {
                 break;
             };
             let input = match handed_over(input) {
@@ -2834,7 +2837,8 @@ impl View {
                 | Input::Trust(_)
                 | Input::Peers(_)
                 | Input::Connect(_)
-                | Input::Channels(_) => {}
+                | Input::Channels(_)
+                | Input::Move(_) => {}
                 // A card page opened in the trust settings' or Peers'
                 // place leaves them as a pick of a conversation does.
                 Input::Cards(input) => {
@@ -3065,6 +3069,12 @@ impl View {
         {
             self.cards.page_inputs.push(&owner, input);
             return false;
+        }
+        // Move chosen in a route's menu: the model's picker opens on the
+        // route as drawn, applied before any later input is resolved.
+        if let cards::CardsInput::RouteMove(at) = input {
+            out.extend(self.route_move_event(at));
+            return true;
         }
         let opens = matches!(input, cards::CardsInput::Open(_));
         let leaving = self.page == Page::Trust;
@@ -3359,9 +3369,13 @@ impl View {
         // Before Peers, which draws the pages Connect opened by its page.
         let connect = self.render_connect(model);
         let peers = self.render_peers(model);
+        // Before the card pages are drawn and the outcome places focus: a
+        // Move done, or its Undo, opens the page it lands on.
+        self.follow_move(model);
         let cards = self.render_cards(model);
         let add_form = self.render_add_form(model);
         let channels = self.render_channels(model);
+        let moving = self.render_move(model);
         let window = self.render_window();
         let outcome = self.render_swipe(model, focused.as_ref(), on_undo);
         let identities::Rendered {
@@ -3394,6 +3408,7 @@ impl View {
             cards,
             add_form,
             channels,
+            moving,
             window,
             outcome,
             identities,

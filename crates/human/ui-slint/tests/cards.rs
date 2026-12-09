@@ -123,6 +123,7 @@ fn intents(view: &mut View, model: &mut UiModel) -> Vec<Intent> {
                 ViewEvent::SnackbarClosed(id) => model.snackbar_closed(id),
                 ViewEvent::IdentifierCopied(key) => model.identifier_copied(key),
                 ViewEvent::MessageCopied(key) => model.message_copied(key),
+                ViewEvent::Move(input) => out.extend(model.move_input(input)),
             }
         }
         view.render(model);
@@ -6800,4 +6801,306 @@ fn a_route_row_says_its_trust_only_from_a_known_set_and_the_line_once_unread() {
         labelled(&view, text(UiText::ContactRouteNotTrusted)).len(),
         1
     );
+}
+
+/// The carried item (d): the open route menu is keyed by its route's
+/// handle, so a row arriving before it leaves the menu under its own
+/// row, not under the row that now stands in its place. Mutation: the
+/// menu keyed by the row's place (it then opens under R's row).
+#[test]
+fn the_open_route_menu_stays_on_its_route_when_a_row_comes_before_it() {
+    let mut view = view();
+    // Tall enough that no row is clipped out of the tree.
+    view.window()
+        .window()
+        .set_size(slint::LogicalSize::new(900.0, 2400.0));
+    let mut model = UiModel::new();
+    model.contacts_listed(vec![ada_on(&[P, Q])]);
+    view.render(&model);
+    open_contact(&mut view, &mut model, "Ada");
+    press(&view, &route_menu_name(P));
+    settle();
+    let item = labelled(&view, text(UiText::RemoveRoute));
+    assert_eq!(item.len(), 1);
+    assert_eq!(
+        item[0].accessible_description().as_deref(),
+        Some(route_row_text(P).as_str())
+    );
+    // R arrives before both rows.
+    model.contacts_listed(vec![ada_on(&[R, P, Q])]);
+    let _ = intents(&mut view, &mut model);
+    settle();
+    let item = labelled(&view, text(UiText::RemoveRoute));
+    assert_eq!(item.len(), 1, "one menu, still open");
+    assert_eq!(
+        item[0].accessible_description().as_deref(),
+        Some(route_row_text(P).as_str()),
+        "under P's row"
+    );
+    // P leaves: its menu closes with it.
+    model.contacts_listed(vec![ada_on(&[R, Q])]);
+    let _ = intents(&mut view, &mut model);
+    assert!(!shows(&view, text(UiText::RemoveRoute)), "closed");
+}
+
+/// A fourth `PeerId`, for a contact holding two routes beside the three.
+const S: &str = "12D3KooW9tHTtS3inCZiYykw4u5G4frbjVFqhkmJX12gSNCVeH3e";
+
+/// `name`, as a screen reader reads a drawn name.
+fn spoken_name(name: &str) -> String {
+    interweave_human_ui_model::cluster::spoken(&isolated(name), text(UiText::ReplacedCharacter))
+        .into_owned()
+}
+
+/// Ada (c1) on P and Q, Bea (c2) on R and S, Cee (c3) on P: Ada's page
+/// shown, and Move chosen in Q's route menu when `on_q`, else in P's. On
+/// P, Cee is left out; on Q, nobody is.
+fn picker(on_q: bool) -> (View, UiModel) {
+    let mut view = view();
+    view.window()
+        .window()
+        .set_size(slint::LogicalSize::new(900.0, 2400.0));
+    let mut model = UiModel::new();
+    let bea = ContactView {
+        routes: [R, S]
+            .iter()
+            .map(|p| RouteView {
+                peer: peer(p),
+                endpoint: human(),
+                fingerprint: None,
+            })
+            .collect(),
+        ..contact("c2", "Bea", R)
+    };
+    model.contacts_listed(vec![ada_on(&[P, Q]), bea, contact("c3", "Cee", P)]);
+    view.render(&model);
+    open_contact(&mut view, &mut model, "Ada");
+    open_picker(&mut view, &mut model, on_q);
+    (view, model)
+}
+
+/// Move chosen again in Q's route menu when `on_q`, else in P's.
+fn open_picker(view: &mut View, model: &mut UiModel, on_q: bool) {
+    let route = if on_q { Q } else { P };
+    press(view, &route_menu_name(route));
+    settle();
+    press(view, text(UiText::MoveRoute));
+    assert!(intents(view, model).is_empty(), "nothing asked");
+    settle();
+}
+
+/// Escape on whatever Move's dialog shows: it ends.
+fn end_move(view: &mut View, model: &mut UiModel) {
+    key(view, slint::platform::Key::Escape);
+    let _ = intents(view, model);
+    settle();
+    assert_eq!(model.move_dialog(), None);
+}
+
+/// Identities design section 10 and acceptance 18, cards section 9 item
+/// 1: the picker opens with focus on its first row; `MoveRouteNoneSameDevice`
+/// stands under its title when a contact was left out and is absent
+/// otherwise; a row with two routes reads its title, then
+/// `ContactRoutes`. Mutation: the first focus asked of the title.
+#[test]
+fn the_picker_opens_with_focus_on_its_first_row_and_its_note_above_the_rows() {
+    let (mut view, mut model) = picker(false);
+    let dialog = model.move_dialog().expect("the picker");
+    assert_eq!(dialog.rows.len(), 1, "Bea alone: Cee holds P");
+    assert!(shows(&view, text(UiText::MoveRoutePickerTitle)));
+    assert!(shows(&view, text(UiText::MoveRouteNoneSameDevice)));
+    let routes = fill(text(UiText::ContactRoutes), &[("n", "2")]);
+    assert!(
+        shows(&view, &format!("{}, {routes}", spoken_name("Bea"))),
+        "the title, then ContactRoutes"
+    );
+    assert_eq!(focus(&view), "move-row:0");
+
+    end_move(&mut view, &mut model);
+    open_picker(&mut view, &mut model, true);
+    assert_eq!(model.move_dialog().expect("shown").rows.len(), 2);
+    assert!(!shows(&view, text(UiText::MoveRouteNoneSameDevice)));
+    assert!(
+        shows(&view, &spoken_name("Cee")),
+        "one route: the title alone"
+    );
+    assert_eq!(focus(&view), "move-row:0");
+}
+
+/// Identities design section 10: a row is chosen by a click, by Enter and
+/// by Space, and choosing asks nothing of the facade: the confirmation
+/// replaces the picker, focus on its Cancel, the full `PeerId` shown.
+/// Mutation: the picker row's Space unhandled.
+#[test]
+fn a_row_is_chosen_by_click_enter_and_space_and_nothing_is_asked() {
+    use slint::platform::Key;
+    let (mut view, mut model) = picker(false);
+    for how in 0..3 {
+        if how > 0 {
+            end_move(&mut view, &mut model);
+            open_picker(&mut view, &mut model, false);
+        }
+        match how {
+            0 => press(
+                &view,
+                &format!(
+                    "{}, {}",
+                    spoken_name("Bea"),
+                    fill(text(UiText::ContactRoutes), &[("n", "2")])
+                ),
+            ),
+            1 => key(&view, Key::Return),
+            _ => key(&view, Key::Space),
+        }
+        assert!(
+            intents(&mut view, &mut model).is_empty(),
+            "{how}: nothing asked"
+        );
+        settle();
+        let sentence = model
+            .move_dialog()
+            .and_then(|d| d.confirmation.as_ref())
+            .map_or_else(
+                || panic!("{how}: the confirmation"),
+                |c| c.sentence.english(),
+            );
+        assert!(shows(&view, &sentence), "{how}");
+        assert!(
+            !shows(&view, text(UiText::MoveRoutePickerTitle)),
+            "{how}: no picker"
+        );
+        assert!(shows(&view, P), "{how}: the full PeerId");
+        assert_eq!(focus(&view), "move-cancel", "{how}");
+    }
+}
+
+/// Identities design section 10 and F33: Cancel and Escape end the Move
+/// in the picker and in the confirmation alike -- the confirmation's
+/// Cancel shows no picker -- with focus on the route's menu button.
+/// Mutation: the confirmation's Cancel taking the dialog back to the
+/// picker (ui-model's own test holds it), and Escape in the picker not
+/// handled.
+#[test]
+fn cancel_and_escape_end_the_move_with_focus_on_the_menu_button() {
+    use slint::platform::Key;
+    let (mut view, mut model) = picker(false);
+    for (confirm, escape) in [(false, false), (false, true), (true, false), (true, true)] {
+        if model.move_dialog().is_none() {
+            open_picker(&mut view, &mut model, false);
+        }
+        if confirm {
+            key(&view, Key::Return);
+            let _ = intents(&mut view, &mut model);
+            settle();
+        }
+        if escape {
+            key(&view, Key::Escape);
+        } else {
+            let cancel = labelled(&view, text(UiText::Cancel));
+            cancel
+                .last()
+                .expect("Cancel")
+                .invoke_accessible_default_action();
+            slint::platform::update_timers_and_animations();
+        }
+        assert!(intents(&mut view, &mut model).is_empty());
+        settle();
+        assert_eq!(model.move_dialog(), None, "{confirm} {escape}: ended");
+        assert!(!shows(&view, text(UiText::MoveRoutePickerTitle)));
+        assert_eq!(focus(&view), "route-menu:0", "{confirm} {escape}: F33");
+    }
+}
+
+/// Contact-cards design section 6.3, identities design F20: Move raises
+/// the confirmation's intent; once done, the moved-to contact's page
+/// opens, focus on its title, and its Back goes to the Contacts list.
+/// Mutation: the page's Back closing the card pages as before.
+#[test]
+fn move_done_opens_the_target_page_with_focus_on_its_title_and_back_to_the_list() {
+    use slint::platform::Key;
+    let (mut view, mut model) = picker(false);
+    key(&view, Key::Return);
+    let _ = intents(&mut view, &mut model);
+    settle();
+    let moved = labelled(&view, text(UiText::Move));
+    moved
+        .last()
+        .expect("Move")
+        .invoke_accessible_default_action();
+    slint::platform::update_timers_and_animations();
+    assert_eq!(
+        intents(&mut view, &mut model),
+        vec![Intent::MoveRoute {
+            source: "c1".to_owned(),
+            peer: peer(P),
+            endpoint: human(),
+            target: "c2".to_owned(),
+            said_last: Some(false),
+        }]
+    );
+    // As the facade answers: the Move, then the contacts read again.
+    model.route_moved("c1".to_owned(), "c2", peer(P), human(), 1);
+    let bea = ContactView {
+        routes: [P, R, S]
+            .iter()
+            .map(|p| RouteView {
+                peer: peer(p),
+                endpoint: human(),
+                fingerprint: None,
+            })
+            .collect(),
+        ..contact("c2", "Bea", R)
+    };
+    model.contacts_listed(vec![ada_on(&[Q]), bea, contact("c3", "Cee", P)]);
+    let _ = intents(&mut view, &mut model);
+    settle();
+    assert_eq!(model.move_dialog(), None, "closed");
+    assert_eq!(
+        view.window().get_cards_page(),
+        interweave_human_ui_slint::CardsPage::Contact
+    );
+    assert_eq!(view.window().get_contact_title().as_str(), isolated("Bea"));
+    assert_eq!(focus(&view), "cards-title", "F20");
+    assert!(shows(
+        &view,
+        &fill(
+            text(UiText::ConfirmRouteMoved),
+            &[("other", &isolated("Bea"))]
+        )
+    ));
+    key(&view, Key::Escape);
+    let _ = intents(&mut view, &mut model);
+    settle();
+    assert_eq!(
+        view.window().get_cards_page(),
+        interweave_human_ui_slint::CardsPage::Contacts,
+        "Back to the Contacts list"
+    );
+}
+
+/// Identities design section 10: a Move whose confirmation no longer
+/// holds closes the dialog and shows `MoveRouteNotMoved` with no Undo on
+/// the contact page, focus as F33 gives it.
+#[test]
+fn not_moved_closes_the_dialog_and_shows_its_snackbar_with_no_undo() {
+    use slint::platform::Key;
+    let (mut view, mut model) = picker(false);
+    key(&view, Key::Return);
+    let _ = intents(&mut view, &mut model);
+    settle();
+    let moved = labelled(&view, text(UiText::Move));
+    moved
+        .last()
+        .expect("Move")
+        .invoke_accessible_default_action();
+    slint::platform::update_timers_and_animations();
+    assert_eq!(intents(&mut view, &mut model).len(), 1);
+    model.contacts_listed(vec![ada_on(&[P, Q]), contact("c3", "Cee", P)]);
+    model.route_not_moved("c1", &peer(P), &human());
+    let _ = intents(&mut view, &mut model);
+    settle();
+    assert_eq!(model.move_dialog(), None);
+    assert!(shows(&view, text(UiText::MoveRouteNotMoved)));
+    assert!(!shows(&view, text(UiText::Undo)), "nothing moved");
+    assert_eq!(focus(&view), "route-menu:0", "F33: Remove keeps the menu");
 }
