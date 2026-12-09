@@ -6927,6 +6927,66 @@ fn the_picker_opens_with_focus_on_its_first_row_and_its_note_above_the_rows() {
     assert_eq!(focus(&view), "move-row:0");
 }
 
+/// Identities design section 10, the picker a snapshot taken as it
+/// opens: a listed contact deleted, or its photo removed, while the
+/// picker shows leaves its row drawn as it opened -- its photo still
+/// shown -- and focus on it, and Escape still ends the dialog. Escape is
+/// the check that keyboard focus stayed in the dialog: `focus_id` names
+/// what the view asked for and still says `move-row:0` once the row's
+/// focus is gone. Mutation (as run): each row's photo read live at every
+/// render -- in each case alone, the row loses its photo and, the rows
+/// set anew, Escape no longer ends the dialog.
+#[test]
+fn a_picker_row_keeps_its_photo_and_focus_when_the_contact_changes() {
+    let bea = |with_photo: bool| ContactView {
+        routes: [R, S]
+            .iter()
+            .map(|p| RouteView {
+                peer: peer(p),
+                endpoint: human(),
+                fingerprint: None,
+            })
+            .collect(),
+        photo: with_photo.then(photo),
+        photo_at: with_photo.then_some(NOW),
+        ..contact("c2", "Bea", R)
+    };
+    let row_has_photo = |view: &View| {
+        view.window()
+            .get_move_dialog()
+            .rows
+            .row_data(0)
+            .expect("Bea's row")
+            .has_photo
+    };
+    let (mut view, mut model) = picker(false);
+    end_move(&mut view, &mut model);
+    for deleted in [true, false] {
+        model.contacts_listed(vec![ada_on(&[P, Q]), bea(true), contact("c3", "Cee", P)]);
+        let _ = intents(&mut view, &mut model);
+        settle();
+        open_picker(&mut view, &mut model, false);
+        assert_eq!(focus(&view), "move-row:0", "{deleted}: the setup");
+        assert!(row_has_photo(&view), "{deleted}: the setup");
+        let listed = if deleted {
+            vec![ada_on(&[P, Q]), contact("c3", "Cee", P)]
+        } else {
+            vec![ada_on(&[P, Q]), bea(false), contact("c3", "Cee", P)]
+        };
+        model.contacts_listed(listed);
+        let _ = intents(&mut view, &mut model);
+        settle();
+        assert_eq!(
+            model.move_dialog().expect("still shown").rows.len(),
+            1,
+            "{deleted}"
+        );
+        assert_eq!(focus(&view), "move-row:0", "{deleted}: focus stays");
+        assert!(row_has_photo(&view), "{deleted}: the photo it opened with");
+        end_move(&mut view, &mut model);
+    }
+}
+
 /// Identities design section 10: a row is chosen by a click, by Enter and
 /// by Space, and choosing asks nothing of the facade: the confirmation
 /// replaces the picker, focus on its Cancel, the full `PeerId` shown.

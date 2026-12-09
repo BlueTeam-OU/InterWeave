@@ -3209,12 +3209,28 @@ impl View {
             return None;
         };
         let stage = (dialog.id, dialog.confirmation.is_some());
+        let id = i32::try_from(dialog.id).unwrap_or(i32::MAX);
+        // The rows are the snapshot the picker opened with, avatars
+        // included: once this dialog is drawn, each row keeps the photo it
+        // was drawn with, since a photo read live (a contact deleted, its
+        // photo changed, a read landing) would set the rows anew and drop
+        // a focused row's focus
+        // (`a_picker_row_keeps_its_photo_and_focus_when_the_contact_changes`).
+        let drawn = window.get_move_dialog();
+        let kept = (drawn.open && drawn.id == id).then_some(drawn.rows);
         let mut live = HashSet::new();
         let rows: Vec<crate::generated::MoveRowShown> = dialog
             .rows
             .iter()
-            .map(|row| {
-                let photo = self.photo_image(model, &row.contact, &mut live);
+            .enumerate()
+            .map(|(i, row)| {
+                let (has_photo, photo) =
+                    if let Some(was) = kept.as_ref().and_then(|rows| rows.row_data(i)) {
+                        (was.has_photo, was.photo)
+                    } else {
+                        let photo = self.photo_image(model, &row.contact, &mut live);
+                        (photo.is_some(), photo.unwrap_or_else(no_photo))
+                    };
                 crate::generated::MoveRowShown {
                     title: row.title.as_str().into(),
                     routes: if row.routes >= 2 {
@@ -3228,8 +3244,8 @@ impl View {
                     },
                     letters: initials(&row.contact.name).into(),
                     hue: contact_hue(&row.contact),
-                    has_photo: photo.is_some(),
-                    photo: photo.unwrap_or_else(no_photo),
+                    has_photo,
+                    photo,
                 }
             })
             .collect();
@@ -3241,7 +3257,7 @@ impl View {
         let confirmation = dialog.confirmation.as_ref();
         let shown = crate::generated::MoveDialogShown {
             open: true,
-            id: i32::try_from(dialog.id).unwrap_or(i32::MAX),
+            id,
             picker: confirmation.is_none(),
             title: text(UiText::MoveRoutePickerTitle).into(),
             note: note.into(),
