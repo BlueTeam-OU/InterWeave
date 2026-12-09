@@ -3657,7 +3657,6 @@ dependencies = [
  "interweave-transport-api",
  "interweave-transport-embedded",
  "rand 0.10.3",
- "rusqlite",
  "tempfile",
  "tokio",
  "zeroize",

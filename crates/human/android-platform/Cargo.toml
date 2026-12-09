@@ -79,8 +79,6 @@ interweave-human-core = { path = "../core" }
 # The stand-ins on for this crate's own tests, as composition's test hooks
 # are: the service is started the way the debug APK starts it.
 interweave-human-android-platform = { path = ".", features = ["dev-stand-ins", "e2e-cases", "test-hooks"] }
-# The store's rows, read apart from the app (tests/routes.rs).
-rusqlite = { workspace = true }
 tempfile = { workspace = true }
 # The host's private address, which a second runtime is dialled at
 # (tests/stop_drain.rs), as the embedded conformance pair dials its own.
