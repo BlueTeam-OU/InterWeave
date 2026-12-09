@@ -750,6 +750,85 @@ pub(crate) async fn route_delete<
     Ok(())
 }
 
+/// `contacts route move`: one route of a contact moved to another contact
+/// of the identity, at once and with no confirmation (architect-cto's
+/// ruling M3), through the model's intent; the source contact is deleted
+/// when the route was its last, and that is printed on its own line. A
+/// refusal is said before anything is sent, so nothing is written; one
+/// the store makes, its contacts changed since they were read, is said
+/// the same way.
+pub(crate) async fn route_move<
+    B: interweave_human_transport_client::SessionBinding,
+    A: AdminBinding,
+>(
+    s: &mut Session<B, A>,
+    r: &Run<'_>,
+    route: (&str, &TransportIdentity, &EndpointId),
+    to: &str,
+    out: &mut String,
+) -> Result<(), Failure> {
+    use interweave_human_ui_model::MoveRefusal;
+    let (id, peer, endpoint) = route;
+    contacts_known(s)?;
+    let intent = s
+        .model()
+        .move_route_now(id, peer, endpoint, to)
+        .map_err(|why| {
+            Failure::Refused(
+                match why {
+                    MoveRefusal::NoSuchContact => "no contact has that id",
+                    MoveRefusal::NotInSource => {
+                        "the contact holds no such route (see contacts show)"
+                    }
+                    MoveRefusal::SameContact => "the route is that contact's already",
+                    MoveRefusal::NoSuchTarget => "no contact to move it to has that id",
+                    MoveRefusal::PeerHeld => {
+                        "that contact holds a route of this PeerId already, and a contact holds one route per PeerId"
+                    }
+                }
+                .to_owned(),
+            )
+        })?;
+    s.will(move |_| vec![ViewEvent::Intent(intent)]);
+    s.step().await;
+    // The step's own updates: the next step clears them.
+    let moved = s.take_updates().into_iter().find_map(|u| match u {
+        Update::RouteMoved { source_deleted, .. } => Some(Some(source_deleted)),
+        Update::RouteNotMoved { .. } => Some(None),
+        _ => None,
+    });
+    problems(s)?;
+    let source_deleted = match moved {
+        Some(Some(deleted)) => deleted,
+        Some(None) => {
+            return Err(Failure::Refused(
+                "not moved: the contacts changed since they were read".to_owned(),
+            ));
+        }
+        None => return Err(Failure::Refused("not moved".to_owned())),
+    };
+    if r.json {
+        out.push_str(&json_line(&json!({
+            "peer": peer.as_str(),
+            "endpoint": endpoint.as_str(),
+            "from": id,
+            "to": to,
+            "deleted_contact": source_deleted.then_some(id),
+        })));
+    } else {
+        let _ = writeln!(
+            out,
+            "{}/{} moved from {id} to {to}",
+            peer.as_str(),
+            endpoint.as_str()
+        );
+        if source_deleted {
+            let _ = writeln!(out, "{id} deleted");
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

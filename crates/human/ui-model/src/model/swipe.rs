@@ -16,8 +16,10 @@
 //! ([`UiModel::take_released`]).
 
 use interweave_human_core::RowId;
+use interweave_transport_api::{EndpointId, TransportIdentity};
 
 use super::{ConversationKey, Direction, Intent, ItemKey, Table, UiModel};
+use crate::labels::UiText;
 
 /// What a row's swipe or button does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -84,6 +86,22 @@ pub enum Confirmation {
     ContactDeleted,
     /// A contact's photo was removed (section 6.3).
     PhotoRemoved,
+    /// A route was removed from its contact (identities design section
+    /// 10): its words name the contact, and the peer when `trusted`, as
+    /// [`Snackbar::said`] holds them.
+    RouteRemoved {
+        /// Whether, as Remove ran, the trust list was read, held the
+        /// route's `PeerId`, and no change of its trust was unfinished
+        /// (`removes_snackbar_says_still_trusted_only_on_a_read_list_holding_the_peer_with_no_change_unfinished`).
+        trusted: bool,
+    },
+    /// A route was moved to another contact (contact-cards design
+    /// section 6.3): its words name that contact, as [`Snackbar::said`]
+    /// holds them.
+    RouteMoved,
+    /// Move moved nothing, because what its confirmation said no longer
+    /// held (identities design section 10): no Undo, since nothing moved.
+    RouteNotMoved,
 }
 
 /// A contact's change whose snackbar offers an Undo (contact-cards
@@ -94,6 +112,13 @@ pub enum ContactChange {
     Deleted,
     /// Its photo was removed.
     PhotoRemoved,
+    /// One of its routes was removed from it (identities design section
+    /// 10); the route is [`UiModel::route_removed`]'s.
+    RouteRemoved,
+    /// One of its routes was moved to another contact (contact-cards
+    /// design section 6.3), deleting it when the route was its last; the
+    /// route is [`UiModel::route_moved`]'s.
+    RouteMoved,
 }
 
 /// The one snackbar, while it is up.
@@ -116,6 +141,11 @@ pub struct Snackbar {
     /// The contact whose change it confirms: such a snackbar is shown on
     /// the card pages, not in a conversation or on the list.
     pub contact: Option<String>,
+    /// Its words, filled as the snackbar opened, for a confirmation that
+    /// names what it acted on: a contact renamed or deleted while it shows
+    /// does not change what it said. `None` for one whose words are its
+    /// [`Confirmation`] alone.
+    pub said: Option<crate::Said>,
 }
 
 /// Where focus goes after an action took a row away, brought it back or
@@ -147,6 +177,28 @@ pub enum FocusTarget {
     ContactPage(String),
     /// A contact's Remove photo, on its page.
     ContactRemovePhoto(String),
+    /// A route row's Open conversation, on its contact's page.
+    RouteOpen {
+        /// The contact whose page shows the row.
+        contact_id: String,
+        /// The route's `PeerId`.
+        peer: TransportIdentity,
+        /// The route's `EndpointId`.
+        endpoint: EndpointId,
+    },
+    /// A route row's menu button, on its contact's page.
+    RouteMenu {
+        /// The contact whose page shows the row.
+        contact_id: String,
+        /// The route's `PeerId`.
+        peer: TransportIdentity,
+        /// The route's `EndpointId`.
+        endpoint: EndpointId,
+    },
+    /// The title of the card page shown, the contact page or the Contacts
+    /// list: where a route's Undo withdrawn while focused, or refused,
+    /// sends focus (identities design section 11, F16).
+    CardsTitle,
 }
 
 /// What the view says once, through its polite live region.
@@ -255,6 +307,9 @@ enum Undo {
         contact_id: String,
         change: ContactChange,
         hold: u64,
+        /// The route a route's change acted on: where its Undo, done,
+        /// sends focus (F15).
+        route: Option<(TransportIdentity, EndpointId)>,
     },
     /// Nothing to take back: a copy changes nothing here.
     None,
@@ -281,7 +336,12 @@ struct Open {
     undo: Undo,
     /// Where the action sent focus: for a conversation hide, the hidden
     /// row's place on the list, which the list no longer holds.
-    sent_focus: Option<FocusTarget>,
+    sent_focus: Option<Box<FocusTarget>>,
+    /// Its words as they were filled when it opened ([`Snackbar::said`]).
+    said: Option<crate::Said>,
+    /// The contact a snackbar with no Undo is about, shown on the card
+    /// pages as a contact's change is ([`Snackbar::contact`]).
+    contact: Option<String>,
 }
 
 /// An Undo raised and not answered yet: its result restores the state
@@ -315,9 +375,14 @@ pub(super) struct SwipeState {
     released: Released,
     /// Where the answer a card Undo takes back sent focus: where a
     /// refused Undo sends it again.
-    card_focus: Option<FocusTarget>,
+    card_focus: Option<Box<FocusTarget>>,
     /// A contact's Undo raised and not answered yet, by its hold.
     contact_awaiting: Option<(String, ContactChange, u64)>,
+    /// Where that Undo, done, sends focus when its change was a route's:
+    /// the restored row's Open conversation (F15).
+    // Boxed: a `FocusTarget` is 80 bytes, and the model is held by value
+    // across the awaits of every root loop.
+    contact_restore_focus: Option<Box<FocusTarget>>,
 }
 
 impl SwipeState {
@@ -742,8 +807,31 @@ impl UiModel {
             // The change stands, as the snackbar said; what its Undo
             // needed is let go, and focus goes where the change sent it.
             self.swipe.contact_awaiting = None;
+            self.swipe.contact_restore_focus = None;
             self.swipe.released.contacts.push(*hold);
             let focus = contact_closed_focus(contact_id, *change);
+            self.set_outcome(None, Some(focus), None);
+            return;
+        }
+        // A Remove from this contact the store refused changed nothing and
+        // opened no snackbar: focus as F33 gives it (identities design
+        // section 10, ux-designer's 0c787f2d4).
+        // A Move the store refused is the same (section 10, "A Move or a
+        // Remove from this contact that the store refuses"): nothing
+        // changed, no snackbar, not even `MoveRouteNotMoved`.
+        if let Intent::DeleteRoute {
+            contact_id,
+            peer,
+            endpoint,
+        }
+        | Intent::MoveRoute {
+            source: contact_id,
+            peer,
+            endpoint,
+            ..
+        } = intent
+        {
+            let focus = self.route_unchanged_focus(contact_id, peer, endpoint);
             self.set_outcome(None, Some(focus), None);
             return;
         }
@@ -795,7 +883,7 @@ impl UiModel {
                 // The answer stands, as the snackbar said; what its Undo
                 // needed is let go.
                 self.swipe.released.cards.push(row);
-                let focus = self.swipe.card_focus.take();
+                let focus = self.swipe.card_focus.take().map(|focus| *focus);
                 self.set_outcome(None, focus, None);
             }
         }
@@ -818,8 +906,9 @@ impl UiModel {
             },
             contact: match &open.undo {
                 Undo::Contact { contact_id, .. } => Some(contact_id.clone()),
-                _ => None,
+                _ => open.contact.clone(),
             },
+            said: open.said.clone(),
         })
     }
 
@@ -889,8 +978,16 @@ impl UiModel {
                 contact_id,
                 change,
                 hold,
+                route,
             } => {
                 self.swipe.contact_awaiting = Some((contact_id.clone(), change, hold));
+                self.swipe.contact_restore_focus = route.map(|(peer, endpoint)| {
+                    Box::new(FocusTarget::RouteOpen {
+                        contact_id: contact_id.clone(),
+                        peer,
+                        endpoint,
+                    })
+                });
                 Some(Intent::UndoContact {
                     contact_id,
                     change,
@@ -1020,7 +1117,7 @@ impl UiModel {
             return;
         }
         self.swipe.awaiting = None;
-        let sent = self.swipe.card_focus.take();
+        let sent = self.swipe.card_focus.take().map(|focus| *focus);
         self.set_outcome(Some(Announce::Restored), focus.or(sent), None);
     }
 
@@ -1046,10 +1143,14 @@ impl UiModel {
     /// pages, with the Undo the facade side holds what for (contact-cards
     /// design section 6.3). Announced, as section 8 says. Focus is the
     /// view's: a delete closes the page to the list.
+    /// A route's removal is [`UiModel::route_removed`], which knows the
+    /// route; here it opens the plain snackbar with no route to focus.
     pub fn contact_changed(&mut self, contact_id: String, change: ContactChange, hold: u64) {
         let confirms = match change {
             ContactChange::Deleted => Confirmation::ContactDeleted,
             ContactChange::PhotoRemoved => Confirmation::PhotoRemoved,
+            ContactChange::RouteRemoved => Confirmation::RouteRemoved { trusted: false },
+            ContactChange::RouteMoved => Confirmation::RouteMoved,
         };
         self.open(
             confirms,
@@ -1058,16 +1159,149 @@ impl UiModel {
                 contact_id,
                 change,
                 hold,
+                route: None,
             },
             None,
             None,
         );
     }
 
-    /// The facade side let go of the Undo it held as `hold`: a route the deleted
-    /// contact held came under another contact, and writing it back would
-    /// put one route under two (section 6.3). Its snackbar closes, as by
-    /// its timeout.
+    /// A route was removed from its contact (identities design section
+    /// 10), held for its Undo as `hold`: its snackbar opens on the card
+    /// pages, saying the peer is still trusted only when, as Remove ran,
+    /// the trust list was read, held the `PeerId`, and no change of its
+    /// trust was unfinished ([`UiModel::still_trusted`]); else the plain
+    /// `ConfirmRouteRemoved`, which says nothing of trust. Its words are
+    /// filled now. Focus goes to the next route row's Open conversation,
+    /// else the previous one's (F14): the contact always keeps one. Call
+    /// it before the contacts are read again, while the model still
+    /// holds the route's row in its place.
+    pub fn route_removed(
+        &mut self,
+        contact_id: String,
+        peer: TransportIdentity,
+        endpoint: EndpointId,
+        hold: u64,
+    ) {
+        let trusted = self.still_trusted(&peer);
+        let contact = self.contact(&contact_id);
+        let name = contact.map_or_else(String::new, |c| crate::labels::isolated(&c.name));
+        let text = match (
+            trusted,
+            self.identities
+                .naming_front(UiText::ConfirmRouteRemovedTrustedAs),
+        ) {
+            (true, Some(said)) => said,
+            (true, None) => crate::Said::of(UiText::ConfirmRouteRemovedTrusted),
+            (false, _) => crate::Said::of(UiText::ConfirmRouteRemoved),
+        };
+        let said = if trusted {
+            text.with("peer", crate::labels::short_peer(peer.as_str()))
+        } else {
+            text
+        }
+        .with("contact", name);
+        let focus = contact.and_then(|c| {
+            let at = c
+                .routes
+                .iter()
+                .position(|r| r.peer == peer && r.endpoint == endpoint)?;
+            let next = c
+                .routes
+                .get(at + 1)
+                .or_else(|| at.checked_sub(1).and_then(|i| c.routes.get(i)))?;
+            Some(FocusTarget::RouteOpen {
+                contact_id: contact_id.clone(),
+                peer: next.peer.clone(),
+                endpoint: next.endpoint.clone(),
+            })
+        });
+        self.open(
+            Confirmation::RouteRemoved { trusted },
+            None,
+            Undo::Contact {
+                contact_id,
+                change: ContactChange::RouteRemoved,
+                hold,
+                route: Some((peer, endpoint)),
+            },
+            focus,
+            None,
+        );
+        if let Some(open) = self.swipe.open.as_mut() {
+            open.said = Some(said);
+        }
+    }
+
+    /// A route was moved from the contact `source` to `target`
+    /// (contact-cards design section 6.3), held for its Undo as `hold`:
+    /// `ConfirmRouteMoved` opens on the card pages, naming `target` as it
+    /// is named now, with Undo. Focus goes to the target's page title
+    /// (identities design section 11, F20), which the view opens; the
+    /// Undo, done, sends it to the moved route's row on the source's page
+    /// (contact-cards design section 9).
+    pub fn route_moved(
+        &mut self,
+        source: String,
+        target: &str,
+        peer: TransportIdentity,
+        endpoint: EndpointId,
+        hold: u64,
+    ) {
+        let other = self
+            .contact(target)
+            .map_or_else(String::new, |c| crate::labels::isolated(&c.name));
+        let said = crate::Said::of(UiText::ConfirmRouteMoved).with("other", other);
+        self.open(
+            Confirmation::RouteMoved,
+            None,
+            Undo::Contact {
+                contact_id: source,
+                change: ContactChange::RouteMoved,
+                hold,
+                route: Some((peer, endpoint)),
+            },
+            Some(FocusTarget::ContactPage(target.to_owned())),
+            None,
+        );
+        if let Some(open) = self.swipe.open.as_mut() {
+            open.said = Some(said);
+        }
+    }
+
+    /// Move moved nothing: what its confirmation said no longer held when
+    /// it was pressed (identities design section 10). `MoveRouteNotMoved`
+    /// opens on the card pages with no Undo, since nothing moved, and is
+    /// announced; focus goes as F33 gives it, judged on the contacts as
+    /// they are now, so call it after they are read again
+    /// (`a_move_not_moved_shows_its_snackbar_on_the_card_pages_with_no_undo`).
+    pub fn route_not_moved(
+        &mut self,
+        source: &str,
+        peer: &TransportIdentity,
+        endpoint: &EndpointId,
+    ) {
+        let focus = self.route_unchanged_focus(source, peer, endpoint);
+        self.open(
+            Confirmation::RouteNotMoved,
+            None,
+            Undo::None,
+            Some(focus),
+            None,
+        );
+        if let Some(open) = self.swipe.open.as_mut() {
+            open.contact = Some(source.to_owned());
+        }
+    }
+
+    /// The facade side let go of the Undo it held as `hold`, since writing
+    /// it back would break a rule or lose a write: a route the deleted
+    /// contact held, or the route a Remove took, came under a contact,
+    /// which would put one route under two (contact-cards design section
+    /// 6.3, identities design section 10); a card on a moved route was
+    /// accepted, whose write no Move undo can tell apart. Its snackbar
+    /// closes, as by its timeout. An Accept's Undo that the store withholds
+    /// is answered as a failed `UndoCard` instead.
     pub fn contact_undo_withdrawn(&mut self, hold: u64) {
         let offered = self
             .swipe
@@ -1093,9 +1327,15 @@ impl UiModel {
             return;
         }
         self.swipe.contact_awaiting = None;
+        let route = self.swipe.contact_restore_focus.take().map(|focus| *focus);
         let focus = match change {
             ContactChange::Deleted => FocusTarget::Contact(contact_id.to_owned()),
             ContactChange::PhotoRemoved => FocusTarget::ContactRemovePhoto(contact_id.to_owned()),
+            // F15: the restored row's Open conversation; a Move's, the
+            // moved route's row on the source's page (cards section 9).
+            ContactChange::RouteRemoved | ContactChange::RouteMoved => {
+                route.unwrap_or(FocusTarget::CardsTitle)
+            }
         };
         self.set_outcome(Some(Announce::Restored), Some(focus), None);
     }
@@ -1125,7 +1365,9 @@ impl UiModel {
             confirms,
             conversation,
             undo,
-            sent_focus: focus.clone(),
+            sent_focus: focus.clone().map(Box::new),
+            said: None,
+            contact: None,
         });
         self.set_outcome(Some(Announce::Confirmed(confirms)), focus, moves_from);
     }
@@ -1208,7 +1450,7 @@ impl UiModel {
                 if self.conversations().iter().any(|row| &row.key == c) {
                     Some(FocusTarget::Conversation(c.clone()))
                 } else {
-                    open.sent_focus.clone()
+                    open.sent_focus.as_deref().cloned()
                 }
             }
             Undo::Unhide { items, .. } => items.first().and_then(|k| about(*k)),
@@ -1218,7 +1460,7 @@ impl UiModel {
                 if self.cards.shows(*row) {
                     Some(FocusTarget::Proposal(*row))
                 } else {
-                    open.sent_focus.clone()
+                    open.sent_focus.as_deref().cloned()
                 }
             }
             Undo::Contact {
@@ -1321,10 +1563,13 @@ impl UiModel {
 
 /// Where focus goes once a contact's change stands and its Undo is gone:
 /// the Contacts list after a delete (the focus table's "contact deleted"),
-/// the contact page's title after a photo removal, its Remove photo gone.
+/// the contact page's title after a photo removal, its Remove photo gone,
+/// and the title of the card page shown after a route's removal or Move
+/// (F16).
 fn contact_closed_focus(contact_id: &str, change: ContactChange) -> FocusTarget {
     match change {
         ContactChange::Deleted => FocusTarget::Contacts,
         ContactChange::PhotoRemoved => FocusTarget::ContactPage(contact_id.to_owned()),
+        ContactChange::RouteRemoved | ContactChange::RouteMoved => FocusTarget::CardsTitle,
     }
 }

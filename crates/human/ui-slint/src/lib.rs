@@ -1075,6 +1075,12 @@ struct Handles<K> {
     next: i32,
 }
 
+impl<K: Ord + Clone> Default for Handles<K> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl<K: Ord + Clone> Handles<K> {
     const fn new() -> Self {
         Self {
@@ -2619,7 +2625,8 @@ impl View {
     /// conversation selected in it is rendered, and a render's "viewed" is
     /// resolved against the focus and conversation of that moment.
     pub fn take_events(&mut self, model: &UiModel) -> Vec<ViewEvent> {
-        let mut out = Vec::new();
+        // A contact page a render opened asks for its trust read first.
+        let mut out: Vec<ViewEvent> = self.take_trust_read().into_iter().collect();
         // A conversation a Join opened is queued before anything is
         // judged against what is on screen.
         self.channel_open(model);
@@ -3067,6 +3074,8 @@ impl View {
                 .into_iter()
                 .map(ViewEvent::Intent),
         );
+        // A contact page opened by this input.
+        out.extend(self.take_trust_read());
         self.selection_unrendered = true;
         if opens && leaving {
             out.push(ViewEvent::Trust(TrustInput::Cancel));
@@ -4218,7 +4227,7 @@ impl View {
             window.set_snack_on_cards(s.contact.is_some());
             window.set_snack_on_list(s.conversation.is_none() && s.contact.is_none());
             window.set_snack_id(i32::try_from(s.id).unwrap_or(i32::MAX));
-            window.set_snack_text(swipe::confirmation_text(s.confirms).into());
+            window.set_snack_text(swipe::confirmation_text(s.confirms, s.said.as_ref()).into());
             window.set_snack_undo(s.undo);
         }
         self.shared.borrow_mut().snack = up;
@@ -4325,7 +4334,14 @@ impl View {
                 focus_moved = self.focus_on(focus);
             }
             outcome.announce.map(|announce| match announce {
-                Announce::Confirmed(confirms) => swipe::confirmation_text(confirms).to_owned(),
+                // The snackbar that opened with it: its words, filled.
+                Announce::Confirmed(confirms) => swipe::confirmation_text(
+                    confirms,
+                    snack
+                        .as_ref()
+                        .filter(|s| s.confirms == confirms)
+                        .and_then(|s| s.said.as_ref()),
+                ),
                 Announce::Restored => placeholder_en::text(UiText::ActionUndone).to_owned(),
             })
         });
@@ -4475,7 +4491,10 @@ impl View {
             FocusTarget::Contacts
             | FocusTarget::Contact(_)
             | FocusTarget::ContactPage(_)
-            | FocusTarget::ContactRemovePhoto(_) => self.contact_focus(focus),
+            | FocusTarget::ContactRemovePhoto(_)
+            | FocusTarget::RouteOpen { .. }
+            | FocusTarget::RouteMenu { .. }
+            | FocusTarget::CardsTitle => self.contact_focus(focus),
         };
         let Some(target) = target else {
             return false;
@@ -4483,13 +4502,23 @@ impl View {
         // Once the rows it names exist: a restored row is drawn by this
         // render, and its controls are made after it. The card pages'
         // lists are replaced whole, so a contact's row is a control made
-        // by this render, which misses a first request.
+        // by this render, which misses a first request. A route row is
+        // updated in place, but a restored one is made by this render, and
+        // on the desktop's event loop both bumps passed before it was:
+        // its control is asked until focus moves (F15, desktop-e2e
+        // `moving.rs`, measured).
         if matches!(
+            focus,
+            FocusTarget::RouteOpen { .. } | FocusTarget::RouteMenu { .. }
+        ) {
+            self.focus_new_control(target, true);
+        } else if matches!(
             focus,
             FocusTarget::Contacts
                 | FocusTarget::Contact(_)
                 | FocusTarget::ContactPage(_)
                 | FocusTarget::ContactRemovePhoto(_)
+                | FocusTarget::CardsTitle
         ) {
             self.focus_key_after_draw(target);
         } else {
@@ -6178,7 +6207,8 @@ fn action_text(intent: &Intent) -> Option<&'static str> {
         | Intent::RenameContact { .. }
         | Intent::SetContactPhoto { .. }
         | Intent::DeleteContact { .. }
-        | Intent::DeleteRoute { .. } => return None,
+        | Intent::DeleteRoute { .. }
+        | Intent::MoveRoute { .. } => return None,
     };
     Some(placeholder_en::text(text))
 }

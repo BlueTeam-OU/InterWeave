@@ -19,8 +19,8 @@ use interweave_transport_api::{ChannelId, EndpointId};
 
 use crate::facade::CANCELLED_CAP;
 use crate::protocol::{
-    AddAct, AddTold, CardSaved, Command, Crossing, Failure, IdentityAct, IdentityTold, Update,
-    WindowCommand,
+    AddAct, AddTold, CardSaved, Command, Crossing, Failure, IdentityAct, IdentityTold, RouteMove,
+    Update, WindowCommand,
 };
 
 /// A view as the root drives it: show the model, then hand back what the
@@ -2048,6 +2048,44 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
         self.model.set_rows_not_shown(self.hidden_rows());
     }
 
+    /// A contact's change, its Undo and what became of it: the snackbar
+    /// and focus of the card pages.
+    fn contact_update(&mut self, update: Update) {
+        match update {
+            Update::ContactChanged {
+                contact_id,
+                change,
+                hold,
+            } => self.model.contact_changed(contact_id, change, hold),
+            Update::RouteRemoved {
+                contact_id,
+                peer,
+                endpoint,
+                hold,
+            } => self.model.route_removed(contact_id, peer, endpoint, hold),
+            Update::RouteMoved {
+                source,
+                target,
+                peer,
+                endpoint,
+                hold,
+                ..
+            } => self
+                .model
+                .route_moved(source, &target, peer, endpoint, hold),
+            Update::RouteNotMoved {
+                source,
+                peer,
+                endpoint,
+            } => self.model.route_not_moved(&source, &peer, &endpoint),
+            Update::ContactRestored { contact_id, change } => {
+                self.model.contact_restored(&contact_id, change);
+            }
+            Update::ContactUndoWithdrawn(hold) => self.model.contact_undo_withdrawn(hold),
+            _ => {}
+        }
+    }
+
     fn apply_update(&mut self, update: Update) {
         match update {
             Update::Started(start) => self.started(*start),
@@ -2084,15 +2122,12 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
             Update::ProposalNotRestored(row) => self.model.card_not_restored(row),
             Update::CardsNotRead(why) => self.problem(Problem::CardsNotRead(why)),
             Update::ShareNotRecorded(why) => self.problem(Problem::ShareNotRecorded(why)),
-            Update::ContactChanged {
-                contact_id,
-                change,
-                hold,
-            } => self.model.contact_changed(contact_id, change, hold),
-            Update::ContactRestored { contact_id, change } => {
-                self.model.contact_restored(&contact_id, change);
-            }
-            Update::ContactUndoWithdrawn(hold) => self.model.contact_undo_withdrawn(hold),
+            update @ (Update::ContactChanged { .. }
+            | Update::RouteRemoved { .. }
+            | Update::RouteMoved { .. }
+            | Update::RouteNotMoved { .. }
+            | Update::ContactRestored { .. }
+            | Update::ContactUndoWithdrawn(_)) => self.contact_update(update),
             Update::CardUndosWithdrawn => self.model.card_undos_withdrawn(),
             Update::IdentityShown(identity) => self.model.identity_shown(identity),
             Update::OwnPhotoPrepared { seq, photo } => self.model.own_photo_prepared(seq, photo),
@@ -2229,6 +2264,26 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
                         contact_id: contact_id.clone(),
                         change: *change,
                         hold: *hold,
+                    }),
+                    // A Remove from this contact the store refused: no
+                    // snackbar, focus as F33 (identities design section
+                    // 10, ux-designer's 0c787f2d4).
+                    Command::DeleteRoute {
+                        contact_id,
+                        peer,
+                        endpoint,
+                    } => Some(Intent::DeleteRoute {
+                        contact_id: contact_id.clone(),
+                        peer: peer.clone(),
+                        endpoint: endpoint.clone(),
+                    }),
+                    // A Move the store refused, the same (section 10).
+                    Command::MoveRoute(mv) => Some(Intent::MoveRoute {
+                        source: mv.source.clone(),
+                        peer: mv.peer.clone(),
+                        endpoint: mv.endpoint.clone(),
+                        target: mv.target.clone(),
+                        said_last: mv.said_last,
                     }),
                     _ => None,
                 };
@@ -2785,6 +2840,19 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
                 peer,
                 endpoint,
             },
+            Intent::MoveRoute {
+                source,
+                peer,
+                endpoint,
+                target,
+                said_last,
+            } => Command::MoveRoute(Box::new(RouteMove {
+                source,
+                peer,
+                endpoint,
+                target,
+                said_last,
+            })),
         };
         if !self.in_flight.insert(InFlight::of(&command)) {
             return None;

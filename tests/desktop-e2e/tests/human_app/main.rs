@@ -34,6 +34,7 @@ mod identities;
 mod kept_disable;
 mod lifecycle;
 mod migrated;
+mod moving;
 mod opening;
 mod package;
 mod reading;

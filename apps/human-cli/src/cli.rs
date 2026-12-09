@@ -59,6 +59,8 @@ usage:
   interweave-human --profile <name> contacts photo <contact> <file>|--none
   interweave-human --profile <name> contacts delete <contact>
   interweave-human --profile <name> contacts route delete <contact> <peer>/<endpoint>
+  interweave-human --profile <name> contacts route move <contact> <peer>/<endpoint> <to>
+                   [--json]
   interweave-human --profile <name> peers [--json]
   interweave-human --profile <name> peers add|remove <address>
   interweave-human --profile <name> peers add -|--file <file>
@@ -378,6 +380,18 @@ pub(crate) enum Verb {
         peer: TransportIdentity,
         /// The route's `EndpointId`.
         endpoint: EndpointId,
+    },
+    /// Move one route of a contact to another contact, at once; the
+    /// source goes when the route was its last.
+    RouteMove {
+        /// The contact the route is under.
+        contact: String,
+        /// The route's `PeerId`.
+        peer: TransportIdentity,
+        /// The route's `EndpointId`.
+        endpoint: EndpointId,
+        /// The contact it moves to.
+        to: String,
     },
     /// The bootstrap addresses: authored and added (ADR-0062).
     PeersList,
@@ -764,17 +778,7 @@ pub(crate) fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Command, 
         ["peers", "add", address] => (Verb::PeerAdd((*address).to_owned()), false),
         ["peers", "remove", address] => (Verb::PeerRemove((*address).to_owned()), false),
         ["contacts", "delete", id] => (Verb::ContactDelete((*id).to_owned()), false),
-        ["contacts", "route", "delete", id, route] => {
-            let (peer, endpoint) = route_of(route)?;
-            (
-                Verb::RouteDelete {
-                    contact: (*id).to_owned(),
-                    peer,
-                    endpoint,
-                },
-                false,
-            )
-        }
+        ["contacts", "route", rest @ ..] => route_verb(rest)?,
         ["contacts", "photo", id, file] => (
             Verb::ContactPhoto((*id).to_owned(), PhotoArg::File((*file).into())),
             false,
@@ -858,6 +862,37 @@ fn photo_of(flags: &mut Flags) -> Result<PhotoArg, String> {
         (Some(file), false) => Ok(PhotoArg::File(file.into())),
         (None, true) => Ok(PhotoArg::Remove),
         (None, false) => Ok(PhotoArg::Keep),
+    }
+}
+
+/// `contacts route delete <contact> <route>` and `contacts route move
+/// <contact> <route> <to>`, and whether each takes `--json`.
+fn route_verb(words: &[&str]) -> Result<(Verb, bool), String> {
+    match words {
+        ["delete", id, route] => {
+            let (peer, endpoint) = route_of(route)?;
+            Ok((
+                Verb::RouteDelete {
+                    contact: (*id).to_owned(),
+                    peer,
+                    endpoint,
+                },
+                false,
+            ))
+        }
+        ["move", id, route, to] => {
+            let (peer, endpoint) = route_of(route)?;
+            Ok((
+                Verb::RouteMove {
+                    contact: (*id).to_owned(),
+                    peer,
+                    endpoint,
+                    to: (*to).to_owned(),
+                },
+                true,
+            ))
+        }
+        _ => Err("an unknown command (see --help)".to_owned()),
     }
 }
 
@@ -999,6 +1034,24 @@ mod tests {
             Ok(Command::Run { verb, .. }) => verb,
             other => panic!("{args:?}: {other:?}"),
         }
+    }
+
+    /// `contacts route move` parses, with and without `--json`; `contacts
+    /// route delete` takes no `--json`, and a move names its target.
+    #[test]
+    fn a_route_move_takes_json_and_a_route_delete_does_not() {
+        let c = format!("{PEER}/{}", endpoint_id("human").as_str());
+        let args = |extra: &[&str]| {
+            ["--profile", "p", "contacts", "route"]
+                .iter()
+                .chain(extra)
+                .map(|s| (*s).to_owned())
+                .collect::<Vec<_>>()
+        };
+        assert!(parse(args(&["move", "c1", &c, "c2"])).is_ok());
+        assert!(parse(args(&["move", "c1", &c, "c2", "--json"])).is_ok());
+        assert!(parse(args(&["delete", "c1", &c, "--json"])).is_err());
+        assert!(parse(args(&["move", "c1", &c])).is_err(), "no target");
     }
 
     #[test]
@@ -1176,6 +1229,7 @@ mod tests {
             "contacts photo",
             "contacts delete",
             "contacts route delete",
+            "contacts route move",
             "peers add|remove",
             "peers add -|--file",
             "peers state",
