@@ -158,6 +158,10 @@ pub struct App<S: Surface, O: Opener> {
     /// binary's stderr is read as the client's log by
     /// `tests/desktop-e2e/tests/human_app/content_free_logs.rs`.
     log: fn(&str),
+    /// TEST BUILDS ONLY: the Move dialog's last moment told the facade
+    /// (`src/move_race.rs`).
+    #[cfg(any(test, feature = "test-hooks"))]
+    move_seen: Option<(u64, bool)>,
 }
 
 impl<S: Surface, O: Opener> App<S, O> {
@@ -187,6 +191,8 @@ impl<S: Surface, O: Opener> App<S, O> {
             started: std::time::Instant::now(),
             turned: false,
             log: |line| eprintln!("human-desktop: {line}"),
+            #[cfg(any(test, feature = "test-hooks"))]
+            move_seen: None,
         }
     }
 
@@ -335,6 +341,19 @@ impl<S: Surface, O: Opener> App<S, O> {
                 log("the transport side has stopped");
                 stopped = true;
             }
+        }
+        // TEST BUILDS ONLY: where the front's Move dialog stands now, told
+        // once per dialog and stage, after the turn's commands, so the
+        // race acts on what the dialog shows (src/move_race.rs).
+        #[cfg(any(test, feature = "test-hooks"))]
+        if let Some(front) = front.clone()
+            && !stopped
+            && let Some(moment) =
+                crate::move_race::moment_to_send(self.side.model(), &mut self.move_seen)
+            && !facade.race_move(front, moment)
+        {
+            log("the transport side has stopped");
+            stopped = true;
         }
         // What the turn just made of the person's presses, stamped as it
         // is taken: the press was this pump's.

@@ -21,8 +21,9 @@ use std::rc::Rc;
 use interweave_human_ui_model::{
     AcceptLine, AddFrom, AddIntent, AddValues, Avatar, AvatarHue, CardAnswer, ContactView,
     ContactsState, ConversationKey, FocusTarget, IdentityIntent, IdentityKey, Intent, KeyProblem,
-    KeyStep, OwnPhotoStep, Photo, PhotoChange, PhotoEdit, PhotoState, ProposalItem, ProposalNote,
-    RowId, UiModel, UiText, ViewEvent, fill, isolated, name_problem, placeholder_en, short_peer,
+    KeyStep, MoveInput, OwnPhotoStep, Photo, PhotoChange, PhotoEdit, PhotoState, ProposalItem,
+    ProposalNote, RowId, UiModel, UiText, ViewEvent, fill, isolated, name_problem, placeholder_en,
+    short_peer,
 };
 
 use interweave_transport_api::EndpointId;
@@ -99,6 +100,9 @@ pub(crate) enum CardsInput {
     RouteOpen(i32),
     /// A route menu's Remove from this contact, by the row's place.
     RouteRemove(i32),
+    /// A route menu's Move to another contact, by the row's place: the
+    /// model's picker opens on the route as drawn.
+    RouteMove(i32),
 }
 
 /// One opening of the photo picker, minted by the editor before the
@@ -225,6 +229,31 @@ pub(crate) fn wire(window: &AppWindow, shared: &Rc<RefCell<Shared>>) {
     window.on_route_open(move |at| enqueue(&s, Input::Cards(CardsInput::RouteOpen(at))));
     let s = Rc::clone(shared);
     window.on_route_remove(move |at| enqueue(&s, Input::Cards(CardsInput::RouteRemove(at))));
+    let s = Rc::clone(shared);
+    window.on_route_move(move |at| enqueue(&s, Input::Cards(CardsInput::RouteMove(at))));
+    // Move's dialog: each press names the dialog it was made on, which
+    // the model judges against the one it holds.
+    let dialog = |id: i32| u64::try_from(id).unwrap_or(u64::MAX);
+    let s = Rc::clone(shared);
+    window.on_move_choose(move |id, row| {
+        if let Ok(row) = usize::try_from(row) {
+            enqueue(
+                &s,
+                Input::Move(MoveInput::Choose {
+                    dialog: dialog(id),
+                    row,
+                }),
+            );
+        }
+    });
+    let s = Rc::clone(shared);
+    window.on_move_cancel(move |id| {
+        enqueue(&s, Input::Move(MoveInput::Cancel { dialog: dialog(id) }));
+    });
+    let s = Rc::clone(shared);
+    window.on_move_confirm(move |id| {
+        enqueue(&s, Input::Move(MoveInput::Move { dialog: dialog(id) }));
+    });
     // Unsaved, as Save would write it: names trimmed, an empty surname
     // none, and the photo as the model judges it (design 5.2).
     let s = Rc::clone(shared);
@@ -767,12 +796,31 @@ pub(crate) struct CardScreens {
     /// control whatever rows come or go before it.
     route_handles: crate::Handles<(interweave_transport_api::TransportIdentity, EndpointId)>,
     /// What the route rows said beyond the contact as last drawn -- each
-    /// row's trust word and menu, and the trust line -- so the rows are
-    /// updated only when it changes.
+    /// row's trust word and menu, and the trust line -- so a render that
+    /// finds it and the contact as drawn leaves the rows as they are.
     routes_said: Option<RoutesSaid>,
     /// The contact whose page opened since the last take: its route rows
     /// ask for the trust set's read (identities design section 5.1).
     trust_read_owed: Option<String>,
+    /// The contact page shown was opened by a Move or its Undo: its Back
+    /// goes to the Contacts list, since the page it came from may be gone
+    /// (contact-cards design section 6.3).
+    landed: Option<Landed>,
+    /// The last outcome a Move's landing or its Undo was followed for.
+    move_followed: Option<u64>,
+    /// Move's dialog as last drawn: its id and whether it was the
+    /// confirmation, so its first focus is asked once per stage.
+    move_shown: Option<(u64, bool)>,
+}
+
+/// Which page a Move or its Undo opened.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Landed {
+    /// The moved-to contact's, after a Move: focus goes to its title
+    /// (identities design F20).
+    Target(String),
+    /// The source's, after the Move's Undo.
+    Source,
 }
 
 /// What a contact page's route rows say beyond the contact itself.
@@ -1029,6 +1077,9 @@ impl View {
                         .collect();
                 }
             }
+            // Handed to the model as Move's own input, before this
+            // (`View::route_move_event`).
+            CardsInput::RouteMove(_) => {}
             CardsInput::CopyAlias => self.copy_alias(),
             CardsInput::OpenCardFromShare => {
                 let raised = self.take_cards(model, CardsInput::Open(Opened::OwnCard));
@@ -1064,6 +1115,14 @@ impl View {
                 if page == CardsPage::OwnCard && model.own_photo().is_some() {
                     return vec![Intent::ForgetOwnPhoto];
                 }
+            }
+            // The page a Move or its Undo opened: Back to the Contacts list
+            // (contact-cards design section 6.3).
+            CardsInput::Close
+                if self.cards.landed.is_some() && self.cards.page == Some(CardsPage::Contact) =>
+            {
+                self.cards.landed = None;
+                return self.take_cards(model, CardsInput::Open(Opened::Contacts));
             }
             input @ (CardsInput::Close | CardsInput::CloseOnward) => {
                 let onward = matches!(input, CardsInput::CloseOnward);
@@ -1438,6 +1497,7 @@ impl View {
         self.cards.contact_drawn = None;
         self.cards.routes_said = None;
         self.cards.trust_read_owed = self.cards.contact.clone();
+        self.cards.landed = None;
         window.set_route_menu(-1);
         self.cards.contact_error.clear();
         window.set_cards_page(CardsPage::Contact);
@@ -1466,6 +1526,7 @@ impl View {
         self.page = crate::Page::Conversation;
         self.cards.page = None;
         self.cards.contact = None;
+        self.cards.landed = None;
         window.set_cards_page(CardsPage::None);
         window.set_contact_confirming_delete(false);
         window.set_route_menu(-1);
@@ -1492,9 +1553,16 @@ impl View {
                 .then(|| drawn.contacts.iter().find(|(_, c)| *c == id))
                 .flatten()
                 .map(|(h, _)| format!("contact:{h}")),
+            // The page a Move landed on: its title (F20).
             FocusTarget::ContactPage(id) => (page == Some(CardsPage::Contact)
                 && self.cards.contact.as_ref() == Some(id))
-            .then(|| "close-cards".to_owned()),
+            .then(|| {
+                if matches!(&self.cards.landed, Some(Landed::Target(t)) if t == id) {
+                    CARDS_TITLE_FOCUS.to_owned()
+                } else {
+                    "close-cards".to_owned()
+                }
+            }),
             FocusTarget::ContactRemovePhoto(id) => (page == Some(CardsPage::Contact)
                 && self.cards.contact.as_ref() == Some(id))
             .then(|| "contact-remove-photo".to_owned()),
@@ -2786,11 +2854,12 @@ impl View {
     /// `PeerId`, fingerprint and sharing lines, its trust in words while
     /// the trust set is known, Open conversation, and its menu button when
     /// the menu holds an item; the trust line above the rows once the set
-    /// is unread. Updated only when the contact or what the rows say
-    /// changed, and then by route, in place.
+    /// is unread. A render that finds the contact and what the rows say as
+    /// drawn leaves them; else they are updated by route, in place.
     fn render_routes(&mut self, model: &UiModel, window: &AppWindow, contact: &ContactView) {
         window.set_open_conversation_label(text(UiText::OpenConversation).into());
         window.set_remove_route_label(text(UiText::RemoveRoute).into());
+        window.set_move_route_label(text(UiText::MoveRoute).into());
         let said = RoutesSaid {
             rows: contact
                 .routes
@@ -2864,10 +2933,12 @@ impl View {
                 }
             })
             .collect();
-        // A menu open on a row whose menu is now empty, or on a row gone,
-        // closes.
-        let open = usize::try_from(window.get_route_menu()).ok();
-        if open.is_some_and(|i| routes.get(i).is_none_or(|r| !r.menu)) {
+        // A menu open on a route whose menu is now empty, or on a route
+        // gone, closes; one on a route still drawn stays on it, whatever
+        // rows came or went before it (the menu is keyed by the route's
+        // handle: `the_open_route_menu_stays_on_its_route_when_a_row_comes_before_it`).
+        let open = window.get_route_menu();
+        if open >= 0 && !routes.iter().any(|r| r.handle == open && r.menu) {
             window.set_route_menu(-1);
         }
         // By route, in place: a row set again in a new list is a control
@@ -3065,6 +3136,195 @@ impl View {
         };
         window.set_details_card(details.into());
     }
+}
+
+/// Move's picker and confirmation, and where a Move and its Undo land
+/// (identities design sections 10 and 11, contact-cards design section
+/// 6.3 and section 9).
+impl View {
+    /// Move chosen in the menu of the route row drawn at `at`: the model's
+    /// own input for the route, while the contact page shows it.
+    pub(crate) fn route_move_event(&self, at: i32) -> Option<ViewEvent> {
+        let source = self.cards.contact.clone()?;
+        let (peer, endpoint) = usize::try_from(at)
+            .ok()
+            .and_then(|i| self.cards.routes_drawn.get(i))?
+            .clone();
+        Some(ViewEvent::Move(MoveInput::Open {
+            source,
+            peer,
+            endpoint,
+        }))
+    }
+
+    /// A Move done opens the moved-to contact's page, focus on its title
+    /// (F20); its Undo, done, the source's page, focus on the moved
+    /// route's row (cards section 9); either page's Back goes to the
+    /// Contacts list, since the page before may be gone. Called before
+    /// the card pages are drawn and before the outcome places focus,
+    /// once per outcome, while a card page shows.
+    pub(crate) fn follow_move(&mut self, model: &UiModel) {
+        let Some(outcome) = model.outcome() else {
+            return;
+        };
+        if self.cards.move_followed == Some(outcome.id) || self.page != crate::Page::Cards {
+            return;
+        }
+        self.cards.move_followed = Some(outcome.id);
+        let moved = model
+            .snackbar()
+            .is_some_and(|s| s.confirms == interweave_human_ui_model::Confirmation::RouteMoved);
+        let window = self.window.clone_strong();
+        match &outcome.focus {
+            Some(FocusTarget::ContactPage(target))
+                if moved && outcome.announce.is_some() && model.contact(target).is_some() =>
+            {
+                self.open_contact(&window, target.clone());
+                self.cards.landed = Some(Landed::Target(target.clone()));
+            }
+            Some(FocusTarget::RouteOpen { contact_id, .. })
+                if outcome.announce == Some(interweave_human_ui_model::Announce::Restored)
+                    && self.cards.contact.as_ref() != Some(contact_id)
+                    && model.contact(contact_id).is_some() =>
+            {
+                self.open_contact(&window, contact_id.clone());
+                self.cards.landed = Some(Landed::Source);
+            }
+            _ => {}
+        }
+    }
+
+    /// Move's dialog as the model holds it: its rows as the Contacts list
+    /// draws them, `ContactRoutes` under a title from two routes, and the
+    /// confirmation's words. Focus goes to the picker's first row as it
+    /// opens (cards section 9 item 1) and to the confirmation's Cancel as
+    /// it shows; the picker's title and `MoveRouteNoneSameDevice` are said
+    /// as it opens (identities design section 10). Returns what to say.
+    pub(crate) fn render_move(&mut self, model: &UiModel) -> Option<String> {
+        let window = self.window.clone_strong();
+        let Some(dialog) = model.move_dialog() else {
+            if self.cards.move_shown.take().is_some() {
+                window.set_move_dialog(crate::generated::MoveDialogShown::default());
+            }
+            return None;
+        };
+        let stage = (dialog.id, dialog.confirmation.is_some());
+        let id = i32::try_from(dialog.id).unwrap_or(i32::MAX);
+        // The rows are the snapshot the picker opened with, avatars
+        // included: once this dialog is drawn, each row keeps the photo it
+        // was drawn with, since a photo read live (a contact deleted, its
+        // photo changed, a read landing) would set the rows anew and drop
+        // a focused row's focus
+        // (`a_picker_row_keeps_its_photo_and_focus_when_the_contact_changes`).
+        let drawn = window.get_move_dialog();
+        let kept = (drawn.open && drawn.id == id).then_some(drawn.rows);
+        let mut live = HashSet::new();
+        let rows: Vec<crate::generated::MoveRowShown> = dialog
+            .rows
+            .iter()
+            .enumerate()
+            .map(|(i, row)| {
+                let (has_photo, photo) =
+                    if let Some(was) = kept.as_ref().and_then(|rows| rows.row_data(i)) {
+                        (was.has_photo, was.photo)
+                    } else {
+                        let photo = self.photo_image(model, &row.contact, &mut live);
+                        (photo.is_some(), photo.unwrap_or_else(no_photo))
+                    };
+                crate::generated::MoveRowShown {
+                    title: row.title.as_str().into(),
+                    routes: if row.routes >= 2 {
+                        fill(
+                            text(UiText::ContactRoutes),
+                            &[("n", &row.routes.to_string())],
+                        )
+                        .into()
+                    } else {
+                        SharedString::new()
+                    },
+                    letters: initials(&row.contact.name).into(),
+                    hue: contact_hue(&row.contact),
+                    has_photo,
+                    photo,
+                }
+            })
+            .collect();
+        let note = if dialog.left_out {
+            text(UiText::MoveRouteNoneSameDevice)
+        } else {
+            ""
+        };
+        let confirmation = dialog.confirmation.as_ref();
+        let shown = crate::generated::MoveDialogShown {
+            open: true,
+            id,
+            picker: confirmation.is_none(),
+            title: text(UiText::MoveRoutePickerTitle).into(),
+            note: note.into(),
+            rows: ModelRc::new(VecModel::from(rows)),
+            sentence: confirmation
+                .map(|c| c.sentence.english())
+                .unwrap_or_default()
+                .into(),
+            last: confirmation
+                .and_then(|c| c.last.as_ref())
+                .map(interweave_human_ui_model::Said::english)
+                .unwrap_or_default()
+                .into(),
+            peer_label: text(UiText::DetailsPeerId).into(),
+            peer: dialog.full_peer().into(),
+            move_label: text(UiText::Move).into(),
+            pressed: confirmation.is_some_and(|c| c.pressed),
+            cancel: text(UiText::Cancel).into(),
+        };
+        if !same_move_dialog(&window.get_move_dialog(), &shown) {
+            window.set_move_dialog(shown);
+        }
+        if self.cards.move_shown == Some(stage) {
+            return None;
+        }
+        self.cards.move_shown = Some(stage);
+        if stage.1 {
+            self.focus_new_control("move-cancel".to_owned(), true);
+            None
+        } else {
+            self.focus_new_control("move-row:0".to_owned(), true);
+            Some(if note.is_empty() {
+                text(UiText::MoveRoutePickerTitle).to_owned()
+            } else {
+                fill(
+                    text(UiText::AnnounceBoth),
+                    &[
+                        ("first", text(UiText::MoveRoutePickerTitle)),
+                        ("rest", note),
+                    ],
+                )
+            })
+        }
+    }
+}
+
+/// Whether two drawings of Move's dialog show the same: set again, the
+/// rows would be made anew and a focused row would lose its focus.
+fn same_move_dialog(
+    a: &crate::generated::MoveDialogShown,
+    b: &crate::generated::MoveDialogShown,
+) -> bool {
+    a.open == b.open
+        && a.id == b.id
+        && a.picker == b.picker
+        && a.note == b.note
+        && a.sentence == b.sentence
+        && a.last == b.last
+        && a.pressed == b.pressed
+        && a.peer == b.peer
+        && a.rows.row_count() == b.rows.row_count()
+        && a.rows.iter().zip(b.rows.iter()).all(|(x, y)| {
+            x.title == y.title
+                && x.routes == y.routes
+                && x.has_photo == y.has_photo
+                && x.letters == y.letters
+        })
 }
 
 /// A route as the contact page names it: the short `PeerId` and the route

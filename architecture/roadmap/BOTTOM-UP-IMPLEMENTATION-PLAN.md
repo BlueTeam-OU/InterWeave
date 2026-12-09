@@ -9240,7 +9240,9 @@ through its `human-client-ui.md` §13 bullet.
   control in the view on the desktop, and Move in the store, the
   model, the facade and the command line. Move in the window stands
   as not built, and nothing of either was run on Android; the note of
-  2026-12-08 below.)
+  2026-12-08 below. Move in the desktop's window was built after it,
+  with its picker and its confirmation; on Android it stood as not
+  built; the note of 2026-12-09 below.)
 - Rename of an identity, on every surface.
   (Overtaken on the command line by #841, on `main` at 70e15d6ce:
   `identities rename` names its identity and writes its alias, then
@@ -10585,7 +10587,8 @@ pull request held no comment when this note was read.
   `a_route_rows_menu_holds_remove_only_with_two_routes_and_is_absent_when_empty`
   and `the_route_menu_closes_on_escape_with_focus_on_its_button`). The
   menu's Move is off on every row, and no button of the view sends the
-  model's Move.
+  model's Move. (Overtaken: the menu's Move opens the picker; the note
+  of 2026-12-09 below.)
 - **The command line.** `contacts route move <contact>
   <peer>/<endpoint> <to> [--json]` moves at once, with no `--confirm`.
   It prints that the source contact was deleted when the route was its
@@ -10609,12 +10612,17 @@ pull request held no comment when this note was read.
   change (`INTERWEAVE_TEST_MOVE_RACE`, the identities design's acceptance
   list) is named by no file under `apps/`, `crates/` or `tests/`. Both are
   rust-ui-dev-02's next pull request (their j239 and j244).
+  (Overtaken on the desktop: the picker, the confirmation and the hook
+  were built after this note; on Android each stood as not built; the
+  note of 2026-12-09 below.)
 - **Copy PeerId in Move's confirmation.** The confirmation shows the
   full PeerId (contact-cards design 6.3) and comes with the window's
   Move. Its Copy PeerId is built there if the clipboard path serves
   it; otherwise it stands beside the route row's expansion with Copy
   PeerId, which this pull request does not build either. Whether
   either is carried past this stage's close is the owner's to say.
+  (The window's Move came without it: the confirmation shows the full
+  PeerId and holds no Copy PeerId; the note of 2026-12-09 below.)
 - **The same-name mark on the Contacts row and the contact page's
   title.** §13 keeps its same-name bullet in force for both, and the
   design gives the page title the mark its row has (ux-designer's
@@ -10648,6 +10656,104 @@ With this note, of "Move of a route between two contacts with the
 route-delete control in the view" the route-delete control is built on
 the desktop and Move is built for the command line; exit gate (a)
 still waits on the window's Move and on Android for both.
+(Overtaken for the window's Move on the desktop; the gate waited on
+Android for both still; the note of 2026-12-09 below.)
+
+**2026-12-09, Move is built in the desktop's window.** rust-ui-dev-02's
+j225 branch (`develop-qzapp/rust-ui-dev-02/feat/j225-window-move`, read
+at f8794cb1c, which folds `main` at 940f31869; no pull request as this
+note was written) overtakes the note of 2026-12-08's "Move in the
+window" line for the desktop, and with it the desktop's part of the
+census's "Move of a route between two contacts" line (the note of
+2026-12-02). Read by this note's writer in the tree at that head;
+nothing was run for it, and no review of the head had been posted.
+
+- **The model.** The route menu's Move is offered while another
+  contact of the identity in front holds no route of the row's PeerId
+  (`move_is_offered_only_while_another_contact_holds_no_route_of_the_peer`).
+  It opens a picker that lists those contacts in the list's order
+  (`the_picker_lists_the_contacts_holding_no_route_of_that_peer_in_the_lists_order`),
+  and a chosen row opens the confirmation, which shows the PeerId in
+  full and says where the route is the contact's last
+  (`the_last_route_is_told_and_its_move_says_so`). Both keep what they
+  showed while the contacts change under them
+  (`the_picker_and_confirmation_keep_what_they_showed_when_contacts_change`),
+  so the press of Move is what finds a change, and is then answered as
+  not moved. The window's Move is issued while the confirmation that
+  says it shows: `offers` holds a window's `MoveRoute` to that, where
+  #867 left it ungated. Cancel sends focus as the identities design's
+  F33 puts it (`cancel_sends_focus_as_f33_on_the_contacts_as_they_are_then`;
+  all in `crates/human/ui-model/src/model/route_move.rs`).
+- **The view.** The picker opens with focus on its first row; a row is
+  chosen by a click, Enter or Space; Cancel and Escape end the Move
+  with focus on the menu's button; a Move done opens the target
+  contact's page; a Move not moved closes the dialog and shows a
+  snackbar with no Undo
+  (`the_picker_opens_with_focus_on_its_first_row_and_its_note_above_the_rows`,
+  `a_row_is_chosen_by_click_enter_and_space_and_nothing_is_asked`,
+  `cancel_and_escape_end_the_move_with_focus_on_the_menu_button`,
+  `move_done_opens_the_target_page_with_focus_on_its_title_and_back_to_the_list`,
+  `not_moved_closes_the_dialog_and_shows_its_snackbar_with_no_undo`,
+  `crates/human/ui-slint/tests/cards.rs`).
+- **The hook.** `INTERWEAVE_TEST_MOVE_RACE` is read once, in a build
+  with `test-hooks` on, and takes six values: `delete-only-target`,
+  `route-to-listed`, `delete-chosen`, `remove-route`,
+  `remove-other-route` and `move-other-route-in`
+  (`a_move_race_is_read_from_its_six_values_alone`,
+  `crates/human/app-core/src/test_hooks.rs`;
+  `the_move_race_is_read_from_the_environment_once`,
+  `crates/human/app-core/tests/move_race_env.rs`). Each makes its
+  change through the store
+  (`each_move_race_makes_its_change_through_the_store`,
+  `crates/human/app-core/tests/cards.rs`); the desktop's side of it is
+  `apps/human-desktop/src/move_race.rs`.
+- **Through the programs.**
+  `moves_picker_lists_and_choosing_or_cancelling_changes_nothing` and
+  `a_move_lands_on_the_target_page_and_its_undo_restores_the_source`
+  (`tests/desktop-e2e/tests/human_app/moving.rs`) take the picker, a
+  Move and its Undo through the shipped client's window. Six cases in
+  `moving_races.rs` beside it take five of the hook's values through a
+  hooked client's window; each is `#[ignore]` and runs where
+  `INTERWEAVE_HOOKED_DESKTOP` names that client, so the suite as CI
+  runs it runs none of them.
+
+*Not built, and carried by name to this stage's close:*
+
+- **Android.** No file under `apps/human-android` or
+  `crates/human/android-platform` changes on the branch: no picker, no
+  confirmation and no form of the hook there. The identities design
+  keeps its Move race runs on the Pixel blocked, not failed, until an
+  Android form of the hook exists. The note of 2026-12-06 (iii)'s owed
+  line, "Move with the route-delete control", stands whole for
+  Android.
+- **The picker's rows.** A row is titled by the contact's name, and by
+  the name with the short PeerId of its first route where another
+  contact has the same name. The route mark between two contacts on
+  one PeerId is not built for the rows, as for the titles (the note of
+  2026-12-08, ruled that day).
+- **Copy PeerId in Move's confirmation.** Not built; the route row's
+  expansion with Copy PeerId is not built either. Whether either is
+  carried past this stage's close is the owner's to say, as before.
+- **Two runs through the window.** No hooked case takes
+  `route-to-listed` through the window; the app-core case above is
+  what makes that change. No case in the window takes an Undo of a
+  Move or a Remove that the store refuses under `SIGUSR1`.
+- **The same-name mark on the Contacts row and the contact page's
+  title**, and **Delete contact as rust-ui-dev-02's j249 names it**,
+  stand as the note of 2026-12-08 left them; this branch was not read
+  for either.
+
+*Carried from #867, by rust-ui-dev-02's account and unchanged by this
+branch:* a Remove after an Accept, whose Undo writes the route's key
+back. By that account it is reachable at the store alone, because the
+clients show one snackbar and the Accept's Undo is released when
+Remove's snackbar replaces it. This note's writer read neither the
+store's path nor a test for that sentence.
+
+With this note, of "Move of a route between two contacts with the
+route-delete control in the view" both are built on the desktop and
+Move is built for the command line; exit gate (a) still waits on
+Android for both.
 
 ### Record
 

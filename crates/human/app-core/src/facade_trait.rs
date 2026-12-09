@@ -114,6 +114,19 @@ pub trait Facade {
     fn take_change_told(&mut self) -> Vec<IdentityTold> {
         Vec::new()
     }
+    /// TEST BUILDS ONLY: what races Move's dialog of `identity` at
+    /// `moment` ([`FacadeSide::race_move`]): its updates, routed, and the
+    /// line to say; `None` when nothing races then, and from a facade
+    /// with no store.
+    #[cfg(feature = "test-hooks")]
+    fn race_move(
+        &mut self,
+        identity: &EndpointId,
+        moment: &crate::test_hooks::MoveMoment,
+    ) -> Option<(Routed, String)> {
+        let _ = (identity, moment);
+        None
+    }
 }
 
 impl<B: SessionBinding, A: AssertingBinding> Facade for Roster<B, A> {
@@ -182,6 +195,14 @@ impl<B: SessionBinding, A: AssertingBinding> Facade for Roster<B, A> {
     fn take_change_told(&mut self) -> Vec<IdentityTold> {
         Roster::take_change_told(self)
     }
+    #[cfg(feature = "test-hooks")]
+    fn race_move(
+        &mut self,
+        identity: &EndpointId,
+        moment: &crate::test_hooks::MoveMoment,
+    ) -> Option<(Routed, String)> {
+        Roster::race_move(self, identity, moment)
+    }
 }
 
 /// One facade side alone: one identity, the one its store speaks as,
@@ -226,5 +247,17 @@ impl<B: SessionBinding, A: AdminBinding> Facade for FacadeSide<B, A> {
     }
     fn take_change_told(&mut self) -> Vec<IdentityTold> {
         FacadeSide::take_change_told(self)
+    }
+    #[cfg(feature = "test-hooks")]
+    fn race_move(
+        &mut self,
+        identity: &EndpointId,
+        moment: &crate::test_hooks::MoveMoment,
+    ) -> Option<(Routed, String)> {
+        if identity != self.speaks_as() {
+            return None;
+        }
+        let (updates, line) = FacadeSide::race_move(self, moment)?;
+        Some((vec![(identity.clone(), updates)], line))
     }
 }

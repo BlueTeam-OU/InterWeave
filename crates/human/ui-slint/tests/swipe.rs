@@ -124,7 +124,8 @@ fn turn(view: &mut View, model: &mut UiModel) -> Vec<Intent> {
                 ViewEvent::Trust(_)
                 | ViewEvent::Peers(_)
                 | ViewEvent::Connect(_)
-                | ViewEvent::Channels(_) => {}
+                | ViewEvent::Channels(_)
+                | ViewEvent::Move(_) => {}
             }
         }
     }

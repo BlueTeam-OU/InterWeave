@@ -319,11 +319,46 @@ export struct ContactRouteRow {
     // The menu button's accessible name, `RouteMenu` filled with the
     // row's own text, never the conversation's title.
     menu-name: string,
-    // The menu's items, in order: Move (the window's picker is not built
-    // yet), then Remove from
-    // this contact.
+    // The menu's items, in order: Move to another contact, then Remove
+    // from this contact.
     can-move: bool,
     can-remove: bool,
+}
+
+// One row of Move's picker: a contact as the Contacts list draws its row,
+// with `ContactRoutes` under the title when it holds two or more routes
+// (identities design section 10).
+export struct MoveRowShown {
+    title: string,
+    // `ContactRoutes`, filled, or empty.
+    routes: string,
+    letters: string,
+    hue: int,
+    has-photo: bool,
+    photo: image,
+}
+
+// Move's picker, or the confirmation that replaced it (identities design
+// section 10), every string from Rust.
+export struct MoveDialogShown {
+    open: bool,
+    // Its id, which each press names, so a press on a dialog gone does
+    // nothing.
+    id: int,
+    // The picker: its title, `MoveRouteNoneSameDevice` or empty, its rows.
+    picker: bool,
+    title: string,
+    note: string,
+    rows: [MoveRowShown],
+    // The confirmation: its sentence, `MoveRouteLast` or empty, the full
+    // PeerId, and Move inert once pressed.
+    sentence: string,
+    last: string,
+    peer-label: string,
+    peer: string,
+    move-label: string,
+    pressed: bool,
+    cancel: string,
 }
 
 export struct ConversationRow {
@@ -4925,10 +4960,13 @@ component OpenRow inherits FocusScope {
     in property <string> letters;
     in property <int> hue;
     in property <bool> rtl;
+    // A second line under the title, read after it (Move's picker:
+    // `ContactRoutes`); empty, none.
+    in property <string> detail;
     callback pressed();
     callback focused(string);
     accessible-role: button;
-    accessible-label: Drawn.spoken(root.text);
+    accessible-label: Drawn.spoken(root.detail == "" ? root.text : root.text + ", " + root.detail);
     accessible-action-default => { root.pressed(); }
     key-pressed(event) => {
         if (event.text == Key.Return || event.text == " ") {
@@ -4954,13 +4992,29 @@ component OpenRow inherits FocusScope {
                 hue: root.hue;
             }
         }
-        OneLine {
+        if root.detail == "": OneLine {
             horizontal-stretch: 1;
             text: root.text;
             font-size: Type.body-large;
             ink: Palette.on-surface;
             vertical-alignment: center;
             horizontal-alignment: root.rtl ? TextHorizontalAlignment.right : TextHorizontalAlignment.left;
+        }
+        if root.detail != "": VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            OneLine {
+                text: root.text;
+                font-size: Type.body-large;
+                ink: Palette.on-surface;
+                horizontal-alignment: root.rtl ? TextHorizontalAlignment.right : TextHorizontalAlignment.left;
+            }
+            OneLine {
+                text: root.detail;
+                font-size: Type.body-medium;
+                ink: Palette.on-surface-variant;
+                horizontal-alignment: root.rtl ? TextHorizontalAlignment.right : TextHorizontalAlignment.left;
+            }
         }
     }
     TapArea { tapped => { root.pressed(); } }
@@ -6156,10 +6210,19 @@ export component AppWindow inherits Window {
     in property <string> contact-trust-line;
     in property <string> open-conversation-label;
     in property <string> remove-route-label;
-    // A route row's menu open, by the row's place, or -1.
+    in property <string> move-route-label;
+    // A route row's menu open, by the route's handle (`ContactRouteRow`),
+    // or -1: a row coming or going before it leaves the menu under its
+    // own row (`the_open_route_menu_stays_on_its_route_when_a_row_comes_before_it`).
     in-out property <int> route-menu: -1;
     callback route-open(int);
     callback route-remove(int);
+    callback route-move(int);
+    // Move's picker and confirmation; each press names the dialog's id.
+    in property <MoveDialogShown> move-dialog;
+    callback move-choose(int, int);
+    callback move-cancel(int);
+    callback move-confirm(int);
     in property <string> contact-shares-note;
     in property <string> routes-heading;
     in property <string> name-label;
@@ -6570,6 +6633,13 @@ export component AppWindow inherits Window {
             root.id-replace-cancel();
             return true;
         }
+        // Move's picker or confirmation: Back ends the Move with nothing
+        // changed, focus as F33 gives it (identities design section 11);
+        // inert once Move is pressed, until it is answered.
+        if (root.move-dialog.open) {
+            if (!root.move-dialog.pressed) { root.move-cancel(root.move-dialog.id); }
+            return true;
+        }
         // A channel's Leave dialog, then the Join page: Back is their
         // Cancel and their close, which the model keeps while the act
         // runs (channel join sections 5.2 and 7.2).
@@ -6621,7 +6691,7 @@ export component AppWindow inherits Window {
         // A route's menu closes with nothing chosen, focus on its button
         // (identities design section 11, F13).
         if (root.cards-page == CardsPage.contact && root.route-menu >= 0) {
-            root.focus-target = "route-menu:" + root.contact-routes[root.route-menu].handle;
+            root.focus-target = "route-menu:" + root.route-menu;
             root.route-menu = -1;
             root.focus-seq += 1;
             return true;
@@ -8712,7 +8782,7 @@ export component AppWindow inherits Window {
                                             focus-seq: root.focus-seq;
                                             focus-wanted: root.focus-target == "route-menu:" + route.handle;
                                             pressed => {
-                                                root.route-menu = root.route-menu == i ? -1 : i;
+                                                root.route-menu = root.route-menu == route.handle ? -1 : route.handle;
                                             }
                                             focused(k) => { root.focus-id = k; }
                                         }
@@ -8721,12 +8791,29 @@ export component AppWindow inherits Window {
                                 // The route's menu, under its row: its first
                                 // item takes focus as it opens (F12), and
                                 // Escape closes it onto its button (F13).
-                                if root.route-menu == i && route.menu: VerticalLayout {
+                                if root.route-menu == route.handle && route.menu: VerticalLayout {
+                                    if route.can-move: MenuItem {
+                                        text: root.move-route-label;
+                                        detail: route.title;
+                                        focus-key: "route-move:" + route.handle;
+                                        first: true;
+                                        rtl: root.rtl;
+                                        pressed => {
+                                            root.route-menu = -1;
+                                            root.route-move(i);
+                                        }
+                                        closed => {
+                                            root.route-menu = -1;
+                                            root.focus-target = "route-menu:" + route.handle;
+                                            root.focus-seq += 1;
+                                        }
+                                        focused(k) => { root.focus-id = k; }
+                                    }
                                     if route.can-remove: MenuItem {
                                         text: root.remove-route-label;
                                         detail: route.title;
                                         focus-key: "route-remove:" + route.handle;
-                                        first: true;
+                                        first: !route.can-move;
                                         rtl: root.rtl;
                                         pressed => {
                                             root.route-menu = -1;
@@ -12793,6 +12880,286 @@ export component AppWindow inherits Window {
                                     focused(k) => { root.focus-id = k; }
                                 }
                             }
+                        }
+                    }
+                }
+            }
+        }
+        // Move's picker and its confirmation (identities design section 10),
+        // over a scrim, placed as the Leave dialog is. The picker: its title
+        // (a focus stop), `MoveRouteNoneSameDevice` under it when a contact
+        // was left out -- also the dialog's accessible description -- the
+        // contact rows, chosen by click, Enter or Space, and Cancel; focus
+        // opens on the first row, asked by Rust. The confirmation: its
+        // sentence, `MoveRouteLast`, the full PeerId in the code font,
+        // Cancel, focused as it opens, and Move. Cancel, Escape, Back and the
+        // scrim end the Move with nothing changed, focus as F33 gives it;
+        // once Move is pressed the dialog is inert until it is answered.
+        // Tab goes round inside each.
+        if root.move-dialog.open: TouchArea {
+            x: 0;
+            y: 0;
+            width: root.width;
+            height: root.height;
+            clicked => {
+                FocusMode.keyboard = false;
+                if (!root.move-dialog.pressed) { root.move-cancel(root.move-dialog.id); }
+            }
+            Rectangle { background: #00000052; }
+        }
+        if root.move-dialog.open && root.move-dialog.picker: FocusScope {
+            focus-on-click: false;
+            focus-on-tab-navigation: false;
+            x: (root.width - self.width) / 2;
+            y: (root.height - self.height) / 2;
+            width: min(root.width - 48px, 560px);
+            height: min(move-picker-lines.preferred-height + 120px, root.height - 48px);
+            accessible-role: groupbox;
+            accessible-label: Drawn.spoken(root.move-dialog.title);
+            accessible-description: Drawn.spoken(root.move-dialog.note);
+            // The first row takes focus once it is in the window, asked
+            // again from here as the picker is made: a request made before
+            // its rows existed is lost (desktop-e2e `moving.rs`).
+            property <bool> placed;
+            Timer {
+                interval: 1ms;
+                running: !parent.placed;
+                triggered => {
+                    parent.placed = true;
+                    root.focus-target = "move-row:0";
+                    root.focus-seq += 1;
+                }
+            }
+            key-pressed(event) => {
+                if (event.text == Key.Escape) {
+                    root.move-cancel(root.move-dialog.id);
+                    return accept;
+                }
+                if (FocusMode.navigates(event)) {
+                    FocusMode.keyboard = true;
+                    if (event.text == Key.Tab && move-picker-cancel.has-focus) {
+                        move-picker-title.focus();
+                        return accept;
+                    }
+                    if (event.text == Key.Backtab && move-picker-title.has-focus) {
+                        move-picker-cancel.focus();
+                        return accept;
+                    }
+                }
+                reject
+            }
+            Rectangle {
+                background: Palette.surface-container-high;
+                border-radius: 28px;
+                clip: true;
+                TouchArea {}
+                VerticalLayout {
+                    padding: 24px;
+                    padding-top: 24px - FocusMode.ring-reach;
+                    spacing: 16px;
+                    move-picker-flick := Flickable {
+                        vertical-stretch: 1;
+                        min-height: 0px;
+                        content-height: move-picker-lines.preferred-height;
+                        interactive: move-picker-lines.preferred-height > self.height;
+                        function reveal(y: length, h: length) {
+                            if (y + h + FocusMode.ring-reach > self.height - self.content-y) {
+                                self.content-y = max(self.height - self.content-height,
+                                    self.height - y - h - FocusMode.ring-reach);
+                            }
+                            if (y - FocusMode.ring-reach < -self.content-y) {
+                                self.content-y = min(0px, FocusMode.ring-reach - y);
+                            }
+                        }
+                        move-picker-lines := VerticalLayout {
+                            width: parent.width;
+                            padding: FocusMode.ring-reach;
+                            spacing: 8px + FocusMode.ring-reach;
+                            move-picker-title := FocusNote {
+                                text: root.move-dialog.title;
+                                font-size: Type.title-large;
+                                rtl: root.rtl;
+                                focus-key: "move-title";
+                                focused(k) => {
+                                    root.focus-id = k;
+                                    move-picker-flick.reveal(self.y, self.height);
+                                }
+                            }
+                            if root.move-dialog.note != "": FocusNote {
+                                text: root.move-dialog.note;
+                                rtl: root.rtl;
+                                ink: Palette.on-surface-variant;
+                                focus-key: "move-note";
+                                focused(k) => {
+                                    root.focus-id = k;
+                                    move-picker-flick.reveal(self.y, self.height);
+                                }
+                            }
+                            for row[i] in root.move-dialog.rows: OpenRow {
+                                text: row.title;
+                                detail: row.routes;
+                                has-photo: row.has-photo;
+                                photo: row.photo;
+                                letters: row.letters;
+                                hue: row.hue;
+                                rtl: root.rtl;
+                                focus-key: "move-row:" + i;
+                                focus-seq: root.focus-seq;
+                                focus-wanted: root.focus-target == "move-row:" + i;
+                                pressed => { root.move-choose(root.move-dialog.id, i); }
+                                focused(k) => {
+                                    root.focus-id = k;
+                                    move-picker-flick.reveal(self.y, self.height);
+                                }
+                            }
+                        }
+                    }
+                    HorizontalLayout {
+                        alignment: end;
+                        move-picker-cancel := ActionButton {
+                            text: root.move-dialog.cancel;
+                            text-button: true;
+                            target: 48px;
+                            focus-key: "move-cancel";
+                            focus-seq: root.focus-seq;
+                            focus-wanted: root.focus-target == "move-cancel";
+                            pressed => { root.move-cancel(root.move-dialog.id); }
+                            focused(k) => { root.focus-id = k; }
+                        }
+                    }
+                }
+            }
+        }
+        if root.move-dialog.open && !root.move-dialog.picker: FocusScope {
+            focus-on-click: false;
+            focus-on-tab-navigation: false;
+            x: (root.width - self.width) / 2;
+            y: (root.height - self.height) / 2;
+            width: min(root.width - 48px, 560px);
+            height: min(move-confirm-lines.preferred-height + move-confirm-buttons.preferred-height + 64px,
+                root.height - 48px);
+            // Its Cancel takes focus once it is in the window, as the
+            // picker's first row does.
+            property <bool> placed;
+            Timer {
+                interval: 1ms;
+                running: !parent.placed;
+                triggered => {
+                    parent.placed = true;
+                    root.focus-target = "move-cancel";
+                    root.focus-seq += 1;
+                }
+            }
+            key-pressed(event) => {
+                if (event.text == Key.Escape) {
+                    if (!root.move-dialog.pressed) { root.move-cancel(root.move-dialog.id); }
+                    return accept;
+                }
+                if (FocusMode.navigates(event)) {
+                    FocusMode.keyboard = true;
+                    if (event.text == Key.Tab && move-confirm-button.has-focus) {
+                        move-confirm-sentence.focus();
+                        return accept;
+                    }
+                    if (event.text == Key.Backtab && move-confirm-sentence.has-focus) {
+                        move-confirm-button.focus();
+                        return accept;
+                    }
+                }
+                reject
+            }
+            Rectangle {
+                background: Palette.surface-container-high;
+                border-radius: 28px;
+                clip: true;
+                TouchArea {}
+                VerticalLayout {
+                    padding: 24px;
+                    padding-top: 24px - FocusMode.ring-reach;
+                    spacing: 16px;
+                    move-confirm-flick := Flickable {
+                        vertical-stretch: 1;
+                        min-height: 0px;
+                        content-height: move-confirm-lines.preferred-height;
+                        interactive: move-confirm-lines.preferred-height > self.height;
+                        function reveal(y: length, h: length) {
+                            if (y + h + FocusMode.ring-reach > self.height - self.content-y) {
+                                self.content-y = max(self.height - self.content-height,
+                                    self.height - y - h - FocusMode.ring-reach);
+                            }
+                            if (y - FocusMode.ring-reach < -self.content-y) {
+                                self.content-y = min(0px, FocusMode.ring-reach - y);
+                            }
+                        }
+                        move-confirm-lines := VerticalLayout {
+                            width: parent.width;
+                            padding: FocusMode.ring-reach;
+                            spacing: 8px + FocusMode.ring-reach;
+                            move-confirm-sentence := FocusNote {
+                                text: root.move-dialog.sentence;
+                                font-size: Type.body-large;
+                                rtl: root.rtl;
+                                focus-key: "move-sentence";
+                                focused(k) => {
+                                    root.focus-id = k;
+                                    move-confirm-flick.reveal(self.y, self.height);
+                                }
+                            }
+                            if root.move-dialog.last != "": FocusNote {
+                                text: root.move-dialog.last;
+                                rtl: root.rtl;
+                                focus-key: "move-last";
+                                focused(k) => {
+                                    root.focus-id = k;
+                                    move-confirm-flick.reveal(self.y, self.height);
+                                }
+                            }
+                            Text {
+                                text: root.move-dialog.peer-label;
+                                font-size: Type.body-small;
+                                font-weight: 700;
+                                color: Palette.on-surface-variant;
+                                accessible-role: text;
+                                accessible-label: Drawn.spoken(self.text);
+                            }
+                            Text {
+                                text: root.move-dialog.peer;
+                                font-family: root.code-font;
+                                font-size: Type.body-medium;
+                                wrap: char-wrap;
+                                min-height: self.preferred-height;
+                                min-width: 0;
+                                color: Palette.on-surface;
+                                accessible-role: text;
+                                accessible-label: Drawn.spoken(self.text);
+                            }
+                        }
+                    }
+                    move-confirm-buttons := VerticalLayout {
+                        spacing: 8px;
+                        ActionButton {
+                            enabled: !root.move-dialog.pressed;
+                            enabled-action: !root.move-dialog.pressed;
+                            text: root.move-dialog.cancel;
+                            text-button: true;
+                            wraps: true;
+                            target: 48px;
+                            focus-key: "move-cancel";
+                            focus-seq: root.focus-seq;
+                            focus-wanted: root.focus-target == "move-cancel";
+                            pressed => { root.move-cancel(root.move-dialog.id); }
+                            focused(k) => { root.focus-id = k; }
+                        }
+                        move-confirm-button := CreateButton {
+                            text: root.move-dialog.move-label;
+                            running: root.move-dialog.pressed;
+                            inactive: root.move-dialog.pressed;
+                            reduced-motion: root.reduced-motion;
+                            focus-key: "move-confirm";
+                            focus-seq: root.focus-seq;
+                            focus-wanted: root.focus-target == "move-confirm";
+                            pressed => { root.move-confirm(root.move-dialog.id); }
+                            focused(k) => { root.focus-id = k; }
                         }
                     }
                 }
