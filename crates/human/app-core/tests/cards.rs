@@ -4150,6 +4150,20 @@ fn accepted_now(
     .contact_id
 }
 
+/// The tests here lay a Move race through the facade's faults, and a
+/// moment that race does not take falls through to the race the
+/// environment names (`FacadeSide::race_move`): with the variable set,
+/// a second race would act and every expected line would be wrong.
+fn assert_move_race_variable_unset() {
+    use interweave_human_app_core::test_hooks::MOVE_RACE_VARIABLE;
+    assert!(
+        std::env::var_os(MOVE_RACE_VARIABLE).is_none(),
+        "{MOVE_RACE_VARIABLE} is set: these tests lay their own race and \
+         assume no other, since a moment it does not take reads the \
+         environment's; unset it to run them"
+    );
+}
+
 /// Who else a race's setup holds beside Ada and Bea.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Others {
@@ -4184,6 +4198,7 @@ async fn race_move(
     to: &str,
 ) -> Raced {
     use interweave_human_app_core::test_hooks::StoreFaults;
+    assert_move_race_variable_unset();
     let mut t = Box::pin(two_routes()).await;
     let bea_peer = ProfileIdentity::generate()
         .transport_identity()
@@ -4425,6 +4440,7 @@ async fn race_on_a_contact_gone(
     race: interweave_human_app_core::test_hooks::MoveRace,
 ) -> (String, usize, i64, i64) {
     use interweave_human_app_core::test_hooks::{MoveMoment, MoveRace, StoreFaults};
+    assert_move_race_variable_unset();
     let mut t = Box::pin(two_routes()).await;
     let bea_peer = ProfileIdentity::generate()
         .transport_identity()

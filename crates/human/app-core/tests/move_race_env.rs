@@ -2,9 +2,10 @@
 // Copyright 2026 Andrea Benetton
 //! The test build's Move race read from the ENVIRONMENT
 //! (`INTERWEAVE_TEST_MOVE_RACE`), as design/2026-11-04-identities.md F33
-//! and acceptance 18 set it for a graphical client: tests/cards.rs lays the
-//! race through the facade's own faults and never reaches the
-//! environment's reading.
+//! and acceptance 18 set it for a graphical client. tests/cards.rs lays the
+//! race through the facade's own faults, and a moment its laid race does
+//! not take still falls through to the environment's reading: those tests
+//! assume the variable unset, and assert it before they lay a race.
 //!
 //! This binary is its own process and holds ONE test, which sets the
 //! variable before any roster exists: the race is handed out once per
