@@ -222,6 +222,53 @@ fn make_default_on_the_phone_writes_the_default_and_takes_the_button_away() {
     assert_eq!(disk(), before, "the phone is as it was found");
 }
 
+/// The rename of an identity on a phone (plan section 30, the Android
+/// half of the rename): on an added identity's page, its name changed
+/// and saved is written by the phone's own store and runtime, and the
+/// identity is shown by the new name -- the log's class
+/// `identity change: an identity's own card renamed it`, which
+/// android-platform's `ViewSide` says only when the name the identity is
+/// shown by changes (`an_own_card_save_logs_a_rename_and_a_refusal_naming_nothing`).
+/// The Save lands on the identity's row of Your identities (ui-slint
+/// `cards.rs`'s `save_own`); no refused Save is logged.
+///
+/// What this does NOT prove: which name is shown, since the trace names
+/// none; that the identity in front and no other is renamed, which the
+/// host test does against the real embedded host (android-platform
+/// `changing.rs`'s
+/// `a_card_saved_after_the_switch_renames_the_identity_in_front_and_no_other`);
+/// and the name across a restart, which is the store's.
+#[test]
+#[ignore = "a phone with the debug APK and an identity, ANDROID_SERIAL naming it; Creates an identity and Removes it"]
+fn a_name_saved_on_an_added_identitys_page_renames_it_on_the_phone() {
+    const RENAMED: &str = "identity change: an identity's own card renamed it";
+    const REFUSED: &str = "identity change: the own card's save refused, nothing changed";
+    let mut s = screens();
+    let before = disk();
+    assert_consistent(&before, "before the case");
+    let base = 1 + before.added.len();
+
+    passed(&s.launch(PATIENCE), &s);
+    passed(&s.open_identities_page(PATIENCE), &s);
+    let id = create_identity(&mut s, "rnm", &held_ids());
+
+    open_row(&mut s, base);
+    let (renamed, refused) = (count(&s, RENAMED), count(&s, REFUSED));
+    // Typed after the name the Create gave it: another name.
+    passed(&s.type_into("own-given", "-r"), &s);
+    passed(&s.press_control("own-save", &[], PATIENCE), &s);
+    wait_count(&mut s, RENAMED, renamed + 1, LONG);
+    until("the Save landed on the identity's row", PATIENCE, || {
+        refresh(&mut s);
+        s.focus() == format!("identities-row:{base}")
+    });
+    assert_eq!(count(&s, REFUSED), refused, "no Save refused");
+
+    // Already on the list: the Save closed the page to the identity's row.
+    remove_from_list(&mut s, base, &id);
+    assert_eq!(disk(), before, "the phone is as it was found");
+}
+
 /// Cards §5.2 and cards acceptance 25 on a phone (plan section 30, the Android
 /// Turn off): with an added identity made the default, Turn off on the
 /// first identity's page writes the overlay's `enabled` as `false` for

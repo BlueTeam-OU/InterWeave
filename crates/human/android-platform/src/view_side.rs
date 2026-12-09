@@ -30,7 +30,9 @@
 use interweave_human_app_core::{
     AddAct, Command, Crossing, Failure, IdentityAct, ModelSide, Opener, Surface, Update,
 };
-use interweave_human_ui_model::{ConnectPhase, HeldIdentity, HeldProblem, StartBusy};
+use interweave_human_ui_model::{
+    ConnectPhase, ContactChange, HeldIdentity, HeldProblem, StartBusy,
+};
 use interweave_transport_api::EndpointId;
 
 use crate::hub::{Held, StoreAnswer, StoreGeneration, ToView, UnlockSaid};
@@ -57,8 +59,10 @@ enum Changes {
     Yes,
 }
 
-/// How many add classes wait for [`ViewSide::take_add_classes`] at most;
-/// past it the oldest goes (`add_classes_name_no_id_alias_or_card`).
+/// How many add classes wait for [`ViewSide::take_add_classes`], and how
+/// many change classes for [`ViewSide::take_change_classes`], at most;
+/// past it the oldest goes (`add_classes_name_no_id_alias_or_card`,
+/// `change_classes_keep_the_newest_past_the_cap`).
 const ADD_CLASS_CAP: usize = 32;
 
 /// The model side a view attached to the hub drives.
@@ -128,9 +132,10 @@ pub struct ViewSide<S: Surface, O: Opener> {
     /// Whether this root's roster replaces the first identity
     /// ([`Self::replacing_first`]): every model made here is told.
     replaces_first: bool,
-    /// What the identity acts came to, as classes for the platform log,
-    /// until the root takes them ([`Self::take_change_classes`]); at most
-    /// [`ADD_CLASS_CAP`], the oldest going.
+    /// What the identity acts and a contact's route acts came to, as
+    /// classes for the platform log, until the root takes them
+    /// ([`Self::take_change_classes`]); at most [`ADD_CLASS_CAP`], the
+    /// oldest going.
     change_classes: Vec<&'static str>,
     /// An [`AddAct::Left`] no facade took, the form having been left
     /// while the service did not run: sent first at the next start.
@@ -373,13 +378,10 @@ impl<S: Surface, O: Opener> ViewSide<S, O> {
                 self.side.add_told(told);
             }
             ToView::Identity(told) => {
-                if self.change_classes.len() == ADD_CLASS_CAP {
-                    self.change_classes.remove(0);
-                }
                 // The class alone, never the identity, its alias or the
                 // card's name (app-core's
                 // `every_identity_told_class_names_no_id_alias_or_name`).
-                self.change_classes.push(told.class());
+                self.change_class(told.class());
                 // After the held list it lands on, in the order told: a
                 // Remove done, a leaving and the profile's facts reach
                 // the models as on the desktop.
@@ -414,7 +416,11 @@ impl<S: Surface, O: Opener> ViewSide<S, O> {
             // An identity not held has no model to apply to: with the
             // hub saying the held before the start it names, none comes.
             ToView::Update(identity, update) => {
+                let class = act_class(self.side.model_of(&identity), &update);
                 let _ = self.side.apply_as(&identity, *update);
+                if let Some(class) = class {
+                    self.change_class(class);
+                }
             }
             ToView::ListingFailed => return Err(ListingFailed),
             ToView::Unlock(said) => {
@@ -458,10 +464,20 @@ impl<S: Surface, O: Opener> ViewSide<S, O> {
         std::mem::take(&mut self.add_classes)
     }
 
-    /// The classes of what the identity acts came to since the last
-    /// call, in order, for the platform log; also an act no facade took.
+    /// The classes of what the identity acts and a contact's route acts
+    /// came to since the last call, in order, for the platform log; also
+    /// an act no facade took.
     pub fn take_change_classes(&mut self) -> Vec<&'static str> {
         std::mem::take(&mut self.change_classes)
+    }
+
+    /// One class more for [`Self::take_change_classes`], the oldest going
+    /// past [`ADD_CLASS_CAP`].
+    fn change_class(&mut self, class: &'static str) {
+        if self.change_classes.len() == ADD_CLASS_CAP {
+            self.change_classes.remove(0);
+        }
+        self.change_classes.push(class);
     }
 
     /// What the person did that changes an identity (app-core's
@@ -486,11 +502,7 @@ impl<S: Surface, O: Opener> ViewSide<S, O> {
         for act in self.side.take_identity_change_acts() {
             if !stopped && send(act).is_err() {
                 stopped = true;
-                if self.change_classes.len() == ADD_CLASS_CAP {
-                    self.change_classes.remove(0);
-                }
-                self.change_classes
-                    .push("an identity act found no running network service");
+                self.change_class("an identity act found no running network service");
             }
         }
         stopped
@@ -796,15 +808,38 @@ impl<S: Surface, O: Opener> ViewSide<S, O> {
             self.fronted(&to, seq);
         }
         for (identity, command) in failed {
-            let _ = self.side.apply_as(
-                &identity,
-                Update::Failed {
-                    command,
-                    why: Failure::ServiceStopped,
-                },
-            );
+            let failed = Update::Failed {
+                command,
+                why: Failure::ServiceStopped,
+            };
+            // A Save, or a route's Remove or Move, that no service took is
+            // refused as much as one the store refused, and logged as one,
+            // as [`Self::refused`] does
+            // (`a_save_a_switch_drains_and_no_facade_takes_is_logged_refused_naming_nothing`).
+            let class = act_class(self.side.model_of(&identity), &failed);
+            let _ = self.side.apply_as(&identity, failed);
+            if let Some(class) = class {
+                self.change_class(class);
+            }
         }
         stopped
+    }
+
+    /// A command of the front's that no running service took, failed
+    /// explicitly to the front's model so it lets go of it rather than
+    /// holding it in flight with no answer (owner's finding P2-2); a
+    /// Save of the own card's, or a route's Remove or Move, is logged
+    /// refused by class ([`Self::take_change_classes`]).
+    pub fn refused(&mut self, command: Command) {
+        let failed = Update::Failed {
+            command,
+            why: Failure::ServiceStopped,
+        };
+        let class = act_class(Some(self.side.model()), &failed);
+        self.side.apply(failed);
+        if let Some(class) = class {
+            self.change_class(class);
+        }
     }
 
     /// The model side, for the root's turn.
@@ -819,14 +854,51 @@ impl<S: Surface, O: Opener> ViewSide<S, O> {
     }
 }
 
+/// What an update says of an act that changes something the person owns,
+/// as a class for the platform log ([`ViewSide::take_change_classes`]):
+/// the identity's own card (its Save refused, or the name it is shown by
+/// changed -- the rename a Save makes) and a contact's routes (one
+/// removed or moved, either undone, either refused). The own card is read
+/// against `model`, the identity's model before the update applies: a
+/// first view, or one told again with the same name (a key read again),
+/// is no rename. Never a name, a peer, an endpoint or a contact
+/// (`an_own_card_save_logs_a_rename_and_a_refusal_naming_nothing`,
+/// `a_contacts_route_acts_log_by_class_naming_nothing`).
+fn act_class(
+    model: Option<&interweave_human_ui_model::UiModel>,
+    update: &Update,
+) -> Option<&'static str> {
+    match update {
+        Update::IdentityShown(view) => model
+            .and_then(interweave_human_ui_model::UiModel::identity)
+            .is_some_and(|was| was.name != view.name)
+            .then_some("an identity's own card renamed it"),
+        Update::Failed { command, .. } => match command {
+            Command::SetOwnCard { .. } => Some("the own card's save refused, nothing changed"),
+            Command::DeleteRoute { .. } => Some("a route's removal refused, nothing changed"),
+            Command::MoveRoute(_) => Some("a route's move refused, nothing moved"),
+            _ => None,
+        },
+        Update::RouteRemoved { .. } => Some("a route removed from its contact"),
+        Update::RouteMoved { .. } => Some("a route moved to another contact"),
+        Update::RouteNotMoved { .. } => Some("a route's move refused, nothing moved"),
+        Update::ContactRestored { change, .. } => match change {
+            ContactChange::RouteRemoved => Some("a route's removal undone"),
+            ContactChange::RouteMoved => Some("a route's move undone"),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use interweave_human_app_core::{AddTold, IdentityTold, Update};
+    use interweave_human_app_core::{AddTold, IdentityTold, RouteMove, Update};
     use interweave_human_chat_protocol::{HumanChatV2, MessageKind};
     use interweave_human_client_api::{ClientEvent, Origin, Received, SessionState};
     use interweave_human_core::RowId;
     use interweave_human_ui_model::{
-        AddIntent, IdentityIntent, SessionNotice, StartBusy, UiModel, ViewEvent,
+        AddIntent, ContactChange, IdentityIntent, SessionNotice, StartBusy, UiModel, ViewEvent,
     };
     use interweave_profile_identity::ProfileIdentity;
 
@@ -1044,6 +1116,246 @@ mod tests {
         );
         hub.retire(generation);
         assert!(!side.add(AddAct::Left, |act| hub.add(act)), "nothing runs");
+    }
+
+    /// What an own card's Save came to reaches the log as a class, never
+    /// the name: a first view of an identity, and one told again with
+    /// the same name, are no rename; a view with another name is; a Save
+    /// the facade failed, and one no service took, are refused; another
+    /// command no service took says nothing of the card. Mutations: the
+    /// rename read without the model's view (every view a rename) -- the
+    /// first assert fails; `refused` not classing -- the last list lacks
+    /// its entry.
+    #[test]
+    fn an_own_card_save_logs_a_rename_and_a_refusal_naming_nothing() {
+        use interweave_human_ui_model::{IdentityView, OwnKey, PhotoEdit};
+        let view = |name: &str| IdentityView {
+            endpoint: me(),
+            name: name.to_owned(),
+            given: name.to_owned(),
+            surname: None,
+            has_photo: false,
+            photo: None,
+            key: OwnKey::Ready {
+                fingerprint: "0123456789abcdef".to_owned(),
+            },
+            peer: None,
+        };
+        let save = || Command::SetOwnCard {
+            name: "Bettina".to_owned(),
+            surname: None,
+            photo: PhotoEdit::Keep,
+        };
+        let mut side = view_side();
+        side.apply(ToView::Running(true)).expect("applied");
+        for name in ["Alda", "Alda"] {
+            side.apply(ToView::Update(
+                me(),
+                Box::new(Update::IdentityShown(view(name))),
+            ))
+            .expect("applied");
+        }
+        assert!(side.take_change_classes().is_empty(), "no rename yet");
+
+        side.apply(ToView::Update(
+            me(),
+            Box::new(Update::IdentityShown(view("Bettina"))),
+        ))
+        .expect("applied");
+        side.apply(ToView::Update(
+            me(),
+            Box::new(Update::Failed {
+                command: save(),
+                why: Failure::OutOfBounds,
+            }),
+        ))
+        .expect("applied");
+        let classes = side.take_change_classes();
+        assert_eq!(
+            classes,
+            [
+                "an identity's own card renamed it",
+                "the own card's save refused, nothing changed",
+            ]
+        );
+
+        side.refused(save());
+        side.refused(Command::ForgetOwnPhoto);
+        let refused = side.take_change_classes();
+        assert_eq!(refused, ["the own card's save refused, nothing changed"]);
+        for class in classes.iter().chain(&refused) {
+            for word in ["Alda", "Bettina", me().as_str()] {
+                assert!(!class.contains(word), "{class}");
+            }
+        }
+    }
+
+    /// The change classes wait at most [`super::ADD_CLASS_CAP`], the oldest
+    /// going: a rename and then a cap's worth of refused Saves leave only
+    /// the Saves. Mutation: `change_class` with no cap -- one class too
+    /// many, the rename still first.
+    #[test]
+    fn change_classes_keep_the_newest_past_the_cap() {
+        use interweave_human_ui_model::{IdentityView, OwnKey, PhotoEdit};
+        let view = |name: &str| IdentityView {
+            endpoint: me(),
+            name: name.to_owned(),
+            given: name.to_owned(),
+            surname: None,
+            has_photo: false,
+            photo: None,
+            key: OwnKey::Ready {
+                fingerprint: "0123456789abcdef".to_owned(),
+            },
+            peer: None,
+        };
+        let mut side = view_side();
+        side.apply(ToView::Running(true)).expect("applied");
+        for name in ["Alda", "Bettina"] {
+            side.apply(ToView::Update(
+                me(),
+                Box::new(Update::IdentityShown(view(name))),
+            ))
+            .expect("applied");
+        }
+        for _ in 0..super::ADD_CLASS_CAP {
+            side.refused(Command::SetOwnCard {
+                name: "Carla".to_owned(),
+                surname: None,
+                photo: PhotoEdit::Keep,
+            });
+        }
+        let classes = side.take_change_classes();
+        assert_eq!(classes.len(), super::ADD_CLASS_CAP, "bounded");
+        assert!(
+            classes
+                .iter()
+                .all(|c| *c == "the own card's save refused, nothing changed"),
+            "the oldest, the rename, went: {classes:?}"
+        );
+    }
+
+    /// A contact's route acts are logged by class and name nothing: a
+    /// route's removal and its undo, its move and its undo, a Move the
+    /// store found nothing to move, and the refusal of either command,
+    /// whether the facade failed it (`ToView::Update`) or no service took
+    /// it ([`ViewSide::refused`]); an unrelated update and an undo of
+    /// another change say nothing. Mutations: any arm of `act_class`
+    /// mapped to `None` -- the list of classes lacks its entry; the
+    /// classes not applied at the `ToView::Update` site -- the first
+    /// list is empty; a class carrying the route's endpoint or peer --
+    /// the list differs, and the last check, against this route's own
+    /// ids, would name it.
+    #[test]
+    fn a_contacts_route_acts_log_by_class_naming_nothing() {
+        // One route, so the classes are checked against its own ids.
+        let peer = ProfileIdentity::generate()
+            .transport_identity()
+            .expect("a peer id");
+        let endpoint = interweave_test_support::endpoint_keys::endpoint_id("route-endpoint");
+        let (source, target) = ("contact-source-id", "contact-target-id");
+        let delete = |contact_id: &str| Command::DeleteRoute {
+            contact_id: contact_id.to_owned(),
+            peer: peer.clone(),
+            endpoint: endpoint.clone(),
+        };
+        let moving = || {
+            Command::MoveRoute(Box::new(RouteMove {
+                source: source.to_owned(),
+                peer: peer.clone(),
+                endpoint: endpoint.clone(),
+                target: target.to_owned(),
+                said_last: None,
+            }))
+        };
+        let mut side = view_side();
+        side.apply(ToView::Running(true)).expect("applied");
+        let updates = [
+            Update::RouteRemoved {
+                contact_id: source.to_owned(),
+                peer: peer.clone(),
+                endpoint: endpoint.clone(),
+                hold: 1,
+            },
+            Update::ContactRestored {
+                contact_id: source.to_owned(),
+                change: ContactChange::RouteRemoved,
+            },
+            Update::RouteMoved {
+                source: source.to_owned(),
+                target: target.to_owned(),
+                peer: peer.clone(),
+                endpoint: endpoint.clone(),
+                source_deleted: false,
+                hold: 2,
+            },
+            Update::ContactRestored {
+                contact_id: source.to_owned(),
+                change: ContactChange::RouteMoved,
+            },
+            Update::RouteNotMoved {
+                source: source.to_owned(),
+                peer: peer.clone(),
+                endpoint: endpoint.clone(),
+            },
+            Update::Failed {
+                command: delete(source),
+                why: Failure::OutOfBounds,
+            },
+            Update::Failed {
+                command: moving(),
+                why: Failure::OutOfBounds,
+            },
+            // Neither says anything of a route.
+            Update::ContactRestored {
+                contact_id: source.to_owned(),
+                change: ContactChange::Deleted,
+            },
+            Update::Failed {
+                command: Command::ForgetOwnPhoto,
+                why: Failure::OutOfBounds,
+            },
+        ];
+        for update in updates {
+            side.apply(ToView::Update(me(), Box::new(update)))
+                .expect("applied");
+        }
+        let told = side.take_change_classes();
+        assert_eq!(
+            told,
+            [
+                "a route removed from its contact",
+                "a route's removal undone",
+                "a route moved to another contact",
+                "a route's move undone",
+                "a route's move refused, nothing moved",
+                "a route's removal refused, nothing changed",
+                "a route's move refused, nothing moved",
+            ]
+        );
+
+        side.refused(delete(source));
+        side.refused(moving());
+        side.refused(Command::ForgetOwnPhoto);
+        let refused = side.take_change_classes();
+        assert_eq!(
+            refused,
+            [
+                "a route's removal refused, nothing changed",
+                "a route's move refused, nothing moved",
+            ]
+        );
+        for class in told.iter().chain(&refused) {
+            for word in [
+                source,
+                target,
+                peer.as_str(),
+                endpoint.as_str(),
+                me().as_str(),
+            ] {
+                assert!(!class.contains(word), "{class}");
+            }
+        }
     }
 
     /// Every model made again at a change of the running state is named
@@ -1850,6 +2162,55 @@ mod tests {
             .expect("applied");
         own(&side, false);
         assert_eq!(press(&mut side), 1, "the stop failed its send in flight");
+    }
+
+    /// A Save of the front's own card that a switch drains, and no
+    /// facade takes, is logged refused by class as the one `refused` and
+    /// the facade's refusal log are, and names nothing: the crossing is
+    /// handed back to `carry`, which fails it to its identity's model.
+    /// Mutation: `carry` not pushing the class -- the assert fails.
+    #[test]
+    fn a_save_a_switch_drains_and_no_facade_takes_is_logged_refused_naming_nothing() {
+        let events = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let intents = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let (e, i) = (std::rc::Rc::clone(&events), std::rc::Rc::clone(&intents));
+        let mut side = ViewSide::new(move || {
+            ModelSide::new(
+                Scripted {
+                    events: std::rc::Rc::clone(&e),
+                    intents: std::rc::Rc::clone(&i),
+                },
+                Blank,
+            )
+        });
+        side.apply(ToView::Held(Held {
+            held: vec![me(), other()],
+            front: me(),
+        }))
+        .expect("applied");
+        side.apply(ToView::Running(true)).expect("applied");
+        side.apply(ToView::Identities(rows(&[
+            (me(), "mine"),
+            (other(), "work"),
+        ])))
+        .expect("applied");
+        events.borrow_mut().push(ViewEvent::Intent(
+            interweave_human_ui_model::Intent::SetOwnCard {
+                name: "Bettina".to_owned(),
+                surname: None,
+                photo: interweave_human_ui_model::PhotoEdit::Keep,
+            },
+        ));
+        intents.borrow_mut().extend(choose(&other()));
+        assert!(
+            side.take_identity_acts(0, Err),
+            "the crossing was handed back"
+        );
+        let classes = side.take_change_classes();
+        assert_eq!(classes, ["the own card's save refused, nothing changed"]);
+        for word in ["Bettina", me().as_str(), other().as_str()] {
+            assert!(!classes[0].contains(word), "{}", classes[0]);
+        }
     }
 
     #[test]

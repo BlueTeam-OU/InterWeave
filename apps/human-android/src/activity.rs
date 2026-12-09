@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use interweave_human_android_platform::start_rules::StartRules;
 use interweave_human_android_platform::{ServiceHost, ViewLink, ViewSide, onboarding};
-use interweave_human_app_core::{Failure, ModelSide, Opener, Problem, Surface, Update};
+use interweave_human_app_core::{ModelSide, Opener, Problem, Surface};
 use interweave_human_ui_model::{
     AddIntent, IdentityIntent, RuntimeHost, UiModel, ViewEvent, WindowEvent,
 };
@@ -775,8 +775,13 @@ impl Root {
         for class in self.side.take_add_classes() {
             log(&format!("identity add: {class}"));
         }
-        // What an identity act came to, and one no facade took: the class
-        // alone, never the identity, its alias or its card's name.
+        // What an identity act or a contact's route act came to, and one
+        // no facade took: the class alone, never the identity, its alias,
+        // its card's name, a contact or a route (app-core's
+        // `every_identity_told_class_names_no_id_alias_or_name`;
+        // android-platform's
+        // `an_own_card_save_logs_a_rename_and_a_refusal_naming_nothing` and
+        // `a_contacts_route_acts_log_by_class_naming_nothing`).
         for class in self.side.take_change_classes() {
             log(&format!("identity change: {class}"));
         }
@@ -863,15 +868,17 @@ impl Root {
             // rather than holding it in flight with no answer (owner's
             // finding P2-2).
             log("a command found no running network service");
-            self.side.side_mut().apply(Update::Failed {
-                command,
-                why: Failure::ServiceStopped,
-            });
+            self.side.refused(command);
         }
         // The page of an identity behind the front, drawn from its own
         // model; what the person did there is carried out as it.
         if self.side.page_turn(|crossing| hub.cross(crossing)) {
             log("a command found no running network service");
+        }
+        // After the page's turn, whose handed-back commands are classed
+        // too: each class is said in the turn that made it.
+        for class in self.side.take_change_classes() {
+            log(&format!("identity change: {class}"));
         }
         for problem in self.side.side_mut().take_problems() {
             match problem {
