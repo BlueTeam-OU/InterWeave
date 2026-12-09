@@ -603,6 +603,190 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
         self.client.hold_attempts_while(file);
     }
 
+    /// TEST BUILDS ONLY: the race of Move's dialog at `moment` -- laid by
+    /// the test's faults, else the environment's, once in the process, at
+    /// a moment of its kind -- carried out through the store's own calls,
+    /// then the contacts read again and the proposals judged again, as
+    /// after any change to them. `None` when no race acts at this moment;
+    /// else the updates and the line the client says on its standard
+    /// error: what the race did, or `nothing:` and the state it needed,
+    /// with nothing written (identities design F33; acceptance 18;
+    /// `each_move_race_makes_its_change_through_the_store`,
+    /// `a_move_race_whose_state_is_missing_writes_nothing_and_says_so`).
+    #[cfg(feature = "test-hooks")]
+    pub fn race_move(
+        &mut self,
+        moment: &crate::test_hooks::MoveMoment,
+    ) -> Option<(Vec<Update>, String)> {
+        let race = self
+            .faults
+            .as_ref()
+            .and_then(|faults| faults.take_move_race(moment))
+            .or_else(|| crate::test_hooks::take_env_move_race(moment))?;
+        let did = self.race_move_now(race, moment);
+        let line = format!(
+            "move race {}: {}",
+            race.value(),
+            did.as_ref()
+                .map_or_else(|nothing| format!("nothing: {nothing}"), Clone::clone)
+        );
+        let mut updates = Vec::new();
+        if did.is_ok() {
+            say(&mut updates, contacts_update(self.client.store_mut()));
+            self.proposals_again(&mut updates);
+        }
+        Some((updates, line))
+    }
+
+    /// What `race` does at `moment`: `Ok` with what it did, or `Err` with
+    /// the state it needed, nothing written.
+    #[cfg(feature = "test-hooks")]
+    fn race_move_now(
+        &mut self,
+        race: crate::test_hooks::MoveRace,
+        moment: &crate::test_hooks::MoveMoment,
+    ) -> Result<String, String> {
+        use crate::test_hooks::{MoveMoment, MoveRace};
+        use interweave_human_store::RouteDeleted;
+        let store = self.client.store_mut();
+        let failed = |e: StoreError| format!("the store refused it ({e})");
+        let contacts = store.contacts().map_err(failed)?;
+        match (race, moment) {
+            (MoveRace::DeleteOnlyTarget, MoveMoment::PickerOpened { listed, .. }) => {
+                let [only] = listed.as_slice() else {
+                    return Err(format!(
+                        "the picker lists {} contacts, not one",
+                        listed.len()
+                    ));
+                };
+                store.delete_contact(only).map_err(failed)?;
+                Ok("deleted the one contact the picker lists".to_owned())
+            }
+            (
+                MoveRace::RouteToListed,
+                MoveMoment::PickerOpened {
+                    source,
+                    peer,
+                    listed,
+                    ..
+                },
+            ) => {
+                let first = listed
+                    .first()
+                    .ok_or_else(|| "the picker lists no contact".to_owned())?;
+                let (holder, endpoint) = contacts
+                    .iter()
+                    .filter(|c| &c.contact_id != source && !listed.contains(&c.contact_id))
+                    .find_map(|c| {
+                        c.routes
+                            .iter()
+                            .find(|r| &r.peer == peer)
+                            .map(|r| (c.contact_id.clone(), r.endpoint.clone()))
+                    })
+                    .ok_or_else(|| {
+                        "no contact the picker left out holds another route of this PeerId"
+                            .to_owned()
+                    })?;
+                match store
+                    .move_route(&holder, peer, &endpoint, first, None)
+                    .map_err(failed)?
+                {
+                    interweave_human_store::RouteMoved::Moved(_) => Ok(
+                        "moved a route of this PeerId under the first listed contact".to_owned(),
+                    ),
+                    refused => Err(format!("the store refused the move ({refused:?})")),
+                }
+            }
+            (MoveRace::DeleteChosen, MoveMoment::ConfirmationShown { chosen, .. }) => {
+                store.delete_contact(chosen).map_err(failed)?;
+                Ok("deleted the chosen contact".to_owned())
+            }
+            (
+                MoveRace::RemoveRoute,
+                MoveMoment::ConfirmationShown {
+                    source,
+                    peer,
+                    endpoint,
+                    ..
+                },
+            ) => match store.delete_route(source, peer, endpoint).map_err(failed)? {
+                RouteDeleted::Deleted => Ok("removed the route from its contact".to_owned()),
+                RouteDeleted::LastRoute => {
+                    Err("the route is its contact's only one, which no Remove takes".to_owned())
+                }
+                RouteDeleted::NoSuchRoute => Err("the contact holds no such route".to_owned()),
+            },
+            (
+                MoveRace::RemoveOtherRoute,
+                MoveMoment::ConfirmationShown {
+                    source,
+                    peer,
+                    endpoint,
+                    last,
+                    ..
+                },
+            ) => {
+                if *last {
+                    return Err("the confirmation says MoveRouteLast".to_owned());
+                }
+                let other = contacts
+                    .iter()
+                    .find(|c| &c.contact_id == source)
+                    .and_then(|c| {
+                        c.routes
+                            .iter()
+                            .find(|r| &r.peer != peer || &r.endpoint != endpoint)
+                    })
+                    .ok_or_else(|| "the contact holds no other route".to_owned())?;
+                match store
+                    .delete_route(source, &other.peer, &other.endpoint)
+                    .map_err(failed)?
+                {
+                    RouteDeleted::Deleted => Ok("removed the contact's other route".to_owned()),
+                    refused => Err(format!("the store refused the removal ({refused:?})")),
+                }
+            }
+            (
+                MoveRace::MoveOtherRouteIn,
+                MoveMoment::ConfirmationShown {
+                    source,
+                    peer,
+                    chosen,
+                    last,
+                    ..
+                },
+            ) => {
+                if !*last {
+                    return Err("the confirmation does not say MoveRouteLast".to_owned());
+                }
+                let (holder, route) = contacts
+                    .iter()
+                    .filter(|c| &c.contact_id != source && &c.contact_id != chosen)
+                    .find_map(|c| {
+                        c.routes
+                            .iter()
+                            .find(|r| &r.peer != peer)
+                            .map(|r| (c.contact_id.clone(), r.clone()))
+                    })
+                    .ok_or_else(|| {
+                        "no contact but the chosen one holds a route on another PeerId".to_owned()
+                    })?;
+                match store
+                    .move_route(&holder, &route.peer, &route.endpoint, source, None)
+                    .map_err(failed)?
+                {
+                    interweave_human_store::RouteMoved::Moved(_) => {
+                        Ok("moved another contact's route under the route's contact".to_owned())
+                    }
+                    refused => Err(format!("the store refused the move ({refused:?})")),
+                }
+            }
+            // A race is taken at a moment of its kind alone
+            // (`MoveRace::acts_at`; `the_move_race_is_read_from_the_environment_once`).
+            _ => Err("a moment of another kind".to_owned()),
+        }
+    }
+
     /// TEST BUILDS ONLY: the race of a Leave dialog whose counts were just
     /// read for `channel` -- laid by the test's faults, else the
     /// environment's, once in the process -- carried out

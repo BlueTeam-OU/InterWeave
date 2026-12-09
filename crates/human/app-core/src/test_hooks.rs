@@ -67,6 +67,7 @@ struct Faults {
     unreadable_photos: HashSet<String>,
     refused_rows: HashSet<RowId>,
     leave_race: Option<LeaveRace>,
+    move_race: Option<MoveRace>,
 }
 
 /// The faults one facade's reads consult, shared with the test that sets
@@ -185,6 +186,23 @@ impl StoreFaults {
             .unwrap_or_else(PoisonError::into_inner)
             .leave_race
             .take()
+    }
+
+    /// What races the next Move dialog, once: the first moment of its
+    /// kind takes it, and the environment's ([`MOVE_RACE_VARIABLE`]) is not
+    /// read for that one.
+    pub fn set_move_race(&self, race: MoveRace) {
+        self.set(|f| f.move_race = Some(race));
+    }
+
+    /// The race [`Self::set_move_race`] laid, taken at a moment of its
+    /// kind: none after.
+    pub(crate) fn take_move_race(&self, moment: &MoveMoment) -> Option<MoveRace> {
+        self.faults
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .move_race
+            .take_if(|race| race.acts_at(moment))
     }
 
     /// Whether a read or a decline of `row` is refused.
@@ -324,6 +342,171 @@ pub(crate) fn take_env_leave_race() -> Option<LeaveRace> {
     .take()
 }
 
+/// The variable naming what changes a contact or a route while Move's
+/// picker or its confirmation shows (design/2026-11-04-identities.md
+/// section 11, F33, and acceptance 18): one of [`MoveRace`]'s six values
+/// as [`MoveRace::parse`] reads them. It acts once in the process, at the
+/// first moment of its kind -- a picker's opening for
+/// `delete-only-target` and `route-to-listed`, a confirmation's showing
+/// for the other four -- through the store's own calls, as the command
+/// line's `contacts` would. Unset, or naming no value, nothing races
+/// (`a_move_race_is_read_from_its_six_values_alone`).
+pub const MOVE_RACE_VARIABLE: &str = "INTERWEAVE_TEST_MOVE_RACE";
+
+/// What changes a contact or a route while Move's dialog shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MoveRace {
+    /// `delete-only-target`: as the picker opens, the one contact it lists
+    /// is deleted; with any other number listed, nothing.
+    DeleteOnlyTarget,
+    /// `route-to-listed`: as the picker opens, a contact it left out,
+    /// holding another route of the route's `PeerId`, has that route moved
+    /// under the first contact it lists; with no such contact, nothing.
+    RouteToListed,
+    /// `delete-chosen`: as the confirmation shows, the chosen contact is
+    /// deleted.
+    DeleteChosen,
+    /// `remove-route`: as the confirmation shows, the route is removed
+    /// from its contact; on a contact's only route, which no Remove
+    /// takes, nothing.
+    RemoveRoute,
+    /// `remove-other-route`: as a confirmation without `MoveRouteLast`
+    /// shows, the contact's other route is removed; with `MoveRouteLast`,
+    /// nothing.
+    RemoveOtherRoute,
+    /// `move-other-route-in`: as a confirmation with `MoveRouteLast`
+    /// shows, a route of a contact other than the chosen one, on another
+    /// `PeerId`, is moved under the route's contact; without
+    /// `MoveRouteLast`, or with no such route, nothing.
+    MoveOtherRouteIn,
+}
+
+impl MoveRace {
+    /// The race `value` names, exactly one of its six values
+    /// (`a_move_race_is_read_from_its_six_values_alone`).
+    #[must_use]
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "delete-only-target" => Some(Self::DeleteOnlyTarget),
+            "route-to-listed" => Some(Self::RouteToListed),
+            "delete-chosen" => Some(Self::DeleteChosen),
+            "remove-route" => Some(Self::RemoveRoute),
+            "remove-other-route" => Some(Self::RemoveOtherRoute),
+            "move-other-route-in" => Some(Self::MoveOtherRouteIn),
+            _ => None,
+        }
+    }
+
+    /// Its value, as the variable names it.
+    #[must_use]
+    pub const fn value(self) -> &'static str {
+        match self {
+            Self::DeleteOnlyTarget => "delete-only-target",
+            Self::RouteToListed => "route-to-listed",
+            Self::DeleteChosen => "delete-chosen",
+            Self::RemoveRoute => "remove-route",
+            Self::RemoveOtherRoute => "remove-other-route",
+            Self::MoveOtherRouteIn => "move-other-route-in",
+        }
+    }
+
+    /// Whether it acts at `moment`'s kind.
+    #[must_use]
+    pub const fn acts_at(self, moment: &MoveMoment) -> bool {
+        let at_picker = matches!(self, Self::DeleteOnlyTarget | Self::RouteToListed);
+        at_picker == matches!(moment, MoveMoment::PickerOpened { .. })
+    }
+}
+
+/// A moment of Move's dialog, as the window saw it: what a race acts at.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MoveMoment {
+    /// The picker opened, listing `listed`.
+    PickerOpened {
+        /// The contact the route is under.
+        source: String,
+        /// The route's `PeerId`.
+        peer: interweave_transport_api::TransportIdentity,
+        /// The route's `EndpointId`.
+        endpoint: interweave_transport_api::EndpointId,
+        /// The contacts it lists, by id, in order.
+        listed: Vec<String>,
+    },
+    /// The confirmation showed, on `chosen`.
+    ConfirmationShown {
+        /// The contact the route is under.
+        source: String,
+        /// The route's `PeerId`.
+        peer: interweave_transport_api::TransportIdentity,
+        /// The route's `EndpointId`.
+        endpoint: interweave_transport_api::EndpointId,
+        /// The chosen contact's id.
+        chosen: String,
+        /// Whether it said `MoveRouteLast`.
+        last: bool,
+    },
+}
+
+impl MoveMoment {
+    /// The moment `dialog` stands at: its picker, or its confirmation.
+    #[must_use]
+    pub fn of(dialog: &interweave_human_ui_model::MoveDialog) -> Self {
+        let (source, peer, endpoint) = (
+            dialog.source.clone(),
+            dialog.peer.clone(),
+            dialog.endpoint.clone(),
+        );
+        match &dialog.confirmation {
+            None => Self::PickerOpened {
+                source,
+                peer,
+                endpoint,
+                listed: dialog
+                    .rows
+                    .iter()
+                    .map(|r| r.contact.contact_id.clone())
+                    .collect(),
+            },
+            Some(c) => Self::ConfirmationShown {
+                source,
+                peer,
+                endpoint,
+                chosen: dialog
+                    .rows
+                    .get(c.target)
+                    .map(|r| r.contact.contact_id.clone())
+                    .unwrap_or_default(),
+                last: c.last.is_some(),
+            },
+        }
+    }
+
+    /// Which dialog and which of its two stages: a window sends a moment
+    /// once per key.
+    #[must_use]
+    pub fn key(dialog: &interweave_human_ui_model::MoveDialog) -> (u64, bool) {
+        (dialog.id, dialog.confirmation.is_some())
+    }
+}
+
+/// The race [`MOVE_RACE_VARIABLE`] names, handed out once in the process,
+/// at the first moment of its kind: every later moment, under any
+/// identity, finds none (`tests/move_race_env.rs`).
+pub(crate) fn take_env_move_race(moment: &MoveMoment) -> Option<MoveRace> {
+    static RACE: OnceLock<Mutex<Option<MoveRace>>> = OnceLock::new();
+    RACE.get_or_init(|| {
+        Mutex::new(
+            std::env::var(MOVE_RACE_VARIABLE)
+                .ok()
+                .as_deref()
+                .and_then(MoveRace::parse),
+        )
+    })
+    .lock()
+    .unwrap_or_else(PoisonError::into_inner)
+    .take_if(|race| race.acts_at(moment))
+}
+
 /// The hold file [`SEND_HOLD_FILE_VARIABLE`] names, if any.
 pub(crate) fn env_send_hold_file() -> Option<PathBuf> {
     std::env::var_os(SEND_HOLD_FILE_VARIABLE)
@@ -345,6 +528,43 @@ mod tests {
         assert_eq!(LeaveRace::parse("post-held"), Some(LeaveRace::PostHeld));
         for none in ["", "Post", "posts", " post", "post-held ", "held"] {
             assert_eq!(LeaveRace::parse(none), None, "{none:?}");
+        }
+    }
+
+    /// Move's race is read from its six values exactly, each the race
+    /// that names it back, and anything else races nothing. Mutation:
+    /// `remove-other-route` read as `remove-route`.
+    #[test]
+    fn a_move_race_is_read_from_its_six_values_alone() {
+        use super::MoveRace;
+        let all = [
+            MoveRace::DeleteOnlyTarget,
+            MoveRace::RouteToListed,
+            MoveRace::DeleteChosen,
+            MoveRace::RemoveRoute,
+            MoveRace::RemoveOtherRoute,
+            MoveRace::MoveOtherRouteIn,
+        ];
+        let values = [
+            "delete-only-target",
+            "route-to-listed",
+            "delete-chosen",
+            "remove-route",
+            "remove-other-route",
+            "move-other-route-in",
+        ];
+        for (race, value) in all.into_iter().zip(values) {
+            assert_eq!(MoveRace::parse(value), Some(race), "{value}");
+            assert_eq!(race.value(), value);
+        }
+        for none in [
+            "",
+            "delete",
+            "remove-routes",
+            " delete-chosen",
+            "Delete-chosen",
+        ] {
+            assert_eq!(MoveRace::parse(none), None, "{none:?}");
         }
     }
 }

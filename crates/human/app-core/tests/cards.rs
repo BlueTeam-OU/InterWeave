@@ -3828,6 +3828,59 @@ impl Root {
             })
             .expect("a Move")
     }
+
+    /// Move chosen in the route's menu: the picker opens, and its id.
+    async fn open_move(&mut self, source: &str, peer: &TransportIdentity, now: u64) -> u64 {
+        use interweave_human_ui_model::MoveInput;
+        self.view(ViewEvent::Move(MoveInput::Open {
+            source: source.to_owned(),
+            peer: peer.clone(),
+            endpoint: human(),
+        }));
+        self.pump(now).await;
+        self.model().move_dialog().expect("the picker").id
+    }
+
+    /// `target`'s row chosen in the picker `dialog`: its confirmation shows.
+    async fn choose_move(&mut self, dialog: u64, target: &str, now: u64) {
+        use interweave_human_ui_model::MoveInput;
+        let row = self
+            .model()
+            .move_dialog()
+            .expect("the picker")
+            .rows
+            .iter()
+            .position(|r| r.contact.contact_id == target)
+            .expect("listed");
+        self.view(ViewEvent::Move(MoveInput::Choose { dialog, row }));
+        self.pump(now).await;
+        assert!(
+            self.model()
+                .move_dialog()
+                .is_some_and(|d| d.confirmation.is_some()),
+            "the confirmation"
+        );
+    }
+
+    /// The confirmation's Move, pressed.
+    async fn press_move(&mut self, dialog: u64, now: u64) {
+        use interweave_human_ui_model::MoveInput;
+        self.view(ViewEvent::Move(MoveInput::Move { dialog }));
+        self.pump(now).await;
+    }
+
+    /// A Move made as the window makes it: the picker, the row, Move.
+    async fn move_by_dialog(
+        &mut self,
+        source: &str,
+        peer: &TransportIdentity,
+        target: &str,
+        now: u64,
+    ) {
+        let dialog = self.open_move(source, peer, now).await;
+        self.choose_move(dialog, target, now).await;
+        self.press_move(dialog, now).await;
+    }
 }
 
 /// Contact-cards design section 6.3: Move puts the route under the target
@@ -3886,14 +3939,7 @@ async fn a_move_is_carried_out_and_its_undo_puts_the_route_and_a_deleted_source_
         .expect("rows")
     };
     let held = contacts(&t.path);
-    t.bob.will(Intent::MoveRoute {
-        source: bea.clone(),
-        peer: bea_peer.clone(),
-        endpoint: human(),
-        target: ada.clone(),
-        said_last: Some(true),
-    });
-    t.bob.pump(10).await;
+    t.bob.move_by_dialog(&bea, &bea_peer, &ada, 10).await;
     assert!(t.bob.failed().is_empty(), "{:?}", t.bob.failed());
     assert!(t.bob.last_move().1, "Bea deleted");
     assert!(t.bob.model().contact(&bea).is_none());
@@ -3907,8 +3953,9 @@ async fn a_move_is_carried_out_and_its_undo_puts_the_route_and_a_deleted_source_
 }
 
 /// Identities design section 10: a Move whose confirmation no longer
-/// holds -- here it said the route was Ada's last, and Ada holds two --
-/// writes nothing and is answered `MoveRouteNotMoved`, with no Undo.
+/// holds -- here it said nothing of Ada's deletion, and Ada's other route
+/// was removed while it showed -- writes nothing and is answered
+/// `MoveRouteNotMoved`, with no Undo, its confirmation closed.
 /// Mutation: the facade passing `said_last: None` to the store.
 #[tokio::test]
 async fn a_move_whose_confirmation_no_longer_holds_writes_nothing_and_says_not_moved() {
@@ -3918,17 +3965,29 @@ async fn a_move_whose_confirmation_no_longer_holds_writes_nothing_and_says_not_m
         .transport_identity()
         .expect("peer id");
     let bea = another_contact(&mut t, "Bea", &bea_peer, &human(), 7).await;
+    let dialog = t
+        .bob
+        .open_move(&t.contact_id.clone(), &t.other.clone(), 8)
+        .await;
+    t.bob.choose_move(dialog, &bea, 8).await;
+    let alices = t
+        .bob
+        .model()
+        .contact(&t.contact_id)
+        .and_then(|c| c.routes.iter().find(|r| r.peer != t.other))
+        .cloned()
+        .expect("Alice's route");
+    assert_eq!(
+        t.hook
+            .delete_route(&t.contact_id, &alices.peer, &alices.endpoint)
+            .expect("written"),
+        interweave_human_store::RouteDeleted::Deleted,
+        "the other route removed"
+    );
     let before = route_rows(&t.path);
-    let moving = Intent::MoveRoute {
-        source: t.contact_id.clone(),
-        peer: t.other.clone(),
-        endpoint: human(),
-        target: bea,
-        said_last: Some(true),
-    };
-    t.bob.will(moving);
-    t.bob.pump(8).await;
+    t.bob.press_move(dialog, 8).await;
     assert!(t.bob.failed().is_empty(), "{:?}", t.bob.failed());
+    assert_eq!(t.bob.model().move_dialog(), None, "closed");
     assert_eq!(route_rows(&t.path), before, "nothing moved");
     assert!(t.bob.updates.contains(&Update::RouteNotMoved {
         source: t.contact_id.clone(),
@@ -4048,6 +4107,291 @@ async fn an_accepts_undo_on_a_contact_that_gained_a_route_is_answered_as_withdra
         }),
         "its hold let go: {again:?}"
     );
+}
+
+impl Root {
+    /// What the desktop's test build does as Move's dialog stands where
+    /// it stands: the facade side's race at that moment, its updates
+    /// applied; the line it says.
+    fn race(&mut self) -> Option<String> {
+        use interweave_human_app_core::test_hooks::MoveMoment;
+        let moment = MoveMoment::of(self.model().move_dialog()?);
+        let (updates, line) = self.facade.race_move(&moment)?;
+        for update in updates {
+            self.updates.push(update.clone());
+            self.model.apply(update);
+        }
+        Some(line)
+    }
+}
+
+/// A route of `peer` on `endpoint`, accepted by the store as a new
+/// contact named `name`, its key `[9; 32]`, while the session runs: the
+/// contact's id. The model is not told.
+fn accepted_now(
+    t: &TwoRoutes,
+    name: &str,
+    peer: &TransportIdentity,
+    endpoint: &EndpointId,
+) -> String {
+    let mut hook = t.hook.handle_speaking_as(human());
+    hook.accept_card(
+        &interweave_human_store::AcceptedCard {
+            peer,
+            endpoint,
+            name,
+            surname: None,
+            identity_key: [9; 32],
+            photo: None,
+        },
+        WALL,
+    )
+    .expect("accepted")
+    .contact_id
+}
+
+/// Who else a race's setup holds beside Ada and Bea.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Others {
+    /// Cee, on a `PeerId` of her own.
+    Cee,
+    /// Cee, holding Ada's `other` on a second endpoint: left out of a
+    /// picker on Ada's `other`, which lists Bea alone.
+    CeeOnOther,
+    /// Cee on her own, and Dee holding Ada's `other` on a second endpoint.
+    CeeAndDee,
+}
+
+/// What one race came to: the line, whether Move moved nothing, and the
+/// `PeerIds` of the routes each contact holds after.
+struct Raced {
+    line: Option<String>,
+    not_moved: bool,
+    routes: std::collections::BTreeMap<String, Vec<String>>,
+}
+
+/// Ada (two routes: Alice's, and `other`), Bea on a `PeerId` of her own,
+/// and `others`. `race` laid on the facade side's faults; Move opened on
+/// Bea's route when `from_bea`, else on Ada's `other`; `to` chosen; the
+/// race taken at the picker and at the confirmation as the desktop's test
+/// build takes it; then Move pressed.
+async fn race_move(
+    race: interweave_human_app_core::test_hooks::MoveRace,
+    others: Others,
+    from_bea: bool,
+    to: &str,
+) -> Raced {
+    use interweave_human_app_core::test_hooks::StoreFaults;
+    let mut t = Box::pin(two_routes()).await;
+    let bea_peer = ProfileIdentity::generate()
+        .transport_identity()
+        .expect("peer id");
+    let cee_peer = ProfileIdentity::generate()
+        .transport_identity()
+        .expect("peer id");
+    let bea = another_contact(&mut t, "Bea", &bea_peer, &human(), 7).await;
+    let other = t.other.clone();
+    let second = endpoint_id("second");
+    let cee = if others == Others::CeeOnOther {
+        accepted_now(&t, "Cee", &other, &second)
+    } else {
+        accepted_now(&t, "Cee", &cee_peer, &human())
+    };
+    if others == Others::CeeAndDee {
+        let _ = accepted_now(&t, "Dee", &other, &second);
+    }
+    // The model reads the contacts again.
+    t.bob.will(Intent::RenameContact {
+        contact_id: t.contact_id.clone(),
+        name: "Ada".to_owned(),
+    });
+    t.bob.pump(8).await;
+    let faults = std::sync::Arc::new(StoreFaults::default());
+    faults.set_move_race(race);
+    t.bob.facade.lay_store_faults(faults);
+    let (source, peer) = if from_bea {
+        (bea.clone(), bea_peer)
+    } else {
+        (t.contact_id.clone(), other)
+    };
+    let target = match to {
+        "Ada" => t.contact_id.clone(),
+        "Bea" => bea.clone(),
+        _ => cee.clone(),
+    };
+    let dialog = t.bob.open_move(&source, &peer, 9).await;
+    let mut line = t.bob.race();
+    t.bob.choose_move(dialog, &target, 10).await;
+    line = line.or_else(|| t.bob.race());
+    assert_eq!(t.bob.race(), None, "once");
+    t.bob.press_move(dialog, 11).await;
+    assert!(t.bob.failed().is_empty(), "{:?}", t.bob.failed());
+    let not_moved = t
+        .bob
+        .updates
+        .iter()
+        .any(|u| matches!(u, Update::RouteNotMoved { .. }));
+    let names = [(t.contact_id.clone(), "Ada"), (bea, "Bea"), (cee, "Cee")];
+    let conn = rusqlite::Connection::open(&t.path).expect("open");
+    let mut stmt = conn
+        .prepare("SELECT contact_id, peer_id FROM contact_routes")
+        .expect("prepared");
+    let rows: Vec<(String, String)> = stmt
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+        .expect("read")
+        .collect::<rusqlite::Result<_>>()
+        .expect("rows");
+    let mut routes = std::collections::BTreeMap::new();
+    for (contact, peer) in rows {
+        let owner = names
+            .iter()
+            .find(|(id, _)| *id == contact)
+            .map_or_else(|| contact.clone(), |(_, n)| (*n).to_owned());
+        routes.entry(owner).or_insert_with(Vec::new).push(peer);
+    }
+    Raced {
+        line,
+        not_moved,
+        routes,
+    }
+}
+
+/// Identities design F33 and acceptance 18: each of the hook's six races
+/// makes its change through the store at the moment of its kind and says
+/// so on its line; the Move then pressed moves nothing and says
+/// `MoveRouteNotMoved`; and no contact ends with two routes of one
+/// `PeerId`. Mutation: `remove-other-route` removing the route itself
+/// (Ada is then left with Alice's route and the line is not its own).
+#[tokio::test]
+async fn each_move_race_makes_its_change_through_the_store() {
+    use interweave_human_app_core::test_hooks::MoveRace;
+    let cases = [
+        (
+            MoveRace::DeleteOnlyTarget,
+            Others::CeeOnOther,
+            false,
+            "Bea",
+            "deleted the one contact",
+        ),
+        (
+            MoveRace::RouteToListed,
+            Others::CeeAndDee,
+            false,
+            "Bea",
+            "moved a route of this PeerId",
+        ),
+        (
+            MoveRace::DeleteChosen,
+            Others::Cee,
+            false,
+            "Bea",
+            "deleted the chosen contact",
+        ),
+        (
+            MoveRace::RemoveRoute,
+            Others::Cee,
+            false,
+            "Bea",
+            "removed the route from",
+        ),
+        (
+            MoveRace::RemoveOtherRoute,
+            Others::Cee,
+            false,
+            "Bea",
+            "removed the contact's other",
+        ),
+        (
+            MoveRace::MoveOtherRouteIn,
+            Others::Cee,
+            true,
+            "Ada",
+            "moved another contact's route",
+        ),
+    ];
+    for (race, others, from_bea, to, said) in cases {
+        let raced = Box::pin(race_move(race, others, from_bea, to)).await;
+        let line = raced.line.unwrap_or_default();
+        assert!(
+            line.starts_with(&format!("move race {}: ", race.value())) && line.contains(said),
+            "{race:?}: {line}"
+        );
+        assert!(raced.not_moved, "{race:?}: MoveRouteNotMoved");
+        for (owner, peers) in &raced.routes {
+            let mut unique = peers.clone();
+            unique.sort();
+            unique.dedup();
+            assert_eq!(
+                unique.len(),
+                peers.len(),
+                "{race:?}: {owner} holds one route per PeerId"
+            );
+        }
+        match race {
+            MoveRace::RemoveOtherRoute => {
+                assert_eq!(
+                    raced.routes.get("Ada").map(Vec::len),
+                    Some(1),
+                    "Ada keeps the route, not deleted"
+                );
+            }
+            MoveRace::MoveOtherRouteIn => {
+                assert_eq!(
+                    raced.routes.get("Bea").map(Vec::len),
+                    Some(2),
+                    "Bea keeps both"
+                );
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Identities design F33: a race whose state is missing writes nothing
+/// and says so on its line, and the Move then moves as the confirmation
+/// said. Mutation: `remove-route` answered "removed" whatever the
+/// store's answer -- its case's line then says it removed the route.
+#[tokio::test]
+async fn a_move_race_whose_state_is_missing_writes_nothing_and_says_so() {
+    use interweave_human_app_core::test_hooks::MoveRace;
+    let cases = [
+        // Bea and Cee listed: not one.
+        (
+            MoveRace::DeleteOnlyTarget,
+            false,
+            "Cee",
+            "lists 2 contacts, not one",
+        ),
+        (
+            MoveRace::RouteToListed,
+            false,
+            "Cee",
+            "no contact the picker left out",
+        ),
+        (MoveRace::RemoveRoute, true, "Ada", "only one"),
+        (
+            MoveRace::RemoveOtherRoute,
+            true,
+            "Ada",
+            "says MoveRouteLast",
+        ),
+        (
+            MoveRace::MoveOtherRouteIn,
+            false,
+            "Cee",
+            "does not say MoveRouteLast",
+        ),
+    ];
+    for (race, from_bea, to, said) in cases {
+        let raced = Box::pin(race_move(race, Others::Cee, from_bea, to)).await;
+        let line = raced.line.unwrap_or_default();
+        assert!(
+            line.starts_with(&format!("move race {}: nothing: ", race.value()))
+                && line.contains(said),
+            "{race:?}: {line}"
+        );
+        assert!(!raced.not_moved, "{race:?}: moved as said");
+    }
 }
 
 /// Identities design section 10: a Move's Undo the store refuses leaves
