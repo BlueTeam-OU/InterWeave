@@ -1243,26 +1243,27 @@ mod tests {
     /// another change say nothing. Mutations: any arm of `act_class`
     /// mapped to `None` -- the list of classes lacks its entry; the
     /// classes not applied at the `ToView::Update` site -- the first
-    /// list is empty.
+    /// list is empty; a class carrying the route's endpoint or peer --
+    /// the list differs, and the last check, against this route's own
+    /// ids, would name it.
     #[test]
     fn a_contacts_route_acts_log_by_class_naming_nothing() {
-        let peer = || {
-            ProfileIdentity::generate()
-                .transport_identity()
-                .expect("a peer id")
-        };
-        let endpoint = || interweave_test_support::endpoint_keys::endpoint_id("route-endpoint");
+        // One route, so the classes are checked against its own ids.
+        let peer = ProfileIdentity::generate()
+            .transport_identity()
+            .expect("a peer id");
+        let endpoint = interweave_test_support::endpoint_keys::endpoint_id("route-endpoint");
         let (source, target) = ("contact-source-id", "contact-target-id");
         let delete = |contact_id: &str| Command::DeleteRoute {
             contact_id: contact_id.to_owned(),
-            peer: peer(),
-            endpoint: endpoint(),
+            peer: peer.clone(),
+            endpoint: endpoint.clone(),
         };
         let moving = || {
             Command::MoveRoute(Box::new(RouteMove {
                 source: source.to_owned(),
-                peer: peer(),
-                endpoint: endpoint(),
+                peer: peer.clone(),
+                endpoint: endpoint.clone(),
                 target: target.to_owned(),
                 said_last: None,
             }))
@@ -1272,8 +1273,8 @@ mod tests {
         let updates = [
             Update::RouteRemoved {
                 contact_id: source.to_owned(),
-                peer: peer(),
-                endpoint: endpoint(),
+                peer: peer.clone(),
+                endpoint: endpoint.clone(),
                 hold: 1,
             },
             Update::ContactRestored {
@@ -1283,8 +1284,8 @@ mod tests {
             Update::RouteMoved {
                 source: source.to_owned(),
                 target: target.to_owned(),
-                peer: peer(),
-                endpoint: endpoint(),
+                peer: peer.clone(),
+                endpoint: endpoint.clone(),
                 source_deleted: false,
                 hold: 2,
             },
@@ -1294,8 +1295,8 @@ mod tests {
             },
             Update::RouteNotMoved {
                 source: source.to_owned(),
-                peer: peer(),
-                endpoint: endpoint(),
+                peer: peer.clone(),
+                endpoint: endpoint.clone(),
             },
             Update::Failed {
                 command: delete(source),
@@ -1345,7 +1346,13 @@ mod tests {
             ]
         );
         for class in told.iter().chain(&refused) {
-            for word in [source, target, "route-endpoint", me().as_str()] {
+            for word in [
+                source,
+                target,
+                peer.as_str(),
+                endpoint.as_str(),
+                me().as_str(),
+            ] {
                 assert!(!class.contains(word), "{class}");
             }
         }
