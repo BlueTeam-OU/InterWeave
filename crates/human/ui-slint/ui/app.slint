@@ -12917,6 +12917,19 @@ export component AppWindow inherits Window {
             accessible-role: groupbox;
             accessible-label: Drawn.spoken(root.move-dialog.title);
             accessible-description: Drawn.spoken(root.move-dialog.note);
+            // The first row takes focus once it is in the window, asked
+            // again from here as the picker is made: a request made before
+            // its rows existed is lost (desktop-e2e `moving.rs`).
+            property <bool> placed;
+            Timer {
+                interval: 1ms;
+                running: !parent.placed;
+                triggered => {
+                    parent.placed = true;
+                    root.focus-target = "move-row:0";
+                    root.focus-seq += 1;
+                }
+            }
             key-pressed(event) => {
                 if (event.text == Key.Escape) {
                     root.move-cancel(root.move-dialog.id);
@@ -13025,6 +13038,18 @@ export component AppWindow inherits Window {
             width: min(root.width - 48px, 560px);
             height: min(move-confirm-lines.preferred-height + move-confirm-buttons.preferred-height + 64px,
                 root.height - 48px);
+            // Its Cancel takes focus once it is in the window, as the
+            // picker's first row does.
+            property <bool> placed;
+            Timer {
+                interval: 1ms;
+                running: !parent.placed;
+                triggered => {
+                    parent.placed = true;
+                    root.focus-target = "move-cancel";
+                    root.focus-seq += 1;
+                }
+            }
             key-pressed(event) => {
                 if (event.text == Key.Escape) {
                     if (!root.move-dialog.pressed) { root.move-cancel(root.move-dialog.id); }
