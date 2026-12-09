@@ -307,6 +307,13 @@ impl Peer {
             .expect("the facade commits the card");
     }
 
+    /// The raw code B's daemon last answered an attempt of
+    /// `app_message_id` with, if one failed: what the sender was told,
+    /// below the status class a code shares with others.
+    pub(crate) fn last_code(&self, app_message_id: &str) -> Option<&TransportError> {
+        self.codes.get(app_message_id)
+    }
+
     pub(crate) fn accepted(&self, app_message_id: &str) -> bool {
         matches!(
             self.outbound.get(app_message_id),
