@@ -659,8 +659,11 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
                         listed.len()
                     ));
                 };
-                store.delete_contact(only).map_err(failed)?;
-                Ok("deleted the one contact the picker lists".to_owned())
+                if store.delete_contact(only).map_err(failed)? {
+                    Ok("deleted the one contact the picker lists".to_owned())
+                } else {
+                    Err("the one contact the picker lists is no longer held".to_owned())
+                }
             }
             (
                 MoveRace::RouteToListed,
@@ -698,8 +701,11 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
                 }
             }
             (MoveRace::DeleteChosen, MoveMoment::ConfirmationShown { chosen, .. }) => {
-                store.delete_contact(chosen).map_err(failed)?;
-                Ok("deleted the chosen contact".to_owned())
+                if store.delete_contact(chosen).map_err(failed)? {
+                    Ok("deleted the chosen contact".to_owned())
+                } else {
+                    Err("the chosen contact is no longer held".to_owned())
+                }
             }
             (
                 MoveRace::RemoveRoute,

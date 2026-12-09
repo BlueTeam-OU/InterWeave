@@ -4352,8 +4352,10 @@ async fn each_move_race_makes_its_change_through_the_store() {
 
 /// Identities design F33: a race whose state is missing writes nothing
 /// and says so on its line, and the Move then moves as the confirmation
-/// said. Mutation: `remove-route` answered "removed" whatever the
-/// store's answer -- its case's line then says it removed the route.
+/// said. Mutations: `remove-route` answered "removed" whatever the
+/// store's answer -- its case's line then says it removed the route;
+/// `delete-only-target` and `delete-chosen` answered "deleted" when the
+/// store held no such contact -- their lines then say they deleted it.
 #[tokio::test]
 async fn a_move_race_whose_state_is_missing_writes_nothing_and_says_so() {
     use interweave_human_app_core::test_hooks::MoveRace;
@@ -4395,6 +4397,65 @@ async fn a_move_race_whose_state_is_missing_writes_nothing_and_says_so() {
         );
         assert!(!raced.not_moved, "{race:?}: moved as said");
     }
+    // The contact a delete would take already gone from the store when
+    // its moment comes: the store's "no such contact" is the missing
+    // state, not a deletion.
+    for (race, said) in [
+        (MoveRace::DeleteOnlyTarget, "no longer held"),
+        (MoveRace::DeleteChosen, "no longer held"),
+    ] {
+        let (line, updates, before, after) = Box::pin(race_on_a_contact_gone(race)).await;
+        assert!(
+            line.starts_with(&format!("move race {}: nothing: ", race.value()))
+                && line.contains(said),
+            "{race:?}: {line}"
+        );
+        assert_eq!(updates, 0, "{race:?}: no updates");
+        assert_eq!(after, before, "{race:?}: no contact deleted");
+    }
+}
+
+/// Ada (two routes), Bea on her own `PeerId` and Cee holding Ada's
+/// `other` on a second endpoint, so a picker on Ada's `other` lists Bea
+/// alone. `race` laid; the picker opened; for `DeleteChosen` Bea chosen;
+/// then Bea deleted through the store before the race is taken at that
+/// moment. The race's line, how many updates it gave, and the store's
+/// contacts counted before and after the race.
+async fn race_on_a_contact_gone(
+    race: interweave_human_app_core::test_hooks::MoveRace,
+) -> (String, usize, i64, i64) {
+    use interweave_human_app_core::test_hooks::{MoveMoment, MoveRace, StoreFaults};
+    let mut t = Box::pin(two_routes()).await;
+    let bea_peer = ProfileIdentity::generate()
+        .transport_identity()
+        .expect("peer id");
+    let bea = another_contact(&mut t, "Bea", &bea_peer, &human(), 7).await;
+    let other = t.other.clone();
+    let _ = accepted_now(&t, "Cee", &other, &endpoint_id("second"));
+    t.bob.will(Intent::RenameContact {
+        contact_id: t.contact_id.clone(),
+        name: "Ada".to_owned(),
+    });
+    t.bob.pump(8).await;
+    let faults = std::sync::Arc::new(StoreFaults::default());
+    faults.set_move_race(race);
+    t.bob.facade.lay_store_faults(faults);
+    let source = t.contact_id.clone();
+    let dialog = t.bob.open_move(&source, &other, 9).await;
+    if race == MoveRace::DeleteChosen {
+        t.bob.choose_move(dialog, &bea, 10).await;
+    }
+    assert!(t.hook.delete_contact(&bea).expect("deleted"), "the setup");
+    let count = || -> i64 {
+        rusqlite::Connection::open(&t.path)
+            .expect("open")
+            .query_row("SELECT COUNT(*) FROM contacts", [], |r| r.get(0))
+            .expect("counted")
+    };
+    let before = count();
+    let moment = MoveMoment::of(t.bob.model().move_dialog().expect("the dialog"));
+    let (updates, line) = t.bob.facade.race_move(&moment).expect("the race acts");
+    (line, updates.len(), before, count())
 }
 
 /// Identities design section 10: a Move's Undo the store refuses leaves
