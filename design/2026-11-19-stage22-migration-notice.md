@@ -306,12 +306,13 @@ cases named (the store's own migration tests build such stores).
    sent.
 4b. A store whose only attempted pending row is a channel post counts
    it in `MigratedMayHaveReached`, and the line names neither a peer
-   nor a channel. A store test to add to
+   nor a channel. A new store test in
    `crates/human/store/tests/schema_v14.rs` seeds one channel pending
-   row with an attempt and no other attempted row, and shows the
-   may-have-reached count 1 and the never-attempted count 0 (the
-   file's channel rows today all have no attempt, so they cannot
-   show it); the label's text shows the words.
+   row with an attempt and no other attempted row. It shows a
+   may-have-reached count of 1 and a never-attempted count of 0. The
+   channel pending rows in that file today all have no attempt, so
+   none of them can show a channel post in the may-have-reached
+   count. The label's text shows the words.
 4a. A store where two routes of one PeerId derive one id, with one
    message stored under both, shows `MigratedCombined` 1 and no
    `MigratedUnread` or `MigratedKept` line for that message; a store

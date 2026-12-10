@@ -551,9 +551,10 @@ Every swipe is a shortcut. Nothing is reachable only by a gesture.
   Sending or as Unconfirmed. Its last problem is none, Busy (the
   transport's own outgoing queues were full) or the runtime
   unavailable. Unavailable includes a session that lost its join of
-  the channel. Its Sending text names no peer and stands; its
-  Unconfirmed text names the peer and has a channel form for each
-  host (the table). No-path
+  the channel. The Sending text for an unavailable runtime names no
+  peer and stands. The Unconfirmed text for an unavailable runtime
+  names the peer, and its channel form is one string for each host
+  (in the table below). No-path
   and no-route come only from a direct send: a post with no member
   connected is published and stops waiting. "May have reached the
   channel" means the post may have been published to it, never that a
@@ -715,8 +716,8 @@ passed.
      (status, problem) pairs in a direct conversation give the peer
      texts. Because the text is chosen where the row is drawn, a
      ui-slint test also shows that a channel post's drawn status and
-     its announced status are the channel form, and a direct
-     conversation's are the peer form.
+     announced status are both the channel form, and that for a post
+     in a direct conversation both are the peer form.
 9. On a kind-C row, a drag left followed by killing the app before the
    snackbar closes: after restart the message is not pending, and this
    client never sends it again, even once a network is available.
