@@ -23,6 +23,7 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.IBinder
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import java.io.ByteArrayOutputStream
 import java.net.InetAddress
@@ -535,7 +536,6 @@ class NetworkService : Service() {
         // or the newer relay's. The blocking wait is made outside the
         // lock and takes nothing ([Native.awaitNotices]), so a newer
         // relay's start does not wait on an older relay's wait.
-        var enqueued = 0
         val relay = synchronized(noticeLock) {
             val relay = Native.beginNotices()
             // [noticesPosted] is what this process asked the system to
@@ -554,27 +554,17 @@ class NetworkService : Service() {
             // change: in a new process nothing changes until an arrival,
             // and what a dead one left would stay while its identity is
             // read in a focused window.
-            enqueued = post(manager, NoticePlan.parse(Native.noticesNow()), noticesPosted + shown)
+            post(manager, NoticePlan.parse(Native.noticesNow()), noticesPosted + shown)
             relay
         }
         while (alive) {
-            // The system sheds an update of a package that enqueues
-            // faster than about five a second ("Shedding" in its log,
-            // several identities' news at once on the A40, 2026-12-05),
-            // and a shed update leaves a count behind. The runtime's plan
-            // is the notices as they are at the take, so a wait here
-            // loses nothing: changes meanwhile are one take
-            // (android-e2e identity_change.rs,
-            // several_identities_posting_at_once_shed_no_update).
-            if (enqueued > 0) Thread.sleep(enqueued * NOTICE_ENQUEUE_SPACING_MS)
-            enqueued = 0
             Native.awaitNotices(relay, NOTICE_WAIT_MS)
             val current = synchronized(noticeLock) {
                 // The take is refused to a superseded relay, so the
                 // change stays for the current one.
                 val plan = Native.waitNotices(relay, 0)
                 if (plan != null) {
-                    enqueued = post(manager, NoticePlan.parse(plan), noticesPosted)
+                    post(manager, NoticePlan.parse(plan), noticesPosted)
                     true
                 } else {
                     Native.noticesCurrent(relay)
@@ -597,7 +587,7 @@ class NetworkService : Service() {
 
     /**
      * Post [plan], withdraw what [before] holds and it no longer does, and
-     * record what is posted in [noticesPosted]; the number of posts made.
+     * record what is posted in [noticesPosted]; each post [spaced].
      * Called with [noticeLock] held.
      *
      * The rule (identities section 9: another identity's notification
@@ -645,9 +635,8 @@ class NetworkService : Service() {
      * told apart from one the person dismissed, and is posted again only
      * with its identity's next change.
      */
-    private fun post(manager: NotificationManager, plan: NoticePlan, before: Set<String>): Int {
+    private fun post(manager: NotificationManager, plan: NoticePlan, before: Set<String>) {
         val now = HashSet<String>()
-        var posts = 0
         val shown = HashMap<String, String>()
         for (n in manager.activeNotifications) {
             val tag = n.tag
@@ -676,15 +665,13 @@ class NetworkService : Service() {
                 noticesDrawn[tag] = drawn
                 continue
             }
-            manager.notify(tag, MESSAGES_ID, identityNotice(item, plan.alert))
+            spaced { manager.notify(tag, MESSAGES_ID, identityNotice(item, plan.alert)) }
             noticesCancelled.remove(tag)
             noticesDrawn[tag] = drawn
-            posts++
         }
         plan.summary?.let { summary ->
             now.add(SUMMARY_TAG)
-            manager.notify(SUMMARY_TAG, MESSAGES_ID, summaryNotice(plan, summary))
-            posts++
+            spaced { manager.notify(SUMMARY_TAG, MESSAGES_ID, summaryNotice(plan, summary)) }
         }
         for (tag in before - now) {
             manager.cancel(tag, MESSAGES_ID)
@@ -693,7 +680,30 @@ class NetworkService : Service() {
         noticesPosted.clear()
         noticesPosted.addAll(now)
         noticesDrawn.keys.retainAll(now)
-        return posts
+    }
+
+    /**
+     * [enqueue] made no sooner than [NOTICE_ENQUEUE_SPACING_MS] after
+     * the last one, across plans and relays. The system sheds an update
+     * of a package that enqueues faster than five a second ("Shedding"
+     * in its log), and a shed update leaves a count behind. A wait after
+     * each plan's posts, its count times the spacing, was not enough:
+     * a plan's posts went out back to back, and the Pixel 9a shed the
+     * summary at a rate it read as 5.2 (2026-12-10). Spaced one by one,
+     * no two enqueues come closer than the spacing, whatever window the
+     * system reads its rate over. The wait is made under [noticeLock],
+     * which a newer relay's start then waits on; it is bounded by the
+     * spacing for each post of one plan. The unbounded wait for a change
+     * stays outside the lock. The runtime's plan is the notices as they
+     * are at the take, so a wait loses nothing: changes meanwhile are
+     * one take (android-e2e identity_change.rs,
+     * several_identities_posting_at_once_shed_no_update).
+     */
+    private inline fun spaced(enqueue: () -> Unit) {
+        val wait = lastEnqueueAt + NOTICE_ENQUEUE_SPACING_MS - SystemClock.elapsedRealtime()
+        if (wait > 0) Thread.sleep(wait)
+        enqueue()
+        lastEnqueueAt = SystemClock.elapsedRealtime()
     }
 
     /** What a notification draws, as [post] compares it. */
@@ -883,10 +893,13 @@ class NetworkService : Service() {
          */
         private val noticesCancelled = HashSet<String>()
 
+        /** When [spaced] last enqueued, elapsed-realtime; under [noticeLock]. */
+        private var lastEnqueueAt = 0L
+
         /**
-         * The wait after each post before the relay's next take: four a
-         * second, under the system's rate of five for a package's
-         * notifications, past which it sheds updates.
+         * The least time between two enqueues ([spaced]): four a second,
+         * under the system's rate of five for a package's notifications,
+         * past which it sheds updates.
          */
         private const val NOTICE_ENQUEUE_SPACING_MS = 250L
 
