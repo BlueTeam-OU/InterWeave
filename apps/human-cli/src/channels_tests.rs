@@ -561,8 +561,8 @@ async fn with_one_attempted(node: &FakeNode, dir: &Path) -> Session<FakeNode, Fa
 
 /// STATE.md, A 2026-12-07: the listing prints both counts and the flags
 /// that carry both, and its refusal does not repeat the flags; a
-/// confirming run carrying both leaves, tells both counts back (ux
-/// REPLY 01a25e6a: the person who confirmed m reads the same m after),
+/// confirming run carrying both leaves and tells back what the store
+/// cancelled, here the counts confirmed (ux REPLY 01a25e6a),
 /// and both posts, the attempted one too, are gone with the stored join.
 /// Mutations: `--may-have-reached` left out of the flags printed -- the
 /// flags read `--pending 2` alone; the may-have-reached count not told

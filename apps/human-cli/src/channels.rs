@@ -435,9 +435,10 @@ pub(crate) async fn leave<B: interweave_human_transport_client::SessionBinding, 
     });
     match ended {
         Some(LeaveEnding::Done { cancelled }) => {
-            // Both counts the person confirmed are told back, so one who
-            // confirmed m posts that may have arrived reads the same m
-            // after the act.
+            // What the store cancelled is told back, with the posts among
+            // them that may have arrived: with nothing sent or cancelled
+            // since the confirmation, these are the counts confirmed (ux
+            // REPLY 01a25e6a); fewer since leaves fewer told.
             let maybe = cancelled.iter().filter(|c| c.may_have_reached).count();
             if r.json {
                 out.push_str(&output::json_line(&json!({
