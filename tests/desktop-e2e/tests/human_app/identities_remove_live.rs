@@ -95,12 +95,11 @@ fn attempted_under(world: &World, identity: &interweave_transport_api::EndpointI
 /// (`delete_identity_rows` skipping `pending_outbound`) -- the last
 /// assertion fails. The absence wait is no single mechanism's test: the
 /// rows' delete, the session's close, the endpoint's remove and the side
-/// dropped at the end each stop the send, so no one production change
-/// lets it out (the Remove arm told `Done` with no step taken never
-/// shows `ConfirmIdentityRemoved`, which needs the held list to drop B).
-/// Its control is the case with the Remove's steps cut out of it: the
-/// released message then reaches the peer inside [`ABSENCE`], so the
-/// wait is long enough to see this message sent.
+/// dropped at the end each stop the send, and no one production change
+/// we tried let it out. That the wait could see a send at all was
+/// measured once by hand, not by a case in the tree: with the Remove's
+/// steps cut out of this case, the released message reached the peer
+/// inside [`ABSENCE`] (PR #877's body).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "a hooked build: INTERWEAVE_HOOKED_DESKTOP names it (see hooked_binary)"]
 async fn a_pending_message_of_a_removed_identity_never_reaches_a_live_peer_within_the_wait() {

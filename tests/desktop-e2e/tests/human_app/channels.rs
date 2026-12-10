@@ -40,7 +40,7 @@ use std::time::Duration;
 use interweave_human_store::identity_key::{self, FilesystemCustody};
 use interweave_human_store::{
     AppMessageId, HumanStore, InboundKind, InboundOrigin, NewInbound, NewOutbound,
-    OutboundDestination, StoreOptions,
+    OutboundDestination, RowId, StoreOptions,
 };
 use interweave_human_ui_model::{LabelKey, UiText, placeholder_en};
 use interweave_local_client_api::{AdminCapability, AdminPort as _, EndpointAddChange};
@@ -239,6 +239,21 @@ fn seed_post(
 /// [`SMALL_PAYLOADS`], which refuses it, so it stays pending, needing the
 /// person. It is a chat envelope, so the conversation draws its row.
 fn seed_pending_post(home: &Home, identity: &EndpointId, name: &str) {
+    seed_pending_post_row(home, identity, name);
+}
+
+/// [`seed_pending_post`], with one attempt recorded on it as a process
+/// before this one left it: the client starts it as one that may have
+/// reached its destination (transport-client's amendment A1b), and the
+/// refused attempt of this process leaves it so.
+fn seed_attempted_post(home: &Home, identity: &EndpointId, name: &str) {
+    let row = seed_pending_post_row(home, identity, name);
+    store_as(home, identity)
+        .record_attempt(row, wall_ms())
+        .expect("the attempt recorded");
+}
+
+fn seed_pending_post_row(home: &Home, identity: &EndpointId, name: &str) -> RowId {
     const SERIAL: u64 = 0x9e9d;
     // Under the client's limit, so sent uncompressed (ADR-0050 rule 4),
     // and past the daemon's 1,024 bytes.
@@ -257,7 +272,7 @@ fn seed_pending_post(home: &Home, identity: &EndpointId, name: &str) {
             payload: encoded.bytes,
             created_at: wall_ms(),
         })
-        .expect("committed pending");
+        .expect("committed pending")
 }
 
 /// The application ids of `table`'s rows under `identity` on `name`, read
@@ -566,11 +581,13 @@ fn left_said(name: &str) -> impl Fn(&Element) -> bool {
     move |e: &Element| e.name.starts_with(lead(UiText::ConfirmLeft)) && e.name.contains(&title)
 }
 
-/// The statuses a post still waiting to be sent reads as.
-const WAITING: [LabelKey; 4] = [
+/// The statuses a post still waiting to be sent reads as: the peer form
+/// too, so a channel row that fell back to it is still seen as waiting.
+const WAITING: [LabelKey; 5] = [
     LabelKey::Sending,
     LabelKey::NotConfirmed,
     LabelKey::NeedsAttention,
+    LabelKey::NeedsAttentionMayHaveBeenReceived,
     LabelKey::NeedsAttentionMayHaveReachedChannel,
 ];
 
@@ -848,6 +865,7 @@ async fn leave_under_b_keeps_its_posts_cancels_the_waiting_one_and_takes_no_late
     let tree = window.read().await;
     let cancelled = [
         LabelKey::Cancelled,
+        LabelKey::CancelledMayHaveBeenReceived,
         LabelKey::CancelledMayHaveReachedChannel,
     ];
     assert!(
@@ -895,6 +913,65 @@ async fn leave_under_b_keeps_its_posts_cancels_the_waiting_one_and_takes_no_late
         )
         .await;
     assert!(again.terminate().success(), "{}", again.log());
+}
+
+/// Swipe design §9 and its acceptance 8: a post to a channel that may
+/// have reached it reads the channel's forms, never the peer's. B's #news
+/// holds a waiting post with an attempt a process before this one made;
+/// this one's attempt is refused (past the payload limit), so the row
+/// reads `NeedsAttentionMayHaveReachedChannel` and not the peer form, and
+/// its Cancel says `ConfirmSendingCanceledMayHaveReachedChannel` and not
+/// the peer form. Mutation: `Item::label` returning the status's label
+/// without `channel_label` -- the row reads the peer form.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_channel_post_that_may_have_reached_it_says_the_channel_on_its_row_and_its_cancel() {
+    let _focus = display::exclusive().await;
+    let world = two_daemons_edited(limits(SMALL_PAYLOADS), |c| c).await;
+    let b = add_identity(&world.a).await;
+    joined_in_store(&world.a, &b, NEWS);
+    seed_attempted_post(&world.a, &b, NEWS);
+    front(&world.a, &b);
+    let bus = Bus::connect().await;
+    let (mut client, window) = started(&world, &bus, &b).await;
+    let log = || format!("{}\n{}", client.log(), world.logs());
+
+    open(&window, NEWS, &log).await;
+    let channel_form = [LabelKey::NeedsAttentionMayHaveReachedChannel];
+    let row = window
+        .until("the post's channel form", outbound_row(&channel_form), &log)
+        .await;
+    let peer = placeholder_en::label(LabelKey::NeedsAttentionMayHaveBeenReceived);
+    assert!(
+        !row.name.contains(peer),
+        "the row says no peer: {}",
+        row.name
+    );
+
+    window.activate(&row, "click").await;
+    press(
+        &window,
+        "the post's Cancel",
+        |e: &Element| e.role != "list item" && e.name == text(UiText::Cancel),
+        &log,
+    )
+    .await;
+    window
+        .until(
+            "the channel form of the cancel's snackbar",
+            named(text(UiText::ConfirmSendingCanceledMayHaveReachedChannel)),
+            &log,
+        )
+        .await;
+    let read = window.read().await;
+    assert!(
+        !read.iter().any(|e| e
+            .name
+            .contains(text(UiText::ConfirmSendingCanceledMayHaveReached))),
+        "no peer form of the snackbar:\n{}",
+        crate::a11y::describe(&read)
+    );
+    assert_eq!(pending(&world.a, &b, NEWS), 0, "the post cancelled");
+    assert!(client.terminate().success(), "{}", client.log());
 }
 
 /// §13, "a channel of the profile's `channels.desired` is the first
