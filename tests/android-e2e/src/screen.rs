@@ -674,13 +674,17 @@ impl Screens {
         self.answer(label, fired)
     }
 
-    /// Chats -> the app's menu -> Contacts, focus on the list's first
-    /// row (contact-cards section 9): `contact:0`, the contact the
-    /// client's one order puts first.
+    /// Chats -> the app's menu -> Contacts, the cards page with its
+    /// title focused, as every cards page opens; the list's first row,
+    /// `contact:0`, is the contact the client's one order puts first.
     pub fn open_contacts(&mut self, patience: Duration) -> Step {
-        let opened = self
-            .open_menu(patience)
-            .and_then(|()| self.press("app-contacts", &["focus=contact:0"], patience));
+        let opened = self.open_menu(patience).and_then(|()| {
+            self.press(
+                "app-contacts",
+                &["page=cards", "focus=cards-title"],
+                patience,
+            )
+        });
         self.answer("open_contacts", opened)
     }
 

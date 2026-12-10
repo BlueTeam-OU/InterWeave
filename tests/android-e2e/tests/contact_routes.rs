@@ -17,8 +17,10 @@
 //! The case's contacts are named `0000ada<n>` and `0000cee<n>`, which the
 //! client's one order (UTS #10: digits before letters) puts before any
 //! name a person or another case gives: Ada is the list's `contact:0`,
-//! and Cee the first row of Move's picker. Each case ends with
-//! `FORGET_CONTACTS` of both names and a start, so the phone keeps none.
+//! and Cee the first row of Move's picker. Each case begins and ends
+//! with `FORGET_CONTACTS` of every name so begun (`0000ada*;0000cee*`)
+//! and a start: what a failed run left -- its Ada would be the list's
+//! first row -- is gone before the seed, and the phone keeps none after.
 //!
 //! What this does NOT prove: what the rows, the menu, the picker and the
 //! snackbar say (the trace names kinds; ui-slint's and desktop-e2e's
@@ -39,6 +41,7 @@
 use std::time::{Duration, Instant};
 
 use interweave_android_e2e_cases::keys;
+use interweave_android_e2e_tests::platform;
 use interweave_android_e2e_tests::screen::{Screens, Step};
 
 /// How long a screen's answer may take over the phone's own runtime.
@@ -48,7 +51,9 @@ const PATIENCE: Duration = Duration::from_secs(30);
 const LONG: Duration = Duration::from_secs(90);
 
 const SEEDED: &str = "contacts hook: 2 contacts seeded";
-const FORGOTTEN: &str = "contacts hook: 2 contacts forgotten";
+const FORGOTTEN: &str = " contacts forgotten";
+/// What `FORGET_CONTACTS` names: every contact a run of a case seeds.
+const CASE_CONTACTS: &str = "0000ada*;0000cee*";
 const REMOVED: &str = "a route removed from its contact";
 const REMOVAL_UNDONE: &str = "a route's removal undone";
 const MOVED: &str = "a route moved to another contact";
@@ -60,19 +65,26 @@ const REMOVAL_REFUSED: &str = "a route's removal refused, nothing changed";
 
 /// Acceptance 19 on a phone: Ada holding two routes, her first route's
 /// menu opened by keys and Remove from this contact pressed: the store
-/// removes it (its class), focus goes to the other row's Open
-/// conversation (F14), and the page then holds one route; the
-/// snackbar's Undo puts it back (its class), focus on a route's Open
-/// conversation (F15), and the page holds two again.
+/// removes it (its class) and focus goes to the other row's Open
+/// conversation (F14); the snackbar's Undo, pressed at once, puts it
+/// back (its class), focus on a route's Open conversation (F15), and
+/// the page holds two routes again. A second Remove, left to stand,
+/// leaves the page one route.
+///
+/// Undo is pressed before any count, and [`TimeToAct`] holds the
+/// snackbar 2 minutes: its time up is the platform's, 6 s at the least
+/// (ui-slint `SNACKBAR_MIN_MS`), which the harness's TABs outlast.
 ///
 /// Mutation: the hook's seed of a second route left out -- the page has
 /// one route row and the count of route menus fails.
 #[test]
 #[ignore = "a phone with the debug APK and an identity, ANDROID_SERIAL naming it; the SEED_CONTACTS, FORGET_CONTACTS and RESTART hooks"]
 fn remove_from_this_contact_and_its_undo_on_the_phone() {
+    let _time = TimeToAct::longest();
     let mut s = screens();
     let names = Names::new();
     passed(&s.launch(PATIENCE), &s);
+    forget(&mut s);
     let peers = format!(
         "{}={},{};{}={}",
         names.ada,
@@ -99,7 +111,6 @@ fn remove_from_this_contact_and_its_undo_on_the_phone() {
             s.focus().starts_with("route-open:")
         },
     );
-    assert_eq!(route_menus(&mut s), 1, "one route left");
 
     passed(&s.press_control("undo", &[], PATIENCE), &s);
     wait_count(&mut s, REMOVAL_UNDONE, undone + 1, PATIENCE);
@@ -112,9 +123,19 @@ fn remove_from_this_contact_and_its_undo_on_the_phone() {
         },
     );
     assert_eq!(route_menus(&mut s), 2, "the route back");
+
+    // Removed again and left: the page holds one route.
+    passed(&s.press_control("route-menu:", &[], PATIENCE), &s);
+    passed(&s.press_control("route-remove:", &[], PATIENCE), &s);
+    wait_count(&mut s, REMOVED, removed + 2, PATIENCE);
+    assert_eq!(route_menus(&mut s), 1, "one route left");
     assert_eq!(count(&s, REMOVAL_REFUSED), refused, "nothing refused");
 
-    forget(&mut s, &names);
+    assert_eq!(
+        forget(&mut s),
+        "contacts hook: 2 contacts forgotten",
+        "the case's two contacts, and no more"
+    );
 }
 
 /// Acceptance 18 on a phone: Ada's one route's menu, Move to another
@@ -124,16 +145,21 @@ fn remove_from_this_contact_and_its_undo_on_the_phone() {
 /// confirmation that the move takes Ada's last route opening on its
 /// Cancel, Move: the store
 /// moves it (its class) and focus lands on Cee's page title (F20); the
-/// snackbar's Undo writes it back (its class).
+/// snackbar's Undo, pressed at once, writes it back (its class) and
+/// opens Ada's page holding it. A second Move, left to stand, gives
+/// Cee's page both routes and deletes Ada with her last route: the
+/// end's forget finds Cee alone.
 ///
 /// Mutation: the view not opening the moved-to contact's page -- focus
 /// never reaches `cards-title`.
 #[test]
 #[ignore = "a phone with the debug APK and an identity, ANDROID_SERIAL naming it; the SEED_CONTACTS, FORGET_CONTACTS and RESTART hooks"]
 fn move_to_another_contact_and_its_undo_on_the_phone() {
+    let _time = TimeToAct::longest();
     let mut s = screens();
     let names = Names::new();
     passed(&s.launch(PATIENCE), &s);
+    forget(&mut s);
     let peers = format!("{}={};{}={}", names.ada, stranger(), names.cee, stranger());
     seed(&mut s, &peers);
 
@@ -163,13 +189,41 @@ fn move_to_another_contact_and_its_undo_on_the_phone() {
         refresh(&mut s);
         s.focus() == "cards-title"
     });
-    assert_eq!(route_menus(&mut s), 2, "Cee holds both routes");
 
+    // Undo before any count, which outlasts the snackbar (the Remove
+    // case's note); it opens Ada's page again, focus on her route.
     passed(&s.press_control("undo", &[], PATIENCE), &s);
     wait_count(&mut s, MOVE_UNDONE, undone + 1, PATIENCE);
+    until(
+        "Ada's page again, focus on her route's Open conversation",
+        PATIENCE,
+        || {
+            refresh(&mut s);
+            s.focus().starts_with("route-open:")
+        },
+    );
+    assert_eq!(route_menus(&mut s), 1, "Ada holds her route again");
+
+    // Moved again and left: Cee's page holds both routes.
+    open_move(&mut s);
+    passed(
+        &s.press_control("move-row:0", &["focus=move-cancel"], PATIENCE),
+        &s,
+    );
+    passed(&s.press_control("move-confirm", &[], PATIENCE), &s);
+    wait_count(&mut s, MOVED, moved + 2, PATIENCE);
+    until("focus on Cee's page title again", PATIENCE, || {
+        refresh(&mut s);
+        s.focus() == "cards-title"
+    });
+    assert_eq!(route_menus(&mut s), 2, "Cee holds both routes");
     assert_eq!(count(&s, MOVE_REFUSED), refused, "nothing refused");
 
-    forget(&mut s, &names);
+    assert_eq!(
+        forget(&mut s),
+        "contacts hook: 1 contacts forgotten",
+        "Cee alone: Ada went with her last route, the source deleted"
+    );
 }
 
 // --- the steps ----------------------------------------------------------
@@ -207,22 +261,28 @@ fn seed(s: &mut Screens, contacts: &str) {
     wait_count(s, SEEDED, seeded + 1, LONG);
 }
 
-/// Both of the case's contacts forgotten by `FORGET_CONTACTS` and a
-/// start, waited for by the hook's line: what the moves left -- Ada
-/// written back by an Undo, or not -- is deleted by name.
-fn forget(s: &mut Screens, names: &Names) {
+/// Every case contact forgotten by `FORGET_CONTACTS` of
+/// [`CASE_CONTACTS`] and a start, waited for by the hook's line, which
+/// is returned: what the moves left -- Ada written back by an Undo, or
+/// not -- and what a failed run left are deleted by their names' start.
+fn forget(s: &mut Screens) -> String {
     refresh(s);
     let forgotten = count(s, FORGOTTEN);
     passed(
-        &s.fire_hook_with(
-            "FORGET_CONTACTS",
-            "contacts",
-            &format!("{};{}", names.ada, names.cee),
-        ),
+        &s.fire_hook_with("FORGET_CONTACTS", "contacts", CASE_CONTACTS),
         s,
     );
     passed(&s.fire_hook("RESTART"), s);
     wait_count(s, FORGOTTEN, forgotten + 1, LONG);
+    s.app_log()
+        .iter()
+        .rev()
+        .find(|l| l.contains(FORGOTTEN))
+        .and_then(|l| {
+            l.find("contacts hook: ")
+                .map(|at| l[at..].trim_end().to_owned())
+        })
+        .unwrap_or_default()
 }
 
 /// Contacts opened from Chats' menu, and the list's first row -- Ada, by
@@ -260,6 +320,51 @@ fn route_menus(s: &mut Screens) -> usize {
         .filter(|k| k.starts_with("route-menu:"))
         .collect();
     menus.len()
+}
+
+/// Android's "Time to take action", the setting behind the snackbar's
+/// time up (ui-slint `snackbar_ms`, read live by `MainActivity`).
+const TIME_TO_ACT: &str = "accessibility_interactive_ui_timeout_ms";
+
+/// "Time to take action" at its longest, 2 minutes, while the guard
+/// lives, and the phone's own value put back when it drops, a failing
+/// case included: at about 2 s a TAB the harness reaches Undo after
+/// the 6 s a phone left at its default gives, which a person's keys do
+/// not need -- this is the setting a person who needs longer sets.
+struct TimeToAct {
+    found: String,
+}
+
+impl TimeToAct {
+    fn longest() -> Self {
+        let found = platform::shell(&["settings", "get", "secure", TIME_TO_ACT])
+            .trim()
+            .to_owned();
+        platform::shell(&["settings", "put", "secure", TIME_TO_ACT, "120000"]);
+        Self { found }
+    }
+}
+
+impl Drop for TimeToAct {
+    fn drop(&mut self) {
+        // `settings get` prints `null` for no value: deleted, not put.
+        let back: Vec<&str> = if self.found.is_empty() || self.found == "null" {
+            vec!["shell", "settings", "delete", "secure", TIME_TO_ACT]
+        } else {
+            vec![
+                "shell",
+                "settings",
+                "put",
+                "secure",
+                TIME_TO_ACT,
+                &self.found,
+            ]
+        };
+        // No panic here: a drop during a failing case's unwind aborts.
+        if let Err(e) = platform::adb().args(&back).output() {
+            eprintln!("{TIME_TO_ACT} not put back to {:?}: {e}", self.found);
+        }
+    }
 }
 
 // --- the parts that run on the host ------------------------------------
