@@ -5,7 +5,6 @@
 //! the Join page, the Join at the end of a channel's line, the channel
 //! snackbars and the focus each case asks.
 
-use interweave_human_client_api::OutboundStatus;
 use interweave_transport_api::ChannelId;
 
 use super::{ConversationKey, Direction, Table, UiModel};
@@ -78,34 +77,25 @@ impl UiModel {
         self.channels_settle();
     }
 
-    /// How a [`ChannelAct::Leave`] of `channel` ended. Done: each cancelled
-    /// post with no attempt is gone from the conversation now; one that
-    /// may have reached the channel is shown as cancelled, may have been
-    /// received, while the Leave's snackbar is up, then goes as a
-    /// Cancel's does when its snackbar closes.
+    /// How a [`ChannelAct::Leave`] of `channel` ended. Done: every post it
+    /// cancelled is gone from the conversation now, one that may have
+    /// reached the channel too, as a single Cancel's row is hidden at once;
+    /// no row shows a cancelled status (design §7.3, acceptance 9e). The
+    /// dialog said "may have reached" before the act, and the snackbar
+    /// does not hold the post.
     pub fn leave_ended(&mut self, channel: &ChannelId, ending: &LeaveEnding) {
-        let mut shown = Vec::new();
         if let LeaveEnding::Done { cancelled } = ending {
             let mut gone = Vec::new();
             for post in cancelled {
                 let Some(key) = self.by_row.get(&(Table::Pending, post.row)).copied() else {
                     continue;
                 };
-                if post.may_have_reached {
-                    if let Some(item) = self.items.get_mut(&key) {
-                        item.outbound = Some(OutboundStatus::Cancelled {
-                            may_have_reached: true,
-                        });
-                    }
-                    shown.push(key);
-                } else {
-                    gone.push(key);
-                }
+                gone.push(key);
                 self.release(Table::Pending, post.row);
             }
             self.drop_items(&gone);
         }
-        self.channels.leave_ended(channel, ending, shown);
+        self.channels.leave_ended(channel, ending);
         self.channels_settle();
     }
 
@@ -115,23 +105,18 @@ impl UiModel {
         self.channels.dialog(&self.channel_ctx())
     }
 
-    /// A channel snackbar that opened closes the model's other one, and
-    /// what a closed one held is let go of.
+    /// A channel snackbar that opened closes the model's other one.
     fn channels_settle(&mut self) {
         if self.channels.take_snack_opened()
             && let Some(id) = self.snackbar().map(|s| s.id)
         {
             self.snackbar_closed(id);
         }
-        let gone = self.channels.take_let_go();
-        self.drop_items(&gone);
     }
 
     /// The model's other snackbar opened: a channel's closes.
     pub(super) fn channel_snack_closed(&mut self) {
         self.channels.close_snack();
-        let gone = self.channels.take_let_go();
-        self.drop_items(&gone);
     }
 }
 
@@ -774,12 +759,12 @@ mod tests {
     }
 
     /// Design §7.3, STATE.md A 2026-12-05: Done closes the dialog and
-    /// confirms; a cancelled post with no attempt is gone at once, one
-    /// that may have reached the channel is shown as cancelled, may have
-    /// been received, until the snackbar closes; the conversation shows
-    /// `ChannelLeftLine` with Join again, focused (F7), and no Leave.
-    /// Mutations: the may-have-reached post dropped at once; kept after
-    /// the snackbar closed.
+    /// confirms; every cancelled post is gone at once, one that may have
+    /// reached the channel too, and no row shows a cancelled status
+    /// (acceptance 9e); the conversation shows `ChannelLeftLine` with Join
+    /// again, focused (F7), and no Leave. Mutation: the may-have-reached
+    /// post kept shown as cancelled -- one row is left, reading
+    /// `CancelledMayHaveBeenReceived`.
     #[test]
     fn leave_done_drops_the_pending_posts_and_shows_the_left_line() {
         let mut model = UiModel::new();
@@ -813,8 +798,14 @@ mod tests {
         );
         assert_eq!(model.leave_dialog(), None);
         let shown = model.messages(&channel("x"));
-        assert_eq!(shown.len(), 1, "the post with no attempt is gone");
-        assert_eq!(shown[0].label, LabelKey::CancelledMayHaveBeenReceived);
+        assert!(
+            !shown.iter().any(|m| matches!(
+                m.label,
+                LabelKey::Cancelled | LabelKey::CancelledMayHaveBeenReceived
+            )),
+            "no row shows a cancelled status"
+        );
+        assert!(shown.is_empty(), "both posts gone at once");
         let snack = model.channel_snackbar().unwrap();
         assert_eq!(snack.said.english(), "Left \u{2066}#x\u{2069}");
         assert!(!snack.try_again);
@@ -830,7 +821,7 @@ mod tests {
         input(&mut model, ChannelsInput::SnackbarClosed(snack.id));
         assert!(
             model.messages(&channel("x")).is_empty(),
-            "gone as a Cancel's"
+            "nothing comes back"
         );
     }
 

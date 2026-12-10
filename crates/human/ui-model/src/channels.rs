@@ -18,7 +18,7 @@ use interweave_human_core::RowId;
 use crate::identities::Said;
 use crate::identity_remove::DialogCancel;
 use crate::labels::{UiText, by_count, visible_destination};
-use crate::model::{ConversationKey, ItemKey};
+use crate::model::ConversationKey;
 
 /// Why what was typed is not a channel ID, the first fault in the
 /// design's order (§5.1, steps 2 and 3). A position counts grapheme
@@ -294,16 +294,18 @@ pub struct LeaveTold {
     pub may_have_reached: u64,
 }
 
-/// A post waiting to be sent that a Leave cancelled.
+/// A post waiting to be sent that a Leave cancelled. Whatever it held,
+/// it is gone from the conversation at once, as a single Cancel's row is
+/// hidden at once, and no row shows a cancelled status (design §7.3,
+/// acceptance 9e; `leave_done_drops_the_pending_posts_and_shows_the_left_line`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CancelledPost {
     /// Its pending row.
     pub row: RowId,
-    /// Whether an attempt of it may have reached the channel. With none,
-    /// it is gone from the conversation at once; with one, it stays shown
-    /// as a single Cancel's is, `CancelledMayHaveBeenReceived`, while the
-    /// Leave's snackbar is up, as a Cancel's stays while its snackbar is
-    /// (`leave_done_drops_the_pending_posts_and_shows_the_left_line`).
+    /// Whether an attempt of it may have reached the channel: what a
+    /// client that reports the Leave's outcome in words tells. The
+    /// conversation draws it as any other cancelled post; the dialog said
+    /// it before the act (`LeavePendingMayHaveReached`).
     pub may_have_reached: bool,
 }
 
@@ -622,11 +624,6 @@ pub(crate) struct Channels {
     /// was told, `None` where no dialog opened or the recount was higher,
     /// so that Try again counts again.
     snack_retry: Option<(ChannelId, Option<LeaveTold>)>,
-    /// The posts a Leave cancelled that may have reached the channel,
-    /// shown while its snackbar is up.
-    snack_holds: Vec<ItemKey>,
-    /// What a closed snackbar held, for the model to let go of.
-    let_go: Vec<ItemKey>,
     /// One Join at a time, from the page or a line.
     running: Option<Running>,
     /// A line's Join refused, shown in that line after `JoinRefusedLead`.
@@ -875,17 +872,10 @@ impl Channels {
         std::mem::replace(&mut self.snack_opened, false)
     }
 
-    /// The snackbar closed, by the view or for another: what it held is
-    /// let go of.
+    /// The snackbar closed, by the view or for another.
     pub(crate) fn close_snack(&mut self) {
         self.snack = None;
         self.snack_retry = None;
-        self.let_go.append(&mut self.snack_holds);
-    }
-
-    /// What closed snackbars held, for the model to drop.
-    pub(crate) fn take_let_go(&mut self) -> Vec<ItemKey> {
-        std::mem::take(&mut self.let_go)
     }
 
     pub(crate) const fn snack(&self) -> Option<&ChannelSnackbar> {
@@ -1324,15 +1314,8 @@ impl Channels {
     }
 
     /// How the Leave of `channel` ended. Done: the channel is left in this
-    /// run, `ConfirmLeft` shows, holding `shown` -- the cancelled posts
-    /// that may have reached it -- while it is up, and focus goes to Join
-    /// again (F7, F10).
-    pub(crate) fn leave_ended(
-        &mut self,
-        channel: &ChannelId,
-        ending: &LeaveEnding,
-        shown: Vec<ItemKey>,
-    ) {
+    /// run, `ConfirmLeft` shows, and focus goes to Join again (F7, F10).
+    pub(crate) fn leave_ended(&mut self, channel: &ChannelId, ending: &LeaveEnding) {
         let told = self
             .leaving
             .take_if(|(c, _)| c == channel)
@@ -1354,7 +1337,6 @@ impl Channels {
                     Said::of(UiText::ConfirmLeft).with("channel", drawn_channel(channel)),
                     channel,
                 );
-                self.snack_holds = shown;
                 self.ask_focus(
                     ChannelFocus::LineButton(ConversationKey::Channel(channel.clone())),
                     None,
