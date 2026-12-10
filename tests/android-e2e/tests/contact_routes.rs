@@ -167,7 +167,8 @@ fn remove_from_this_contact_and_its_undo_on_the_phone() {
 /// end's forget finds Cee alone.
 ///
 /// Mutation: the view not opening the moved-to contact's page -- focus
-/// never reaches `cards-title`.
+/// never reaches `cards-title`, or reaches the list's, which holds no
+/// route.
 #[test]
 #[ignore = "a phone with the debug APK and an identity, ANDROID_SERIAL naming it; the SEED_CONTACTS, FORGET_CONTACTS and RESTART hooks"]
 fn move_to_another_contact_and_its_undo_on_the_phone() {
@@ -206,6 +207,12 @@ fn move_to_another_contact_and_its_undo_on_the_phone() {
         refresh(&mut s);
         s.focus() == "cards-title"
     });
+    // The list's title has the same key: the page is Cee's if it holds
+    // the moved route. The snackbar's 2 minutes outlast this cycle.
+    assert!(
+        route_handles(&mut s).contains(&ada_route),
+        "Cee's page, holding the moved route"
+    );
 
     // Undo before any count, which outlasts the snackbar (the Remove
     // case's note); it opens Ada's page again, focus on her route.
@@ -234,7 +241,12 @@ fn move_to_another_contact_and_its_undo_on_the_phone() {
         refresh(&mut s);
         s.focus() == "cards-title"
     });
-    assert_eq!(route_menus(&mut s), 2, "Cee holds both routes");
+    let on_cee = route_handles(&mut s);
+    assert!(
+        on_cee.contains(&ada_route),
+        "Cee's page, holding the moved route"
+    );
+    assert_eq!(on_cee.len(), 2, "Cee holds both routes");
     assert_eq!(count(&s, MOVE_REFUSED), refused, "nothing refused");
 
     assert_eq!(
