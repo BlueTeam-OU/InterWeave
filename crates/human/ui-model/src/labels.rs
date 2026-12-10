@@ -826,6 +826,8 @@ ui_texts! {
     WaitingSendingRoute => "Still sending, started {age}. Last attempt: the peer was reached but could not accept the message",
     /// A0 after a busy answer (A3).
     WaitingSendingBusy => "Still sending, started {age}. Last attempt: the network or the peer was busy",
+    /// A0 after a busy answer, a post to a channel: no peer is named.
+    WaitingSendingBusyChannel => "Still sending, started {age}. Last attempt: the network was busy",
     /// An earlier attempt may have reached the peer, no problem known
     /// (B0).
     WaitingMaybe => "May have reached the peer. Still sending, started {age}",
@@ -835,6 +837,10 @@ ui_texts! {
     WaitingMaybeRoute => "May have reached the peer. Still sending, started {age}. Last attempt: the peer was reached but could not accept the message",
     /// B0 with A3's problem (B3).
     WaitingMaybeBusy => "May have reached the peer. Still sending, started {age}. Last attempt: the network or the peer was busy",
+    /// B0, a post to a channel: it may have been published to it.
+    WaitingMaybeChannel => "May have reached the channel. Still sending, started {age}",
+    /// B0 with A3's problem, a post to a channel.
+    WaitingMaybeBusyChannel => "May have reached the channel. Still sending, started {age}. Last attempt: the network was busy",
     /// DESKTOP, start-up refusal screen: its heading, over every reason.
     RefusalHeading => "InterWeave could not start",
     /// DESKTOP, start-up refusal screen: the label of the file or folder
@@ -2030,9 +2036,9 @@ ui_texts! {
     MigratedNotSent => "{n} messages you were sending were not sent. InterWeave will not send them.",
     /// A pending row attempted before the update: may have reached the
     /// peer, never said as not sent.
-    MigratedMayHaveReachedOne => "{n} message you were sending may have reached the peer before the update. InterWeave will not send it again.",
+    MigratedMayHaveReachedOne => "{n} message you were sending may have been sent before the update. InterWeave will not send it again.",
     /// The same, `{n}` other than 1.
-    MigratedMayHaveReached => "{n} messages you were sending may each have reached its peer before the update. InterWeave will not send them again.",
+    MigratedMayHaveReached => "{n} messages you were sending may have been sent before the update. InterWeave will not send them again.",
     /// An unread contact card proposal.
     MigratedCardsOne => "{n} contact card that you had not accepted or declined was removed. The sender can share it again.",
     /// The same, `{n}` other than 1.
@@ -2429,6 +2435,11 @@ host_texts! {
     WaitingMaybeUnavailable => {
         daemon: "May have reached the peer. Still sending, started {age}. Last attempt: the transport daemon was not available",
         embedded: "May have reached the peer. Still sending, started {age}. Last attempt: the network service was not available",
+    },
+    /// B0 with A4's problem, a post to a channel.
+    WaitingMaybeUnavailableChannel => {
+        daemon: "May have reached the channel. Still sending, started {age}. Last attempt: the transport daemon was not available",
+        embedded: "May have reached the channel. Still sending, started {age}. Last attempt: the network service was not available",
     },
     /// Your identities, always: what the identities share on this device
     /// and who can see it (cards §5.1), its second half as identities
@@ -3048,7 +3059,10 @@ mod tests {
             UiText::WaitingSendingNoPath,
             UiText::WaitingSendingRoute,
             UiText::WaitingSendingBusy,
+            UiText::WaitingSendingBusyChannel,
             UiText::WaitingMaybe,
+            UiText::WaitingMaybeChannel,
+            UiText::WaitingMaybeBusyChannel,
             UiText::WaitingMaybeNoPath,
             UiText::WaitingMaybeRoute,
             UiText::WaitingMaybeBusy,
@@ -3059,6 +3073,7 @@ mod tests {
             let unavailable = [
                 HostText::WaitingSendingUnavailable,
                 HostText::WaitingMaybeUnavailable,
+                HostText::WaitingMaybeUnavailableChannel,
             ]
             .map(|t| placeholder_en::host_text(host, t));
             let statuses = LabelKey::ALL
