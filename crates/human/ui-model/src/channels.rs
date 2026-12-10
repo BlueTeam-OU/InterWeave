@@ -17,8 +17,8 @@ use interweave_human_core::RowId;
 
 use crate::identities::Said;
 use crate::identity_remove::DialogCancel;
-use crate::labels::{UiText, by_count, visible_destination};
-use crate::model::{ConversationKey, ItemKey};
+use crate::labels::{UiText, by_count, visible_id_char};
+use crate::model::ConversationKey;
 
 /// Why what was typed is not a channel ID, the first fault in the
 /// design's order (§5.1, steps 2 and 3). A position counts grapheme
@@ -32,8 +32,9 @@ pub enum IdProblem {
     /// A character that is not allowed, other than a space:
     /// `ChannelIdChar`. The first cluster holding a scalar that is not
     /// ASCII, else the first byte outside the grammar. `char` is the whole
-    /// cluster, a control or an invisible character in it named by its
-    /// code point (`<U+200B>`), so the quotes never hold a blank
+    /// cluster, a control, an invisible character or a space other than
+    /// the ASCII one in it named by its code point (`<U+200B>`,
+    /// `<U+00A0>`), so the quotes never hold a blank
     /// (`a_character_is_a_cluster_and_an_invisible_one_is_named_by_its_code_point`).
     Char {
         /// The character as the refusal names it.
@@ -109,7 +110,7 @@ pub fn typed(text: &str) -> Result<ChannelId, IdProblem> {
     // never as too long).
     if let Some((index, cluster)) = id.graphemes(true).enumerate().find(|(_, g)| !g.is_ascii()) {
         return Err(IdProblem::Char {
-            char: visible_destination(cluster),
+            char: visible_id_char(cluster),
             position: index + 1,
         });
     }
@@ -129,7 +130,7 @@ pub fn typed(text: &str) -> Result<ChannelId, IdProblem> {
             IdProblem::Space { position }
         } else {
             IdProblem::Char {
-                char: visible_destination(cluster),
+                char: visible_id_char(cluster),
                 position,
             }
         });
@@ -294,16 +295,18 @@ pub struct LeaveTold {
     pub may_have_reached: u64,
 }
 
-/// A post waiting to be sent that a Leave cancelled.
+/// A post waiting to be sent that a Leave cancelled. Whatever it held,
+/// it is gone from the conversation at once, as a single Cancel's row is
+/// hidden at once, and no row shows a cancelled status (design §7.3,
+/// acceptance 9e; `leave_done_drops_the_pending_posts_and_shows_the_left_line`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CancelledPost {
     /// Its pending row.
     pub row: RowId,
-    /// Whether an attempt of it may have reached the channel. With none,
-    /// it is gone from the conversation at once; with one, it stays shown
-    /// as a single Cancel's is, `CancelledMayHaveBeenReceived`, while the
-    /// Leave's snackbar is up, as a Cancel's stays while its snackbar is
-    /// (`leave_done_drops_the_pending_posts_and_shows_the_left_line`).
+    /// Whether an attempt of it may have reached the channel: what a
+    /// client that reports the Leave's outcome in words tells. The
+    /// conversation draws it as any other cancelled post; the dialog said
+    /// it before the act (`LeavePendingMayHaveReached`).
     pub may_have_reached: bool,
 }
 
@@ -323,9 +326,9 @@ pub enum LeaveEnding {
     Failed,
     /// Nothing was changed: more posts were pending than the person was
     /// told of, or more of them held an attempt than were told as posts
-    /// that may have reached the channel. `LeaveFailed`, with Try again
-    /// counting again, so the person is told the new counts before
-    /// anything is cancelled
+    /// that may have reached the channel. `LeaveFailedMorePending`, which
+    /// says why the dialog comes back, with Try again counting again, so
+    /// the person is told the new counts before anything is cancelled
     /// (`a_leave_refused_for_more_pending_counts_again_on_try_again`).
     MorePending,
 }
@@ -353,7 +356,8 @@ pub enum ChannelsInput {
     CancelLeave,
     /// The Leave dialog's Leave.
     ConfirmLeave,
-    /// The Try again of the channel snackbar with this id: `LeaveFailed`'s.
+    /// The Try again of the channel snackbar with this id: `LeaveFailed`'s
+    /// or `LeaveFailedMorePending`'s.
     SnackbarTryAgain(u64),
     /// The channel snackbar with this id closed with its action not
     /// taken: its timeout, a swipe away, leaving the conversation -- as an
@@ -456,8 +460,8 @@ pub struct ChannelSnackbar {
     pub said: Said,
     /// The conversation it shows in.
     pub conversation: ConversationKey,
-    /// `TryAgain` as its action, `LeaveFailed`'s
-    /// ([`ChannelsInput::SnackbarTryAgain`]); it closes and times out as
+    /// `TryAgain` as its action, `LeaveFailed`'s or
+    /// `LeaveFailedMorePending`'s ([`ChannelsInput::SnackbarTryAgain`]); it closes and times out as
     /// an Undo snackbar does (the ux proposal as built).
     pub try_again: bool,
 }
@@ -515,6 +519,10 @@ pub enum ChannelFocus {
     LeaveCancel,
     /// The conversation's overflow button (F6 on Cancel, F13).
     Overflow(ConversationKey),
+    /// The conversation's header title, while a Leave from a snackbar's
+    /// Try again runs, `Leaving` announced with it (F10): the title is
+    /// not a control, so nothing under focus can start a second Leave.
+    HeaderTitle(ConversationKey),
 }
 
 /// A focus request, acted on once by its id.
@@ -617,15 +625,10 @@ pub(crate) struct Channels {
     counting: Option<ChannelId>,
     /// The Leave being carried out, with the counts it carries.
     leaving: Option<(ChannelId, LeaveTold)>,
-    /// `LeaveFailed`'s Try again: the channel, and the counts the person
+    /// A refused Leave's Try again: the channel, and the counts the person
     /// was told, `None` where no dialog opened or the recount was higher,
     /// so that Try again counts again.
     snack_retry: Option<(ChannelId, Option<LeaveTold>)>,
-    /// The posts a Leave cancelled that may have reached the channel,
-    /// shown while its snackbar is up.
-    snack_holds: Vec<ItemKey>,
-    /// What a closed snackbar held, for the model to let go of.
-    let_go: Vec<ItemKey>,
     /// One Join at a time, from the page or a line.
     running: Option<Running>,
     /// A line's Join refused, shown in that line after `JoinRefusedLead`.
@@ -732,16 +735,21 @@ impl Channels {
         })
     }
 
-    /// Every channel listed before any post: the stored joins at their
-    /// `joined_at`, and for the first identity the configuration's, with
-    /// no time.
+    /// Every channel listed before any post, with its join's time: the
+    /// stored joins at their `joined_at`, and for the first identity the
+    /// configuration's, each at the `joined_at` of a stored join that
+    /// names it too and with no time when none does (design §5.3).
     pub(crate) fn listed_before_posts(&self, ctx: &Ctx) -> Vec<(ChannelId, Option<u64>)> {
         if !self.told {
             return Vec::new();
         }
         let mut out: Vec<(ChannelId, Option<u64>)> = Vec::new();
         if ctx.first {
-            out.extend(self.configured.iter().map(|c| (c.clone(), None)));
+            out.extend(
+                self.configured
+                    .iter()
+                    .map(|c| (c.clone(), self.joined.get(c).copied())),
+            );
         }
         out.extend(
             self.joined
@@ -752,13 +760,18 @@ impl Channels {
         out
     }
 
-    /// The channel's Leave is offered: a stored join stands for it and the
-    /// configuration does not name it for this identity (§7.1).
+    /// The channel's Leave is offered: a stored join stands for it, the
+    /// configuration does not name it for this identity, and no Leave of
+    /// it runs, from the dialog or a snackbar's Try again -- one Leave of
+    /// a channel at a time (§7.1;
+    /// `leave_is_absent_while_a_leave_of_the_channel_runs`).
     pub(crate) fn leave_offered(&self, ctx: &Ctx, channel: &ChannelId) -> bool {
-        matches!(
-            self.standing(ctx, channel),
-            Some(ChannelStanding::Joined | ChannelStanding::NotJoinedNow)
-        )
+        let runs = self.leaving.as_ref().is_some_and(|(c, _)| c == channel);
+        !runs
+            && matches!(
+                self.standing(ctx, channel),
+                Some(ChannelStanding::Joined | ChannelStanding::NotJoinedNow)
+            )
     }
 
     pub(crate) fn details(&self, ctx: &Ctx, channel: &ChannelId) -> Option<Said> {
@@ -874,17 +887,10 @@ impl Channels {
         std::mem::replace(&mut self.snack_opened, false)
     }
 
-    /// The snackbar closed, by the view or for another: what it held is
-    /// let go of.
+    /// The snackbar closed, by the view or for another.
     pub(crate) fn close_snack(&mut self) {
         self.snack = None;
         self.snack_retry = None;
-        self.let_go.append(&mut self.snack_holds);
-    }
-
-    /// What closed snackbars held, for the model to drop.
-    pub(crate) fn take_let_go(&mut self) -> Vec<ItemKey> {
-        std::mem::take(&mut self.let_go)
     }
 
     pub(crate) const fn snack(&self) -> Option<&ChannelSnackbar> {
@@ -1003,10 +1009,18 @@ impl Channels {
                 {
                     self.close_snack();
                     // Leave again with no second dialog, carrying the
-                    // counts the person was told; where no dialog could
-                    // open, the counts are asked again.
+                    // counts the person was told, focus on the header
+                    // title while it runs and `Leaving` said once (F10);
+                    // where no dialog could open, or the counts were
+                    // stale, the counts are asked again.
                     if let Some(told) = told {
                         self.leaving = Some((channel.clone(), told));
+                        self.ask_focus(
+                            ChannelFocus::HeaderTitle(ConversationKey::Channel(channel.clone())),
+                            Some(
+                                Said::of(UiText::Leaving).with("channel", drawn_channel(&channel)),
+                            ),
+                        );
                         return vec![ChannelAct::Leave { channel, told }];
                     }
                     self.counting = Some(channel.clone());
@@ -1291,7 +1305,7 @@ impl Channels {
         }
         self.counting = None;
         match counts {
-            None => self.leave_failed(channel, None),
+            None => self.leave_failed(channel, None, UiText::LeaveFailed),
             Some(counts) => {
                 self.dialog = Some(Dialog {
                     channel: channel.clone(),
@@ -1304,11 +1318,12 @@ impl Channels {
         }
     }
 
-    /// `LeaveFailed`, with Try again; focus on the overflow button (F13).
-    fn leave_failed(&mut self, channel: &ChannelId, told: Option<LeaveTold>) {
+    /// `said`, `LeaveFailed` or `LeaveFailedMorePending`, with Try again;
+    /// focus on the overflow button (F13).
+    fn leave_failed(&mut self, channel: &ChannelId, told: Option<LeaveTold>, said: UiText) {
         self.dialog = None;
         self.show_snackbar(
-            Said::of(UiText::LeaveFailed).with("channel", drawn_channel(channel)),
+            Said::of(said).with("channel", drawn_channel(channel)),
             channel,
         );
         if let Some(snack) = self.snack.as_mut() {
@@ -1322,15 +1337,8 @@ impl Channels {
     }
 
     /// How the Leave of `channel` ended. Done: the channel is left in this
-    /// run, `ConfirmLeft` shows, holding `shown` -- the cancelled posts
-    /// that may have reached it -- while it is up, and focus goes to Join
-    /// again (F7, F10).
-    pub(crate) fn leave_ended(
-        &mut self,
-        channel: &ChannelId,
-        ending: &LeaveEnding,
-        shown: Vec<ItemKey>,
-    ) {
+    /// run, `ConfirmLeft` shows, and focus goes to Join again (F7, F10).
+    pub(crate) fn leave_ended(&mut self, channel: &ChannelId, ending: &LeaveEnding) {
         let told = self
             .leaving
             .take_if(|(c, _)| c == channel)
@@ -1352,15 +1360,17 @@ impl Channels {
                     Said::of(UiText::ConfirmLeft).with("channel", drawn_channel(channel)),
                     channel,
                 );
-                self.snack_holds = shown;
                 self.ask_focus(
                     ChannelFocus::LineButton(ConversationKey::Channel(channel.clone())),
                     None,
                 );
             }
-            LeaveEnding::Failed => self.leave_failed(channel, told),
-            // The told counts are stale: Try again asks for the counts.
-            LeaveEnding::MorePending => self.leave_failed(channel, None),
+            LeaveEnding::Failed => self.leave_failed(channel, told, UiText::LeaveFailed),
+            // The told counts are stale: Try again asks for the counts, and
+            // the snackbar says why the dialog comes back.
+            LeaveEnding::MorePending => {
+                self.leave_failed(channel, None, UiText::LeaveFailedMorePending);
+            }
         }
     }
 }
@@ -1409,10 +1419,36 @@ mod tests {
 
     /// The ux proposal as built: a position counts clusters, a letter with
     /// a combining mark is one character named whole, and an invisible or
-    /// control character is named by its code point. Mutation: positions
-    /// counted in scalars -- the "!" after "é" reads at position 4.
+    /// control character, or a space other than the ASCII one, is named by
+    /// its code point while the rest of its cluster shows as itself
+    /// (§5.1, step 3; acceptance 3). Mutations: positions counted in
+    /// scalars -- the "!" after "é" reads at position 4; the space clause
+    /// left out of `visible_id_char` -- the no-break space reads as a
+    /// blank between the quotes.
     #[test]
     fn a_character_is_a_cluster_and_an_invisible_one_is_named_by_its_code_point() {
+        // Acceptance 3, as written.
+        for (typed_text, named) in [
+            ("abe\u{301}c", "e\u{301}"),
+            ("ab\u{200B}c", "<U+200B>"),
+            ("ab\u{A0}c", "<U+00A0>"),
+            ("aba\u{200D}c", "a<U+200D>"),
+            // The other spaces, each a blank were it shown; U+0085 is a
+            // control as well.
+            ("ab\u{3000}c", "<U+3000>"),
+            ("ab\u{2007}c", "<U+2007>"),
+            ("ab\u{85}c", "<U+0085>"),
+            ("ab\u{2028}c", "<U+2028>"),
+        ] {
+            assert_eq!(
+                typed(typed_text),
+                Err(IdProblem::Char {
+                    char: named.to_owned(),
+                    position: 3
+                }),
+                "{typed_text:?}"
+            );
+        }
         assert_eq!(
             typed("ae\u{301}x"),
             Err(IdProblem::Char {

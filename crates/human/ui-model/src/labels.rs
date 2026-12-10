@@ -2228,9 +2228,18 @@ ui_texts! {
     /// The same, two or more held.
     // PLACEHOLDER (en)
     ChannelNotHeldLineAs => "{identity} has not joined this channel.",
-    /// The snackbar when a Leave failed, with Try again.
+    /// The snackbar when a Leave failed, with Try again: the store
+    /// refused, the delete waited past its bound, or the counts could not
+    /// be read (§7.3).
     // PLACEHOLDER (en)
     LeaveFailed => "Could not leave {channel}. Nothing was changed.",
+    /// The snackbar when a Leave was refused because the posts waiting to
+    /// be sent are no longer what its dialog said -- more of them, or more
+    /// of them holding an attempt -- with Try again, which counts again
+    /// and opens the dialog with the new counts (§7.3). Names neither
+    /// case, and no number.
+    // PLACEHOLDER (en)
+    LeaveFailedMorePending => "Could not leave {channel}, because the posts waiting to be sent are no longer what you were shown. Nothing was changed.",
     /// A `channels.desired` channel's Details, one held: why it has no
     /// Leave.
     // PLACEHOLDER (en)
@@ -2593,6 +2602,31 @@ pub fn visible_destination(destination: &str) -> String {
     let mut out = String::with_capacity(destination.len());
     for c in destination.chars() {
         if is_hidden(c) {
+            // Writing to a String cannot fail.
+            let _ = write!(out, "<U+{:04X}>", u32::from(c));
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// A character a channel ID refuses, as the refusal names it between its
+/// quotes (design/2026-12-03-channel-join-leave.md section 5.1, step 3):
+/// every code point that would show as nothing or as a blank is named by
+/// its code point, `<U+00A0>` -- a control, one in [`HIDDEN`], as
+/// [`visible_destination`] names them, and every space other than the
+/// ASCII space (Unicode's `White_Space`), a no-break space among them --
+/// and every other code point is shown as itself, so "a" and U+200D read
+/// `a<U+200D>` (`a_character_is_a_cluster_and_an_invisible_one_is_named_by_its_code_point`
+/// in `channels.rs`). A link's destination keeps its own naming: a space
+/// there is not this rule's.
+#[must_use]
+pub(crate) fn visible_id_char(cluster: &str) -> String {
+    use std::fmt::Write as _;
+    let mut out = String::with_capacity(cluster.len());
+    for c in cluster.chars() {
+        if is_hidden(c) || (c.is_whitespace() && c != ' ') {
             // Writing to a String cannot fail.
             let _ = write!(out, "<U+{:04X}>", u32::from(c));
         } else {

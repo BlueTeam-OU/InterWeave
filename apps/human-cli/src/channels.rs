@@ -401,10 +401,11 @@ pub(crate) async fn leave<B: interweave_human_transport_client::SessionBinding, 
     let Some(told) = confirm else {
         cancel_dialog(s).await;
         out.push_str(&would_leave(channel, &identity, counts, r.json));
-        return Err(Failure::Refused(format!(
-            "nothing was left: a leave needs the person's word, run it again with {}",
-            confirm_flags(counts.told())
-        )));
+        // The flags are on stdout's last line ("to leave, add: ..."), so
+        // stderr does not repeat them.
+        return Err(Failure::Refused(
+            "nothing was left: the leave was not confirmed".to_owned(),
+        ));
     };
     let refused_more = |recount: Option<LeaveTold>, out: &mut String| {
         out.push_str(&more_pending(channel, &identity, recount, told, r.json));
@@ -434,16 +435,30 @@ pub(crate) async fn leave<B: interweave_human_transport_client::SessionBinding, 
     });
     match ended {
         Some(LeaveEnding::Done { cancelled }) => {
+            // What the store cancelled is told back, with the posts among
+            // them that may have arrived: with nothing sent or cancelled
+            // since the confirmation, these are the counts confirmed (ux
+            // REPLY 01a25e6a); fewer since leaves fewer told.
+            let maybe = cancelled.iter().filter(|c| c.may_have_reached).count();
             if r.json {
                 out.push_str(&output::json_line(&json!({
                     "ending": "left",
                     "channel": format!("#{}", channel.as_str()),
                     "identity": identity.as_str(),
                     "cancelled": cancelled.len(),
+                    "may_have_reached": maybe,
                 })));
             } else {
                 out.push_str(&act_line("left", channel, &identity, false));
-                let _ = writeln!(out, "cancelled {}", cancelled.len());
+                if maybe == 0 {
+                    let _ = writeln!(out, "cancelled {}", cancelled.len());
+                } else {
+                    let _ = writeln!(
+                        out,
+                        "cancelled {}, {maybe} of which may already have arrived",
+                        cancelled.len()
+                    );
+                }
             }
             Ok(())
         }

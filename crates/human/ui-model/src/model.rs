@@ -321,7 +321,10 @@ pub struct ConversationSummary {
     pub drawn_title: String,
     /// How many of its messages are unread.
     pub unread: usize,
-    /// The latest local time of any of its messages.
+    /// The time the list orders it by: the latest local time of any of
+    /// its messages, and for a channel with a stored join the later of
+    /// that and the join's `joined_at` (design/2026-12-03-channel-join-leave.md
+    /// §5.3), one wall clock in Unix milliseconds for both.
     pub last_activity: u64,
     /// Its avatar (design/2026-10-16-android-look.md section 5.1).
     pub avatar: Avatar,
@@ -1515,8 +1518,9 @@ impl UiModel {
 
     // --- outputs -----------------------------------------------------------
 
-    /// Every conversation, most recent activity first; a channel listed
-    /// before any post is placed by [`channel_list::chats_order`].
+    /// Every conversation, most recent activity first, a channel's time
+    /// raised to its stored join's, and the whole placed by
+    /// [`channel_list::chats_order`].
     #[must_use]
     pub fn conversations(&self) -> Vec<ConversationSummary> {
         let shared = self.peers_with_routes();
