@@ -682,11 +682,11 @@ passed.
      failures leave `may_have_reached` false (an unknown peer, for
      example) has a status beginning "Still sending". After a restart,
      a row with any earlier attempt has a status beginning "May have
-     reached the peer. Still sending" (a post in a channel's
-     conversation: "May have reached the channel. Still sending"),
-     since the outcome of an attempt
-     made before the restart is not known (`may_have_reached`
-     is rebuilt as `attempts > 0` for every pending row the client
+     reached the peer. Still sending", or "May have reached the
+     channel. Still sending" when the row is a post in a channel's
+     conversation, because the outcome of an attempt made before the
+     restart is not known (`may_have_reached` is rebuilt as
+     `attempts > 0` for every pending row the client
      reloads: `crates/human/transport-client/src/client.rs`, agreed
      amendment A1b; the transport-client README states it under
      `Cancelled`, and RETENTION.md §2 for an undone cancel). Items 5, 6
