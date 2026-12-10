@@ -236,9 +236,10 @@ indistinguishable from a review that never happened. The model is
 `fable`, the alias the review class rides, by the standing rule below —
 not by anything special about this path.
 
-The `PreToolUse` hook in `.claude/settings.json` is agent-fabric's
-dispatch guard (`runtime/claude-code/hooks/agent-dispatch-guard.sh`,
-beside this checkout). It keys on the
+The `PreToolUse` hook matched on `Agent` in `.claude/settings.json` is agent-fabric's
+dispatch guard (`runtime/claude-code/hooks/agent-dispatch-guard.sh`, under
+`${AGENT_FABRIC_ROOT:-$HOME/projects/agent-fabric}`, or the managed
+install's copy where `/etc/claude-code/managed-settings.json` names it). It keys on the
 type: a dispatch with no `model` is denied for every type but `fork`
 (which continues the session); a coding
 class (`code-low`/`-medium`/`-high`/`-plan`) is denied on any alias but

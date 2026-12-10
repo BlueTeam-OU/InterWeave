@@ -4,7 +4,7 @@
   },
   "statusLine": {
     "type": "command",
-    "command": "f=\"$CLAUDE_PROJECT_DIR/../agent-fabric/runtime/claude-code/hooks/statusline.sh\"; [ -f \"$f\" ] && bash \"$f\""
+    "command": "bash \"${AGENT_FABRIC_ROOT:-$HOME/projects/agent-fabric}/runtime/claude-code/hooks/statusline.sh\""
   },
   "permissions": {
     "allow": [
@@ -34,44 +34,23 @@
     ]
   },
   "hooks": {
-    "PreToolUse": [
-      {
-        "matcher": "Agent",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "f=\"$CLAUDE_PROJECT_DIR/../agent-fabric/runtime/claude-code/hooks/agent-dispatch-guard.sh\"; if [ -f \"$f\" ]; then bash \"$f\"; else printf '%s\\n' '{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"ask\",\"permissionDecisionReason\":\"The dispatch guard was not found: agent-fabric must be checked out beside this working copy (projects/agent-fabric). Approve only if you have checked model and isolation yourself. See AGENTS.md §9, agent-fabric beside the checkout.\"}}'; fi",
-            "timeout": 10,
-            "statusMessage": "Checking subagent model…"
-          }
-        ]
-      },
-      {
-        "matcher": "Write|Edit|MultiEdit|NotebookEdit|Bash",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "f=\"$CLAUDE_PROJECT_DIR/../agent-fabric/runtime/claude-code/hooks/subagent-clone-guard.sh\"; if [ -f \"$f\" ]; then bash \"$f\"; else printf '%s\\n' '{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"ask\",\"permissionDecisionReason\":\"The subagent clone guard script was not found beside this clone; approve only if this tool call is not a subagent writing in the session clone.\"}}'; fi",
-            "timeout": 10
-          }
-        ]
-      },
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "timeout": 5,
-            "command": "f=\"$CLAUDE_PROJECT_DIR/../agent-fabric/runtime/claude-code/hooks/plan-hold.sh\"; [ -f \"$f\" ] && bash \"$f\"; true"
-          }
-        ]
-      }
-    ],
     "SessionStart": [
       {
         "hooks": [
           {
             "type": "command",
-            "command": "f=\"$CLAUDE_PROJECT_DIR/../agent-fabric/runtime/claude-code/hooks/session-start.sh\"; [ -f \"$f\" ] && bash \"$f\"; true"
+            "command": "bash \"${AGENT_FABRIC_ROOT:-$HOME/projects/agent-fabric}/runtime/claude-code/hooks/session-start.sh\"",
+            "timeout": 15
+          },
+          {
+            "type": "command",
+            "command": "bash \"${AGENT_FABRIC_ROOT:-$HOME/projects/agent-fabric}/runtime/claude-code/hooks/tab-title.sh\"",
+            "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "{ [ -x /usr/local/bin/fabric-python ] && [ -e /etc/claude-code/managed-settings.json ]; } || printf '%s\\n' '{\"hookSpecificOutput\":{\"hookEventName\":\"SessionStart\",\"additionalContext\":\"ADR-043: rules 1-2 are not installed on this host; the workspace guards run from this checkout — operator: sudo fabric-managed install\"}}'; true",
+            "timeout": 5
           }
         ]
       },
@@ -79,11 +58,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "f=\"$CLAUDE_PROJECT_DIR/../agent-fabric/runtime/claude-code/hooks/tab-title.sh\"; [ -f \"$f\" ] && bash \"$f\"; true"
-          },
-          {
-            "type": "command",
-            "command": "f=\"$CLAUDE_PROJECT_DIR/../agent-fabric/communication/gzcoord/scripts/inbox.mjs\"; [ -f \"$f\" ] && node \"$f\"; echo \"gzcoord: the drain above is a snapshot. Start the session-length inbox watch NOW, before any other work: Bash(command: 'gzcoord-inbox --until-delivery', run_in_background: true, timeout: 7200000), never a Monitor — and run it again after each delivery or timeout.\"; true"
+            "command": "f=\"${AGENT_FABRIC_ROOT:-$HOME/projects/agent-fabric}/bin/gzcoord-inbox\"; [ -x \"$f\" ] && \"$f\"; true",
+            "timeout": 60
           }
         ]
       }
@@ -94,7 +70,69 @@
         "hooks": [
           {
             "type": "command",
-            "command": "f=\"$CLAUDE_PROJECT_DIR/../agent-fabric/runtime/claude-code/hooks/tab-title.sh\"; [ -f \"$f\" ] && bash \"$f\"; true"
+            "command": "bash \"${AGENT_FABRIC_ROOT:-$HOME/projects/agent-fabric}/runtime/claude-code/hooks/tab-title.sh\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Agent",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ -x /usr/local/bin/fabric-python ] && grep -qF '\"agent-dispatch-guard\"' /etc/claude-code/managed-settings.json 2>/dev/null && exit 0; f=\"${AGENT_FABRIC_ROOT:-$HOME/projects/agent-fabric}/runtime/claude-code/hooks/agent-dispatch-guard.sh\"; if [ -f \"$f\" ]; then bash \"$f\"; else printf '%s\\n' '{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"ask\",\"permissionDecisionReason\":\"The dispatch guard script was not found; approve only if you have checked model and isolation yourself.\"}}'; fi",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "Write|Edit|MultiEdit|NotebookEdit|Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ -x /usr/local/bin/fabric-python ] && grep -qF '\"subagent-clone-guard\"' /etc/claude-code/managed-settings.json 2>/dev/null && exit 0; f=\"${AGENT_FABRIC_ROOT:-$HOME/projects/agent-fabric}/runtime/claude-code/hooks/subagent-clone-guard.sh\"; if [ -f \"$f\" ]; then bash \"$f\"; else printf '%s\\n' '{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"ask\",\"permissionDecisionReason\":\"The subagent clone guard script was not found; approve only if this tool call is not a subagent writing in the session clone.\"}}'; fi",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ -x /usr/local/bin/fabric-python ] && grep -qF '\"pipe-status-guard\"' /etc/claude-code/managed-settings.json 2>/dev/null && exit 0; f=\"${AGENT_FABRIC_ROOT:-$HOME/projects/agent-fabric}/runtime/claude-code/hooks/pipe-status-guard.sh\"; [ -f \"$f\" ] && bash \"$f\"; true",
+            "timeout": 5
+          },
+          {
+            "type": "command",
+            "command": "[ -x /usr/local/bin/fabric-python ] && grep -qF '\"self-kill-guard\"' /etc/claude-code/managed-settings.json 2>/dev/null && exit 0; f=\"${AGENT_FABRIC_ROOT:-$HOME/projects/agent-fabric}/runtime/claude-code/hooks/self-kill-guard.py\"; [ -f \"$f\" ] && o=\"$(/usr/local/bin/fabric-python -I -S \"$f\")\" && { [ -z \"$o\" ] || printf '%s\\n' \"$o\"; exit 0; }; printf '%s\\n' '{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"ask\",\"permissionDecisionReason\":\"The self-kill guard could not run (the fleet pinned Python /usr/local/bin/fabric-python or the guard file is missing, or the guard failed). Approve only if this command kills nothing of this session: its claude, its shell or its inbox watch.\"}}'",
+            "timeout": 5
+          },
+          {
+            "type": "command",
+            "command": "[ -x /usr/local/bin/fabric-python ] && grep -qF '\"inbox-pipe-guard\"' /etc/claude-code/managed-settings.json 2>/dev/null && exit 0; f=\"${AGENT_FABRIC_ROOT:-$HOME/projects/agent-fabric}/runtime/claude-code/hooks/inbox-pipe-guard.py\"; [ -f \"$f\" ] && o=\"$(/usr/local/bin/fabric-python -I -S \"$f\")\" && { [ -z \"$o\" ] || printf '%s\\n' \"$o\"; exit 0; }; printf '%s\\n' '{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"ask\",\"permissionDecisionReason\":\"The inbox pipe guard could not run (the fleet pinned Python /usr/local/bin/fabric-python or the guard file is missing, or the guard failed). Approve only if this command does not pipe or capture the output of a gzcoord-inbox run that consumes messages (the drain, --wait, --until-delivery, --follow).\"}}'",
+            "timeout": 5
+          },
+          {
+            "type": "command",
+            "command": "[ -x /usr/local/bin/fabric-python ] && grep -qF '\"post-review-shape-guard\"' /etc/claude-code/managed-settings.json 2>/dev/null && exit 0; f=\"${AGENT_FABRIC_ROOT:-$HOME/projects/agent-fabric}/runtime/claude-code/hooks/post-review-shape-guard.py\"; [ -f \"$f\" ] && o=\"$(/usr/local/bin/fabric-python -I -S \"$f\")\" && { [ -z \"$o\" ] || printf '%s\\n' \"$o\"; exit 0; }; printf '%s\\n' '{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"ask\",\"permissionDecisionReason\":\"The post-review shape guard could not run (the fleet pinned Python /usr/local/bin/fabric-python or the guard file is missing, or the guard failed). Approve only if this command runs no fabric-pr post-review, or runs it as the bare fabric-pr post-review <n> < <report>.\"}}'",
+            "timeout": 5
+          },
+          {
+            "type": "command",
+            "command": "[ -x /usr/local/bin/fabric-python ] && grep -qF '\"job-copy-guard\"' /etc/claude-code/managed-settings.json 2>/dev/null && exit 0; f=\"${AGENT_FABRIC_ROOT:-$HOME/projects/agent-fabric}/runtime/claude-code/hooks/job-copy-guard.sh\"; if [ -f \"$f\" ]; then bash \"$f\"; else printf '%s\\n' '{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"ask\",\"permissionDecisionReason\":\"The job copy guard script was not found; approve only if this command does not commit or publish outside the working copy of the job this session works (agent-fabric ADR-037 rule 3).\"}}'; fi",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ -x /usr/local/bin/fabric-python ] && grep -qF '\"plan-hold\"' /etc/claude-code/managed-settings.json 2>/dev/null && exit 0; f=\"${AGENT_FABRIC_ROOT:-$HOME/projects/agent-fabric}/runtime/claude-code/hooks/plan-hold.sh\"; [ -f \"$f\" ] && bash \"$f\"; true",
+            "timeout": 5
           }
         ]
       }
@@ -104,7 +142,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "f=\"$CLAUDE_PROJECT_DIR/../agent-fabric/runtime/claude-code/hooks/model-switch-guard.sh\"; if [ -f \"$f\" ]; then bash \"$f\"; else printf '%s\\n' '{\"hookSpecificOutput\":{\"hookEventName\":\"PreModelSwitch\",\"permissionDecision\":\"ask\",\"permissionDecisionReason\":\"The model-switch guard script was not found beside this clone; in a broker session a bare model id runs without its family shim. Approve only if the target is a composite or needs no shim.\"}}'; fi",
+            "command": "[ -x /usr/local/bin/fabric-python ] && grep -qF '\"model-switch-guard\"' /etc/claude-code/managed-settings.json 2>/dev/null && exit 0; f=\"${AGENT_FABRIC_ROOT:-$HOME/projects/agent-fabric}/runtime/claude-code/hooks/model-switch-guard.sh\"; if [ -f \"$f\" ]; then bash \"$f\"; else printf '%s\\n' '{\"hookSpecificOutput\":{\"hookEventName\":\"PreModelSwitch\",\"permissionDecision\":\"ask\",\"permissionDecisionReason\":\"The model-switch guard script was not found; in a broker session a bare model id runs without its family shim. Approve only if the target is a composite or needs no shim.\"}}'; fi",
             "timeout": 10,
             "statusMessage": "agent-fabric: checking the switch keeps its family shim…"
           }
@@ -116,8 +154,8 @@
         "hooks": [
           {
             "type": "command",
-            "timeout": 5,
-            "command": "f=\"$CLAUDE_PROJECT_DIR/../agent-fabric/runtime/claude-code/hooks/plan-hold.sh\"; [ -f \"$f\" ] && bash \"$f\"; true"
+            "command": "[ -x /usr/local/bin/fabric-python ] && grep -qF '\"plan-hold\"' /etc/claude-code/managed-settings.json 2>/dev/null && exit 0; f=\"${AGENT_FABRIC_ROOT:-$HOME/projects/agent-fabric}/runtime/claude-code/hooks/plan-hold.sh\"; [ -f \"$f\" ] && bash \"$f\"; true",
+            "timeout": 5
           }
         ]
       }
@@ -127,8 +165,8 @@
         "hooks": [
           {
             "type": "command",
-            "timeout": 5,
-            "command": "f=\"$CLAUDE_PROJECT_DIR/../agent-fabric/runtime/claude-code/hooks/plan-hold.sh\"; [ -f \"$f\" ] && bash \"$f\"; true"
+            "command": "[ -x /usr/local/bin/fabric-python ] && grep -qF '\"plan-hold\"' /etc/claude-code/managed-settings.json 2>/dev/null && exit 0; f=\"${AGENT_FABRIC_ROOT:-$HOME/projects/agent-fabric}/runtime/claude-code/hooks/plan-hold.sh\"; [ -f \"$f\" ] && bash \"$f\"; true",
+            "timeout": 5
           }
         ]
       }
@@ -138,11 +176,14 @@
         "hooks": [
           {
             "type": "command",
-            "command": "f=\"$CLAUDE_PROJECT_DIR/../agent-fabric/runtime/claude-code/hooks/model-fallback-note.sh\"; [ -f \"$f\" ] && bash \"$f\"; true",
+            "command": "f=\"${AGENT_FABRIC_ROOT:-$HOME/projects/agent-fabric}/runtime/claude-code/hooks/model-fallback-note.sh\"; [ -f \"$f\" ] && bash \"$f\"; true",
             "timeout": 5
           }
         ]
       }
     ]
+  },
+  "env": {
+    "CLAUDE_CODE_DISABLE_TERMINAL_TITLE": "1"
   }
 }
