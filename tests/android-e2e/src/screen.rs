@@ -826,8 +826,23 @@ impl Screens {
         // focus a page opens with can still read as the control that
         // opened it on another page (`app-trust` from the menu, the
         // Pixel 9a, 2026-12-10), and a cycle from there never closes.
-        self.key("KEYCODE_TAB")?;
-        let cycle = self.tab_cycle(limit);
+        //
+        // Up to three reads, 3 s apart: a control that leaves the page
+        // while the cycle runs -- a snackbar's `undo`, gone after a
+        // delete's few seconds (the Pixel 9a, 2026-12-10) -- leaves a
+        // cycle that never comes back to its start, and the next read
+        // starts on the page as it settled.
+        let mut cycle = Step::new();
+        for attempt in 0..3 {
+            if attempt > 0 {
+                std::thread::sleep(Duration::from_secs(3));
+            }
+            self.key("KEYCODE_TAB")?;
+            cycle = self.tab_cycle(limit);
+            if cycle.get(keys::RESULT).and_then(Value::as_str) == Some(keys::PASS) {
+                break;
+            }
+        }
         if cycle.get(keys::RESULT).and_then(Value::as_str) != Some(keys::PASS) {
             return Err(format!("{cycle:?}"));
         }
