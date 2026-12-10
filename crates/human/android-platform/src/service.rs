@@ -342,8 +342,10 @@ impl ServiceHost {
     }
 
     /// Delete every contact named one of `names` from the next start's
-    /// store, once, as it opens: the end of a device case that seeded
-    /// them. `say` as for [`Self::seed_contacts_next_open`].
+    /// store, once, as it opens, a name ending in `*` standing for every
+    /// name it begins ([`crate::contacts_hook::Armed::Forget`]): a device
+    /// case's start and end, clearing what it or a failed earlier run
+    /// seeded. `say` as for [`Self::seed_contacts_next_open`].
     #[cfg(feature = "dev-stand-ins")]
     pub fn forget_contacts_next_open(&self, names: Vec<String>, say: fn(&str)) {
         self.arm_contacts(crate::contacts_hook::Armed::Forget(names), say);
