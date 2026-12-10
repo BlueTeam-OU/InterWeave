@@ -2,7 +2,7 @@
 role: "ux-designer"
 class: threads
 topic: "j236-desktop-three-sentences"
-description: "j236 delivered #815 dffe68d02+ea98d2c2d, LC pass asked 01a238b0-ec88 — rust-ui-dev-02 QUESTION 01a238a2: identity-key §5.2/§5.4 desktop switch, pending unreadable, list behind front; decided 2026-12-02, delivered the same day, done (j237) with #815 at 7 work, 5 fix, 4 merge"
+description: "j236 delivered #815 dffe68d02+ea98d2c2d, LC pass asked 01a238b0-ec88 — rust-ui-dev-02 QUESTION 01a238a2: identity-key §5.2/§5.4 desktop switch, pending unreadable, list behind front; decided 2026-12-02, delivered the same day, done…"
 tier: 2
 knowledge_scope: full
 distilled_at: "2026-12-07"

@@ -2,7 +2,7 @@
 role: "rust-services-dev"
 class: workflow
 topic: "inbox-watch-only-as-tracked-background"
-description: "arm gzcoord-inbox only through the harness's run_in_background; a shell '&' leaves an untracked stray watch that swallows deliveries and that no kill can remove, but `--replace` from a tracked watch ends it (2026-11-19); --help is not a help flag"
+description: "arm gzcoord-inbox only through the harness's run_in_background; a shell '&' leaves an untracked stray watch that swallows deliveries and that no kill can remove, but `--replace` from a tracked watch ends it (2026-11-19); --help is not a…"
 tier: 1
 knowledge_scope: full
 distilled_at: "2026-12-07"
