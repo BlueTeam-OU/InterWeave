@@ -323,9 +323,9 @@ pub enum LeaveEnding {
     Failed,
     /// Nothing was changed: more posts were pending than the person was
     /// told of, or more of them held an attempt than were told as posts
-    /// that may have reached the channel. `LeaveFailed`, with Try again
-    /// counting again, so the person is told the new counts before
-    /// anything is cancelled
+    /// that may have reached the channel. `LeaveFailedMorePending`, which
+    /// says why the dialog comes back, with Try again counting again, so
+    /// the person is told the new counts before anything is cancelled
     /// (`a_leave_refused_for_more_pending_counts_again_on_try_again`).
     MorePending,
 }
@@ -353,7 +353,8 @@ pub enum ChannelsInput {
     CancelLeave,
     /// The Leave dialog's Leave.
     ConfirmLeave,
-    /// The Try again of the channel snackbar with this id: `LeaveFailed`'s.
+    /// The Try again of the channel snackbar with this id: `LeaveFailed`'s
+    /// or `LeaveFailedMorePending`'s.
     SnackbarTryAgain(u64),
     /// The channel snackbar with this id closed with its action not
     /// taken: its timeout, a swipe away, leaving the conversation -- as an
@@ -456,8 +457,8 @@ pub struct ChannelSnackbar {
     pub said: Said,
     /// The conversation it shows in.
     pub conversation: ConversationKey,
-    /// `TryAgain` as its action, `LeaveFailed`'s
-    /// ([`ChannelsInput::SnackbarTryAgain`]); it closes and times out as
+    /// `TryAgain` as its action, `LeaveFailed`'s or
+    /// `LeaveFailedMorePending`'s ([`ChannelsInput::SnackbarTryAgain`]); it closes and times out as
     /// an Undo snackbar does (the ux proposal as built).
     pub try_again: bool,
 }
@@ -617,7 +618,7 @@ pub(crate) struct Channels {
     counting: Option<ChannelId>,
     /// The Leave being carried out, with the counts it carries.
     leaving: Option<(ChannelId, LeaveTold)>,
-    /// `LeaveFailed`'s Try again: the channel, and the counts the person
+    /// A refused Leave's Try again: the channel, and the counts the person
     /// was told, `None` where no dialog opened or the recount was higher,
     /// so that Try again counts again.
     snack_retry: Option<(ChannelId, Option<LeaveTold>)>,
@@ -1291,7 +1292,7 @@ impl Channels {
         }
         self.counting = None;
         match counts {
-            None => self.leave_failed(channel, None),
+            None => self.leave_failed(channel, None, UiText::LeaveFailed),
             Some(counts) => {
                 self.dialog = Some(Dialog {
                     channel: channel.clone(),
@@ -1304,11 +1305,12 @@ impl Channels {
         }
     }
 
-    /// `LeaveFailed`, with Try again; focus on the overflow button (F13).
-    fn leave_failed(&mut self, channel: &ChannelId, told: Option<LeaveTold>) {
+    /// `said`, `LeaveFailed` or `LeaveFailedMorePending`, with Try again;
+    /// focus on the overflow button (F13).
+    fn leave_failed(&mut self, channel: &ChannelId, told: Option<LeaveTold>, said: UiText) {
         self.dialog = None;
         self.show_snackbar(
-            Said::of(UiText::LeaveFailed).with("channel", drawn_channel(channel)),
+            Said::of(said).with("channel", drawn_channel(channel)),
             channel,
         );
         if let Some(snack) = self.snack.as_mut() {
@@ -1358,9 +1360,12 @@ impl Channels {
                     None,
                 );
             }
-            LeaveEnding::Failed => self.leave_failed(channel, told),
-            // The told counts are stale: Try again asks for the counts.
-            LeaveEnding::MorePending => self.leave_failed(channel, None),
+            LeaveEnding::Failed => self.leave_failed(channel, told, UiText::LeaveFailed),
+            // The told counts are stale: Try again asks for the counts, and
+            // the snackbar says why the dialog comes back.
+            LeaveEnding::MorePending => {
+                self.leave_failed(channel, None, UiText::LeaveFailedMorePending);
+            }
         }
     }
 }

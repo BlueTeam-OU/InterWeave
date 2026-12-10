@@ -2228,9 +2228,18 @@ ui_texts! {
     /// The same, two or more held.
     // PLACEHOLDER (en)
     ChannelNotHeldLineAs => "{identity} has not joined this channel.",
-    /// The snackbar when a Leave failed, with Try again.
+    /// The snackbar when a Leave failed, with Try again: the store
+    /// refused, the delete waited past its bound, or the counts could not
+    /// be read (§7.3).
     // PLACEHOLDER (en)
     LeaveFailed => "Could not leave {channel}. Nothing was changed.",
+    /// The snackbar when a Leave was refused because the posts waiting to
+    /// be sent are no longer what its dialog said -- more of them, or more
+    /// of them holding an attempt -- with Try again, which counts again
+    /// and opens the dialog with the new counts (§7.3). Names neither
+    /// case, and no number.
+    // PLACEHOLDER (en)
+    LeaveFailedMorePending => "Could not leave {channel}, because the posts waiting to be sent are no longer what you were shown. Nothing was changed.",
     /// A `channels.desired` channel's Details, one held: why it has no
     /// Leave.
     // PLACEHOLDER (en)

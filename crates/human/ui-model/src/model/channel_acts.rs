@@ -895,10 +895,13 @@ mod tests {
 
     /// STATE.md A 2026-12-05, A 2026-12-07: a Leave refused because more
     /// posts were pending, or more held an attempt, than the person was
-    /// told of changes nothing, and its Try again counts again rather than
-    /// resending the stale counts; the new
-    /// counts open the dialog. Mutation: `MorePending` mapped as `Failed`
-    /// -- Try again resends the told counts `2` and `1`.
+    /// told of changes nothing, says so with `LeaveFailedMorePending`
+    /// (§7.3: why the dialog comes back), and its Try again counts again
+    /// rather than resending the stale counts; the new counts open the
+    /// dialog, Cancel focused (F6). Mutations: `MorePending` mapped as
+    /// `Failed` -- `LeaveFailed` shows and Try again resends the told
+    /// counts `2` and `1`; `LeaveFailed` shown with Try again counting
+    /// again -- the text fails.
     #[test]
     fn a_leave_refused_for_more_pending_counts_again_on_try_again() {
         let mut model = UiModel::new();
@@ -912,8 +915,14 @@ mod tests {
         model.leave_ended(&id("x"), &LeaveEnding::MorePending);
         assert_eq!(model.leave_dialog(), None);
         let snack = model.channel_snackbar().unwrap();
-        assert_eq!(snack.said.text, UiText::LeaveFailed);
+        assert_eq!(snack.said.text, UiText::LeaveFailedMorePending);
+        assert_eq!(
+            snack.said.english(),
+            "Could not leave \u{2066}#x\u{2069}, because the posts waiting to be sent \
+             are no longer what you were shown. Nothing was changed."
+        );
         assert!(snack.try_again);
+        assert_eq!(focus(&model).1, ChannelFocus::Overflow(channel("x")));
         assert_eq!(
             model.channel_standing(&id("x")),
             Some(ChannelStanding::Joined)
@@ -931,6 +940,7 @@ mod tests {
             }),
         );
         assert!(model.leave_dialog().is_some());
+        assert_eq!(focus(&model).1, ChannelFocus::LeaveCancel, "F6");
         assert_eq!(
             input(&mut model, ChannelsInput::ConfirmLeave),
             vec![ChannelAct::Leave {
