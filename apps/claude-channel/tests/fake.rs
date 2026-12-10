@@ -97,8 +97,9 @@ struct Record {
     hold_ready: AtomicBool,
     /// How many times the bridge has asked `ready`.
     readies: AtomicU64,
-    /// `losses` answers `ProtocolUnsupported`, as the IPC client does on
-    /// a connection below 2.11.
+    /// `losses` answers `ProtocolUnsupported`, which no major-3
+    /// connection does (3.0 has the method); scripted to keep the mapping
+    /// tested.
     losses_unsupported: AtomicBool,
     /// `losses` never answers, recorded `losses cancelled` when dropped.
     hold_losses: AtomicBool,
