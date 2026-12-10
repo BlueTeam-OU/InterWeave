@@ -246,12 +246,6 @@ fn confirm_flags(told: LeaveTold) -> String {
     flags
 }
 
-/// What a Leave would do, as `channels leave` without `--confirm leave`
-/// prints it: the unread and kept posts that stay, the posts waiting to
-/// be sent that it cancels, of which those that may already have arrived
-/// are counted apart and never said to be unsent (STATE.md, A
-/// 2026-12-05), and the flags that confirm it with those two counts. The
-/// two are the dialog's ([`LeaveCounts::told`]).
 /// "1 post waiting to be sent" or "{n} posts waiting to be sent": the
 /// listing's phrase, which the Leave's result line repeats so the person
 /// reads back what they confirmed (language-culture-en REPLY 01a25fc7).
@@ -275,6 +269,12 @@ pub(crate) fn cancelled_line(cancelled: u64, maybe: u64) -> String {
     }
 }
 
+/// What a Leave would do, as `channels leave` without `--confirm leave`
+/// prints it: the unread and kept posts that stay, the posts waiting to
+/// be sent that it cancels, of which those that may already have arrived
+/// are counted apart and never said to be unsent (STATE.md, A
+/// 2026-12-05), and the flags that confirm it with those two counts. The
+/// two are the dialog's ([`LeaveCounts::told`]).
 fn would_leave(channel: &ChannelId, identity: &EndpointId, c: LeaveCounts, json: bool) -> String {
     let told = c.told();
     if json {
