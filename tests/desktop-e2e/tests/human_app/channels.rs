@@ -237,15 +237,24 @@ fn seed_post(
 /// A post to `name` waiting under `identity` that no attempt sends: its
 /// payload is past the payload limit of a daemon profiled with
 /// [`SMALL_PAYLOADS`], which refuses it, so it stays pending, needing the
-/// person.
+/// person. It is a chat envelope, so the conversation draws its row.
 fn seed_pending_post(home: &Home, identity: &EndpointId, name: &str) {
+    const SERIAL: u64 = 0x9e9d;
+    // Under the client's limit, so sent uncompressed (ADR-0050 rule 4),
+    // and past the daemon's 1,024 bytes.
+    let encoded = interweave_human_chat_protocol::encode_outbound(
+        &envelope(SERIAL, &format!("waiting {}", "x".repeat(2048))),
+        interweave_transport_api::MAX_PAYLOAD_BYTES,
+    )
+    .expect("it fits");
+    assert!(encoded.bytes.len() > 1024, "past the daemon's limit");
     store_as(home, identity)
         .commit_pending_outbound(&NewOutbound {
-            app_message_id: AppMessageId::parse(format!("{:032x}", 0x9e9d)).expect("an id"),
-            transport_message_id: MessageId::from_bytes(0x9e9d_u128.to_be_bytes()),
+            app_message_id: AppMessageId::parse(format!("{SERIAL:032x}")).expect("an id"),
+            transport_message_id: MessageId::from_bytes(u128::from(SERIAL).to_be_bytes()),
             destination: OutboundDestination::Broadcast(channel(name)),
-            media_type: None,
-            payload: vec![b'x'; 2048],
+            media_type: Some(MediaType::parse(encoded.media_type).expect("a media type")),
+            payload: encoded.bytes,
             created_at: wall_ms(),
         })
         .expect("committed pending");
@@ -557,6 +566,24 @@ fn left_said(name: &str) -> impl Fn(&Element) -> bool {
     move |e: &Element| e.name.starts_with(lead(UiText::ConfirmLeft)) && e.name.contains(&title)
 }
 
+/// The statuses a post still waiting to be sent reads as.
+const WAITING: [LabelKey; 4] = [
+    LabelKey::Sending,
+    LabelKey::NotConfirmed,
+    LabelKey::NeedsAttention,
+    LabelKey::NeedsAttentionMayHaveBeenReceived,
+];
+
+/// A message row whose name says one of `statuses`.
+fn outbound_row(statuses: &[LabelKey]) -> impl Fn(&Element) -> bool + '_ {
+    move |e: &Element| {
+        e.role == "list item"
+            && statuses
+                .iter()
+                .any(|s| e.name.contains(placeholder_en::label(*s)))
+    }
+}
+
 /// Open `name`'s conversation from the Chats list.
 async fn open(window: &Window<'_>, name: &str, log: &dyn Fn() -> String) {
     press(window, &format!("#{name}'s row"), row(name, None), log).await;
@@ -747,7 +774,8 @@ async fn a_post_is_committed_once_under_each_joined_identity_and_read_and_kept_a
 /// leaves; it holds an attempt, and the dialog tells it as one that may
 /// already have arrived (STATE.md A 2026-12-07 (ii)). After it B's join is gone and A's is
 /// not, the unread and kept posts are still B's, the waiting one is
-/// cancelled, and a later post to the channel is committed under A and
+/// cancelled and its row gone at once, no row reading a cancelled status
+/// (acceptance 9e), and a later post to the channel is committed under A and
 /// under B nowhere; after a restart the channel B left is shown as a
 /// channel not joined. Mutation: `FacadeSide::leave_channel` answering
 /// `Done` without the store's Leave -- B's join row stays.
@@ -781,6 +809,11 @@ async fn leave_under_b_keeps_its_posts_cancels_the_waiting_one_and_takes_no_late
     // Not read by being shown: the unread post is still unread at the Leave.
     blur(&window, &log).await;
     open(&window, NEWS, &log).await;
+    // The waiting post's row, drawn before the Leave: what shows that its
+    // absence after it is the Leave's.
+    window
+        .until("the waiting post's row", outbound_row(&WAITING), &log)
+        .await;
     press(
         &window,
         "the conversation's overflow",
@@ -810,6 +843,17 @@ async fn leave_under_b_keeps_its_posts_cancels_the_waiting_one_and_takes_no_late
     )
     .await;
     window.until("ConfirmLeft", left_said(NEWS), &log).await;
+    // Acceptance 9e: the cancelled post is gone from the conversation at
+    // once, while ConfirmLeft is up, and no row shows a cancelled status.
+    let tree = window.read().await;
+    let cancelled = [LabelKey::Cancelled, LabelKey::CancelledMayHaveBeenReceived];
+    assert!(
+        !tree
+            .iter()
+            .any(|e| outbound_row(&WAITING)(e) || outbound_row(&cancelled)(e)),
+        "no waiting and no cancelled row after the Leave:\n{}",
+        crate::a11y::describe(&tree)
+    );
 
     assert_eq!(joins(&world.a), [join_of(&human(), NEWS)].into());
     assert_eq!(pending(&world.a, &b, NEWS), 0, "the waiting post cancelled");

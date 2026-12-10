@@ -5,7 +5,6 @@
 //! the Join page, the Join at the end of a channel's line, the channel
 //! snackbars and the focus each case asks.
 
-use interweave_human_client_api::OutboundStatus;
 use interweave_transport_api::ChannelId;
 
 use super::{ConversationKey, Direction, Table, UiModel};
@@ -78,34 +77,25 @@ impl UiModel {
         self.channels_settle();
     }
 
-    /// How a [`ChannelAct::Leave`] of `channel` ended. Done: each cancelled
-    /// post with no attempt is gone from the conversation now; one that
-    /// may have reached the channel is shown as cancelled, may have been
-    /// received, while the Leave's snackbar is up, then goes as a
-    /// Cancel's does when its snackbar closes.
+    /// How a [`ChannelAct::Leave`] of `channel` ended. Done: every post it
+    /// cancelled is gone from the conversation now, one that may have
+    /// reached the channel too, as a single Cancel's row is hidden at once;
+    /// no row shows a cancelled status (design §7.3, acceptance 9e). The
+    /// dialog said "may have reached" before the act, and the snackbar
+    /// does not hold the post.
     pub fn leave_ended(&mut self, channel: &ChannelId, ending: &LeaveEnding) {
-        let mut shown = Vec::new();
         if let LeaveEnding::Done { cancelled } = ending {
             let mut gone = Vec::new();
             for post in cancelled {
                 let Some(key) = self.by_row.get(&(Table::Pending, post.row)).copied() else {
                     continue;
                 };
-                if post.may_have_reached {
-                    if let Some(item) = self.items.get_mut(&key) {
-                        item.outbound = Some(OutboundStatus::Cancelled {
-                            may_have_reached: true,
-                        });
-                    }
-                    shown.push(key);
-                } else {
-                    gone.push(key);
-                }
+                gone.push(key);
                 self.release(Table::Pending, post.row);
             }
             self.drop_items(&gone);
         }
-        self.channels.leave_ended(channel, ending, shown);
+        self.channels.leave_ended(channel, ending);
         self.channels_settle();
     }
 
@@ -115,23 +105,18 @@ impl UiModel {
         self.channels.dialog(&self.channel_ctx())
     }
 
-    /// A channel snackbar that opened closes the model's other one, and
-    /// what a closed one held is let go of.
+    /// A channel snackbar that opened closes the model's other one.
     fn channels_settle(&mut self) {
         if self.channels.take_snack_opened()
             && let Some(id) = self.snackbar().map(|s| s.id)
         {
             self.snackbar_closed(id);
         }
-        let gone = self.channels.take_let_go();
-        self.drop_items(&gone);
     }
 
     /// The model's other snackbar opened: a channel's closes.
     pub(super) fn channel_snack_closed(&mut self) {
         self.channels.close_snack();
-        let gone = self.channels.take_let_go();
-        self.drop_items(&gone);
     }
 }
 
@@ -774,12 +759,12 @@ mod tests {
     }
 
     /// Design §7.3, STATE.md A 2026-12-05: Done closes the dialog and
-    /// confirms; a cancelled post with no attempt is gone at once, one
-    /// that may have reached the channel is shown as cancelled, may have
-    /// been received, until the snackbar closes; the conversation shows
-    /// `ChannelLeftLine` with Join again, focused (F7), and no Leave.
-    /// Mutations: the may-have-reached post dropped at once; kept after
-    /// the snackbar closed.
+    /// confirms; every cancelled post is gone at once, one that may have
+    /// reached the channel too, and no row shows a cancelled status
+    /// (acceptance 9e); the conversation shows `ChannelLeftLine` with Join
+    /// again, focused (F7), and no Leave. Mutation: the may-have-reached
+    /// post kept shown as cancelled -- one row is left, reading
+    /// `CancelledMayHaveBeenReceived`.
     #[test]
     fn leave_done_drops_the_pending_posts_and_shows_the_left_line() {
         let mut model = UiModel::new();
@@ -813,8 +798,14 @@ mod tests {
         );
         assert_eq!(model.leave_dialog(), None);
         let shown = model.messages(&channel("x"));
-        assert_eq!(shown.len(), 1, "the post with no attempt is gone");
-        assert_eq!(shown[0].label, LabelKey::CancelledMayHaveBeenReceived);
+        assert!(
+            !shown.iter().any(|m| matches!(
+                m.label,
+                LabelKey::Cancelled | LabelKey::CancelledMayHaveBeenReceived
+            )),
+            "no row shows a cancelled status"
+        );
+        assert!(shown.is_empty(), "both posts gone at once");
         let snack = model.channel_snackbar().unwrap();
         assert_eq!(snack.said.english(), "Left \u{2066}#x\u{2069}");
         assert!(!snack.try_again);
@@ -830,8 +821,48 @@ mod tests {
         input(&mut model, ChannelsInput::SnackbarClosed(snack.id));
         assert!(
             model.messages(&channel("x")).is_empty(),
-            "gone as a Cancel's"
+            "nothing comes back"
         );
+    }
+
+    /// Design §7.3, F10: the Try again of a store refusal's `LeaveFailed`
+    /// sends focus to the conversation's header title while its Leave
+    /// runs, `Leaving` announced once with it; refused again, focus goes
+    /// to the overflow button (F13); done, to Join again (F7). Mutation:
+    /// no focus asked on Try again -- the overflow's request stands, and
+    /// nothing says `Leaving`.
+    #[test]
+    fn try_again_after_a_store_refusal_focuses_the_header_title_saying_leaving() {
+        let mut model = UiModel::new();
+        model.channels_listed(vec![(id("x"), 1)], Vec::new());
+        confirmed(&mut model, "x", LeaveCounts::default());
+        let mut seen = Vec::new();
+        for ending in [LeaveEnding::Failed, LeaveEnding::Failed] {
+            model.leave_ended(&id("x"), &ending);
+            asked(&model, &mut seen, &ChannelFocus::Overflow(channel("x"))); // F13
+            let snack = model.channel_snackbar().unwrap();
+            assert_eq!(
+                input(&mut model, ChannelsInput::SnackbarTryAgain(snack.id)),
+                vec![ChannelAct::Leave {
+                    channel: id("x"),
+                    told: LeaveTold::default()
+                }]
+            );
+            asked(&model, &mut seen, &ChannelFocus::HeaderTitle(channel("x"))); // F10
+            assert_eq!(
+                focus(&model).2.as_deref(),
+                Some("Leaving \u{2066}#x\u{2069}"),
+                "announced once, with the focus"
+            );
+        }
+        model.leave_ended(
+            &id("x"),
+            &LeaveEnding::Done {
+                cancelled: Vec::new(),
+            },
+        );
+        asked(&model, &mut seen, &ChannelFocus::LineButton(channel("x"))); // F7
+        assert_eq!(focus(&model).2, None);
     }
 
     /// Design §7.3, F13, F10: a Leave the root refused closes the dialog
@@ -895,10 +926,13 @@ mod tests {
 
     /// STATE.md A 2026-12-05, A 2026-12-07: a Leave refused because more
     /// posts were pending, or more held an attempt, than the person was
-    /// told of changes nothing, and its Try again counts again rather than
-    /// resending the stale counts; the new
-    /// counts open the dialog. Mutation: `MorePending` mapped as `Failed`
-    /// -- Try again resends the told counts `2` and `1`.
+    /// told of changes nothing, says so with `LeaveFailedMorePending`
+    /// (§7.3: why the dialog comes back), and its Try again counts again
+    /// rather than resending the stale counts; the new counts open the
+    /// dialog, Cancel focused (F6). Mutations: `MorePending` mapped as
+    /// `Failed` -- `LeaveFailed` shows and Try again resends the told
+    /// counts `2` and `1`; `LeaveFailed` shown with Try again counting
+    /// again -- the text fails.
     #[test]
     fn a_leave_refused_for_more_pending_counts_again_on_try_again() {
         let mut model = UiModel::new();
@@ -912,8 +946,14 @@ mod tests {
         model.leave_ended(&id("x"), &LeaveEnding::MorePending);
         assert_eq!(model.leave_dialog(), None);
         let snack = model.channel_snackbar().unwrap();
-        assert_eq!(snack.said.text, UiText::LeaveFailed);
+        assert_eq!(snack.said.text, UiText::LeaveFailedMorePending);
+        assert_eq!(
+            snack.said.english(),
+            "Could not leave \u{2066}#x\u{2069}, because the posts waiting to be sent \
+             are no longer what you were shown. Nothing was changed."
+        );
         assert!(snack.try_again);
+        assert_eq!(focus(&model).1, ChannelFocus::Overflow(channel("x")));
         assert_eq!(
             model.channel_standing(&id("x")),
             Some(ChannelStanding::Joined)
@@ -931,6 +971,7 @@ mod tests {
             }),
         );
         assert!(model.leave_dialog().is_some());
+        assert_eq!(focus(&model).1, ChannelFocus::LeaveCancel, "F6");
         assert_eq!(
             input(&mut model, ChannelsInput::ConfirmLeave),
             vec![ChannelAct::Leave {
@@ -1021,6 +1062,28 @@ mod tests {
         );
         model.leave_counted(&id("x"), Some(LeaveCounts::default()));
         assert!(model.leave_dialog().is_some());
+    }
+
+    /// Design §7.1: Leave is absent while a Leave of the channel runs,
+    /// from the dialog and from a snackbar's Try again, and offered again
+    /// once it is refused; another channel's Leave stays offered. Mutation:
+    /// `leave_offered` not asking about the running Leave -- it is offered
+    /// while the dialog's Leave runs.
+    #[test]
+    fn leave_is_absent_while_a_leave_of_the_channel_runs() {
+        let mut model = UiModel::new();
+        model.channels_listed(vec![(id("x"), 1), (id("y"), 2)], Vec::new());
+        assert!(model.leave_offered(&channel("x")), "the premise");
+        confirmed(&mut model, "x", LeaveCounts::default());
+        assert!(!model.leave_offered(&channel("x")), "the dialog's runs");
+        assert!(model.leave_offered(&channel("y")), "another channel's");
+        model.leave_ended(&id("x"), &LeaveEnding::Failed);
+        assert!(model.leave_offered(&channel("x")), "refused: offered");
+        let snack = model.channel_snackbar().unwrap();
+        input(&mut model, ChannelsInput::SnackbarTryAgain(snack.id));
+        assert!(!model.leave_offered(&channel("x")), "Try again's runs");
+        model.leave_ended(&id("x"), &LeaveEnding::Failed);
+        assert!(model.leave_offered(&channel("x")), "refused again");
     }
 
     /// Design §7.1: Leave is absent for the first identity's configured

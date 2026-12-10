@@ -42,6 +42,10 @@ const COMPOSER_FOCUS: &str = "composer";
 const LINE_BUTTON_FOCUS: &str = "channel-line-button";
 /// The Leave dialog's Cancel, its first focus (F6).
 const LEAVE_CANCEL_FOCUS: &str = "leave-cancel";
+/// The conversation's header title: app.slint's `FocusHeading` that takes
+/// focus when `focus-target` is "h" and reports itself as "header-title".
+/// Focused while a Leave from a snackbar's Try again runs (F10).
+const HEADER_FOCUS: &str = "h";
 
 /// The Join page's callbacks and the channel snackbar's: each becomes an
 /// input, taken as the others are.
@@ -405,6 +409,10 @@ impl View {
                     self.window.invoke_focus_overflow();
                 }
             }
+            // The title is drawn with every conversation, in both layouts;
+            // focus_in drops the request once another one is shown
+            // (`a_try_again_leave_focuses_the_header_title_saying_leaving`).
+            ChannelFocus::HeaderTitle(key) => self.focus_in(&key, HEADER_FOCUS),
         }
         announce.map(|a| a.english())
     }
