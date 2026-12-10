@@ -3807,7 +3807,7 @@ impl View {
                     swipe::Swipeable::Item(item.key, offer),
                 );
                 let status = RowStatus {
-                    text: status_text(item, now_ms, self.host),
+                    text: status_text(item, now_ms, self.host, channel),
                     reason: reason_text(item, self.host),
                 };
                 if let Some(next) = waiting_age_change(item, now_ms) {
@@ -5929,13 +5929,14 @@ impl Seen {
         host: RuntimeHost,
     ) -> Self {
         let items = shown.map_or_else(HashMap::new, |key| {
+            let is_channel = matches!(key, ConversationKey::Channel(_));
             model
                 .messages(key)
                 .into_iter()
                 .map(|item| {
                     let seen = SeenItem {
                         direction: item.direction,
-                        status_text: status_text(&item, now_ms, host),
+                        status_text: status_text(&item, now_ms, host, is_channel),
                         reason: reason_text(&item, host),
                         author: item.author.as_ref().map(|p| short_peer(p.as_str())),
                         status: item.status,
@@ -6061,12 +6062,16 @@ fn announcement(before: &Seen, now: &Seen) -> Option<String> {
 /// The status a person reads: the label's text; for an unread copy of a
 /// kept message, both facts (U2b); for a waiting message, one status with
 /// its age from when it was written and its last problem (#304 F10).
-fn status_text(item: &MessageItem, now_ms: u64, host: RuntimeHost) -> String {
+///
+/// `channel` is whether the conversation is a channel: a post waiting in
+/// one reads the channel form of its status, never "the peer" (message
+/// swipe design section 9, "A waiting post").
+fn status_text(item: &MessageItem, now_ms: u64, host: RuntimeHost, channel: bool) -> String {
     match &item.status {
         ItemStatus::Inbound(Retention::Unread) if item.kept => {
             placeholder_en::text(UiText::UnreadAlsoKept).to_owned()
         }
-        ItemStatus::Outbound(status) => waiting_text(status, item.local_at, now_ms, host)
+        ItemStatus::Outbound(status) => waiting_text(status, item.local_at, now_ms, host, channel)
             .unwrap_or_else(|| placeholder_en::label(item.label).to_owned()),
         ItemStatus::Inbound(_) => placeholder_en::label(item.label).to_owned(),
     }
