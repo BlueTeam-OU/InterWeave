@@ -982,3 +982,36 @@ fn a_try_again_leave_focuses_the_header_title_saying_leaving() {
         assert_eq!(focus_id(&view), "more-options", "{width}: F13 again");
     }
 }
+
+/// Design §7.1 and F10's check: while a Leave from a snackbar's Try
+/// again runs, the overflow opened shows Details and no Leave channel;
+/// once that Leave is refused, the next render offers it again.
+/// Mutations: the model offering Leave while it runs -- it is drawn;
+/// the view not setting `leave-offered` true while a channel snackbar
+/// is up -- it stays absent after the refusal.
+#[test]
+fn the_overflow_offers_no_leave_while_a_try_again_leave_runs() {
+    let mut view = view();
+    let mut model = one();
+    model.channels_listed(vec![(ch("x"), 1)], Vec::new());
+    open(&mut view, &mut model, "x");
+    open_leave(&mut view, &mut model, "x", LeaveCounts::default());
+    one_labelled(&view, en(UiText::LeaveAction)).invoke_accessible_default_action();
+    turn(&mut view, &mut model);
+    model.leave_ended(&ch("x"), &LeaveEnding::Failed);
+    turn(&mut view, &mut model);
+    one_labelled(&view, en(UiText::TryAgain)).invoke_accessible_default_action();
+    turn(&mut view, &mut model);
+    open_overflow(&view);
+    one_labelled(&view, en(UiText::Details));
+    assert!(
+        labelled(&view, en(UiText::LeaveChannel)).is_empty(),
+        "absent while the Leave runs"
+    );
+    press_key(&view, Key::Escape);
+    settle();
+    model.leave_ended(&ch("x"), &LeaveEnding::Failed);
+    turn(&mut view, &mut model);
+    open_overflow(&view);
+    one_labelled(&view, en(UiText::LeaveChannel));
+}
