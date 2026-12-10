@@ -544,14 +544,17 @@ Why each of these rules exists — the merges that taught them — is in the
 
 The review and PR tools are `fabric-pr <verb>` from the account's PATH.
 The hooks, the status line and the forwarders are agent-fabric's. Each
-guard entry in `.claude/settings.json` first stands down when the host's
+guard entry in `.claude/settings.json` first stands down where the host
+has `/usr/local/bin/fabric-python` and its
 `/etc/claude-code/managed-settings.json` names that guard, which then runs
 from the managed install (agent-fabric ADR-043); otherwise it, the other
 hooks and the status line reach the fabric at
 `${AGENT_FABRIC_ROOT:-$HOME/projects/agent-fabric}`, which every fabric
 launch exports, so a job worktree that is not beside the fabric still
-finds its guards. The file is agent-fabric's template rendered into this
-working copy and never edited by hand: from the working copy's top level,
+finds its guards. Its `hooks`, `statusLine` and `env` are agent-fabric's
+template rendered into this working copy and never edited by hand; its
+`permissions` and `worktree` are this repository's and edited here. The
+render, from the working copy's top level, is
 `python3 "${AGENT_FABRIC_ROOT:-$HOME/projects/agent-fabric}/tools/fabric/fabric_settings.py" --project . --write`
 (`--check` in place of `--write` says when it has drifted). The forwarders reach it
 as a SIBLING checkout of the clone (`../agent-fabric`; from a git
@@ -568,11 +571,13 @@ check agent-fabric out at `.agent-fabric/fabric-ref`.
 
 A clone with no fabric where those paths look is not a working
 development setup: the forwarders exit naming the path they looked in,
-the guard hooks the managed settings do not cover ask on every call, and
-the session has no fabric context and no inbox, with an empty status line
-as the visible sign. The fabric's `bootstrap.sh`, run from its checkout
-at `~/projects/agent-fabric`, clones each registered working copy beside
-it, which is what puts the fabric where both paths look.
+the guard hooks the managed settings do not cover ask on every call
+(the pipe-status guard and the plan hold skip silently), and the session
+has no fabric context and no inbox, with an empty status line as the
+visible sign. An account's provisioning is what clones
+`~/projects/agent-fabric` and each registered working copy beside it,
+where both paths look; the fabric's `bootstrap.sh` then writes the
+workspace's settings and the working copies' git hooks.
 
 ### Always
 
