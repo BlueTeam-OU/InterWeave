@@ -716,7 +716,7 @@ passed.
      (status, problem) pairs in a direct conversation give the peer
      texts. Because the text is chosen where the row is drawn, a
      ui-slint test also shows that a channel post's drawn status and
-     announced status are both the channel form, and that for a post
+     announced status are both the channel form, and that for a message
      in a direct conversation both are the peer form.
 9. On a kind-C row, a drag left followed by killing the app before the
    snackbar closes: after restart the message is not pending, and this
