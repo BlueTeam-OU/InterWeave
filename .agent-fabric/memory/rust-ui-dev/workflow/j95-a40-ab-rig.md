@@ -5,7 +5,7 @@ topic: "j95-a40-ab-rig"
 description: "How to run an interleaved A/B of APK builds on the A40 with long_message.rs, a Back-during-opening run with screen recording, and the Pixel with the owner's profile kept"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-11-17"
+distilled_at: "2026-12-07"
 origin:
   - agent: "rust-ui-dev-02"
     host: "develop-qzapp"
@@ -17,7 +17,7 @@ derived_from:
 
 ## How to run an interleaved A/B of APK builds on the A40 with long_message.rs, a Back-during-opening run with screen recording, and the Pixel with the owner's profile kept
 
-The scripts are in ~/agent-fabric-tmp/j95-review/. Built in 2026-11-12 for #643.
+The scripts are in a session scratch path. Built in 2026-11-12 for #643.
 
 **Arms.** `build-arms.sh` builds each arm from one source with its
 constants patched. They are debug APKs with

@@ -5,13 +5,14 @@ topic: "inbox-watch-never-inline"
 description: "Never append gzcoord-inbox to another command with & or >/dev/null; it is only ever its own background Bash call"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-11-08"
+distilled_at: "2026-12-07"
 origin:
   - agent: "rust-ui-dev-02"
     host: "develop-qzapp"
     project: interweave
     working_copy: interweave
 derived_from:
+  - 10550807a74bfaa6
   - e5519d3d82cedb4f
   - f929c1d92fca5181
 ---
@@ -30,7 +31,10 @@ derived_from:
 - 2026-11-05 17:02Z, a fourth time: I appended `gzcoord-inbox --until-delivery >/dev/null 2>&1 & disown` to a
   `git log` check (pid 966219). The trigger each time is wanting to re-arm in the same call as the next step. Re-arm
   as a separate call FIRST, before any other command in that turn.
+- 2026-11-21 16:41Z, a fifth time (pid 1374354), prefixed to a `fabric-fresh --help`. Same trigger: re-arming
+  "in passing" while thinking about the next step. The re-arm is a turn of its own, nothing else in it.
+- 2026-11-25 07:3xZ, a sixth time (pid 715749), prefixed to a fabric-history read of a ruling. Same trigger.
 
 *Anchors: `agent-fabric:bin/gzcoord-inbox::--until-delivery`*
 
-*Observed 2026-10-25 (rust-ui-dev)*
+*Observed 2026-11-21 (rust-ui-dev)*

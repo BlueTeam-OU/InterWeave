@@ -5,7 +5,7 @@ topic: "j95-release-run-handoff"
 description: "j95 DONE: #652 merged f38fd581d (A40 release-profile record, Back past first go, TM-57); held-Back fix is j107"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-11-17"
+distilled_at: "2026-12-07"
 origin:
   - agent: "rust-ui-dev-02"
     host: "develop-qzapp"
@@ -21,7 +21,7 @@ The owner asked for this work on 2026-11-12: "take the A40 and do the release ru
 
 **Branch.** `develop-qzapp/rust-ui-dev-02/test/j95-a40-release-run`, in working copy interweave-j95-long-messages-second-batch-the-cut.
 - It is cut off main 6e52954cb, which is now about 52 commits behind origin/main. Nothing is committed on it and nothing is pushed.
-- The uncommitted changes are tests/android-e2e/src/screen.rs and tests/android-e2e/tests/long_message.rs. A copy is in ~/agent-fabric-tmp/j95-review/back-case.patch.
+- The uncommitted changes are tests/android-e2e/src/screen.rs and tests/android-e2e/tests/long_message.rs. A copy is in a session scratch path.
 - clippy and fmt are green on that diff. The commit was refused only because of ADR-037 rule 3 (a fresh session per job).
 - The diff does three things:
   - `read_whole_then_back` stamps the phone time of each key (enter-at, back-at);
@@ -30,7 +30,7 @@ The owner asked for this work on 2026-11-12: "take the A40 and do the release ru
 - Suggested commit message: "android-e2e: Back 0.6 s into an opening, on four shapes, with each key's phone time" (Kind: work).
 
 **The build.** It is the debug variant (trace, case entry, stand-ins) with the native library at the [profile.release] settings, passed through `CARGO_PROFILE_DEV_*`: thin LTO, one codegen unit, debug 1, overflow checks ON, debug assertions OFF, opt-level 3.
-- Script: ~/agent-fabric-tmp/j95-review/build-release-profile.sh. Output: app 48833554, test 4db8c691, signer 26d1eb18.
+- Script: A session scratch path. Output: app 48833554, test 4db8c691, signer 26d1eb18.
 - Verified: rustc ran with `-C opt-level=3 -C codegen-units=1 -C debuginfo=1 -C overflow-checks=on`, and the UI crates came back Fresh under the same environment.
 - A real release APK cannot be timed: it has no trace, no case entry and no stand-ins.
 
