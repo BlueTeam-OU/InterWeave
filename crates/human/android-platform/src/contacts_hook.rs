@@ -22,7 +22,8 @@ use interweave_transport_api::{EndpointId, TransportIdentity};
 pub enum Armed {
     /// Write these contacts.
     Seed(Vec<SeedContact>),
-    /// Delete every contact whose name is one of these.
+    /// Delete every contact whose name is one of these, a name ending
+    /// in `*` standing for every name it begins.
     Forget(Vec<String>),
 }
 
@@ -76,10 +77,13 @@ pub fn parse_seed(text: &str) -> Result<Vec<SeedContact>, &'static str> {
     Ok(seeds)
 }
 
-/// `Ada;Cee`: the names to forget, separated by `;`.
+/// `Ada;Cee`: the names to forget, separated by `;`; `0000ada*` every
+/// name beginning `0000ada`, so a case clears what a failed run of it
+/// left behind under names it cannot know.
 ///
 /// # Errors
-/// A text naming no contact.
+/// A text naming no contact, or a `*` with nothing before it, which
+/// would forget the person's own contacts too.
 pub fn parse_forget(text: &str) -> Result<Vec<String>, &'static str> {
     let names: Vec<String> = text
         .split(';')
@@ -90,7 +94,19 @@ pub fn parse_forget(text: &str) -> Result<Vec<String>, &'static str> {
     if names.is_empty() {
         return Err("no contact");
     }
+    if names.iter().any(|n| n.starts_with('*')) {
+        return Err("a bare *");
+    }
     Ok(names)
+}
+
+/// Whether `name` is one `names` forgets: equal to one, or beginning
+/// with one's part before its closing `*`.
+fn forgets(names: &[String], name: &str) -> bool {
+    names.iter().any(|n| match n.strip_suffix('*') {
+        Some(prefix) => name.starts_with(prefix),
+        None => n == name,
+    })
 }
 
 /// `armed` applied to `store`, every route's endpoint being `endpoint`:
@@ -146,7 +162,7 @@ pub fn apply(
         Armed::Forget(names) => {
             let mut forgotten = 0usize;
             for contact in store.contacts()? {
-                if names.contains(&contact.display_name)
+                if forgets(names, &contact.display_name)
                     && store.delete_contact(&contact.contact_id)?
                 {
                     forgotten += 1;
@@ -204,5 +220,18 @@ mod tests {
     fn a_forget_text_names_its_contacts() {
         assert_eq!(parse_forget("Ada; Cee;").expect("parsed"), ["Ada", "Cee"]);
         assert!(parse_forget(" ; ").is_err());
+        assert!(parse_forget("Ada;*").is_err(), "a bare * forgets everyone");
+        assert!(parse_forget("*ada").is_err());
+    }
+
+    #[test]
+    fn a_name_ending_in_a_star_forgets_every_name_it_begins() {
+        let names = parse_forget("0000ada*;Cee").expect("parsed");
+        assert!(forgets(&names, "0000ada12"));
+        assert!(forgets(&names, "0000ada"));
+        assert!(forgets(&names, "Cee"));
+        assert!(!forgets(&names, "Ceed"), "no star, the whole name");
+        assert!(!forgets(&names, "000ada1"));
+        assert!(!forgets(&names, "Ada"));
     }
 }
