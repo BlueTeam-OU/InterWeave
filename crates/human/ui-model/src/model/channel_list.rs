@@ -15,12 +15,14 @@ use super::{ConversationKey, ConversationSummary, Table, UiModel};
 use crate::channels::{ChannelLineView, ChannelStanding, Ctx};
 use crate::identities::{Said, SendControl};
 
-/// Where a Chats row goes against another: the newest activity first; a
-/// channel of the configuration with no post has no time and goes after
-/// every row that has one, by its `ChannelId`. The place of such a channel
-/// is ux-designer's to decide (STATE.md: "its place in the list before a
-/// post is the design's"), so it is decided here and nowhere else
-/// (`a_configurations_channel_is_listed_for_the_first_identity_before_any_post`).
+/// Where a Chats row goes against another: the newest time first, a
+/// channel's time being the later of its last post's and its stored
+/// join's `joined_at` ([`UiModel::list_channels`]); a channel of the
+/// configuration with no post and no stored join has no time and goes
+/// after every row that has one, by its `ChannelId`, byte by byte
+/// (design/2026-12-03-channel-join-leave.md §5.3;
+/// `a_configurations_channel_is_listed_for_the_first_identity_before_any_post`,
+/// `the_list_orders_joins_messages_then_configured_channels`).
 pub(super) fn chats_order(
     a: &ConversationSummary,
     a_timeless: bool,
@@ -156,7 +158,10 @@ impl UiModel {
     /// The channels this identity lists beyond what holds a message, each
     /// channel's standing told, the left and not-joined ones kept only
     /// while they hold a post the store keeps or are open, and the whole
-    /// placed by [`chats_order`].
+    /// placed by [`chats_order`]. A channel with a stored join is timed at
+    /// the later of its last post and its `joined_at`, so a channel joined
+    /// again with older posts held stands at the new Join (design §5.3;
+    /// `a_channel_joined_again_with_an_older_unread_post_stands_at_its_join`).
     pub(super) fn list_channels(
         &self,
         list: &mut Vec<ConversationSummary>,
@@ -166,7 +171,10 @@ impl UiModel {
         let mut timeless: Vec<ConversationKey> = Vec::new();
         for (channel, at) in self.channels.listed_before_posts(&ctx) {
             let key = ConversationKey::Channel(channel);
-            if list.iter().any(|s| s.key == key) {
+            if let Some(summary) = list.iter_mut().find(|s| s.key == key) {
+                if let Some(at) = at {
+                    summary.last_activity = summary.last_activity.max(at);
+                }
                 continue;
             }
             if at.is_none() {
@@ -223,7 +231,7 @@ pub(crate) mod tests {
     use interweave_test_support::endpoint_keys::endpoint_id;
     use interweave_transport_api::{ChannelId, TransportIdentity};
 
-    use crate::channels::ChannelStanding;
+    use crate::channels::{ChannelStanding, JoinOutcome};
     use crate::identities::{HeldIdentity, IdentityKey, IdentityState, Said};
     use crate::labels::UiText;
     use crate::model::summaries::{NewestRow, StoredSummary};
@@ -373,20 +381,25 @@ pub(crate) mod tests {
         assert_eq!(x.channel, Some(ChannelStanding::Joined));
         assert_eq!(x.title, "#x");
         assert_eq!(model.channel_line(&channel("x")), None, "it composes");
-        // A post arrives: it is ordered by its post from then on.
+        // A post older than the Join arrives: it is previewed, and the
+        // row keeps the later of the two times (§5.3).
         model.received(post(3, "x", 50));
         let x = listed(&model, &channel("x")).unwrap();
         assert!(x.last.is_some());
         assert_eq!(x.unread, 1);
+        assert_eq!(x.last_activity, 200);
     }
 
     /// STATE.md: a channel of `channels.desired` is listed for the first
-    /// identity from the configuration, before any post; it has no time,
-    /// so it goes after every row with one, by its `ChannelId` (the
-    /// proposal pending ux, `chats_order`). It has no Leave, also with a
-    /// stored join of it, and its Details say why. Mutation: the
-    /// configuration's row given time 0 like any other -- "alpha" goes
-    /// before the channel joined at time 0.
+    /// identity from the configuration, before any post; with no stored
+    /// join it has no time, so it goes after every row with one, by its
+    /// `ChannelId`, and with one it stands at the join's `joined_at`
+    /// among the timed rows (design §5.3, `chats_order`). It has no
+    /// Leave, also with a stored join of it, and its Details say why.
+    /// Mutations: the configuration's row given time 0 like any other --
+    /// "alpha" goes before the channel joined at time 0; the
+    /// configuration's row given no time with a stored join of it --
+    /// "room" goes after "zz".
     #[test]
     fn a_configurations_channel_is_listed_for_the_first_identity_before_any_post() {
         let mut model = two_held("a");
@@ -397,8 +410,9 @@ pub(crate) mod tests {
         );
         assert_eq!(
             keys(&model),
-            [direct(P), channel("zz"), channel("alpha"), channel("room")]
+            [direct(P), channel("room"), channel("zz"), channel("alpha")]
         );
+        assert_eq!(listed(&model, &channel("room")).unwrap().last_activity, 50);
         assert_eq!(
             model.channel_standing(&id("room")),
             Some(ChannelStanding::Settings),
@@ -418,6 +432,100 @@ pub(crate) mod tests {
             one.channel_details(&channel("room")),
             Some(Said::of(UiText::ChannelFromSettings)),
             "one identity held: named by none"
+        );
+    }
+
+    /// Acceptance 2b (design §5.3): with two configured channels and a
+    /// direct message older than both Joins, the list is the later Join,
+    /// the earlier, the direct conversation, then the configured channels
+    /// by `ChannelId`; a restart lists the same; a post in the earlier
+    /// Join's channel moves it to the top. Mutation: the configured
+    /// channels ordered by `ChannelId` descending in `chats_order` --
+    /// "cfg.b" goes before "cfg.a".
+    #[test]
+    fn the_list_orders_joins_messages_then_configured_channels() {
+        let expected = [
+            channel("j.two"),
+            channel("j.one"),
+            direct(P),
+            channel("cfg.a"),
+            channel("cfg.b"),
+        ];
+        let mut model = UiModel::new();
+        model.channels_listed(Vec::new(), vec![id("cfg.b"), id("cfg.a")]);
+        model.received(message(1, P, 100));
+        model.join_ended(&id("j.one"), JoinOutcome::Joined { at: 200 });
+        model.join_ended(&id("j.two"), JoinOutcome::Joined { at: 300 });
+        assert_eq!(keys(&model), expected);
+
+        let mut restarted = UiModel::new();
+        restarted.channels_listed(
+            vec![(id("j.one"), 200), (id("j.two"), 300)],
+            vec![id("cfg.b"), id("cfg.a")],
+        );
+        restarted.received(message(1, P, 100));
+        assert_eq!(keys(&restarted), expected, "the same after a restart");
+
+        model.received(post(2, "j.one", 400));
+        assert_eq!(
+            keys(&model),
+            [
+                channel("j.one"),
+                channel("j.two"),
+                direct(P),
+                channel("cfg.a"),
+                channel("cfg.b"),
+            ]
+        );
+    }
+
+    /// Design §5.3: a channel left with an unread post held, older than
+    /// every other row, and joined again stands at the new Join's time,
+    /// not its old post's, live and after a restart. Mutation: a channel
+    /// already listed from its posts keeping its post's time in
+    /// `list_channels` -- "k.one" stays last.
+    #[test]
+    fn a_channel_joined_again_with_an_older_unread_post_stands_at_its_join() {
+        let mut model = two_held("b");
+        model.channels_listed(vec![(id("k.one"), 5)], Vec::new());
+        model.received(post(1, "k.one", 10));
+        model.received(message(2, P, 100));
+        // Left: the root's listing holds no join of it; its unread post
+        // keeps the row.
+        model.channels_listed(Vec::new(), Vec::new());
+        assert_eq!(keys(&model), [direct(P), channel("k.one")]);
+        model.join_ended(&id("k.one"), JoinOutcome::Joined { at: 200 });
+        assert_eq!(keys(&model), [channel("k.one"), direct(P)]);
+        let row = listed(&model, &channel("k.one")).unwrap();
+        assert_eq!((row.last_activity, row.unread), (200, 1));
+        assert!(row.last.is_some(), "its post still previewed");
+
+        let mut restarted = two_held("b");
+        restarted.channels_listed(vec![(id("k.one"), 200)], Vec::new());
+        restarted.received(post(1, "k.one", 10));
+        restarted.received(message(2, P, 100));
+        assert_eq!(keys(&restarted), [channel("k.one"), direct(P)]);
+    }
+
+    /// Design §5.3, acceptance 2b: a channel the first identity joined
+    /// that the configuration then names, with no post, stands at its
+    /// join's `joined_at` among the timed rows, not after them; one it
+    /// names with no stored join stays after them. Mutation: the
+    /// configuration's channels given no time in `listed_before_posts`
+    /// whatever the stored joins say -- "cfg.c" goes last.
+    #[test]
+    fn a_configured_channel_with_a_stored_join_stands_at_its_join() {
+        let mut model = UiModel::new();
+        model.channels_listed(vec![(id("cfg.c"), 200)], vec![id("cfg.a"), id("cfg.c")]);
+        model.received(message(1, P, 100));
+        model.received(message(2, Q, 300));
+        assert_eq!(
+            keys(&model),
+            [direct(Q), channel("cfg.c"), direct(P), channel("cfg.a")]
+        );
+        assert_eq!(
+            model.channel_standing(&id("cfg.c")),
+            Some(ChannelStanding::Settings)
         );
     }
 

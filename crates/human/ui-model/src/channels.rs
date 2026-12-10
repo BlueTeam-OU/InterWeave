@@ -735,16 +735,21 @@ impl Channels {
         })
     }
 
-    /// Every channel listed before any post: the stored joins at their
-    /// `joined_at`, and for the first identity the configuration's, with
-    /// no time.
+    /// Every channel listed before any post, with its join's time: the
+    /// stored joins at their `joined_at`, and for the first identity the
+    /// configuration's, each at the `joined_at` of a stored join that
+    /// names it too and with no time when none does (design §5.3).
     pub(crate) fn listed_before_posts(&self, ctx: &Ctx) -> Vec<(ChannelId, Option<u64>)> {
         if !self.told {
             return Vec::new();
         }
         let mut out: Vec<(ChannelId, Option<u64>)> = Vec::new();
         if ctx.first {
-            out.extend(self.configured.iter().map(|c| (c.clone(), None)));
+            out.extend(
+                self.configured
+                    .iter()
+                    .map(|c| (c.clone(), self.joined.get(c).copied())),
+            );
         }
         out.extend(
             self.joined
