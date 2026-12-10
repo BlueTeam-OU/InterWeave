@@ -831,6 +831,87 @@ fn at_a_phones_width_each_refusal_form_is_drawn_whole_and_focused_under_its_acti
     }
 }
 
+/// Identity-key acceptance 44, the third run's bullet on an unfinished
+/// replacement (§5.4, §8's focus row; QUESTION 01a24c31-af24 Q2 (a)):
+/// `b`'s page shows `KeyReplaceUnfinished`, with and without the trust
+/// line under it (`KeyReplaceTrustFull`); Finish replacing's dialog is
+/// opened (over the list's bound), another identity's replacement starts
+/// (the held settle: the root refuses a press while one runs), and the
+/// dialog's Finish replacing is confirmed and refused. The block draws no
+/// action, the Finish replacing form is drawn after `KeyReplaceUnfinished`
+/// and the trust line, focused; Shift+Tab from it reaches the trust line
+/// where it shows, else `KeyReplaceUnfinished` -- never the page's control
+/// before the block -- and Tab from the page's title reaches
+/// `KeyReplaceUnfinished`, then the trust line where it shows, never the
+/// refusal. Drawn from the model's state as the root tells it, app-core's
+/// side apart (the desktop's
+/// `a_refusal_while_another_replacement_runs_is_the_blocks_last_line` holds
+/// a real settle, on a page showing `KeyNoNewKey`). Not proved: the hold
+/// of a real settle on this page, a screen reader, a device.
+/// Mutation (as run): `cards.rs` making the block's `before` lines no
+/// stop while a refusal shows (`stop: b.refused.is_none() && ...`) --
+/// Shift+Tab from the line lands on the page's `own-save`.
+#[test]
+fn a_finish_refused_while_another_replacement_runs_steps_back_to_key_replace_unfinished() {
+    for trust in [None, Some(TrustLineKind::Full { remove_line: false })] {
+        let (mut view, mut model) = lost_b(KeyProblem::Missing);
+        model.identities_mut().replace_told(
+            &key("b"),
+            ReplaceStanding::Unfinished {
+                new: key("c"),
+                trust,
+            },
+        );
+        turn(&mut view, &mut model);
+        one(&view, en(UiText::KeyReplaceFinish)).invoke_accessible_default_action();
+        assert_eq!(
+            turn(&mut view, &mut model),
+            [IdentityIntent::ReplaceAction(key("b"))]
+        );
+        model.identities_mut().finish_count(&key("b"), 4_100);
+        turn(&mut view, &mut model);
+        assert!(view.window().get_id_replace().open, "Finish's dialog");
+
+        model.identities_mut().replace_pressed_for_test(&key("a"));
+        model
+            .identities_mut()
+            .replace_told(&key("a"), ReplaceStanding::Running);
+        turn(&mut view, &mut model);
+        confirm(&mut view, &mut model);
+        model.identities_mut().replace_refused(&key("b"), true);
+        turn(&mut view, &mut model);
+
+        assert!(
+            !shows(&view, en(UiText::KeyReplaceFinish)),
+            "no action while the other runs"
+        );
+        let line = one(&view, &refused_finish_text()).absolute_position().y;
+        let unfinished = en(UiText::KeyReplaceUnfinished).replace("{new}", &name("c"));
+        let above = one(&view, &unfinished).absolute_position().y;
+        assert!(line > above, "after KeyReplaceUnfinished");
+        assert_eq!(focus_id(&view), "own-key-refused");
+        let before = if trust.is_some() {
+            let full = en(UiText::KeyReplaceTrustFull).replace("{new}", &name("c"));
+            assert!(
+                line > one(&view, &full).absolute_position().y,
+                "and the trust line"
+            );
+            "own-key-before:1"
+        } else {
+            "own-key-before:0"
+        };
+        press(&view, Key::Backtab);
+        assert_eq!(focus_id(&view), before, "Shift+Tab, trust {trust:?}");
+
+        let passed = tab_to(&view, "own-key-before:0");
+        assert!(!passed.iter().any(|p| p == "own-key-refused"), "{passed:?}");
+        if trust.is_some() {
+            press(&view, Key::Tab);
+            assert_eq!(focus_id(&view), "own-key-before:1", "then the trust line");
+        }
+    }
+}
+
 /// §5.3, §5.4, §8: each way a run ends draws its line where the design
 /// puts it and focuses it -- `KeyReplaceFailed` and `KeyReplaceUnknown`
 /// under the actions, `KeyReplaceUnfinished` and its trust lines before
