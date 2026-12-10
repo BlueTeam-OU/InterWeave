@@ -20,8 +20,8 @@
 //! --endpoint`, before the window starts.
 //!
 //! What this does NOT prove: the trust act typed into the window's own
-//! field (`trust.rs` and the view's tests), Android, a screen reader's own
-//! reading.
+//! field (`identities_remove_live.rs` types one in front of B; `trust.rs`
+//! and the view's tests), Android, a screen reader's own reading.
 
 use std::time::Duration;
 

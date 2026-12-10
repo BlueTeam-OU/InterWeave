@@ -25,14 +25,16 @@ use std::time::Duration;
 
 use interweave_human_transport_client::Origin;
 use interweave_human_ui_model::{UiText, fill, isolated, short_peer};
+use interweave_local_client_api::AdminPort as _;
+use interweave_transport_api::{EndpointId, TransportIdentity};
 
 use crate::a11y::{Bus, Element, Window};
 use crate::channels::{ALIAS, switch_to};
-use crate::common::human;
+use crate::common::{PATIENCE, human};
 use crate::display;
 use crate::harness::{self as app, App, until_seeded};
 use crate::identities_two::{
-    chat_row, contact_under, count_under, plain, say, until_store, up, world_with_b,
+    chat_row, contact_under, count_under, plain, say, until_focused, until_store, up, world_with_b,
 };
 use crate::moving_races::hooked_binary;
 use crate::removing::{button, named, open_overflow, open_row, press, text, window_up};
@@ -308,4 +310,164 @@ async fn bs_message_to_a_route_the_peer_does_not_serve_is_told_route_unavailable
     );
     assert!(client.running(), "{}", client.report());
     assert!(client.terminate().success(), "{}", client.log());
+}
+
+/// Whether `identity`'s own trust set holds `peer` in each direction, as
+/// the daemon reports it on `admin`.
+async fn holds_both_ways(
+    admin: &impl interweave_local_client_api::AdminPort,
+    identity: &EndpointId,
+    peer: &TransportIdentity,
+) -> [bool; 2] {
+    use interweave_local_client_api::TrustDirection;
+
+    use crate::harness::identity_set;
+    let mut held = [false; 2];
+    for (at, direction) in [TrustDirection::Inbound, TrustDirection::Outbound]
+        .into_iter()
+        .enumerate()
+    {
+        held[at] = identity_set(admin, identity, direction)
+            .await
+            .allowed
+            .iter()
+            .any(|row| &row.peer == peer);
+    }
+    held
+}
+
+/// Stage 22 gate (b) 6b, "a trust act made in front of identity B is
+/// B's": B in front, a `PeerId` no identity trusts is typed into the
+/// trust settings' field on the display's keyboard and Trust this peer
+/// pressed, then the confirmation's. Once the daemon's sets hold the peer
+/// under either identity, B's own set holds it both ways and A's holds it
+/// neither way, and the window says the peer is trusted.
+///
+/// Mutation: the roster carrying out `Command::SetTrust` on the first
+/// identity's side whoever is in front -- A's set holds the peer, B's
+/// does not.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_trust_act_pressed_in_front_of_b_is_written_to_bs_set_and_not_as() {
+    use crate::harness::trust_admin;
+    use crate::removing::added;
+    let _focus = display::exclusive().await;
+    let (home, mut daemon, b) = added().await;
+    let stranger = interweave_test_support::e2e::stranger();
+    let bus = Bus::connect().await;
+    let mut client = app::start(&home);
+    let pid = client.child.id();
+    let log = || format!("{}\n{}", client.log(), daemon.log());
+    let window = window_up(&bus, &home, &b, &client, &log).await;
+    until_seeded(&home.binding(), &human(), &client).await;
+    {
+        let admin = trust_admin(&home.binding()).await;
+        for (identity, whose) in [(human(), "A"), (b.clone(), "B")] {
+            assert_eq!(
+                holds_both_ways(&admin, &identity, &stranger).await,
+                [false; 2],
+                "the premise: {whose} does not trust the peer"
+            );
+        }
+        let _ = admin.close().await;
+    }
+
+    switch_to(&window, true, &log).await;
+    press(
+        &window,
+        "App options",
+        button(text(UiText::AppOptions)),
+        &log,
+    )
+    .await;
+    press(
+        &window,
+        "the app's Trust entry",
+        button(text(UiText::TrustHeading)),
+        &log,
+    )
+    .await;
+    let field = |e: &Element| e.role == "entry" && e.name == text(UiText::PeerIdToTrust);
+    display::focus(pid, &log).await;
+    let at = window.until("the PeerId field", field, &log).await;
+    let (left, top, width, height) = window.extents(&at).await;
+    let hand = display::Hand::new();
+    hand.click(pid, left + width / 2, top + height / 2);
+    until_focused(&window, "the PeerId field", field, &log).await;
+    hand.type_text(stranger.as_str());
+    let deadline = tokio::time::Instant::now() + PATIENCE;
+    loop {
+        let typed = window.until("the PeerId field", field, &log).await;
+        if window.text_of(&typed).await == stranger.as_str() {
+            break;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "the PeerId typed\n{}",
+            log()
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let question = fill(text(UiText::ConfirmAllow), &[("peer", stranger.as_str())]);
+    press(
+        &window,
+        "Trust this peer",
+        |e: &Element| {
+            e.role == "button" && e.name == text(UiText::TrustPeer) && e.description != question
+        },
+        &log,
+    )
+    .await;
+    press(
+        &window,
+        "the confirmation's Trust this peer",
+        |e: &Element| {
+            e.role == "button" && e.name == text(UiText::TrustPeer) && e.description == question
+        },
+        &log,
+    )
+    .await;
+
+    let admin = trust_admin(&home.binding()).await;
+    let deadline = tokio::time::Instant::now() + PATIENCE;
+    let (a_holds, b_holds) = loop {
+        let a_holds = holds_both_ways(&admin, &human(), &stranger).await;
+        let b_holds = holds_both_ways(&admin, &b, &stranger).await;
+        if a_holds != [false; 2] || b_holds != [false; 2] {
+            break (a_holds, b_holds);
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "no identity's set ever held the peer\n{}",
+            log()
+        );
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    };
+    // Both members of one set are written by one act; read a moment apart,
+    // the second is waited for rather than read once.
+    let deadline = tokio::time::Instant::now() + PATIENCE;
+    let mut b_holds = b_holds;
+    while b_holds == [true, false] || b_holds == [false, true] {
+        assert!(tokio::time::Instant::now() < deadline, "{}", log());
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        b_holds = holds_both_ways(&admin, &b, &stranger).await;
+    }
+    assert_eq!(b_holds, [true; 2], "B's set holds the peer both ways");
+    assert_eq!(a_holds, [false; 2], "A's set holds the peer neither way");
+    assert_eq!(
+        holds_both_ways(&admin, &human(), &stranger).await,
+        [false; 2],
+        "A's set, read again after B's, holds the peer neither way"
+    );
+    let _ = admin.close().await;
+    let done = fill(text(UiText::PeerTrusted), &[("peer", stranger.as_str())]);
+    window
+        .until(
+            "the outcome, naming the peer",
+            |e: &Element| e.name == done,
+            &log,
+        )
+        .await;
+    assert!(client.running(), "{}", client.report());
+    assert!(client.terminate().success(), "{}", client.log());
+    assert!(daemon.terminate().await.success(), "{}", daemon.log());
 }
