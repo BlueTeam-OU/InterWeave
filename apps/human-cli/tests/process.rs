@@ -707,7 +707,10 @@ fn a_channel_verb_naming_no_identity_with_two_held_is_refused() {
         let out = human(args, xdg.path());
         let stderr = String::from_utf8_lossy(&out.stderr);
         assert_eq!(out.status.code(), Some(2), "{args:?}: {stderr}");
-        assert!(stderr.contains("need --endpoint"), "{stderr}");
+        assert!(
+            stderr.contains("--endpoint <endpoint> is required"),
+            "{stderr}"
+        );
         for id in ["human", "spare"] {
             assert!(!stderr.contains(endpoint_id(id).as_str()), "{stderr}");
         }
@@ -716,6 +719,64 @@ fn a_channel_verb_naming_no_identity_with_two_held_is_refused() {
     std::thread::sleep(std::time::Duration::from_millis(200));
     assert_eq!(connections.load(SeqCst), 0, "no socket");
     assert_eq!(first_joins(&paths), 1, "the stored join untouched");
+}
+
+/// STATE.md (A 2026-12-05), past the channel verbs: with two identities
+/// held, a verb that acts as one identity naming none -- its messages,
+/// trust, own card, proposals, contacts -- is refused as the channel verbs
+/// are: exit 2, the line saying `--endpoint` is required and naming no
+/// identity, before any socket and before the store is made. The verbs
+/// about the profile as a whole are not: `identities list` and `store
+/// health` run on. Mutation: `names_its_identity` asking the channel
+/// verbs alone -- `status` connects and exits 0.
+#[test]
+fn a_verb_acting_as_one_identity_naming_none_with_two_held_is_refused() {
+    use std::sync::atomic::Ordering::SeqCst;
+    let xdg = private_dir();
+    let (paths, connections) = profile_with_a_listening_socket(xdg.path());
+    let c = format!(
+        "12D3KooWDpJ7As7BWAwRMfu1VU2WCqNjvq387JEYKDBj4kx6nXTN/{}",
+        endpoint_id("human").as_str()
+    );
+    for words in [
+        &["status"][..],
+        &["conversations"],
+        &["send", &c, "hello"],
+        &["listen"],
+        &["trust", "list"],
+        &["card", "show"],
+        &["proposals"],
+        &["contacts"],
+    ] {
+        let mut args = vec!["--profile", "p", "--wait", "200"];
+        args.extend_from_slice(words);
+        let out = human(&args, xdg.path());
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(2), "{words:?}: {stderr}");
+        assert!(
+            stderr.contains("--endpoint <endpoint> is required"),
+            "{stderr}"
+        );
+        for id in ["human", "spare"] {
+            assert!(!stderr.contains(endpoint_id(id).as_str()), "{stderr}");
+        }
+        assert!(out.stdout.is_empty(), "{words:?}");
+    }
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    assert_eq!(connections.load(SeqCst), 0, "no socket");
+    assert!(
+        !paths
+            .human_dir()
+            .join(interweave_human_store::STORE_FILE)
+            .exists(),
+        "no store made"
+    );
+    for words in [&["identities", "list"][..], &["store", "health"]] {
+        let mut args = vec!["--profile", "p", "--wait", "200"];
+        args.extend_from_slice(words);
+        let out = human(&args, xdg.path());
+        assert_ne!(out.status.code(), Some(2), "{words:?}: {out:?}");
+    }
 }
 
 /// A bad channel ID is a usage error, exit 2, naming the rule and the

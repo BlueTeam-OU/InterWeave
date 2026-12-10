@@ -363,8 +363,8 @@ fn rename_alone(
 }
 
 /// The identity the run speaks as: the one `--endpoint` names
-/// ([`startup::narrow`]), else the first, a channel verb with none named
-/// refused where two or more are held ([`names_its_identity`]).
+/// ([`startup::narrow`]), else the first, a verb that acts as one with
+/// none named refused where two or more are held ([`names_its_identity`]).
 ///
 /// # Errors
 /// Either's.
@@ -379,15 +379,17 @@ fn speaking_as(
     names_its_identity(profile, verb, endpoint)
 }
 
-/// STATE.md (A 2026-12-05): the commands that join and leave name their
+/// STATE.md (A 2026-12-05): the command line's commands name their
 /// identity -- with two identities held a run that names none is refused,
-/// and with one held it acts as that one. For `channels`, `channels join`
-/// and `channels leave` with no `--endpoint`: a usage error (exit 2) where
-/// the profile holds two or more identities, naming none of them, before
-/// the lock, the store or any socket. "Held" is [`startup::held`], the
-/// list `--endpoint` resolves within, so the two never disagree
-/// (`tests::a_channel_verb_naming_no_identity_is_refused_with_two_held`).
-/// Every other verb is unchanged: its identity selection is a later item.
+/// and with one held it acts as that one. For a verb that acts as one
+/// identity ([`cli::acts_as_one_identity`], the same test that admits its
+/// `--endpoint`) with no `--endpoint`: a usage error (exit 2) where the
+/// profile holds two or more identities, naming none of them, before the
+/// lock, the store or any socket. "Held" is [`startup::held`], the list
+/// `--endpoint` resolves within, so the two never disagree
+/// (`tests::endpoint_resolves_within_the_held_list_the_refusal_counts`).
+/// A verb that does not act as one -- the `identities` verbs, `identity
+/// show`, `store` and `peers` -- is not asked.
 ///
 /// # Errors
 /// [`Failure::Usage`] as above; the overlay's refusal where which
@@ -397,16 +399,12 @@ fn names_its_identity(
     verb: &cli::Verb,
     endpoint: Option<&EndpointSelector>,
 ) -> Result<(), Failure> {
-    let joins_or_leaves = matches!(
-        verb,
-        cli::Verb::Channels | cli::Verb::ChannelJoin(_) | cli::Verb::ChannelLeave { .. }
-    );
-    if endpoint.is_some() || !joins_or_leaves || startup::held(profile)?.len() < 2 {
+    if endpoint.is_some() || !cli::acts_as_one_identity(verb) || startup::held(profile)?.len() < 2 {
         return Ok(());
     }
     Err(Failure::Usage(
-        "channels, channels join and channels leave need --endpoint <endpoint>: this profile \
-         holds two or more identities (identities list names them)"
+        "this profile holds two or more identities, so --endpoint <endpoint> is required: \
+         name the identity to act as (run identities list to see them)"
             .to_owned(),
     ))
 }
@@ -1114,49 +1112,89 @@ mod tests {
         assert_eq!(standing(&added), Some(ChannelStanding::NotHeld));
     }
 
-    /// STATE.md (A 2026-12-05): with two identities held, `channels`,
-    /// `channels join` and `channels leave` naming none are refused as a
-    /// usage error naming no identity; named, or with one identity held,
-    /// they act; another verb is not asked. Mutation: the bound raised past
-    /// two -- the two-held run is admitted.
+    /// STATE.md (A 2026-12-05): with two identities held, every verb that
+    /// acts as one identity, naming none, is refused as a usage error
+    /// naming no identity; named, or with one identity held, it acts. A
+    /// verb that does not act as one -- `identities`, `identity show`,
+    /// `store`, `peers` -- is admitted with two held and none named. The
+    /// verbs and their classes are `cli::every_verbs_line`'s, written from
+    /// the documents. Mutations: the bound raised past two -- the two-held
+    /// run is admitted; `send` dropped from `cli::acts_as_one_identity` --
+    /// it is admitted with two held.
     #[test]
-    fn a_channel_verb_naming_no_identity_is_refused_with_two_held() {
-        use interweave_transport_api::ChannelId;
-        let verbs = [
-            super::cli::Verb::Channels,
-            super::cli::Verb::ChannelJoin(ChannelId::parse("news").expect("a channel")),
-            super::cli::Verb::ChannelLeave {
-                channel: ChannelId::parse("news").expect("a channel"),
-                confirm: Some(interweave_human_ui_model::LeaveTold::default()),
-            },
-        ];
+    fn a_verb_acting_as_one_identity_naming_none_is_refused_with_two_held() {
+        let verbs: Vec<(super::cli::Verb, bool)> = super::cli::every_verbs_line()
+            .into_iter()
+            .map(|(words, acts)| {
+                let args = ["--profile", "p"]
+                    .into_iter()
+                    .map(str::to_owned)
+                    .chain(words.iter().cloned());
+                match super::cli::parse(args) {
+                    Ok(super::cli::Command::Run { verb, .. }) => (verb, acts),
+                    other => panic!("{words:?}: {other:?}"),
+                }
+            })
+            .collect();
         let (_dir, profile) = super::startup::tests::resolved(&[]);
-        for verb in &verbs {
+        for (verb, _) in &verbs {
             super::names_its_identity(&profile, verb, None).expect("one held: acts as it");
         }
         super::startup::tests::add_identity(&profile, "added");
         let named = super::EndpointSelector::parse("added").expect("a selector");
-        for verb in &verbs {
+        for (verb, acts) in &verbs {
             match super::names_its_identity(&profile, verb, None) {
-                Err(super::Failure::Usage(why)) => {
+                Err(super::Failure::Usage(why)) if *acts => {
                     assert!(why.contains("--endpoint"), "{why}");
                     for id in ["human", "added"] {
                         let id = interweave_test_support::endpoint_keys::endpoint_id(id);
                         assert!(!why.contains(id.as_str()), "{why}");
                     }
                 }
+                Ok(()) if !*acts => {}
                 other => panic!("{verb:?}: {other:?}"),
             }
-            super::names_its_identity(&profile, verb, Some(&named)).expect("named");
+            if *acts {
+                super::names_its_identity(&profile, verb, Some(&named)).expect("named");
+            }
         }
-        let send = super::cli::Verb::Send {
-            conversation: interweave_human_ui_model::ConversationKey::Channel(
-                ChannelId::parse("news").expect("a channel"),
-            ),
-            text: Some("x".to_owned()),
-            pending: true,
-        };
-        super::names_its_identity(&profile, &send, None).expect("not this item's");
+    }
+
+    /// `--endpoint` resolves within `startup::held`, the list
+    /// `names_its_identity` counts: through `speaking_as`, the path a run
+    /// takes, every identity `held` lists, by its alias and by its id, is
+    /// the one the run speaks as; a further human endpoint `config.yaml`
+    /// authors, which `held` lacks, is refused by alias and by id, as are
+    /// an alias and an id nothing names, the run's endpoints untouched.
+    /// Mutations: `startup::named` admitting any id `config.yaml` resolves
+    /// -- `second` is spoken as; admitting the first identity alone, the
+    /// overlay's skipped -- `added` is refused; admitting any id
+    /// `config.yaml` does not know -- `nobody`'s id is spoken as.
+    #[test]
+    fn endpoint_resolves_within_the_held_list_the_refusal_counts() {
+        use interweave_test_support::endpoint_keys::endpoint_id;
+        let (_dir, profile) = super::startup::tests::resolved(&["second"]);
+        super::startup::tests::add_identity(&profile, "added");
+        let held = super::startup::held(&profile).expect("held");
+        assert_eq!(held, [endpoint_id("human"), endpoint_id("added")]);
+        let verb = super::cli::Verb::Status;
+        let selector = |text: &str| super::EndpointSelector::parse(text).expect("a selector");
+        for (alias, id) in ["human", "added"].into_iter().zip(&held) {
+            for text in [alias, id.as_str()] {
+                let mut run = profile.clone();
+                super::speaking_as(&mut run, &verb, Some(&selector(text))).expect(text);
+                assert_eq!(run.endpoints, std::slice::from_ref(id), "{text}");
+            }
+        }
+        let (second, nobody) = (endpoint_id("second"), endpoint_id("nobody"));
+        for text in ["second", second.as_str(), "nobody", nobody.as_str()] {
+            let mut run = profile.clone();
+            match super::speaking_as(&mut run, &verb, Some(&selector(text))) {
+                Err(super::Failure::Refused(_)) => {}
+                other => panic!("{text}: refused: {other:?}"),
+            }
+            assert_eq!(run.endpoints, profile.endpoints, "{text}: untouched");
+        }
     }
 
     #[tokio::test]

@@ -798,14 +798,16 @@ pub(crate) fn remove_outcome(ending: RemoveEnding, endpoint: &EndpointId, json: 
 /// already have arrived (an attempt was made: RETENTION.md's
 /// `attempts > 0`). `store` must speak as `endpoint`: a store speaking as
 /// another identity reads that one's rows
-/// (`the_list_counts_that_identitys_pending_messages_alone`).
+/// (`the_list_counts_that_identitys_pending_messages_alone`). Counted by
+/// the store with no page bound, so more pending messages than one page
+/// of `pending_outbound` holds are counted whole, not refused
+/// (`the_list_counts_pending_messages_past_one_page`).
 ///
 /// # Errors
 /// The store's.
-pub(crate) fn pending_counts(store: &HumanStore) -> Result<(usize, usize), StoreError> {
-    let pending = store.pending_outbound()?;
-    let reached = pending.iter().filter(|row| row.attempts > 0).count();
-    Ok((pending.len(), reached))
+pub(crate) fn pending_counts(store: &HumanStore) -> Result<(u64, u64), StoreError> {
+    let counts = store.pending_counts()?;
+    Ok((counts.pending, counts.attempted))
 }
 
 /// What `identities remove` without `--confirm remove` prints: what
@@ -814,7 +816,7 @@ pub(crate) fn pending_counts(store: &HumanStore) -> Result<(usize, usize), Store
 /// left the flag out never reads its run as a remove done
 /// (`the_list_counts_that_identitys_pending_messages_alone`,
 /// `an_identity_is_created_listed_refused_while_default_and_removed`).
-pub(crate) fn listed_outcome(endpoint: &EndpointId, counts: (usize, usize), json: bool) -> Outcome {
+pub(crate) fn listed_outcome(endpoint: &EndpointId, counts: (u64, u64), json: bool) -> Outcome {
     let (pending, reached) = counts;
     let id = endpoint.as_str();
     let out = if json {

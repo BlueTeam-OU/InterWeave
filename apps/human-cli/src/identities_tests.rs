@@ -1263,8 +1263,9 @@ fn each_remove_ending_prints_its_token_and_exits_by_its_class() {
 /// attempted for; a store speaking as another identity counts that one's.
 /// Without `--confirm remove` the verb lists them, removes nothing, and
 /// exits 1, as `store discard` without `--confirm` does. Mutation: the
-/// attempt filter dropped -- every pending
-/// message counts as one that may have arrived.
+/// store's count of attempted rows (`HumanStore::pending_counts`) made to
+/// count every row -- every pending message counts as one that may have
+/// arrived.
 #[test]
 fn the_list_counts_that_identitys_pending_messages_alone() {
     use interweave_human_store::{AppMessageId, NewOutbound, OutboundDestination};
@@ -1313,6 +1314,50 @@ fn the_list_counts_that_identitys_pending_messages_alone() {
     assert_eq!(line["pending"], 2);
     assert_eq!(line["may_have_reached"], 1);
     assert_eq!(line["removed"], false);
+}
+
+/// Remove's list counts every pending message of the identity, past one
+/// page of the store's pending read (256 rows), which refuses a table
+/// that large: 300 pending, 3 of them attempted, are listed as 300 and 3.
+/// Mutation: `pending_counts` read back through `pending_outbound()` and
+/// counted -- the read is refused `TooManyRows` and nothing is listed.
+#[test]
+fn the_list_counts_pending_messages_past_one_page() {
+    use interweave_human_store::{AppMessageId, NewOutbound, OutboundDestination};
+    use interweave_transport_api::{DirectDestination, MessageId};
+    let dir = tempfile::tempdir().expect("tempdir");
+    std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700)).expect("private");
+    let path = dir.path().join("store.sqlite");
+    let added = endpoint_id("added");
+    let peer = TransportIdentity::parse("12D3KooWDpJ7As7BWAwRMfu1VU2WCqNjvq387JEYKDBj4kx6nXTN")
+        .expect("a PeerId");
+    let mut store = HumanStore::open(&path, &first(), StoreOptions::default())
+        .expect("a store")
+        .speaking_as(added.clone());
+    for n in 1..=300_u32 {
+        let row = store
+            .commit_pending_outbound(&NewOutbound {
+                app_message_id: AppMessageId::parse(format!("{n:032x}")).expect("an id"),
+                transport_message_id: MessageId::from_bytes(u128::from(n).to_be_bytes()),
+                destination: OutboundDestination::Direct(DirectDestination::to_default(
+                    peer.clone(),
+                )),
+                media_type: None,
+                payload: b"{}".to_vec(),
+                created_at: 1,
+            })
+            .expect("committed");
+        if n <= 3 {
+            store.record_attempt(row, 5).expect("an attempt");
+        }
+    }
+    let counts = crate::identities::pending_counts(&store).expect("counted whole");
+    assert_eq!(counts, (300, 3));
+    let line: serde_json::Value =
+        serde_json::from_str(&crate::identities::listed_outcome(&added, counts, true).out)
+            .expect("json");
+    assert_eq!(line["pending"], 300);
+    assert_eq!(line["may_have_reached"], 3);
 }
 
 // ---- identities rename ----------------------------------------------------

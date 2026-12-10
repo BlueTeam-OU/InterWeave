@@ -17,21 +17,22 @@ use interweave_transport_api::{ChannelId, EndpointId, TransportIdentity};
 pub(crate) const USAGE: &str = "\
 usage:
   interweave-human --version
-  interweave-human --profile <name> status [--json]
-  interweave-human --profile <name> conversations [--json]
-  interweave-human --profile <name> messages <conversation> [--json]
-  interweave-human --profile <name> read <conversation> [--keep <id>]... [--json]
+  interweave-human --profile <name> status [--endpoint <endpoint>] [--json]
+  interweave-human --profile <name> conversations [--endpoint <endpoint>] [--json]
+  interweave-human --profile <name> messages <conversation> [--endpoint <endpoint>] [--json]
+  interweave-human --profile <name> read <conversation> [--keep <id>]...
+                   [--endpoint <endpoint>] [--json]
   interweave-human --profile <name> send <conversation> <text>|- [--no-pending]
                    [--endpoint <endpoint>] [--json]
-  interweave-human --profile <name> cancel|retry|unkeep <id> [--json]
+  interweave-human --profile <name> cancel|retry|unkeep <id> [--endpoint <endpoint>] [--json]
   interweave-human --profile <name> listen [--input] [--consume] [--events <list>] [--conversation <c>]
                    [--endpoint <endpoint>] [--json]
   interweave-human --profile <name> channels [--endpoint <endpoint>] [--json]
   interweave-human --profile <name> channels join <channel> [--endpoint <endpoint>] [--json]
   interweave-human --profile <name> channels leave <channel> [--confirm leave [--pending <n>] [--may-have-reached <m>]]
                    [--endpoint <endpoint>] [--json]
-  interweave-human --profile <name> trust list [--json]
-  interweave-human --profile <name> trust allow|revoke <peer>
+  interweave-human --profile <name> trust list [--endpoint <endpoint>] [--json]
+  interweave-human --profile <name> trust allow|revoke <peer> [--endpoint <endpoint>]
   interweave-human --profile <name> identities list [--json]
   interweave-human --profile <name> identities enable|disable <endpoint>
   interweave-human --profile <name> identities default <endpoint>|--none
@@ -46,21 +47,24 @@ usage:
   interweave-human --profile <name> store health [--json]
   interweave-human --profile <name> store discard
                    [--confirm everything|unfinished-plaintext] [--json]
-  interweave-human --profile <name> card show [--json]
+  interweave-human --profile <name> card show [--endpoint <endpoint>] [--json]
   interweave-human --profile <name> card set <name> [<surname>] [--photo <file>|--no-photo]
-  interweave-human --profile <name> card share <conversation> [--json]
-  interweave-human --profile <name> proposals [--json]
+                   [--endpoint <endpoint>]
+  interweave-human --profile <name> card share <conversation> [--endpoint <endpoint>] [--json]
+  interweave-human --profile <name> proposals [--endpoint <endpoint>] [--json]
   interweave-human --profile <name> proposals read <conversation>
                    [--accept <id>]...
-                   [--decline <id>]... [--json]
-  interweave-human --profile <name> contacts [--json]
-  interweave-human --profile <name> contacts show <contact> [--json]
-  interweave-human --profile <name> contacts rename <contact> <name>
+                   [--decline <id>]... [--endpoint <endpoint>] [--json]
+  interweave-human --profile <name> contacts [--endpoint <endpoint>] [--json]
+  interweave-human --profile <name> contacts show <contact> [--endpoint <endpoint>] [--json]
+  interweave-human --profile <name> contacts rename <contact> <name> [--endpoint <endpoint>]
   interweave-human --profile <name> contacts photo <contact> <file>|--none
-  interweave-human --profile <name> contacts delete <contact>
+                   [--endpoint <endpoint>]
+  interweave-human --profile <name> contacts delete <contact> [--endpoint <endpoint>]
   interweave-human --profile <name> contacts route delete <contact> <peer>/<endpoint>
+                   [--endpoint <endpoint>]
   interweave-human --profile <name> contacts route move <contact> <peer>/<endpoint> <to>
-                   [--json]
+                   [--endpoint <endpoint>] [--json]
   interweave-human --profile <name> peers [--json]
   interweave-human --profile <name> peers add|remove <address>
   interweave-human --profile <name> peers add -|--file <file>
@@ -69,6 +73,13 @@ usage:
 
   --wait <ms>   how long to wait for the session and for an answer
                 (default 5000)
+  --endpoint <endpoint>
+                the identity the verb acts as, named by alias or id. It
+                is required when the profile holds two or more
+                identities (without it, the verb fails with exit 2), and
+                can be left out when the profile holds one. These verbs
+                take no --endpoint: identities, identity show, store and
+                peers
 
 A <conversation> is <peer> (its default endpoint), <peer>/<endpoint>, or
 #<channel>. An <id> is a message's as messages and read print it: p<row>
@@ -87,8 +98,7 @@ never derived from the name, and an identity authored in config.yaml
 refuses --alias (`authored`) with nothing written.
 `channels` lists the channels of the identity --endpoint names, and
 `channels join` and `channels leave` join and leave one as that
-identity; with one identity held --endpoint may be left out, with two
-or more it is required (exit 2). A <channel> is a channel ID, with or without one
+identity. A <channel> is a channel ID, with or without one
 leading #. `channels leave` without --confirm leave lists what Leave
 keeps and cancels, leaves nothing and exits 1, and prints the flags that
 confirm it; --pending <n> confirms the n posts waiting to be sent that
@@ -791,8 +801,18 @@ pub(crate) fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Command, 
         return Err("--input reads JSON lines and answers in them: it needs --json".to_owned());
     }
     let endpoint = match flags.endpoint.take() {
-        Some(id) if takes_endpoint(&verb) => Some(endpoint(&id)?),
-        Some(_) => return Err("--endpoint applies to listen, send and channels only".to_owned()),
+        Some(id) if acts_as_one_identity(&verb) => Some(endpoint(&id)?),
+        Some(_) => {
+            // The verb's words as USAGE gives them: every verb that takes
+            // no --endpoint is `peers` alone or two words before its
+            // arguments (`identities rename <endpoint> <name>`).
+            let named = words[..words.len().min(2)].join(" ");
+            return Err(format!(
+                "--endpoint does not apply to {named}, so leave it out: the identities \
+                 verbs and identity show take an identity as an argument when they need \
+                 one, and the store and peers verbs act on the whole profile"
+            ));
+        }
         None => None,
     };
     if json && !json_allowed {
@@ -811,17 +831,65 @@ pub(crate) fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Command, 
     })
 }
 
-/// Whether `verb` takes `--endpoint`: the identity it acts as, in place of
-/// the first.
-const fn takes_endpoint(verb: &Verb) -> bool {
-    matches!(
-        verb,
-        Verb::Listen { .. }
-            | Verb::Send { .. }
-            | Verb::Channels
-            | Verb::ChannelJoin(_)
-            | Verb::ChannelLeave { .. }
-    )
+/// Whether `verb` acts as one identity, and so takes `--endpoint` naming
+/// it in place of the first and is refused naming none where two or more
+/// are held (`main::names_its_identity`; STATE.md, A 2026-12-05: the
+/// command line's commands "name their identity as every command of it
+/// does"). Those that act as one: each opens the data session leasing the
+/// identity the run speaks as, or reads and writes the store speaking as
+/// it -- its messages, channels, trust, own card, proposals and contacts.
+/// Those that do not: the `identities` verbs, which act on the profile's
+/// list or name their identity as their argument; `store health` and
+/// `store discard`, which act on the store whole, as the first identity
+/// opens it; and the `peers` verbs, the daemon's addresses, which are the
+/// node's. `identity show` names its identity as its argument and, with
+/// none, shows the one in front; it is left as it was, taking no
+/// `--endpoint`. No arm is a wildcard, so a new verb is classed here
+/// before it compiles.
+pub(crate) const fn acts_as_one_identity(verb: &Verb) -> bool {
+    match verb {
+        Verb::Status
+        | Verb::Conversations
+        | Verb::Messages(_)
+        | Verb::Read { .. }
+        | Verb::Send { .. }
+        | Verb::Cancel(_)
+        | Verb::Retry(_)
+        | Verb::Unkeep(_)
+        | Verb::Listen { .. }
+        | Verb::Channels
+        | Verb::ChannelJoin(_)
+        | Verb::ChannelLeave { .. }
+        | Verb::TrustList
+        | Verb::SetTrust(..)
+        | Verb::CardShow
+        | Verb::CardSet { .. }
+        | Verb::CardShare(_)
+        | Verb::Proposals
+        | Verb::ProposalsRead { .. }
+        | Verb::Contacts
+        | Verb::ContactShow(_)
+        | Verb::ContactRename(..)
+        | Verb::ContactPhoto(..)
+        | Verb::ContactDelete(_)
+        | Verb::RouteDelete { .. }
+        | Verb::RouteMove { .. } => true,
+        Verb::IdentitiesList
+        | Verb::SetEnabled(..)
+        | Verb::SetDefault(_)
+        | Verb::IdentityRemove { .. }
+        | Verb::IdentityRename { .. }
+        | Verb::IdentityCreate { .. }
+        | Verb::IdentityShow(_)
+        | Verb::StoreHealth
+        | Verb::StoreDiscard(_)
+        | Verb::PeersList
+        | Verb::PeersShow
+        | Verb::PeersState
+        | Verb::PeerAdd(_)
+        | Verb::PeerAddList(_)
+        | Verb::PeerRemove(_) => false,
+    }
 }
 
 /// A `<channel>` as the Join page reads what was typed: spaces and tabs
@@ -1018,12 +1086,203 @@ fn unused(flags: &Flags) -> Result<(), String> {
     Ok(())
 }
 
+/// One command line of every verb, the words after `--profile p`, each
+/// with whether it acts as one identity as the documents class it
+/// (STATE.md, A 2026-12-05; [`acts_as_one_identity`]'s doc) -- written
+/// here from them, not from that function, so the tests that read this
+/// list hold the function to them.
+#[cfg(test)]
+pub(crate) fn every_verbs_line() -> Vec<(Vec<String>, bool)> {
+    let peer = "12D3KooWDpJ7As7BWAwRMfu1VU2WCqNjvq387JEYKDBj4kx6nXTN";
+    let c = format!(
+        "{peer}/{}",
+        interweave_test_support::endpoint_keys::endpoint_id("human").as_str()
+    );
+    let acting: [&[&str]; 26] = [
+        &["status"],
+        &["conversations"],
+        &["messages", &c],
+        &["read", &c],
+        &["send", &c, "hi"],
+        &["cancel", "p1"],
+        &["retry", "p1"],
+        &["unkeep", "k1"],
+        &["listen"],
+        &["channels"],
+        &["channels", "join", "news"],
+        &["channels", "leave", "news"],
+        &["trust", "list"],
+        &["trust", "allow", peer],
+        &["card", "show"],
+        &["card", "set", "Ada"],
+        &["card", "share", &c],
+        &["proposals"],
+        &["proposals", "read", &c],
+        &["contacts"],
+        &["contacts", "show", "c1"],
+        &["contacts", "rename", "c1", "Ada"],
+        &["contacts", "photo", "c1", "--none"],
+        &["contacts", "delete", "c1"],
+        &["contacts", "route", "delete", "c1", &c],
+        &["contacts", "route", "move", "c1", &c, "c2"],
+    ];
+    let not_acting: [&[&str]; 15] = [
+        &["identities", "list"],
+        &["identities", "enable", "spare"],
+        &["identities", "default", "--none"],
+        &["identities", "remove", "spare"],
+        &["identities", "rename", "spare", "Ada"],
+        &["identities", "create", "Ada"],
+        &["identity", "show"],
+        &["store", "health"],
+        &["store", "discard"],
+        &["peers"],
+        &["peers", "show"],
+        &["peers", "state"],
+        &["peers", "add", "/ip4/192.168.1.2/tcp/4001"],
+        &["peers", "add", "-"],
+        &["peers", "remove", "/ip4/192.168.1.2/tcp/4001"],
+    ];
+    let line = |words: &[&str]| words.iter().map(|w| (*w).to_owned()).collect::<Vec<_>>();
+    acting
+        .iter()
+        .map(|w| (line(w), true))
+        .chain(not_acting.iter().map(|w| (line(w), false)))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use interweave_test_support::endpoint_keys::endpoint_id;
 
     const PEER: &str = "12D3KooWDpJ7As7BWAwRMfu1VU2WCqNjvq387JEYKDBj4kx6nXTN";
+
+    /// Every verb is on [`every_verbs_line`] once, and takes `--endpoint`
+    /// exactly when the documents class it as acting as one identity; one
+    /// that does not is a usage error naming no endpoint. Mutation: a verb
+    /// moved to the other side of `acts_as_one_identity` -- its line is
+    /// accepted, or refused, against its class.
+    #[test]
+    fn endpoint_is_taken_by_every_verb_that_acts_as_one_identity_and_no_other() {
+        let lines = every_verbs_line();
+        let mut seen = std::collections::HashSet::new();
+        for (words, acts) in &lines {
+            let mut args = vec!["--profile".to_owned(), "p".to_owned()];
+            args.extend(words.iter().cloned());
+            let verb = match parse(args.clone()) {
+                Ok(Command::Run { verb, .. }) => verb,
+                other => panic!("{words:?}: {other:?}"),
+            };
+            assert!(
+                seen.insert(std::mem::discriminant(&verb)),
+                "{words:?} twice"
+            );
+            assert_eq!(acts_as_one_identity(&verb), *acts, "{words:?}");
+            args.extend(["--endpoint".to_owned(), "spare".to_owned()]);
+            match parse(args) {
+                Ok(Command::Run { endpoint, .. }) => {
+                    assert!(*acts, "{words:?} took --endpoint");
+                    assert_eq!(endpoint.map(|e| e.to_string()).as_deref(), Some("spare"));
+                }
+                Err(why) => {
+                    assert!(!*acts, "{words:?}: {why}");
+                    assert!(!why.contains("spare"), "{why}");
+                }
+                other => panic!("{words:?}: {other:?}"),
+            }
+        }
+        assert_eq!(seen.len(), 41, "every verb");
+    }
+
+    /// USAGE's synopsis shows `[--endpoint <endpoint>]` once on the entry
+    /// of every verb that acts as one identity and on no other entry, so
+    /// the usage offers the flag exactly where the parser takes it. Each
+    /// line of [`every_verbs_line`], parsed, is matched to the one entry
+    /// its words name: a verb USAGE lacks, or one two entries name alike,
+    /// fails too. Mutation: the bracket dropped from `card show`'s entry,
+    /// or added to `peers show`'s or to `identities rename`'s `--alias`
+    /// entry, which no line names -- each fails here.
+    #[test]
+    fn usage_shows_endpoint_on_every_verb_that_acts_as_one_identity_and_no_other() {
+        const START: &str = "  interweave-human --profile <name> ";
+        const MORE: &str = "                   ";
+        const FLAG: &str = "[--endpoint <endpoint>]";
+        let synopsis = USAGE.split("\n\n").next().expect("a synopsis");
+        let mut entries: Vec<String> = Vec::new();
+        let mut in_entry = false;
+        for line in synopsis.lines() {
+            if let Some(entry) = line.strip_prefix(START) {
+                entries.push(entry.to_owned());
+                in_entry = true;
+            } else if let Some(more) = line.strip_prefix(MORE) {
+                assert!(in_entry, "{line:?} continues no verb's entry");
+                let last = entries.last_mut().expect("an entry");
+                last.push(' ');
+                last.push_str(more.trim());
+            } else {
+                // `usage:` and `--version`, which names no verb.
+                in_entry = false;
+            }
+        }
+        let placeholder = |token: &str| token.split('|').any(|alt| alt.starts_with('<'));
+        // How many of the line's words the entry's required tokens (those
+        // before its first `[`) name literally, or None when the entry is
+        // not this line's: a literal token another word, a literal token
+        // the line does not reach, or a word of the line past the tokens.
+        // A `<placeholder>` alternative stands for any one word.
+        let literal_words = |entry: &str, words: &[String]| -> Option<usize> {
+            let required: Vec<&str> = entry
+                .split_whitespace()
+                .take_while(|token| !token.starts_with('['))
+                .collect();
+            if words.len() > required.len() {
+                return None;
+            }
+            let mut literal = 0;
+            for (i, token) in required.iter().enumerate() {
+                match words.get(i) {
+                    Some(word) if token.split('|').any(|alt| alt == word) => literal += 1,
+                    Some(_) | None if placeholder(token) => {}
+                    _ => return None,
+                }
+            }
+            Some(literal)
+        };
+        let mut acting = std::collections::BTreeSet::new();
+        for (words, _) in every_verbs_line() {
+            let mut args = vec!["--profile".to_owned(), "p".to_owned()];
+            args.extend(words.iter().cloned());
+            let acts = match parse(args) {
+                Ok(Command::Run { verb, .. }) => acts_as_one_identity(&verb),
+                other => panic!("{words:?}: {other:?}"),
+            };
+            let scored: Vec<(usize, &String)> = entries
+                .iter()
+                .filter_map(|entry| literal_words(entry, &words).map(|n| (n, entry)))
+                .collect();
+            let best = scored.iter().map(|(n, _)| *n).max();
+            let named: Vec<&String> = scored
+                .iter()
+                .filter(|(n, _)| Some(*n) == best)
+                .map(|(_, entry)| *entry)
+                .collect();
+            assert_eq!(named.len(), 1, "{words:?} names one entry: {named:?}");
+            let shown = named[0].matches(FLAG).count();
+            assert_eq!(shown, usize::from(acts), "{words:?}: {}", named[0]);
+            if acts {
+                acting.insert(named[0].clone());
+            }
+        }
+        // An entry no line names (`identities rename <endpoint> --alias
+        // <alias>`) is held too: the flag appears in the synopsis exactly
+        // once per acting entry, so it is on no entry besides those.
+        assert_eq!(
+            synopsis.matches(FLAG).count(),
+            acting.len(),
+            "the flag on no other entry"
+        );
+    }
 
     fn run(args: &[&str]) -> Result<Command, String> {
         parse(args.iter().map(|s| (*s).to_owned()))
@@ -1688,7 +1947,7 @@ mod tests {
             vec!["--profile", "p", "status", "--input"],
             vec!["--profile", "p", "status", "--consume"],
             vec!["--profile", "p", "listen", "--no-pending"],
-            vec!["--profile", "p", "status", "--endpoint", "human"],
+            vec!["--profile", "p", "peers", "--endpoint", "human"],
             // Neither an alias nor an id: a usage error, before any profile.
             vec!["--profile", "p", "listen", "--endpoint", "Human"],
             vec!["--profile", "p", "identities", "enable", "12D3KooWnot"],
@@ -1697,8 +1956,60 @@ mod tests {
         }
     }
 
+    /// `--endpoint` on a verb that takes none names that verb as USAGE
+    /// gives it, without its arguments. Mutation: the whole words slice
+    /// joined -- the endpoint and the name are printed too.
+    #[test]
+    fn endpoint_on_a_verb_that_takes_none_names_the_verb() {
+        for (line, verb) in [
+            (
+                vec!["--profile", "p", "peers", "--endpoint", "human"],
+                "peers",
+            ),
+            (
+                vec![
+                    "--profile",
+                    "p",
+                    "identity",
+                    "show",
+                    "added",
+                    "--endpoint",
+                    "human",
+                ],
+                "identity show",
+            ),
+            (
+                vec![
+                    "--profile",
+                    "p",
+                    "identities",
+                    "rename",
+                    "added",
+                    "Bo",
+                    "--endpoint",
+                    "human",
+                ],
+                "identities rename",
+            ),
+            (
+                vec!["--profile", "p", "store", "health", "--endpoint", "human"],
+                "store health",
+            ),
+        ] {
+            let Err(said) = run(&line) else {
+                panic!("{line:?} was admitted");
+            };
+            assert!(
+                said.starts_with(&format!(
+                    "--endpoint does not apply to {verb}, so leave it out:"
+                )),
+                "{line:?}: {said}"
+            );
+        }
+    }
+
     /// `channels` takes `--endpoint` and `--json`, and nothing after it.
-    /// Mutation: `takes_endpoint` without `Channels` -- refused.
+    /// Mutation: `acts_as_one_identity` without `Channels` -- refused.
     #[test]
     fn channels_takes_an_endpoint_and_json() {
         assert!(matches!(

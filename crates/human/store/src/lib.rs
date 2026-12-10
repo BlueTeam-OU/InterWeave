@@ -77,7 +77,9 @@ pub use store::window::{
     ConversationKept, ConversationUnread, InboundCounts, Order, PageRange, StoreConversation,
     WindowCursor, WindowLimits, WindowPage,
 };
-pub use store::{DiscardedAtV14, HumanStore, READ_PAIR_CAP, STORE_FILE, StoreOptions};
+pub use store::{
+    DiscardedAtV14, HumanStore, PendingCounts, READ_PAIR_CAP, STORE_FILE, StoreOptions,
+};
 
 // Re-exported so a caller acting on retention does not need a second
 // dependency to name the event it is reporting.
