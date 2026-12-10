@@ -53,7 +53,9 @@ labels! {
     NeedsAttentionMayHaveBeenReceived => "status.needs_attention.may_have_been_received",
     /// The same on a post in a channel's conversation, which has no single
     /// peer (swipe design §9). Chosen by the conversation's kind, through
-    /// [`channel_label`], never by the status alone.
+    /// [`channel_label`], never by the status alone (ui-model's
+    /// `tests/swipe.rs`: `a_channel_posts_may_have_reached_labels_name_the_channel`
+    /// and `a_direct_posts_may_have_reached_labels_still_name_the_peer`).
     NeedsAttentionMayHaveReachedChannel => "status.needs_attention.may_have_reached_channel",
     /// Outbound, the remote transport's queue accepted it (`AcceptedV2`):
     /// not read, not seen, not processed.
