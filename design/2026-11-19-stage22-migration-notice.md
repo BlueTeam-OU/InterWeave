@@ -115,8 +115,9 @@ what they do next:
 
 - messages they were sending and that were **not sent**: they may want
   to write them again;
-- messages they were sending that **may have reached the peer**: they
-  must not assume these failed, and the app will not send them again.
+- messages they were sending that **may have gone out**, to a peer or
+  to a channel: they must not assume these failed, and the app will
+  not send them again.
 
 They cannot get any of it back, and the app cannot show which items
 went. The notice must not invite a search for them, and must not alarm
@@ -250,7 +251,7 @@ number.
 | `Details` | opens the counts | "Details" (the existing `Details` value) |
 | `MigratedTitle` | the dialog's subject | "What this update removed" |
 | `MigratedNotSent` {n} | n of the person's sends were never sent and will not be | one: "{n} message you were sending was not sent. InterWeave will not send it."; other: "{n} messages you were sending were not sent. InterWeave will not send them." |
-| `MigratedMayHaveReached` {n} | n of the person's sends may have reached the peer before the update; the app will not send them again; never "not sent" | one: "{n} message you were sending may have reached the peer before the update. InterWeave will not send it again."; other: "{n} messages you were sending may each have reached its peer before the update. InterWeave will not send them again." |
+| `MigratedMayHaveReached` {n} | n of the person's sends may have gone out before the update; the app will not send them again; never "not sent". It names neither a peer nor a channel, because the count holds both: a store from before the update keeps channel posts as pending rows, and the count is taken over all of them (rust-ui-dev-02's REPLY 01a261ae, `crates/human/store/src/schema.rs`) | *proposed, for language-culture:* one: "{n} message you were sending may already have gone out before the update. InterWeave will not send it again."; other: "{n} messages you were sending may already have gone out before the update. InterWeave will not send them again." |
 | `MigratedCards` {n} | n contact cards the person had not answered went; the sender can share theirs again | one: "{n} contact card that you had not accepted or declined was removed. The sender can share it again."; other: "{n} contact cards that you had not accepted or declined were removed. The senders can share their cards again." |
 | `MigratedUnread` {n} | n unread messages went, before they were read; never a card | one: "{n} unread message was removed."; other: "{n} unread messages were removed." |
 | `MigratedKept` {n} | n messages the person had kept went | one: "{n} message you had kept was removed."; other: "{n} messages you had kept were removed." |
@@ -303,6 +304,11 @@ cases named (the store's own migration tests build such stores).
 4. A store with only attempted pending shows `MigratedMayHaveReached`
    and no `MigratedNotSent`: an attempted send is never said as not
    sent.
+4b. A store whose only attempted pending row is a channel post counts
+   it in `MigratedMayHaveReached`, and the line names neither a peer
+   nor a channel. A store test that seeds a channel row
+   (`crates/human/store/tests/schema_v14.rs`) shows the count, and
+   the label's text shows the words.
 4a. A store where two routes of one PeerId derive one id, with one
    message stored under both, shows `MigratedCombined` 1 and no
    `MigratedUnread` or `MigratedKept` line for that message; a store
