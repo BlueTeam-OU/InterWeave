@@ -815,6 +815,11 @@ impl Screens {
         prefix: &str,
         limit: usize,
     ) -> Result<std::collections::BTreeSet<String>, String> {
+        // One TAB first, so the cycle starts on the page in front: the
+        // focus a page opens with can still read as the control that
+        // opened it on another page (`app-trust` from the menu, the
+        // Pixel 9a, 2026-12-10), and a cycle from there never closes.
+        self.key("KEYCODE_TAB")?;
         let cycle = self.tab_cycle(limit);
         if cycle.get(keys::RESULT).and_then(Value::as_str) != Some(keys::PASS) {
             return Err(format!("{cycle:?}"));
