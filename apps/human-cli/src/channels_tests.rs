@@ -560,16 +560,24 @@ async fn with_one_attempted(node: &FakeNode, dir: &Path) -> Session<FakeNode, Fa
 }
 
 /// STATE.md, A 2026-12-07: the listing prints both counts and the flags
-/// that carry both; a confirming run carrying both leaves, and both
-/// posts, the attempted one too, are gone with the stored join.
-/// Mutation: `--may-have-reached` left out of the flags printed -- the
-/// flags read `--pending 2` alone.
+/// that carry both, and its refusal does not repeat the flags; a
+/// confirming run carrying both leaves, tells both counts back (ux
+/// REPLY 01a25e6a: the person who confirmed m reads the same m after),
+/// and both posts, the attempted one too, are gone with the stored join.
+/// Mutations: `--may-have-reached` left out of the flags printed -- the
+/// flags read `--pending 2` alone; the may-have-reached count not told
+/// on the `cancelled` line -- `cancelled 2` alone, and its JSON field
+/// missing.
 #[tokio::test(flavor = "multi_thread")]
 async fn leave_confirming_both_counts_cancels_the_attempted_post_too() {
     let (_a, b) = FakeNetwork::pair(node(&[human()]), node(&[human()]));
     let dir = joined_news();
     let mut s = with_one_attempted(&b, dir.path()).await;
-    let (out, _) = run(&mut s, leave("news", None), false).await;
+    let (out, refused) = run(&mut s, leave("news", None), false).await;
+    assert_eq!(
+        refused.expect_err("not confirmed").message(),
+        "nothing was left: the leave was not confirmed"
+    );
     assert!(
         out.contains("cancels 2 waiting to be sent, 1 of which may already have arrived"),
         "{out}"
@@ -597,11 +605,25 @@ async fn leave_confirming_both_counts_cancels_the_attempted_post_too() {
     left.expect("left");
     assert_eq!(
         out,
-        format!("left #news as {}\ncancelled 2\n", human().as_str())
+        format!(
+            "left #news as {}\ncancelled 2, 1 of which may already have arrived\n",
+            human().as_str()
+        )
     );
     s.close().await;
     assert_eq!(pending(dir.path()), 0, "cancelled in the transaction");
     assert!(joined(dir.path(), &human()).is_empty(), "the row is gone");
+    let dir = joined_news();
+    let mut s = with_one_attempted(&b, dir.path()).await;
+    let (out, left) = run(&mut s, leave("news", Some(told(2, 1))), true).await;
+    left.expect("left");
+    let line = &lines(&out)[0];
+    assert_eq!(
+        (&line["cancelled"], &line["may_have_reached"]),
+        (&Value::from(2), &Value::from(1)),
+        "{out}"
+    );
+    s.close().await;
 }
 
 /// STATE.md, A 2026-12-07: the confirming run is refused where the
