@@ -64,7 +64,8 @@ use std::time::{Duration, Instant};
 use interweave_android_e2e_cases::keys;
 use interweave_android_e2e_tests::adb::{AdbDevice, PACKAGE};
 use interweave_android_e2e_tests::counterparty::{
-    Host, OwnersClip, add_host_on_phone, host_address, keeps_app_running, phone_sdk,
+    Host, OwnersClip, accept_hosts_card, add_host_on_phone, host_address, keeps_app_running,
+    phone_sdk,
 };
 use interweave_android_e2e_tests::platform;
 use interweave_android_e2e_tests::screen::{Screens, Step};
@@ -233,6 +234,12 @@ impl Case {
         self.peers_before = held(&mut self.s, "row-menu:");
         add_host_on_phone(&mut self.s, &self.clip);
         self.host.dial_the_phone(&self.phone).await;
+        // Contacts are what a conversation starts from: the host's own
+        // card, sent to the case identity's endpoint and accepted while
+        // that identity is in front, makes the host its contact.
+        let id = EndpointId::parse_derived(self.id.clone()).expect("the Create's id is derived");
+        self.host.send_card(&self.phone, &id, "host").await;
+        passed(&accept_hosts_card(&mut self.s, PATIENCE), &self.s);
         passed(&self.s.back_to_conversations(PATIENCE), &self.s);
         passed(&self.s.start_conversation_with_contact(PATIENCE), &self.s);
     }

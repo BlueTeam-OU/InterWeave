@@ -28,14 +28,19 @@ use std::collections::BTreeSet;
 use std::net::Ipv4Addr;
 use std::time::{Duration, Instant};
 
+use ed25519_dalek::Signer as _;
 use interweave_android_e2e_cases::keys;
+use interweave_human_chat_protocol::{CardDraft, CardRoute, build_card, encode_raw_envelope};
 use interweave_ipc_client::{IpcAdmin, IpcSession};
 use interweave_local_client_api::{
     AddressChange, AdminBinding as _, AdminCapability, AdminPort as _, DataSessionBinding as _,
     DataSessionPort as _, SessionEvent, TrustChange,
 };
 use interweave_test_support::e2e::{example, lease_request, stranger};
-use interweave_transport_api::{EndpointId, TransportIdentity};
+use interweave_transport_api::{
+    DirectDestination, EndpointId, MAX_PAYLOAD_BYTES, MediaType, MessageId, Payload,
+    TransportIdentity,
+};
 
 use crate::screen::{Screens, Step};
 use crate::wifi::phone_address;
@@ -405,6 +410,20 @@ fn step_passed(step: &Step) -> bool {
     step.get(keys::RESULT).and_then(|v| v.as_str()) == Some(keys::PASS)
 }
 
+/// From the conversation list: the first conversation opened and the
+/// card proposal in it accepted, which leaves its sender a contact of
+/// the identity in front. Returns the first step that did not pass.
+pub fn accept_hosts_card(s: &mut Screens, patience: Duration) -> Step {
+    let mut last = s.back_to_conversations(patience);
+    for next in [Screens::open_conversation, Screens::accept_card] {
+        if !step_passed(&last) {
+            return last;
+        }
+        last = next(s, patience);
+    }
+    last
+}
+
 /// The host: a daemon with its `human` endpoint leased by a session that
 /// keeps what arrives, and an admin connection.
 pub struct Host {
@@ -519,6 +538,70 @@ impl Host {
     /// ([`phone_listener`]).
     pub async fn dial_the_phone(&self, phone: &TransportIdentity) {
         self.dial(phone_address(), phone_listener(), phone).await;
+    }
+
+    /// The host's own card, named `name`, sent to `endpoint` of `phone`
+    /// (the identity in front there), tried until a route exists. The
+    /// card is signed with `human`'s test-only key, which its id derives
+    /// from, as `cluster_bound.rs` signs D's.
+    ///
+    /// # Panics
+    /// If the card cannot be built or no send is taken within [`PATIENCE`].
+    pub async fn send_card(&self, phone: &TransportIdentity, endpoint: &EndpointId, name: &str) {
+        let key = interweave_test_support::endpoint_keys::signing_key("human");
+        let own = self.peer();
+        let now = u64::try_from(
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("a clock")
+                .as_millis(),
+        )
+        .expect("a Unix time in ms");
+        let id = [0xC4; 16];
+        let card = build_card(
+            &format!("{:032x}", u128::from_be_bytes(id)),
+            CardDraft {
+                name,
+                surname: None,
+                photo: None,
+            },
+            key.verifying_key().to_bytes(),
+            CardRoute {
+                source_peer: &own,
+                source_endpoint: &crate::human(),
+            },
+            Some(now),
+            |m| key.sign(m).to_bytes(),
+        )
+        .expect("a name within the card's bounds");
+        let encoded =
+            encode_raw_envelope(card.into_bytes(), MAX_PAYLOAD_BYTES).expect("a card fits");
+        let media = MediaType::parse(encoded.media_type).expect("the envelope's media type");
+        let deadline = Instant::now() + PATIENCE;
+        loop {
+            let payload = Payload::at_ceiling(Some(media.clone()), encoded.bytes.clone())
+                .expect("a payload within the ceiling");
+            let sent = self
+                .session
+                .send_direct(
+                    DirectDestination {
+                        peer: phone.clone(),
+                        endpoint: Some(endpoint.clone()),
+                    },
+                    MessageId::from_bytes(id),
+                    payload,
+                )
+                .await;
+            if sent.is_ok() {
+                return;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "the host's card to {endpoint:?} was not taken: {sent:?}\n{}",
+                self.log()
+            );
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
     }
 
     /// Everything that arrived so far, in the order it was taken.
@@ -760,6 +843,33 @@ mod tests {
             got[0].source_endpoint,
             interweave_test_support::e2e::human(),
             "the endpoint the stand-in's lease named"
+        );
+        // The host's own card reaches the stand-in's endpoint, and is a
+        // card on the route the host sent it from.
+        host.send_card(&phone.peer, &interweave_test_support::e2e::human(), "host")
+            .await;
+        let deadline = Instant::now() + PATIENCE;
+        let card = 'wait: loop {
+            for event in session.events(64).await.expect("the stand-in's events") {
+                if let SessionEvent::Direct(d) = event {
+                    break 'wait d;
+                }
+            }
+            assert!(Instant::now() < deadline, "no card reached the stand-in");
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        };
+        assert_eq!(card.source_peer, host.peer());
+        let raw = String::from_utf8(card.payload.bytes().to_vec()).expect("an uncompressed card");
+        let route = interweave_human_chat_protocol::CardRoute {
+            source_peer: &host.peer(),
+            source_endpoint: &crate::human(),
+        };
+        assert!(
+            matches!(
+                interweave_human_chat_protocol::classify(&raw, route),
+                interweave_human_chat_protocol::Classified::Card(_)
+            ),
+            "not a card on the host's route: {raw}"
         );
         drop(session);
         phone.stop().await;

@@ -44,11 +44,13 @@ use interweave_android_e2e_cases::keys;
 use interweave_android_e2e_tests::Device as _;
 use interweave_android_e2e_tests::adb::{self, AdbDevice, PACKAGE};
 use interweave_android_e2e_tests::counterparty::{
-    Host, OwnersClip, add_host_on_phone, host_address, keeps_app_running, phone_sdk,
+    Host, OwnersClip, accept_hosts_card, add_host_on_phone, host_address, keeps_app_running,
+    phone_sdk,
 };
 use interweave_android_e2e_tests::platform;
 use interweave_android_e2e_tests::screen::{Screens, Step};
 use interweave_android_e2e_tests::wifi::phone_address;
+use interweave_transport_api::EndpointId;
 
 /// How long a screen's answer may take over the phone's own runtime.
 const PATIENCE: Duration = Duration::from_secs(30);
@@ -304,6 +306,18 @@ async fn the_switch_to_the_added_identity_and_back_is_taken_on_every_acting_scre
     // (row 0), which is left in front. The host is a peer of each for
     // the case's length and removed at the end.
     let mut peers_before = Vec::new();
+    // The ids by row: the configured identity is row 0, the added one
+    // row 1 (one added identity is assumed, as `switch_to(1)` does).
+    let first_id = EndpointId::parse_derived(
+        configured_ids(&run_as_cat(CONFIG))
+            .into_iter()
+            .next()
+            .expect("the configuration names the first identity"),
+    )
+    .expect("the first identity's id is derived");
+    let added_id =
+        EndpointId::parse_derived(held.added.iter().next().expect("an added identity").clone())
+            .expect("the added identity's id is derived");
     for row in [1, 0] {
         passed(&s.switch_to(row, PATIENCE), &s);
         passed(&s.open_peers(PATIENCE), &s);
@@ -313,6 +327,15 @@ async fn the_switch_to_the_added_identity_and_back_is_taken_on_every_acting_scre
         peers_before.push((row, rows));
         add_host_on_phone(&mut s, &clip);
         host.dial_the_phone(&phone).await;
+        // The host becomes this identity's contact by its own card,
+        // sent to this identity's endpoint and accepted in front of it.
+        let id = if row == 0 {
+            first_id.clone()
+        } else {
+            added_id.clone()
+        };
+        host.send_card(&phone, &id, "host").await;
+        passed(&accept_hosts_card(&mut s, PATIENCE), &s);
         passed(&s.back_to_conversations(PATIENCE), &s);
         passed(&s.start_conversation_with_contact(PATIENCE), &s);
         passed(&s.back_to_conversations(PATIENCE), &s);
