@@ -10393,6 +10393,8 @@ Samsung A40, API 30, 2026-12-06.
 - **Rename,** of the note of 2026-12-06 (ii)'s owed list: a host case,
   `a_card_saved_after_the_switch_renames_the_identity_in_front_and_no_other`
   (`crates/human/android-platform/tests/changing.rs`). On no phone.
+  (Overtaken by #869: a device case passed on both phones; the note
+  of 2026-12-10 (ii) below.)
 
 *Found by the phone's run: a first identity made at Android's
 onboarding has no card, and is offered no Replace until a name is
@@ -10450,7 +10452,9 @@ the switch's device case, which the note of 2026-12-02 records as run
 on neither phone
 (`the_switch_to_the_added_identity_and_back_is_taken_on_every_acting_screen`).
 The refused-replacement notice of the note of 2026-12-05 is owed on
-every surface, built on none. With
+every surface, built on none. (Overtaken by #850 and #872: built and
+tested on the desktop and over Android's host, on no phone; the note
+of 2026-12-10 (ii) below.) With
 this note the §13 replacement bullet is met on Android on one phone
 and one API level for what a focus trace and the app's files show,
 and for the carry and for every text by the desktop's cases and the
@@ -10671,7 +10675,9 @@ pull request held no comment when this note was read.
   this. The pull request's description says Android shows no route
   rows yet; this note's writer did not verify what the APK draws. The
   note of 2026-12-06 (iii)'s owed line, "Move with the route-delete
-  control", stands whole for Android.
+  control", stands whole for Android. (Overtaken by #874 for Remove
+  from this contact, Move and their Undo, run on both phones; the
+  note of 2026-12-10 (ii) below.)
 
 *Added beyond the design:* `MoveUndone::TargetLeftEmpty`, the store's
 refusal of a Move's Undo that would leave the target contact with no
@@ -10754,7 +10760,9 @@ nothing was run for it, and no review of the head had been posted.
   keeps its Move race runs on the Pixel blocked, not failed, until an
   Android form of the hook exists. The note of 2026-12-06 (iii)'s owed
   line, "Move with the route-delete control", stands whole for
-  Android.
+  Android. (Overtaken by #874 for the two acts and their Undo; the
+  hook's Android form stands as not built; the note of 2026-12-10
+  (ii) below.)
 - **The picker's rows.** A row is titled by the contact's name, and by
   the name with the short PeerId of its first route where another
   contact has the same name. The route mark between two contacts on
@@ -10909,6 +10917,159 @@ table past 256 rows.
 - **Android.** No file under `apps/human-android` or
   `crates/human/android-platform` changes on the branch, and no case
   here runs on a phone.
+
+**2026-12-10 (ii), the close census read again: the exit gate against
+`main` at 588a7ed18.** By architect-cto, with every lane's Stage 22
+pull request merged and none open. Read, not run: three readers
+dispatched by this note's writer searched the tree at that commit, one
+for this section's own open statements, one for the desktop, the
+shared crates, the command line and the daemon, one for Android; no
+suite was run and no mutation made for it. Every result on a phone
+below is the run's own record in its pull request, read there and not
+repeated on a phone. As on 2026-12-02, "no test found" is a search's
+answer, which the lane named confirms or corrects by naming the test.
+The stage does not close on this note: it closes on the owner's
+approval, each item under "Open" below being built, proved, or
+carried by the owner by name.
+
+*What this section had not marked.* It named no pull request after
+#871. Two of its marks were written against heads that were not on
+`main`, the window's Move (the note of 2026-12-09, a branch) and the
+two-identity cases with the command line's `--endpoint` (the note of
+2026-12-10, a draft): both are on `main` at this commit, by #870 and
+#871, and the cases those notes name are in the tree. Three later
+merges changed what the notes above say:
+
+- **Rename on a phone** (#869): the device case
+  `a_name_saved_on_an_added_identitys_page_renames_it_on_the_phone`
+  passed on the Samsung A40 and on the Pixel 9a, by that pull
+  request's record; the case was changed after those runs (it waits
+  for the identity's row) and no run of the changed form is recorded.
+  Make default passed on the Pixel in the same record.
+- **Remove from this contact and Move on Android** (#874): the two
+  cases of `tests/android-e2e/tests/contact_routes.rs` passed on both
+  phones, by that pull request's record, the routes seeded by a debug
+  hook; Android draws both through the shared view. So "stands whole
+  for Android" in the notes of 2026-12-08 and 2026-12-09 is overtaken
+  for the two acts and their Undo. No text of a row, the picker or the
+  confirmation is read on a phone, and no Android form of the Move
+  race hook exists.
+- **The refused replacement** (#850, then #872): `KeyReplaceRefused`
+  is built in the shared model and view, and held by
+  `replace_on_a_degraded_store_is_refused_before_step_one`
+  (`tests/desktop-e2e/tests/human_app/replacing_refused.rs`, the
+  shipped desktop against the shipped daemon) and on Android by a host
+  case over the real service host and a view case at a phone's width.
+  "Owed on every surface, built on none" in the note of 2026-12-06
+  (iii) is overtaken. On no phone.
+
+`design/2026-12-03-channel-join-leave.md` is on `main`, and #873 built
+its six changes with the command line's leave counts; the start-window
+design counts the 64 endpoints for each identity. Both were open
+statements above.
+
+*Gate (a).* The administrative add, remove and set_advertise methods
+are as the census of 2026-12-02 found them. Of steps 1 to 3, one thing
+is not built: step 2's record that a card of the identity may have
+left this device. No column or record holds it; the share-again list
+is built from `conversation_index.card_shared_at` and from the pending
+own-card rows, so a card row that was attempted and then cancelled
+leaves nothing the list reads. It was assigned to no one. The command
+line has no verb that replaces an identity, which is the design's
+(`design/2026-10-24-identity-key.md` §7: "the command line makes no
+key under an existing identity either") and not a gap of step 1; gate
+(b)'s last clause is read with that exception from this note on.
+
+*Gate (b), met as the gate asks.* Each by a case against the shipped
+daemon or a served runtime: a message's `source_endpoint` at the
+counterparty for each of two identities of one client; the title by
+the short PeerId of a message reaching B from a route only A holds; no
+conversation or contact of the other identity in front of one, across
+a switch and back; `no_route` at the sender for B's endpoint while A's
+delivers; Remove of an added identity with every kind of row, absent
+on the first and on the default; the first identity turned off beside
+an added one, the daemon restarted on the composed profile with the
+authored entry disabled, listed as off, and turned on again; a
+trusted peer's directory query listing no identity, at the first lease
+and after a restart; the assertion's fail and block cases at the first
+lease and at the re-lease, on the desktop's composition and on the
+embedded host; an identity created unadvertised; a discard with two
+identities held; an unconfigured endpoint's session refused; an
+authored entry of another kind refused as no identity by the
+command-line binary; the join of a channel per identity, its Leave and
+the configuration's channel.
+
+*Gate (b), held below the layer the gate names.* Built, and tested
+where no daemon or no window is in the path: a client with one
+identity showing no identity control, and the new conversation's "As"
+line (the view on the testing backend); a card on a second endpoint of
+a known PeerId making a second contact and naming the one sharing its
+node (the store); the two statements of what identities of one node
+share (the model and the view; the settings statement's words are
+asserted by no case); Remove's confirmation saying what counterparties
+keep (the model's text, read by no case through the window); the
+desktop offering an authored entry as no identity (a unit case); the
+replacement of an added identity and Finish replacing (the roster and
+the view; the first identity's replacement is taken through the
+window).
+
+*Open: gate (b) clauses, by name, with no test found.*
+
+- A share, an Accept and a new conversation run under the identity in
+  front and no other, with two identities held, measured at the
+  counterparty. The one card case at a counterparty has a sender
+  holding one keyed identity.
+- The proposal consulting no other identity's contacts, and B's Accept
+  on a route only A holds creating B's own contact with A's unchanged.
+- No screen in front of one identity showing the other's card.
+- The add refused at the profile's 64-endpoint bound, through a client
+  against a daemon (the daemon's side and the model each hold their
+  half; the note of 2026-11-27 said the same).
+- Remove: a pending message attempted no further, read from a
+  counterparty.
+- B's own send to a route the remote does not serve, shown in B's
+  window; the trust act typed in the window with two identities held.
+- The command line: `identities remove`'s confirmation says nothing of
+  what counterparties keep (`apps/human-cli/src/identities.rs`), which
+  the gate's Remove clause asks of the one confirmation; and
+  `identities rename` is run by no case as the built binary or against
+  a daemon.
+
+*Open: Android on a phone.* Built and host-tested for every act of
+step 3; what no phone has shown, by the records read:
+
+- The switch: `the_switch_to_the_added_identity_and_back_is_taken_on_every_acting_screen`
+  has run on neither phone.
+- The lock screen's one entry: its draw has been observed on no phone.
+  The notification cases read the posted records, on the A40 alone,
+  four of them at a commit their record does not name; the two
+  lock-screen settings variants wait on the owner's word for that
+  change of a phone's settings.
+- The Pixel 9a: no record of Remove of an identity, Turn off, either
+  replacement, the five channel cases or any notification case there.
+- A replacement stopped by the service's end, the refused replacement,
+  and "after a Save of a name, Replace shows": host cases, on no
+  phone.
+- A share, an Accept or a new conversation with two identities held
+  and a counterparty: no Android case, on the host or on a phone.
+- A run of the earlier device cases at a Stage 22 head: none recorded;
+  the note of 2026-12-06 (ii) asks the release's device run at
+  c7ac04022 or later.
+
+*Not clauses of the gate, standing as the notes above carry them, and
+restated here so the closing record can name each:* C-06, the rendered
+relayed-path indicator on the Android to desktop path; TalkBack, which
+waits on the accessibility tree; the migration notice on a phone, with
+the desktop's reading order and its two hooked cases; Copy PeerId in
+Move's confirmation, which the note of 2026-12-08 left to the owner;
+the route mark between two one-route contacts on one PeerId; the six
+`#[ignore]` Move race cases, run by no suite; the limits carried by
+name (identities against `ipc.max_clients`, a pending row removed
+behind a live client, the copy that tells of no skipped route); the
+review carries of #830 and #838; the Join, Leave and command-line
+texts awaiting ux-designer's placement and language-culture's read;
+and every "not verified" of the pre-cut record (the note of 2026-12-03
+(iv)).
 
 ### Record
 
