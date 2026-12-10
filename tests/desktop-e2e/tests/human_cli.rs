@@ -2492,6 +2492,149 @@ async fn an_identity_is_created_listed_refused_while_default_and_removed() {
     assert!(daemon.terminate().await.success(), "{}", daemon.log());
 }
 
+/// A profile whose daemon serves, the shape the identities cases above
+/// build by hand: the example's human endpoint, no desktop.
+async fn serving_profile() -> (Home, Daemon) {
+    let home = Home::new("human-desktop");
+    let peer = Home::new("human-desktop").write_key();
+    home.write_key();
+    let ip = interweave_test_support::net::require_private_interface_v4();
+    home.write_config(&example(
+        "human-desktop.yaml",
+        &peer,
+        &format!("/ip4/{ip}/tcp/{}", free_port(ip)),
+        None,
+    ));
+    let mut daemon = home.start(&[]);
+    daemon.serving(&home).await;
+    (home, daemon)
+}
+
+/// The `name` of the own card `card show --json` prints as `id`.
+fn card_name(home: &Home, id: &str) -> String {
+    let out = human(home, &["--endpoint", id, "card", "show", "--json"], "");
+    assert_eq!(code(&out), Some(0), "{}", said(&out));
+    line(&out)["name"].as_str().expect("a name").to_owned()
+}
+
+/// `id`'s alias in the daemon's own endpoint list.
+async fn daemon_alias(home: &Home, id: &EndpointId) -> Option<String> {
+    view(&endpoint_views(home).await, id).alias.clone()
+}
+
+/// Stage 22 gate (b) 7b: `identities rename` run as the binary against
+/// the shipped daemon, where its unit tests have a scripted admin port.
+/// A created identity ("Ada Lovelace") is renamed with `--alias`: exit 0,
+/// ending `renamed`, alias `renamed`, card `written`; the daemon's own
+/// endpoint list carries the new alias, `card show` as that identity the
+/// new name, and `identities list` the same ids as before. The same
+/// rename again reports the alias `unchanged`, and a name alone leaves
+/// the alias. The refusal a real daemon gives: another identity's alias
+/// is `alias_taken`, exit 1, the card unwritten and the alias as it was.
+/// Mutation seen to fail it: `identities::rename` skipping the
+/// `rename_alias` call, and again skipping the card write.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn identities_rename_sets_the_alias_and_card_name_on_the_daemon_and_is_refused_a_taken_alias()
+{
+    let (home, mut daemon) = serving_profile().await;
+    let taken = add_identity(&home, "zelinda").await;
+    let out = human(
+        &home,
+        &["identities", "create", "Ada", "Lovelace", "--json"],
+        "",
+    );
+    assert_eq!(code(&out), Some(0), "{}", said(&out));
+    let id = line(&out)["endpoint"].as_str().expect("its id").to_owned();
+    let made = EndpointId::parse_derived(&id).expect("an id");
+    assert_ne!(
+        daemon_alias(&home, &made).await.as_deref(),
+        Some("grace"),
+        "the control"
+    );
+    assert_eq!(card_name(&home, &id), "Ada Lovelace");
+    let ids_before = listed_ids(&human(&home, &["identities", "list", "--json"], ""));
+
+    let out = human(
+        &home,
+        &[
+            "identities",
+            "rename",
+            &id,
+            "Grace",
+            "Hopper",
+            "--alias",
+            "grace",
+            "--json",
+        ],
+        "",
+    );
+    assert_eq!(code(&out), Some(0), "{}", said(&out));
+    let done = line(&out);
+    assert_eq!(done["ending"], "renamed", "{}", said(&out));
+    assert_eq!(done["endpoint"], id.as_str(), "{}", said(&out));
+    assert_eq!(done["alias"], "renamed", "{}", said(&out));
+    assert_eq!(done["card"], "written", "{}", said(&out));
+    assert_eq!(
+        daemon_alias(&home, &made).await.as_deref(),
+        Some("grace"),
+        "the daemon's own alias"
+    );
+    assert_eq!(card_name(&home, &id), "Grace Hopper");
+    let listed = human(&home, &["identities", "list", "--json"], "");
+    assert_eq!(listed_ids(&listed), ids_before, "{}", said(&listed));
+
+    // The alias already as asked, then a name alone.
+    let out = human(
+        &home,
+        &[
+            "identities",
+            "rename",
+            &id,
+            "Grace",
+            "Hopper",
+            "--alias",
+            "grace",
+            "--json",
+        ],
+        "",
+    );
+    assert_eq!(code(&out), Some(0), "{}", said(&out));
+    assert_eq!(line(&out)["alias"], "unchanged", "{}", said(&out));
+    let out = human(&home, &["identities", "rename", &id, "Grace", "Murray"], "");
+    assert_eq!(code(&out), Some(0), "a card alone: {}", said(&out));
+    assert!(said(&out).contains("renamed"), "{}", said(&out));
+    assert_eq!(card_name(&home, &id), "Grace Murray");
+    assert_eq!(daemon_alias(&home, &made).await.as_deref(), Some("grace"));
+
+    // The daemon refuses an alias another identity holds: nothing written.
+    let out = human(
+        &home,
+        &[
+            "identities",
+            "rename",
+            &id,
+            "Taken",
+            "Name",
+            "--alias",
+            "zelinda",
+            "--json",
+        ],
+        "",
+    );
+    assert_eq!(code(&out), Some(1), "{}", said(&out));
+    let refused = line(&out);
+    assert_eq!(refused["ending"], "refused", "{}", said(&out));
+    assert_eq!(refused["alias"], "alias_taken", "{}", said(&out));
+    assert_eq!(refused["card"], "not_written", "{}", said(&out));
+    assert_eq!(card_name(&home, &id), "Grace Murray", "the card untouched");
+    assert_eq!(daemon_alias(&home, &made).await.as_deref(), Some("grace"));
+    assert_eq!(
+        daemon_alias(&home, &taken).await.as_deref(),
+        Some("zelinda")
+    );
+    assert!(daemon.terminate().await.success(), "{}", daemon.log());
+}
+
 /// Every stored join of `home`'s store, as `(identity, channel)`, read
 /// with no lock while no client runs.
 fn store_joins(home: &Home) -> std::collections::BTreeSet<(String, String)> {
