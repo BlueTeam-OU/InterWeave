@@ -38,6 +38,7 @@
 #![cfg(target_os = "linux")]
 #![allow(clippy::expect_used, clippy::panic)]
 
+use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 
 use interweave_android_e2e_cases::keys;
@@ -67,9 +68,12 @@ const REMOVAL_REFUSED: &str = "a route's removal refused, nothing changed";
 /// menu opened by keys and Remove from this contact pressed: the store
 /// removes it (its class) and focus goes to the other row's Open
 /// conversation (F14); the snackbar's Undo, pressed at once, puts it
-/// back (its class), focus on a route's Open conversation (F15), and
-/// the page holds two routes again. A second Remove, left to stand,
-/// leaves the page one route.
+/// back (its class), focus on the restored row's Open conversation
+/// (F15) -- a handle new to the page, since a route drawn again after it
+/// was gone gets a new one (ui-slint `tests/cards.rs`'s
+/// `remove_from_this_contact_moves_focus_to_the_next_rows_open_conversation`)
+/// -- and the page holds two routes again. A second Remove, left to
+/// stand, leaves the page one route.
 ///
 /// Undo is pressed before any count, and [`TimeToAct`] holds the
 /// snackbar 2 minutes: its time up is the platform's, 6 s at the least
@@ -96,30 +100,40 @@ fn remove_from_this_contact_and_its_undo_on_the_phone() {
     seed(&mut s, &peers);
 
     open_ada(&mut s);
-    assert_eq!(route_menus(&mut s), 2, "Ada holds two routes");
+    let before = route_handles(&mut s);
+    assert_eq!(before.len(), 2, "Ada holds two routes");
     let (removed, undone) = (count(&s, REMOVED), count(&s, REMOVAL_UNDONE));
     let refused = count(&s, REMOVAL_REFUSED);
 
+    let gone = menu_reached(&mut s);
+    let other = before
+        .iter()
+        .find(|h| **h != gone)
+        .expect("a second route")
+        .clone();
     passed(&s.press_control("route-menu:", &[], PATIENCE), &s);
     passed(&s.press_control("route-remove:", &[], PATIENCE), &s);
     wait_count(&mut s, REMOVED, removed + 1, PATIENCE);
+    let f14 = format!("route-open:{other}");
     until(
         "focus on the other row's Open conversation (F14)",
         PATIENCE,
         || {
             refresh(&mut s);
-            s.focus().starts_with("route-open:")
+            s.focus() == f14
         },
     );
 
     passed(&s.press_control("undo", &[], PATIENCE), &s);
     wait_count(&mut s, REMOVAL_UNDONE, undone + 1, PATIENCE);
     until(
-        "focus on a route's Open conversation (F15)",
+        "focus on the restored row's Open conversation (F15)",
         PATIENCE,
         || {
             refresh(&mut s);
-            s.focus().starts_with("route-open:")
+            s.focus()
+                .strip_prefix("route-open:")
+                .is_some_and(|h| !before.contains(h))
         },
     );
     assert_eq!(route_menus(&mut s), 2, "the route back");
@@ -146,8 +160,10 @@ fn remove_from_this_contact_and_its_undo_on_the_phone() {
 /// Cancel, Move: the store
 /// moves it (its class) and focus lands on Cee's page title (F20); the
 /// snackbar's Undo, pressed at once, writes it back (its class) and
-/// opens Ada's page holding it. A second Move, left to stand, gives
-/// Cee's page both routes and deletes Ada with her last route: the
+/// opens Ada's page, focus on her route's Open conversation by the
+/// handle it had before the Move -- a handle stays with its route
+/// across pages while the route is drawn. A second Move, left to stand,
+/// gives Cee's page both routes and deletes Ada with her last route: the
 /// end's forget finds Cee alone.
 ///
 /// Mutation: the view not opening the moved-to contact's page -- focus
@@ -165,6 +181,7 @@ fn move_to_another_contact_and_its_undo_on_the_phone() {
 
     open_ada(&mut s);
     assert_eq!(route_menus(&mut s), 1, "Ada holds one route");
+    let ada_route = menu_reached(&mut s);
     let (moved, undone) = (count(&s, MOVED), count(&s, MOVE_UNDONE));
     let refused = count(&s, MOVE_REFUSED);
 
@@ -194,12 +211,13 @@ fn move_to_another_contact_and_its_undo_on_the_phone() {
     // case's note); it opens Ada's page again, focus on her route.
     passed(&s.press_control("undo", &[], PATIENCE), &s);
     wait_count(&mut s, MOVE_UNDONE, undone + 1, PATIENCE);
+    let back = format!("route-open:{ada_route}");
     until(
         "Ada's page again, focus on her route's Open conversation",
         PATIENCE,
         || {
             refresh(&mut s);
-            s.focus().starts_with("route-open:")
+            s.focus() == back
         },
     );
     assert_eq!(route_menus(&mut s), 1, "Ada holds her route again");
@@ -306,20 +324,32 @@ fn open_move(s: &mut Screens) {
     );
 }
 
-/// How many route menus a TAB cycle of the page reaches: its route rows.
-fn route_menus(s: &mut Screens) -> usize {
+/// The handles of the route menus a TAB cycle of the page reaches: its
+/// route rows.
+fn route_handles(s: &mut Screens) -> BTreeSet<String> {
     let step = s.tab_cycle(40);
     passed(&step, s);
-    let cycle = step
-        .get("cycle")
+    step.get("cycle")
         .and_then(|v| v.as_str())
         .unwrap_or_default()
-        .to_owned();
-    let menus: std::collections::BTreeSet<&str> = cycle
         .split(' ')
-        .filter(|k| k.starts_with("route-menu:"))
-        .collect();
-    menus.len()
+        .filter_map(|k| k.strip_prefix("route-menu:"))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// How many route rows the page holds.
+fn route_menus(s: &mut Screens) -> usize {
+    route_handles(s).len()
+}
+
+/// The first route menu TAB reaches, focus left on it: its handle.
+fn menu_reached(s: &mut Screens) -> String {
+    passed(&s.reach("route-menu:"), s);
+    s.focus()
+        .strip_prefix("route-menu:")
+        .expect("focus on a route menu")
+        .to_owned()
 }
 
 /// Android's "Time to take action", the setting behind the snackbar's
