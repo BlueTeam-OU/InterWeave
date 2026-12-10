@@ -1064,6 +1064,28 @@ mod tests {
         assert!(model.leave_dialog().is_some());
     }
 
+    /// Design §7.1: Leave is absent while a Leave of the channel runs,
+    /// from the dialog and from a snackbar's Try again, and offered again
+    /// once it is refused; another channel's Leave stays offered. Mutation:
+    /// `leave_offered` not asking about the running Leave -- it is offered
+    /// while the dialog's Leave runs.
+    #[test]
+    fn leave_is_absent_while_a_leave_of_the_channel_runs() {
+        let mut model = UiModel::new();
+        model.channels_listed(vec![(id("x"), 1), (id("y"), 2)], Vec::new());
+        assert!(model.leave_offered(&channel("x")), "the premise");
+        confirmed(&mut model, "x", LeaveCounts::default());
+        assert!(!model.leave_offered(&channel("x")), "the dialog's runs");
+        assert!(model.leave_offered(&channel("y")), "another channel's");
+        model.leave_ended(&id("x"), &LeaveEnding::Failed);
+        assert!(model.leave_offered(&channel("x")), "refused: offered");
+        let snack = model.channel_snackbar().unwrap();
+        input(&mut model, ChannelsInput::SnackbarTryAgain(snack.id));
+        assert!(!model.leave_offered(&channel("x")), "Try again's runs");
+        model.leave_ended(&id("x"), &LeaveEnding::Failed);
+        assert!(model.leave_offered(&channel("x")), "refused again");
+    }
+
     /// Design §7.1: Leave is absent for the first identity's configured
     /// channel, also with a stored join of it, for a channel left, and for
     /// one never held; asking for it there asks nothing. Mutation: Leave

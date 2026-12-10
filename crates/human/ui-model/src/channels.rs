@@ -754,13 +754,18 @@ impl Channels {
         out
     }
 
-    /// The channel's Leave is offered: a stored join stands for it and the
-    /// configuration does not name it for this identity (§7.1).
+    /// The channel's Leave is offered: a stored join stands for it, the
+    /// configuration does not name it for this identity, and no Leave of
+    /// it runs, from the dialog or a snackbar's Try again -- one Leave of
+    /// a channel at a time (§7.1;
+    /// `leave_is_absent_while_a_leave_of_the_channel_runs`).
     pub(crate) fn leave_offered(&self, ctx: &Ctx, channel: &ChannelId) -> bool {
-        matches!(
-            self.standing(ctx, channel),
-            Some(ChannelStanding::Joined | ChannelStanding::NotJoinedNow)
-        )
+        let runs = self.leaving.as_ref().is_some_and(|(c, _)| c == channel);
+        !runs
+            && matches!(
+                self.standing(ctx, channel),
+                Some(ChannelStanding::Joined | ChannelStanding::NotJoinedNow)
+            )
     }
 
     pub(crate) fn details(&self, ctx: &Ctx, channel: &ChannelId) -> Option<Said> {

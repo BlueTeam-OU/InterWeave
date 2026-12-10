@@ -113,8 +113,9 @@ impl UiModel {
     }
 
     /// Whether the conversation's overflow ends with Leave channel: a
-    /// stored join stands for it and the configuration does not name it
-    /// for this identity (§7.1). Absent, not disabled, otherwise.
+    /// stored join stands for it, the configuration does not name it for
+    /// this identity, and no Leave of it runs (§7.1). Absent, not
+    /// disabled, otherwise.
     #[must_use]
     pub fn leave_offered(&self, key: &ConversationKey) -> bool {
         let ConversationKey::Channel(channel) = key else {
