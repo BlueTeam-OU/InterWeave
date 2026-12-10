@@ -214,8 +214,10 @@ fn move_to_another_contact_and_its_undo_on_the_phone() {
         "Cee's page, holding the moved route"
     );
 
-    // Undo before any count, which outlasts the snackbar (the Remove
-    // case's note); it opens Ada's page again, focus on her route.
+    // Undo after that one cycle of Cee's short page, inside the 2
+    // minutes [`TimeToAct`] holds the snackbar -- a count at the 6 s
+    // default would outlast it (the Remove case's note); it opens Ada's
+    // page again, focus on her route.
     passed(&s.press_control("undo", &[], PATIENCE), &s);
     wait_count(&mut s, MOVE_UNDONE, undone + 1, PATIENCE);
     let back = format!("route-open:{ada_route}");
