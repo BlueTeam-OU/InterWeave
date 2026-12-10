@@ -518,6 +518,10 @@ pub enum ChannelFocus {
     LeaveCancel,
     /// The conversation's overflow button (F6 on Cancel, F13).
     Overflow(ConversationKey),
+    /// The conversation's header title, while a Leave from a snackbar's
+    /// Try again runs, `Leaving` announced with it (F10): the title is
+    /// not a control, so nothing under focus can start a second Leave.
+    HeaderTitle(ConversationKey),
 }
 
 /// A focus request, acted on once by its id.
@@ -994,10 +998,18 @@ impl Channels {
                 {
                     self.close_snack();
                     // Leave again with no second dialog, carrying the
-                    // counts the person was told; where no dialog could
-                    // open, the counts are asked again.
+                    // counts the person was told, focus on the header
+                    // title while it runs and `Leaving` said once (F10);
+                    // where no dialog could open, or the counts were
+                    // stale, the counts are asked again.
                     if let Some(told) = told {
                         self.leaving = Some((channel.clone(), told));
+                        self.ask_focus(
+                            ChannelFocus::HeaderTitle(ConversationKey::Channel(channel.clone())),
+                            Some(
+                                Said::of(UiText::Leaving).with("channel", drawn_channel(&channel)),
+                            ),
+                        );
                         return vec![ChannelAct::Leave { channel, told }];
                     }
                     self.counting = Some(channel.clone());

@@ -825,6 +825,46 @@ mod tests {
         );
     }
 
+    /// Design §7.3, F10: the Try again of a store refusal's `LeaveFailed`
+    /// sends focus to the conversation's header title while its Leave
+    /// runs, `Leaving` announced once with it; refused again, focus goes
+    /// to the overflow button (F13); done, to Join again (F7). Mutation:
+    /// no focus asked on Try again -- the overflow's request stands, and
+    /// nothing says `Leaving`.
+    #[test]
+    fn try_again_after_a_store_refusal_focuses_the_header_title_saying_leaving() {
+        let mut model = UiModel::new();
+        model.channels_listed(vec![(id("x"), 1)], Vec::new());
+        confirmed(&mut model, "x", LeaveCounts::default());
+        let mut seen = Vec::new();
+        for ending in [LeaveEnding::Failed, LeaveEnding::Failed] {
+            model.leave_ended(&id("x"), &ending);
+            asked(&model, &mut seen, &ChannelFocus::Overflow(channel("x"))); // F13
+            let snack = model.channel_snackbar().unwrap();
+            assert_eq!(
+                input(&mut model, ChannelsInput::SnackbarTryAgain(snack.id)),
+                vec![ChannelAct::Leave {
+                    channel: id("x"),
+                    told: LeaveTold::default()
+                }]
+            );
+            asked(&model, &mut seen, &ChannelFocus::HeaderTitle(channel("x"))); // F10
+            assert_eq!(
+                focus(&model).2.as_deref(),
+                Some("Leaving \u{2066}#x\u{2069}"),
+                "announced once, with the focus"
+            );
+        }
+        model.leave_ended(
+            &id("x"),
+            &LeaveEnding::Done {
+                cancelled: Vec::new(),
+            },
+        );
+        asked(&model, &mut seen, &ChannelFocus::LineButton(channel("x"))); // F7
+        assert_eq!(focus(&model).2, None);
+    }
+
     /// Design §7.3, F13, F10: a Leave the root refused closes the dialog
     /// and changes nothing; `LeaveFailed`'s Try again runs Leave again
     /// with the counts the person was told and no second dialog; done, it
