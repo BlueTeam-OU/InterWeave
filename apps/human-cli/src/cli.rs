@@ -17,21 +17,22 @@ use interweave_transport_api::{ChannelId, EndpointId, TransportIdentity};
 pub(crate) const USAGE: &str = "\
 usage:
   interweave-human --version
-  interweave-human --profile <name> status [--json]
-  interweave-human --profile <name> conversations [--json]
-  interweave-human --profile <name> messages <conversation> [--json]
-  interweave-human --profile <name> read <conversation> [--keep <id>]... [--json]
+  interweave-human --profile <name> status [--endpoint <endpoint>] [--json]
+  interweave-human --profile <name> conversations [--endpoint <endpoint>] [--json]
+  interweave-human --profile <name> messages <conversation> [--endpoint <endpoint>] [--json]
+  interweave-human --profile <name> read <conversation> [--keep <id>]...
+                   [--endpoint <endpoint>] [--json]
   interweave-human --profile <name> send <conversation> <text>|- [--no-pending]
                    [--endpoint <endpoint>] [--json]
-  interweave-human --profile <name> cancel|retry|unkeep <id> [--json]
+  interweave-human --profile <name> cancel|retry|unkeep <id> [--endpoint <endpoint>] [--json]
   interweave-human --profile <name> listen [--input] [--consume] [--events <list>] [--conversation <c>]
                    [--endpoint <endpoint>] [--json]
   interweave-human --profile <name> channels [--endpoint <endpoint>] [--json]
   interweave-human --profile <name> channels join <channel> [--endpoint <endpoint>] [--json]
   interweave-human --profile <name> channels leave <channel> [--confirm leave [--pending <n>] [--may-have-reached <m>]]
                    [--endpoint <endpoint>] [--json]
-  interweave-human --profile <name> trust list [--json]
-  interweave-human --profile <name> trust allow|revoke <peer>
+  interweave-human --profile <name> trust list [--endpoint <endpoint>] [--json]
+  interweave-human --profile <name> trust allow|revoke <peer> [--endpoint <endpoint>]
   interweave-human --profile <name> identities list [--json]
   interweave-human --profile <name> identities enable|disable <endpoint>
   interweave-human --profile <name> identities default <endpoint>|--none
@@ -46,21 +47,24 @@ usage:
   interweave-human --profile <name> store health [--json]
   interweave-human --profile <name> store discard
                    [--confirm everything|unfinished-plaintext] [--json]
-  interweave-human --profile <name> card show [--json]
+  interweave-human --profile <name> card show [--endpoint <endpoint>] [--json]
   interweave-human --profile <name> card set <name> [<surname>] [--photo <file>|--no-photo]
-  interweave-human --profile <name> card share <conversation> [--json]
-  interweave-human --profile <name> proposals [--json]
+                   [--endpoint <endpoint>]
+  interweave-human --profile <name> card share <conversation> [--endpoint <endpoint>] [--json]
+  interweave-human --profile <name> proposals [--endpoint <endpoint>] [--json]
   interweave-human --profile <name> proposals read <conversation>
                    [--accept <id>]...
-                   [--decline <id>]... [--json]
-  interweave-human --profile <name> contacts [--json]
-  interweave-human --profile <name> contacts show <contact> [--json]
-  interweave-human --profile <name> contacts rename <contact> <name>
+                   [--decline <id>]... [--endpoint <endpoint>] [--json]
+  interweave-human --profile <name> contacts [--endpoint <endpoint>] [--json]
+  interweave-human --profile <name> contacts show <contact> [--endpoint <endpoint>] [--json]
+  interweave-human --profile <name> contacts rename <contact> <name> [--endpoint <endpoint>]
   interweave-human --profile <name> contacts photo <contact> <file>|--none
-  interweave-human --profile <name> contacts delete <contact>
+                   [--endpoint <endpoint>]
+  interweave-human --profile <name> contacts delete <contact> [--endpoint <endpoint>]
   interweave-human --profile <name> contacts route delete <contact> <peer>/<endpoint>
+                   [--endpoint <endpoint>]
   interweave-human --profile <name> contacts route move <contact> <peer>/<endpoint> <to>
-                   [--json]
+                   [--endpoint <endpoint>] [--json]
   interweave-human --profile <name> peers [--json]
   interweave-human --profile <name> peers add|remove <address>
   interweave-human --profile <name> peers add -|--file <file>
@@ -1189,6 +1193,82 @@ mod tests {
             }
         }
         assert_eq!(seen.len(), 41, "every verb");
+    }
+
+    /// USAGE's synopsis shows `[--endpoint <endpoint>]` once on the entry
+    /// of every verb that acts as one identity and on no other entry, so
+    /// the usage offers the flag exactly where the parser takes it. Each
+    /// line of [`every_verbs_line`], parsed, is matched to the one entry
+    /// its words name: a verb USAGE lacks, or one two entries name alike,
+    /// fails too. Mutation: the bracket dropped from `card show`'s entry,
+    /// or added to `peers show`'s -- each fails here.
+    #[test]
+    fn usage_shows_endpoint_on_every_verb_that_acts_as_one_identity_and_no_other() {
+        const START: &str = "  interweave-human --profile <name> ";
+        const MORE: &str = "                   ";
+        const FLAG: &str = "[--endpoint <endpoint>]";
+        let synopsis = USAGE.split("\n\n").next().expect("a synopsis");
+        let mut entries: Vec<String> = Vec::new();
+        let mut in_entry = false;
+        for line in synopsis.lines() {
+            if let Some(entry) = line.strip_prefix(START) {
+                entries.push(entry.to_owned());
+                in_entry = true;
+            } else if let Some(more) = line.strip_prefix(MORE) {
+                assert!(in_entry, "{line:?} continues no verb's entry");
+                let last = entries.last_mut().expect("an entry");
+                last.push(' ');
+                last.push_str(more.trim());
+            } else {
+                // `usage:` and `--version`, which names no verb.
+                in_entry = false;
+            }
+        }
+        let placeholder = |token: &str| token.split('|').any(|alt| alt.starts_with('<'));
+        // How many of the line's words the entry's required tokens (those
+        // before its first `[`) name literally, or None when the entry is
+        // not this line's: a literal token another word, a literal token
+        // the line does not reach, or a word of the line past the tokens.
+        // A `<placeholder>` alternative stands for any one word.
+        let literal_words = |entry: &str, words: &[String]| -> Option<usize> {
+            let required: Vec<&str> = entry
+                .split_whitespace()
+                .take_while(|token| !token.starts_with('['))
+                .collect();
+            if words.len() > required.len() {
+                return None;
+            }
+            let mut literal = 0;
+            for (i, token) in required.iter().enumerate() {
+                match words.get(i) {
+                    Some(word) if token.split('|').any(|alt| alt == word) => literal += 1,
+                    Some(_) | None if placeholder(token) => {}
+                    _ => return None,
+                }
+            }
+            Some(literal)
+        };
+        for (words, _) in every_verbs_line() {
+            let mut args = vec!["--profile".to_owned(), "p".to_owned()];
+            args.extend(words.iter().cloned());
+            let acts = match parse(args) {
+                Ok(Command::Run { verb, .. }) => acts_as_one_identity(&verb),
+                other => panic!("{words:?}: {other:?}"),
+            };
+            let scored: Vec<(usize, &String)> = entries
+                .iter()
+                .filter_map(|entry| literal_words(entry, &words).map(|n| (n, entry)))
+                .collect();
+            let best = scored.iter().map(|(n, _)| *n).max();
+            let named: Vec<&String> = scored
+                .iter()
+                .filter(|(n, _)| Some(*n) == best)
+                .map(|(_, entry)| *entry)
+                .collect();
+            assert_eq!(named.len(), 1, "{words:?} names one entry: {named:?}");
+            let shown = named[0].matches(FLAG).count();
+            assert_eq!(shown, usize::from(acts), "{words:?}: {}", named[0]);
+        }
     }
 
     fn run(args: &[&str]) -> Result<Command, String> {
