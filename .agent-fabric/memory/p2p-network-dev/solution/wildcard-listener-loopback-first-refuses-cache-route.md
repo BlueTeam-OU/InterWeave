@@ -5,7 +5,7 @@ topic: "wildcard-listener-loopback-first-refuses-cache-route"
 description: "A 0.0.0.0 listener answers listen() with 127.0.0.1 and reports the LAN address later; a private discovery route offered in between is refused by ADR-0052 rule 3 and the 5-min discovery memo kept it refused (j133)"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-11-08"
+distilled_at: "2026-12-07"
 origin:
   - agent: "p2p-network-dev-01"
     host: "develop-qzapp"
@@ -13,6 +13,7 @@ origin:
     working_copy: interweave
 derived_from:
   - 28ab8ea1363f790f
+  - 2e1ec49b0eec0c6f
 ---
 
 ## A 0.0.0.0 listener answers listen() with 127.0.0.1 and reports the LAN address later; a private discovery route offered in between is refused by ADR-0052 rule 3 and the 5-min discovery memo kept it refused (j133)
@@ -28,6 +29,8 @@ Fix: NetworkSet::publish counts each new offered private-range listener IP (Held
 The Identify sibling was fixed in the same PR: `HeldBack` holds what rule 3 refused per connected peer (distinct routes by `canonical_dial_address`, capped per family, dropped on last close) and re-judges at a widening. Still open by choice: mDNS re-judges only at its one-minute refresh; re-judgements are counted again in the store refusal counts (a rule 5 counting-unit question).
 
 How to apply: a memo of what was OFFERED to a judge whose verdict depends on local state must be invalidated when that state moves (trust already did this in set_trust). A wildcard listener's first reported address is not its whole set.
+
+j237 (2026-11-26) removed the race at start: `SwarmRuntime::listen` on a 0.0.0.0 or :: address holds its reply (`PendingListen { wildcard, first }`) until `GatedSwarm::next_or_idle` finds the Swarm Pending, then answers `Ok(first)`. if-watch 3.2.2's Linux backend reads the whole netlink dump in one recv and its fallback runs getifaddrs synchronously at the first poll, so every interface address is reported before the Swarm goes idle. Limits: a dump spanning several datagrams (hundreds of addresses) can still answer early, and the rule-3 widening re-offer stays the backstop. Tests: crates/transport/libp2p/tests/wildcard_listen.rs, composition.rs `a_cached_lan_peer_is_not_unknown_on_a_wildcard_listener` (30 starts; reverted hold fails 3/3).
 
 *Anchors: `crates/transport/composition/src/discovery.rs::changed_candidates`, `crates/transport/libp2p/src/runtime/network_change.rs::fn publish`, `crates/transport/libp2p/src/held_listeners.rs::ListenerWidenings`*
 

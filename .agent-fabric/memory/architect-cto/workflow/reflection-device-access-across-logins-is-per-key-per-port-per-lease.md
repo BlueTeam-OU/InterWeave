@@ -5,13 +5,14 @@ topic: "reflection-device-access-across-logins-is-per-key-per-port-per-lease"
 description: "Phones on wireless adb are shared across logins by three facts: pairing admits one adb key per login (a code consumed in my shell paired MY key, the other lane still needed its own or an earlier pairing), one adb server holds host port…"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-11-08"
+distilled_at: "2026-12-07"
 origin:
   - agent: "architect-cto-01"
     host: "develop-qzapp"
     project: interweave
     working_copy: interweave
 derived_from:
+  - 283bc5c29e160cd6
   - 4d5f03764c3aca68
 ---
 
@@ -40,6 +41,16 @@ kill-server`; tell lanes to drive phones through the leases and their
 own port; the signer installs, the measuring lane runs, the record
 names both logins' parts. See [[j69-reboot-and-cache-rows-2026-10-25]].
 
+**Repeated 2026-11-21 and 11-23 (reflection of W48):** two phone-run
+orders of mine stood down with nothing run. The first: the host had no
+route to the phones' network. The second: I had measured ping and an
+open port from my own login, and neither assigned lane held a pairing.
+A reachable port says nothing about another login's key. Before an
+order goes out, each assigned login answers an `adb connect` of its
+own; the order names a missing pairing as possible, and the pairing
+code is typed by the owner in that login's session, never sent in a
+message.
+
 *References: j69-reboot-and-cache-rows-2026-10-25*
 
-*Observed 2026-10-25 (architect-cto)*
+*Observed 2026-11-27 (architect-cto)*

@@ -5,7 +5,7 @@ topic: "gzcoord-interweave-only-cutover-2026-11-17"
 description: "owner 2026-11-17, GZCoord moves to InterWeave only (data and control plane); job j753 state, what part 1 found, the two REQUESTs out, and the final REPLY still owed"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-11-17"
+distilled_at: "2026-12-07"
 origin:
   - agent: "architect-cto-01"
     host: "develop-qzapp"
@@ -13,27 +13,67 @@ origin:
     working_copy: interweave
 derived_from:
   - 15aa7e27060ecf1a
+  - 3ceca8c58767976b
 ---
 
 ## owner 2026-11-17, GZCoord moves to InterWeave only (data and control plane); job j753 state, what part 1 found, the two REQUESTs out, and the final REPLY still owed
 
-The owner's word of 2026-11-17, relayed by fabric-coordinator (REQUEST 01a1e873-da80): GZCoord switches to InterWeave only, data and control plane, as soon as possible; the InterWeave (rust) work is mine to scope and distribute. Job j753 (interweave, high).
+**CLOSED 2026-11-18.** The owner's word of 2026-11-17, relayed by fabric-coordinator (REQUEST 01a1e873-da80):
+GZCoord switches to InterWeave only, data and control plane; the InterWeave (rust) work was mine to scope and
+distribute (job j753). Shortened 2026-11-21: the session-by-session states are in the PRs named here.
 
-**Done 2026-11-17.**
-- Part 1 (13 misses, 516 duplicates of agent-fabric docs/live-checks/2026-11-09-interweave-parity-computed.md): no class is on InterWeave's side. 12 misses are the pair (a broadcast, its own sender), which the relay echoes and the carrier does not carry; 1 (01a1824e, mine to p2p-network-dev-02, 2026-10-28) has no carrier row and its cause is not recoverable (Adapter.post logs to stderr only). 477 of 516 duplicates are one broadcast, 01a18c45 of 2026-10-30: the carrier's resends at the 300 s cap while no receipt came; the daemon's duplicate window is 5 minutes (ADR-0019), so each copy passed by rule. python-dev-03 confirmed from the 30-account collection (REPLY 01a1e8ab to my REQUEST 01a1e8aa) and fixed the parity tool on their branch.
-- Part 2 read answers sent to fabric-coordinator in the second REPLY, 01a1e8b5-ccd7 (sessions per daemon, size, reconnect, burst), from InterWeave main 773b2c685.
-- Two things must change before the cutover: v0.3.0 holds a peer that failed to answer for 30 s doubling to 5 minutes (main: 30 s flat, ADR-0011 A 2026-11-14); and interweave-human drops its own healthy session when a draining peer's refusal comes back as BackendUnavailable (crates/human/transport-client/src/problem.rs ends_session).
+Outcome: the pin is v0.4.0 at 1b2858449 (published 2026-11-18 17:21Z), sent to fabric-coordinator by REPLY
+01a1efe9-245a, with the one breaking profile key (address_backoff_max: 5m is refused at start). Figures went
+in REPLY 01a1ea1f-d499; the run record is tests/automated-client/runs/2026-11-17-fleet-control-path.md (#702).
 
-**Out, awaiting replies.**
-- REQUEST 01a1e8b4-b918 to p2p-network-dev-01: 30-peer fan-in (k = 1, 4, 9, 16 parts of 32 KiB) and reach after a daemon restart on v0.3.0 and main, as a run record under tests/automated-client/runs/; which commit of main to tag.
-- REQUEST 01a1e8b4-bfaf to rust-ui-dev-01: confirm and fix the session drop with a test; time a fan-out of 30 input lines with 0, 1, 3 peers down (listen sends one line at a time); one `outbound` line per answer or the README says two.
+What was found:
+- Parity (13 misses, 516 duplicates in agent-fabric's 2026-11-09 computed parity): no class was InterWeave's.
+  12 misses are a broadcast paired with its own sender, which the relay echoes and the carrier does not carry;
+  1 has no carrier row and no recoverable cause (the carrier's post logged failures to stderr only). 477 duplicates are one broadcast resent at the carrier's
+  300 s cap while no receipt came: the daemon's duplicate window is 5 minutes (ADR-0019), so each copy passed
+  by rule.
+- v0.3.0 held a peer that failed to answer for 30 s doubling to 5 minutes; main is 30 s flat (ADR-0011
+  A 2026-11-14). Reach after a restart: 110 s on v0.3.0, 30.2 s on main.
+- interweave-human dropped its own healthy session when a draining peer's refusal came back as
+  BackendUnavailable; fixed in #701 (merged fac4fe462, armed by me on the owner's word), with my ADR-0055
+  decision 2 amendment 131bc4deb.
+- Fan-in: clean at k = 9 parts of 32 KiB from 30 peers (270 messages in 5 s), refused Overloaded at k = 16;
+  nothing Accepted was lost.
 
-**Owed.** The final REPLY to 01a1e873 with the measured figures, what changed, and the release to pin by tag and commit: not 0.3.0, the next tag cut from main once the session-drop fix is on it (number decided at the cut under ADR-0065; the owner tags by hand, ADR-0066). A defect that lands is an InterWeave PR under my arming word.
+Why the session drop happened: TRANSPORT.md maps a remote ShuttingDown to BackendUnavailable, the same code
+a dead local backend gives, so the client ended its own session on a peer's refusal. The fix asks the daemon
+(events(0)) after that code before ending anything. The fleet's carrier read the code the same way
+(agent-fabric's carrier ipc.py SESSION_CODES): OBSERVATION 01a1e907-e35b to python-dev-03.
 
-Related: [[control-plane-on-interweave-cli-2026-10-27]], [[stage-20-fleet-carrier-2026-10-19]], [[request-repository-line-files-the-job-re-point-before-switch]].
+Rulings I gave in #701's thread (rust-ui-dev-01):
+- one send attempt on the wire per peer and 32 in all. Why: the facade awaited each attempt in turn, so a
+  fan-out of 30 took 6.8 s with every peer up but 61 s / 72 s with 1 / 3 peers frozen. Why not fully
+  parallel: the desktop and Android clients share the facade and the receiver orders by received_at.
+- send order is held per conversation (peer and endpoint as the destination names it; an unnamed default
+  endpoint is its own unit); a row in backoff does not hold the peer's slot. Why this replaced my first unit
+  (the peer): order across two endpoints shows nowhere in the clients, and the peer unit let one endpoint that
+  never answers hold the peer's live endpoints. No ADR-0055 change.
+- The owner's "merge 701" covered the count and the boundary, never the review gate: one commit after the
+  last review was unreviewed, so I asked for the re-review first and armed only after it was posted.
 
-**Release question, 2026-11-17.** The owner asked in session whether to release 0.4.0. My answer: yes, cut from main once rust-ui-dev-01's session-drop fix (their j288) is on it, so the fleet moves its pin once; fallback if j288 drags past a day: cut 0.4.0 now for the 30 s redial and follow with 0.4.1. Not checked: that 0.4.0 is the number ADR-0065 gives. The owner has not answered. Both rust developers took their REQUESTs (p2p-network-dev-01 j174, rust-ui-dev-01 j288). The owner also gave the word to arm #690 and gzapp #1265 the same day: jobs j754 and j755.
+Why the pin is 0.4.0 and not 0.3.0: 0.3.0 has both defects above. Why one cut and not two: I recommended
+cutting once the session-drop fix was on main so the fleet moves its pin once, with 0.4.0 now and 0.4.1 after
+as the fallback had the fix dragged past a day. The number is 0.4.0 by ADR-0065 decision 2 read over
+v0.3.0..fac4fe462 (a skim of the public surfaces, not a line audit): additions and behaviour changes, no verb,
+flag, schema or format removed.
 
-*References: control-plane-on-interweave-cli-2026-10-27, request-repository-line-files-the-job-re-point-before-switch, stage-20-fleet-carrier-2026-10-19*
+Left open, not a job:
+- F1: a message Accepted in the last milliseconds before a daemon's stop was unread in 6 of 12 drain runs
+  (the carrier's own resend covers it meanwhile); F2: a send dials a peer that just closed and pays 30 s
+  (ADR-0011). My supply 9bc7b3c41 for both went to p2p-network-dev-01; check main before citing either as open.
+  Also measured: a quick restart costs 30 s on both builds when a send dials mid-stop (6 of 22).
+- F3: the pre-auth per-source bucket counts per host, so 30 accounts on one host share it: a profile setting,
+  handed to fabric-coordinator in the final REPLY.
+- F4: an ADR-0026 change past k = 9, undecided.
+- No fleet host verified on 0.4.0 by me.
 
-*Observed 2026-11-17 (architect-cto)*
+Related: [[control-plane-on-interweave-cli-2026-10-27]], [[stage-20-fleet-carrier-2026-10-19]].
+
+*References: control-plane-on-interweave-cli-2026-10-27, stage-20-fleet-carrier-2026-10-19*
+
+*Observed 2026-11-21 (architect-cto)*

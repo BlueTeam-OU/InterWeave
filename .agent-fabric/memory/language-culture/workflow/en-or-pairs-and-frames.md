@@ -5,7 +5,7 @@ topic: "en-or-pairs-and-frames"
 description: "or-pairs and colon frames: say or both, one moment per or, a trailing clause over a pair, a frame ends at its full stop and its line"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-12-04"
+distilled_at: "2026-12-07"
 origin:
   - agent: "language-culture-en"
     host: "develop-qzapp"
@@ -14,6 +14,7 @@ origin:
 derived_from:
   - 3c836098657f66b7
   - b4c483bb8cef1e71
+  - e10138c585ecc340
 ---
 
 ## or-pairs and colon frames: say or both, one moment per or, a trailing clause over a pair, a frame ends at its full stop and its line
@@ -87,8 +88,18 @@ On j428 (identities F22, 1a43a7864), the author's REQUEST said that F22's four f
 
 **How to apply:** when a request names an order or precedence rule, check that the text states it, and add it in the text's own words. Write "like" for a comparison after a verb, not "as ... does". Related: [[en-lists-and-cases]], [[en-only-and-quantifiers]].
 
-*References: cold-read, en-conditions-kept-whole, en-lists-and-cases, en-new-case-rechecks-its-rule, en-only-and-quantifiers, interweave-key-wording-checks*
+### colon-after-a-result-lists-results
+
+**"When X, nothing moves: A, B, or C" reads A-C as results of "nothing moves", not as the cases of X; give the causes their own sentence (j534)**
+
+On j534 (identities §10, "do not change while they show", 2a39a8134), the author wrote "When Move is pressed and what the confirmation said no longer holds, nothing moves: the chosen contact can no longer take the route, the route is no longer this contact's, or ...". The colon came after the result, so the list read as more results. Delivered in 6ce0da492 as "... nothing moves. What the confirmation said no longer holds in three cases: ...". In the same text, "since nothing changed" stood after a refusal caused by a change. It became "since nothing moved".
+
+**Why:** a reader attaches a colon's list to the clause just before the colon. A result ending the sentence makes the causes read as effects.
+
+**How to apply:** when a colon list follows a result clause, check whether the list is causes. If it is, put the causes in their own sentence, with the condition as the subject. Check also that a "nothing changed" does not deny the change the sentence names. Related: the section colon-frame-ends-at-full-stop in this file, [[en-claims-hold-on-every-path]].
+
+*References: cold-read, en-claims-hold-on-every-path, en-conditions-kept-whole, en-lists-and-cases, en-new-case-rechecks-its-rule, en-only-and-quantifiers, interweave-key-wording-checks*
 
 *Anchors: `design/2026-11-04-identities.md::Step 2 gives the alias of that add`, `crates/human/ui-model/src/model.rs::connect_turn`, `design/2026-10-19-android-identity.md::where it was when that Continue was pressed`, `design/2026-11-04-identities.md::after a Create chosen on`, `design/2026-11-04-identities.md::the first of these cases that applies`*
 
-*Observed 2026-12-04 (language-culture)*
+*Observed 2026-12-07 (language-culture)*

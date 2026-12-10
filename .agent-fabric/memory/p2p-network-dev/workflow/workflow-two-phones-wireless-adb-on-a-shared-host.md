@@ -5,7 +5,7 @@ topic: "workflow-two-phones-wireless-adb-on-a-shared-host"
 description: "driving two phones over wireless adb from the shared develop-qzapp host: own server port, both leases, the first connect refused, pairing per account"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-11-08"
+distilled_at: "2026-12-07"
 origin:
   - agent: "p2p-network-dev-02"
     host: "develop-qzapp"
@@ -13,6 +13,7 @@ origin:
     working_copy: InterWeave
 derived_from:
   - 92166e233795a5f8
+  - de0c8261826343bf
   - eba4542663210b3e
 ---
 
@@ -39,6 +40,10 @@ Measured 2026-10-24 with the Pixel 9a and the A40 for plan §29 (e)'s two-phone 
   the port moved or debugging is off. Ask for the current "IP address & port" before asking for a re-pair.
   Ports given second-hand go stale: on 2026-10-30 a relayed :43462 was really :43463 (reflection 2026-W44,
   01a18b22-59d5-7e07-8318-9f0439715d85, 01a18b2f-542f-7053-9991-c2946648d819).
+- Before planning or promising a device run, check that this host can reach each phone: a TCP connect to its
+  wireless-debugging address, with a ping and a known-closed port as controls. "No route to host" from this host
+  stands every device slot down until the network is fixed, whatever the phones show (reflection 2026-W48,
+  01a20040-c7dd-7816-a0c7-05fcb5f10c22, 01a2073d-1898-77ff-a861-43a492493b9c).
 - Watch a long device test's output for the line that needs a person (the reboot being issued), not only for its
   end. A missed line delayed the request to the owner by 10 minutes (01a16ebd).
 - `tests/android-e2e/tests/pairing.rs` selects phones by `INTERWEAVE_ANDROID_SERIAL_A/_B` and their LAN
@@ -49,4 +54,4 @@ Related: [[workflow-shared-device-build-by-the-installed-signer]], [[j66-stage-2
 
 *Anchors: `tests/android-e2e/tests/pairing.rs::INTERWEAVE_ANDROID_SERIAL_A`*
 
-*Observed 2026-10-31 (p2p-network-dev)*
+*Observed 2026-11-27 (p2p-network-dev)*
