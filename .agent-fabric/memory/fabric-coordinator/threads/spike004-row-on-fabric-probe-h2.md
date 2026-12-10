@@ -17,7 +17,7 @@ derived_from:
 
 ## SPIKE-004 public-VM row runs on fabric-probe-h2, port 47199, operated only through the coordinator's fabric-host; 2026-12-01 rehearsal facts
 
-j1149, 2026-12-01: REPLY 01a232cd sent to p2p-network-dev-01. The row uses fabric-h2/fabric-probe-h2, port 47199/tcp, and the declared address /ip4/195.69.140.18/tcp/47199. The roster allocates ports upward from 47101, and the highest in use is 47132 (the probe's gzcoord). The owner's yes came relayed in REQUEST 01a23113.
+j1149, 2026-12-01: REPLY 01a232cd sent to p2p-network-dev-01. The row uses fabric-h2/fabric-probe-h2, port 47199/tcp, and the declared address /ip4/<fabric-h2 public address>/tcp/47199. The roster allocates ports upward from 47101, and the highest in use is 47132 (the probe's gzcoord). The owner's yes came relayed in REQUEST 01a23113.
 
 Rehearsed that day as the probe, through a transient `systemd-run --user` unit:
 - Binding 47199 worked.

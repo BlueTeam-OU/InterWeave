@@ -62,7 +62,7 @@ language-culture-en for the 28 PLACEHOLDER (en) keys (labels.rs 1542-1630). Wiri
 needs j125 paused — do after a commit). LC REPLY 01a211a6: final English applied in the tree (4 changed, NotSent split
 InOther/InOthers by one_other, 28 markers out) — commit with trailer "Supplier-Review: one cold read (Explore,
 sonnet) of the 28 composed texts, with where each is shown and the defined terms"; then full suite, review, arm #761.
-Store A6 agent (code-high) STOPPED by weekly rate limit (resets 2026-11-26 19:00 Europe/Rome); partial work in
+Store A6 agent (code-high) STOPPED by weekly rate limit (resets 2026-11-26 18:00Z); partial work in
 worktree ~/projects/interweave/.claude/worktrees/agent-a3607906f137a330e (branch worktree-agent-a3607906f137a330e),
 it was appending unit tests to store.rs. Resume it by SendMessage after the reset, or read its diff.
 U1-U6 ANSWERED (provisional until merged) by ux-designer-01 REPLY 01a21307, identities.md on their branch 3241b0b4c:
