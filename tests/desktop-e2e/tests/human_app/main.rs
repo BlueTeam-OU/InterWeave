@@ -45,6 +45,7 @@ mod release;
 mod removing;
 mod replaced_lacking;
 mod replacing_first;
+mod replacing_refused;
 mod retention;
 mod ring;
 mod storage;

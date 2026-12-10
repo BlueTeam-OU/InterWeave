@@ -36,16 +36,18 @@
 //! replace the first identity; `KeyReplaceChannels` (42), built and not
 //! run here (ui-slint's
 //! `the_replace_dialog_says_the_new_identity_joins_none_of_the_old_ones_channels`);
-//! and `KeyReplaceRefused` (44), which is built and not run here:
-//! its causes need seams the shipped binary does not have, so its runs
-//! are app-core's (`a_refusal_names_the_action_refused` in
+//! and `KeyReplaceRefused` (44) beyond its first run: the store degraded
+//! is run against the shipped pair in `replacing_refused.rs`
+//! (`replace_on_a_degraded_store_is_refused_before_step_one`), and the
+//! other causes need seams the shipped binary does not have, so their
+//! runs are app-core's (`a_refusal_names_the_action_refused` in
 //! `crates/human/app-core/tests/replacing.rs`), ui-model's and
 //! ui-slint's (`crates/human/ui-slint/tests/replacing.rs`), and the
 //! desktop's headless window over app-core's scripted device
-//! (`apps/human-desktop/tests/replacing.rs`): the store degraded, the
-//! records unreadable, another replacement running and a press sent to
-//! the client directly; not a screen reader, nor the new identity of a
-//! kept record pressed through a seam.
+//! (`apps/human-desktop/tests/replacing.rs`): the records unreadable,
+//! another replacement running and a press sent to the client directly;
+//! not a screen reader, nor the new identity of a kept record pressed
+//! through a seam.
 
 use std::time::Duration;
 
@@ -103,6 +105,13 @@ pub(crate) async fn first_alone() -> (Home, Daemon) {
     home.write_config(&example("human-desktop.yaml", &stranger(), &listen, None));
     let mut daemon = home.start(&[]);
     daemon.serving(&home).await;
+    write_card(&home);
+    (home, daemon)
+}
+
+/// The first identity's card, named [`NAME`], written in `home`'s human
+/// store, its key file absent: the state whose page offers Replace.
+pub(crate) fn write_card(home: &Home) {
     assert!(
         !identity_key::key_path(&home.paths, &human()).exists(),
         "the premise: the first identity's key file is absent"
@@ -125,8 +134,6 @@ pub(crate) async fn first_alone() -> (Home, Daemon) {
             crate::world::wall_ms(),
         )
         .expect("its card");
-    drop(store);
-    (home, daemon)
 }
 
 /// The window of `app`, given the display's focus.
