@@ -1201,7 +1201,8 @@ mod tests {
     /// line of [`every_verbs_line`], parsed, is matched to the one entry
     /// its words name: a verb USAGE lacks, or one two entries name alike,
     /// fails too. Mutation: the bracket dropped from `card show`'s entry,
-    /// or added to `peers show`'s -- each fails here.
+    /// or added to `peers show`'s or to `identities rename`'s `--alias`
+    /// entry, which no line names -- each fails here.
     #[test]
     fn usage_shows_endpoint_on_every_verb_that_acts_as_one_identity_and_no_other() {
         const START: &str = "  interweave-human --profile <name> ";
@@ -1248,6 +1249,7 @@ mod tests {
             }
             Some(literal)
         };
+        let mut acting = std::collections::BTreeSet::new();
         for (words, _) in every_verbs_line() {
             let mut args = vec!["--profile".to_owned(), "p".to_owned()];
             args.extend(words.iter().cloned());
@@ -1268,7 +1270,18 @@ mod tests {
             assert_eq!(named.len(), 1, "{words:?} names one entry: {named:?}");
             let shown = named[0].matches(FLAG).count();
             assert_eq!(shown, usize::from(acts), "{words:?}: {}", named[0]);
+            if acts {
+                acting.insert(named[0].clone());
+            }
         }
+        // An entry no line names (`identities rename <endpoint> --alias
+        // <alias>`) is held too: the flag appears in the synopsis exactly
+        // once per acting entry, so it is on no entry besides those.
+        assert_eq!(
+            synopsis.matches(FLAG).count(),
+            acting.len(),
+            "the flag on no other entry"
+        );
     }
 
     fn run(args: &[&str]) -> Result<Command, String> {
