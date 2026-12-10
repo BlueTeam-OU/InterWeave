@@ -308,7 +308,8 @@ cases named (the store's own migration tests build such stores).
    it in `MigratedMayHaveReached`, and the line names neither a peer
    nor a channel. A new store test in
    `crates/human/store/tests/schema_v14.rs` seeds one channel pending
-   row with an attempt and no other attempted row. It shows a
+   row with an attempt and no other pending row, attempted or not, so
+   that both counts are pinned. It shows a
    may-have-reached count of 1 and a never-attempted count of 0. The
    channel pending rows in that file today all have no attempt, so
    none of them can show a channel post in the may-have-reached
