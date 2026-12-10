@@ -12,7 +12,9 @@
 //! the carrier deleted.
 //!
 //! DEBUG BUILDS ONLY: this module is compiled under `dev-stand-ins`, so
-//! the release library carries neither the seed nor its lines.
+//! the release library carries neither the seed nor its lines -- the
+//! release build's `verifyReleaseNative` (apps/human-android's
+//! `build.gradle.kts`) fails on a library holding `contacts hook: `.
 
 use interweave_human_store::{AcceptedCard, HumanStore, RouteMoved, StoreError};
 use interweave_transport_api::{EndpointId, TransportIdentity};
@@ -117,11 +119,13 @@ fn forgets(names: &[String], name: &str) -> bool {
 
 /// `armed` applied to `store`, every route's endpoint being `endpoint`:
 /// the line a device case waits for, which names counts and never a
-/// name or a `PeerId`.
+/// name or a `PeerId` (android-platform's
+/// `the_contacts_hook_seeds_routes_at_the_next_open_and_forgets_them_by_name`
+/// holds every line said exactly).
 ///
 /// # Errors
-/// A storage error, or a Move the store refused; what was written
-/// before it stays.
+/// A storage error (`a_store_that_refuses_writes_answers_the_seed_with_its_error`),
+/// or a Move the store refused; what was written before it stays.
 pub fn apply(
     store: &mut HumanStore,
     endpoint: &EndpointId,
@@ -229,6 +233,29 @@ mod tests {
         assert!(parse_forget(" ; ").is_err());
         assert!(parse_forget("Ada;*").is_err(), "a bare * forgets everyone");
         assert!(parse_forget("*ada").is_err());
+    }
+
+    #[test]
+    fn a_store_that_refuses_writes_answers_the_seed_with_its_error() {
+        // The store judges its path up to `/`: an owner-only directory.
+        let dir = tempfile::Builder::new()
+            .permissions(std::os::unix::fs::PermissionsExt::from_mode(0o700))
+            .tempdir()
+            .expect("tempdir");
+        let endpoint = interweave_test_support::endpoint_keys::endpoint_id("human");
+        let mut store = HumanStore::open(
+            &dir.path().join("store.sqlite"),
+            &endpoint,
+            interweave_human_store::StoreOptions::default(),
+        )
+        .expect("a store");
+        store.refuse_writes().expect("writes refused");
+        let seeds = parse_seed(&format!("Ada={}", peer())).expect("parsed");
+        assert!(apply(&mut store, &endpoint, &Armed::Seed(seeds), 1).is_err());
+        assert!(
+            store.contacts().expect("read").is_empty(),
+            "nothing written"
+        );
     }
 
     #[test]
