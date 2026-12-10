@@ -14,8 +14,10 @@
 //! the replacements there run against; it borrows that module's helpers.
 //!
 //! What this does NOT prove: that the line is drawn in `error` -- a
-//! colour, which the accessible tree does not carry (ui-slint's
-//! `crates/human/ui-slint/tests/replacing.rs` reads it); and acceptance
+//! colour, which the accessible tree does not carry: ui-slint draws it in
+//! `Palette.error` (the `own-key-refused` line of
+//! `crates/human/ui-slint/ui/app.slint`), and no test reads that colour;
+//! and acceptance
 //! 44's other runs -- the `replaces` records unreadable, a settle held
 //! while the dialog is open, a press sent to the client directly -- which
 //! need seams the shipped binary does not have
