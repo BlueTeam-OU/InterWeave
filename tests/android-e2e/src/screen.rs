@@ -702,6 +702,132 @@ impl Screens {
         &self.focus
     }
 
+    /// In an open direct conversation, its options (`more-options`,
+    /// `ui/app.slint`: the conversation page's overflow button), the
+    /// menu's Share my card (`share-card`, `ui/app.slint` ~12269, drawn
+    /// in a direct conversation only: `share-offered`) and the sheet's
+    /// confirm (`share-confirm`, ~13840, drawn only when the card has a
+    /// name and a key: otherwise the sheet offers `share-open-card`, and
+    /// this step fails naming where focus went). Each control is reached
+    /// by TAB and pressed with ENTER, so the step is done when the
+    /// confirm was pressed and focus settled after it. The trace has no
+    /// line for a card's outcome (as for [`Self::accept_card`]): the
+    /// step answers that the press was taken, and the counterparty says
+    /// what arrived.
+    pub fn share_card(&mut self, patience: Duration) -> Step {
+        let shared = self
+            .press("more-options", &[], patience)
+            .and_then(|()| self.press("share-card", &[], patience))
+            .and_then(|()| self.press("share-confirm", &[], patience))
+            .and_then(|()| self.settle().map(drop));
+        self.answer("share_card", shared)
+    }
+
+    /// From Chats, a conversation with the first contact the list holds
+    /// opened: the app's menu, Contacts (`app-contacts`), the list's
+    /// first row (`contact:<handle>`) and that contact's first route's
+    /// Open conversation (`route-open:<handle>`), whose trace line is
+    /// `page=conversation`. That route's direct conversation is opened
+    /// "an empty one when nothing of it is held" (ui-slint `cards.rs`'s
+    /// `open_route`), which is the new conversation of the identity in
+    /// front (contact-cards 5.7.4: no flow of its own is built).
+    /// Needs the identity in front to hold a contact for the peer, and
+    /// the contact to be the list's first.
+    pub fn start_conversation_with_contact(&mut self, patience: Duration) -> Step {
+        let started = self
+            .open_menu(patience)
+            .and_then(|()| {
+                self.press(
+                    "app-contacts",
+                    &["page=cards", "focus=cards-title"],
+                    patience,
+                )
+            })
+            .and_then(|()| self.press("contact:", &[], patience))
+            .and_then(|()| self.press("route-open:", &["page=conversation"], patience));
+        self.answer("start_conversation_with_contact", started)
+    }
+
+    /// In an open conversation, `text` typed into its composer
+    /// (`composer`, which TAB reaches; [`typable`]: a lowercase letter, a
+    /// digit, `/`, `.` or `-`, no space) and Send (`send`, `ui/app.slint`
+    /// ~11125) pressed. Done when the press was taken and focus settled:
+    /// the trace has no line for a message leaving, so the counterparty
+    /// says whether it did.
+    pub fn send_message(&mut self, text: &str, patience: Duration) -> Step {
+        let name = "send_message";
+        if !typable(text) {
+            return step(
+                name,
+                false,
+                format!("{text:?} holds a character key events cannot type into the composer"),
+            );
+        }
+        let sent = self
+            .tab_to("composer")
+            .and_then(|()| self.adb_ok(&["shell", "input", "text", text]).map(drop))
+            .and_then(|()| self.press("send", &[], patience))
+            .and_then(|()| self.settle().map(drop));
+        self.answer(name, sent)
+    }
+
+    /// In an open conversation, Hide conversation (`more-options`, then
+    /// `hide-conversation`), and the list shown again
+    /// (`page=conversations`).
+    pub fn hide_conversation(&mut self, patience: Duration) -> Step {
+        let hidden = self
+            .press("more-options", &[], patience)
+            .and_then(|()| self.press("hide-conversation", &["page=conversations"], patience));
+        self.answer("hide_conversation", hidden)
+    }
+
+    /// On a contact's page, Delete contact (`contact-delete`) and its
+    /// confirmation (`contact-delete-confirm`).
+    pub fn delete_contact(&mut self, patience: Duration) -> Step {
+        let deleted = self
+            .press("contact-delete", &[], patience)
+            .and_then(|()| self.press("contact-delete-confirm", &[], patience))
+            .and_then(|()| self.settle().map(drop));
+        self.answer("delete_contact", deleted)
+    }
+
+    /// On Peers, the row `handle`'s menu (`row-menu:<handle>`) and its
+    /// Remove (`row-remove:<handle>`).
+    pub fn remove_peer_row(&mut self, handle: &str, patience: Duration) -> Step {
+        let removed = self
+            .press(&format!("row-menu:{handle}"), &[], patience)
+            .and_then(|()| self.press(&format!("row-remove:{handle}"), &[], patience))
+            .and_then(|()| self.settle().map(drop));
+        self.answer("remove_peer_row", removed)
+    }
+
+    /// The handles of the controls whose focus key is `prefix` followed
+    /// by a handle (`row-menu:`, `contact:`, `conversation:`, `remove:`)
+    /// on the page in front, read by one TAB cycle of at most `limit`
+    /// stops. The handles name a control while it is drawn, never a
+    /// peer, so a case compares counts, or a set taken in the same
+    /// launch.
+    ///
+    /// # Errors
+    /// The cycle's own failure: focus never came back.
+    pub fn held_handles(
+        &mut self,
+        prefix: &str,
+        limit: usize,
+    ) -> Result<std::collections::BTreeSet<String>, String> {
+        let cycle = self.tab_cycle(limit);
+        if cycle.get(keys::RESULT).and_then(Value::as_str) != Some(keys::PASS) {
+            return Err(format!("{cycle:?}"));
+        }
+        Ok(handles_in(
+            cycle
+                .get("cycle")
+                .and_then(Value::as_str)
+                .unwrap_or_default(),
+            prefix,
+        ))
+    }
+
     /// The field route: `line` typed into the address field (one line:
     /// `input text` types no newline, and the field splits on newlines
     /// alone), Add pressed, the add answered `added` and its trust step
@@ -1402,6 +1528,17 @@ fn typable(line: &str) -> bool {
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '/' | '.' | '-'))
 }
 
+/// The handles after `prefix` among the focus keys of a TAB cycle (space
+/// separated, as [`Screens::tab_cycle`] carries them), each once: the
+/// controls of one kind that the page drew.
+fn handles_in(cycle: &str, prefix: &str) -> std::collections::BTreeSet<String> {
+    cycle
+        .split(' ')
+        .filter_map(|k| k.strip_prefix(prefix))
+        .map(str::to_owned)
+        .collect()
+}
+
 /// The first add-page note among trace `lines`, by kind: `none` is not
 /// one, since Add pressed again clears the last note before its answer.
 fn note_in(lines: &[String]) -> Option<&str> {
@@ -1480,6 +1617,7 @@ fn answered(seen: &[String], wants: &[&str]) -> Result<Result<(), String>, Strin
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fmt::Write as _;
 
     #[test]
     fn the_trace_is_read_out_of_the_apps_other_lines() {
@@ -2056,5 +2194,172 @@ esac
         assert_eq!(s.get(keys::CASE), Some(&json!("trust")));
         assert_eq!(s.get(keys::RESULT), Some(&json!(keys::FAIL)));
         assert_eq!(s.get(keys::DETAIL), Some(&json!("why")));
+    }
+
+    /// A stand-in adb whose logcat shows the trace as the keys make it
+    /// happen: each `(n, line)` is shown once `n` key events were sent
+    /// (`input keyevent`), the way a phone answers a press with the
+    /// lines that press causes. Every call is appended to `calls`.
+    fn scripted(trace: &[(usize, &str)]) -> (tempfile::TempDir, Screens) {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path().display();
+        let mut lines = String::new();
+        for (n, l) in trace {
+            writeln!(lines, "{n} ui-trace {l}").unwrap();
+        }
+        std::fs::write(dir.path().join("trace"), lines).unwrap();
+        let script = format!(
+            r#"#!/bin/sh
+echo "$*" >> {d}/calls
+case "$*" in
+  *logcat\ -d*)
+    n=$(grep -c 'input keyevent' {d}/calls)
+    awk -v n="$n" '$1 <= n {{ $1 = ""; sub(/^ /, ""); print }}' {d}/trace ;;
+esac
+"#
+        );
+        let program = dir.path().join("adb");
+        write_script(&program, &script);
+        let mut screens = Screens::new("stand-in");
+        screens.program = program.into();
+        (dir, screens)
+    }
+
+    /// What was sent to the phone as input, in order: `TAB`, `ENTER`, or
+    /// `text <text>`.
+    fn inputs(dir: &tempfile::TempDir) -> Vec<String> {
+        calls(dir)
+            .iter()
+            .filter_map(|c| c.split_once("shell input ").map(|(_, rest)| rest))
+            .map(|rest| {
+                rest.strip_prefix("keyevent KEYCODE_")
+                    .unwrap_or(rest)
+                    .to_owned()
+            })
+            .collect()
+    }
+
+    /// Sharing a card goes by the conversation's options, Share my card
+    /// and the sheet's confirm, in that order, and is done when the
+    /// confirm was pressed. Mutation: `share_card` pressing
+    /// `share-confirm` without `share-card` first -- the stand-in's
+    /// trace never reaches the confirm and the step fails.
+    #[test]
+    fn a_card_is_shared_by_the_options_the_menu_item_and_the_sheets_confirm() {
+        let (dir, mut s) = scripted(&[
+            (0, "focus=composer"),
+            (1, "focus=more-options"),
+            (2, "focus=hide-conversation"),
+            (3, "focus=share-card"),
+            (4, "focus=share-cancel"),
+            (5, "focus=share-confirm"),
+        ]);
+        let step = s.share_card(Duration::from_millis(200));
+        assert_eq!(step.get(keys::RESULT), Some(&json!(keys::PASS)), "{step:?}");
+        assert_eq!(
+            inputs(&dir),
+            ["TAB", "ENTER", "TAB", "ENTER", "TAB", "ENTER"],
+            "options, Share my card, confirm"
+        );
+        assert_eq!(s.focus(), "share-confirm");
+    }
+
+    /// A sheet that offers Open my card in place of the confirm (a card
+    /// with no name or no key) fails the step, and presses no confirm.
+    #[test]
+    fn a_sheet_with_no_confirm_fails_the_share() {
+        let (_dir, mut s) = scripted(&[
+            (0, "focus=composer"),
+            (1, "focus=more-options"),
+            (2, "focus=share-card"),
+            (3, "focus=share-cancel"),
+            (4, "focus=share-open-card"),
+        ]);
+        let step = s.share_card(Duration::from_millis(200));
+        assert_eq!(step.get(keys::RESULT), Some(&json!(keys::FAIL)), "{step:?}");
+    }
+
+    /// A new conversation is opened from the first contact's first
+    /// route, by Contacts in the app's menu, and is done on the
+    /// `page=conversation` line. Without that line the step fails.
+    #[test]
+    fn a_conversation_is_started_from_a_contacts_route_and_done_on_its_page() {
+        let trace = |with_page: bool| {
+            let mut t = vec![
+                (0, "focus=conversations-heading"),
+                (1, "focus=app-options"),
+                (2, "focus=app-join"),
+                (3, "focus=app-trust"),
+                (4, "focus=app-peers"),
+                (5, "focus=app-contacts"),
+                (6, "page=cards"),
+                (6, "focus=cards-title"),
+                (7, "focus=contact:3"),
+                (8, "focus=close-cards"),
+                (9, "focus=route-open:4"),
+            ];
+            if with_page {
+                t.push((10, "page=conversation"));
+            }
+            t
+        };
+        let (dir, mut s) = scripted(&trace(true));
+        let step = s.start_conversation_with_contact(Duration::from_millis(200));
+        assert_eq!(step.get(keys::RESULT), Some(&json!(keys::PASS)), "{step:?}");
+        assert_eq!(
+            inputs(&dir),
+            [
+                "TAB", "ENTER", "TAB", "TAB", "TAB", "ENTER", "TAB", "ENTER", "TAB", "ENTER"
+            ]
+        );
+        let (_dir, mut s) = scripted(&trace(false));
+        let step = s.start_conversation_with_contact(Duration::from_millis(200));
+        assert_eq!(step.get(keys::RESULT), Some(&json!(keys::FAIL)), "{step:?}");
+    }
+
+    /// A message is typed into the composer before Send is looked for,
+    /// and a text the keys cannot type is refused with nothing sent.
+    /// Mutation: `send_message` pressing Send before typing -- the
+    /// sequence assert fails.
+    #[test]
+    fn a_message_is_typed_into_the_composer_and_then_sent() {
+        let (dir, mut s) = scripted(&[
+            (0, "focus=conversation-title"),
+            (1, "focus=composer"),
+            (2, "focus=send"),
+        ]);
+        let step = s.send_message("hello-1", Duration::from_millis(200));
+        assert_eq!(step.get(keys::RESULT), Some(&json!(keys::PASS)), "{step:?}");
+        assert_eq!(
+            inputs(&dir),
+            ["TAB", "text hello-1", "TAB", "ENTER"],
+            "the text in the composer, then Send"
+        );
+        for refused in ["Hello", "two words", ""] {
+            let (dir, mut s) = scripted(&[(0, "focus=composer")]);
+            let step = s.send_message(refused, Duration::from_millis(200));
+            assert_eq!(
+                step.get(keys::RESULT),
+                Some(&json!(keys::FAIL)),
+                "{refused:?}"
+            );
+            assert!(calls(&dir).is_empty(), "{refused:?} sent something");
+        }
+    }
+
+    /// The handles of one kind of control are read off a TAB cycle by
+    /// their prefix, each once. Mutation: matching a prefix without its
+    /// colon -- `contact-delete` would be a handle, and the assert fails.
+    #[test]
+    fn the_handles_of_a_kind_are_read_off_a_cycle_by_prefix() {
+        let cycle = "close-cards contact:3 contact:9 contact-delete contact:3 row-menu:1";
+        assert_eq!(
+            handles_in(cycle, "contact:"),
+            ["3", "9"].map(str::to_owned).into()
+        );
+        assert_eq!(
+            handles_in(cycle, "remove:"),
+            std::collections::BTreeSet::new()
+        );
     }
 }
