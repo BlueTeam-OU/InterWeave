@@ -1035,8 +1035,14 @@ fn a_channel_posts_cancel_snackbar_names_the_channel_never_the_peer() {
     model.cancelled(RowId::from_stored(1), true);
     open(&mut view, &mut model, &ConversationKey::Channel(channel));
     let said = view.window().get_snack_text();
-    assert_eq!(said.as_str(), "Sending canceled, may have reached the channel");
-    assert_eq!(said.as_str(), text(UiText::ConfirmSendingCanceledMayHaveReachedChannel));
+    assert_eq!(
+        said.as_str(),
+        "Sending canceled, may have reached the channel"
+    );
+    assert_eq!(
+        said.as_str(),
+        text(UiText::ConfirmSendingCanceledMayHaveReachedChannel)
+    );
     assert!(!said.contains("the peer"));
 }
 
