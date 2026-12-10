@@ -387,7 +387,7 @@ fn speaking_as(
 /// profile holds two or more identities, naming none of them, before the
 /// lock, the store or any socket. "Held" is [`startup::held`], the list
 /// `--endpoint` resolves within, so the two never disagree
-/// (`tests::a_verb_acting_as_one_identity_naming_none_is_refused_with_two_held`).
+/// (`tests::endpoint_resolves_within_the_held_list_the_refusal_counts`).
 /// A verb that does not act as one -- the `identities` verbs, `identity
 /// show`, `store` and `peers` -- is not asked.
 ///
@@ -1157,6 +1157,43 @@ mod tests {
             if *acts {
                 super::names_its_identity(&profile, verb, Some(&named)).expect("named");
             }
+        }
+    }
+
+    /// `--endpoint` resolves within `startup::held`, the list
+    /// `names_its_identity` counts: through `speaking_as`, the path a run
+    /// takes, every identity `held` lists, by its alias and by its id, is
+    /// the one the run speaks as; a further human endpoint `config.yaml`
+    /// authors, which `held` lacks, is refused by alias and by id, as are
+    /// an alias and an id nothing names, the run's endpoints untouched.
+    /// Mutations: `startup::named` admitting any id `config.yaml` resolves
+    /// -- `second` is spoken as; admitting the first identity alone, the
+    /// overlay's skipped -- `added` is refused; admitting any id
+    /// `config.yaml` does not know -- `nobody`'s id is spoken as.
+    #[test]
+    fn endpoint_resolves_within_the_held_list_the_refusal_counts() {
+        use interweave_test_support::endpoint_keys::endpoint_id;
+        let (_dir, profile) = super::startup::tests::resolved(&["second"]);
+        super::startup::tests::add_identity(&profile, "added");
+        let held = super::startup::held(&profile).expect("held");
+        assert_eq!(held, [endpoint_id("human"), endpoint_id("added")]);
+        let verb = super::cli::Verb::Status;
+        let selector = |text: &str| super::EndpointSelector::parse(text).expect("a selector");
+        for (alias, id) in ["human", "added"].into_iter().zip(&held) {
+            for text in [alias, id.as_str()] {
+                let mut run = profile.clone();
+                super::speaking_as(&mut run, &verb, Some(&selector(text))).expect(text);
+                assert_eq!(run.endpoints, std::slice::from_ref(id), "{text}");
+            }
+        }
+        let (second, nobody) = (endpoint_id("second"), endpoint_id("nobody"));
+        for text in ["second", second.as_str(), "nobody", nobody.as_str()] {
+            let mut run = profile.clone();
+            match super::speaking_as(&mut run, &verb, Some(&selector(text))) {
+                Err(super::Failure::Refused(_)) => {}
+                other => panic!("{text}: refused: {other:?}"),
+            }
+            assert_eq!(run.endpoints, profile.endpoints, "{text}: untouched");
         }
     }
 
