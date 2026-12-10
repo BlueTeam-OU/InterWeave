@@ -683,3 +683,180 @@ async fn a_draining_runtime_refuses_new_queries_and_settles_them() {
     .await;
     a.shutdown().await.expect("stops");
 }
+
+/// Wait until `runtime`'s gate has recorded `denial` under
+/// `DialOrigin::KademliaQuery` at least once more than `before`,
+/// draining its events meanwhile (an undrained runtime stops polling its
+/// Swarm and the walk never dials).
+async fn wait_for_kad_refusal(runtime: &mut SwarmRuntime, denial: DialDenial, before: u64) {
+    let deadline = tokio::time::Instant::now() + PATIENCE;
+    loop {
+        let refusals = runtime.dial_refusals();
+        let now = refusals
+            .counts()
+            .get(&(Some(DialOrigin::KademliaQuery), Some(denial)))
+            .copied()
+            .unwrap_or(0);
+        if now > before {
+            return;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "no walk dial was refused as {denial:?}: {:?}",
+            refusals.recent()
+        );
+        let _ = tokio::time::timeout(Duration::from_millis(100), runtime.next_event()).await;
+    }
+}
+
+/// SPIKE-003 F8 against production: a walk's dial that ESTABLISHES keeps
+/// the connection slot its ticket reserved, so `max_connections` binds
+/// the next behaviour dial, and the slot comes back when that connection
+/// closes.
+///
+/// The asker is capped at two connections and runs Kademlia in CLIENT
+/// mode, so no node routes it and nobody's walk dials it: every
+/// connection it holds is one it made. It holds the hub (a command dial)
+/// and then t1 (the walk's dial); the hub then learns t2, and the next
+/// walk's dial to t2 must be refused as `ConnectionLimitReached` under
+/// `KademliaQuery`. A settlement that released the slot when the walk's
+/// dial established -- the cleanup that reads as obvious -- admits it.
+/// The control: once t1 is gone, the very same walk reaches t2, so the
+/// refusal was the ceiling and nothing about t2.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one scenario over real sockets; its length is its steps"
+)]
+async fn a_walks_established_dial_holds_its_connection_slot_until_it_closes() {
+    let ip = interweave_test_support::net::require_private_interface_v4();
+    let network = "kad-ceiling";
+    let hub_id = ProfileIdentity::generate();
+    let t1_id = ProfileIdentity::generate();
+    let t2_id = ProfileIdentity::generate();
+    let asker_id = ProfileIdentity::generate();
+    let hub_peer = hub_id.transport_identity().expect("peer id");
+    let t1_peer = t1_id.transport_identity().expect("peer id");
+    let t2_peer = t2_id.transport_identity().expect("peer id");
+    let asker_peer = asker_id.transport_identity().expect("peer id");
+
+    let mut hub = SwarmRuntime::start(
+        &hub_id,
+        config(network, KademliaMode::Server),
+        trusting(&[&t1_peer, &t2_peer, &asker_peer]),
+    )
+    .expect("hub");
+    let mut t1 = SwarmRuntime::start(
+        &t1_id,
+        config(network, KademliaMode::Server),
+        trusting(&[&hub_peer, &asker_peer]),
+    )
+    .expect("t1");
+    let mut t2 = SwarmRuntime::start(
+        &t2_id,
+        config(network, KademliaMode::Server),
+        trusting(&[&hub_peer, &asker_peer]),
+    )
+    .expect("t2");
+    let mut asker = SwarmRuntime::start(
+        &asker_id,
+        SubstrateConfig {
+            max_connections: 2,
+            // Longer than the test: an idle close of t1 would free the
+            // slot and the refusal below would never come.
+            idle_timeout: Duration::from_secs(600),
+            ..config(network, KademliaMode::Client)
+        },
+        trusting(&[&hub_peer, &t1_peer, &t2_peer]),
+    )
+    .expect("asker");
+
+    let hub_addr = listening(&mut hub, ip).await;
+    let _ = listening(&mut t1, ip).await;
+    let _ = listening(&mut t2, ip).await;
+    let _ = listening(&mut asker, ip).await;
+
+    // The hub knows t1 only.
+    t1.dial(hub_peer.clone(), hub_addr.clone())
+        .await
+        .expect("delivered")
+        .expect("admitted");
+    wait_for(&mut hub, "t1 routed at the hub", |e| routed(e, &t1_peer)).await;
+    asker
+        .dial(hub_peer.clone(), hub_addr.clone())
+        .await
+        .expect("delivered")
+        .expect("admitted");
+    wait_for(&mut asker, "the hub routed at the asker", |e| {
+        routed(e, &hub_peer)
+    })
+    .await;
+
+    // SLOT TWO, taken by a BEHAVIOUR dial: the walk reaches t1.
+    explore(&mut asker).await;
+    wait_for(
+        &mut asker,
+        "the walk's dial to t1",
+        |e| matches!(e, SwarmEvent::Connected { peer, .. } if *peer == t1_peer),
+    )
+    .await;
+
+    // The hub learns t2; the asker's next walk is told of it and dials.
+    t2.dial(hub_peer.clone(), hub_addr)
+        .await
+        .expect("delivered")
+        .expect("admitted");
+    wait_for(&mut hub, "t2 routed at the hub", |e| routed(e, &t2_peer)).await;
+    let before = asker
+        .dial_refusals()
+        .counts()
+        .get(&(
+            Some(DialOrigin::KademliaQuery),
+            Some(DialDenial::ConnectionLimitReached),
+        ))
+        .copied()
+        .unwrap_or(0);
+    asker
+        .kademlia(KademliaCommand::StartQuery {
+            handle: QueryHandle::commanded(2),
+            class: QueryClass::Exploration,
+            key: interweave_kademlia_control_api::LookupKey::KeySpacePoint { point: [0x43; 32] },
+        })
+        .await
+        .expect("command delivered");
+    // The walk's dial to t2 meets the ceiling the t1 dial holds.
+    wait_for_kad_refusal(&mut asker, DialDenial::ConnectionLimitReached, before).await;
+    assert_quiet(
+        &mut asker,
+        "no connection to t2 while two are held",
+        |e| matches!(e, SwarmEvent::Connected { peer, .. } if *peer == t2_peer),
+    )
+    .await;
+
+    // THE CONTROL: t1 goes, its slot comes back, the same walk reaches t2.
+    t1.shutdown().await.expect("stops");
+    wait_for(
+        &mut asker,
+        "t1's connection to close",
+        |e| matches!(e, SwarmEvent::Disconnected { peer, .. } if *peer == t1_peer),
+    )
+    .await;
+    asker
+        .kademlia(KademliaCommand::StartQuery {
+            handle: QueryHandle::commanded(3),
+            class: QueryClass::Exploration,
+            key: interweave_kademlia_control_api::LookupKey::KeySpacePoint { point: [0x43; 32] },
+        })
+        .await
+        .expect("command delivered");
+    wait_for(
+        &mut asker,
+        "the walk's dial to t2 once a slot is free",
+        |e| matches!(e, SwarmEvent::Connected { peer, .. } if *peer == t2_peer),
+    )
+    .await;
+
+    hub.shutdown().await.expect("stops");
+    t2.shutdown().await.expect("stops");
+    asker.shutdown().await.expect("stops");
+}
