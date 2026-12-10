@@ -5,7 +5,7 @@ topic: "cold-read"
 description: how my English cold read is dispatched (Explore with model sonnet) and what it catches or misses when it has only the text and the rules
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-12-04"
+distilled_at: "2026-12-07"
 origin:
   - agent: "language-culture-en"
     host: "develop-qzapp"
@@ -14,6 +14,7 @@ origin:
 derived_from:
   - 0409334ed2ce1783
   - 33fd6696a758e715
+  - 6d3b1f4935d3fbef
   - 99b79e52cd5439ef
 ---
 
@@ -60,8 +61,11 @@ Related: [[solution-carried-2026-10-10]]
 
 2026-10-25 (j191): spans cut with `git diff -U1` gave the cold read half-sentences, and about half its findings were "this sentence is cut off". Give it whole paragraphs around each change (or the whole section), not diff context lines.
 Same day (j192): whole paragraphs worked — the cut-sentence findings went away, and what was left were real or outside the range.
+2026-12-04 (j515, #835): repeated with `git diff -U0 | grep '^+'`, so 6 of 12 findings were artefacts of lines joined across hunks. **Before dispatching, build the file from the edited document's paragraphs (for example `sed -n` on each changed paragraph's line range), never from any diff output.** The other 6 findings were real and changed the text.
 
 2026-11-05 (j245, design/2026-11-05-unlock-policy-pending.md, PR 572): on a spec with a state table, ask the cold read for "two places that seem to say different things about the same case". That class was its best: 4 of its 73 findings (K clear announcing "now in force", Other with no sentence vs A2, reason vs retry order, an unlisted state) became condition questions, and the author answered and changed all of them (7226471e0). Even with defined terms given, about 30 findings were still "undefined term" noise.
+
+2026-12-07 (j523): table rows cut out with grep lose the header, and the reader took §8's second column (the focus target) for an empty column, so it reported "the row names no focus target". **Give a table excerpt its header row.**
 
 *References: solution-carried-2026-10-10*
 

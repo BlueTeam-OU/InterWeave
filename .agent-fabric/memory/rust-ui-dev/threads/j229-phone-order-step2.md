@@ -5,7 +5,7 @@ topic: "j229-phone-order-step2"
 description: "j229 phone order 2026-11-08: CLOSED 2026-11-09 (step 2 done, step 6 run: 1 pass, 1 test defect queued as j240); read packages inside the lease before a run"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-11-17"
+distilled_at: "2026-12-07"
 origin:
   - agent: "rust-ui-dev-01"
     host: "develop-qzapp"
@@ -13,6 +13,7 @@ origin:
     working_copy: interweave
 derived_from:
   - a3898afffecf7c7a
+  - e8f8794aa7e049f4
 ---
 
 ## j229 phone order 2026-11-08: CLOSED 2026-11-09 (step 2 done, step 6 run: 1 pass, 1 test defect queued as j240); read packages inside the lease before a run
@@ -45,4 +46,4 @@ Related: [[j228-host-node-for-a17]] [[a40-own-adb-server]]
 
 *References: a40-own-adb-server, android-shell-build, j228-host-node-for-a17*
 
-*Observed 2026-11-09 (rust-ui-dev)*
+*Observed 2026-11-20 (rust-ui-dev)*

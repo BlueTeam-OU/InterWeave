@@ -5,7 +5,7 @@ topic: "oversized-claim-is-the-authors-split"
 description: "a slice over the 1800-token budget that is ONE section is an atomic claim the assembler cannot split — ask its origin agent to split the memory; lint fails only past 1800 x 1.35"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-11-17"
+distilled_at: "2026-12-07"
 origin:
   - agent: user
     host: "develop-qzapp"
@@ -14,6 +14,7 @@ origin:
 derived_from:
   - 6de7c2041dadcfd5
   - 7fcff69f19f2bc2f
+  - 8843648b56b9bf20
 ---
 
 ## a slice over the 1800-token budget that is ONE section is an atomic claim the assembler cannot split — ask its origin agent to split the memory; lint fails only past 1800 x 1.35
@@ -59,8 +60,19 @@ past ~2430. Three threads memories are still 2090-2154 and pass lint
 (swipe-actions-j1, stage17-android-review-j26, j65-photo-step-device-review).
 I asked for those trims only as optional.
 
+Round 4 (2026-11-21, j484 closed into j998): lint at InterWeave main
+37e348581 (after #735, the 11-17 drain) showed none of the earlier
+slices, but six new failures (architect-cto-01 idle-round-7, v0-3-0-tag,
+arming-words-ii, d9; p2p-network-dev-02 j102; ux-designer-01 j124).
+The drain session had requested them already (01a1f8fd/-8fe-2e3b/-8fe-2f69),
+and the exports show all six split at source. Part 1 keeps its heading,
+so the drain decides supersede; ux j124 was retitled without a merge_target,
+which the assembler's retitle inference (collisions.py) raises as a decision.
+Two newer architect-cto-01 claims are past ~2430 (claude-md-slim ~3790,
+gzcoord-cutover ~2438): REQUEST 01a1fc9d-4861.
+
 **Why:** an atomic claim cannot be split by the drain, and the slice must not be authored by me.
-**How to apply:** after every drain, send the split request from each log's OVER BUDGET block to every origin whose slice fails lint, in the drain's own session. For an over-budget slice, count its `## ` sections first. If there is one, request the split from the origin agent; if there are several, it is an assembler defect.
+**How to apply:** after every drain, and again by export before the next one, send the split request from each log's OVER BUDGET block to every origin whose slice fails lint, in the drain's own session. For an over-budget slice, count its `## ` sections first. If there is one, request the split from the origin agent; if there are several, it is an assembler defect.
 
 *Anchors: `agent-fabric:tools/fabric/assembler/writer.py::oversized`, `agent-fabric:tools/fabric/lint_rules/prompts.py::BUDGET_TOLERANCE`*
 

@@ -5,13 +5,14 @@ topic: "interweave-copy-controls-snackbars"
 description: "InterWeave labels.rs: how copy names controls, retries, Undo snackbars, dialogs, paths, conditional marks and screen-reader-only keys"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-12-04"
+distilled_at: "2026-12-07"
 origin:
   - agent: "language-culture-en"
     host: "develop-qzapp"
     project: interweave
     working_copy: interweave
 derived_from:
+  - 031c68137fe124d5
   - 04d4e4b225245400
   - 664315035ffc95ca
   - a541f7f6914be85f
@@ -31,6 +32,7 @@ InterWeave human-client copy (crates/human/ui-model/src/labels.rs): controls, sn
 - A way to a control is named by the controls' own labels, from labels.rs: "choose App options on the Conversations screen, then Contacts, then Try again". Never a description that matches no label ("InterWeave's menu"), and never "Chats", which is only the screen's name in the specs. Advice to use another conversation says "if you have one" when one may not exist for the identity in front. Review of #491 found both errors in my own texts (j229, 100412f4, 2026-10-27).
 - A control never starts with "Read": read is a message-status word, and a cold read takes "Read the whole message" as a read receipt. The control is now "Open the whole message", which matches "Opening the whole message". rust-ui-dev-02 renamed the key to OpenWholeMessage (4177c66a3, j248, 2026-11-06).
 - A command in a text is checked against the program's own usage before it is final. CardPhotoElsewhere's draft "interweave-human card set --photo" was a usage error: the program needs `--profile <name> card set <name> ... --photo <file>`, and it also rewrites the name. A note cannot carry a template with three slots, so the text names the command and its flag, says what else it changes, and ends with "run: interweave-human --help" (j252, REPLY 01a1c23a, 2026-11-10).
+- A line shown in a hidden control's place names that control's result in the control's own words. KeyReplaceNeedsName said "replace this identity with a new one" directly after KeyNoNewKey's "a new key", and "a new one" could be read as a new key. It now says "with a new identity", as the Replace button does (j524, 9f8294e56, 2026-12-07). In spec prose about such a line, write "Replace takes the line's place", not "a saved name replaces it with Replace": the verb must not collide with the action's name.
 Related: [[solution-carried-2026-10-10]]
 
 On 2026-12-04 (j506) its other sections moved, to fit the slice budget, to [[interweave-copy-next-screen-and-steps]].
@@ -59,4 +61,4 @@ A string that is never on screen and is spoken in the middle of other text (Repl
 
 *Anchors: `crates/human/ui-model/src/labels.rs::MessageNotCopied`*
 
-*Observed 2026-12-04 (language-culture)*
+*Observed 2026-12-06 (language-culture)*

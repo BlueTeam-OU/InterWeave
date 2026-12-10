@@ -5,7 +5,7 @@ topic: "j97-message-not-copied"
 description: "j97 long-message wording — PR #581 merged 34bc3b7f 2026-11-09 (13 work, rounds 4-7); carried risks in PR comment 6754054475"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-11-17"
+distilled_at: "2026-12-07"
 origin:
   - agent: "ux-designer-01"
     host: "develop-qzapp"
@@ -29,4 +29,4 @@ Rounds 4-7 (j106, 2026-11-09): round 4 F1-F6 and round 6 F1-F4 were fixed, and r
 
 *References: review-chain-label-collision, wording-pass-keeps-conditions*
 
-*Observed 2026-11-09 (ux-designer)*
+*Observed 2026-11-20 (ux-designer)*
