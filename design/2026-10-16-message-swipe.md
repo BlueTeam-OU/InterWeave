@@ -564,7 +564,7 @@ Every swipe is a shortcut. Nothing is reachable only by a gesture.
   | Sending, runtime unavailable | Still sending, started {age}. Last attempt: the transport daemon (the network service) was not available | stands | — |
   | Unconfirmed, no problem | May have reached the peer. Still sending, started {age} | May have reached the channel. Still sending, started {age} | `UiText::WaitingMaybeChannel` |
   | Unconfirmed, Busy | May have reached the peer. Still sending, started {age}. Last attempt: the network or the peer was busy | May have reached the channel. Still sending, started {age}. Last attempt: the network was busy | `UiText::WaitingMaybeBusyChannel` |
-  | Unconfirmed, runtime unavailable | May have reached the peer. Still sending, started {age}. Last attempt: the transport daemon (the network service) was not available | May have reached the channel. Still sending, started {age}. Last attempt: the transport daemon (the network service) was not available | `HostText::WaitingMaybeUnavailableChannel`, both hosts |
+  | Unconfirmed, runtime unavailable | May have reached the peer. Still sending, started {age}. Last attempt: the transport daemon (the network service) was not available | daemon host: May have reached the channel. Still sending, started {age}. Last attempt: the transport daemon was not available; embedded host: May have reached the channel. Still sending, started {age}. Last attempt: the network service was not available | `HostText::WaitingMaybeUnavailableChannel`, both hosts |
 
   A post must never show "the peer". If the build ever hands a post
   the no-path or no-route problem, the post shows the channel form of
