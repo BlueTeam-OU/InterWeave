@@ -32,9 +32,9 @@ use crate::channels::store_as;
 use crate::common::{Home, human};
 use crate::display;
 use crate::identities_two::{
-    chat_row, contact_row, contact_under, count_under, say, until_store, up, world_with_b,
+    chat_row, contact_row, contact_under, count_under, plain, say, until_store, up, world_with_b,
 };
-use crate::removing::{button, named, press};
+use crate::removing::{button, named, open_row, press};
 use crate::world::{Peer, World, app_conn, envelope, wall_ms};
 
 /// A's own card's name: a word no label of the window holds, so its
@@ -63,6 +63,22 @@ fn own_card(home: &Home, identity: &EndpointId, name: &str, photo: Option<Vec<u8
             wall_ms(),
         )
         .expect("the own card");
+}
+
+/// A small JPEG, as the card editor's photo step leaves one.
+fn jpeg() -> Vec<u8> {
+    let mut bytes = Vec::new();
+    image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(
+        32,
+        32,
+        image::Rgb([200, 40, 40]),
+    ))
+    .write_to(
+        &mut std::io::Cursor::new(&mut bytes),
+        image::ImageFormat::Jpeg,
+    )
+    .expect("a JPEG");
+    bytes
 }
 
 /// [`world_with_b`], B trusting the other daemon's peer, each identity's
@@ -576,6 +592,141 @@ async fn a_card_to_b_on_a_route_only_a_holds_creates_bs_contact_and_leaves_as() 
         a_before,
         "A's contact and its route as they were"
     );
+    assert!(client.running(), "{}", client.report());
+    assert!(client.terminate().success(), "{}", client.log());
+}
+
+/// Whether an element says A's name, as its name or its description.
+fn says_a(e: &Element) -> bool {
+    plain(&e.name).contains(A_NAME) || plain(&e.description).contains(A_NAME)
+}
+
+/// The own card page's photo circle, an image named by whether it holds
+/// a photo (`CardPhotoLabel`) or not (`CardPhotoNone`).
+fn photo_circle(label: UiText) -> impl Fn(&Element) -> bool {
+    move |e: &Element| e.role == "image" && e.name == text(label)
+}
+
+/// The own card page of the identity in front, named `name` on Your
+/// identities, opened and read: its name field holds `name`, its photo
+/// circle is `circle`, and, when `bare`, nothing in the window says A's
+/// name and no photo circle shows a photo. Then back to the conversations.
+async fn own_card_page_shows(
+    window: &Window<'_>,
+    name: &'static str,
+    circle: UiText,
+    bare: bool,
+    log: &dyn Fn() -> String,
+) {
+    open_row(window, name, log).await;
+    window
+        .until("the page's photo circle", photo_circle(circle), log)
+        .await;
+    let field = window
+        .until(
+            "the name field",
+            |e: &Element| e.role == "entry" && e.name == text(UiText::CardName),
+            log,
+        )
+        .await;
+    assert_eq!(window.text_of(&field).await, name, "the field holds {name}");
+    if bare {
+        let tree = window.read().await;
+        assert!(
+            !tree.iter().any(says_a) && !tree.iter().any(photo_circle(UiText::CardPhotoLabel)),
+            "B's card page: nothing of A's name or photo\n{}\n{}",
+            describe(&tree),
+            log()
+        );
+    }
+    press(
+        window,
+        "the page's back arrow",
+        button(text(UiText::BackToIdentities)),
+        log,
+    )
+    .await;
+    press(
+        window,
+        "Your identities' back arrow",
+        button(text(UiText::BackToConversations)),
+        log,
+    )
+    .await;
+}
+
+/// The share sheet of the conversation with the peer, B in front, opened
+/// and read: it shows B's name as what goes, and nothing in the window
+/// says A's name or that a photo goes. Then Cancel.
+async fn share_sheet_shows_b(window: &Window<'_>, short: &str, log: &dyn Fn() -> String) {
+    press(window, "B's conversation", chat_row(short.to_owned()), log).await;
+    open_share_sheet(window, log).await;
+    window
+        .until(
+            "B's name as what goes",
+            |e: &Element| plain(&e.name) == B_NAME,
+            log,
+        )
+        .await;
+    let tree = window.read().await;
+    assert!(
+        !tree.iter().any(says_a) && !tree.iter().any(named(text(UiText::ShareCardWithPhoto))),
+        "B's share sheet: nothing of A's name or photo\n{}\n{}",
+        describe(&tree),
+        log()
+    );
+    press(
+        window,
+        "the sheet's Cancel",
+        button(text(UiText::Cancel)),
+        log,
+    )
+    .await;
+}
+
+/// Stage 22 gate (b) 3: A's card is Ottavia with a photo, B's is Bea
+/// without one. In front of B, B's own card page holds Bea, its photo
+/// circle says no photo and nothing in the window says Ottavia or shows a
+/// photo; B's share sheet in its conversation with the peer shows Bea as
+/// what goes, and neither Ottavia nor `ShareCardWithPhoto`. Switched to
+/// A, A's own card page holds Ottavia and its circle shows the photo --
+/// the control that the window draws A's name and photo where they are
+/// A's -- and switched back to B, B's page and sheet read as before.
+/// Mutation: the identity view built from the first identity's own card
+/// whatever identity it is for -- B's page holds Ottavia.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn bs_card_page_and_share_sheet_never_show_as_name_or_photo_across_a_switch() {
+    let _focus = display::exclusive().await;
+    let (world, b) = world_named(Some(jpeg())).await;
+    let bus = Bus::connect().await;
+    let (mut client, window) = up(&world, &bus, &b).await;
+    let log = || format!("{}\n{}", client.log(), world.logs());
+    let mut peer = Peer::new(&world.b);
+    peer.deliver(
+        &world.a_peer,
+        Some(b.clone()),
+        &envelope(0xd1, "hello"),
+        || world.logs(),
+    )
+    .await;
+    until_store(
+        "the peer's message committed under B",
+        || count_under(&world.a, "unread_inbound", &b) == 1,
+        &log,
+    )
+    .await;
+    let short = short_peer(world.b_peer.as_str());
+
+    switch(&window, A_NAME, B_NAME, &log).await;
+    own_card_page_shows(&window, B_NAME, UiText::CardPhotoNone, true, &log).await;
+    share_sheet_shows_b(&window, &short, &log).await;
+
+    switch(&window, B_NAME, A_NAME, &log).await;
+    own_card_page_shows(&window, A_NAME, UiText::CardPhotoLabel, false, &log).await;
+
+    switch(&window, A_NAME, B_NAME, &log).await;
+    own_card_page_shows(&window, B_NAME, UiText::CardPhotoNone, true, &log).await;
+    share_sheet_shows_b(&window, &short, &log).await;
     assert!(client.running(), "{}", client.report());
     assert!(client.terminate().success(), "{}", client.log());
 }
