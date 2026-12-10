@@ -98,3 +98,18 @@ record.
   gate is in the process, so a kill ends it. The native entry and both
   lines are the debug library's alone; `verifyReleaseNative` fails a
   release library that carries either.
+- **Seed contacts, or forget them, at the next start**
+  (`adb shell am broadcast -a org.interweave.human.debug.SEED_CONTACTS -p org.interweave.human --es contacts 'Ada=<peer>,<peer>;Cee=<peer>'`,
+  or `.FORGET_CONTACTS` with `--es contacts 'Ada;Cee'`, then `.RESTART`):
+  the next start's store open writes the contacts named, each route
+  under the identity the store opens as -- the first accepted as the
+  contact, each further one accepted under `<name> carrier` and moved
+  in -- or deletes the contacts named, a name ending in `*` standing
+  for every name it begins (a bare `*` is refused). These are the
+  person's real contacts in the real store, which the Keystore keeps
+  from adb, so a device case (android-e2e `contact_routes.rs`) gives
+  its contacts names no person would and forgets them by that start
+  before and after. `logcat -s interweave` shows `contacts hook:`
+  lines naming counts only. The native entries and the lines are the
+  debug library's alone; `verifyReleaseNative` fails a release library
+  that carries `contacts hook: `.
