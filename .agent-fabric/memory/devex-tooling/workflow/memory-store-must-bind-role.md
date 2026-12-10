@@ -20,9 +20,9 @@ derived_from:
 A Claude memory lands in the store of the cwd's working copy, and the
 drain admits it only if that project's `.agent-fabric/taxonomy.json`
 binds the role. The 2026-11-17 drain (fabric-coordinator's j689) refused
-five of mine: two fabric memories written from an agent-fabric-gateway
-copy (taxonomy: architect-cto, fabric-coordinator, rust-services-dev)
-and three from gzapp.decks (brand-comms only). Re-filed in j342: four
+five of mine: two fabric memories written from a sibling
+project's copy (taxonomy: architect-cto, fabric-coordinator, rust-services-dev)
+and three from another sibling project (brand-comms only). Re-filed in j342: four
 moved to the agent-fabric store, one (brand-comms's release.py) dropped.
 
 **Why:** a supply job in another role's project tempts writing the

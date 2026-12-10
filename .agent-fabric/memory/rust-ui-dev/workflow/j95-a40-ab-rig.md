@@ -17,7 +17,7 @@ derived_from:
 
 ## How to run an interleaved A/B of APK builds on the A40 with long_message.rs, a Back-during-opening run with screen recording, and the Pixel with the owner's profile kept
 
-The scripts are in a session scratch path. Built in 2026-11-12 for #643.
+The scripts are in the session's j95-review scratch directory (outside the repository). Built in 2026-11-12 for #643.
 
 **Arms.** `build-arms.sh` builds each arm from one source with its
 constants patched. They are debug APKs with

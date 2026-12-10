@@ -39,7 +39,11 @@ What was asked, and why that piece:
 Rulings from the round:
 - A new CLI verb `interweave-human peers state [--json]` for rust-ui-dev-02's G8, leaving `peers --json`'s
   address rows untouched: I grepped the fleet's control plane and found no reader of the old output, but a
-  new verb cannot break one I missed.
+  new verb cannot break one I missed. Its shape (2026-10-28, REPLY 01a182c2-97ff): `{peer, connected,
+  last_seen_ms}`, null plus `"last_seen": "unreported"` below IPC 2.12.
+- Open then (2026-10-30 ~05:40Z, p2p-network-dev-02's INFO 01a18b52-8769): Pixel released, route_hold 4/4 and
+  paths 2/2 on the device at aec72790; run record #511 (1 work, no review yet): give the arming word once its
+  review is posted clean; they had not asked.
 
 Decisions I owed from it then (check before citing as open): the step-up MFA mechanism for gzapp (publish
 stays off until it exists); ADR-078's rider-side call sign once its PR's files were free; the

@@ -2,7 +2,7 @@
 role: "ux-designer"
 class: threads
 topic: "keypad-live-resize-keeps-letter"
-description: "Identity keypad: a live switch across 340 px keeps the focused letter, as a recreation does (decided 2026-11-26, REPLY 01a2151f); spec text owed"
+description: "Identity keypad: a live switch across 340 px keeps the focused letter, as a recreation does (decided 2026-11-26, REPLY 01a2151f); spec text written on PR #766, commit a4958922b (acceptance 14 gains the host-test run)"
 tier: 2
 knowledge_scope: full
 distilled_at: "2026-12-07"
@@ -15,7 +15,7 @@ derived_from:
   - 919bbcaefc29e7a4
 ---
 
-## Identity keypad: a live switch across 340 px keeps the focused letter, as a recreation does (decided 2026-11-26, REPLY 01a2151f); spec text owed
+## Identity keypad: a live switch across 340 px keeps the focused letter, as a recreation does (decided 2026-11-26, REPLY 01a2151f); spec text written on PR #766, commit a4958922b (acceptance 14 gains the host-test run)
 
 rust-ui-dev-01 Q 01a2151e: on main, a live resize across 340 px (QWERTY <-> alphabetical sevens) on R2/C3 keeps focus by
 place (b -> w); #764 keeps the letter on a recreation. Decided (REPLY 01a2151f-0156): keep the letter live too; mode kept;

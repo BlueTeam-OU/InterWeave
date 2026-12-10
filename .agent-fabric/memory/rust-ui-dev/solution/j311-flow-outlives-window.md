@@ -2,7 +2,7 @@
 role: "rust-ui-dev"
 class: solution
 topic: "j311-flow-outlives-window"
-description: "j311 = PR #743 head 74d565d3 (5 work, 18 fix): 12 review rounds, clean but F6 (deferred to #738); arm needs architect-cto AUTHORIZES after j324/j320/main fold; Pixel D1-D7 owed"
+description: "j311 = PR #743 head 74d565d3 (5 work, 18 fix): 12 review rounds, clean but F6 (deferred to #738); DONE 2026-11-23, #743 merged f5058d2be (18 work, 27 fix, no AUTHORIZES needed); Pixel D1, D3-D7 still owed"
 tier: 2
 knowledge_scope: full
 distilled_at: "2026-12-07"
@@ -15,7 +15,7 @@ derived_from:
   - be91b8018a55ac68
 ---
 
-## j311 = PR #743 head 74d565d3 (5 work, 18 fix): 12 review rounds, clean but F6 (deferred to #738); arm needs architect-cto AUTHORIZES after j324/j320/main fold; Pixel D1-D7 owed
+## j311 = PR #743 head 74d565d3 (5 work, 18 fix): 12 review rounds, clean but F6 (deferred to #738); DONE 2026-11-23, #743 merged f5058d2be (18 work, 27 fix, no AUTHORIZES needed); Pixel D1, D3-D7 still owed
 
 j311: a recreation (language change; `locale` is not in configChanges) while an identity flow shows
 used to restart the flow from Welcome, because ONBOARDING is a thread-local of each Activity's

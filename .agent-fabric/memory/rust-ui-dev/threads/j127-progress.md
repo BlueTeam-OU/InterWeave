@@ -59,12 +59,6 @@ Related: [[j127-vectors-resign]], [[j127-old-idk1-reader-undertaking]].
   git grep -nE 'EndpointId::parse([^_a-z]|$)'. Offered a damaged-row test after the PR opens.
   Still owed: j136 (write-refusal hook), j139 (Q-loose), j140 (Q-bound); retired-label vector vs existing "Human" vector;
   KeyNewerVersion etc done. Next job: j125 via fabric-fresh --job j125.
-- 2026-11-23 ~22:00Z: p2p FOLDED cf88710ed into j185 as e876e4f7e (REPLY 01a20a43-284d). j127 DELIVERED. Sub-jobs
-  j132-j138, j134, j141, j142 closed. p2p then found 3 point-free `.map(EndpointId::parse)` in store.rs (:2157 :2201
-  :2294); I ruled parse_derived, p2p commits it (REPLY 01a20a45-6692). Search pattern that catches every form:
-  git grep -nE 'EndpointId::parse([^_a-z]|$)'. Offered a damaged-row test after the PR opens.
-  Still owed: j136 (write-refusal hook), j139 (Q-loose), j140 (Q-bound); retired-label vector vs existing "Human" vector.
-  Next job: j125 via fabric-fresh --job j125.
 - j139 Q-loose DONE 2026-11-24: 7d74ee2f7 on for/p2p-network-dev-01/human-store (ff of j185 c4d903bb5): keys_dir_is_safe
   refuses mode & 0o077 as DirUnsafe (both key dirs; sealed() too); test a_loose_key_folder_is_unsafe_whatever_it_holds_until_private
   (mutant measured). REQUEST 01a20ad8-0f7b to p2p to fold (reply expected); REPLY 01a20ad8-1024 to ux-designer-01.

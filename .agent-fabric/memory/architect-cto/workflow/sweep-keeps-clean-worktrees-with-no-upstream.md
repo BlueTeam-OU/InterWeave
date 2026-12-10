@@ -21,7 +21,7 @@ derived_from:
 for a worktree whose branch has no upstream (or is only behind its
 upstream), even when the worktree is clean, its HEAD is an ancestor of
 origin/main and its job is done. Seen 2026-12-01 in the hygiene round
-(REQUEST 01a230be-bb51): four gzapp worktrees, 1.8 GB.
+(REQUEST 01a230be-bb51): four worktrees of a sibling project, 1.8 GB.
 
 **How to apply:** for each kept worktree check `git status --porcelain`
 is empty and `git merge-base --is-ancestor HEAD origin/main`, and that

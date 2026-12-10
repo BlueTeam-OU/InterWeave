@@ -18,7 +18,7 @@ derived_from:
 ## fabric-branches --sweep deletes a running review's pinned fabric-review/ worktree; don't sweep while a review dispatch is in flight
 
 On 2026-10-20 `fabric-branches --sweep`, run during the disk clean-up, removed
-`a session scratch path` while the round-1 review of #327
+the pinned review worktree `fabric-review/interweave-b964293c5866` under the session scratch root while the round-1 review of #327
 was still reading it. The sweep treated it as a pushed worktree. I recreated it at the same
 commit with `git worktree add --detach <path> <sha>` within a minute, and the review's
 report was unaffected. Reported to fabric-coordinator in REPLY 01a15af5-db14 (their tool).

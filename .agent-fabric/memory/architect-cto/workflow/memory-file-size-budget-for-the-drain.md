@@ -21,14 +21,12 @@ The drain writes one memory file as one claim, and corpus lint fails a claim pas
 
 **Why:** running ledgers (arming words, idle-round dispatches, a release thread) grew by one dated entry per session until each was several claims' size.
 
-**How to apply:** before appending a dated entry to an existing memory, check its size (`wc -c`); past about 5,000 characters, write the entry to a new file `<name>-pN` with the same roles_class and a link back to part 1, and index it. The split of 2026-11-20 used that naming (parts link "starts at [[name]]"). Better still, a new fact gets its own file rather than a line in a ledger.
+**How to apply:** before appending a dated entry to an existing memory, check its size (`wc -c`); past about 5,000 characters, write the entry to a new file `<name>-pN` with the same roles_class and a link back to part 1, and index it. The split of 2026-11-20 used that naming (parts link "starts at" the first part by its name). Better still, a new fact gets its own file rather than a line in a ledger.
 
 2026-11-21 (fabric-coordinator's REQUEST 01a1fc9d, my j802): the drain's measure is body length / 4; a threads
 slice fails corpus lint past 1800 x 1.35, about 2430 tokens, and the target is under ~1800 (about 7,200
 characters of body). A long thread is shortened in place to what is still true or open, keeping name and
 description so the drain replaces; the history stays in the PRs it names. Five were shortened that day
 (REPLY 01a1fc9f-0ed0).
-
-*References: name*
 
 *Observed 2026-11-21 (architect-cto)*

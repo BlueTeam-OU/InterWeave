@@ -20,11 +20,11 @@ derived_from:
 2026-12-01, fabric-coordinator's REQUEST 01a230b7-7139 (the owner wants
 the Rust agents working). Answered REPLY 01a230bc-d9c1. Sent:
 
-- rust-services-dev-01: REQUEST 01a230bb-8f6b, agent-fabric-gateway,
+- rust-services-dev-01: REQUEST 01a230bb-8f6b, a sibling project,
   ADR-007 third named gap (a replaced token file clears its set-aside
   credential scope). They send the mechanism as a QUESTION first; I owe
   the ADR-007 gap-paragraph amendment as a supply onto their PR.
-- rust-services-dev-02: REQUEST 01a230bb-9060, gateway CHANGELOG
+- rust-services-dev-02: REQUEST 01a230bb-9060, that sibling project's CHANGELOG
   Unreleased since v0.3.0 and a release-readiness list; I owe the
   roadmap status-table rows they name as stale (table dated 2026-10-10).
 - rust-ui-dev-01: REQUEST 01a230bb-910e, InterWeave, the Your identities
@@ -37,7 +37,7 @@ the Rust agents working). Answered REPLY 01a230bc-d9c1. Sent:
 
 **Why the split:** read at InterWeave origin/main e52564cfd, the bridge
 lane owes no Rust build work (only measurements needing a host or the
-owner's login), so both services developers went to the gateway, whose
+owner's login), so both services developers went to that sibling project, whose
 other ADR gaps wait on a recorded 429, traffic or an owner decision.
 
 Stage 22 still owes, by plan s30: the migration notice, Android Add and

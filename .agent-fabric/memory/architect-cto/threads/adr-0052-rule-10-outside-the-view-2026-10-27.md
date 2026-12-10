@@ -49,7 +49,8 @@ off-local rule moves with it.
 **What the widened listen really admits (measured, corrected in the text):** a local network with no uplink
 was already in the view before the widening; the widening admits the LOCAL_NETWORK-without-INTERNET case, the
 phone's own hotspot, reported at target 37 only. A background network is never heard. The hotspot host's
-unshown address is the recorded limit.
+unshown address is the recorded limit. At 2026-10-27 06:00Z the measurements still to do were the no-uplink Wi-Fi
+row (since passed), the hotspot host (the recorded limit) and the A40; this record holds no A40 run.
 
 **Owner's side question, not rule 10's:** on mobile data alone nothing reachable was shown because relay
 reservations failed and no AutoNAT address was confirmed: a provisioning question.

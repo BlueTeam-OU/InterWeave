@@ -2,7 +2,7 @@
 role: "rust-ui-dev"
 class: threads
 topic: "j125-p1-handoff"
-description: "j125 P1 state at session switch 2026-11-21 — Slint views agent done on worktree-agent-a2e05dbecdcfc13f0, not yet on the j125 branch; what to do next"
+description: "j125 P1 state at session switch 2026-11-21 — Slint views agent done on worktree-agent-a2e05dbecdcfc13f0; its commits MERGED into the j125 branch (bb84c2313, pushed) the same day; what to do next"
 tier: 2
 knowledge_scope: full
 distilled_at: "2026-12-07"
@@ -15,7 +15,7 @@ derived_from:
   - dd29bc874b8aa919
 ---
 
-## j125 P1 state at session switch 2026-11-21 — Slint views agent done on worktree-agent-a2e05dbecdcfc13f0, not yet on the j125 branch; what to do next
+## j125 P1 state at session switch 2026-11-21 — Slint views agent done on worktree-agent-a2e05dbecdcfc13f0; its commits MERGED into the j125 branch (bb84c2313, pushed) the same day; what to do next
 
 UPDATE 2026-11-21 (later session): agent commits MERGED into the j125 branch (bb84c2313, pushed);
 clippy + ui-model/ui-slint/interweave-human-desktop tests green under with_display; agent worktree and

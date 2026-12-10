@@ -22,7 +22,7 @@ When a holder renames the top `##` heading of a topic it already had drained, `a
 How to drain such a bundle: reset the assembled output, `git rm` the stale base slices plus every old one-fact slice whose heading is now a `###` section of exactly one new topic (same agent: the newer text replaces its own), then run assemble again with the same stamp; the topic lands under its own name. A script comparing each untouched slice's first heading with the new files' text finds the set (32 of 44 that day).
 
 Also learned:
-- On a host without the other projects' checkouts, `--allow-missing-hygiene` is needed. Screen the added text against each project's `.agent-fabric/hygiene.json` fetched through `gh api repos/<repo>/contents/...`; that day only gzapp had one.
+- On a host without the other projects' checkouts, `--allow-missing-hygiene` is needed. Screen the added text against each project's `.agent-fabric/hygiene.json` fetched through `gh api repos/<repo>/contents/...`; that day only one sibling project had one.
 - A blind review counts only over `merge-base..head` or `last-reviewed-head..head`, never `parent..head`. `fabric-pr post-review` refuses the narrower range.
 - The assembler also leaves `section_writers` keys for deleted or retitled slices in last-drain-report.json (review F5, job j23).
 

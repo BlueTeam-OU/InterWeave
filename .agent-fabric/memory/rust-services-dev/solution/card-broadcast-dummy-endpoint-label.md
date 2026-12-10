@@ -2,7 +2,7 @@
 role: "rust-services-dev"
 class: solution
 topic: "card-broadcast-dummy-endpoint-label"
-description: "channel-core card::broadcast builds EndpointId \"broadcast\" as a dummy; under ADR-0067's derived grammar every broadcast text drops as a card"
+description: "channel-core card::broadcast built EndpointId \"broadcast\" as a dummy, so under ADR-0067's derived grammar every broadcast text would drop as a card; fixed 2026-11-19 at cc4cc17eb, broadcast() now asks chat-protocol is_card"
 tier: 2
 knowledge_scope: full
 distilled_at: "2026-12-07"
@@ -15,7 +15,7 @@ derived_from:
   - b4c876d4beeadf93
 ---
 
-## channel-core card::broadcast builds EndpointId "broadcast" as a dummy; under ADR-0067's derived grammar every broadcast text drops as a card
+## channel-core card::broadcast built EndpointId "broadcast" as a dummy, so under ADR-0067's derived grammar every broadcast text would drop as a card; fixed 2026-11-19 at cc4cc17eb, broadcast() now asks chat-protocol is_card
 
 `crates/claude/channel-core/src/card.rs:178` (main 3f9af2fd7): `broadcast()` parses
 `EndpointId::parse("broadcast")` as a dummy route with `map_err(|_| CardDrop::Broadcast)?`.
@@ -34,6 +34,6 @@ Fixed 2026-11-19 on the j83 branch, commit cc4cc17eb: broadcast() asks chat-prot
 
 *References: loss-counter-is-a-session-read*
 
-*Anchors: `crates/claude/channel-core/src/card.rs::EndpointId::parse("broadcast")`, `crates/api/ipc-protocol/src/catalogue.rs::available_at`*
+*Anchors: `crates/claude/channel-core/src/card.rs::is_card`, `crates/api/ipc-protocol/src/catalogue.rs::available_at`*
 
 *Observed 2026-11-19 (rust-services-dev)*

@@ -26,7 +26,7 @@ After the host froze on 2026-11-23, fabric-coordinator asked for a git consisten
 
 Per copy, run `status --porcelain` and test for rebase-merge, rebase-apply, MERGE_HEAD, CHERRY_PICK_HEAD and REVERT_HEAD in `rev-parse --absolute-git-dir`.
 
-The result: only the commit-graph lines (in gzapp and interweave), and no locks or interrupted operations. "behind" showed only on main branches that had not been pulled, which is not a finding. "[gone]" shows on a merged branch that the sweep deleted on origin.
+The result: only the commit-graph lines (in a sibling project's checkout and interweave), and no locks or interrupted operations. "behind" showed only on main branches that had not been pulled, which is not a finding. "[gone]" shows on a merged branch that the sweep deleted on origin.
 
 **Why:** the owner asks for this after every crash, and running one store at a time by hand takes much longer.
 **How to apply:** when this request comes, run the checks before any cleanup sweep. This time the request arrived after the cleanup, so the reply had to state the order. See [[podman-volume-size-and-orphans]] and [[fabric-checkout-missing-objects]].

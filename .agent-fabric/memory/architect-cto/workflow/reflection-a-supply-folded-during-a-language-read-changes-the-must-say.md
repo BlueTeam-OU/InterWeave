@@ -31,9 +31,8 @@ itself, and a review finds it.
 whether any unfolded for/ branch touches the same rows. Fold the supply
 first, apply the text on top, keep a row whose column changed marked
 *proposed*, and send the language role a REQUEST naming the changed
-column and the head. Related: [[j928-801-final-english-and-f10-2026-12-01]].
+column and the head. Related: j928-801-final-english-and-f10-2026-12-01 (not in this memory store).
 
-*References: j928-801-final-english-and-f10-2026-12-01*
 
 *Anchors: `design/2026-10-24-identity-key.md::KeyReplaceTrustFullRemove`*
 

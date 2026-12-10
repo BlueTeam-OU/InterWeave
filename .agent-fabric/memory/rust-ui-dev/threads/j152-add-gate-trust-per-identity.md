@@ -2,7 +2,7 @@
 role: "rust-ui-dev"
 class: threads
 topic: "j152-add-gate-trust-per-identity"
-description: "j152 (pending-add row + desktop add form) state 2026-11-26 — #766 merged, but Add gated on client trust per identity + first seed; QUESTION out"
+description: "j152 (pending-add row + desktop add form) state 2026-11-26 — #766 merged, but Add gated on client trust per identity + first seed; DONE 2026-11-30 (#781 #787 #795 #797 #800)"
 tier: 2
 knowledge_scope: full
 distilled_at: "2026-12-07"
@@ -15,7 +15,7 @@ derived_from:
   - b9188758534a4727
 ---
 
-## j152 (pending-add row + desktop add form) state 2026-11-26 — #766 merged, but Add gated on client trust per identity + first seed; QUESTION out
+## j152 (pending-add row + desktop add form) state 2026-11-26 — #766 merged, but Add gated on client trust per identity + first seed; DONE 2026-11-30 (#781 #787 #795 #797 #800)
 
 2026-11-26: j152's hold on #766 ended (#766, #767, #778 on main 4fa05c3ac). Pending-add rulings are in STATE.md l.45
 (bound 64, a write refused at the bound is tried once more after a settle, store discard deletes no key).

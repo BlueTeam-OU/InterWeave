@@ -25,7 +25,7 @@ origin/main, is HEAD itself on a push, so it compared an empty range and reporte
 Mutation trap: if the `^{commit}` peel is dropped, an absent full sha still exits 2, but later and with the message
 "no digest at base". So the self-test checks the "does not resolve" message, not only the exit code.
 
-**Why:** this is the same pattern as F1 on blueteam-accounting PR 2, where a guard reported OK over an empty range on push.
+**Why:** this is the same pattern as F1 on PR 2 of another project, where a guard reported OK over an empty range on push.
 **How to apply:** for any new range guard in a repository's CI, take the base from the event, and fail when that base does
 not resolve as a commit in the clone. Related: [[grep-q-pipefail-silent-pass]].
 

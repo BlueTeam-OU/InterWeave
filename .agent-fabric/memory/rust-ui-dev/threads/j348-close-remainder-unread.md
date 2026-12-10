@@ -2,7 +2,7 @@
 role: "rust-ui-dev"
 class: threads
 topic: "j348-close-remainder-unread"
-description: "j348 = PR #794 (2 work, b74a648e5): close commits its remainder unread, close_for_remove none; needs architect-cto AUTHORIZES to arm"
+description: "j348 = PR #794 (2 work, b74a648e5): close commits its remainder unread, close_for_remove none; armed on architect-cto AUTHORIZES 01a22404 and DONE 2026-11-28, #794 merged bbc9dcfeb"
 tier: 2
 knowledge_scope: full
 distilled_at: "2026-12-07"
@@ -15,7 +15,7 @@ derived_from:
   - b3fc293b9c24925c
 ---
 
-## j348 = PR #794 (2 work, b74a648e5): close commits its remainder unread, close_for_remove none; needs architect-cto AUTHORIZES to arm
+## j348 = PR #794 (2 work, b74a648e5): close commits its remainder unread, close_for_remove none; armed on architect-cto AUTHORIZES 01a22404 and DONE 2026-11-28, #794 merged bbc9dcfeb
 
 j348, taken 2026-11-28 (REPLY 01a22145 to architect-cto-01). #791 (p2p-network-dev-01, branch feat/j241-a-client-s-close-reads-only) makes DataSessionPort::close return Vec<SessionEvent>: what the queue held and had not pushed. The human client drops it: transport-client client.rs:1428 (failed join) and :1635 are `let _ = session.close().await;` on main.
 

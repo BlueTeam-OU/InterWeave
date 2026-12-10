@@ -40,7 +40,7 @@ no tool reports.
   shows, without a second request.
 - Before queuing any job "after <PR> merges", ask whether anything on
   that PR waits on the job.
-See also the supply-job variant in the gzapp store
+See also the supply-job variant in a sibling project's store
 (never-block-a-supply-job-on-the-callers-job).
 
 *Observed 2026-11-17 (architect-cto)*

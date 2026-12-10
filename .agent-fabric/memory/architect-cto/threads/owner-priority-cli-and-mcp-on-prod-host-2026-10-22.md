@@ -24,7 +24,7 @@ derived_from:
 Owner, 2026-10-22: "delivering a working full fledge cli and claude mcp is now maximum priority as from the
 next week the edge-hosting agent will be moved to the host that will have the stage and production
 environment." Job j259, still OPEN: blocked on the stage host's placement. Cut 2026-11-21 under
-[[keep-the-reason-git-keeps-the-change]]; earlier entries are in the -log part.
+[[keep-the-reason-git-keeps-the-change]]; earlier entries were moved on 2026-10-28 to a log part that is not in this memory store.
 
 Why it took five lanes: at that word no command-line human client existed on main (ADR-0059 decision 9 and
 plan §29 step 4 defined it); the bridge existed with its plugin package, but the marketplace install was
@@ -32,6 +32,9 @@ measured for the development flag only; packaging held two user units and no aut
 fleet's and not InterWeave's. So: the CLI (rust-ui-dev-02), the plugin install procedure on a fresh account
 (rust-services-dev-02), the daemon's host deployment procedure (p2p-network-dev-01), the tagged release run
 (devex-tooling), and an INFO to fabric-coordinator on what the fleet owes.
+
+p2p-network-dev-01's REPLY 01a18219-70fb (j134 delivered) carried: the tag key's placeholder user ID (the
+owner's), the APK not run, no second machine, no fresh install.
 
 Risks named to the owner then: `--channels` on a published plugin without the development flag needs the
 vendor's or the organisation's allowlist; the release tag is the owner's; the automated client is not ours.

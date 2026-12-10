@@ -26,8 +26,8 @@ e2e under `with_display.sh`. Then it passed 3/3 alone and 2/2 as the
 whole binary, on the head and on origin/main c0fe3f474. So it is a
 load-sensitive wait, not a regression. Before you report it as a change
 of yours, rerun the binary once the host is quiet. It is the same class
-as the j215 note in that file's `turn` doc. Logs are in
-a session scratch path.
+as the j215 note in that file's `turn` doc. Logs are in the suite/ folder of the
+session's j95-review scratch directory (outside the repository).
 
 *Anchors: `apps/human-desktop/tests/window_faults.rs::at_the_session_bound_the_limit_row_asks_and_asks_again_after_a_reopen`*
 

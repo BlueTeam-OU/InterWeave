@@ -49,10 +49,10 @@ by id needed. Check order that costs one command: `gh pr view <n>
 `done` refuses a queued job, so `start <id>` first, then
 `done <id> reply:<MESSAGE-ID>`; the switch counts only a memory change
 made after the start, so the arming-words row is written after it.
-For a gzapp PR read from an InterWeave session, `fabric-pr gate` needs
-`GH_REPO=gzapi-org/gzapp` and still cannot count commits: count by hand.
+For a PR of a sibling project read from an InterWeave session, `fabric-pr gate` needs
+`GH_REPO` set to that project's repository and still cannot count commits: count by hand.
 
-2026-12-05 (gzapp.decks#43 word, j991): when the word is sent while
+2026-12-05 (a sibling project's PR #43 word, j991): when the word is sent while
 another job is active, `done` refuses the queued job. Block the active
 one on its PR, `fabric-jobs start <id>`, then `done <id> reply:<id>`.
 The switch after it asks for a memory change made during that job, so

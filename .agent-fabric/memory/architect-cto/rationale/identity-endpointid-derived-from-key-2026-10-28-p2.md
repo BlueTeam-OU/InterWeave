@@ -2,7 +2,7 @@
 role: "architect-cto"
 class: rationale
 topic: "identity-endpointid-derived-from-key-2026-10-28-p2"
-description: "part 2 of 2 of identity-endpointid-derived-from-key-2026-10-28 (the owner's direction of 2026-10-28: a user identity IS an EndpointId derived from the ide): Rounds 6-10 (2026-10-28): F18 ADR-0012 amended three-part (new…"
+description: "Part 2 of identity-endpointid-derived-from-key: #506 rounds 6-10 (2026-10-28), landing, the ADR-064 renderer amendment accepted, and the j54 carry ruling"
 tier: 2
 knowledge_scope: full
 distilled_at: "2026-12-07"
@@ -15,7 +15,7 @@ derived_from:
   - a7af36622f92d13c
 ---
 
-## part 2 of 2 of identity-endpointid-derived-from-key-2026-10-28 (the owner's direction of 2026-10-28: a user identity IS an EndpointId derived from the ide): Rounds 6-10 (2026-10-28): F18 ADR-0012 amended three-part (new history/0012-amendments.md, PeerTrustPolicy = t
+## Part 2 of identity-endpointid-derived-from-key: #506 rounds 6-10 (2026-10-28), landing, the ADR-064 renderer amendment accepted, and the j54 carry ruling
 
 **Rounds 6-10 (2026-10-28):** F18 ADR-0012 amended three-part (new history/0012-amendments.md, PeerTrustPolicy = the derived admission set, trust-core endpoint-free); F19 union wording "every endpoint's overlay set (its identities', or any endpoint the operator gave one)" propagated to 0061/0028 title/README/digest; CI red on 9bc5fc57: the error-contract matrix (tests/transport-contract error_contract_matrix.rs, count_code counts every bare `no_route` token on a line of ENDPOINTS.md/DIRECT.md) — fixed by naming the inbound routing step (step 6; 5-7 collapse) instead of the code (776e240a, a37ccde7). Round 10 clean at a37ccde7; #506 (2 work, 8 fix) waits on the owner's word. LESSON: a contract sentence that names an error code owes a MATRIX row in p2p-network-dev's test; in my lane, cite the rule that already carries the code instead.
 

@@ -2,7 +2,7 @@
 role: "architect-cto"
 class: rationale
 topic: "j152-trust-per-identity-before-add-ruling-2026-11-26"
-description: "ruled for rust-ui-dev-02's j152 - trust per identity is its own PR before the add form; the first identity's seed runs at each admin connection; the Add gate is per client; I owe a plan s30 note onto their branch"
+description: "ruled for rust-ui-dev-02's j152 - trust per identity is its own PR before the add form; the first identity's seed runs at each admin connection; the Add gate is per client; plan s30 note delivered (j888), closed 2026-11-27 with #781 on main"
 tier: 2
 knowledge_scope: full
 distilled_at: "2026-12-07"
@@ -15,7 +15,7 @@ derived_from:
   - d653473bc044bf38
 ---
 
-## ruled for rust-ui-dev-02's j152 - trust per identity is its own PR before the add form; the first identity's seed runs at each admin connection; the Add gate is per client; I owe a plan s30 note onto their branch
+## ruled for rust-ui-dev-02's j152 - trust per identity is its own PR before the add form; the first identity's seed runs at each admin connection; the Add gate is per client; plan s30 note delivered (j888), closed 2026-11-27 with #781 on main
 
 Ruled 2026-11-26 (REPLY 01a218c9-d4f6 to rust-ui-dev-02's QUESTION 01a218c8-1a2e, read at origin/main 4fa05c3ac):
 

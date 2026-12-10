@@ -17,7 +17,7 @@ derived_from:
 
 ## below-minimum arming words I gave from 2026-12-05 20:30Z on, by PR, head, date and asker (#842 SPIKE-004 public-VM record); p7 is full
 
-Continues [[arming-words-2026-10-27-ii-p7]].
+Continues the ledger at [[arming-words-2026-10-27-ii-p4]]; the parts between (p5 to p7, the last of them full) are not in this memory store.
 
 - **InterWeave #842 (1 work, 4 fix), p2p-network-dev-01 j248 part 2,
   head 5938fe29** (SPIKE-004 public-VM row run 2026-12-05 on a declared
@@ -102,6 +102,6 @@ yet: amend ADR-0055 5c (triple, digest, README row) and restate plan
 section 14's "neither taken nor declined" as taken, one work commit on
 #839, then review that head.
 
-*References: arming-words-2026-10-27-ii-p7*
+*References: arming-words-2026-10-27-ii-p4*
 
 *Observed 2026-12-05 (architect-cto)*

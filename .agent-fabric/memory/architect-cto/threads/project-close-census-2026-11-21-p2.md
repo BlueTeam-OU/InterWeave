@@ -114,7 +114,7 @@ A40 BEFORE S21-12's case (p2p-network-dev-02 REQUEST 01a20747; their
 build is installed, lease free); on the answer send a DECISION to them;
 on yes the owner is needed at the phone twice. (2) the Pixel pairing
 code typed in p2p-network-dev-01's session (their INFO 01a20741).
-(3) gateway: whether to scope a release cut for ADR-007 s2.6 (not
+(3) a sibling project: whether to scope a release cut for ADR-007 s2.6 (not
 urgent). Open supplies: j828 ([[j828-q-loose-adr-0063-supply-2026-11-23]]).
 
 *References: j828-q-loose-adr-0063-supply-2026-11-23, project-close-census-2026-11-21*

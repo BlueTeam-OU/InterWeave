@@ -2,7 +2,7 @@
 role: "architect-cto"
 class: threads
 topic: "j914-spike-004-public-vm-run-on-fabric-h2-2026-11-29"
-description: "j914 — SPIKE-004 public-VM run on the second host: not sent yet; the two conditions, what it needs, and the question owed to the owner"
+description: "j914 — SPIKE-004 public-VM run on the second host: the two conditions and what it needs; the owner's word of 2026-11-29 is yes to both, REQUEST 01a226d9-d763 sent to p2p-network-dev-01, the plan s14 text for the row still owed"
 tier: 2
 knowledge_scope: full
 distilled_at: "2026-12-07"
@@ -15,7 +15,7 @@ derived_from:
   - 70fd3260907b87d5
 ---
 
-## j914 — SPIKE-004 public-VM run on the second host: not sent yet; the two conditions, what it needs, and the question owed to the owner
+## j914 — SPIKE-004 public-VM run on the second host: the two conditions and what it needs; the owner's word of 2026-11-29 is yes to both, REQUEST 01a226d9-d763 sent to p2p-network-dev-01, the plan s14 text for the row still owed
 
 2026-11-29, fabric-coordinator's REQUEST 01a224d0-cb83: the second
 host's forward is confirmed from outside (one TCP port, port and source

@@ -36,9 +36,9 @@ job waits only on this PR's own arming and merge.
 - Better next time: block the first job with `deliver` on the PR rather than `block` on the word, so the
   sweep closes it when the PR lands. My reading, not yet tried.
 
-Related: [[request-arriving-after-delivery-is-answered-in-place]], [[bare-switch-retakes-a-paused-job-of-equal-priority]].
+Related: [[arming-request-arriving-after-delivery-is-answered-in-place]], [[bare-switch-retakes-a-paused-job-of-equal-priority]].
 
-*References: bare-switch-retakes-a-paused-job-of-equal-priority, request-arriving-after-delivery-is-answered-in-place*
+*References: arming-request-arriving-after-delivery-is-answered-in-place, bare-switch-retakes-a-paused-job-of-equal-priority*
 
 *Anchors: `agent-fabric:tools/fabric/github/arm.py::defer-job`*
 

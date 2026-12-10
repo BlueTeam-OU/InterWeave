@@ -36,12 +36,14 @@ earlier Bounds rulings ([[j528-drawn-body-bound-human-chat-2026-11-04]],
   the marks dropped: a cut inside a cluster is already forbidden, and dropped marks silently alter what was
   written. It counts as one cluster toward the whole-body figures.
 - It applies to every drawn piece, received or sent, on both clients that draw, the composer's draft
-  included, because what is sent is what was shown. Copy and the bridge carry bytes untouched. The CLI is
+  included, because what is sent is what was shown. Copy and the bridge carry bytes untouched; Show source draws under the bounds and Copy keeps every
+  byte (the raw-source words now say "under the same bounds and copied out whole"). The CLI is
   outside the bullet: it prints bytes to a terminal that is not the client's renderer.
 - A link whose control's label would contain such a cluster gets no control (the label rule's own reason).
 - The condition for another figure: every cluster at the figure, in each script class the shaper clusters
-  differently, draws on both clients. A failed measurement lowers the figure or makes the shaper's cluster
-  the unit; it never weakens the rule.
+  differently, draws on both clients, and the shaper's cluster never spans more than one UAX #29 cluster
+  within the figure. A failed measurement lowers the figure or makes the shaper's cluster the unit; it
+  never weakens the rule. Android was measured on its device run.
 - Its own row in the security matrix: the body-size row is covered by a length cut, this is one cluster at
   any size.
 
@@ -49,7 +51,8 @@ earlier Bounds rulings ([[j528-drawn-body-bound-human-chat-2026-11-04]],
 - The fix went FIRST, and the contract text was supplied as one commit of mine on the builder's branch, so
   that in a public repository no pushed state named the defect without its fix beside it.
 - The fix's PR cited Bounds text that lived only on another unmerged PR. Ruled to carry those commits over
-  rather than wait: a fix for a crash waits on no owner's word, and a decision lands with its code.
+  rather than wait (a) for #562, and rather than (c) strip the link rule from the fix's PR: a fix for a
+  crash waits on no owner's word, and a decision lands with its code.
 - The cut and reader that the carried text describes were not built yet. Ruled: the text lands with the gap
   recorded and an owner named (an owed matrix row, the README says not built). Principle: a decision may
   land ahead of its code when the gap is recorded with an owner.
@@ -60,6 +63,10 @@ earlier Bounds rulings ([[j528-drawn-body-bound-human-chat-2026-11-04]],
 - A for/ branch for a job bound to a PR worktree is made IN that worktree; the commit hook refuses any other.
 - A delivered job refuses further commits: retract the artifact, start the job again, commit, re-deliver.
   Related: [[supply-job-closes-on-the-supply-sha-reaching-origin-main]].
+
+The measurement behind the 256-code-point crash (a letter and 255 U+0301, 511 bytes, panics the desktop
+wherever it is drawn; 254 marks draw) and the condition's second clause are kept in ADR-0050's history,
+A 2026-11-05, and in HUMAN-CHAT.md Bounds, the Clusters bullet.
 
 *References: j528-drawn-body-bound-human-chat-2026-11-04, j530-drawn-count-link-control-label-2026-11-04, keep-the-reason-git-keeps-the-change, supply-job-closes-on-the-supply-sha-reaching-origin-main*
 

@@ -2,7 +2,7 @@
 role: "rust-ui-dev"
 class: solution
 topic: "j342-recreation-focus-pr764"
-description: "j342 / PR #764 — identity page focus kept through a recreation (IdFocusStop published by the page, parked with the flow, taken before the opening rule); review r1 running"
+description: "j342 / PR #764 — identity page focus kept through a recreation (IdFocusStop published by the page, parked with the flow, taken before the opening rule); DONE 2026-11-26, #764 merged 375cdabb9 (device runs owed on main)"
 tier: 2
 knowledge_scope: full
 distilled_at: "2026-12-07"
@@ -15,7 +15,7 @@ derived_from:
   - 8a14d4d2577c553d
 ---
 
-## j342 / PR #764 — identity page focus kept through a recreation (IdFocusStop published by the page, parked with the flow, taken before the opening rule); review r1 running
+## j342 / PR #764 — identity page focus kept through a recreation (IdFocusStop published by the page, parked with the flow, taken before the opening rule); DONE 2026-11-26, #764 merged 375cdabb9 (device runs owed on main)
 
 j342 (ux-designer-01 REQUEST 01a21444; identity note §6 The hold): PR #764, head 845541544 (2 work).
 - ui-slint 72df9592f: IdentityScreen publishes `stop` (IdFocusStop: seg, idx, typing, dialog under-*) to

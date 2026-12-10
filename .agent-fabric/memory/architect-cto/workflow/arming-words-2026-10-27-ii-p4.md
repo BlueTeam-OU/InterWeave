@@ -2,7 +2,7 @@
 role: "architect-cto"
 class: workflow
 topic: "arming-words-2026-10-27-ii-p4"
-description: "part 4 of 4 of arming-words-2026-10-27-ii (arming words given 2026-10-27 evening as InterWeave below-minimum authority, each on a rea): 2026-11-13: gzapp#1255 (2 work, 0 fix) word given at f2bcca48, REPLY 01a1d2b1-b90a to flutter-dev-01…"
+description: "part 4 of 4 of arming-words-2026-10-27-ii (arming words given 2026-10-27 evening as InterWeave below-minimum authority, each on a read head with its posted review): from 2026-11-13, a sibling project's PR (2 work, 0 fix) word given at f2bcca48, REPLY 01a1d2b1-b90a to flutter-dev-01 (j661)"
 tier: 1
 knowledge_scope: full
 distilled_at: "2026-12-07"
@@ -15,7 +15,7 @@ derived_from:
   - 77604c590bcefe90
 ---
 
-## part 4 of 4 of arming-words-2026-10-27-ii (arming words given 2026-10-27 evening as InterWeave below-minimum authority, each on a rea): 2026-11-13: gzapp#1255 (2 work, 0 fix) word given at f2bcca48, REPLY 01a1d2b1-b90a to flutter-dev-01 (j661). -
+## part 4 of 4 of arming-words-2026-10-27-ii (arming words given 2026-10-27 evening as InterWeave below-minimum authority, each on a read head with its posted review): from 2026-11-13, a sibling project's PR (2 work, 0 fix) word given at f2bcca48, REPLY 01a1d2b1-b90a to flutter-dev-01 (j661)
 
 **2026-11-13:** gzapp#1255 (2 work, 0 fix) word given at f2bcca48, REPLY 01a1d2b1-b90a to flutter-dev-01 (j661).
 - #656 (5w,7f) at d87994e04, 2026-11-13, rust-ui-dev-02 (REQUEST 01a1d383-1e2d, REPLY 01a1d384-98e2), j663: Back during a long reader opening, TM-57 row accepted as written.

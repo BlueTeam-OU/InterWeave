@@ -509,7 +509,7 @@
     {
       "agent": "rust-services-dev-02",
       "decision": "supersede",
-      "key": "rust-services-dev/workflow:inbox-watch-only-as-tracked-background#arm gzcoord-inbox only through the harness's run_in_background; a shell '&' leaves an untracked watch that cannot be killed or replaced and swallows deliveries; --help is not a help flag",
+      "key": "rust-services-dev/workflow:inbox-watch-only-as-tracked-background#arm gzcoord-inbox only through the harness's run_in_background; a shell '&' leaves an untracked stray watch that swallows deliveries and that no kill can remove, but `--replace` from a tracked watch ends it (2026-11-19); --help is not a help flag",
       "observed_at": "2026-11-19",
       "rule": "same-agent"
     },
@@ -2567,7 +2567,7 @@
       "claims": [
         {
           "budget": 1800,
-          "heading": "j311 = PR #743 head 74d565d3 (5 work, 18 fix): 12 review rounds, clean but F6 (deferred to #738); arm needs architect-cto AUTHORIZES after j324/j320/main fold; Pixel D1-D7 owed",
+          "heading": "j311 = PR #743 head 74d565d3 (5 work, 18 fix): 12 review rounds, clean but F6 (deferred to #738); DONE 2026-11-23, #743 merged f5058d2be (18 work, 27 fix, no AUTHORIZES needed); Pixel D1, D3-D7 still owed",
           "memory": "j311-flow-outlives-window",
           "slice": "rust-ui-dev/solution:j311-flow-outlives-window",
           "source_file": "j311-flow-outlives-window.md",
@@ -2583,7 +2583,7 @@
         },
         {
           "budget": 1800,
-          "heading": "InterWeave j315 (Stage 22 step 3 Android): #782 merged; Create waits on rust-ui-dev-02 seam message (REPLY 01a21b93, j152 PR 2)",
+          "heading": "InterWeave j315 (Stage 22 step 3 Android): #782 merged; the Create plumbing waited on rust-ui-dev-02's seam message (REPLY 01a21b93, j152 PR 2) and is on main with #789 (af68dc311, 2026-11-28)",
           "memory": "j315-step3-waits-on-wiring",
           "slice": "rust-ui-dev/threads:j315-step3-waits-on-wiring",
           "source_file": "j315-step3-waits-on-wiring.md",
@@ -2620,7 +2620,7 @@
         },
         {
           "budget": 1800,
-          "heading": "j152 (pending-add row + desktop add form) state 2026-11-26 — #766 merged, but Add gated on client trust per identity + first seed; QUESTION out",
+          "heading": "j152 (pending-add row + desktop add form) state 2026-11-26 — #766 merged, but Add gated on client trust per identity + first seed; DONE 2026-11-30 (#781 #787 #795 #797 #800)",
           "memory": "j152-add-gate-trust-per-identity",
           "slice": "rust-ui-dev/threads:j152-add-gate-trust-per-identity",
           "source_file": "j152-add-gate-trust-per-identity.md",
@@ -2767,7 +2767,7 @@
     },
     {
       "budget": 1800,
-      "heading": "j152 (pending-add row + desktop add form) state 2026-11-26 — #766 merged, but Add gated on client trust per identity + first seed; QUESTION out",
+      "heading": "j152 (pending-add row + desktop add form) state 2026-11-26 — #766 merged, but Add gated on client trust per identity + first seed; DONE 2026-11-30 (#781 #787 #795 #797 #800)",
       "memory": "j152-add-gate-trust-per-identity",
       "origins": [
         "rust-ui-dev-02"
@@ -2910,7 +2910,7 @@
     },
     {
       "budget": 1800,
-      "heading": "j311 = PR #743 head 74d565d3 (5 work, 18 fix): 12 review rounds, clean but F6 (deferred to #738); arm needs architect-cto AUTHORIZES after j324/j320/main fold; Pixel D1-D7 owed",
+      "heading": "j311 = PR #743 head 74d565d3 (5 work, 18 fix): 12 review rounds, clean but F6 (deferred to #738); DONE 2026-11-23, #743 merged f5058d2be (18 work, 27 fix, no AUTHORIZES needed); Pixel D1, D3-D7 still owed",
       "memory": "j311-flow-outlives-window",
       "origins": [
         "rust-ui-dev-01"
@@ -2932,7 +2932,7 @@
     },
     {
       "budget": 1800,
-      "heading": "InterWeave j315 (Stage 22 step 3 Android): #782 merged; Create waits on rust-ui-dev-02 seam message (REPLY 01a21b93, j152 PR 2)",
+      "heading": "InterWeave j315 (Stage 22 step 3 Android): #782 merged; the Create plumbing waited on rust-ui-dev-02's seam message (REPLY 01a21b93, j152 PR 2) and is on main with #789 (af68dc311, 2026-11-28)",
       "memory": "j315-step3-waits-on-wiring",
       "origins": [
         "rust-ui-dev-01"
@@ -4170,7 +4170,7 @@
       "key": "dab9924bab0def75"
     },
     {
-      "heading": "arm gzcoord-inbox only through the harness's run_in_background; a shell '&' leaves an untracked watch that cannot be killed or replaced and swallows deliveries; --help is not a help flag",
+      "heading": "arm gzcoord-inbox only through the harness's run_in_background; a shell '&' leaves an untracked stray watch that swallows deliveries and that no kill can remove, but `--replace` from a tracked watch ends it (2026-11-19); --help is not a help flag",
       "home": ".agent-fabric/memory/rust-services-dev/workflow",
       "key": "c4f951d422cd8c68"
     },
@@ -5489,7 +5489,7 @@
       "host": "develop-qzapp",
       "observed": "2026-10-25"
     },
-    ".agent-fabric/memory/architect-cto/rationale/configured-address-known-from-start-2026-11-26.md#Ruled - a direct send to a peer whose address the profile configures is never PeerUnknown because the first discovery round has not run; contract sentence owed on p2p-network-dev-01's fix branch": {
+    ".agent-fabric/memory/architect-cto/rationale/configured-address-known-from-start-2026-11-26.md#Ruled - a direct send to a peer whose address the profile configures is never PeerUnknown because the first discovery round has not run; contract sentence closed 2026-11-26, 43f234df4 on main with InterWeave #776": {
       "agent": "architect-cto-01",
       "host": "develop-qzapp",
       "observed": "2026-11-26"
@@ -5514,7 +5514,7 @@
       "host": "develop-qzapp",
       "observed": "2026-12-06"
     },
-    ".agent-fabric/memory/architect-cto/rationale/identity-endpointid-derived-from-key-2026-10-28-p2.md#part 2 of 2 of identity-endpointid-derived-from-key-2026-10-28 (the owner's direction of 2026-10-28: a user identity IS an EndpointId derived from the ide): Rounds 6-10 (2026-10-28): F18 ADR-0012 amended three-part (new history/0012-amendments.md, PeerTrustPolicy = t": {
+    ".agent-fabric/memory/architect-cto/rationale/identity-endpointid-derived-from-key-2026-10-28-p2.md#Part 2 of identity-endpointid-derived-from-key: #506 rounds 6-10 (2026-10-28), landing, the ADR-064 renderer amendment accepted, and the j54 carry ruling": {
       "agent": "architect-cto-01",
       "host": "develop-qzapp",
       "observed": "2026-11-20"
@@ -5554,7 +5554,7 @@
       "host": "develop-qzapp",
       "observed": "2026-11-25"
     },
-    ".agent-fabric/memory/architect-cto/rationale/j152-trust-per-identity-before-add-ruling-2026-11-26.md#ruled for rust-ui-dev-02's j152 - trust per identity is its own PR before the add form; the first identity's seed runs at each admin connection; the Add gate is per client; I owe a plan s30 note onto their branch": {
+    ".agent-fabric/memory/architect-cto/rationale/j152-trust-per-identity-before-add-ruling-2026-11-26.md#ruled for rust-ui-dev-02's j152 - trust per identity is its own PR before the add form; the first identity's seed runs at each admin connection; the Add gate is per client; plan s30 note delivered (j888), closed 2026-11-27 with #781 on main": {
       "agent": "architect-cto-01",
       "host": "develop-qzapp",
       "observed": "2026-11-27"
@@ -5794,7 +5794,7 @@
       "host": "develop-qzapp",
       "observed": "2026-12-04"
     },
-    ".agent-fabric/memory/architect-cto/rationale/j981-first-identity-record-settle-moment-2026-12-05.md#IW #838 — when a replaces record naming the first identity is settled: one list-owed settle per run, then Replace press or next open; STATE.md sentence and an INFO to ux-designer-01 still owed": {
+    ".agent-fabric/memory/architect-cto/rationale/j981-first-identity-record-settle-moment-2026-12-05.md#IW #838 — when a replaces record naming the first identity is settled: one list-owed settle per run, then Replace press or next open; STATE.md sentence closed 2026-12-05 (b08764535, 2f5f85f16 on main with IW #838)": {
       "agent": "architect-cto-01",
       "host": "develop-qzapp",
       "observed": "2026-12-05"
@@ -5879,7 +5879,7 @@
       "host": "develop-qzapp",
       "observed": "2026-11-04"
     },
-    ".agent-fabric/memory/architect-cto/rationale/set-alias-left-ahead-ruling-2026-11-26.md#Ruled (a) - admin.endpoints.set_alias on an entry an add left ahead of the runtime is judged by the overlay and answers renamed; build differs; LOCAL-IPC sentence and fix REQUEST owed": {
+    ".agent-fabric/memory/architect-cto/rationale/set-alias-left-ahead-ruling-2026-11-26.md#Ruled (a) - admin.endpoints.set_alias on an entry an add left ahead of the runtime is judged by the overlay and answers renamed; built as ruled 2026-11-26 (f6e81a3a5 on their j233 branch), the LOCAL-IPC sentence is not owed": {
       "agent": "architect-cto-01",
       "host": "develop-qzapp",
       "observed": "2026-11-26"
@@ -5969,7 +5969,7 @@
       "host": "develop-qzapp",
       "observed": "2026-11-21"
     },
-    ".agent-fabric/memory/architect-cto/threads/add-form-kept-key-ruling-2026-11-25.md#ADR-0061 d.7 A 2026-11-26 (ii) is on main with #767 (b585bddb3); what is still owed around it - j873 store-row REQUEST, ux-designer-01's design items, the two-process open form": {
+    ".agent-fabric/memory/architect-cto/threads/add-form-kept-key-ruling-2026-11-25.md#ADR-0061 d.7 A 2026-11-26 (ii) is on main with #767 (b585bddb3); j873 closed 2026-11-28 without its REQUEST (#787, 67cc398c1); still open: ux-designer-01's j193 reply, the two-process open form, the owner's Pixel answer": {
       "agent": "architect-cto-01",
       "host": "develop-qzapp",
       "observed": "2026-11-28"
@@ -6414,7 +6414,7 @@
       "host": "develop-qzapp",
       "observed": "2026-11-27"
     },
-    ".agent-fabric/memory/architect-cto/threads/j914-spike-004-public-vm-run-on-fabric-h2-2026-11-29.md#j914 — SPIKE-004 public-VM run on the second host: not sent yet; the two conditions, what it needs, and the question owed to the owner": {
+    ".agent-fabric/memory/architect-cto/threads/j914-spike-004-public-vm-run-on-fabric-h2-2026-11-29.md#j914 — SPIKE-004 public-VM run on the second host: the two conditions and what it needs; the owner's word of 2026-11-29 is yes to both, REQUEST 01a226d9-d763 sent to p2p-network-dev-01, the plan s14 text for the row still owed": {
       "agent": "architect-cto-01",
       "host": "develop-qzapp",
       "observed": "2026-11-29"
@@ -6684,7 +6684,7 @@
       "host": "develop-qzapp",
       "observed": "2026-11-20"
     },
-    ".agent-fabric/memory/architect-cto/workflow/arming-words-2026-10-27-ii-p4.md#part 4 of 4 of arming-words-2026-10-27-ii (arming words given 2026-10-27 evening as InterWeave below-minimum authority, each on a rea): 2026-11-13: gzapp#1255 (2 work, 0 fix) word given at f2bcca48, REPLY 01a1d2b1-b90a to flutter-dev-01 (j661). -": {
+    ".agent-fabric/memory/architect-cto/workflow/arming-words-2026-10-27-ii-p4.md#part 4 of 4 of arming-words-2026-10-27-ii (arming words given 2026-10-27 evening as InterWeave below-minimum authority, each on a read head with its posted review): from 2026-11-13, a sibling project's PR (2 work, 0 fix) word given at f2bcca48, REPLY 01a1d2b1-b90a to flutter-dev-01 (j661)": {
       "agent": "architect-cto-01",
       "host": "develop-qzapp",
       "observed": "2026-11-20"
@@ -7594,7 +7594,7 @@
       "host": "develop-qzapp",
       "observed": "2026-10-20"
     },
-    ".agent-fabric/memory/devex-tooling/workflow/signing-belongs-to-agent-fabric.md#commit signing is agent-fabric's (bin/fabric-sign, ADR-057), not gzapp infra/signing; never point a host at the gzapp ots shim": {
+    ".agent-fabric/memory/devex-tooling/workflow/signing-belongs-to-agent-fabric.md#commit signing is agent-fabric's (bin/fabric-sign, ADR-057), not a sibling project's infra/signing; never point a host at that project's ots shim": {
       "agent": "devex-tooling",
       "host": "develop-qzapp",
       "observed": "2026-12-03"
@@ -8534,7 +8534,7 @@
       "host": "develop-qzapp",
       "observed": "2026-12-02"
     },
-    ".agent-fabric/memory/p2p-network-dev/threads/j250-remove-syncs-absence-supply.md#j250 (rust-ui-dev-02's #800 REQUEST 01a22a4d): supply branch for remove_private_*_within syncing an absent entry, built but uncommitted; and switch jobs before editing for a new REQUEST": {
+    ".agent-fabric/memory/p2p-network-dev/threads/j250-remove-syncs-absence-supply.md#j250 (rust-ui-dev-02's #800 REQUEST 01a22a4d): supply for remove_private_*_within syncing an absent entry, delivered 2026-11-30 (0cc1c2036 folded into #800, both for/ branches deleted); and switch jobs before editing for a new REQUEST": {
       "agent": "p2p-network-dev-01",
       "host": "develop-qzapp",
       "observed": "2026-11-30"
@@ -8724,7 +8724,7 @@
       "host": "develop-qzapp",
       "observed": "2026-11-28"
     },
-    ".agent-fabric/memory/p2p-network-dev/threads/pr793-j243-stand-ins-by-child-sh.md#PR #793 (j243) moves user_units.rs stand-in writes to a child sh; waits on architect-cto's arming word; one review risk carried": {
+    ".agent-fabric/memory/p2p-network-dev/threads/pr793-j243-stand-ins-by-child-sh.md#PR #793 (j243) moves user_units.rs stand-in writes to a child sh; armed at 94e814f3 and merged as f3d11251 on 2026-11-29; one review risk carried (the helper is still unenforced)": {
       "agent": "p2p-network-dev-01",
       "host": "develop-qzapp",
       "observed": "2026-11-29"
@@ -9439,7 +9439,7 @@
       "host": "develop-qzapp",
       "observed": "2026-10-22"
     },
-    ".agent-fabric/memory/rust-services-dev/solution/card-broadcast-dummy-endpoint-label.md#channel-core card::broadcast builds EndpointId \"broadcast\" as a dummy; under ADR-0067's derived grammar every broadcast text drops as a card": {
+    ".agent-fabric/memory/rust-services-dev/solution/card-broadcast-dummy-endpoint-label.md#channel-core card::broadcast built EndpointId \"broadcast\" as a dummy, so under ADR-0067's derived grammar every broadcast text would drop as a card; fixed 2026-11-19 at cc4cc17eb, broadcast() now asks chat-protocol is_card": {
       "agent": "rust-services-dev-02",
       "host": "develop-qzapp",
       "observed": "2026-11-19"
@@ -9614,7 +9614,7 @@
       "host": "develop-qzapp",
       "observed": "2026-11-03"
     },
-    ".agent-fabric/memory/rust-services-dev/workflow/inbox-watch-only-as-tracked-background.md#arm gzcoord-inbox only through the harness's run_in_background; a shell '&' leaves an untracked watch that cannot be killed or replaced and swallows deliveries; --help is not a help flag": {
+    ".agent-fabric/memory/rust-services-dev/workflow/inbox-watch-only-as-tracked-background.md#arm gzcoord-inbox only through the harness's run_in_background; a shell '&' leaves an untracked stray watch that swallows deliveries and that no kill can remove, but `--replace` from a tracked watch ends it (2026-11-19); --help is not a help flag": {
       "agent": "rust-services-dev-02",
       "host": "develop-qzapp",
       "observed": "2026-11-19"
@@ -10144,7 +10144,7 @@
       "host": "develop-qzapp",
       "observed": "2026-11-19"
     },
-    ".agent-fabric/memory/rust-ui-dev/solution/j311-flow-outlives-window.md#j311 = PR #743 head 74d565d3 (5 work, 18 fix): 12 review rounds, clean but F6 (deferred to #738); arm needs architect-cto AUTHORIZES after j324/j320/main fold; Pixel D1-D7 owed": {
+    ".agent-fabric/memory/rust-ui-dev/solution/j311-flow-outlives-window.md#j311 = PR #743 head 74d565d3 (5 work, 18 fix): 12 review rounds, clean but F6 (deferred to #738); DONE 2026-11-23, #743 merged f5058d2be (18 work, 27 fix, no AUTHORIZES needed); Pixel D1, D3-D7 still owed": {
       "agent": "rust-ui-dev-01",
       "host": "develop-qzapp",
       "observed": "2026-11-22"
@@ -10174,7 +10174,7 @@
       "host": "develop-qzapp",
       "observed": "2026-11-23"
     },
-    ".agent-fabric/memory/rust-ui-dev/solution/j332-start-unchecked-pr750.md#j332 C4 IdStartUnchecked on #750 — how the PeerId comparison is wired, what is open (review r1, ux QUESTION on after-bound results, below the 8-work minimum)": {
+    ".agent-fabric/memory/rust-ui-dev/solution/j332-start-unchecked-pr750.md#j332 C4 IdStartUnchecked on #750 — how the PeerId comparison is wired; MERGED 2026-11-24 as 1fea407cb (14 work, 11 fix), j332/j335 done, final English is j339 on the next PR": {
       "agent": "rust-ui-dev-01",
       "host": "develop-qzapp",
       "observed": "2026-11-23"
@@ -10194,7 +10194,7 @@
       "host": "develop-qzapp",
       "observed": "2026-11-25"
     },
-    ".agent-fabric/memory/rust-ui-dev/solution/j342-recreation-focus-pr764.md#j342 / PR #764 — identity page focus kept through a recreation (IdFocusStop published by the page, parked with the flow, taken before the opening rule); review r1 running": {
+    ".agent-fabric/memory/rust-ui-dev/solution/j342-recreation-focus-pr764.md#j342 / PR #764 — identity page focus kept through a recreation (IdFocusStop published by the page, parked with the flow, taken before the opening rule); DONE 2026-11-26, #764 merged 375cdabb9 (device runs owed on main)": {
       "agent": "rust-ui-dev-01",
       "host": "develop-qzapp",
       "observed": "2026-11-26"
@@ -10419,7 +10419,7 @@
       "host": "develop-qzapp",
       "observed": "2026-10-22"
     },
-    ".agent-fabric/memory/rust-ui-dev/threads/j125-p1-handoff.md#j125 P1 state at session switch 2026-11-21 — Slint views agent done on worktree-agent-a2e05dbecdcfc13f0, not yet on the j125 branch; what to do next": {
+    ".agent-fabric/memory/rust-ui-dev/threads/j125-p1-handoff.md#j125 P1 state at session switch 2026-11-21 — Slint views agent done on worktree-agent-a2e05dbecdcfc13f0; its commits MERGED into the j125 branch (bb84c2313, pushed) the same day; what to do next": {
       "agent": "rust-ui-dev-02",
       "host": "develop-qzapp",
       "observed": "2026-11-24"
@@ -10514,7 +10514,7 @@
       "host": "develop-qzapp",
       "observed": "2026-10-25"
     },
-    ".agent-fabric/memory/rust-ui-dev/threads/j144-channel-row-label.md#v14 left pre-v14 labels in channel rows' source_endpoint (direct-only scoping); proposal null them, waiting on architect-cto (j144)": {
+    ".agent-fabric/memory/rust-ui-dev/threads/j144-channel-row-label.md#v14 left pre-v14 labels in channel rows' source_endpoint (direct-only scoping); RULED 2026-11-23 by architect-cto (REPLY 01a20a61), supply done 2026-11-24 (j144)": {
       "agent": "rust-ui-dev-02",
       "host": "develop-qzapp",
       "observed": "2026-11-23"
@@ -10539,7 +10539,7 @@
       "host": "develop-qzapp",
       "observed": "2026-11-24"
     },
-    ".agent-fabric/memory/rust-ui-dev/threads/j152-add-gate-trust-per-identity.md#j152 (pending-add row + desktop add form) state 2026-11-26 — #766 merged, but Add gated on client trust per identity + first seed; QUESTION out": {
+    ".agent-fabric/memory/rust-ui-dev/threads/j152-add-gate-trust-per-identity.md#j152 (pending-add row + desktop add form) state 2026-11-26 — #766 merged, but Add gated on client trust per identity + first seed; DONE 2026-11-30 (#781 #787 #795 #797 #800)": {
       "agent": "rust-ui-dev-02",
       "host": "develop-qzapp",
       "observed": "2026-11-26"
@@ -10799,7 +10799,7 @@
       "host": "develop-qzapp",
       "observed": "2026-11-26"
     },
-    ".agent-fabric/memory/rust-ui-dev/threads/j315-step3-waits-on-wiring.md#InterWeave j315 (Stage 22 step 3 Android): #782 merged; Create waits on rust-ui-dev-02 seam message (REPLY 01a21b93, j152 PR 2)": {
+    ".agent-fabric/memory/rust-ui-dev/threads/j315-step3-waits-on-wiring.md#InterWeave j315 (Stage 22 step 3 Android): #782 merged; the Create plumbing waited on rust-ui-dev-02's seam message (REPLY 01a21b93, j152 PR 2) and is on main with #789 (af68dc311, 2026-11-28)": {
       "agent": "rust-ui-dev-01",
       "host": "develop-qzapp",
       "observed": "2026-11-25"
@@ -10809,7 +10809,7 @@
       "host": "develop-qzapp",
       "observed": "2026-11-26"
     },
-    ".agent-fabric/memory/rust-ui-dev/threads/j348-close-remainder-unread.md#j348 = PR #794 (2 work, b74a648e5): close commits its remainder unread, close_for_remove none; needs architect-cto AUTHORIZES to arm": {
+    ".agent-fabric/memory/rust-ui-dev/threads/j348-close-remainder-unread.md#j348 = PR #794 (2 work, b74a648e5): close commits its remainder unread, close_for_remove none; armed on architect-cto AUTHORIZES 01a22404 and DONE 2026-11-28, #794 merged bbc9dcfeb": {
       "agent": "rust-ui-dev-01",
       "host": "develop-qzapp",
       "observed": "2026-11-28"
@@ -12124,7 +12124,7 @@
       "host": "develop-qzapp",
       "observed": "2026-12-02"
     },
-    ".agent-fabric/memory/ux-designer/threads/j236-desktop-three-sentences.md#j236 delivered #815 dffe68d02+ea98d2c2d, LC pass asked 01a238b0-ec88 — — rust-ui-dev-02 QUESTION 01a238a2: identity-key §5.2/§5.4 desktop switch, pending unreadable, list behind front; patch written, not committed": {
+    ".agent-fabric/memory/ux-designer/threads/j236-desktop-three-sentences.md#j236 delivered #815 dffe68d02+ea98d2c2d, LC pass asked 01a238b0-ec88 — rust-ui-dev-02 QUESTION 01a238a2: identity-key §5.2/§5.4 desktop switch, pending unreadable, list behind front; decided 2026-12-02, delivered the same day, done (j237) with #815 at 7 work, 5 fix, 4 merge": {
       "agent": "ux-designer-01",
       "host": "develop-qzapp",
       "observed": "2026-12-02"
@@ -12344,7 +12344,7 @@
       "host": "develop-qzapp",
       "observed": "2026-11-20"
     },
-    ".agent-fabric/memory/ux-designer/threads/keypad-live-resize-keeps-letter.md#Identity keypad: a live switch across 340 px keeps the focused letter, as a recreation does (decided 2026-11-26, REPLY 01a2151f); spec text owed": {
+    ".agent-fabric/memory/ux-designer/threads/keypad-live-resize-keeps-letter.md#Identity keypad: a live switch across 340 px keeps the focused letter, as a recreation does (decided 2026-11-26, REPLY 01a2151f); spec text written on PR #766, commit a4958922b (acceptance 14 gains the host-test run)": {
       "agent": "ux-designer-01",
       "host": "develop-qzapp",
       "observed": "2026-11-26"

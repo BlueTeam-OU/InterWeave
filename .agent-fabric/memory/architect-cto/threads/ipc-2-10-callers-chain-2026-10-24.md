@@ -30,6 +30,10 @@ text meanwhile.
 **Person-facing rule for a superseded change:** a refused set is shown as not made, naming that a later admin
 connection's change stands; the list is the read-back; nothing is retried. The two new English placeholders
 passed against human-client-ui.md §5 and §12: no stronger claim than the wire, no raw code, one action.
+An address superseded uses the existing not-made line (no new state); rust-ui-dev-01 asked ux-designer-01
+whether to name it. One site was left in p2p-network-dev-02's lane when the supply was delivered:
+`tests/android-e2e-cases/src/pairing.rs:774` discarded the TrustChange (android-platform and human-android red
+under clippy until fixed).
 
 **session.losses, and the sentence I got wrong three times:**
 - Declining route notices means a minor below 2.4, so no session.losses (ProtocolUnsupported): accepted and

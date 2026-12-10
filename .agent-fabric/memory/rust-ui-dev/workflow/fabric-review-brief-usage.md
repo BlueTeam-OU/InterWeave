@@ -28,7 +28,7 @@ Observed on 2026-10-19 (PR #315).
   block, card or lens, and the review had to be run again. `fabric-review next` likewise prints the rr brief; redirect a
   `fabric-review brief <rrN.json>` into a file too.
 - `fabric-review next` refuses until the previous round is saved: `fabric-review save <pr> <round> < report.md`.
-- The keys are in `agent-fabric/tools/fabric/review_brief.py`: SCALAR_KEYS, COUNT_KEYS and LIST_KEYS.
+- The keys are in `agent-fabric:tools/fabric/review_brief.py`: SCALAR_KEYS, COUNT_KEYS and LIST_KEYS.
 - `lenses` names files under `runtime/claude-code/review/lenses/`.
 - A re-review needs `card_base: <the first round's base sha>`. Its range base (the previous head) is not on origin/main, and the brief refuses to render without it.
 - The free text is linted for verdict words ("fixes", "ensures", "correctly", "because" at sentence start, and others), so state requirements, not conclusions.

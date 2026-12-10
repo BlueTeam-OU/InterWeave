@@ -2,7 +2,7 @@
 role: "rust-ui-dev"
 class: threads
 topic: "j144-channel-row-label"
-description: "v14 left pre-v14 labels in channel rows' source_endpoint (direct-only scoping); proposal null them, waiting on architect-cto (j144)"
+description: "v14 left pre-v14 labels in channel rows' source_endpoint (direct-only scoping); RULED 2026-11-23 by architect-cto (REPLY 01a20a61), supply done 2026-11-24 (j144)"
 tier: 2
 knowledge_scope: full
 distilled_at: "2026-12-07"
@@ -15,7 +15,7 @@ derived_from:
   - 4057f703ea054cf1
 ---
 
-## v14 left pre-v14 labels in channel rows' source_endpoint (direct-only scoping); proposal null them, waiting on architect-cto (j144)
+## v14 left pre-v14 labels in channel rows' source_endpoint (direct-only scoping); RULED 2026-11-23 by architect-cto (REPLY 01a20a61), supply done 2026-11-24 (j144)
 
 2026-11-23: p2p-network-dev-01 (Q 01a20a5e) found that v14 on j185 (e876e4f7e) rebinds/discards only
 `channel_id IS NULL` rows (schema.rs :277-280, :706, :716). So channel unread/kept/read_pairs rows keep

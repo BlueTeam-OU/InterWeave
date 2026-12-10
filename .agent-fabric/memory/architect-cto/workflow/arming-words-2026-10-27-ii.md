@@ -54,8 +54,8 @@ Their kept_disable desktop-e2e failure under load is their j197, not the boundar
 
 - 2026-11-03 #541 (1 work, 0 fix) at 2c8de9f0, REPLY 01a1a276-01cd: spike-001 README Amended markers. Ruled: a bullet quoting a sentence the document has since EXTENDED (quoted words kept, clause added) counts as replaced; precedent the 2026-10-24 marker on the plan §19 bullet.
 
-Continued in [[arming-words-2026-10-27-ii-p2]], [[arming-words-2026-10-27-ii-p3]], [[arming-words-2026-10-27-ii-p4]], [[arming-words-2026-10-27-ii-p5]].
+Continued in [[arming-words-2026-10-27-ii-p2]], [[arming-words-2026-10-27-ii-p3]], [[arming-words-2026-10-27-ii-p4]]. The parts after p4 up to the 2026-12-05 part (p5 to p7) are not in this memory store.
 
-*References: arming-words-2026-10-27-ii-p2, arming-words-2026-10-27-ii-p3, arming-words-2026-10-27-ii-p4, arming-words-2026-10-27-ii-p5*
+*References: arming-words-2026-10-27-ii-p2, arming-words-2026-10-27-ii-p3, arming-words-2026-10-27-ii-p4*
 
 *Observed 2026-11-20 (architect-cto)*

@@ -23,8 +23,8 @@ Merged as #476, 740ed001. One predicate `lies_on_no_local_network(ip, view)` = s
 (view present && private outside it), read by NetworkSet::derive_off_local and ListenScope's door;
 `is_shared_address_space` is also what is_public_v4 reads. Identify was the only surface that
 changed: rule 2's floor already refused the range at Show and the punch boundary, rule 3 counts
-private only. Wire test runs in an unprivileged netns via `on_addresses`, since j117 (2026-11-18) `interweave_test_support::userns::on_addresses`
-(kept out of tests/support while #475 touched it; moving it beside netns.rs's leak check is open).
+private only. Wire test runs in an unprivileged netns via `on_addresses`, which was test-file-local until j117 (2026-11-18) moved it to
+`interweave_test_support::userns::on_addresses`.
 Premise "no LAN is numbered from it" is false for mesh overlays (#475's two-host link): the reason
 that holds is that the floor already refuses the range as a peer-learned candidate; such peers meet
 through the operator door's static entries. dev-01 ran #475's two_hosts on main+#476: 2/2 twice.

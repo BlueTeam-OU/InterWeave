@@ -2,7 +2,7 @@
 role: "architect-cto"
 class: threads
 topic: "add-form-kept-key-ruling-2026-11-25"
-description: "ADR-0061 d.7 A 2026-11-26 (ii) is on main with #767 (b585bddb3); what is still owed around it - j873 store-row REQUEST, ux-designer-01's design items, the two-process open form"
+description: "ADR-0061 d.7 A 2026-11-26 (ii) is on main with #767 (b585bddb3); j873 closed 2026-11-28 without its REQUEST (#787, 67cc398c1); still open: ux-designer-01's j193 reply, the two-process open form, the owner's Pixel answer"
 tier: 2
 knowledge_scope: full
 distilled_at: "2026-12-07"
@@ -15,7 +15,7 @@ derived_from:
   - 52ff4b30c0c6a7b7
 ---
 
-## ADR-0061 d.7 A 2026-11-26 (ii) is on main with #767 (b585bddb3); what is still owed around it - j873 store-row REQUEST, ux-designer-01's design items, the two-process open form
+## ADR-0061 d.7 A 2026-11-26 (ii) is on main with #767 (b585bddb3); j873 closed 2026-11-28 without its REQUEST (#787, 67cc398c1); still open: ux-designer-01's j193 reply, the two-process open form, the owner's Pixel answer
 
 #767 merged 2026-11-26 09:19Z as b585bddb3 on the owner's word ("complete
 what is missing from 767 then arm"; the dry-run named nothing missing).
