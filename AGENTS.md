@@ -543,13 +543,17 @@ Why each of these rules exists — the merges that taught them — is in the
 #### agent-fabric beside the checkout
 
 The review and PR tools are `fabric-pr <verb>` from the account's PATH.
-The hooks, the status line and the forwarders are agent-fabric's. The
-`.claude/settings.json` hooks and status line reach it at
+The hooks, the status line and the forwarders are agent-fabric's. Each
+guard entry in `.claude/settings.json` first stands down when the host's
+`/etc/claude-code/managed-settings.json` names that guard, which then runs
+from the managed install (agent-fabric ADR-043); otherwise it, the other
+hooks and the status line reach the fabric at
 `${AGENT_FABRIC_ROOT:-$HOME/projects/agent-fabric}`, which every fabric
 launch exports, so a job worktree that is not beside the fabric still
-finds its guards; the file is agent-fabric's template rendered by
-`fabric_settings.py --project . --write` there and is never edited by
-hand here (`--check` says when it has drifted). The forwarders reach it
+finds its guards. The file is agent-fabric's template rendered into this
+working copy and never edited by hand: from the working copy's top level,
+`python3 "${AGENT_FABRIC_ROOT:-$HOME/projects/agent-fabric}/tools/fabric/fabric_settings.py" --project . --write`
+(`--check` in place of `--write` says when it has drifted). The forwarders reach it
 as a SIBLING checkout of the clone (`../agent-fabric`; from a git
 worktree `tools/gh/fabric-root.sh` finds it beside the clone the worktree
 shares its `.git` with; `AGENT_FABRIC_ROOT` overrides that path). Forwarders are
@@ -564,9 +568,11 @@ check agent-fabric out at `.agent-fabric/fabric-ref`.
 
 A clone with no fabric where those paths look is not a working
 development setup: the forwarders exit naming the path they looked in,
-the guard hooks ask on every call, and the session has no fabric context
-and no inbox, with an empty status line as the visible sign. The
-fabric's `bootstrap.sh` is what puts the fabric there.
+the guard hooks the managed settings do not cover ask on every call, and
+the session has no fabric context and no inbox, with an empty status line
+as the visible sign. The fabric's `bootstrap.sh`, run from its checkout
+at `~/projects/agent-fabric`, clones each registered working copy beside
+it, which is what puts the fabric where both paths look.
 
 ### Always
 
