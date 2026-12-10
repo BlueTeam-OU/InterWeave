@@ -335,6 +335,8 @@ async fn the_switch_to_the_added_identity_and_back_is_taken_on_every_acting_scre
     for row in [1, 0] {
         passed(&s.switch_to(row, PATIENCE), &s);
         let before = reads(&mut s);
+        // The run record carries both reads (the owner's word's condition).
+        println!("READS row {row} before: {before:?}");
         passed(&s.open_peers(PATIENCE), &s);
         if row == 1 {
             peers_before = handles(&mut s, "row-menu:");
@@ -487,9 +489,10 @@ async fn the_switch_to_the_added_identity_and_back_is_taken_on_every_acting_scre
         Some(0),
         "the cleanup ends on the first identity"
     );
+    let after = reads(&mut s);
+    println!("READS row 0 after: {after:?}");
     assert_eq!(
-        reads(&mut s),
-        first.before,
+        after, first.before,
         "the first identity's Chats rows, contacts or trust changed"
     );
     host.stop().await;
