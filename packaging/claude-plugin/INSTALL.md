@@ -137,7 +137,7 @@ The second command reports the plugin updated from the old version to the new on
 
 ### Upgrading from a release before Stage 22's
 
-No release carries Stage 22's batch yet: v0.4.0 and every release before it speak IPC major 2, and this section is for the first release after it.
+v0.4.0 and every release before it speak IPC major 2 and give the bridge's endpoint a label. The first release with Stage 22's batch speaks IPC major 3, and this section is for an upgrade across it.
 
 The bridge's endpoint was a label, `claude`, and had no key. From this release, an entry by `id` is refused: the daemon does not start on the profile and names, for the entry, the command that applies. For the bridge's endpoint that is `endpoint init`, never `endpoint adopt`, because there is no key to adopt: `adopt` is for a human identity's key kept under `identity-keys/`, and given an alias with no such key it refuses and names `init`. With the daemon stopped:
 
