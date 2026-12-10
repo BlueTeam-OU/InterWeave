@@ -1,0 +1,702 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Andrea Benetton
+//! What a phone's case-made identity sends, measured at a counterparty
+//! (plan section 30, exit gate (b): "every message and card it sends
+//! carries that identity's `source_endpoint` and no other, measured at the
+//! counterparty"; "a new conversation speaks as the identity in front").
+//!
+//! The counterparty is a host `transport-daemon` ([`Host`]): it dials the
+//! phone over the LAN, trusts the phone's `PeerId` through admin, and
+//! keeps what the phone sends with the `source_endpoint` the phone's lease
+//! put on it. The phone's identities are the person's own profile: no case
+//! provisions a configuration, clears the app or changes a system setting.
+//!
+//! Each case Creates one identity, puts it in front, and only then makes
+//! the host a peer of the phone (`add_host_on_phone`) -- the FIRST
+//! identity never gets the host as a peer, a contact or a conversation.
+//! At the end it removes the host's peer, contact and conversation under
+//! the case's identity BEFORE it removes the identity itself, and reads
+//! the first identity's trust list, contacts and Chats rows before and
+//! after: the case fails if they differ.
+//!
+//! What the case reads of the first identity, and from where:
+//!
+//! - its trust list: the profile's `trust-overlay.json` (the first
+//!   identity is the configured one, whose set is the profile's list
+//!   unless the endpoint overlay holds an own `inbound` / `outbound`
+//!   set for it), read by `run-as`, whole; and the Trust page's rows
+//!   (`remove:<handle>` controls) counted;
+//! - its contacts: Contacts' rows (`contact:<handle>` controls) counted;
+//! - its Chats rows (`conversation:<handle>` controls) counted.
+//!
+//! A count cannot see a row swapped for another: the trace names handles,
+//! never a peer or a name (`screen.rs`), and the store is under the
+//! Keystore.
+//!
+//! The one step this family cannot take yet, the Add page's entry of the
+//! host's address (`add_host_on_phone`), panics: the address holds a
+//! capital the keys cannot type (apps/human-android/README.md, Known
+//! limit). Until its route is ruled, each case here ends at that call.
+//!
+//! The `EndpointId` the host reads: the id `create_identity` returns is the
+//! runtime's audit record's `endpoint=` (`admin.endpoints.add`), the
+//! derived name of the minted key, which is also its file name
+//! (`endpoint_key.rs`: `key_file_name`, the key's header checked against
+//! `EndpointId::from_ed25519_public`). The id a peer is shown is the
+//! sender session's lease endpoint (`LocalDataSession::source_endpoint`,
+//! `local-client-api/src/lib.rs`): the app leasing the identity in front.
+//! That the app leases the case's id when it is in front is the
+//! `front=` line plus the app's own lease; it is confirmed by the
+//! case's assertion on a phone, and by nothing else here.
+//!
+//! Every case is `#[ignore]`d: a phone with the debug APK and the
+//! androidTest APK (`INTERWEAVE_ANDROID_INSTRUMENTATION`),
+//! `ANDROID_SERIAL`, `INTERWEAVE_ANDROID_WIFI_ADDRESS`, a host on the
+//! phone's LAN, and one phone so `--test-threads 1`.
+
+#![cfg(target_os = "linux")]
+#![allow(clippy::expect_used, clippy::panic)]
+
+use std::collections::BTreeSet;
+use std::time::{Duration, Instant};
+
+use interweave_android_e2e_cases::keys;
+use interweave_android_e2e_tests::adb::{AdbDevice, PACKAGE};
+use interweave_android_e2e_tests::counterparty::{Host, add_host_on_phone, host_address};
+use interweave_android_e2e_tests::platform;
+use interweave_android_e2e_tests::screen::{Screens, Step};
+use interweave_android_e2e_tests::{Device as _, wifi};
+use interweave_transport_api::{EndpointId, TransportIdentity};
+
+/// How long a screen's answer may take over the phone's own runtime.
+const PATIENCE: Duration = Duration::from_secs(30);
+
+/// How long a Create or a Remove may take (the daemon's own wait is 30 s).
+const LONG: Duration = Duration::from_secs(90);
+
+const OVERLAY: &str = "interweave/state/profiles/human-android/endpoint-overlay.json";
+const TRUST_OVERLAY: &str = "interweave/state/profiles/human-android/trust-overlay.json";
+const KEY_DIR: &str = "interweave/state/profiles/human-android/endpoint-keys";
+const CONFIG: &str = "interweave/config/profiles/human-android/config.yaml";
+
+/// The most stops a TAB cycle of a list page is read over.
+const CYCLE: usize = 100;
+
+// --- the cases ---------------------------------------------------------
+
+/// Gate (b), a card: with a case-created identity in front, its card
+/// shared to the host from its conversation arrives with that identity's
+/// `EndpointId` as `source_endpoint`, and with no other -- the first
+/// identity's in particular -- on every arrival of the case.
+///
+/// What this does NOT prove: that the card's content is the identity's
+/// (the host reads the source, not the card); an Accept; and a share from
+/// the first identity, which this family never lets touch the host.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "a phone with the debug APK, an identity, ANDROID_SERIAL, INTERWEAVE_ANDROID_INSTRUMENTATION and INTERWEAVE_ANDROID_WIFI_ADDRESS naming it, a host on its LAN; Creates an identity and Removes it; ends at add_host_on_phone until its route is ruled"]
+async fn a_card_shared_from_the_case_identity_reaches_the_host_as_that_identity_alone() {
+    let mut case = Case::begin("cardsrc").await;
+    case.talk_to_the_host().await;
+    let from = case.host.arrivals().len();
+
+    passed(&case.s.share_card(PATIENCE), &case.s);
+    let arrived = case
+        .host
+        .until("the shared card", from, LONG, |a| {
+            a.source_peer == case.phone
+        })
+        .await;
+    case.assert_only_the_case_identity(&arrived);
+    case.end().await;
+}
+
+/// Gate (b), a new conversation: with a case-created identity in front, a
+/// conversation started to the host and a message sent in it arrives with
+/// that identity's `EndpointId` as `source_endpoint`, and with no other.
+///
+/// What this does NOT prove: a conversation started by `PeerId` (the flow
+/// is not built, contact-cards 5.7.4): it is started from the host's
+/// contact, whose route opens the identity in front's conversation.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "a phone with the debug APK, an identity, ANDROID_SERIAL, INTERWEAVE_ANDROID_INSTRUMENTATION and INTERWEAVE_ANDROID_WIFI_ADDRESS naming it, a host on its LAN; Creates an identity and Removes it; ends at add_host_on_phone until its route is ruled"]
+async fn a_new_conversation_started_in_front_of_the_case_identity_speaks_as_it_at_the_host() {
+    let mut case = Case::begin("newconv").await;
+    case.talk_to_the_host().await;
+    let from = case.host.arrivals().len();
+
+    let words = format!("hello-{}", unique_name("c3"));
+    passed(&case.s.send_message(&words, PATIENCE), &case.s);
+    let arrived = case
+        .host
+        .until("the message", from, LONG, |a| {
+            String::from_utf8_lossy(&a.bytes).contains(&words)
+        })
+        .await;
+    case.assert_only_the_case_identity(&arrived);
+    case.end().await;
+}
+
+// --- one case's world --------------------------------------------------
+
+/// An endpoint's own `inbound` and `outbound` trusted sets, each `None`
+/// for none.
+type OwnSets = (Option<Vec<String>>, Option<Vec<String>>);
+
+/// What the first identity holds, as the case can read it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct FirstReads {
+    /// `trust-overlay.json`, whole ("" with no file).
+    trust_overlay: String,
+    /// The endpoint overlay's own `inbound` and `outbound` sets for the
+    /// first identity: `None` for no own set.
+    own_sets: OwnSets,
+    /// The Trust page's rows.
+    trusted_rows: usize,
+    /// Contacts' rows.
+    contacts: usize,
+    /// Chats' rows.
+    chats: usize,
+}
+
+/// The phone, the host and the identity the case made.
+struct Case {
+    s: Screens,
+    host: Host,
+    phone: TransportIdentity,
+    before: Disk,
+    base: usize,
+    first: String,
+    first_before: FirstReads,
+    id: String,
+    /// The Peers rows of the identity in front before the host's add.
+    peers_before: BTreeSet<String>,
+}
+
+impl Case {
+    /// The phone launched, the first identity read, one identity Created
+    /// and put in front.
+    async fn begin(stem: &str) -> Self {
+        let before = disk();
+        assert_consistent(&before, "before the case");
+        let base = 1 + before.added.len();
+        let first = first_identity();
+        // The identity case answers the PeerId with no runtime and
+        // provisions nothing (adb.rs, `AdbDevice::connect`).
+        let phone = AdbDevice::connect().peer();
+        let host = Host::start().await;
+        host.trust(&phone).await;
+
+        let mut s = screens();
+        passed(&s.launch(PATIENCE), &s);
+        passed(&s.front_is(0, PATIENCE), &s);
+        let first_before = first_reads(&mut s);
+
+        passed(&s.open_identities_page(PATIENCE), &s);
+        let id = create_identity(&mut s, stem, &held_ids());
+        passed(&s.back_to_conversations(PATIENCE), &s);
+        passed(&s.switch_to(base, PATIENCE), &s);
+        Self {
+            s,
+            host,
+            phone,
+            before,
+            base,
+            first,
+            first_before,
+            id,
+            peers_before: BTreeSet::new(),
+        }
+    }
+
+    /// With the case identity in front: the host made its peer, the host
+    /// dialling the phone, and a conversation with it opened.
+    async fn talk_to_the_host(&mut self) {
+        assert_eq!(
+            self.s.identity_in_front(),
+            Some(self.base),
+            "the host is added only in front of the case's identity"
+        );
+        passed(&self.s.open_peers(PATIENCE), &self.s);
+        self.peers_before = held(&mut self.s, "row-menu:");
+        add_host_on_phone(
+            &mut self.s,
+            &host_address(self.host.port(), wifi::phone_address(), &self.host.peer()),
+        );
+        self.host.dial_the_phone(&self.phone).await;
+        passed(&self.s.back_to_conversations(PATIENCE), &self.s);
+        passed(&self.s.start_conversation_with_contact(PATIENCE), &self.s);
+    }
+
+    /// Every arrival of the case is the case identity's, from the phone,
+    /// and at least one arrived.
+    fn assert_only_the_case_identity(
+        &self,
+        arrived: &[interweave_android_e2e_tests::counterparty::Arrival],
+    ) {
+        let id = EndpointId::parse_derived(self.id.clone()).expect("the Create's id is derived");
+        let first = EndpointId::parse_derived(self.first.clone()).expect("the first's id");
+        assert!(!arrived.is_empty(), "nothing arrived");
+        for a in self.host.arrivals() {
+            assert_eq!(a.source_peer, self.phone, "an arrival from another peer");
+            assert_eq!(
+                a.source_endpoint, id,
+                "an arrival whose source endpoint is not the case identity's: {a:?}"
+            );
+            assert_ne!(a.source_endpoint, first, "the first identity sent: {a:?}");
+        }
+    }
+
+    /// The host's conversation, contact and peer removed under the case
+    /// identity, then the identity, and the phone and the first identity
+    /// read as they were found.
+    async fn end(mut self) {
+        // The conversation, from the open one.
+        passed(&self.s.hide_conversation(PATIENCE), &self.s);
+        // The contact: the case identity's only one.
+        passed(&self.s.open_contacts(PATIENCE), &self.s);
+        passed(&self.s.press_control("contact:", &[], PATIENCE), &self.s);
+        passed(&self.s.delete_contact(PATIENCE), &self.s);
+        until("Chats after the contact's delete", PATIENCE, || {
+            refresh(&mut self.s);
+            self.s.focus() == "conversations-heading"
+        });
+        // The peer: the row the host's add made.
+        passed(&self.s.open_peers(PATIENCE), &self.s);
+        let rows = held(&mut self.s, "row-menu:");
+        let added: Vec<&String> = rows.difference(&self.peers_before).collect();
+        assert_eq!(added.len(), 1, "the host's add made one row: {rows:?}");
+        passed(&self.s.remove_peer_row(added[0], PATIENCE), &self.s);
+        passed(&self.s.back_to_conversations(PATIENCE), &self.s);
+
+        // Only now the identity.
+        passed(&self.s.open_identities_page(PATIENCE), &self.s);
+        remove_from_list(&mut self.s, self.base, &self.id);
+        assert_eq!(disk(), self.before, "the phone is as it was found");
+        first_in_front(&mut self.s);
+        assert_eq!(
+            first_reads(&mut self.s),
+            self.first_before,
+            "the first identity's trust list, contacts or Chats rows changed"
+        );
+        self.host.stop().await;
+    }
+}
+
+/// The first identity's reads, with it in front on Chats; Chats again at
+/// the end.
+fn first_reads(s: &mut Screens) -> FirstReads {
+    first_in_front(s);
+    let overlay = run_as_cat(OVERLAY);
+    let first = first_identity();
+    let own_sets = own_sets(&overlay, &first).unwrap_or_else(|e| panic!("{e}"));
+    let trust_overlay = run_as_cat(TRUST_OVERLAY);
+    passed(&s.open_trust(PATIENCE), s);
+    let trusted_rows = held(s, "remove:").len();
+    passed(&s.back_to_conversations(PATIENCE), s);
+    passed(&s.open_contacts(PATIENCE), s);
+    let contacts = held(s, "contact:").len();
+    passed(&s.back_to_conversations(PATIENCE), s);
+    let chats = held(s, "conversation:").len();
+    FirstReads {
+        trust_overlay,
+        own_sets,
+        trusted_rows,
+        contacts,
+        chats,
+    }
+}
+
+/// The handles of the `prefix` controls on the page in front.
+fn held(s: &mut Screens, prefix: &str) -> BTreeSet<String> {
+    s.held_handles(prefix, CYCLE)
+        .unwrap_or_else(|e| panic!("reading {prefix}: {e}\nthe trace: {:#?}", s.trace()))
+}
+
+// --- steps shared by the cases (copied from identity_change.rs) ---------
+
+/// A Create from Your identities, the way `identity_add.rs` steps it: the
+/// form opened, a unique name typed, Create pressed and waited for, the
+/// new id read off the runtime's audit record (the one in no set of
+/// `known`) and answered `added`, focus on a row. Returns the id.
+fn create_identity(s: &mut Screens, stem: &str, known: &BTreeSet<String>) -> String {
+    refresh(s);
+    let offers = count(s, "identity add: create offered");
+    let made = count(s, "identity add: created, card saved");
+    passed(&s.open_add_identity(PATIENCE), s);
+    wait_count(s, "identity add: create offered", offers + 1, PATIENCE);
+    passed(&s.type_into("add-name", &unique_name(stem)), s);
+    passed(&s.press_control("add-create", &[], PATIENCE), s);
+    wait_count(s, "identity add: created, card saved", made + 1, LONG);
+    let (id, outcome) = s
+        .app_log()
+        .iter()
+        .filter_map(|l| audit_record(l, "admin.endpoints.add"))
+        .find(|(id, _)| !known.contains(id))
+        .expect("the add's audit record of a new id");
+    assert_eq!(outcome, "added", "the add's outcome: {:?}", s.app_log());
+    until("focus on a row after the Create", LONG, || {
+        refresh(s);
+        s.focus().starts_with("identities-row:")
+    });
+    id
+}
+
+/// From Your identities, the identity at held place `row` opened.
+fn open_row(s: &mut Screens, row: usize) {
+    passed(
+        &s.press_control(&format!("identities-row:{row}"), &[], PATIENCE),
+        s,
+    );
+}
+
+/// The identity `id` at held place `row` Removed from Your identities:
+/// its page opened, then [`remove_on_page`], which says where it ends.
+fn remove_from_list(s: &mut Screens, row: usize, id: &str) {
+    open_row(s, row);
+    remove_on_page(s, id);
+}
+
+/// On an identity's page: `own-options`, `own-remove`, the dialog (first
+/// focus Cancel, asserted), Tab to Remove and Enter; waits for focus where
+/// the Remove lands -- a row of Your identities, or Chats' heading when
+/// one identity is left (F11) -- and the runtime's audit of the remove for
+/// `id` answered `removed`.
+fn remove_on_page(s: &mut Screens, id: &str) {
+    passed(&s.press_control("own-options", &[], PATIENCE), s);
+    passed(
+        &s.press_control("own-remove", &["focus=id-remove-cancel"], PATIENCE),
+        s,
+    );
+    assert_eq!(
+        s.focus(),
+        "id-remove-cancel",
+        "the dialog's first focus is Cancel"
+    );
+    // Where the Remove lands depends on what is left (F11): with two or
+    // more held, Your identities on a row; with one, Chats.
+    let left = held_ids().len() - 1;
+    passed(&s.press_control("id-remove-confirm", &[], LONG), s);
+    until("focus where the Remove lands", LONG, || {
+        refresh(s);
+        if left > 1 {
+            s.focus().starts_with("identities-row:")
+        } else {
+            s.focus() == "conversations-heading"
+        }
+    });
+    let outcome = until_some("the remove's audit record", LONG, || {
+        refresh(s);
+        s.app_log()
+            .iter()
+            .find_map(|l| audit_record(l, "admin.endpoints.remove").filter(|(e, _)| e == id))
+    });
+    assert_eq!(
+        outcome.1,
+        "removed",
+        "the remove's outcome: {:?}",
+        s.app_log()
+    );
+}
+
+/// The first identity: the one the configuration names.
+fn first_identity() -> String {
+    configured_ids(&run_as_cat(CONFIG))
+        .into_iter()
+        .next()
+        .expect("the configuration names the first identity")
+}
+
+/// Every identity held: the configured and the added.
+fn held_ids() -> BTreeSet<String> {
+    let mut all = configured_ids(&run_as_cat(CONFIG));
+    all.extend(disk().added);
+    all
+}
+
+/// The first identity put in front, by the switch when another is.
+fn first_in_front(s: &mut Screens) {
+    if s.identity_in_front() != Some(0) {
+        passed(&s.switch_to(0, PATIENCE), s);
+    }
+}
+
+// --- the phone's side (copied from identity_change.rs) -------------------
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Disk {
+    added: BTreeSet<String>,
+    files: BTreeSet<String>,
+}
+
+fn disk() -> Disk {
+    disk_of(
+        &run_as_cat(OVERLAY),
+        &run_as_ls(KEY_DIR),
+        &run_as_cat(CONFIG),
+    )
+    .unwrap_or_else(|e| panic!("{e}"))
+}
+
+fn disk_of(overlay: &str, listing: &str, config: &str) -> Result<Disk, String> {
+    Ok(Disk {
+        added: added_ids(overlay)?,
+        files: &key_file_ids(listing) - &configured_ids(config),
+    })
+}
+
+fn assert_consistent(d: &Disk, when: &str) {
+    assert_eq!(
+        d.added, d.files,
+        "{when}: the overlay's added identities and the key files disagree"
+    );
+}
+
+fn run_as_cat(path: &str) -> String {
+    run_as(&["cat", path])
+}
+
+fn run_as_ls(path: &str) -> String {
+    run_as(&["ls", path])
+}
+
+fn run_as(args: &[&str]) -> String {
+    let out = platform::adb()
+        .args(["shell", "-T", "run-as", PACKAGE])
+        .args(args)
+        .output()
+        .expect("adb");
+    let path = args.last().expect("run-as reads a path");
+    missing_or_text(
+        out.status.success(),
+        &String::from_utf8_lossy(&out.stdout),
+        &String::from_utf8_lossy(&out.stderr),
+        path,
+    )
+    .unwrap_or_else(|e| panic!("run-as {args:?}: {e}"))
+}
+
+fn missing_or_text(ok: bool, text: &str, err: &str, path: &str) -> Result<String, String> {
+    if ok {
+        return Ok(text.to_owned());
+    }
+    if err.contains(&format!("{path}: No such file")) {
+        return Ok(String::new());
+    }
+    Err(format!("failed: {err}{text}"))
+}
+
+fn screens() -> Screens {
+    Screens::new(&std::env::var("ANDROID_SERIAL").expect("ANDROID_SERIAL names the phone"))
+}
+
+fn refresh(s: &mut Screens) {
+    let at = s.mark();
+    let _ = s.lines_after(at, &[], Duration::ZERO);
+}
+
+fn count(s: &Screens, needle: &str) -> usize {
+    s.app_log().iter().filter(|l| l.contains(needle)).count()
+}
+
+fn wait_count(s: &mut Screens, needle: &str, at_least: usize, patience: Duration) {
+    let deadline = Instant::now() + patience;
+    loop {
+        refresh(s);
+        if count(s, needle) >= at_least {
+            return;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "{needle:?} said {} times, not {at_least}, within {patience:?}: {:#?}\nthe trace: {:#?}",
+            count(s, needle),
+            s.app_log(),
+            s.trace()
+        );
+        std::thread::sleep(Duration::from_millis(500));
+    }
+}
+
+fn until(what: &str, patience: Duration, mut done: impl FnMut() -> bool) {
+    let deadline = Instant::now() + patience;
+    while !done() {
+        assert!(Instant::now() < deadline, "{what}: not within {patience:?}");
+        std::thread::sleep(Duration::from_millis(500));
+    }
+}
+
+fn until_some<T>(what: &str, patience: Duration, mut found: impl FnMut() -> Option<T>) -> T {
+    let deadline = Instant::now() + patience;
+    loop {
+        if let Some(t) = found() {
+            return t;
+        }
+        assert!(Instant::now() < deadline, "{what}: not within {patience:?}");
+        std::thread::sleep(Duration::from_millis(500));
+    }
+}
+
+fn passed(step: &Step, s: &Screens) {
+    assert_eq!(
+        step.get(keys::RESULT).and_then(|v| v.as_str()),
+        Some(keys::PASS),
+        "{step:?}\nthe trace: {:#?}\nthe app's other lines: {:#?}",
+        s.trace(),
+        s.app_log()
+    );
+}
+
+fn unique_name(stem: &str) -> String {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    format!("{stem}{}", secs % 1_000_000)
+}
+
+// --- the parts that run on the host ------------------------------------
+
+/// The `endpoint` and `outcome` of an audit record of `method` in one
+/// logcat line (`<target>: <message> <field>=<value>...`).
+fn audit_record(line: &str, method: &str) -> Option<(String, String)> {
+    let rest = line.split_once("interweave::audit: ")?.1;
+    let rest = rest.strip_prefix(method)?;
+    if !(rest.is_empty() || rest.starts_with(' ')) {
+        return None;
+    }
+    let field = |name: &str| {
+        rest.split(' ')
+            .find_map(|w| w.strip_prefix(name))
+            .map(str::to_owned)
+    };
+    Some((field("endpoint=")?, field("outcome=")?))
+}
+
+fn added_ids(overlay: &str) -> Result<BTreeSet<String>, String> {
+    if overlay.trim().is_empty() {
+        return Ok(BTreeSet::new());
+    }
+    let value: serde_json::Value =
+        serde_json::from_str(overlay).map_err(|e| format!("the overlay is not JSON: {e}"))?;
+    let Some(added) = value.get("added") else {
+        return Ok(BTreeSet::new());
+    };
+    added
+        .as_array()
+        .ok_or_else(|| "the overlay's `added` is not a list".to_owned())?
+        .iter()
+        .map(|e| {
+            e.get("key")
+                .and_then(|k| k.as_str())
+                .and_then(|k| k.strip_suffix(".key"))
+                .map(str::to_owned)
+                .ok_or_else(|| format!("an added entry names no <id>.key: {e}"))
+        })
+        .collect()
+}
+
+fn configured_ids(config: &str) -> BTreeSet<String> {
+    config
+        .lines()
+        .filter_map(|l| {
+            let l = l.trim();
+            l.strip_prefix("- ").unwrap_or(l).strip_prefix("key:")
+        })
+        .filter_map(|v| v.trim().trim_matches(['"', '\'']).strip_suffix(".key"))
+        .map(str::to_owned)
+        .collect()
+}
+
+fn key_file_ids(listing: &str) -> BTreeSet<String> {
+    listing
+        .lines()
+        .filter_map(|l| l.trim().strip_suffix(".key"))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// The endpoint overlay's own `inbound` and `outbound` sets for `id`
+/// (`endpoint_overlay.rs`: `{<endpoint-id>: [<peer-id>, ...]}` each):
+/// `None` for an id with no own set in that member, which an authored
+/// endpoint such as the first identity has until a write gives it one.
+///
+/// # Errors
+/// The text is not JSON, or a member is not a map of lists of strings.
+fn own_sets(overlay: &str, id: &str) -> Result<OwnSets, String> {
+    if overlay.trim().is_empty() {
+        return Ok((None, None));
+    }
+    let value: serde_json::Value =
+        serde_json::from_str(overlay).map_err(|e| format!("the overlay is not JSON: {e}"))?;
+    let member = |name: &str| -> Result<Option<Vec<String>>, String> {
+        let Some(map) = value.get(name) else {
+            return Ok(None);
+        };
+        let map = map
+            .as_object()
+            .ok_or_else(|| format!("the overlay's `{name}` is {map}"))?;
+        map.get(id)
+            .map(|set| {
+                set.as_array()
+                    .ok_or_else(|| format!("`{name}` of {id} is {set}"))?
+                    .iter()
+                    .map(|p| {
+                        p.as_str()
+                            .map(str::to_owned)
+                            .ok_or_else(|| format!("`{name}` of {id} holds {p}"))
+                    })
+                    .collect()
+            })
+            .transpose()
+    };
+    Ok((member("inbound")?, member("outbound")?))
+}
+
+/// An audit record is read by its method and its endpoint, and a line
+/// naming another method is none. Mutation: `audit_record` matching a
+/// prefix of the method -- the second assert fails.
+#[test]
+fn an_audit_record_is_read_by_its_method_and_its_endpoint() {
+    let line = "I interweave::audit: admin.endpoints.add endpoint=abc outcome=added";
+    assert_eq!(
+        audit_record(line, "admin.endpoints.add"),
+        Some(("abc".to_owned(), "added".to_owned()))
+    );
+    assert_eq!(audit_record(line, "admin.endpoints"), None);
+}
+
+/// The first identity's own sets are read by id from the overlay, and an
+/// id with none, or no file, reads as none. Mutation: reading another id's
+/// set -- the first assert fails.
+#[test]
+fn the_first_identitys_own_sets_are_read_by_id_and_absent_is_none() {
+    let overlay =
+        r#"{"enabled":{},"inbound":{"A":["p1","p2"],"B":[]},"outbound":{"A":["p1"],"B":[]}}"#;
+    assert_eq!(
+        own_sets(overlay, "A"),
+        Ok((
+            Some(vec!["p1".to_owned(), "p2".to_owned()]),
+            Some(vec!["p1".to_owned()])
+        ))
+    );
+    assert_eq!(own_sets(overlay, "C"), Ok((None, None)));
+    assert_eq!(own_sets("", "A"), Ok((None, None)));
+    assert!(own_sets(r#"{"inbound":{"A":"p"}}"#, "A").is_err());
+}
+
+/// The overlay's added identities, the configuration's and the key
+/// directory's are read by id. Mutation: `configured_ids` ignoring
+/// `- key:` lines -- the config assert fails.
+#[test]
+fn the_overlays_added_ids_the_configured_ids_and_the_key_files_are_read_by_id() {
+    assert_eq!(
+        added_ids(r#"{"added":[{"key":"x.key"}]}"#),
+        Ok(BTreeSet::from(["x".to_owned()]))
+    );
+    assert_eq!(
+        configured_ids("endpoints:\n  - key: f.key\n    alias: human\n"),
+        BTreeSet::from(["f".to_owned()])
+    );
+    assert_eq!(
+        key_file_ids("f.key\nx.key\nother\n"),
+        BTreeSet::from(["f".to_owned(), "x".to_owned()])
+    );
+}
