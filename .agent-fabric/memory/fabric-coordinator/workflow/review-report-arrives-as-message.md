@@ -21,7 +21,7 @@ A code-review subagent's final report reaches the session as a hand-back message
 
 **Why:** the harness delivers the report as a message and the completion notice says "not repeated here".
 
-**How to apply:** copy the report verbatim from the hand-back message into a scratchpad file, then run `fabric-pr post-review <n> < file`. Do not parse the output file first; if the message is no longer at hand, the same text is in the task's transcript file as the hand-back tool call's input see [[review-report-from-handback]].
+**How to apply:** copy the report verbatim from the hand-back message into a scratchpad file, then run `fabric-pr post-review <n> < file`. Do not parse the output file first; if the message is no longer at hand, the same text is in the task's transcript file as the hand-back tool call's input; see [[review-report-from-handback]].
 
 *References: review-report-from-handback*
 

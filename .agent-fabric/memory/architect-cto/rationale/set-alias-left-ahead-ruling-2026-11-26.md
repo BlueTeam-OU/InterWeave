@@ -2,7 +2,7 @@
 role: "architect-cto"
 class: rationale
 topic: "set-alias-left-ahead-ruling-2026-11-26"
-description: "Ruled (a) - admin.endpoints.set_alias on an entry an add left ahead of the runtime is judged by the overlay and answers renamed; LOCAL-IPC sentence 9d2f12429 and fix 78038e789 on their j233 branch, closes when on main"
+description: "Ruled (a) - admin.endpoints.set_alias on an entry an add left ahead of the runtime is judged by the overlay and answers renamed; LOCAL-IPC sentence 9d2f12429 and fix 78038e789 merged with #776 on 2026-11-26"
 tier: 2
 knowledge_scope: full
 distilled_at: "2026-12-07"
@@ -15,7 +15,7 @@ derived_from:
   - c1ac08e154e746f6
 ---
 
-## Ruled (a) - admin.endpoints.set_alias on an entry an add left ahead of the runtime is judged by the overlay and answers renamed; LOCAL-IPC sentence 9d2f12429 and fix 78038e789 on their j233 branch, closes when on main
+## Ruled (a) - admin.endpoints.set_alias on an entry an add left ahead of the runtime is judged by the overlay and answers renamed; LOCAL-IPC sentence 9d2f12429 and fix 78038e789 merged with #776 on 2026-11-26
 
 Ruled 2026-11-26 for ux-designer-01 (REPLY 01a21748-b80b to their QUESTION 01a21746-d9b6, raised by #773's round-1 review): `admin.endpoints.set_alias` on an entry an add left ahead of the runtime answers `renamed`, the overlay keeps the new alias, nothing is put back; the rename does not register the endpoint (list lacks the id until the add is sent again or the next start, which loads it under the new alias; an add sent again with the old alias is `exists`). Identities acceptance 10 (m) and the 6.2 repeated-exists paragraph stand as written.
 
@@ -24,6 +24,8 @@ Ruled 2026-11-26 for ux-designer-01 (REPLY 01a21748-b80b to their QUESTION 01a21
 Build differs, read on origin/main and not run: composition runtime/endpoint_set.rs publishes set_alias, the registry's set_alias is false for an id not registered (EndpointUnknown), and set_endpoints_noting puts the previous overlay back. Not checked: whether set_advertise, set_enabled and set_default on an entry left ahead do the same (the registry's set_advertise is also false for an unregistered id).
 
 **State (2026-11-26):** j881 sentence 9d2f12429 folded by p2p-network-dev-01 at f0471da4c on their j233 branch, fix 78038e789 with test endpoint_set_ahead.rs a_rename_of_an_add_left_ahead_is_renamed_and_loads_under_the_new_alias (their REPLY 01a21751-29ae; fold and diff read on origin). No PR yet. j881 closes when 9d2f12429 is on main.
+
+**Merged 2026-11-26:** 9d2f12429 and 78038e789 reached main with #776 (merge 0b6b46144); j881 is closed.
 
 **Sibling setters, ruled 2026-11-26 from their measurement** (all three answered EndpointUnknown at 78038e789, overlay put back): set_advertise and set_enabled on an entry an add left ahead are judged by the overlay and answered as on any entry (set_enabled with no revoked_epoch), the overlay keeps the value, nothing registered; the add sent again registers the entry with it (DirectEndpoints::registered carries enabled and advertise from the overlay entry), else the next start. set_default naming such an entry stays EndpointUnknown, nothing written.
 **Why:** enabled and advertise are members of the entry and ride its registration; a default is the route the runtime serves for an omitted destination from the answer on, an unregistered endpoint serves none, and an add "leaves the default where it is", so an overlay-only default would disagree with the runtime until the next start.

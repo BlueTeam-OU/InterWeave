@@ -5879,7 +5879,7 @@
       "host": "develop-qzapp",
       "observed": "2026-11-04"
     },
-    ".agent-fabric/memory/architect-cto/rationale/set-alias-left-ahead-ruling-2026-11-26.md#Ruled (a) - admin.endpoints.set_alias on an entry an add left ahead of the runtime is judged by the overlay and answers renamed; LOCAL-IPC sentence 9d2f12429 and fix 78038e789 on their j233 branch, closes when on main": {
+    ".agent-fabric/memory/architect-cto/rationale/set-alias-left-ahead-ruling-2026-11-26.md#Ruled (a) - admin.endpoints.set_alias on an entry an add left ahead of the runtime is judged by the overlay and answers renamed; LOCAL-IPC sentence 9d2f12429 and fix 78038e789 merged with #776 on 2026-11-26": {
       "agent": "architect-cto-01",
       "host": "develop-qzapp",
       "observed": "2026-11-26"
