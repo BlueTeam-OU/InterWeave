@@ -1820,3 +1820,249 @@ async fn an_inbound_stream_flood_keeps_libp2p_kads_ceiling_and_the_subject_answe
     flooder_task.abort();
     subject.shutdown().await.expect("stops");
 }
+
+/// libp2p-kad's default frame ceiling: `DEFAULT_MAX_PACKET_SIZE` in
+/// `protocol.rs` (line 51 at 0.49.0), enforced on read by
+/// quick-protobuf-codec 0.3.1 (`lib.rs` line 81). The driver does not
+/// call `set_max_packet_size`, so this is the subject's.
+const KAD_MAX_PACKET: usize = 16 * 1024;
+/// A hostile stream gets this long to be closed by the subject.
+const CLOSE_WINDOW: Duration = Duration::from_secs(5);
+
+/// An unsigned varint, as libp2p-kad length-prefixes a frame.
+fn varint(mut n: usize) -> Vec<u8> {
+    let mut out = Vec::new();
+    loop {
+        let byte = u8::try_from(n & 0x7f).expect("seven bits");
+        n >>= 7;
+        if n == 0 {
+            out.push(byte);
+            return out;
+        }
+        out.push(byte | 0x80);
+    }
+}
+
+/// A well-formed `FIND_NODE` request (type 4, a 32-byte key), unprefixed.
+fn find_node_request() -> Vec<u8> {
+    [0x08, 0x04, 0x12, 0x20]
+        .into_iter()
+        .chain(std::iter::repeat_n(0x5a, 32))
+        .collect()
+}
+
+/// How the subject's end of a stream behaved.
+#[derive(Debug, PartialEq, Eq)]
+enum StreamEnd {
+    /// End-of-stream or a reset: the subject dropped it.
+    Closed,
+    /// The subject wrote this many bytes back.
+    Answered(usize),
+    /// Neither within the window.
+    Open,
+}
+
+/// Read `stream` until the subject closes it, answers on it, or `window`
+/// passes, driving the subject meanwhile and keeping what it reported.
+async fn stream_end(
+    stream: &mut libp2p::Stream,
+    subject: &mut SwarmRuntime,
+    seen: &mut Vec<SwarmEvent>,
+    window: Duration,
+) -> StreamEnd {
+    use futures::AsyncReadExt as _;
+    let deadline = tokio::time::Instant::now() + window;
+    let mut buf = [0_u8; 256];
+    loop {
+        tokio::select! {
+            read = stream.read(&mut buf) => {
+                return match read {
+                    Ok(0) | Err(_) => StreamEnd::Closed,
+                    Ok(n) => StreamEnd::Answered(n),
+                };
+            }
+            event = subject.next_event() => {
+                seen.push(event.expect("the subject keeps running"));
+            }
+            () = tokio::time::sleep_until(deadline) => return StreamEnd::Open,
+        }
+    }
+}
+
+/// SPIKE-003's stated limit -- no test modelled a peer violating the
+/// Kademlia wire format -- met by one: a TRUSTED peer, so admission lets
+/// it reach the protocol, opens streams on the subject's exact derived
+/// Kademlia protocol and writes (1) a length prefix past libp2p-kad's
+/// frame ceiling, (2) a well-sized frame that is not protobuf, and (3) a
+/// truncated frame followed by end-of-stream.
+///
+/// WHAT IS FIRST-PARTY HERE AND WHAT IS NOT. The frames are decoded by
+/// libp2p-kad's inbound handler (`handler.rs`, the `WaitingMessage` arm:
+/// a decode error or end-of-stream drops the substream) over
+/// quick-protobuf-codec; no InterWeave code reads a Kademlia frame. The
+/// first-party code involved is around it: the runtime's admission,
+/// which lets the trusted peer connect; the driver's seating rule, which
+/// asks for authenticated Identify evidence of the server protocol
+/// before a seat, where libp2p-kad itself confirms the protocol on any
+/// negotiated inbound stream; and the control port. So the assertions
+/// pin what the shipped stack does with the input -- each stream closed,
+/// the subject still answering, no seat taken by sending garbage -- and
+/// a change of libp2p-kad's decoder is what they would catch, not a
+/// change of ours.
+///
+/// The control beside the negatives: a fourth stream on the same
+/// connection carrying a well-formed `FIND_NODE` is answered after all
+/// three, and a trusted router dialled by the subject is seated.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_trusted_peer_violating_the_kad_wire_format_loses_each_stream_and_the_subject_answers() {
+    use futures::AsyncWriteExt as _;
+
+    // Three hostile streams and the control's.
+    const STREAMS: usize = 4;
+
+    let ip = interweave_test_support::net::require_private_interface_v4();
+    let subject_id = ProfileIdentity::generate();
+    let subject_peer = subject_id.transport_identity().expect("peer id");
+    let subject_libp2p = peer_id(&subject_peer);
+    let protocol = StreamProtocol::try_from_owned(kad_protocol(NETWORK)).expect("a protocol");
+
+    let mut hostile: Swarm<Flooder> = libp2p::SwarmBuilder::with_new_identity()
+        .with_tokio()
+        .with_tcp(
+            libp2p::tcp::Config::default(),
+            libp2p::noise::Config::new,
+            libp2p::yamux::Config::default,
+        )
+        .expect("the same transport stack the subject uses")
+        .with_behaviour(|k| Flooder {
+            identify: identify::Behaviour::new(identify::Config::new(
+                IDENTIFY_PROTOCOL_VERSION.to_owned(),
+                k.public(),
+            )),
+            flood: stream_flood::Behaviour::new(subject_libp2p, protocol.clone(), STREAMS),
+        })
+        .expect("behaviour")
+        .with_swarm_config(|c| c.with_idle_connection_timeout(Duration::from_secs(600)))
+        .build();
+    let hostile_peer = identity_of(hostile.local_peer_id());
+    let witness = hostile_router(ip, Vec::new()).await;
+
+    let mut subject = SwarmRuntime::start(
+        &subject_id,
+        config(),
+        trusting(&[&hostile_peer, &witness.peer]),
+    )
+    .expect("subject");
+    let subject_address = listening(&subject, ip).await;
+    // THE SEATING CONTROL: a trusted peer that does serve Kademlia is
+    // seated, so the "no seat" below is the rule's answer and not a
+    // subject that seats nobody.
+    let mut seen = seat(&mut subject, &witness.peer, witness.address.clone()).await;
+
+    hostile
+        .dial(subject_address)
+        .expect("the hostile peer dials");
+    let mut streams = Vec::new();
+    let mut failed = Vec::new();
+    let deadline = tokio::time::Instant::now() + PATIENCE;
+    while streams.len() + failed.len() < STREAMS {
+        tokio::select! {
+            event = hostile.select_next_some() => {
+                if let libp2p::swarm::SwarmEvent::Behaviour(FlooderEvent::Flood(opened)) = event {
+                    match opened {
+                        stream_flood::Opened::Stream(s) => streams.push(s),
+                        stream_flood::Opened::Failed(e) => failed.push(e),
+                    }
+                }
+            }
+            event = subject.next_event() => seen.push(event.expect("running")),
+            () = tokio::time::sleep_until(deadline) => panic!(
+                "{} of {STREAMS} streams opened, {} failed: {failed:?}",
+                streams.len(),
+                failed.len()
+            ),
+        }
+    }
+    assert!(failed.is_empty(), "every stream was negotiated: {failed:?}");
+    let hostile_task = tokio::spawn(async move {
+        loop {
+            hostile.select_next_some().await;
+        }
+    });
+    let mut control = streams.pop().expect("four streams");
+    let mut truncated = streams.pop().expect("four streams");
+    let mut garbage = streams.pop().expect("four streams");
+    let mut oversized = streams.pop().expect("four streams");
+
+    // (1) A LENGTH PREFIX PAST THE CEILING, and some body after it: the
+    // codec refuses on the prefix alone.
+    let mut frame = varint(KAD_MAX_PACKET + 1);
+    frame.extend(std::iter::repeat_n(0x5a, 64));
+    oversized.write_all(&frame).await.expect("written");
+    oversized.flush().await.expect("flushed");
+    assert_eq!(
+        stream_end(&mut oversized, &mut subject, &mut seen, CLOSE_WINDOW).await,
+        StreamEnd::Closed,
+        "a frame declared past libp2p-kad's {KAD_MAX_PACKET}-byte ceiling closes its stream"
+    );
+
+    // (2) A WELL-SIZED FRAME THAT IS NOT PROTOBUF: 0x0f is field 1 with
+    // wire type 7, which protobuf does not define.
+    let body = [0x0f_u8, 0xde, 0xad, 0xbe, 0xef, 0x0f, 0x0f, 0x0f];
+    let mut frame = varint(body.len());
+    frame.extend_from_slice(&body);
+    garbage.write_all(&frame).await.expect("written");
+    garbage.flush().await.expect("flushed");
+    assert_eq!(
+        stream_end(&mut garbage, &mut subject, &mut seen, CLOSE_WINDOW).await,
+        StreamEnd::Closed,
+        "a frame that does not decode as a Kademlia message closes its stream"
+    );
+
+    // (3) A TRUNCATED FRAME, then end-of-stream: the prefix of a whole
+    // FIND_NODE, a third of its body, and the write half closed.
+    let request = find_node_request();
+    let mut frame = varint(request.len());
+    frame.extend_from_slice(&request[..request.len() / 3]);
+    truncated.write_all(&frame).await.expect("written");
+    truncated.close().await.expect("write half closed");
+    assert_eq!(
+        stream_end(&mut truncated, &mut subject, &mut seen, CLOSE_WINDOW).await,
+        StreamEnd::Closed,
+        "a frame cut short by end-of-stream closes its stream"
+    );
+
+    // STILL HEALTHY: the control port answers promptly...
+    tokio::time::timeout(Duration::from_secs(2), subject.status(None))
+        .await
+        .expect("the subject answers its control port within 2 s of the hostile frames")
+        .expect("answered");
+
+    // ...and THE POSITIVE CONTROL: a well-formed FIND_NODE on a fresh
+    // stream of the same connection is answered.
+    let mut frame = varint(request.len());
+    frame.extend_from_slice(&request);
+    control.write_all(&frame).await.expect("written");
+    control.flush().await.expect("flushed");
+    let answered = stream_end(&mut control, &mut subject, &mut seen, PATIENCE).await;
+    assert!(
+        matches!(answered, StreamEnd::Answered(n) if n > 0),
+        "a well-formed FIND_NODE on the same connection is answered after the hostile frames: \
+         {answered:?}"
+    );
+
+    // NO SEAT FOR THE GARBAGE: the hostile peer negotiated the protocol
+    // four times, which libp2p-kad takes as confirming it, and holds no
+    // seat, having advertised no server protocol over Identify.
+    assert!(
+        !seen.iter().any(|e| matches!(
+            e,
+            SwarmEvent::Kademlia { event: KademliaEvent::RoutingPeerAdded { peer } }
+                if *peer == hostile_peer
+        )),
+        "the hostile peer was seated by its streams alone"
+    );
+
+    hostile_task.abort();
+    subject.shutdown().await.expect("stops");
+}
