@@ -62,6 +62,9 @@ pub enum Confirmation {
     Cancelled {
         /// Whether an attempt may have reached the remote.
         may_have_reached: bool,
+        /// The post belongs to a channel's conversation, which has no
+        /// single peer: the words name the channel (design §9).
+        channel: bool,
     },
     /// A conversation was hidden from the list.
     ConversationHidden,
@@ -641,7 +644,10 @@ impl UiModel {
         if let Some(item) = self.items.get_mut(&key) {
             item.hidden = true;
         }
-        let confirms = Confirmation::Cancelled { may_have_reached };
+        let confirms = Confirmation::Cancelled {
+            may_have_reached,
+            channel: matches!(conversation, ConversationKey::Channel { .. }),
+        };
         let newer_up = issued.is_some_and(|at| self.swipe.open.as_ref().is_some_and(|o| o.id > at));
         if newer_up {
             // No snackbar, so no Undo: what an Undo would have needed goes

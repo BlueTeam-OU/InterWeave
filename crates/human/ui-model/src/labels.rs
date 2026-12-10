@@ -51,6 +51,10 @@ labels! {
     /// Outbound, waiting for the person, and an earlier attempt may
     /// already have been received.
     NeedsAttentionMayHaveBeenReceived => "status.needs_attention.may_have_been_received",
+    /// The same on a post in a channel's conversation, which has no single
+    /// peer (swipe design §9). Chosen by the conversation's kind, through
+    /// [`channel_label`], never by the status alone.
+    NeedsAttentionMayHaveReachedChannel => "status.needs_attention.may_have_reached_channel",
     /// Outbound, the remote transport's queue accepted it (`AcceptedV2`):
     /// not read, not seen, not processed.
     AcceptedByRemoteTransport => "status.accepted_by_remote_transport",
@@ -61,6 +65,9 @@ labels! {
     Cancelled => "status.cancelled",
     /// Outbound, cancelled after an attempt that may have been received.
     CancelledMayHaveBeenReceived => "status.cancelled.may_have_been_received",
+    /// The same on a post in a channel's conversation (swipe design §9),
+    /// chosen through [`channel_label`].
+    CancelledMayHaveReachedChannel => "status.cancelled.may_have_reached_channel",
     /// Inbound, not yet read here.
     Unread => "status.unread",
     /// Inbound, read here and not kept: gone after a restart.
@@ -385,6 +392,9 @@ ui_texts! {
     ConfirmSendingCanceled => "Sending canceled",
     /// The same, when an earlier attempt may have been received.
     ConfirmSendingCanceledMayHaveReached => "Sending canceled, may have reached the peer",
+    /// The same for a post in a channel's conversation, which has no single
+    /// peer (swipe design §9).
+    ConfirmSendingCanceledMayHaveReachedChannel => "Sending canceled, may have reached the channel",
     /// Announced to a screen reader after an Undo put things back as they
     /// were before the action.
     ActionUndone => "Action undone",
@@ -2463,10 +2473,14 @@ pub mod placeholder_en {
             LabelKey::NeedsAttentionMayHaveBeenReceived => {
                 "May have reached the peer, send again or cancel"
             }
+            LabelKey::NeedsAttentionMayHaveReachedChannel => {
+                "May have reached the channel, send again or cancel"
+            }
             LabelKey::AcceptedByRemoteTransport => "Accepted by remote transport",
             LabelKey::PublishedLocally => "Accepted by local transport",
             LabelKey::Cancelled => "Canceled",
             LabelKey::CancelledMayHaveBeenReceived => "Canceled, may have reached the peer",
+            LabelKey::CancelledMayHaveReachedChannel => "Canceled, may have reached the channel",
             LabelKey::Unread => "Unread",
             LabelKey::ReadNotKept => "Read, not kept",
             LabelKey::Kept => "Kept",
@@ -2742,6 +2756,21 @@ pub const fn outbound_label(status: &OutboundStatus) -> LabelKey {
         OutboundStatus::Cancelled {
             may_have_reached: true,
         } => LabelKey::CancelledMayHaveBeenReceived,
+    }
+}
+
+/// The form of a status label for a post in a channel's conversation: the
+/// two that name "the peer" say "the channel" there, every other label is
+/// unchanged. [`outbound_label`] cannot choose this, it sees the status
+/// alone; the caller knows the conversation's kind.
+#[must_use]
+pub const fn channel_label(key: LabelKey) -> LabelKey {
+    match key {
+        LabelKey::NeedsAttentionMayHaveBeenReceived => {
+            LabelKey::NeedsAttentionMayHaveReachedChannel
+        }
+        LabelKey::CancelledMayHaveBeenReceived => LabelKey::CancelledMayHaveReachedChannel,
+        other => other,
     }
 }
 
@@ -3475,6 +3504,25 @@ mod tests {
                 texts.len(),
                 5,
                 "each problem says its own cause on {host:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn channel_label_maps_only_the_two_peer_forms() {
+        assert_eq!(
+            channel_label(LabelKey::CancelledMayHaveBeenReceived),
+            LabelKey::CancelledMayHaveReachedChannel
+        );
+        assert_eq!(
+            channel_label(LabelKey::NeedsAttentionMayHaveBeenReceived),
+            LabelKey::NeedsAttentionMayHaveReachedChannel
+        );
+        for key in LabelKey::ALL {
+            let said = placeholder_en::label(channel_label(*key));
+            assert!(
+                !said.contains("peer"),
+                "{key:?} says the peer on a channel post"
             );
         }
     }

@@ -801,7 +801,9 @@ mod tests {
         assert!(
             !shown.iter().any(|m| matches!(
                 m.label,
-                LabelKey::Cancelled | LabelKey::CancelledMayHaveBeenReceived
+                LabelKey::Cancelled
+                    | LabelKey::CancelledMayHaveBeenReceived
+                    | LabelKey::CancelledMayHaveReachedChannel
             )),
             "no row shows a cancelled status"
         );
