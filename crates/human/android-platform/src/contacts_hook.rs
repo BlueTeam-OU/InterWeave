@@ -39,8 +39,14 @@ pub struct SeedContact {
     pub peers: Vec<TransportIdentity>,
 }
 
-/// The carrier a further route is accepted under before its Move.
-const CARRIER: &str = "carrier";
+/// The carrier a further route of `seed` is accepted under before its
+/// Move: named after the seed, so a carrier a refused or failed Move
+/// left behind begins with the seed's name, and the forget of that name's
+/// start that clears the seed clears it too
+/// (`a_carrier_begins_with_its_seeds_name`).
+fn carrier_name(seed: &SeedContact) -> String {
+    format!("{} carrier", seed.name)
+}
 
 /// `Ada=<peer>,<peer>;Cee=<peer>`: each contact's name, `=`, and its
 /// routes' `PeerId`s separated by `,`; contacts separated by `;`. A name
@@ -149,8 +155,9 @@ pub fn apply(
                     continue;
                 };
                 let id = accept(store, first, &seed.name)?;
+                let carrier_name = carrier_name(seed);
                 for peer in rest {
-                    let carrier = accept(store, peer, CARRIER)?;
+                    let carrier = accept(store, peer, &carrier_name)?;
                     match store.move_route(&carrier, peer, endpoint, &id, Some(true))? {
                         RouteMoved::Moved(_) => {}
                         _ => return Ok("contacts hook: a route's move refused".to_owned()),
@@ -222,6 +229,13 @@ mod tests {
         assert!(parse_forget(" ; ").is_err());
         assert!(parse_forget("Ada;*").is_err(), "a bare * forgets everyone");
         assert!(parse_forget("*ada").is_err());
+    }
+
+    #[test]
+    fn a_carrier_begins_with_its_seeds_name() {
+        let seeds = parse_seed(&format!("0000ada7={},{}", peer(), peer())).expect("parsed");
+        let forget = parse_forget("0000ada*").expect("parsed");
+        assert!(forgets(&forget, &carrier_name(&seeds[0])));
     }
 
     #[test]
