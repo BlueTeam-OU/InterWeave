@@ -2611,6 +2611,31 @@ pub fn visible_destination(destination: &str) -> String {
     out
 }
 
+/// A character a channel ID refuses, as the refusal names it between its
+/// quotes (design/2026-12-03-channel-join-leave.md section 5.1, step 3):
+/// every code point that would show as nothing or as a blank is named by
+/// its code point, `<U+00A0>` -- a control, one in [`HIDDEN`], as
+/// [`visible_destination`] names them, and every space other than the
+/// ASCII space (Unicode's `White_Space`), a no-break space among them --
+/// and every other code point is shown as itself, so "a" and U+200D read
+/// `a<U+200D>` (`a_character_is_a_cluster_and_an_invisible_one_is_named_by_its_code_point`
+/// in `channels.rs`). A link's destination keeps its own naming: a space
+/// there is not this rule's.
+#[must_use]
+pub(crate) fn visible_id_char(cluster: &str) -> String {
+    use std::fmt::Write as _;
+    let mut out = String::with_capacity(cluster.len());
+    for c in cluster.chars() {
+        if is_hidden(c) || (c.is_whitespace() && c != ' ') {
+            // Writing to a String cannot fail.
+            let _ = write!(out, "<U+{:04X}>", u32::from(c));
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
 /// Unicode's `Default_Ignorable_Code_Point` property
 /// (`DerivedCoreProperties`, Unicode 16), with the interlinear annotation characters beside it:
 /// what a renderer draws as nothing or applies rather than shows. A test

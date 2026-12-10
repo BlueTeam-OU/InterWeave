@@ -17,7 +17,7 @@ use interweave_human_core::RowId;
 
 use crate::identities::Said;
 use crate::identity_remove::DialogCancel;
-use crate::labels::{UiText, by_count, visible_destination};
+use crate::labels::{UiText, by_count, visible_id_char};
 use crate::model::ConversationKey;
 
 /// Why what was typed is not a channel ID, the first fault in the
@@ -32,8 +32,9 @@ pub enum IdProblem {
     /// A character that is not allowed, other than a space:
     /// `ChannelIdChar`. The first cluster holding a scalar that is not
     /// ASCII, else the first byte outside the grammar. `char` is the whole
-    /// cluster, a control or an invisible character in it named by its
-    /// code point (`<U+200B>`), so the quotes never hold a blank
+    /// cluster, a control, an invisible character or a space other than
+    /// the ASCII one in it named by its code point (`<U+200B>`,
+    /// `<U+00A0>`), so the quotes never hold a blank
     /// (`a_character_is_a_cluster_and_an_invisible_one_is_named_by_its_code_point`).
     Char {
         /// The character as the refusal names it.
@@ -109,7 +110,7 @@ pub fn typed(text: &str) -> Result<ChannelId, IdProblem> {
     // never as too long).
     if let Some((index, cluster)) = id.graphemes(true).enumerate().find(|(_, g)| !g.is_ascii()) {
         return Err(IdProblem::Char {
-            char: visible_destination(cluster),
+            char: visible_id_char(cluster),
             position: index + 1,
         });
     }
@@ -129,7 +130,7 @@ pub fn typed(text: &str) -> Result<ChannelId, IdProblem> {
             IdProblem::Space { position }
         } else {
             IdProblem::Char {
-                char: visible_destination(cluster),
+                char: visible_id_char(cluster),
                 position,
             }
         });
@@ -1413,10 +1414,36 @@ mod tests {
 
     /// The ux proposal as built: a position counts clusters, a letter with
     /// a combining mark is one character named whole, and an invisible or
-    /// control character is named by its code point. Mutation: positions
-    /// counted in scalars -- the "!" after "é" reads at position 4.
+    /// control character, or a space other than the ASCII one, is named by
+    /// its code point while the rest of its cluster shows as itself
+    /// (§5.1, step 3; acceptance 3). Mutations: positions counted in
+    /// scalars -- the "!" after "é" reads at position 4; the space clause
+    /// left out of `visible_id_char` -- the no-break space reads as a
+    /// blank between the quotes.
     #[test]
     fn a_character_is_a_cluster_and_an_invisible_one_is_named_by_its_code_point() {
+        // Acceptance 3, as written.
+        for (typed_text, named) in [
+            ("abe\u{301}c", "e\u{301}"),
+            ("ab\u{200B}c", "<U+200B>"),
+            ("ab\u{A0}c", "<U+00A0>"),
+            ("aba\u{200D}c", "a<U+200D>"),
+            // The other spaces, each a blank were it shown; U+0085 is a
+            // control as well.
+            ("ab\u{3000}c", "<U+3000>"),
+            ("ab\u{2007}c", "<U+2007>"),
+            ("ab\u{85}c", "<U+0085>"),
+            ("ab\u{2028}c", "<U+2028>"),
+        ] {
+            assert_eq!(
+                typed(typed_text),
+                Err(IdProblem::Char {
+                    char: named.to_owned(),
+                    position: 3
+                }),
+                "{typed_text:?}"
+            );
+        }
         assert_eq!(
             typed("ae\u{301}x"),
             Err(IdProblem::Char {
