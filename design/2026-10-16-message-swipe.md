@@ -554,10 +554,10 @@ Every swipe is a shortcut. Nothing is reachable only by a gesture.
   and no-route come only from a direct send: a post with no member
   connected is published and stops waiting. "May have reached the
   channel" means the post may have been published to it, never that a
-  member got it; the texts below say no more than that. They are
-  proposals for language-culture, who write the final words.
+  member got it; the texts below say no more than that. Their words
+  are language-culture-en's final English (REPLY 01a261b5).
 
-  | the post's wait | text today | channel form (proposed) | key (proposed) |
+  | the post's wait | text today | channel form | key (proposed) |
   |---|---|---|---|
   | Sending, no problem | Still sending, started {age} | stands: it names no peer | — |
   | Sending, Busy | Still sending, started {age}. Last attempt: the network or the peer was busy | Still sending, started {age}. Last attempt: the network was busy | `UiText::WaitingSendingBusyChannel` |
