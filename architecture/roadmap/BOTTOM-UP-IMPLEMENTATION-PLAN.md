@@ -11083,6 +11083,41 @@ texts awaiting ux-designer's placement and language-culture's read;
 and every "not verified" of the pre-cut record (the note of 2026-12-03
 (iv)).
 
+*The lanes' answers and the owner's word, the same day.*
+rust-ui-dev-02 confirmed each of the seven desktop and command-line
+items as standing and reachable and took them all (REPLY
+01a26084-930f, their j262): cases against the shipped daemon for each,
+the bound through `identities add` on a profile filled to 64, the
+counterparties-keep line added to `identities remove`'s listing, and
+`identities rename` run as the binary. The clause that a removed
+identity's pending message is attempted no further is held there by a
+bounded wait at the counterparty, which their pull request names as
+its limit. rust-ui-dev-01 took the phones (REPLY 01a2607a-7caa, their
+j376): one run record for the runs their messages alone held, the
+notification cases and the Remove case on both phones on `main`'s
+relay, the switch case, and new cases of a share, an Accept and a new
+conversation with two identities held, against a daemon on the host as
+the counterparty.
+
+Asked what is carried by name past the close, the owner answered "do
+as you recommend" (in session, to architect-cto). So the clauses under
+the two "Open" lists above are built or proved before the stage
+closes, and these are **carried by name, the owner's word of
+2026-12-10**: step 2's record that a card may have left this device;
+a replacement stopped by the service's end and the refused
+replacement on a phone, which stay host cases (no debug hook is added
+to the APK for them); and each item of the paragraph "Not clauses of
+the gate" above. For the Pixel 9a the owner gave two words, on a
+question naming each act: the removal of the four identities the
+lane's cases added there on 2026-12-03, and the first-identity
+replacement case's move of that identity's key file. Not given, and
+so not done: a change of a phone's lock-screen or notification
+settings, which leaves the lock screen's draw observed on no phone,
+and the replacement of the owner's profile for the earlier device
+cases, which is the release's device run after the cut. The lock
+screen's draw is put to the owner again in the closing record, as
+carried or as a run with the owner at the phone.
+
 ### Record
 
 The closing record lands here when the owner closes the stage.
