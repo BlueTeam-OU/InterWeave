@@ -2426,6 +2426,28 @@ async fn an_identity_is_created_listed_refused_while_default_and_removed() {
     assert_eq!(shown["ending"], "listed");
     assert_eq!(shown["pending"], 0);
     assert_eq!(shown["removed"], false);
+    assert_eq!(
+        shown["others_still_have"],
+        serde_json::json!(["name", "photo"]),
+        "{}",
+        said(&out)
+    );
+    // The text form, as the person reads it: its third line says what
+    // the people who saved this identity still have (Stage 22's gate:
+    // Remove's confirmation says what counterparties keep).
+    let out = human(&home, &["identities", "remove", &id], "");
+    assert_eq!(code(&out), Some(1), "{}", said(&out));
+    let told = String::from_utf8_lossy(&out.stdout).into_owned();
+    assert_eq!(
+        told.lines().nth(2),
+        Some(
+            "people who saved this identity as a contact still have its name and photo; \
+             their messages to it reach no one; to them, a new identity you add later is \
+             a different one"
+        ),
+        "{}",
+        said(&out)
+    );
 
     let out = human(&home, &["identities", "default", &id], "");
     assert_eq!(code(&out), Some(0), "{}", said(&out));
