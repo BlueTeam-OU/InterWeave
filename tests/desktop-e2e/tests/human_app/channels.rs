@@ -571,7 +571,7 @@ const WAITING: [LabelKey; 4] = [
     LabelKey::Sending,
     LabelKey::NotConfirmed,
     LabelKey::NeedsAttention,
-    LabelKey::NeedsAttentionMayHaveBeenReceived,
+    LabelKey::NeedsAttentionMayHaveReachedChannel,
 ];
 
 /// A message row whose name says one of `statuses`.
@@ -846,7 +846,10 @@ async fn leave_under_b_keeps_its_posts_cancels_the_waiting_one_and_takes_no_late
     // Acceptance 9e: the cancelled post is gone from the conversation at
     // once, while ConfirmLeft is up, and no row shows a cancelled status.
     let tree = window.read().await;
-    let cancelled = [LabelKey::Cancelled, LabelKey::CancelledMayHaveBeenReceived];
+    let cancelled = [
+        LabelKey::Cancelled,
+        LabelKey::CancelledMayHaveReachedChannel,
+    ];
     assert!(
         !tree
             .iter()
