@@ -242,9 +242,11 @@ pub struct FacadeSide<B: interweave_human_transport_client::SessionBinding, A: A
     /// (`a_partly_removed_identity_is_never_leased_again_in_this_run`).
     key_problem: Option<interweave_human_ui_model::KeyProblem>,
     /// Whether the identity's own view is owed to the model since
-    /// [`Self::key_removed`], or a Try again whose view could not be read
-    /// ([`Self::retry_key`]), changed its key: told at the next turn, and
-    /// again at each turn while the store cannot read it.
+    /// [`Self::key_removed`], a Try again whose view could not be read
+    /// ([`Self::retry_key`]), or a Save whose view could not be read
+    /// (`a_save_written_whose_view_cannot_be_read_is_done_and_told_next_turn`)
+    /// changed it: told at the next turn, and again at each turn while the
+    /// store cannot read it.
     key_view_owed: bool,
     /// What the identity's row read of its key when [`Self::key_removed`]
     /// or [`Self::retry_key`] changed it, held while the view it owes is
@@ -951,10 +953,11 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
     /// page was last told: the row changes in whichever act or turn tells
     /// the page its own view -- a Remove stopped after its key step at the
     /// next turn; Try again, a Save or a start in its own act; a Try again
-    /// whose view could not be read at the next turn that reads it
-    /// (`the_row_follows_try_again_in_its_act`; `own_view_told`'s
+    /// or a Save whose view could not be read at the next turn that reads
+    /// it (`the_row_follows_try_again_in_its_act`; `own_view_told`'s
     /// tests; `the_row_follows_a_start_after_a_stopped_remove`;
-    /// `a_try_again_whose_view_cannot_be_read_moves_the_row_with_the_next_turn`).
+    /// `a_try_again_whose_view_cannot_be_read_moves_the_row_with_the_next_turn`;
+    /// `a_save_written_whose_view_cannot_be_read_is_done_and_told_next_turn`).
     #[must_use]
     pub fn row_key_problem(&self) -> Option<interweave_human_ui_model::KeyProblem> {
         match &self.key_row_before {
@@ -1017,8 +1020,8 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
         self.key_view_owed = true;
     }
 
-    /// The own view [`Self::key_removed`], or a Try again whose view could
-    /// not be read, owes: told once read; with no key and no source there
+    /// The own view [`Self::key_removed`], or a Try again or a Save whose
+    /// view could not be read, owes: told once read; with no key and no source there
     /// is no view to tell.
     fn key_view_due(&mut self, updates: &mut Vec<Update>) {
         if !self.key_view_owed {
@@ -1282,7 +1285,8 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
     /// [`Update::Done`], in the order the commands were carried out
     /// (`settings_acts_run_one_at_a_time_in_the_order_asked`) -- and any
     /// change in its counters; first, the own view a Remove stopped after
-    /// its key step, or a Try again whose view could not be read, owes
+    /// its key step, or a Try again or a Save whose view could not be
+    /// read, owes
     /// (`key_view_due`).
     /// `now` is the caller's monotonic clock in milliseconds.
     pub async fn turn(&mut self, now: u64) -> Vec<Update> {
@@ -2636,9 +2640,18 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
                 at,
             )
             .map_err(|e| store_failure(&e))?;
-        if let Some(view) = self.own_view().map_err(|e| store_failure(&e))? {
-            self.own_view_told();
-            updates.push(Update::IdentityShown(view));
+        // The card is written, so the Save is done whatever the view's
+        // read does: a failed command must have changed nothing. A view
+        // that cannot be read now is owed, and the next turn that reads it
+        // tells the page ([`Self::key_view_due`];
+        // `a_save_written_whose_view_cannot_be_read_is_done_and_told_next_turn`).
+        match self.own_view() {
+            Ok(Some(view)) => {
+                self.own_view_told();
+                updates.push(Update::IdentityShown(view));
+            }
+            Ok(None) => {}
+            Err(_) => self.key_view_owed = true,
         }
         Ok(())
     }

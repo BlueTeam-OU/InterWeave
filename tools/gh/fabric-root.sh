@@ -9,7 +9,7 @@
 #
 #   . "$here/fabric-root.sh"; fabric="$(interweave_fabric_root "$here")"
 #
-# AGENT_FABRIC_ROOT wins (the session-start hook sets it). Otherwise it is
+# AGENT_FABRIC_ROOT wins (every fabric launch exports it). Otherwise it is
 # ../agent-fabric beside the CLONE, not beside the working tree: a git
 # worktree (a subagent's under .claude/worktrees/, or one added by hand)
 # shares the clone's .git, and agent-fabric sits beside the clone. Read

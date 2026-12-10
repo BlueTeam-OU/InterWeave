@@ -90,6 +90,20 @@ import android.util.Log
  *
  *     adb shell am broadcast -a org.interweave.human.debug.ARRIVE -p org.interweave.human --es identity <key>
  *
+ * [SEED_CONTACTS] writes contacts into the next start's store as it
+ * opens, once, so Remove from this contact and Move have a contact
+ * holding several routes on a phone no peer sends a card to (identities
+ * section 10, acceptance 18 and 19): each contact's name, `=`, its routes'
+ * PeerIds separated by `,`, contacts separated by `;`, every route under
+ * the identity the store opens as. [FORGET_CONTACTS] deletes the contacts
+ * named, `;` between them, at the next start's open; a name ending in `*`
+ * stands for every name it begins (`0000ada*`). Fire [RESTART] after
+ * either; the app's log then says "contacts hook: N contacts seeded" or
+ * "contacts hook: N contacts forgotten":
+ *
+ *     adb shell am broadcast -a org.interweave.human.debug.SEED_CONTACTS -p org.interweave.human --es contacts 'Ada=<peer>,<peer>;Cee=<peer>'
+ *     adb shell am broadcast -a org.interweave.human.debug.FORGET_CONTACTS -p org.interweave.human --es contacts 'Ada;Cee'
+ *
  * The Service registers the receiver while it runs, asking the sender for
  * DUMP, which adb's shell holds.
  *
@@ -141,7 +155,10 @@ internal object DebugHooks {
     const val RELEASE_ADDS = "org.interweave.human.debug.RELEASE_ADDS"
     const val REFUSE_WRITES = "org.interweave.human.debug.REFUSE_WRITES"
     const val ARRIVE = "org.interweave.human.debug.ARRIVE"
+    const val SEED_CONTACTS = "org.interweave.human.debug.SEED_CONTACTS"
+    const val FORGET_CONTACTS = "org.interweave.human.debug.FORGET_CONTACTS"
     const val IDENTITY = "identity"
+    const val CONTACTS = "contacts"
     const val HOLD_READS_MS = "holdReadsMs"
     const val HOLD_START_MS = "holdStartMs"
     const val SEAL_ALREADY_PROVISIONED = "sealAlreadyProvisioned"
@@ -165,6 +182,12 @@ internal object DebugHooks {
 
     /** The native side of [ARRIVE]: the debug library's alone. */
     @JvmStatic private external fun arrive(identity: String)
+
+    /** The native side of [SEED_CONTACTS]: the debug library's alone. */
+    @JvmStatic private external fun seedContacts(contacts: String)
+
+    /** The native side of [FORGET_CONTACTS]: the debug library's alone. */
+    @JvmStatic private external fun forgetContacts(contacts: String)
 
     /** The native side of [HOLD_READS_MS]: the debug library's alone. */
     @JvmStatic private external fun holdNextStartReads(ms: Int)
@@ -208,6 +231,8 @@ internal object DebugHooks {
                     REFUSE_IDENTITY -> refuseNextIdentity()
                     REFUSE_WRITES -> refuseWrites()
                     ARRIVE -> arrive(intent.getStringExtra(IDENTITY) ?: "")
+                    SEED_CONTACTS -> seedContacts(intent.getStringExtra(CONTACTS) ?: "")
+                    FORGET_CONTACTS -> forgetContacts(intent.getStringExtra(CONTACTS) ?: "")
                 }
             }
         }
@@ -222,6 +247,8 @@ internal object DebugHooks {
             addAction(RELEASE_ADDS)
             addAction(REFUSE_WRITES)
             addAction(ARRIVE)
+            addAction(SEED_CONTACTS)
+            addAction(FORGET_CONTACTS)
         }
         val main = Handler(Looper.getMainLooper())
         // Exported, since adb's shell is another uid; DUMP is a
@@ -231,7 +258,7 @@ internal object DebugHooks {
         } else {
             service.registerReceiver(receiver, filter, Manifest.permission.DUMP, main)
         }
-        Log.i(TAG, "debug hooks: listening for $RESTART, $STOP, $START, $HOLD_ADDS, $REFUSE_ADDS, $RELEASE_ADDS, $REFUSE_STORE, $REFUSE_STORE_KEY, $REFUSE_IDENTITY, $REFUSE_WRITES and $ARRIVE")
+        Log.i(TAG, "debug hooks: listening for $RESTART, $STOP, $START, $HOLD_ADDS, $REFUSE_ADDS, $RELEASE_ADDS, $REFUSE_STORE, $REFUSE_STORE_KEY, $REFUSE_IDENTITY, $REFUSE_WRITES, $ARRIVE, $SEED_CONTACTS and $FORGET_CONTACTS")
         return { service.unregisterReceiver(receiver) }
     }
 }

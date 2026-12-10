@@ -179,6 +179,10 @@ val verifyReleaseNative = tasks.register("verifyReleaseNative") {
                 // says this line; a library that could say it carries the gate.
                 "identity add: held by the debug hook",
                 "identity add: refused by the debug hook",
+                // The contacts seed (android-platform's contacts_hook)
+                // says its lines with this; a library that could say it
+                // carries the seed.
+                "contacts hook: ",
             )) {
             check(!bytes.contains(name)) { "the release native library carries $name" }
         }

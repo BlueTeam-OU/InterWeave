@@ -226,6 +226,12 @@ pub struct ServiceHost {
     /// (`a_refused_start_lets_go_of_the_writes_hooks_store`).
     #[cfg(feature = "dev-stand-ins")]
     store_hook: Mutex<Option<HumanStore>>,
+    /// Armed by [`seed_contacts_next_open`](Self::seed_contacts_next_open)
+    /// or [`forget_contacts_next_open`](Self::forget_contacts_next_open):
+    /// the debug build's contacts seed, applied once at the next start's
+    /// store open, with where its line is said; the last armed wins.
+    #[cfg(feature = "dev-stand-ins")]
+    contacts_hook: Mutex<Option<crate::contacts_hook::ArmedSay>>,
     /// Told as a stop passes its drain and then its facade's close: a
     /// test orders a send inside the close's wait by them, not by a sleep
     /// ([`Self::stop_stages_for_test`]).
@@ -275,6 +281,8 @@ impl ServiceHost {
             refuse_store: Mutex::new(None),
             #[cfg(feature = "dev-stand-ins")]
             store_hook: Mutex::new(None),
+            #[cfg(feature = "dev-stand-ins")]
+            contacts_hook: Mutex::new(None),
             #[cfg(feature = "test-hooks")]
             stop_stages: Mutex::new(None),
         }
@@ -318,6 +326,39 @@ impl ServiceHost {
             .is_some_and(|store| store.refuse_writes().is_ok())
     }
 
+    /// Write `seeds` into the next start's store, once, as it opens: the
+    /// debug build's adb hook for Remove from this contact and Move on a
+    /// phone (identities section 10, acceptance 18 and 19), whose store
+    /// no peer sends a card to. Each route's endpoint is the identity the
+    /// store opens as. `say` is given the hook's line: how many contacts
+    /// were written, or what refused them; a failure refuses no start.
+    #[cfg(feature = "dev-stand-ins")]
+    pub fn seed_contacts_next_open(
+        &self,
+        seeds: Vec<crate::contacts_hook::SeedContact>,
+        say: fn(&str),
+    ) {
+        self.arm_contacts(crate::contacts_hook::Armed::Seed(seeds), say);
+    }
+
+    /// Delete every contact named one of `names` from the next start's
+    /// store, once, as it opens, a name ending in `*` standing for every
+    /// name it begins ([`crate::contacts_hook::Armed::Forget`]): a device
+    /// case's start and end, clearing what it or a failed earlier run
+    /// seeded. `say` as for [`Self::seed_contacts_next_open`].
+    #[cfg(feature = "dev-stand-ins")]
+    pub fn forget_contacts_next_open(&self, names: Vec<String>, say: fn(&str)) {
+        self.arm_contacts(crate::contacts_hook::Armed::Forget(names), say);
+    }
+
+    #[cfg(feature = "dev-stand-ins")]
+    fn arm_contacts(&self, armed: crate::contacts_hook::Armed, say: fn(&str)) {
+        *self
+            .contacts_hook
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = Some((armed, say));
+    }
+
     #[cfg(feature = "dev-stand-ins")]
     fn arm_store_refusal(&self, refused: StartRefused) {
         *self
@@ -359,10 +400,23 @@ impl ServiceHost {
         }
         #[cfg(feature = "dev-stand-ins")]
         self.drop_store_hook();
-        let store = HumanStore::open_profile(paths, cipher, identity, StoreOptions::default())
+        #[cfg_attr(
+            not(feature = "dev-stand-ins"),
+            expect(unused_mut, reason = "the dev-stand-ins build seeds the store")
+        )]
+        let mut store = HumanStore::open_profile(paths, cipher, identity, StoreOptions::default())
             .map_err(|e| classify(&e))?;
         #[cfg(feature = "dev-stand-ins")]
         {
+            let armed = self
+                .contacts_hook
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .take();
+            if let Some((armed, say)) = armed {
+                let outcome = crate::contacts_hook::apply(&mut store, identity, &armed, wall_ms());
+                say(&crate::contacts_hook::said(&outcome));
+            }
             *self
                 .store_hook
                 .lock()
