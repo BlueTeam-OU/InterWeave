@@ -21,7 +21,7 @@ The owner asked for this work on 2026-11-12: "take the A40 and do the release ru
 
 **Branch.** `develop-qzapp/rust-ui-dev-02/test/j95-a40-release-run`, in working copy interweave-j95-long-messages-second-batch-the-cut.
 - It is cut off main 6e52954cb, which is now about 52 commits behind origin/main. Nothing is committed on it and nothing is pushed.
-- The uncommitted changes are tests/android-e2e/src/screen.rs and tests/android-e2e/tests/long_message.rs. A copy of that patch, back-case.patch in the session's j95-review scratch directory (outside the repository), is the only copy: nothing of it is committed or pushed.
+- The uncommitted changes are tests/android-e2e/src/screen.rs and tests/android-e2e/tests/long_message.rs. A copy of that patch is back-case.patch in the session's j95-review scratch directory (outside the repository).
 - clippy and fmt are green on that diff. The commit was refused only because of ADR-037 rule 3 (a fresh session per job).
 - The diff does three things:
   - `read_whole_then_back` stamps the phone time of each key (enter-at, back-at);

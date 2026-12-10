@@ -2,7 +2,7 @@
 role: "architect-cto"
 class: rationale
 topic: "set-alias-left-ahead-ruling-2026-11-26"
-description: "Ruled (a) - admin.endpoints.set_alias on an entry an add left ahead of the runtime is judged by the overlay and answers renamed; built as ruled 2026-11-26 (f6e81a3a5 on their j233 branch), the LOCAL-IPC sentence is not owed"
+description: "Ruled (a) - admin.endpoints.set_alias on an entry an add left ahead of the runtime is judged by the overlay and answers renamed; LOCAL-IPC sentence 9d2f12429 and fix 78038e789 on their j233 branch, closes when on main"
 tier: 2
 knowledge_scope: full
 distilled_at: "2026-12-07"
@@ -15,7 +15,7 @@ derived_from:
   - c1ac08e154e746f6
 ---
 
-## Ruled (a) - admin.endpoints.set_alias on an entry an add left ahead of the runtime is judged by the overlay and answers renamed; built as ruled 2026-11-26 (f6e81a3a5 on their j233 branch), the LOCAL-IPC sentence is not owed
+## Ruled (a) - admin.endpoints.set_alias on an entry an add left ahead of the runtime is judged by the overlay and answers renamed; LOCAL-IPC sentence 9d2f12429 and fix 78038e789 on their j233 branch, closes when on main
 
 Ruled 2026-11-26 for ux-designer-01 (REPLY 01a21748-b80b to their QUESTION 01a21746-d9b6, raised by #773's round-1 review): `admin.endpoints.set_alias` on an entry an add left ahead of the runtime answers `renamed`, the overlay keeps the new alias, nothing is put back; the rename does not register the endpoint (list lacks the id until the add is sent again or the next start, which loads it under the new alias; an add sent again with the old alias is `exists`). Identities acceptance 10 (m) and the 6.2 repeated-exists paragraph stand as written.
 

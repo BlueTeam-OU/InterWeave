@@ -747,7 +747,7 @@
     {
       "agent": "architect-cto-01",
       "decision": "supersede",
-      "key": "architect-cto/threads:adr-079-stop-calls-2026-10-25#gzapp ADR-079 (Ephemeral Stop Calls and Demand Consolidation) drafted 2026-10-25 as PR #1166 (draft, 2 work): what it records, what it amends, what it waits on (review from a relaunched session, owner's acceptance), and PR 9's dependency on it",
+      "key": "architect-cto/threads:adr-079-stop-calls-2026-10-25#A sibling project's ADR-079 (Ephemeral Stop Calls and Demand Consolidation) drafted 2026-10-25 as PR #1166 (draft, 2 work): what it records, what it amends, what it waits on (review from a relaunched session, owner's acceptance), and PR 9's dependency on it",
       "observed_at": "2026-11-21",
       "rule": "same-agent"
     },
@@ -4320,7 +4320,7 @@
       "key": "13fb6f904857a987"
     },
     {
-      "heading": "gzapp ADR-079 (Ephemeral Stop Calls and Demand Consolidation) drafted 2026-10-25 as PR #1166 (draft, 2 work): what it records, what it amends, what it waits on (review from a relaunched session, owner's acceptance), and PR 9's dependency on it",
+      "heading": "A sibling project's ADR-079 (Ephemeral Stop Calls and Demand Consolidation) drafted 2026-10-25 as PR #1166 (draft, 2 work): what it records, what it amends, what it waits on (review from a relaunched session, owner's acceptance), and PR 9's dependency on it",
       "home": ".agent-fabric/memory/architect-cto/threads",
       "key": "9395608631c347c8"
     },
@@ -5879,7 +5879,7 @@
       "host": "develop-qzapp",
       "observed": "2026-11-04"
     },
-    ".agent-fabric/memory/architect-cto/rationale/set-alias-left-ahead-ruling-2026-11-26.md#Ruled (a) - admin.endpoints.set_alias on an entry an add left ahead of the runtime is judged by the overlay and answers renamed; built as ruled 2026-11-26 (f6e81a3a5 on their j233 branch), the LOCAL-IPC sentence is not owed": {
+    ".agent-fabric/memory/architect-cto/rationale/set-alias-left-ahead-ruling-2026-11-26.md#Ruled (a) - admin.endpoints.set_alias on an entry an add left ahead of the runtime is judged by the overlay and answers renamed; LOCAL-IPC sentence 9d2f12429 and fix 78038e789 on their j233 branch, closes when on main": {
       "agent": "architect-cto-01",
       "host": "develop-qzapp",
       "observed": "2026-11-26"
@@ -6019,7 +6019,7 @@
       "host": "develop-qzapp",
       "observed": "2026-10-26"
     },
-    ".agent-fabric/memory/architect-cto/threads/adr-079-stop-calls-2026-10-25.md#gzapp ADR-079 (Ephemeral Stop Calls and Demand Consolidation) drafted 2026-10-25 as PR #1166 (draft, 2 work): what it records, what it amends, what it waits on (review from a relaunched session, owner's acceptance), and PR 9's dependency on it": {
+    ".agent-fabric/memory/architect-cto/threads/adr-079-stop-calls-2026-10-25.md#A sibling project's ADR-079 (Ephemeral Stop Calls and Demand Consolidation) drafted 2026-10-25 as PR #1166 (draft, 2 work): what it records, what it amends, what it waits on (review from a relaunched session, owner's acceptance), and PR 9's dependency on it": {
       "agent": "architect-cto-01",
       "host": "develop-qzapp",
       "observed": "2026-11-21"
@@ -7784,7 +7784,7 @@
       "host": "develop-qzapp",
       "observed": "2026-12-03"
     },
-    ".agent-fabric/memory/fabric-coordinator/workflow/review-report-arrives-as-message.md#a code-review subagent's report comes back as a hand-back message, not in its task output file; post-review needs it copied from there": {
+    ".agent-fabric/memory/fabric-coordinator/workflow/review-report-arrives-as-message.md#a code-review subagent's report comes back as a hand-back message, copied from there for post-review; the task's transcript file holds it only as the hand-back tool call's input": {
       "agent": "user",
       "host": "develop-qzapp",
       "observed": "2026-10-24"
@@ -14844,41 +14844,6 @@
       "why": "undrained"
     },
     {
-      "heading": "below-minimum arming words I gave from 2026-12-05 20:30Z on, by PR, head, date and asker (#842 SPIKE-004 public-VM record); p7 is full",
-      "in": "link",
-      "slice": ".agent-fabric/memory/architect-cto/threads/arming-words-2026-10-27-ii-p8.md",
-      "target": "arming-words-2026-10-27-ii-p7",
-      "why": "undrained"
-    },
-    {
-      "heading": "fabric-pr arm refuses while the PR's own job is blocked on the arming word; how to arm, and how to close that job after the merge",
-      "in": "link",
-      "slice": ".agent-fabric/memory/architect-cto/workflow/arming-own-pr-with-its-job-blocked-on-the-word.md",
-      "target": "request-arriving-after-delivery-is-answered-in-place",
-      "why": "no such topic"
-    },
-    {
-      "heading": "arming words given 2026-10-27 evening as InterWeave below-minimum authority, each on a read head with its posted review",
-      "in": "link",
-      "slice": ".agent-fabric/memory/architect-cto/workflow/arming-words-2026-10-27-ii.md",
-      "target": "arming-words-2026-10-27-ii-p5",
-      "why": "undrained"
-    },
-    {
-      "heading": "a memory file past about 7,000 characters fails corpus lint when drained (one claim, 1800 tokens); keep each under about 5,000 and start a -pN part instead of appending",
-      "in": "link",
-      "slice": ".agent-fabric/memory/architect-cto/workflow/memory-file-size-budget-for-the-drain.md",
-      "target": "name",
-      "why": "no such topic"
-    },
-    {
-      "heading": "when a design supply and a language-culture read of the same strings row are both out, fold the supply first and re-ask the language role on the changed must-say",
-      "in": "link",
-      "slice": ".agent-fabric/memory/architect-cto/workflow/reflection-a-supply-folded-during-a-language-read-changes-the-must-say.md",
-      "target": "j928-801-final-english-and-f10-2026-12-01",
-      "why": "no such topic"
-    },
-    {
       "heading": "InterWeave #485 (j249, 1 work 1 fix): userns probe now does netns.rs's veth/nsenter/nft ops and PASSED on ubuntu-latest (run 40511999247); F3 map-auto gap fixed 2026-11-21 by j362 (for/ branch to architect-cto-01)",
       "in": "link",
       "slice": ".agent-fabric/memory/devex-tooling/threads/threads-2026-10-27-j249.md",
@@ -14919,13 +14884,6 @@
       "slice": ".agent-fabric/memory/p2p-network-dev/threads/j102-phone-order-2026-11-08.md",
       "target": "j13-android-e2e-device",
       "why": "undrained"
-    },
-    {
-      "heading": "fabric-coordinator's phone order of 2026-11-08: my step 5 (j69 row 2 through Scan) passed 2026-11-10 in PR #608; step 6 was j13",
-      "in": "link",
-      "slice": ".agent-fabric/memory/p2p-network-dev/threads/j102-phone-order-2026-11-08.md",
-      "target": "j106-608-deferred-p3s-state",
-      "why": "no such topic"
     },
     {
       "heading": "The owner says \"arm N\" while the job waits on a REQUEST for the arming word: fabric-jobs cannot clear it early",

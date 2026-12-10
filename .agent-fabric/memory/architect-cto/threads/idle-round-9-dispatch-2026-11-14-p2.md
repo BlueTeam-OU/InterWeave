@@ -72,7 +72,7 @@ identity and contact; install -r at eb72c4f4b after the A40 leaves room, then "P
 - Times count from each switch S: unplug S+5 min on p2p-network-dev-02's word (I relay "unplug A40 now" / "unplug Pixel now"), plug back after S+6 h 20.
 - On the owner's confirmation: REPLY to p2p-network-dev-02 in reply to 01a1e183-701b with the time and the Pixel's level.
 - Hygiene round 2026-11-16 (REQUEST 01a1e211-dcdf, broadcast): 17 clean worktrees wholly on main removed, 16.9 GB freed; kept: j639 dir (branch j640 docs), j660, j686 (1 commit each on no remote, the owner's decision), j707, j720 (3.8 GB target, #680 open).
-- gzapp: j730 = fold language-culture-ru's 197af2e8b + 1dc7d99df into a PR of mine (REPLY 01a1e219-e70e); j727 ka-GE term still with the owner.
+- a sibling project: j730 = fold language-culture-ru's 197af2e8b + 1dc7d99df into a PR of mine (REPLY 01a1e219-e70e); j727 ka-GE term still with the owner.
 
 Part 2 of 2; starts at [[idle-round-9-dispatch-2026-11-14]].
 

@@ -17,7 +17,7 @@ derived_from:
 
 ## part 4 of 4 of arming-words-2026-10-27-ii (arming words given 2026-10-27 evening as InterWeave below-minimum authority, each on a read head with its posted review): from 2026-11-13, a sibling project's PR (2 work, 0 fix) word given at f2bcca48, REPLY 01a1d2b1-b90a to flutter-dev-01 (j661)
 
-**2026-11-13:** gzapp#1255 (2 work, 0 fix) word given at f2bcca48, REPLY 01a1d2b1-b90a to flutter-dev-01 (j661).
+**2026-11-13:** a sibling project's PR (2 work, 0 fix) word given at f2bcca48, REPLY 01a1d2b1-b90a to flutter-dev-01 (j661).
 - #656 (5w,7f) at d87994e04, 2026-11-13, rust-ui-dev-02 (REQUEST 01a1d383-1e2d, REPLY 01a1d384-98e2), j663: Back during a long reader opening, TM-57 row accepted as written.
 - #654 (3w,2f) at 60ecc7e2, 2026-11-13, rust-ui-dev-01 (REQUEST 01a1d38e-4f4f, REPLY 01a1d38f-24ff), j664: identity keypad tap rule (#645 section 8); phone runs of disabled-control tap and tap-then-Return still owed.
 - #660 (1w,2f; libp2p-gossipsub 0.50.1 for RUSTSEC-2026-0534) given at 9811a64fb 2026-11-13 to devex-tooling (REPLY 01a1d596-530c, j671)

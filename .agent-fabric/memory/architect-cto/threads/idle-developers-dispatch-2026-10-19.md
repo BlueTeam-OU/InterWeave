@@ -25,7 +25,7 @@ REQUESTs went out, one login each, after reading origin/main. Cut 2026-11-21 und
 [[keep-the-reason-git-keeps-the-change]]; the acknowledgements and PRs are in the repositories.
 
 What was asked, and why that piece:
-- gzapp completion plan PR 6 (planning-time point selection) to backend-dev-01: PR 3 had landed and PRs 6-11
+- a sibling project's completion plan PR 6 (planning-time point selection) to backend-dev-01: PR 3 had landed and PRs 6-11
   were absent on main.
 - ADR-028 retention conformance audit to db-admin: per window the sweep statement, its plan and an index
   verdict, because a retention rule without a sweep is not kept.
@@ -45,7 +45,7 @@ Rulings from the round:
   paths 2/2 on the device at aec72790; run record #511 (1 work, no review yet): give the arming word once its
   review is posted clean; they had not asked.
 
-Decisions I owed from it then (check before citing as open): the step-up MFA mechanism for gzapp (publish
+Decisions I owed from it then (check before citing as open): the step-up MFA mechanism for a sibling project (publish
 stays off until it exists); ADR-078's rider-side call sign once its PR's files were free; the
 journey.push-wake contract. The owner's: a phone for the doze run and the push credentials (deployment
 material, never in a message).
@@ -55,8 +55,8 @@ Lessons:
   idle.
 - A REQUEST sent TO a login that does not exist never arrives and nothing says so: the coordinator's login is
   `user`, not its role's name. Verify the login in presence before addressing.
-- I wrote the wrong GitHub owner for gzapp in DELIVER-TO: read the remote, do not assume one organisation.
-- ux-designer-01 had no gzapp working copy: hold a gzapp REQUEST to a login until its copy is placed.
+- I wrote the wrong GitHub owner for a sibling project in DELIVER-TO: read the remote, do not assume one organisation.
+- ux-designer-01 had no working copy of a sibling project: hold a REQUEST for it to a login until its copy is placed.
 
 *References: keep-the-reason-git-keeps-the-change*
 

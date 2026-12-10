@@ -18,7 +18,7 @@ derived_from:
 ## A drain-held "rehome" slice may already have a twin from the author's other working-copy home; grep the target corpus by subject before landing it
 
 j667 (2026-12-03): the 2026-11-08 drain held two architect-cto rationale slices in
-~/drain/2026-11-08/rehome-to-interweave/ to land in InterWeave. They were the copies, from a sibling
+the 2026-11-08 drain's rehome-to-interweave directory to land in InterWeave. They were the copies, from a sibling
 project's home, of decisions the same drain had already landed from architect-cto's interweave home
 (j528/j531 under .agent-fabric/memory/architect-cto/rationale/), and ADR-0050 had absorbed both.
 Landing them would have duplicated superseded text. Closed with no PR. I sent architect-cto-01

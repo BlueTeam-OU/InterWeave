@@ -2,7 +2,7 @@
 role: "architect-cto"
 class: threads
 topic: "adr-079-stop-calls-2026-10-25"
-description: "gzapp ADR-079 (Ephemeral Stop Calls and Demand Consolidation) drafted 2026-10-25 as PR #1166 (draft, 2 work): what it records, what it amends, what it waits on (review from a relaunched session, owner's acceptance), and PR 9's dependency…"
+description: "A sibling project's ADR-079 (Ephemeral Stop Calls and Demand Consolidation) drafted 2026-10-25 as PR #1166 (draft, 2 work): what it records, what it amends, what it waits on (review from a relaunched session, owner's acceptance), and PR…"
 tier: 2
 knowledge_scope: full
 distilled_at: "2026-12-07"
@@ -16,13 +16,13 @@ derived_from:
   - 2ffad196e88fcfff
 ---
 
-## gzapp ADR-079 (Ephemeral Stop Calls and Demand Consolidation) drafted 2026-10-25 as PR #1166 (draft, 2 work): what it records, what it amends, what it waits on (review from a relaunched session, owner's acceptance), and PR 9's dependency on it
+## A sibling project's ADR-079 (Ephemeral Stop Calls and Demand Consolidation) drafted 2026-10-25 as PR #1166 (draft, 2 work): what it records, what it amends, what it waits on (review from a relaunched session, owner's acceptance), and PR 9's dependency on it
 
-gzapp ADR-079, "Ephemeral Stop Calls and Demand Consolidation: One Vehicle Stop Serves Every Passenger Bound
-for It", written 2026-10-25 as gzapp #1166 with consequential amendments to ADR-053, 058, 059, 060 and 028;
+A sibling project's ADR-079, "Ephemeral Stop Calls and Demand Consolidation: One Vehicle Stop Serves Every Passenger Bound
+for It", written 2026-10-25 as that project's #1166 with consequential amendments to ADR-053, 058, 059, 060 and 028;
 the owner said "merge 1166" the same day, and PR 9 (#1167) cites it. Cut 2026-11-21 under
 [[keep-the-reason-git-keeps-the-change]]; the rounds are on #1166 and #1167. Whether the record has moved
-from Proposed to Accepted: read gzapp's ADR index, this memory does not know.
+from Proposed to Accepted: read that project's ADR index, this memory does not know.
 
 **Why the record was written after most of the code:** the stop-call layer had landed across several
 completion-plan PRs on my rulings, with no decision record. PR 9 turns the layer active, so the record had
@@ -48,7 +48,7 @@ a change to an accepted decision, and a proposed record is still a review artifa
 
 **Process lessons:**
 - The first review of #1166 was only PARTIAL: the review tools are bound to the session's clone, and it was
-  dispatched from an InterWeave session. A gzapp PR is reviewed from a gzapp-bound session
+  dispatched from an InterWeave session. A sibling project's PR is reviewed from a session bound to that project
   ([[review-tools-bound-to-the-session-clone-2026-10-25]]).
 - A review may only be dispatched from a session launched after the review-class change of that week
   ([[review-class-v2-relaunch-before-dispatch-2026-10-24]]).
