@@ -1243,9 +1243,19 @@ fn a_dismissed_childs_identity_stays_dismissed_until_its_own_news() {
         shade_nodes().into_iter().find(|n| n.id == "expand_button")
     });
     tap(&expand);
-    let row = until_some("A2's row by its sub-text", PATIENCE, || {
-        find_text(&shade_nodes(), &name)
-    });
+    // The place read twice and the same: the expanding group moves its
+    // rows while it animates, and a swipe at a place read mid-way finds
+    // no row (the Pixel 9a's SystemUI: "on a null swiped listener",
+    // 2026-12-10).
+    let row = until_some(
+        "A2's row by its sub-text, its place settled",
+        PATIENCE,
+        || {
+            let first = find_text(&shade_nodes(), &name)?;
+            let again = find_text(&shade_nodes(), &name)?;
+            (first == again).then_some(again)
+        },
+    );
     let width = shade_nodes().iter().map(|n| n.right).max().unwrap_or(0);
     swipe_row_away(&row, width);
     until(
@@ -1579,7 +1589,10 @@ fn swipe_away(node: &UiNode) {
 }
 
 /// A swipe along the row of `node` across the shade's whole `width`: for
-/// a node (a sub-text) too narrow to be swiped on its own.
+/// a node (a sub-text) too narrow to be swiped on its own. Made over
+/// 600 ms: one of 250 ms dismissed the row on One UI (2026-12-05) and
+/// nothing on the Pixel 9a (2026-12-10), a slower drag being the
+/// gesture a person makes.
 fn swipe_row_away(node: &UiNode, width: i32) {
     let (_, y) = node.center();
     platform::shell(&[
@@ -1589,7 +1602,7 @@ fn swipe_row_away(node: &UiNode, width: i32) {
         &y.to_string(),
         &(width - 10).to_string(),
         &y.to_string(),
-        "250",
+        "600",
     ]);
 }
 
