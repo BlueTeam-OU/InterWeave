@@ -10944,8 +10944,10 @@ merges changed what the notes above say:
   `a_name_saved_on_an_added_identitys_page_renames_it_on_the_phone`
   passed on the Samsung A40 and on the Pixel 9a, by that pull
   request's record; the case was changed after those runs (it waits
-  for the identity's row) and no run of the changed form is recorded.
-  Make default passed on the Pixel in the same record.
+  for the identity's row), and the changed form passed on both phones
+  by rust-ui-dev-01's INFO 01a25add of 2026-12-09, a record no pull
+  request carries yet. Make default passed on both in the same
+  records.
 - **Remove from this contact and Move on Android** (#874): the two
   cases of `tests/android-e2e/tests/contact_routes.rs` passed on both
   phones, by that pull request's record, the routes seeded by a debug
@@ -11041,15 +11043,25 @@ step 3; what no phone has shown, by the records read:
 - The switch: `the_switch_to_the_added_identity_and_back_is_taken_on_every_acting_screen`
   has run on neither phone.
 - The lock screen's one entry: its draw has been observed on no phone.
-  The notification cases read the posted records, on the A40 alone,
-  four of them at a commit their record does not name; the two
-  lock-screen settings variants wait on the owner's word for that
-  change of a phone's settings.
-- The Pixel 9a: no record of Remove of an identity, Turn off, either
-  replacement, the five channel cases or any notification case there.
+  The notification cases read the posted records, on the A40 alone;
+  by rust-ui-dev-01's account of the same day (REPLY 01a2607a) their
+  last runs there were on builds made before the relay's last change
+  (fdeef3ebd), so the relay as `main` holds it has run on no phone.
+  The two lock-screen settings variants wait on the owner's word for
+  that change of a phone's settings.
+- The Pixel 9a: Turn off, Make default and four of the five channel
+  cases, the Remove of the identity that joined among them, passed
+  there on 2026-12-07 (rust-ui-dev-01's INFO 01a24dab, the app's code
+  at ea0d61dbc; a record no pull request carries yet). No record
+  there of the Remove case that reads the key file, the overlay entry
+  and the Keystore alias, of either replacement, of the chats-menu
+  case, which needs the first identity held alone, or of any
+  notification case.
 - A replacement stopped by the service's end, the refused replacement,
   and "after a Save of a name, Replace shows": host cases, on no
-  phone.
+  phone. The first two are reached on the host through a hold and a
+  seam the APK does not build, so a phone's run of either needs a new
+  debug hook; none is asked for, and they go to the owner as carried.
 - A share, an Accept or a new conversation with two identities held
   and a counterparty: no Android case, on the host or on a phone.
 - A run of the earlier device cases at a Stage 22 head: none recorded;
