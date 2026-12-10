@@ -5,7 +5,7 @@ topic: "jobs-messages-and-memory"
 description: "jobs: the next job in a fresh session, a go-ahead or widening request is its own job, a hold mid-pass, a met request still answered"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-12-04"
+distilled_at: "2026-12-07"
 origin:
   - agent: "language-culture-en"
     host: "develop-qzapp"
@@ -14,6 +14,7 @@ origin:
 derived_from:
   - 7d3ce7747a563233
   - c52f4fec5eb8f633
+  - de20e89596586142
 ---
 
 ## jobs: the next job in a fresh session, a go-ahead or widening request is its own job, a hold mid-pass, a met request still answered
@@ -94,9 +95,25 @@ both refused, each once.
 **How to apply:** answer the met request in two lines, then drop the
 job. Make a for/ branch with `git checkout -b <branch> <base>` in the
 job's working copy, not with `git worktree add`.
+When the request says no reply is needed and what it asks for is a job
+state, not a message, close it without a message:
+`fabric-jobs start <id>`, then `fabric-jobs done <id> --no-artifact
+"<why it was already met>"` (j516, 2026-12-04). `deliver` refuses it
+because it needs an artifact that is still open: a commit already
+recorded on another job does not count, and neither does `reply:`
+with the request's own id.
+It happens every time a requester asks for a job to be marked
+delivered: their own job waits on mine, so the request can arrive
+minutes after my `deliver`. Run `fabric-jobs deliver` right after the
+REPLY, in the same turn, so their gate is open before they ask (j518,
+2026-12-04: met by the time it arrived, closed as above). On 2026-12-07
+(j535) the request crossed j534's `deliver` by 12 seconds and started a
+fresh session of its own. Check `fabric-jobs show <the named job>`
+first: if it is already `delivered` with the named commit, close the job
+with `done --no-artifact` and send no message.
 
 *References: gzcoord-messages-and-watch, jobs-notes-and-copies, supply-branches-and-commits*
 
 *Anchors: `agent-fabric:bin/fabric-jobs::deliver`, `agent-fabric:bin/fabric-jobs::switch`, `agent-fabric:communication/gzcoord/::gzcoord-inbox`*
 
-*Observed 2026-12-04 (language-culture)*
+*Observed 2026-12-07 (language-culture)*

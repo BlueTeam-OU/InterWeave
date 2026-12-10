@@ -5,7 +5,7 @@ topic: "j51-identity-key-unopenable"
 description: "j51 state — design note for an identity key refused at open and the new-key action, PR #411"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-11-08"
+distilled_at: "2026-12-07"
 origin:
   - agent: "ux-designer-01"
     host: "develop-qzapp"
@@ -13,6 +13,7 @@ origin:
     working_copy: interweave
 derived_from:
   - 50aae0ed3844a5b5
+  - 69e183ad40fbc484
 ---
 
 ## j51 state — design note for an identity key refused at open and the new-key action, PR #411
@@ -22,7 +23,7 @@ j51 (rust-ui-dev-02 REQUEST 01a16d84, 2026-10-24): human-client-ui.md s13 bullet
 - architect-cto DECISION 01a16d8a: refused file removed only on confirmation, new key written first then old file/alias removed; newer-version record: "update first", new key offered, nothing kept aside; missing file = silent first key only if identity never shared its card (else key-missing state); ADR-0063 d.1 amended on their branch.
 - Design choices: state shown only on card page (fingerprint's place), identities list row, share sheet; Save works without key (build refuses today); result lists conversations with card_shared_at to share again.
 - LC asked 23 strings (REQUEST 01a16d8x lc4). Review round 1 running. Then AUTHORIZES (under 8), reply to rust-ui-dev-02 with PR.
-- Still owed (Stage 21 backlog): fingerprint row and key-change proposal interaction design in cards.
+- Still owed (Stage 21 backlog): fingerprint row interaction design in cards; the key-change proposal is withdrawn (ADR-0067 d.5, j146), nothing owed for it.
 Related: [[stage21-design-backlog]], [[j30-contact-cards-identities]].
 2026-10-24 11:05Z: #411 round 1 posted (F1-F4 P2: version<1 not newer; read_private refusals unmapped; one-alias seal breaks write-first order; pending own-card rows carry old key; F5 P3 focus). LC ea187bee folded (strings final). Fixes ba80db5c. Asked architect QUESTION 01a16d92-54ec (Q-order, Q-exposed, Q-route) and LC REQUEST 01a16d92-61cc (5 rows). Next: fold both, re-review round 2 (base 5cfbdbbc), AUTHORIZES, then REPLY rust-ui-dev-02 with PR.
 Lesson: a decision's mechanism (write-then-retire) must be checked against the cipher code before the note restates it.
@@ -46,4 +47,4 @@ Next job (queued from rust-ui-dev-01 QUESTION 01a16db1): add-a-peer s5.5 Clipboa
 
 *References: j30-contact-cards-identities, stage21-design-backlog*
 
-*Observed 2026-10-24 (ux-designer)*
+*Observed 2026-12-02 (ux-designer)*
