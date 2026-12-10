@@ -150,7 +150,14 @@ Then replace the entry `- id: claude` in `config.yaml` with `- key: <EndpointId>
 
 **The bridge's id is new.** Every peer that sent to the endpoint `claude` must be given the new id: a deployment that renders its peers' configuration renders it again, and a person is told the id. The plugin's `endpoint` setting may stay `claude`. The log file keeps its name while it does.
 
-The new bridge needs a daemon of the same release: an older daemon refuses its handshake by version. The bridge's `status` then shows `endpoint_lease_state` `daemon unavailable` and `last_connect_error` `VersionIncompatible`, and the bridge goes on reconnecting, so it takes its lease once the daemon is upgraded (measured against a scripted major-2 daemon, `apps/claude-channel/tests/endpoint_alias.rs` row 12; not against a v0.4.0 daemon). Upgrade the archive's daemon and plugin together.
+The new bridge, the new daemon and the rewritten `config.yaml` go together. Upgrade the archive's daemon and plugin, and rewrite the entry, before the next session starts. Run between the `v0.4.0` archive and a build of `main` (`evidence/2026-12-10-v0.4.0-across-the-stage-22-break.md`), each half done without the others is a named refusal:
+
+- **The new plugin over the `v0.4.0` daemon and the old file.** With `endpoint` set to the alias, the bridge cannot load the old file, and `status` shows `bridge refused`, class `endpoint_alias`, `--endpoint: an alias needs the profile's configuration, which did not load (Invalid)`. A refused start is not retried: once the daemon and the file are upgraded, start a new session. With `endpoint` set to the id, the bridge starts, the old daemon refuses its handshake by version, and `status` shows `endpoint_lease_state` `daemon unavailable` and `last_connect_error` `VersionIncompatible`. That bridge goes on reconnecting, so it takes its lease once the daemon is upgraded (also `apps/claude-channel/tests/endpoint_alias.rs` row 12, against a scripted major-2 daemon).
+- **The new daemon on the old file.** It does not start, and names in the journal the `endpoint init` command and the entry to write. A bridge of either release shows `daemon unavailable`, `BackendUnavailable`, and goes on reconnecting.
+- **The `v0.4.0` daemon on the new file.** It does not start, refusing the entry's `key` as an unknown field. The bridge shows the same `BackendUnavailable`.
+- **The `v0.4.0` plugin over the new daemon and the new file.** The old bridge shows `daemon unavailable`, `VersionIncompatible`, and goes on reconnecting; it never takes a lease from the new daemon.
+
+Where the bridge says only `BackendUnavailable`, why is in the daemon's journal (step 5).
 
 ## 7. Allow the channel for the organisation
 
