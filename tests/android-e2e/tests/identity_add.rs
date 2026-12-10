@@ -44,11 +44,11 @@ use interweave_android_e2e_cases::keys;
 use interweave_android_e2e_tests::Device as _;
 use interweave_android_e2e_tests::adb::{self, AdbDevice, PACKAGE};
 use interweave_android_e2e_tests::counterparty::{
-    Host, OwnersClip, accept_hosts_card, add_host_on_phone, host_address, keeps_app_running,
-    phone_sdk,
+    Host, HostAdd, OwnersClip, accept_hosts_card, add_host_on_phone, host_address,
+    keeps_app_running, phone_sdk,
 };
 use interweave_android_e2e_tests::platform;
-use interweave_android_e2e_tests::screen::{Screens, Step};
+use interweave_android_e2e_tests::screen::{Screens, Step, the_one_new};
 use interweave_android_e2e_tests::wifi::phone_address;
 use interweave_transport_api::EndpointId;
 
@@ -265,10 +265,15 @@ fn a_create_on_the_phone_holds_the_identity_across_a_process_death() {
 /// The conversation each identity's loop opens is the host's
 /// (`counterparty.rs`): before the loop one is put under the added
 /// identity and then under the first, each by that identity's own host
-/// peer and contact, and all are removed after the checks, in front of
-/// the identity each belongs to. The FIRST identity therefore holds a
-/// host peer, a contact and a conversation for the case's length, which
-/// is why the case needs the owner's word. The host is added by a paste
+/// contact (the peer is the profile's, added once under the added
+/// identity and answered `unchanged` under the first), and the
+/// conversations and contacts are removed after the checks, in front of
+/// the identity each belongs to, each by the handle found by difference
+/// from what the identity held before -- never as a list's first row,
+/// which under the first identity is the owner's. The FIRST identity
+/// therefore holds a host contact and a conversation for the case's
+/// length, and its Chats rows, contacts and trust are read before and
+/// after, which is why the case needs the owner's word. The host is added by a paste
 /// (`add_host_on_phone`), the phone's clipboard held by `OwnersClip` meanwhile.
 ///
 /// What this does NOT prove, and the acceptance asks: that each screen
@@ -305,7 +310,16 @@ async fn the_switch_to_the_added_identity_and_back_is_taken_on_every_acting_scre
     // one under the added identity (row 1), then one under the first
     // (row 0), which is left in front. The host is a peer of each for
     // the case's length and removed at the end.
-    let mut peers_before = Vec::new();
+    // What the host's steps made under each identity, found by
+    // difference from what the identity held before: every later step
+    // acts on these handles only. The first identity (row 0) is the
+    // owner's own: its first conversation and contact are theirs, so no
+    // step here opens, accepts in, hides or deletes "the first row".
+    let mut made: Vec<Made> = Vec::new();
+    // Peers are profile-level, one per address: the host's add is made
+    // once, under row 1, and the Peers rows before it say which row it
+    // made.
+    let mut peers_before = BTreeSet::new();
     // The ids by row: the configured identity is row 0, the added one
     // row 1 (one added identity is assumed, as `switch_to(1)` does).
     let first_id = EndpointId::parse_derived(
@@ -320,12 +334,20 @@ async fn the_switch_to_the_added_identity_and_back_is_taken_on_every_acting_scre
             .expect("the added identity's id is derived");
     for row in [1, 0] {
         passed(&s.switch_to(row, PATIENCE), &s);
+        let before = reads(&mut s);
         passed(&s.open_peers(PATIENCE), &s);
-        let rows = s
-            .held_handles("row-menu:", 100)
-            .unwrap_or_else(|e| panic!("the Peers rows of identity {row}: {e}"));
-        peers_before.push((row, rows));
-        add_host_on_phone(&mut s, &clip);
+        if row == 1 {
+            peers_before = handles(&mut s, "row-menu:");
+        }
+        // Under row 1 the address is new; under row 0 the profile holds
+        // it already and the add answers `unchanged`, the trust step
+        // still drawn (trust is per identity).
+        let expect = if row == 1 {
+            HostAdd::New
+        } else {
+            HostAdd::AlreadyHeld
+        };
+        add_host_on_phone(&mut s, &clip, expect);
         host.dial_the_phone(&phone).await;
         // The host becomes this identity's contact by its own card,
         // sent to this identity's endpoint and accepted in front of it.
@@ -335,10 +357,30 @@ async fn the_switch_to_the_added_identity_and_back_is_taken_on_every_acting_scre
             added_id.clone()
         };
         host.send_card(&phone, &id, "host").await;
-        passed(&accept_hosts_card(&mut s, PATIENCE), &s);
+        // By handle: the card's conversation is the one Chats row this
+        // identity did not hold before.
+        let chat = accept_hosts_card(&mut s, &before.chats, PATIENCE)
+            .unwrap_or_else(|e| panic!("the host's card under row {row}: {e}\n{:#?}", s.trace()));
         passed(&s.back_to_conversations(PATIENCE), &s);
-        passed(&s.start_conversation_with_contact(PATIENCE), &s);
+        passed(&s.open_contacts(PATIENCE), &s);
+        let contacts = handles(&mut s, "contact:");
+        let contact = the_one_new("the host's contact", &before.contacts, &contacts)
+            .unwrap_or_else(|e| panic!("row {row}: {e}"));
         passed(&s.back_to_conversations(PATIENCE), &s);
+        passed(&s.start_conversation_with_contact(&contact, PATIENCE), &s);
+        passed(&s.back_to_conversations(PATIENCE), &s);
+        // The host's direct conversation is the card's: a second new row
+        // would be one the cleanup below does not know.
+        let chats = handles(&mut s, "conversation:");
+        let only = the_one_new("Chats after the contact's start", &before.chats, &chats)
+            .unwrap_or_else(|e| panic!("row {row}: {e} (the card's was {chat})"));
+        assert_eq!(only, chat, "row {row}: the start made another conversation");
+        made.push(Made {
+            row,
+            before,
+            chat,
+            contact,
+        });
     }
     assert_eq!(
         s.identity_in_front(),
@@ -358,7 +400,21 @@ async fn the_switch_to_the_added_identity_and_back_is_taken_on_every_acting_scre
         passed(&s.back_to_conversations(PATIENCE), &s);
         passed(&s.open_identities_page(PATIENCE), &s);
         passed(&s.back_to_conversations(PATIENCE), &s);
-        passed(&s.open_conversation(PATIENCE), &s);
+        // The conversation screen, opened as the HOST's conversation of
+        // this row by its handle: Chats' first row may be the owner's.
+        let chat = &made
+            .iter()
+            .find(|m| m.row == row)
+            .expect("a conversation was made under every row")
+            .chat;
+        passed(
+            &s.press_control(
+                &format!("conversation:{chat}"),
+                &["page=conversation"],
+                PATIENCE,
+            ),
+            &s,
+        );
         passed(&s.back_to_conversations(PATIENCE), &s);
         assert_eq!(
             s.identity_in_front(),
@@ -381,26 +437,100 @@ async fn the_switch_to_the_added_identity_and_back_is_taken_on_every_acting_scre
         );
     }
 
-    // The host's conversation, contact and peer removed under each
-    // identity, so the phone is as it was found.
-    for (row, before) in peers_before {
-        passed(&s.switch_to(row, PATIENCE), &s);
-        passed(&s.open_conversation(PATIENCE), &s);
+    // The host's conversation and contact removed under each identity,
+    // each by the handle the case made (never a first row), so the phone
+    // is as it was found.
+    for m in &made {
+        passed(&s.switch_to(m.row, PATIENCE), &s);
+        passed(
+            &s.press_control(
+                &format!("conversation:{}", m.chat),
+                &["page=conversation"],
+                PATIENCE,
+            ),
+            &s,
+        );
         passed(&s.hide_conversation(PATIENCE), &s);
         passed(&s.open_contacts(PATIENCE), &s);
-        passed(&s.press_control("contact:", &[], PATIENCE), &s);
+        passed(
+            &s.press_control(&format!("contact:{}", m.contact), &[], PATIENCE),
+            &s,
+        );
         passed(&s.delete_contact(PATIENCE), &s);
+        // The app stays on Contacts after a delete, so its handle
+        // leaving the list is what says it is gone.
+        until("the host's contact gone from Contacts", || {
+            !handles(&mut s, "contact:").contains(&m.contact)
+        });
         passed(&s.back_to_conversations(PATIENCE), &s);
-        passed(&s.open_peers(PATIENCE), &s);
-        let rows = s
-            .held_handles("row-menu:", 100)
-            .unwrap_or_else(|e| panic!("the Peers rows of identity {row}: {e}"));
-        let added: Vec<&String> = rows.difference(&before).collect();
-        assert_eq!(added.len(), 1, "the host's add made one row: {rows:?}");
-        passed(&s.remove_peer_row(added[0], PATIENCE), &s);
-        passed(&s.back_to_conversations(PATIENCE), &s);
+        let after = reads(&mut s);
+        assert_eq!(after.chats, m.before.chats, "row {}: Chats rows", m.row);
+        assert_eq!(
+            after.contacts, m.before.contacts,
+            "row {}: Contacts rows",
+            m.row
+        );
     }
+    // The host's peer, once: one row of the profile, the one the add
+    // under row 1 made.
+    passed(&s.open_peers(PATIENCE), &s);
+    let rows = handles(&mut s, "row-menu:");
+    let added =
+        the_one_new("the host's Peers row", &peers_before, &rows).unwrap_or_else(|e| panic!("{e}"));
+    passed(&s.remove_peer_row(&added, PATIENCE), &s);
+    passed(&s.back_to_conversations(PATIENCE), &s);
+    // The first identity, in front, reads as it did before the case:
+    // Chats rows, contacts and trust.
+    let first = made.iter().find(|m| m.row == 0).expect("row 0 was made");
+    assert_eq!(
+        s.identity_in_front(),
+        Some(0),
+        "the cleanup ends on the first identity"
+    );
+    assert_eq!(
+        reads(&mut s),
+        first.before,
+        "the first identity's Chats rows, contacts or trust changed"
+    );
     host.stop().await;
+}
+
+/// What an identity held on Chats, Contacts and the Trust page.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Reads {
+    chats: BTreeSet<String>,
+    contacts: BTreeSet<String>,
+    trusted: usize,
+}
+
+/// What the case made under one identity, by handle.
+struct Made {
+    row: usize,
+    before: Reads,
+    chat: String,
+    contact: String,
+}
+
+/// From Chats, the identity in front's rows read, Chats again at the end.
+fn reads(s: &mut Screens) -> Reads {
+    let chats = handles(s, "conversation:");
+    passed(&s.open_contacts(PATIENCE), s);
+    let contacts = handles(s, "contact:");
+    passed(&s.back_to_conversations(PATIENCE), s);
+    passed(&s.open_trust(PATIENCE), s);
+    let trusted = handles(s, "remove:").len();
+    passed(&s.back_to_conversations(PATIENCE), s);
+    Reads {
+        chats,
+        contacts,
+        trusted,
+    }
+}
+
+/// The handles of the `prefix` controls on the page in front.
+fn handles(s: &mut Screens, prefix: &str) -> BTreeSet<String> {
+    s.held_handles(prefix, 100)
+        .unwrap_or_else(|e| panic!("reading {prefix}: {e}\nthe trace: {:#?}", s.trace()))
 }
 
 /// Acceptance 10's Android half (the kill landing in an add, identities

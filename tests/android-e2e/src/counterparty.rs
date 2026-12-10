@@ -42,7 +42,7 @@ use interweave_transport_api::{
     TransportIdentity,
 };
 
-use crate::screen::{Screens, Step};
+use crate::screen::{Screens, Step, the_one_new};
 use crate::wifi::phone_address;
 use crate::{Desktop, PATIENCE, free_port};
 
@@ -380,18 +380,34 @@ impl Drop for OwnersClip {
     }
 }
 
+/// What adding the host's address answers: `New` when no identity of the
+/// profile holds it, `AlreadyHeld` when another does. Peers are
+/// profile-level, one per address, while trust is per identity, so a
+/// second identity's add of the same address answers `unchanged` and
+/// still draws the trust step.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HostAdd {
+    /// No identity holds the address: the add answers `added`.
+    New,
+    /// Another identity holds it: the add answers `unchanged`.
+    AlreadyHeld,
+}
+
 /// On Peers of the identity in front: the Add page opened, the host's
 /// full address (`clip`'s) pasted into the address field (Ctrl+V; the
 /// keys cannot type the `PeerId`'s capitals, Slint 1.18.1 drops Shift),
-/// added, and the host's `PeerId` trusted as that identity, leaving the
-/// host a peer of that identity alone.
+/// added -- answering what `expect` says, any other answer fails -- and
+/// the host's `PeerId` trusted as that identity.
 ///
 /// # Panics
 /// If a step fails.
-pub fn add_host_on_phone(s: &mut Screens, clip: &OwnersClip) {
+pub fn add_host_on_phone(s: &mut Screens, clip: &OwnersClip, expect: HostAdd) {
     let patience = Duration::from_secs(30);
     let opened = s.open_add(patience);
-    let added = step_passed(&opened).then(|| s.add_by_paste(patience));
+    let added = step_passed(&opened).then(|| match expect {
+        HostAdd::New => s.add_by_paste(patience),
+        HostAdd::AlreadyHeld => s.add_by_paste_held(patience),
+    });
     let trusted = added
         .as_ref()
         .filter(|a| step_passed(a))
@@ -410,18 +426,52 @@ fn step_passed(step: &Step) -> bool {
     step.get(keys::RESULT).and_then(|v| v.as_str()) == Some(keys::PASS)
 }
 
-/// From the conversation list: the first conversation opened and the
-/// card proposal in it accepted, which leaves its sender a contact of
-/// the identity in front. Returns the first step that did not pass.
-pub fn accept_hosts_card(s: &mut Screens, patience: Duration) -> Step {
-    let mut last = s.back_to_conversations(patience);
-    for next in [Screens::open_conversation, Screens::accept_card] {
-        if !step_passed(&last) {
-            return last;
-        }
-        last = next(s, patience);
+/// From the conversation list, the one conversation the host's card made
+/// (the one `conversation:` handle Chats holds that `before` did not)
+/// opened and the card proposal in it accepted, which leaves the host a
+/// contact of the identity in front. Returns that conversation's handle.
+///
+/// It is opened by handle and never as Chats' first row: under the first
+/// identity the first row is the owner's own conversation, which opening
+/// would mark read, and whose card proposal accepting would be the
+/// owner's. `before` is Chats' handles read before the card was sent.
+///
+/// # Errors
+/// A step that did not pass; no new conversation within `patience`, or
+/// more than one.
+pub fn accept_hosts_card(
+    s: &mut Screens,
+    before: &BTreeSet<String>,
+    patience: Duration,
+) -> Result<String, String> {
+    let left = s.back_to_conversations(patience);
+    if !step_passed(&left) {
+        return Err(format!("{left:?}"));
     }
-    last
+    let deadline = Instant::now() + patience;
+    let handle = loop {
+        let now = s.held_handles("conversation:", 100)?;
+        match the_one_new("the host's card's conversation", before, &now) {
+            Ok(h) => break h,
+            Err(e) if now.difference(before).count() > 1 || Instant::now() >= deadline => {
+                return Err(e);
+            }
+            Err(_) => std::thread::sleep(Duration::from_secs(1)),
+        }
+    };
+    let opened = s.press_control(
+        &format!("conversation:{handle}"),
+        &["page=conversation"],
+        patience,
+    );
+    if !step_passed(&opened) {
+        return Err(format!("{opened:?}"));
+    }
+    let accepted = s.accept_card(patience);
+    if !step_passed(&accepted) {
+        return Err(format!("{accepted:?}"));
+    }
+    Ok(handle)
 }
 
 /// The host: a daemon with its `human` endpoint leased by a session that

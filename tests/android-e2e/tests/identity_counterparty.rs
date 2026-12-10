@@ -64,10 +64,11 @@ use std::time::{Duration, Instant};
 use interweave_android_e2e_cases::keys;
 use interweave_android_e2e_tests::adb::{AdbDevice, PACKAGE};
 use interweave_android_e2e_tests::counterparty::{
-    Host, OwnersClip, accept_hosts_card, add_host_on_phone, host_address, keeps_app_running,
-    phone_sdk,
+    Host, HostAdd, OwnersClip, accept_hosts_card, add_host_on_phone, host_address,
+    keeps_app_running, phone_sdk,
 };
 use interweave_android_e2e_tests::platform;
+use interweave_android_e2e_tests::screen::the_one_new;
 use interweave_android_e2e_tests::screen::{Screens, Step};
 use interweave_android_e2e_tests::{Device as _, wifi};
 use interweave_transport_api::{EndpointId, TransportIdentity};
@@ -177,6 +178,14 @@ struct Case {
     id: String,
     /// The Peers rows of the identity in front before the host's add.
     peers_before: BTreeSet<String>,
+    /// The case identity's Chats and Contacts handles before the host's
+    /// add: every later step acts on the rows the case made, found by
+    /// difference from these, never on a row that happens to come first.
+    chats_before: BTreeSet<String>,
+    contacts_before: BTreeSet<String>,
+    /// The host's conversation and contact, once made.
+    host_chat: Option<String>,
+    host_contact: Option<String>,
 }
 
 impl Case {
@@ -219,6 +228,10 @@ impl Case {
             first_before,
             id,
             peers_before: BTreeSet::new(),
+            chats_before: BTreeSet::new(),
+            contacts_before: BTreeSet::new(),
+            host_chat: None,
+            host_contact: None,
         }
     }
 
@@ -230,18 +243,61 @@ impl Case {
             Some(self.base),
             "the host is added only in front of the case's identity"
         );
+        // What the identity held before the host: the rows later steps
+        // must tell from the host's by difference.
+        self.chats_before = held(&mut self.s, "conversation:");
+        passed(&self.s.open_contacts(PATIENCE), &self.s);
+        self.contacts_before = held(&mut self.s, "contact:");
+        passed(&self.s.back_to_conversations(PATIENCE), &self.s);
         passed(&self.s.open_peers(PATIENCE), &self.s);
         self.peers_before = held(&mut self.s, "row-menu:");
-        add_host_on_phone(&mut self.s, &self.clip);
+        add_host_on_phone(&mut self.s, &self.clip, HostAdd::New);
         self.host.dial_the_phone(&self.phone).await;
         // Contacts are what a conversation starts from: the host's own
         // card, sent to the case identity's endpoint and accepted while
         // that identity is in front, makes the host its contact.
         let id = EndpointId::parse_derived(self.id.clone()).expect("the Create's id is derived");
         self.host.send_card(&self.phone, &id, "host").await;
-        passed(&accept_hosts_card(&mut self.s, PATIENCE), &self.s);
+        // By handle, from the difference: the card's conversation is the
+        // only one this case may open and accept in.
+        let chat = accept_hosts_card(&mut self.s, &self.chats_before, PATIENCE)
+            .unwrap_or_else(|e| panic!("the host's card: {e}\nthe trace: {:#?}", self.s.trace()));
         passed(&self.s.back_to_conversations(PATIENCE), &self.s);
-        passed(&self.s.start_conversation_with_contact(PATIENCE), &self.s);
+        passed(&self.s.open_contacts(PATIENCE), &self.s);
+        let contacts = held(&mut self.s, "contact:");
+        let contact = the_one_new("the host's contact", &self.contacts_before, &contacts)
+            .unwrap_or_else(|e| panic!("{e}"));
+        passed(&self.s.back_to_conversations(PATIENCE), &self.s);
+        passed(
+            &self.s.start_conversation_with_contact(&contact, PATIENCE),
+            &self.s,
+        );
+        // The host's direct conversation is the card's: a second new row
+        // would be a conversation the case did not account for, which its
+        // cleanup would leave behind.
+        passed(&self.s.back_to_conversations(PATIENCE), &self.s);
+        let chats = held(&mut self.s, "conversation:");
+        let only = the_one_new(
+            "Chats after the contact's start",
+            &self.chats_before,
+            &chats,
+        )
+        .unwrap_or_else(|e| panic!("{e} (the card's conversation was {chat})"));
+        assert_eq!(
+            only, chat,
+            "the start made a conversation other than the card's"
+        );
+        // Back in it by handle, for the steps that act in the open one.
+        passed(
+            &self.s.press_control(
+                &format!("conversation:{chat}"),
+                &["page=conversation"],
+                PATIENCE,
+            ),
+            &self.s,
+        );
+        self.host_chat = Some(chat);
+        self.host_contact = Some(contact);
     }
 
     /// Every arrival of the case is the case identity's, from the phone,
@@ -267,16 +323,41 @@ impl Case {
     /// identity, then the identity, and the phone and the first identity
     /// read as they were found.
     async fn end(mut self) {
-        // The conversation, from the open one.
+        let chat = self
+            .host_chat
+            .take()
+            .expect("the host's conversation was made");
+        let contact = self
+            .host_contact
+            .take()
+            .expect("the host's contact was made");
+        // The conversation, opened by its handle (never as Chats' first
+        // row) and hidden.
+        passed(&self.s.back_to_conversations(PATIENCE), &self.s);
+        passed(
+            &self.s.press_control(
+                &format!("conversation:{chat}"),
+                &["page=conversation"],
+                PATIENCE,
+            ),
+            &self.s,
+        );
         passed(&self.s.hide_conversation(PATIENCE), &self.s);
-        // The contact: the case identity's only one.
+        // The contact, by its handle: the app stays on Contacts after a
+        // delete (`contacts-empty` with none left), so what says it is
+        // gone is its handle leaving the list.
         passed(&self.s.open_contacts(PATIENCE), &self.s);
-        passed(&self.s.press_control("contact:", &[], PATIENCE), &self.s);
+        passed(
+            &self
+                .s
+                .press_control(&format!("contact:{contact}"), &[], PATIENCE),
+            &self.s,
+        );
         passed(&self.s.delete_contact(PATIENCE), &self.s);
-        until("Chats after the contact's delete", PATIENCE, || {
-            refresh(&mut self.s);
-            self.s.focus() == "conversations-heading"
+        until("the host's contact gone from Contacts", PATIENCE, || {
+            !held(&mut self.s, "contact:").contains(&contact)
         });
+        passed(&self.s.back_to_conversations(PATIENCE), &self.s);
         // The peer: the row the host's add made.
         passed(&self.s.open_peers(PATIENCE), &self.s);
         let rows = held(&mut self.s, "row-menu:");

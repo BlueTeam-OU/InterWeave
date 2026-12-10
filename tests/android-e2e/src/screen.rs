@@ -148,12 +148,6 @@ impl Screens {
         self.answer("open_peers", opened)
     }
 
-    /// Chats -> the conversation whose row TAB reaches first, drawn.
-    pub fn open_conversation(&mut self, patience: Duration) -> Step {
-        let opened = self.press("conversation:", &["page=conversation"], patience);
-        self.answer("open_conversation", opened)
-    }
-
     /// The first Read the whole message TAB reaches whose focus key is
     /// not in `opened`, pressed, and the reader's first frame: the step
     /// carries the row's focus key as `read` and the trace's `ms`, from
@@ -674,6 +668,18 @@ impl Screens {
         self.answer(label, fired)
     }
 
+    /// Chats -> the conversation whose row TAB reaches first, drawn.
+    ///
+    /// Only for a profile whose first conversation is the case's own. A
+    /// case that runs on a person's phone, under the first identity,
+    /// opens its conversation by handle (`press_control` of
+    /// `conversation:<handle>`): the first row there is the owner's, and
+    /// opening it marks its unread messages read.
+    pub fn open_conversation(&mut self, patience: Duration) -> Step {
+        let opened = self.press("conversation:", &["page=conversation"], patience);
+        self.answer("open_conversation", opened)
+    }
+
     /// Chats -> the app's menu -> Contacts, the cards page with its
     /// title focused, as every cards page opens; the list's first row,
     /// `contact:0`, is the contact the client's one order puts first.
@@ -723,17 +729,18 @@ impl Screens {
         self.answer("share_card", shared)
     }
 
-    /// From Chats, a conversation with the first contact the list holds
-    /// opened: the app's menu, Contacts (`app-contacts`), the list's
-    /// first row (`contact:<handle>`) and that contact's first route's
+    /// From Chats, a conversation with the contact `handle` opened: the
+    /// app's menu, Contacts (`app-contacts`), that contact's row
+    /// (`contact:<handle>`) and its first route's
     /// Open conversation (`route-open:<handle>`), whose trace line is
     /// `page=conversation`. That route's direct conversation is opened
     /// "an empty one when nothing of it is held" (ui-slint `cards.rs`'s
     /// `open_route`), which is the new conversation of the identity in
     /// front (contact-cards 5.7.4: no flow of its own is built).
-    /// Needs the identity in front to hold a contact for the peer, and
-    /// the contact to be the list's first.
-    pub fn start_conversation_with_contact(&mut self, patience: Duration) -> Step {
+    /// The contact is named by handle, never taken as the list's first:
+    /// under the first identity the first row is the owner's own contact.
+    /// Needs the identity in front to hold the contact.
+    pub fn start_conversation_with_contact(&mut self, handle: &str, patience: Duration) -> Step {
         let started = self
             .open_menu(patience)
             .and_then(|()| {
@@ -743,7 +750,7 @@ impl Screens {
                     patience,
                 )
             })
-            .and_then(|()| self.press("contact:", &[], patience))
+            .and_then(|()| self.press(&format!("contact:{handle}"), &[], patience))
             .and_then(|()| self.press("route-open:", &["page=conversation"], patience));
         self.answer("start_conversation_with_contact", started)
     }
@@ -875,8 +882,21 @@ impl Screens {
     /// field would trace `note=address-needed` and a bare `PeerId`
     /// `note=refused:grammar`, which end the wait named.
     pub fn add_by_paste(&mut self, patience: Duration) -> Step {
-        let pasted = self
-            .adb_ok(&["shell", "getprop", "ro.build.version.sdk"])
+        let pasted = self.paste_and_add("added", patience);
+        self.answer("add_by_paste", pasted)
+    }
+
+    /// [`Self::add_by_paste`] for an address the profile already holds
+    /// under another identity: peers are profile-level, one per address,
+    /// so the add answers `unchanged` and still draws the trust step
+    /// (trust is per identity). Any other answer fails.
+    pub fn add_by_paste_held(&mut self, patience: Duration) -> Step {
+        let pasted = self.paste_and_add("unchanged", patience);
+        self.answer("add_by_paste_held", pasted)
+    }
+
+    fn paste_and_add(&mut self, kind: &str, patience: Duration) -> Result<(), String> {
+        self.adb_ok(&["shell", "getprop", "ro.build.version.sdk"])
             .and_then(|out| crate::counterparty::sdk_level(&out))
             .and_then(|sdk| {
                 self.tab_to("address-field")?;
@@ -890,13 +910,13 @@ impl Screens {
                 self.tab_to("add-action")?;
                 let from = self.seen.len();
                 self.key("KEYCODE_ENTER")?;
-                self.wait_answer(
+                self.wait_answer_as(
                     from,
-                    &["add=added lines=1", "page=peers-add-trust"],
+                    kind,
+                    &[&format!("add={kind} lines=1"), "page=peers-add-trust"],
                     patience,
                 )
-            });
-        self.answer("add_by_paste", pasted)
+            })
     }
 
     /// The camera route: Scan pressed, the viewfinder open, and the add
@@ -1345,8 +1365,22 @@ impl Screens {
         wants: &[&str],
         patience: Duration,
     ) -> Result<(), String> {
-        self.wait_until(patience, |seen| answered(&seen[from..], wants).err())?;
-        answered(&self.seen[from..], wants).unwrap_or_else(Err)
+        self.wait_answer_as(from, "added", wants, patience)
+    }
+
+    /// [`Self::wait_answer`] for an add whose expected result is `kind`
+    /// (`added`, or `unchanged` for an address the profile already holds).
+    fn wait_answer_as(
+        &mut self,
+        from: usize,
+        kind: &str,
+        wants: &[&str],
+        patience: Duration,
+    ) -> Result<(), String> {
+        self.wait_until(patience, |seen| {
+            answered_as(&seen[from..], kind, wants).err()
+        })?;
+        answered_as(&self.seen[from..], kind, wants).unwrap_or_else(Err)
     }
 
     /// Poll until `missing` says nothing is missing, or fail naming what
@@ -1576,6 +1610,26 @@ fn handles_in(cycle: &str, prefix: &str) -> std::collections::BTreeSet<String> {
         .collect()
 }
 
+/// The one handle in `after` that `before` did not hold: what a case's
+/// own step made, found by difference so that no step acts on a row the
+/// case did not make (the first identity's rows are the owner's).
+///
+/// # Errors
+/// None new, or several: naming what `what` found.
+pub fn the_one_new(
+    what: &str,
+    before: &std::collections::BTreeSet<String>,
+    after: &std::collections::BTreeSet<String>,
+) -> Result<String, String> {
+    let new: Vec<&String> = after.difference(before).collect();
+    match new.as_slice() {
+        [one] => Ok((*one).clone()),
+        _ => Err(format!(
+            "{what}: expected one new handle, found {new:?} (before {before:?}, after {after:?})"
+        )),
+    }
+}
+
 /// The first add-page note among trace `lines`, by kind: `none` is not
 /// one, since Add pressed again clears the last note before its answer.
 fn note_in(lines: &[String]) -> Option<&str> {
@@ -1633,10 +1687,18 @@ fn step(case: &str, passed: bool, detail: String) -> Step {
 /// every one of `wants` shows; `Err` naming what is still missing while
 /// none has.
 fn answered(seen: &[String], wants: &[&str]) -> Result<Result<(), String>, String> {
-    if let Some(kind) = note_in(seen) {
-        return Ok(Err(format!("answered note={kind}")));
+    answered_as(seen, "added", wants)
+}
+
+/// [`answered`] for an add expected to answer `kind`: any other result
+/// fails the wait naming it, so a wrong answer is never taken for the
+/// expected one.
+fn answered_as(seen: &[String], kind: &str, wants: &[&str]) -> Result<Result<(), String>, String> {
+    if let Some(note) = note_in(seen) {
+        return Ok(Err(format!("answered note={note}")));
     }
-    if let Some(result) = result_in(seen).filter(|r| !r.starts_with("added ")) {
+    let expected = format!("{kind} ");
+    if let Some(result) = result_in(seen).filter(|r| !r.starts_with(&expected)) {
         return Ok(Err(format!("answered add={result}")));
     }
     let missing: Vec<&str> = wants
@@ -2316,7 +2378,7 @@ esac
         assert_eq!(step.get(keys::RESULT), Some(&json!(keys::FAIL)), "{step:?}");
     }
 
-    /// A new conversation is opened from the first contact's first
+    /// A new conversation is opened from a contact's first
     /// route, by Contacts in the app's menu, and is done on the
     /// `page=conversation` line. Without that line the step fails.
     #[test]
@@ -2341,7 +2403,7 @@ esac
             t
         };
         let (dir, mut s) = scripted(&trace(true));
-        let step = s.start_conversation_with_contact(Duration::from_millis(200));
+        let step = s.start_conversation_with_contact("3", Duration::from_millis(200));
         assert_eq!(step.get(keys::RESULT), Some(&json!(keys::PASS)), "{step:?}");
         assert_eq!(
             inputs(&dir),
@@ -2350,7 +2412,7 @@ esac
             ]
         );
         let (_dir, mut s) = scripted(&trace(false));
-        let step = s.start_conversation_with_contact(Duration::from_millis(200));
+        let step = s.start_conversation_with_contact("3", Duration::from_millis(200));
         assert_eq!(step.get(keys::RESULT), Some(&json!(keys::FAIL)), "{step:?}");
     }
 
@@ -2382,6 +2444,58 @@ esac
             );
             assert!(calls(&dir).is_empty(), "{refused:?} sent something");
         }
+    }
+
+    /// The case's own row is the one handle `after` holds and `before`
+    /// did not; none or several is no answer, and the owner's rows,
+    /// held before, are never it. Mutation: taking the first of `after`
+    /// -- the owner's row "1" would be returned and the assert fails.
+    #[test]
+    fn the_one_new_handle_is_found_by_difference_and_only_when_one() {
+        let set = |h: &[&str]| {
+            h.iter()
+                .map(|s| (*s).to_owned())
+                .collect::<std::collections::BTreeSet<_>>()
+        };
+        assert_eq!(
+            the_one_new("x", &set(&["1", "2"]), &set(&["1", "2", "7"])),
+            Ok("7".to_owned())
+        );
+        assert!(
+            the_one_new("x", &set(&["1"]), &set(&["1"])).is_err(),
+            "none"
+        );
+        assert!(
+            the_one_new("x", &set(&["1"]), &set(&["1", "5", "6"])).is_err(),
+            "several"
+        );
+    }
+
+    /// An add expected `unchanged` (an address held under another
+    /// identity) passes on that result and fails on `added`, and the
+    /// reverse. Mutation: `answered_as` ignoring `kind` -- one of the
+    /// two asserts fails.
+    #[test]
+    fn an_add_is_held_to_the_result_it_expects() {
+        let lines = |l: &[&str]| l.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+        let held = lines(&[
+            "ui-trace add=unchanged lines=1",
+            "ui-trace page=peers-add-trust",
+        ]);
+        let wants = ["add=unchanged lines=1", "page=peers-add-trust"];
+        assert_eq!(answered_as(&held, "unchanged", &wants), Ok(Ok(())));
+        assert_eq!(
+            answered_as(&held, "added", &["add=added lines=1"]),
+            Ok(Err("answered add=unchanged lines=1".to_owned()))
+        );
+        let made = lines(&[
+            "ui-trace add=added lines=1",
+            "ui-trace page=peers-add-trust",
+        ]);
+        assert_eq!(
+            answered_as(&made, "unchanged", &wants),
+            Ok(Err("answered add=added lines=1".to_owned()))
+        );
     }
 
     /// The handles of one kind of control are read off a TAB cycle by
