@@ -1591,6 +1591,130 @@ fn the_store_hook_refuses_one_start_as_recovery_and_leaves_the_store() {
     let _ = service.stop(GRACE);
 }
 
+/// What the contacts hook said, in order: a test's own `say`.
+static CONTACTS_SAID: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+fn contacts_said(line: &str) {
+    CONTACTS_SAID
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .push(line.to_owned());
+}
+
+/// The debug build's contacts hook (identities section 10, acceptance 18
+/// and 19 on a phone): a seed armed is written once at the next start's
+/// store open -- Ada holding two routes, the second moved in from a
+/// carrier that is gone, Cee one -- every route under the identity the
+/// store opens as, and its line counts them; a forget armed deletes the
+/// contacts it names at the next open and no other, and a start with
+/// nothing armed writes nothing.
+#[test]
+fn the_contacts_hook_seeds_routes_at_the_next_open_and_forgets_them_by_name() {
+    use interweave_human_android_platform::contacts_hook::{parse_forget, parse_seed};
+    use interweave_human_store::{AcceptedCard, HumanStore, StoreOptions};
+    use interweave_transport_api::TransportIdentity;
+    let app = app();
+    let me = common::provision_first_identity(&app.dir, PROFILE);
+    let paths = ProfilePaths::resolve_embedded(PROFILE, TrustBoundary::new(&app.dir).expect("b"))
+        .expect("paths");
+    let custody = Arc::new(interweave_human_store::key_custody::FilesystemCustody);
+    let open = || {
+        HumanStore::open_profile(
+            &paths,
+            &interweave_human_store::key_custody::FilesystemCustody,
+            &me,
+            StoreOptions::default(),
+        )
+        .expect("the store")
+    };
+    let peer = || {
+        interweave_profile_identity::ProfileIdentity::generate()
+            .transport_identity()
+            .expect("a peer id")
+    };
+    let (a1, a2, c1, k1) = (peer(), peer(), peer(), peer());
+    let service = ServiceHost::new();
+    service
+        .start_without_network(&app.dir, PROFILE, custody.clone())
+        .expect("the posture starts");
+    service.stop(GRACE).expect("it ran");
+    // A contact the case did not seed, which no forget names.
+    open()
+        .accept_card(
+            &AcceptedCard {
+                peer: &k1,
+                endpoint: &me,
+                name: "Kept",
+                surname: None,
+                identity_key: [9; 32],
+                photo: None,
+            },
+            1,
+        )
+        .expect("accepted");
+    let names = |store: &HumanStore| -> Vec<String> {
+        let mut n: Vec<String> = store
+            .contacts()
+            .expect("contacts")
+            .into_iter()
+            .map(|c| c.display_name)
+            .collect();
+        n.sort();
+        n
+    };
+    let holder = |store: &HumanStore, p: &TransportIdentity| {
+        store
+            .contact_for_route(p, &me)
+            .expect("read")
+            .map(|c| c.display_name)
+    };
+
+    let seeds = parse_seed(&format!(
+        "Ada={},{};Cee={}",
+        a1.as_str(),
+        a2.as_str(),
+        c1.as_str()
+    ))
+    .expect("parsed");
+    service.seed_contacts_next_open(seeds, contacts_said);
+    service
+        .start_without_network(&app.dir, PROFILE, custody.clone())
+        .expect("the seeded start");
+    service.stop(GRACE).expect("it ran");
+    {
+        let store = open();
+        assert_eq!(names(&store), ["Ada", "Cee", "Kept"], "no carrier left");
+        assert_eq!(holder(&store, &a1).as_deref(), Some("Ada"));
+        assert_eq!(holder(&store, &a2).as_deref(), Some("Ada"), "moved in");
+        assert_eq!(holder(&store, &c1).as_deref(), Some("Cee"));
+    }
+
+    // Once: a start with nothing armed writes nothing more.
+    service
+        .start_without_network(&app.dir, PROFILE, custody.clone())
+        .expect("a plain start");
+    service.stop(GRACE).expect("it ran");
+    assert_eq!(names(&open()), ["Ada", "Cee", "Kept"]);
+
+    service.forget_contacts_next_open(parse_forget("Ada;Cee").expect("parsed"), contacts_said);
+    service
+        .start_without_network(&app.dir, PROFILE, custody.clone())
+        .expect("the forgetting start");
+    service.stop(GRACE).expect("it ran");
+    assert_eq!(names(&open()), ["Kept"], "the named gone, the other kept");
+    let said = CONTACTS_SAID
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone();
+    assert_eq!(
+        said,
+        [
+            "contacts hook: 2 contacts seeded",
+            "contacts hook: 2 contacts forgotten"
+        ]
+    );
+}
+
 /// The debug build's key hook (K, identity note section 10 item 15): an
 /// armed refusal refuses the next start's store as one whose key the
 /// Keystore invalidated, once, so K shows and the next start opens the

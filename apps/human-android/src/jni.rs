@@ -747,6 +747,70 @@ extern "system" fn Java_org_interweave_human_DebugHooks_arrive<'caller>(
     .resolve::<ThrowRuntimeExAndDefault>();
 }
 
+/// `DebugHooks.seedContacts(contacts)`, the debug build's adb hook for
+/// Remove from this contact and Move on a phone (identities section 10,
+/// acceptance 18 and 19): `Ada=<peer>,<peer>;Cee=<peer>` written into the
+/// next start's store as it opens, once
+/// (`interweave_human_android_platform::contacts_hook`). A text it cannot
+/// read arms nothing and says so. Debug only, as
+/// [`Java_org_interweave_human_DebugHooks_refuseNextStoreOpen`].
+#[cfg(feature = "dev-stand-ins")]
+#[allow(
+    unsafe_code,
+    reason = "the JVM finds a native method by its unmangled name"
+)]
+#[unsafe(no_mangle)]
+extern "system" fn Java_org_interweave_human_DebugHooks_seedContacts<'caller>(
+    mut env: EnvUnowned<'caller>,
+    _class: JClass<'caller>,
+    contacts: JString<'caller>,
+) {
+    use interweave_human_android_platform::contacts_hook::parse_seed;
+    env.with_env(|env| -> Result<(), jni::errors::Error> {
+        let contacts = contacts.try_to_string(env)?;
+        match parse_seed(&contacts) {
+            Ok(seeds) => {
+                ServiceHost::global().seed_contacts_next_open(seeds, log);
+                log("contacts hook: the next start seeds the contacts");
+            }
+            Err(why) => log(&format!("contacts hook: refused ({why}); nothing armed")),
+        }
+        Ok(())
+    })
+    .resolve::<ThrowRuntimeExAndDefault>();
+}
+
+/// `DebugHooks.forgetContacts(contacts)`: every contact named in
+/// `Ada;Cee`, or whose name a `0000ada*` begins, deleted from the next
+/// start's store as it opens, once -- the end of a device case that
+/// seeded them. Debug only, as
+/// [`Java_org_interweave_human_DebugHooks_refuseNextStoreOpen`].
+#[cfg(feature = "dev-stand-ins")]
+#[allow(
+    unsafe_code,
+    reason = "the JVM finds a native method by its unmangled name"
+)]
+#[unsafe(no_mangle)]
+extern "system" fn Java_org_interweave_human_DebugHooks_forgetContacts<'caller>(
+    mut env: EnvUnowned<'caller>,
+    _class: JClass<'caller>,
+    contacts: JString<'caller>,
+) {
+    use interweave_human_android_platform::contacts_hook::parse_forget;
+    env.with_env(|env| -> Result<(), jni::errors::Error> {
+        let contacts = contacts.try_to_string(env)?;
+        match parse_forget(&contacts) {
+            Ok(names) => {
+                ServiceHost::global().forget_contacts_next_open(names, log);
+                log("contacts hook: the next start forgets the contacts");
+            }
+            Err(why) => log(&format!("contacts hook: refused ({why}); nothing armed")),
+        }
+        Ok(())
+    })
+    .resolve::<ThrowRuntimeExAndDefault>();
+}
+
 /// `DebugHooks.refuseNextIdentity()`, the debug build's adb hook for K1
 /// raised over a screen (identity note section 10 item 15): the next
 /// start answers `RecoveryRequired` as for a key the platform invalidated,
