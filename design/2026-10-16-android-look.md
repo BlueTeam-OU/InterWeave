@@ -287,7 +287,7 @@ From the top:
     | Unread, kept (`UnreadAlsoKept`) | the dot, then the filled bookmark |
     | Read, not kept | none |
     | Kept | a filled bookmark |
-    | Sending; Not confirmed, trying again | a clock |
+    | Sending; Not confirmed (a waiting message: the words beside the clock are its waiting status, `waiting_text`) | a clock |
     | Not sent, send again or cancel; May have reached the peer, send again or cancel | an error icon, the icon and words in `error` |
     | Accepted by remote transport | a single check |
     | Accepted by local transport (a channel's send) | an outlined check |
