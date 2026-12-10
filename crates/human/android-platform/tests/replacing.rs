@@ -2,8 +2,9 @@
 // Copyright 2026 Andrea Benetton
 //! "Replace with a new identity" of an added identity on Android (plan
 //! section 30, Stage 22; ADR-0067 decision 5; identity-key design
-//! sections 5.3 and 5.4), and what a replacement the service's end
-//! stopped leaves for the next start.
+//! sections 5.3 and 5.4), what a replacement the service's end
+//! stopped leaves for the next start, and a press refused before step 1
+//! (acceptance 44's first run), told with the action it refused.
 //!
 //! The act enters through the hub (`IdentityAct::ReplaceAsked`, then
 //! `Replace`), runs in the roster the Service builds, and is read as the
@@ -13,9 +14,11 @@
 //! Over the real embedded host, its real administrative port, the real
 //! store, roster and facade thread. What this does NOT prove: a screen
 //! (the view offers Replace where the held row reads a key problem and
-//! a card name; that is read here from the rows told, not drawn), a
-//! device or the Keystore: every key here is TEST-ONLY, sealed under the
-//! filesystem custody.
+//! a card name; that is read here from the rows told, not drawn; the
+//! refusal's line, its focus and Shift+Tab are ui-slint's
+//! `tests/replacing.rs`, at the phone's width), a device or the
+//! Keystore: every key here is TEST-ONLY, sealed under the filesystem
+//! custody.
 
 #![allow(clippy::expect_used, clippy::panic)]
 #![cfg(unix)]
@@ -26,7 +29,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use interweave_human_android_platform::{ServiceHost, ServiceLaunch, ToView, ViewLink};
-use interweave_human_app_core::{AddAct, AddTold, IdentityAct, IdentityTold, ReplaceState};
+use interweave_human_app_core::{AddAct, AddTold, IdentityAct, IdentityTold, ReplaceState, Update};
+use interweave_human_client_api::{ClientEvent, SessionState};
 use interweave_human_store::identity_key;
 use interweave_human_store::key_custody::FilesystemCustody;
 use interweave_human_ui_model::{HeldIdentity, IdentityState, ProfileFacts};
@@ -80,6 +84,8 @@ struct View {
     problems: Vec<(EndpointId, bool)>,
     /// The held rows told as the first identity.
     firsts: Vec<EndpointId>,
+    /// Whether a session was told `StorageDegraded`.
+    degraded: bool,
 }
 
 impl View {
@@ -102,6 +108,14 @@ impl View {
                         .collect();
                 }
                 ToView::Held(held) | ToView::HeldAt(held, _) => self.front = Some(held.front),
+                ToView::Update(_, update)
+                    if matches!(
+                        *update,
+                        Update::Client(ClientEvent::Session(SessionState::StorageDegraded))
+                    ) =>
+                {
+                    self.degraded = true;
+                }
                 _ => {}
             }
         }
@@ -175,11 +189,19 @@ impl View {
         })
     }
 
-    /// How many times a Replace of `id` was told refused.
-    fn refusals(&self, id: &EndpointId) -> usize {
+    /// How many times the action on `id` was told refused: a Replace
+    /// (`finishing` false) or a Finish replacing (`finishing` true), the
+    /// form `KeyReplaceRefused` is drawn in.
+    fn refusals(&self, id: &EndpointId, finishing: bool) -> usize {
         self.told
             .iter()
-            .filter(|t| matches!(t, IdentityTold::ReplaceRefused { identity: i, .. } if i == id))
+            .filter(|t| {
+                matches!(
+                    t,
+                    IdentityTold::ReplaceRefused { identity: i, finishing: f }
+                        if i == id && *f == finishing
+                )
+            })
             .count()
     }
 
@@ -194,6 +216,7 @@ impl View {
         })
     }
 
+    /// Whether any refusal was told, of either action, of any identity.
     fn refused(&self) -> bool {
         self.told
             .iter()
@@ -212,6 +235,7 @@ impl View {
         self.problems.clear();
         self.firsts.clear();
         self.front = None;
+        self.degraded = false;
     }
 
     fn default_is(&self, id: &EndpointId) -> bool {
@@ -250,6 +274,7 @@ fn two_identities(app: &App) -> (ServiceHost, View, EndpointId, EndpointId) {
         front: None,
         problems: Vec::new(),
         firsts: Vec::new(),
+        degraded: false,
     };
     view.until("the first identity's rows", |v| !v.rows.is_empty());
     assert_eq!(service.hub().add(AddAct::Opened), Ok(()));
@@ -403,6 +428,104 @@ fn an_added_identitys_replace_crosses_the_hub_and_the_new_identity_is_held_in_fr
     let _ = service.stop(GRACE);
 }
 
+/// The endpoint keys the newest list names, sorted.
+fn listed(view: &View) -> Vec<String> {
+    let mut keys: Vec<String> = view
+        .profile()
+        .expect("a list")
+        .endpoints
+        .iter()
+        .map(|e| e.key.as_str().to_owned())
+        .collect();
+    keys.sort();
+    keys
+}
+
+/// A fresh list asked through the hub, the lists told before forgotten.
+fn ask_list(service: &ServiceHost, view: &mut View) -> Vec<String> {
+    view.take();
+    view.told.retain(|t| !matches!(t, IdentityTold::Profile(_)));
+    assert_eq!(service.hub().add(AddAct::ListOpened), Ok(()));
+    view.until("a list", |v| v.profile().is_some());
+    listed(view)
+}
+
+/// Identity-key acceptance 44, run 1, on Android (§5.4 "Refused before
+/// step 1"): a cause that is real, not stubbed -- the added identity's key
+/// lost (the row offers Replace) and the running start's store refusing
+/// every write (`ServiceHost::refuse_writes_now`, the debug build's hook,
+/// waited for until a session is told `StorageDegraded`). Replace's
+/// dialog then asked and Replace pressed through the hub is told
+/// `ReplaceRefused { identity: the added one, finishing: false }`, the
+/// form the view draws as `KeyReplaceRefused`'s Replace line; no
+/// `Replace { Running }` of it is told, no `Replaced`, no key file is
+/// minted, the held rows and a fresh list name exactly the identities
+/// they did before. A second press is refused again, the count two, and
+/// nothing is told as a Finish replacing's refusal.
+/// Not proved here: the line drawn, its focus and Shift+Tab (ui-slint's
+/// `tests/replacing.rs` draws both forms at the phone's width), a screen,
+/// a device, the Keystore (every key TEST-ONLY); the refusal's other
+/// causes (app-core's
+/// `replace_is_refused_on_the_first_identity_and_while_a_remove_runs`).
+/// Mutations (as run): app-core's `refuse_replace` (`roster/replace.rs`)
+/// telling `finishing: !finishing` -- the wait for the Replace form's
+/// refusal times out here, as it does in
+/// `the_first_identitys_replace_turns_it_off_marks_it_and_a_start_tells_it_replaced_by`;
+/// `replace_refused` without its `StorageHealth::Degraded` cause -- the
+/// press is told `Running`, then `Failed`, and the wait for the refusal
+/// times out (the cause is the one this test sets up, not another).
+#[test]
+fn a_replace_on_a_store_that_cannot_write_is_refused_before_step_one_and_nothing_changes() {
+    let app = app();
+    let (service, mut view, first, made) = added_with_lost_key(&app);
+    let keys_before = key_files(&app, &first);
+    assert_eq!(
+        keys_before.len(),
+        1,
+        "only the first's key: {keys_before:?}"
+    );
+    let mut rows_before = view.rows.clone();
+    rows_before.sort_by(|a, b| a.as_str().cmp(b.as_str()));
+    let listed_before = ask_list(&service, &mut view);
+    assert_eq!(listed_before.len(), 2, "both listed: {listed_before:?}");
+
+    assert!(service.refuse_writes_now(), "a store is open");
+    view.until("storage degraded", |v| v.degraded);
+
+    let told = ask(&service, &mut view, &made);
+    press(&service, &made, told);
+    view.until("the Replace refused", |v| v.refusals(&made, false) == 1);
+    press(&service, &made, told);
+    view.until("refused again", |v| v.refusals(&made, false) == 2);
+
+    view.take();
+    assert_eq!(
+        view.refusals(&made, true),
+        0,
+        "told as a Replace's: {:?}",
+        view.told
+    );
+    assert!(
+        !view.told.iter().any(|t| matches!(
+            t,
+            IdentityTold::Replace { identity, state: ReplaceState::Running } if *identity == made
+        )),
+        "never told Running: {:?}",
+        view.told
+    );
+    assert!(view.replaced(&made).is_none(), "nothing replaced");
+    assert_eq!(key_files(&app, &first), keys_before, "no key minted");
+    let mut rows = view.rows.clone();
+    rows.sort_by(|a, b| a.as_str().cmp(b.as_str()));
+    assert_eq!(rows, rows_before, "the held rows as before");
+    assert_eq!(
+        ask_list(&service, &mut view),
+        listed_before,
+        "the list as before"
+    );
+    let _ = service.stop(GRACE);
+}
+
 /// A replacement stopped by the service's end is told at the next start
 /// as not finished, and Finish replacing there ends it with no second
 /// key. The turns of the facade held (a stop on a device that lands
@@ -500,8 +623,10 @@ fn a_replace_stopped_by_the_services_end_is_told_at_the_next_start_and_finished_
 /// removed: the held rows are [first, new], the new one in front, a fresh
 /// list names the first off and the new one the default, the first's row
 /// reads Unavailable, one key was minted. The record's second mark then
-/// refuses a second Replace and a Finish replacing of the first
-/// (`ReplaceRefused` of the first each), and after a stop and a start the first
+/// refuses a second Replace and a Finish replacing of the first, each
+/// told `ReplaceRefused` of the first naming its action (`finishing`
+/// false for the Replace, true for the Finish replacing: the form
+/// `KeyReplaceRefused` is drawn in), and after a stop and a start the first
 /// is told `ReplacedBy { new }` with no act, still held and off, the new
 /// one still the default and in front.
 /// Not proved: a screen, a device, the Keystore (every key TEST-ONLY), the
@@ -531,6 +656,7 @@ fn the_first_identitys_replace_turns_it_off_marks_it_and_a_start_tells_it_replac
         front: None,
         problems: Vec::new(),
         firsts: Vec::new(),
+        degraded: false,
     };
     view.until("the first alone, reading a key problem", |v| {
         v.rows == std::slice::from_ref(&first) && v.problem(&first) == Some(true)
@@ -546,7 +672,7 @@ fn the_first_identitys_replace_turns_it_off_marks_it_and_a_start_tells_it_replac
     view.until("Replaced", |v| v.replaced(&first).is_some());
     let new = view.replaced(&first).expect("told");
     assert_ne!(new, first);
-    assert_eq!(view.refusals(&first), 0, "no refusal: {:?}", view.told);
+    assert!(!view.refused(), "no refusal: {:?}", view.told);
     assert!(
         view.told.iter().any(|t| matches!(
             t,
@@ -569,7 +695,7 @@ fn the_first_identitys_replace_turns_it_off_marks_it_and_a_start_tells_it_replac
         v.replace_state(&first) == Some(&ReplaceState::ReplacedBy { new: new.clone() })
     });
     assert_eq!(key_files(&app, &first), [format!("{}.key", new.as_str())]);
-    assert_eq!(view.refusals(&first), 0);
+    assert!(!view.refused(), "no refusal: {:?}", view.told);
 
     view.take();
     view.told.retain(|t| !matches!(t, IdentityTold::Profile(_)));
@@ -580,7 +706,10 @@ fn the_first_identitys_replace_turns_it_off_marks_it_and_a_start_tells_it_replac
     assert!(view.default_is(&new), "the new is the default");
 
     press(&service, &first, 0);
-    view.until("a second Replace refused", |v| v.refusals(&first) == 1);
+    view.until("a second Replace refused", |v| {
+        v.refusals(&first, false) == 1
+    });
+    assert_eq!(view.refusals(&first, true), 0, "told as a Replace's");
     assert_eq!(
         service.hub().identity_act(IdentityAct::FinishReplacing {
             identity: first.clone(),
@@ -588,7 +717,10 @@ fn the_first_identitys_replace_turns_it_off_marks_it_and_a_start_tells_it_replac
         }),
         Ok(())
     );
-    view.until("a Finish replacing refused", |v| v.refusals(&first) == 2);
+    view.until("a Finish replacing refused", |v| {
+        v.refusals(&first, true) == 1
+    });
+    assert_eq!(view.refusals(&first, false), 1, "told as a Finish's");
     assert_eq!(view.rows.len(), 2, "nothing changed");
     assert_eq!(key_files(&app, &first).len(), 1, "no second key");
 
