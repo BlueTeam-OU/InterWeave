@@ -543,14 +543,17 @@ Every swipe is a shortcut. Nothing is reachable only by a gesture.
 
   **A waiting post** says "the peer" too: a post waiting to be sent
   shows its waiting status (`waiting_text`, chosen by status alone
-  today) in place of its label, and four of those texts name the peer.
+  today) in place of its label, and four of the six texts a post can
+  reach (below) name the peer.
   Each has a channel form, chosen by the kind of conversation as
   above. Which waits a post can reach is rust-ui-dev-02's reading of
   the code (REPLY 01a261ae, not observed in a run). A post waits as
   Sending or as Unconfirmed. Its last problem is none, Busy (the
   transport's own outgoing queues were full) or the runtime
   unavailable. Unavailable includes a session that lost its join of
-  the channel, and those texts name no peer, so they stand. No-path
+  the channel. Its Sending text names no peer and stands; its
+  Unconfirmed text names the peer and has a channel form for each
+  host (the table). No-path
   and no-route come only from a direct send: a post with no member
   connected is published and stops waiting. "May have reached the
   channel" means the post may have been published to it, never that a
@@ -561,10 +564,10 @@ Every swipe is a shortcut. Nothing is reachable only by a gesture.
   |---|---|---|---|
   | Sending, no problem | Still sending, started {age} | stands: it names no peer | — |
   | Sending, Busy | Still sending, started {age}. Last attempt: the network or the peer was busy | Still sending, started {age}. Last attempt: the network was busy | `UiText::WaitingSendingBusyChannel` |
-  | Sending, runtime unavailable | Still sending, started {age}. Last attempt: the transport daemon (the network service) was not available | stands | — |
+  | Sending, runtime unavailable | daemon host: Still sending, started {age}. Last attempt: the transport daemon was not available; embedded host: Still sending, started {age}. Last attempt: the network service was not available | stands | `HostText::WaitingSendingUnavailable`, unchanged |
   | Unconfirmed, no problem | May have reached the peer. Still sending, started {age} | May have reached the channel. Still sending, started {age} | `UiText::WaitingMaybeChannel` |
   | Unconfirmed, Busy | May have reached the peer. Still sending, started {age}. Last attempt: the network or the peer was busy | May have reached the channel. Still sending, started {age}. Last attempt: the network was busy | `UiText::WaitingMaybeBusyChannel` |
-  | Unconfirmed, runtime unavailable | May have reached the peer. Still sending, started {age}. Last attempt: the transport daemon (the network service) was not available | daemon host: May have reached the channel. Still sending, started {age}. Last attempt: the transport daemon was not available; embedded host: May have reached the channel. Still sending, started {age}. Last attempt: the network service was not available | `HostText::WaitingMaybeUnavailableChannel`, both hosts |
+  | Unconfirmed, runtime unavailable | daemon host: May have reached the peer. Still sending, started {age}. Last attempt: the transport daemon was not available; embedded host: May have reached the peer. Still sending, started {age}. Last attempt: the network service was not available | daemon host: May have reached the channel. Still sending, started {age}. Last attempt: the transport daemon was not available; embedded host: May have reached the channel. Still sending, started {age}. Last attempt: the network service was not available | `HostText::WaitingMaybeUnavailableChannel`, both hosts |
 
   A post must never show "the peer". If the build ever hands a post
   the no-path or no-route problem, the post shows the channel form of
@@ -710,7 +713,10 @@ passed.
      text for a channel post. A post handed the no-path or no-route
      problem gives the form with no problem. The same ten
      (status, problem) pairs in a direct conversation give the peer
-     texts.
+     texts. Because the text is chosen where the row is drawn, a
+     ui-slint test also shows that a channel post's drawn status and
+     its announced status are the channel form, and a direct
+     conversation's are the peer form.
 9. On a kind-C row, a drag left followed by killing the app before the
    snackbar closes: after restart the message is not pending, and this
    client never sends it again, even once a network is available.
