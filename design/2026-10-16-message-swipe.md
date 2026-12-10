@@ -124,7 +124,7 @@ committed swipe except Retry shows the snackbar (§6).
 | A right, Keep | `Intent::Keep { item, from }` as `actions` offers it | slides back to rest. Its status reads Kept and it becomes kind B | "Kept" | the Unkeep of that kept row |
 | A left, Dismiss | removes the row from this session's list (new; §8) | slides out, then the space closes (150 ms) | "Dismissed" | puts the row back in the same place |
 | B left, Unkeep | `Intent::Unkeep(row)`, at once | slides back to rest. Its status reads "Read, not kept", and it becomes kind A | "No longer kept" | the Keep `actions` now offers on it (`from` is the kept row the Unkeep released, whose content this session holds). The row reads Kept again |
-| C right, Retry now | `Intent::Retry(row)` | slides back to rest. Its status is what the facade reports: Sending, or "Not confirmed, trying again" for a row an earlier attempt may have reached (`may_have_reached`), as after Retry from the menu | none (nothing to undo) | — |
+| C right, Retry now | `Intent::Retry(row)` | slides back to rest. Its status is what the facade reports, shown as its waiting status (`waiting_text`): "Still sending, started {age}" while Sending, or "May have reached the peer. Still sending, started {age}" while Unconfirmed, for a row an earlier attempt may have reached (`may_have_reached`). Either text adds the last attempt's problem when one is known, and a post in a channel's conversation shows the channel form of its waiting status (§9, a waiting post). This is the same status as after Retry from the menu | none (nothing to undo) | — |
 | C left, Cancel send | `Intent::Cancel(row)`, at once | slides out, then the space closes | "Sending canceled", or §8's may-have-reached text when `may_have_reached` is true | restores the cancelled pending record itself: everything §8 lists unchanged (both ids, destination, media type, stored payload bytes, attempt count), never a re-serialised copy. It is shown in its old place and sent as a retry of that record (§8) |
 
 **The rule: after any interruption, the state is what the person last
@@ -670,15 +670,23 @@ passed.
    restart the message is still kept.
 8. On a kind-C row (no daemon or network, so it stays pending):
    - a drag right retries it and shows no snackbar. Its status is what
-     the facade reports: Sending, or "Not confirmed, trying again" for a
-     row an earlier attempt may have reached (`may_have_reached`, §5:
-     for example after a timeout, or after the peer was unreachable),
-     the same as after Retry from the menu. Within one app session, a row
-     whose only failures leave that false (an unknown peer, for
-     example) reads Sending. After a restart, a row with any earlier
-     attempt reads "Not confirmed, trying again", since the outcome of
-     an attempt made before the restart is not known (`may_have_reached`
-     is rebuilt as `attempts > 0` for every pending row the client
+     the facade reports, shown as its waiting status: "Still sending,
+     started {age}" while Sending, or "May have reached the peer. Still
+     sending, started {age}" while Unconfirmed, for a row an earlier
+     attempt may have reached (`may_have_reached`, §5: for example after
+     a timeout, or after the peer was unreachable). Either text may add
+     the last attempt's problem. A post in a channel's conversation
+     shows the channel form of its waiting status instead (the bullet
+     on a post waiting to be sent, below). The status is the same as
+     after Retry from the menu. Within one app session, a row whose only
+     failures leave `may_have_reached` false (an unknown peer, for
+     example) has a status beginning "Still sending". After a restart,
+     a row with any earlier attempt has a status beginning "May have
+     reached the peer. Still sending", or "May have reached the
+     channel. Still sending" when the row is a post in a channel's
+     conversation, because the outcome of an attempt made before the
+     restart is not known (`may_have_reached` is rebuilt as
+     `attempts > 0` for every pending row the client
      reloads: `crates/human/transport-client/src/client.rs`, agreed
      amendment A1b; the transport-client README states it under
      `Cancelled`, and RETENTION.md §2 for an undone cancel). Items 5, 6
