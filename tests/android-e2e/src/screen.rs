@@ -639,6 +639,51 @@ impl Screens {
         self.answer("fire_hook", fired)
     }
 
+    /// [`Self::fire_hook`] with one string extra, `--es name value`: the
+    /// hooks that take a text (`ARRIVE`'s identity, `SEED_CONTACTS`'
+    /// and `FORGET_CONTACTS`' contacts). `value` is passed through the
+    /// phone's shell in single quotes, so it may hold `;` and `,` but
+    /// not a quote.
+    pub fn fire_hook_with(&mut self, hook: &str, name: &str, value: &str) -> Step {
+        let label = "fire_hook_with";
+        if value.contains('\'') {
+            return step(label, false, format!("{value:?} holds a quote"));
+        }
+        let action = format!("org.interweave.human.debug.{hook}");
+        let quoted = format!("'{value}'");
+        let fired = self
+            .adb_ok(&[
+                "shell",
+                "am",
+                "broadcast",
+                "-a",
+                &action,
+                "-p",
+                PACKAGE,
+                "--es",
+                name,
+                &quoted,
+            ])
+            .and_then(|out| {
+                if out.contains("Broadcast completed") {
+                    Ok(())
+                } else {
+                    Err(format!("the broadcast of {hook} did not complete: {out}"))
+                }
+            });
+        self.answer(label, fired)
+    }
+
+    /// Chats -> the app's menu -> Contacts, focus on the list's first
+    /// row (contact-cards section 9): `contact:0`, the contact the
+    /// client's one order puts first.
+    pub fn open_contacts(&mut self, patience: Duration) -> Step {
+        let opened = self
+            .open_menu(patience)
+            .and_then(|()| self.press("app-contacts", &["focus=contact:0"], patience));
+        self.answer("open_contacts", opened)
+    }
+
     /// TAB pressed until focus is on `key` (a prefix ending in `:`
     /// matches any handle), nothing pressed on it: for a case that
     /// presses the control some other way than ENTER.
