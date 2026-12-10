@@ -108,6 +108,18 @@ pub fn parse_forget(text: &str) -> Result<Vec<String>, &'static str> {
     Ok(names)
 }
 
+/// The line said for [`apply`]'s outcome: its own line, or for a
+/// storage error a fixed one -- an error's text may carry what it
+/// refused, so none of it is said
+/// (`a_store_that_refuses_writes_answers_the_seed_with_its_error`).
+#[must_use]
+pub fn said(outcome: &Result<String, StoreError>) -> String {
+    match outcome {
+        Ok(line) => line.clone(),
+        Err(_) => "contacts hook: the store refused it".to_owned(),
+    }
+}
+
 /// Whether `name` is one `names` forgets: equal to one, or beginning
 /// with one's part before its closing `*`.
 fn forgets(names: &[String], name: &str) -> bool {
@@ -118,14 +130,15 @@ fn forgets(names: &[String], name: &str) -> bool {
 }
 
 /// `armed` applied to `store`, every route's endpoint being `endpoint`:
-/// the line a device case waits for, which names counts and never a
-/// name or a `PeerId` (android-platform's
+/// the line a device case waits for, a count or a fixed text with no
+/// name or `PeerId` in it -- android-platform's
 /// `the_contacts_hook_seeds_routes_at_the_next_open_and_forgets_them_by_name`
-/// holds every line said exactly).
+/// holds the seed's and the forget's lines exactly; a Move the store
+/// refused is the fixed `contacts hook: a route's move refused`.
 ///
 /// # Errors
-/// A storage error (`a_store_that_refuses_writes_answers_the_seed_with_its_error`),
-/// or a Move the store refused; what was written before it stays.
+/// A storage error, what was written before it staying; [`said`] gives
+/// its line (`a_store_that_refuses_writes_answers_the_seed_with_its_error`).
 pub fn apply(
     store: &mut HumanStore,
     endpoint: &EndpointId,
@@ -251,7 +264,9 @@ mod tests {
         .expect("a store");
         store.refuse_writes().expect("writes refused");
         let seeds = parse_seed(&format!("Ada={}", peer())).expect("parsed");
-        assert!(apply(&mut store, &endpoint, &Armed::Seed(seeds), 1).is_err());
+        let outcome = apply(&mut store, &endpoint, &Armed::Seed(seeds), 1);
+        assert!(outcome.is_err());
+        assert_eq!(said(&outcome), "contacts hook: the store refused it");
         assert!(
             store.contacts().expect("read").is_empty(),
             "nothing written"

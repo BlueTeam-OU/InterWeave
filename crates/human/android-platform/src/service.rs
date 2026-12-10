@@ -414,12 +414,8 @@ impl ServiceHost {
                 .unwrap_or_else(PoisonError::into_inner)
                 .take();
             if let Some((armed, say)) = armed {
-                match crate::contacts_hook::apply(&mut store, identity, &armed, wall_ms()) {
-                    Ok(line) => say(&line),
-                    // A store error's text may carry what it refused, so
-                    // the line names none of it.
-                    Err(_) => say("contacts hook: the store refused it"),
-                }
+                let outcome = crate::contacts_hook::apply(&mut store, identity, &armed, wall_ms());
+                say(&crate::contacts_hook::said(&outcome));
             }
             *self
                 .store_hook
