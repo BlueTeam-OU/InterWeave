@@ -6134,12 +6134,16 @@ fn status_mark(item: &MessageItem) -> StatusMark {
         LabelKey::ReadNotKept => mark(Glyph::None, false, false),
         LabelKey::Kept => mark(Glyph::Bookmark, false, false),
         LabelKey::Sending | LabelKey::NotConfirmed => mark(Glyph::Clock, false, false),
-        LabelKey::NeedsAttention | LabelKey::NeedsAttentionMayHaveBeenReceived => {
+        LabelKey::NeedsAttention
+        | LabelKey::NeedsAttentionMayHaveBeenReceived
+        | LabelKey::NeedsAttentionMayHaveReachedChannel => {
             mark(Glyph::Error, false, true)
         }
         LabelKey::AcceptedByRemoteTransport => mark(Glyph::Check, false, false),
         LabelKey::PublishedLocally => mark(Glyph::CheckOutline, false, false),
-        LabelKey::Cancelled | LabelKey::CancelledMayHaveBeenReceived => {
+        LabelKey::Cancelled
+        | LabelKey::CancelledMayHaveBeenReceived
+        | LabelKey::CancelledMayHaveReachedChannel => {
             mark(Glyph::Crossed, false, false)
         }
     }
