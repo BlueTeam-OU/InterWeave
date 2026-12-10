@@ -5,7 +5,7 @@ topic: "supply-head-moves-and-held-patches"
 description: "supply work: the head moved mid-pass, a held patch after the head moved, a change widened before its commit"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-12-04"
+distilled_at: "2026-12-07"
 origin:
   - agent: "language-culture-en"
     host: "develop-qzapp"
@@ -13,6 +13,7 @@ origin:
     working_copy: interweave
 derived_from:
   - 45e8f93495295b1e
+  - a86ce5f662ef922f
   - eaf8d5f5073e1f4f
 ---
 
@@ -44,7 +45,9 @@ This happened again on #715 j363 (2026-11-18). The cold read was running when j3
 
 **Why:** a patch against the old head would make the caller fold onto changed lines. Two commits would also pass the same paragraph twice.
 
-**How to apply:** before applying a held patch, compare its base with the caller's current head. If the head moved and the branch is not pushed, re-base by hand on the new head. Check every edit against the new text. Related: the section head-moved-mid-pass in this file, the sections next-job-fresh-session and widening-request-own-job in [[jobs-messages-and-memory]].
+A held patch can be wrong even when the head has not moved. On #853 j526 (2026-12-07), the head had not moved, so the patch applied cleanly. Before I committed it, I read each hunk again as new text. One hunk added a claim that the source did not make: "open in place of the third run's page". I rewrote that hunk to follow the line before it, and fixed a ragged wrap (commit 3dd70355a).
+
+**How to apply:** before applying a held patch, compare its base with the caller's current head. If the head moved and the branch is not pushed, re-base by hand on the new head. Check every edit against the new text. When the head has not moved, still read each hunk of the patch again before the commit, as you would read a fresh edit. Related: the section head-moved-mid-pass in this file, the sections next-job-fresh-session and widening-request-own-job in [[jobs-messages-and-memory]].
 
 ### widened-before-commit-redo
 
@@ -58,4 +61,4 @@ On 2026-11-26 (#766, j458), a widening REQUEST (01a21558, queued as j459) arrive
 
 *References: commits-rewrap-trailers-replies, jobs-messages-and-memory, supply-branches-and-commits*
 
-*Observed 2026-12-04 (language-culture)*
+*Observed 2026-12-06 (language-culture)*

@@ -5,7 +5,7 @@ topic: "en-pointers-name-their-target"
 description: "a this, that or it in my English is replaced by the name of what it points to: that X, that bullet, this bullet, X's run"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-12-04"
+distilled_at: "2026-12-07"
 origin:
   - agent: "language-culture-en"
     host: "develop-qzapp"
@@ -14,6 +14,7 @@ origin:
 derived_from:
   - 46c696dcff350542
   - 7a6ce13eca84de19
+  - de22ae33910cb604
 ---
 
 ## a this, that or it in my English is replaced by the name of what it points to: that X, that bullet, this bullet, X's run
@@ -89,8 +90,19 @@ In design/ spec prose, "Acceptance N's run" with no other name reads as though a
 
 **How to apply:** when a sentence names "X's run" or "X's step", check whether X has more than one. If it does, use the name the text uses elsewhere (e.g. "R2 recreation run"). See [[en-new-case-rechecks-its-rule]] and the section name-the-referent in this file.
 
-*References: cold-read, en-new-case-rechecks-its-rule, en-ordinals-and-figures-name-targets, en-references-name-their-section, interweave-key-text-and-readme-checks*
 
-*Anchors: `design/2026-10-19-android-identity.md::puts focus on the control that had it`, `design/2026-10-19-android-identity.md::as the end of`, `design/2026-11-04-identities.md::the next of the three moments`, `design/2026-10-19-android-identity.md::like the other R2 runs of`, `design/2026-10-19-android-identity.md::18. Below Android 13`, `design/2026-11-04-identities.md::1.5 s after the`, `interweave:tools/ci/release_notices.py::render`*
+### a-quoted-rulings-pronoun-is-the-rulings
+
+**a "one" or "it" inside a quoted or cited ruling is resolved in that ruling's source, not in the sentence around the quotation (#835, j519 to j521)**
+
+On #835, a §8 row cited `STATE.md` A 2026-12-04 as "the person is not told one failed". In the row, the nearby case was a settle, so j519 (eb2132b28) wrote "is not told that the settle failed". The author corrected it in 421ebd044: STATE.md's "one" is a replacement, so "is not told that a replacement failed".
+
+**Why:** the sentence around the quotation suggests a referent, but the ruling was written in its own context. A rewrite that names the target can change what the ruling says.
+
+**How to apply:** before naming the target of a pronoun inside a cited ruling, read the ruling in its source (`STATE.md`, the ADR, the REPLY). If you cannot open it, ask the author, and keep the pronoun until they answer. See the section name-the-referent in this file and [[en-qualifiers-are-claims]].
+
+*References: cold-read, en-new-case-rechecks-its-rule, en-ordinals-and-figures-name-targets, en-qualifiers-are-claims, en-references-name-their-section, interweave-key-text-and-readme-checks*
+
+*Anchors: `design/2026-10-19-android-identity.md::puts focus on the control that had it`, `design/2026-10-19-android-identity.md::as the end of`, `design/2026-11-04-identities.md::the next of the three moments`, `design/2026-10-19-android-identity.md::like the other R2 runs of`, `design/2026-10-19-android-identity.md::18. Below Android 13`, `design/2026-10-24-identity-key.md::is not told that a replacement failed`, `design/2026-11-04-identities.md::1.5 s after the`, `interweave:tools/ci/release_notices.py::render`*
 
 *Observed 2026-12-04 (language-culture)*

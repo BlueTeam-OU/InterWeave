@@ -5,7 +5,7 @@ topic: "en-conditions-kept-whole"
 description: "a wording pass never narrows or widens a condition: else branches, quoted conditions, a condition over two rules, a hypothetical's if, a note's says"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-12-04"
+distilled_at: "2026-12-07"
 origin:
   - agent: "language-culture-en"
     host: "develop-qzapp"
@@ -13,6 +13,7 @@ origin:
     working_copy: interweave
 derived_from:
   - 12f200eeb125fe4c
+  - fd42f5d3f518876e
 ---
 
 ## a wording pass never narrows or widens a condition: else branches, quoted conditions, a condition over two rules, a hypothetical's if, a note's says
@@ -38,6 +39,8 @@ whole complement of its "if"; naming it narrows it.
 (or "otherwise") for the remainder; name a case only if the source named
 it. Check each if/else pair for coverage after the edit.
 Related: [[solution-carried-2026-10-10]]
+
+A chain "X is A; else B; else C" with no "if" (identity-key §8, the KeyReplaceRefused row, j525, 2026-12-07, commit 26b0c37ab) reads as a plain claim that X is A. Rewrite it as "Where A exists, X is A. Where there is no A, X is B. Where there is neither A nor B, X is C." Each "Where" is the exact remainder of the case before it, so the chain covers the same cases.
 
 A second instance, caught before commit, 2026-10-24 (#411, ea187bee): in acceptance 11, "every such identity does" stood for two verbs: it "starts in the missing state and makes no key by itself". My first expansion, "starts in it", dropped the second half. An elided verb ("does", "is", "so does") stands for the whole predicate before it. When you expand one, copy the whole predicate or write "does the same"; never only its first verb.
 
@@ -99,8 +102,17 @@ Against the source, the plan note's heading also carried a scope, "in each clien
 
 **How to apply:** for each sentence that cites a ruling, read the ruling's own heading and list any qualifier the sentence leaves out. Send each one to the author as a question. See the section quote-a-condition-verbatim in this file and the section keep-else-whole in this file.
 
+
+### A two-moment condition with a one-moment result
+
+On j536 (#855, cards §6.3, commit 41ab2182f), a sentence read "a contact given one while the picker or the confirmation shows stays listed, and Move to it is refused". The confirmation replaces the picker, so "stays listed" holds only for the picker moment. The refusal happens only when Move is pressed in the confirmation (identities §10, F33). The fix states each result at its own moment: "given such a route after the picker opens stays in the picker, and a Move to it is refused when Move is pressed in the confirmation".
+
+**Why:** when a condition joins two moments with "or", a reader applies every result to both moments, even a result that exists at only one.
+
+**How to apply:** for each result of an "X or Y" condition, check that the result can happen at X and at Y. If it cannot, say at which moment it happens.
+
 *References: en-edits-move-nearby-meaning, en-new-case-rechecks-its-rule, en-or-pairs-and-frames, en-qualifiers-are-claims, interweave-test-step-prose, solution-carried-2026-10-10*
 
 *Anchors: `design/2026-10-21-contact-cards.md::Tab follows the reading order`, `design/2026-11-04-identities.md::Two rules hold for the next add`, `design/2026-10-19-android-identity.md::or both, listed something before the hooks`, `design/2026-10-19-android-identity.md::To carry the expected PeerId across`, `design/2026-11-04-identities.md::says that Remove is owed`, `interweave:design/2026-11-04-identities.md`*
 
-*Observed 2026-12-04 (language-culture)*
+*Observed 2026-12-06 (language-culture)*
