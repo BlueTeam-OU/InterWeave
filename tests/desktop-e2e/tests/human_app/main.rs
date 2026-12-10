@@ -32,6 +32,7 @@ mod endpoints;
 mod harness;
 mod identities;
 mod identities_acts;
+mod identities_remove_live;
 mod identities_two;
 mod kept_disable;
 mod lifecycle;

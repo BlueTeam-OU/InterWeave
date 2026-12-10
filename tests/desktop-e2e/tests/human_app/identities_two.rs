@@ -272,7 +272,7 @@ async fn each_identity_shows_its_own_conversations_and_contacts_across_a_switch_
 }
 
 /// Wait until the element `found` accepts holds the keyboard focus.
-async fn until_focused(
+pub(crate) async fn until_focused(
     window: &Window<'_>,
     what: &str,
     found: impl Fn(&Element) -> bool,
