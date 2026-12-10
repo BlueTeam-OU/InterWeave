@@ -2635,6 +2635,61 @@ async fn identities_rename_sets_the_alias_and_card_name_on_the_daemon_and_is_ref
     assert!(daemon.terminate().await.success(), "{}", daemon.log());
 }
 
+/// Stage 22 gate (b) 4: `identities create` against a daemon whose
+/// profile holds as many endpoints as it may (`MAX_ENDPOINTS`, filled
+/// through the admin socket as the add form adds), where the bound's
+/// daemon side is composition's and the client side was only over a
+/// scripted port. The create is `limit` (exit 1, `endpoint` null), and
+/// nothing was written: the daemon still lists the bound's count,
+/// `identities list` the same ids, `endpoint-keys/` the same files (the
+/// key made for the add is taken back) and no pending-add record is
+/// left. Mutation seen to fail it: `create` reading the daemon's bound
+/// refusal as `failed`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn identities_create_at_the_endpoint_bound_ends_limit_and_writes_nothing() {
+    use interweave_human_store::key_custody::FilesystemCustody;
+    use interweave_profile_config::MAX_ENDPOINTS;
+    let (home, mut daemon) = serving_profile().await;
+    let mut held = endpoint_views(&home).await.len();
+    while held < MAX_ENDPOINTS {
+        add_identity(&home, &format!("fill{held}")).await;
+        held += 1;
+    }
+    assert_eq!(endpoint_views(&home).await.len(), MAX_ENDPOINTS, "full");
+    let keys = interweave_human_store::identity_key::key_path(&home.paths, &human_endpoint())
+        .parent()
+        .expect("endpoint-keys")
+        .to_owned();
+    let key_files = || std::fs::read_dir(&keys).map_or(0, |d| d.flatten().count());
+    let before_keys = key_files();
+    let before = human(&home, &["identities", "list", "--json"], "");
+    assert_eq!(code(&before), Some(0), "{}", said(&before));
+    let before_ids = listed_ids(&before);
+    assert!(!before_ids.is_empty(), "{}", said(&before));
+
+    let out = human(
+        &home,
+        &["identities", "create", "Ada", "Lovelace", "--json"],
+        "",
+    );
+    assert_eq!(code(&out), Some(1), "{}", said(&out));
+    let refused = line(&out);
+    assert_eq!(refused["ending"], "limit", "{}", said(&out));
+    assert!(refused["endpoint"].is_null(), "{}", said(&out));
+
+    assert_eq!(endpoint_views(&home).await.len(), MAX_ENDPOINTS);
+    let after = human(&home, &["identities", "list", "--json"], "");
+    assert_eq!(listed_ids(&after), before_ids, "{}", said(&after));
+    assert_eq!(key_files(), before_keys, "no key left behind");
+    assert_eq!(
+        interweave_human_store::at_rest::pending_adds_read_only(&home.paths, &FilesystemCustody)
+            .expect("the record reads"),
+        Vec::<EndpointId>::new(),
+        "no pending-add record"
+    );
+    assert!(daemon.terminate().await.success(), "{}", daemon.log());
+}
+
 /// Every stored join of `home`'s store, as `(identity, channel)`, read
 /// with no lock while no client runs.
 fn store_joins(home: &Home) -> std::collections::BTreeSet<(String, String)> {
