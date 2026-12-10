@@ -360,9 +360,17 @@ impl Drop for TimeToAct {
                 &self.found,
             ]
         };
-        // No panic here: a drop during a failing case's unwind aborts.
-        if let Err(e) = platform::adb().args(&back).output() {
-            eprintln!("{TIME_TO_ACT} not put back to {:?}: {e}", self.found);
+        // No panic here: a drop during a failing case's unwind aborts. A
+        // put-back that fails says so, with the value to set by hand.
+        match platform::adb().args(&back).output() {
+            Ok(out) if out.status.success() => {}
+            Ok(out) => eprintln!(
+                "{TIME_TO_ACT} not put back to {:?}: adb ended {}: {}",
+                self.found,
+                out.status,
+                String::from_utf8_lossy(&out.stderr).trim_end()
+            ),
+            Err(e) => eprintln!("{TIME_TO_ACT} not put back to {:?}: {e}", self.found),
         }
     }
 }
