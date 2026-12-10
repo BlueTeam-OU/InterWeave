@@ -862,6 +862,38 @@ impl Screens {
         self.answer(name, added)
     }
 
+    /// The paste route, for an address whose capitals the keys cannot
+    /// type: with the address on the clipboard (`OwnersClip`), the address
+    /// field reached and Ctrl+V sent (`counterparty::paste_shell`), Add
+    /// pressed, the add answered `added` and its trust step drawn. The
+    /// chord's own line must say `sent` (API 30's `KeySender`); an empty
+    /// field would trace `note=address-needed` and a bare `PeerId`
+    /// `note=refused:grammar`, which end the wait named.
+    pub fn add_by_paste(&mut self, patience: Duration) -> Step {
+        let pasted = self
+            .adb_ok(&["shell", "getprop", "ro.build.version.sdk"])
+            .and_then(|out| crate::counterparty::sdk_level(&out))
+            .and_then(|sdk| {
+                self.tab_to("address-field")?;
+                let mut args = vec!["shell".to_owned()];
+                args.extend(crate::counterparty::paste_shell(sdk));
+                let args: Vec<&str> = args.iter().map(String::as_str).collect();
+                let out = self.adb_ok(&args)?;
+                if !crate::counterparty::keeps_app_running(sdk) {
+                    crate::counterparty::paste_sent(&out)?;
+                }
+                self.tab_to("add-action")?;
+                let from = self.seen.len();
+                self.key("KEYCODE_ENTER")?;
+                self.wait_answer(
+                    from,
+                    &["add=added lines=1", "page=peers-add-trust"],
+                    patience,
+                )
+            });
+        self.answer("add_by_paste", pasted)
+    }
+
     /// The camera route: Scan pressed, the viewfinder open, and the add
     /// answered `added` with its trust step drawn once the camera read
     /// the other phone's code -- which needs the phones facing each

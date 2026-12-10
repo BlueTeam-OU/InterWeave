@@ -28,6 +28,7 @@ use std::collections::BTreeSet;
 use std::net::Ipv4Addr;
 use std::time::{Duration, Instant};
 
+use interweave_android_e2e_cases::keys;
 use interweave_ipc_client::{IpcAdmin, IpcSession};
 use interweave_local_client_api::{
     AddressChange, AdminBinding as _, AdminCapability, AdminPort as _, DataSessionBinding as _,
@@ -36,7 +37,7 @@ use interweave_local_client_api::{
 use interweave_test_support::e2e::{example, lease_request, stranger};
 use interweave_transport_api::{EndpointId, TransportIdentity};
 
-use crate::screen::Screens;
+use crate::screen::{Screens, Step};
 use crate::wifi::phone_address;
 use crate::{Desktop, PATIENCE, free_port};
 
@@ -172,23 +173,236 @@ pub fn host_address(port: u16, toward: Ipv4Addr, peer: &TransportIdentity) -> St
     )
 }
 
-/// On the Add page of the identity in front, `address` entered, added,
-/// and the host's `PeerId` trusted as that identity (the trust step's
-/// `block-trust:`), leaving the host a peer of that identity alone.
+/// The first Android level whose `am instrument` takes `--no-restart`
+/// (Android 12; the A40's API 30 answers it "Unknown option").
+pub const NO_RESTART_SDK: u32 = 31;
+
+/// The Ctrl+V chord's key-code names, as `KeySender` takes it.
+pub const PASTE_CHORD: &str = "CTRL_LEFT+V";
+
+/// The instrumentation's clipboard rows (`E2eCase.kt`).
+const CLIP_SET: &str = "clip-set";
+const CLIP_RESTORE: &str = "clip-restore";
+
+type Status = serde_json::Map<String, serde_json::Value>;
+
+/// The level `getprop ro.build.version.sdk` printed.
 ///
-/// NO ROUTE YET. The address holds the host's `PeerId`, whose capitals
-/// the keys cannot type: Slint 1.18.1's Android backend drops Shift from
-/// adb key events (apps/human-android/README.md, Known limit; `typable`
-/// in `screen.rs`; the grammar `split_peer_multiaddr` in profile-config
-/// refuses a lowercased id). The route waits on a ruling; the body is
-/// the only thing a route replaces, so every case that needs the host a
-/// peer calls this one function.
+/// # Errors
+/// Output that is no number.
+pub fn sdk_level(out: &str) -> Result<u32, String> {
+    out.trim()
+        .parse()
+        .map_err(|_| format!("ro.build.version.sdk printed {out:?}, no number"))
+}
+
+/// Whether `am instrument` takes `--no-restart` at `sdk`, which is also
+/// whether the app stays in front through a clipboard row.
+#[must_use]
+pub const fn keeps_app_running(sdk: u32) -> bool {
+    sdk >= NO_RESTART_SDK
+}
+
+/// The `adb` arguments of a clipboard row: the harness's own
+/// instrumentation arguments ([`crate::adb::instrument_argv`]) with
+/// `--no-restart` after `-r` where the level takes it.
 ///
 /// # Panics
-/// Always: there is no route to type a `PeerId` on the Add page.
-pub fn add_host_on_phone(s: &mut Screens, address: &str) {
-    let _ = (s, address);
-    panic!("no route to type a PeerId on the Add page: see README Known limit");
+/// Never in practice: `instrument_argv` always passes `-r`.
+#[must_use]
+pub fn clip_argv(
+    instrumentation: &str,
+    case: &str,
+    body: &serde_json::Value,
+    sdk: u32,
+) -> Vec<String> {
+    let mut argv = crate::adb::instrument_argv(instrumentation, case, body);
+    if keeps_app_running(sdk) {
+        let at = argv
+            .iter()
+            .position(|a| a == "-r")
+            .expect("instrument_argv passes -r")
+            + 1;
+        argv.insert(at, "--no-restart".to_owned());
+    }
+    argv
+}
+
+/// `clip-set`'s answer: whether the owner's clip was kept
+/// (`interweave.kept=true|false`).
+///
+/// # Errors
+/// A run that did not pass, or whose `kept` is neither word.
+pub fn clip_kept(status: &Status) -> Result<bool, String> {
+    passed_status(status)?;
+    match status.get("kept").and_then(|v| v.as_str()) {
+        Some("true") => Ok(true),
+        Some("false") => Ok(false),
+        other => Err(format!("clip-set answered kept={other:?}: {status:?}")),
+    }
+}
+
+/// `clip-restore`'s answer (`interweave.done=`): `restored`, `cleared`,
+/// `cleared-unseen` or `left`.
+///
+/// # Errors
+/// A run that did not pass, or whose `done` is no such word.
+pub fn clip_done(status: &Status) -> Result<String, String> {
+    passed_status(status)?;
+    match status.get("done").and_then(|v| v.as_str()) {
+        Some(d @ ("restored" | "cleared" | "cleared-unseen" | "left")) => Ok(d.to_owned()),
+        other => Err(format!("clip-restore answered done={other:?}: {status:?}")),
+    }
+}
+
+fn passed_status(status: &Status) -> Result<(), String> {
+    if status.get(keys::RESULT).and_then(|v| v.as_str()) == Some(keys::PASS) {
+        Ok(())
+    } else {
+        Err(format!("the clipboard row did not pass: {status:?}"))
+    }
+}
+
+/// The arguments after `adb shell` that send Ctrl+V at `sdk`: the
+/// platform's `input keycombination 113 50` (`KEYCODE_CTRL_LEFT`,
+/// `KEYCODE_V`) where it exists, else `KeySender`'s chord.
+#[must_use]
+pub fn paste_shell(sdk: u32) -> Vec<String> {
+    if keeps_app_running(sdk) {
+        ["input", "keycombination", "113", "50"]
+            .map(str::to_owned)
+            .to_vec()
+    } else {
+        vec![crate::back_run::sender_command(&[(
+            PASTE_CHORD,
+            Duration::ZERO,
+        )])]
+    }
+}
+
+/// The uptime `KeySender` stamped on the chord, from its output: its
+/// line is `sent CTRL_LEFT+V <ms>`.
+///
+/// # Errors
+/// An `unsent ...` line, or none for the chord.
+pub fn paste_sent(out: &str) -> Result<u64, String> {
+    match crate::back_run::sent_times(out).as_slice() {
+        [(key, Some(at))] if key == PASTE_CHORD => Ok(*at),
+        _ => Err(format!("KeySender did not send {PASTE_CHORD}: {out:?}")),
+    }
+}
+
+/// The phone's API level.
+///
+/// # Panics
+/// If adb fails or prints no number.
+#[must_use]
+pub fn phone_sdk() -> u32 {
+    sdk_level(&crate::platform::shell(&[
+        "getprop",
+        "ro.build.version.sdk",
+    ]))
+    .unwrap_or_else(|e| panic!("{e}"))
+}
+
+/// The phone's clipboard holding the host's address for a paste, and the
+/// owner's clip put back when this is dropped, a panicking case's
+/// unwinding included. The clipboard is the person's: `kept` and the
+/// restore's `done` are printed so the run record says whether it was
+/// overwritten.
+///
+/// At API 30 the instrumentation RESTARTS the app (no `--no-restart`),
+/// so there [`OwnersClip::set`] comes BEFORE the app's first launch, or
+/// the identity in front is lost; from API 31 the app should be in front
+/// so its clip can be read and kept ([`keeps_app_running`]).
+pub struct OwnersClip {
+    address: String,
+    sdk: u32,
+    instrumentation: String,
+}
+
+impl OwnersClip {
+    /// `address` put on the clipboard (`clip-set`).
+    ///
+    /// # Panics
+    /// If the instrumentation is not named, adb fails or the row does
+    /// not pass.
+    #[must_use]
+    pub fn set(address: &str) -> Self {
+        let sdk = phone_sdk();
+        let instrumentation = std::env::var(crate::adb::INSTRUMENTATION_ENV).unwrap_or_else(|_| {
+            panic!(
+                "{} names no instrumentation",
+                crate::adb::INSTRUMENTATION_ENV
+            )
+        });
+        let this = Self {
+            address: address.to_owned(),
+            sdk,
+            instrumentation,
+        };
+        let status = this.run(CLIP_SET, &serde_json::json!({ "text": address }));
+        let kept = clip_kept(&status).unwrap_or_else(|e| panic!("{e}"));
+        println!("owner's clipboard: clip-set kept={kept} (sdk {sdk})");
+        this
+    }
+
+    /// The address on the clipboard.
+    #[must_use]
+    pub fn address(&self) -> &str {
+        &self.address
+    }
+
+    fn run(&self, case: &str, args: &serde_json::Value) -> Status {
+        let out = crate::platform::adb()
+            .args(clip_argv(&self.instrumentation, case, args, self.sdk))
+            .output()
+            .expect("adb");
+        crate::adb::parse(&String::from_utf8_lossy(&out.stdout))
+    }
+}
+
+impl Drop for OwnersClip {
+    fn drop(&mut self) {
+        // No panic here: this runs while a failing case unwinds.
+        let status = self.run(CLIP_RESTORE, &serde_json::json!({}));
+        match clip_done(&status) {
+            Ok(done) => println!("owner's clipboard: clip-restore done={done}"),
+            Err(e) => println!(
+                "owner's clipboard: clip-restore FAILED, the clipboard may still hold the host's address: {e}"
+            ),
+        }
+    }
+}
+
+/// On Peers of the identity in front: the Add page opened, the host's
+/// full address (`clip`'s) pasted into the address field (Ctrl+V; the
+/// keys cannot type the `PeerId`'s capitals, Slint 1.18.1 drops Shift),
+/// added, and the host's `PeerId` trusted as that identity, leaving the
+/// host a peer of that identity alone.
+///
+/// # Panics
+/// If a step fails.
+pub fn add_host_on_phone(s: &mut Screens, clip: &OwnersClip) {
+    let patience = Duration::from_secs(30);
+    let opened = s.open_add(patience);
+    let added = step_passed(&opened).then(|| s.add_by_paste(patience));
+    let trusted = added
+        .as_ref()
+        .filter(|a| step_passed(a))
+        .map(|_| s.trust(patience));
+    for step in [Some(opened), added, trusted].into_iter().flatten() {
+        assert!(
+            step_passed(&step),
+            "adding the host ({}): {step:?}\nthe trace: {:#?}",
+            clip.address(),
+            s.trace()
+        );
+    }
+}
+
+fn step_passed(step: &Step) -> bool {
+    step.get(keys::RESULT).and_then(|v| v.as_str()) == Some(keys::PASS)
 }
 
 /// The host: a daemon with its `human` endpoint leased by a session that
@@ -429,6 +643,69 @@ mod tests {
     fn the_test_package_alone_is_not_the_app() {
         let only_test = "package:org.interweave.human.test uid:10293,1010293\n";
         assert_eq!(package_uid(only_test, "org.interweave.human"), None);
+    }
+
+    #[test]
+    fn the_sdk_is_read_and_chooses_no_restart() {
+        assert_eq!(sdk_level("37\n"), Ok(37));
+        assert_eq!(sdk_level("30\r\n"), Ok(30));
+        assert!(sdk_level("").is_err());
+        assert!(keeps_app_running(37));
+        assert!(keeps_app_running(31));
+        assert!(!keeps_app_running(30));
+    }
+
+    #[test]
+    fn no_restart_follows_the_level() {
+        let args = serde_json::json!({"text": "x"});
+        let new = clip_argv("p/.E2eCase", "clip-set", &args, 37);
+        assert_eq!(
+            new[..6],
+            ["shell", "am", "instrument", "-w", "-r", "--no-restart"]
+        );
+        let old = clip_argv("p/.E2eCase", "clip-set", &args, 30);
+        assert_eq!(old[..6], ["shell", "am", "instrument", "-w", "-r", "-e"]);
+        assert!(!old.iter().any(|a| a == "--no-restart"));
+    }
+
+    #[test]
+    fn the_clip_rows_answers_are_read() {
+        let set = crate::adb::parse(
+            "INSTRUMENTATION_STATUS: interweave.case=clip-set\nINSTRUMENTATION_STATUS: interweave.result=pass\nINSTRUMENTATION_STATUS: interweave.kept=true\nINSTRUMENTATION_STATUS_CODE: 0\n",
+        );
+        assert_eq!(clip_kept(&set), Ok(true));
+        let unkept = crate::adb::parse(
+            "INSTRUMENTATION_STATUS: interweave.result=pass\nINSTRUMENTATION_STATUS: interweave.kept=false\n",
+        );
+        assert_eq!(clip_kept(&unkept), Ok(false));
+        for done in ["restored", "cleared", "cleared-unseen", "left"] {
+            let out = crate::adb::parse(&format!(
+                "INSTRUMENTATION_STATUS: interweave.result=pass\nINSTRUMENTATION_STATUS: interweave.done={done}\n"
+            ));
+            assert_eq!(clip_done(&out), Ok(done.to_owned()));
+        }
+        // A crash reports no result: it is a failure, never a `kept`.
+        assert!(clip_kept(&crate::adb::parse("INSTRUMENTATION_FAILED: x")).is_err());
+        let odd = crate::adb::parse(
+            "INSTRUMENTATION_STATUS: interweave.result=pass\nINSTRUMENTATION_STATUS: interweave.done=gone\n",
+        );
+        assert!(clip_done(&odd).is_err());
+    }
+
+    #[test]
+    fn the_paste_is_the_platforms_or_the_key_senders() {
+        assert_eq!(paste_shell(37), ["input", "keycombination", "113", "50"]);
+        let old = paste_shell(30);
+        assert_eq!(old.len(), 1);
+        assert!(old[0].ends_with("KeySender CTRL_LEFT+V:0"), "{old:?}");
+    }
+
+    #[test]
+    fn the_key_senders_line_says_whether_the_chord_went() {
+        assert_eq!(paste_sent("sent CTRL_LEFT+V 123456\n"), Ok(123_456));
+        assert!(paste_sent("unsent CTRL_LEFT+V no-injection\n").is_err());
+        assert!(paste_sent("").is_err());
+        assert!(paste_sent("sent KEYCODE_BACK 5\n").is_err());
     }
 
     /// The host side against a second daemon standing in for the phone:

@@ -33,10 +33,11 @@
 //! never a peer or a name (`screen.rs`), and the store is under the
 //! Keystore.
 //!
-//! The one step this family cannot take yet, the Add page's entry of the
-//! host's address (`add_host_on_phone`), panics: the address holds a
-//! capital the keys cannot type (apps/human-android/README.md, Known
-//! limit). Until its route is ruled, each case here ends at that call.
+//! The host's address is entered by a paste (`add_host_on_phone`): the
+//! address holds capitals the keys cannot type (apps/human-android/README.md,
+//! Known limit), so it is put on the clipboard (`OwnersClip`, which puts
+//! the owner's clip back when the case ends or fails) and sent to the field
+//! as Ctrl+V.
 //!
 //! The `EndpointId` the host reads: the id `create_identity` returns is the
 //! runtime's audit record's `endpoint=` (`admin.endpoints.add`), the
@@ -62,7 +63,9 @@ use std::time::{Duration, Instant};
 
 use interweave_android_e2e_cases::keys;
 use interweave_android_e2e_tests::adb::{AdbDevice, PACKAGE};
-use interweave_android_e2e_tests::counterparty::{Host, add_host_on_phone, host_address};
+use interweave_android_e2e_tests::counterparty::{
+    Host, OwnersClip, add_host_on_phone, host_address, keeps_app_running, phone_sdk,
+};
 use interweave_android_e2e_tests::platform;
 use interweave_android_e2e_tests::screen::{Screens, Step};
 use interweave_android_e2e_tests::{Device as _, wifi};
@@ -93,7 +96,7 @@ const CYCLE: usize = 100;
 /// (the host reads the source, not the card); an Accept; and a share from
 /// the first identity, which this family never lets touch the host.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "a phone with the debug APK, an identity, ANDROID_SERIAL, INTERWEAVE_ANDROID_INSTRUMENTATION and INTERWEAVE_ANDROID_WIFI_ADDRESS naming it, a host on its LAN; Creates an identity and Removes it; ends at add_host_on_phone until its route is ruled"]
+#[ignore = "a phone with the debug APK, an identity, ANDROID_SERIAL, INTERWEAVE_ANDROID_INSTRUMENTATION and INTERWEAVE_ANDROID_WIFI_ADDRESS naming it, a host on its LAN; Creates an identity and Removes it; adds the host by a paste, which overwrites the phone's clipboard until the end of the case"]
 async fn a_card_shared_from_the_case_identity_reaches_the_host_as_that_identity_alone() {
     let mut case = Case::begin("cardsrc").await;
     case.talk_to_the_host().await;
@@ -118,7 +121,7 @@ async fn a_card_shared_from_the_case_identity_reaches_the_host_as_that_identity_
 /// is not built, contact-cards 5.7.4): it is started from the host's
 /// contact, whose route opens the identity in front's conversation.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "a phone with the debug APK, an identity, ANDROID_SERIAL, INTERWEAVE_ANDROID_INSTRUMENTATION and INTERWEAVE_ANDROID_WIFI_ADDRESS naming it, a host on its LAN; Creates an identity and Removes it; ends at add_host_on_phone until its route is ruled"]
+#[ignore = "a phone with the debug APK, an identity, ANDROID_SERIAL, INTERWEAVE_ANDROID_INSTRUMENTATION and INTERWEAVE_ANDROID_WIFI_ADDRESS naming it, a host on its LAN; Creates an identity and Removes it; adds the host by a paste, which overwrites the phone's clipboard until the end of the case"]
 async fn a_new_conversation_started_in_front_of_the_case_identity_speaks_as_it_at_the_host() {
     let mut case = Case::begin("newconv").await;
     case.talk_to_the_host().await;
@@ -162,6 +165,9 @@ struct FirstReads {
 struct Case {
     s: Screens,
     host: Host,
+    /// The phone's clipboard holding the host's address; the owner's clip
+    /// is put back when the case is dropped, a failing case's included.
+    clip: OwnersClip,
     phone: TransportIdentity,
     before: Disk,
     base: usize,
@@ -185,10 +191,16 @@ impl Case {
         let phone = AdbDevice::connect().peer();
         let host = Host::start().await;
         host.trust(&phone).await;
+        let address = host_address(host.port(), wifi::phone_address(), &host.peer());
+        // At API 30 the clipboard row restarts the app, so it comes
+        // before the launch; from API 31 it comes with the app in front,
+        // where the owner's clip can be read and kept.
+        let early = (!keeps_app_running(phone_sdk())).then(|| OwnersClip::set(&address));
 
         let mut s = screens();
         passed(&s.launch(PATIENCE), &s);
         passed(&s.front_is(0, PATIENCE), &s);
+        let clip = early.unwrap_or_else(|| OwnersClip::set(&address));
         let first_before = first_reads(&mut s);
 
         passed(&s.open_identities_page(PATIENCE), &s);
@@ -198,6 +210,7 @@ impl Case {
         Self {
             s,
             host,
+            clip,
             phone,
             before,
             base,
@@ -218,10 +231,7 @@ impl Case {
         );
         passed(&self.s.open_peers(PATIENCE), &self.s);
         self.peers_before = held(&mut self.s, "row-menu:");
-        add_host_on_phone(
-            &mut self.s,
-            &host_address(self.host.port(), wifi::phone_address(), &self.host.peer()),
-        );
+        add_host_on_phone(&mut self.s, &self.clip);
         self.host.dial_the_phone(&self.phone).await;
         passed(&self.s.back_to_conversations(PATIENCE), &self.s);
         passed(&self.s.start_conversation_with_contact(PATIENCE), &self.s);

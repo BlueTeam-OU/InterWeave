@@ -43,7 +43,9 @@ use std::time::{Duration, Instant};
 use interweave_android_e2e_cases::keys;
 use interweave_android_e2e_tests::Device as _;
 use interweave_android_e2e_tests::adb::{self, AdbDevice, PACKAGE};
-use interweave_android_e2e_tests::counterparty::{Host, add_host_on_phone, host_address};
+use interweave_android_e2e_tests::counterparty::{
+    Host, OwnersClip, add_host_on_phone, host_address, keeps_app_running, phone_sdk,
+};
 use interweave_android_e2e_tests::platform;
 use interweave_android_e2e_tests::screen::{Screens, Step};
 use interweave_android_e2e_tests::wifi::phone_address;
@@ -264,8 +266,8 @@ fn a_create_on_the_phone_holds_the_identity_across_a_process_death() {
 /// peer and contact, and all are removed after the checks, in front of
 /// the identity each belongs to. The FIRST identity therefore holds a
 /// host peer, a contact and a conversation for the case's length, which
-/// is why the case needs the owner's word. Until `add_host_on_phone` has
-/// a route, the case ends at that call.
+/// is why the case needs the owner's word. The host is added by a paste
+/// (`add_host_on_phone`), the phone's clipboard held by `OwnersClip` meanwhile.
 ///
 /// What this does NOT prove, and the acceptance asks: that each screen
 /// NAMES the identity in front, in words, and shows nothing of the other
@@ -276,7 +278,7 @@ fn a_create_on_the_phone_holds_the_identity_across_a_process_death() {
 /// `front=` line is the app's own reading of its list, read here against
 /// the switcher's row.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "NEEDS THE OWNER'S WORD: it adds a host peer and a conversation under the FIRST identity for the case's length, removed at the end; a phone with the debug APK, an identity and an added one (run a_create_on_the_phone_holds_the_identity_across_a_process_death first), ANDROID_SERIAL, INTERWEAVE_ANDROID_INSTRUMENTATION and INTERWEAVE_ANDROID_WIFI_ADDRESS naming it, a host on its LAN; ends at add_host_on_phone until its route is ruled"]
+#[ignore = "NEEDS THE OWNER'S WORD: it adds a host peer and a conversation under the FIRST identity for the case's length, removed at the end; a phone with the debug APK, an identity and an added one (run a_create_on_the_phone_holds_the_identity_across_a_process_death first), ANDROID_SERIAL, INTERWEAVE_ANDROID_INSTRUMENTATION and INTERWEAVE_ANDROID_WIFI_ADDRESS naming it, a host on its LAN; adds the host by a paste, which overwrites the phone's clipboard until the end of the case"]
 async fn the_switch_to_the_added_identity_and_back_is_taken_on_every_acting_screen() {
     let held = disk();
     assert!(
@@ -288,10 +290,15 @@ async fn the_switch_to_the_added_identity_and_back_is_taken_on_every_acting_scre
     let phone = AdbDevice::connect().peer();
     let host = Host::start().await;
     host.trust(&phone).await;
+    let address = host_address(host.port(), phone_address(), &host.peer());
+    // At API 30 the clipboard row restarts the app, so it comes before
+    // the launch; from API 31 with the app in front (`OwnersClip`).
+    let early = (!keeps_app_running(phone_sdk())).then(|| OwnersClip::set(&address));
     let mut s = screens();
     passed(&s.launch(PATIENCE), &s);
     // The attach's line: the first identity is in front at a launch.
     passed(&s.front_is(0, PATIENCE), &s);
+    let clip = early.unwrap_or_else(|| OwnersClip::set(&address));
     // The conversation each identity's loop below opens is the host's:
     // one under the added identity (row 1), then one under the first
     // (row 0), which is left in front. The host is a peer of each for
@@ -304,10 +311,7 @@ async fn the_switch_to_the_added_identity_and_back_is_taken_on_every_acting_scre
             .held_handles("row-menu:", 100)
             .unwrap_or_else(|e| panic!("the Peers rows of identity {row}: {e}"));
         peers_before.push((row, rows));
-        add_host_on_phone(
-            &mut s,
-            &host_address(host.port(), phone_address(), &host.peer()),
-        );
+        add_host_on_phone(&mut s, &clip);
         host.dial_the_phone(&phone).await;
         passed(&s.back_to_conversations(PATIENCE), &s);
         passed(&s.start_conversation_with_contact(PATIENCE), &s);
