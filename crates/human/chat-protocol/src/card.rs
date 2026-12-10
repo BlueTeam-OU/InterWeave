@@ -201,8 +201,15 @@ pub enum Classified {
 /// An envelope ANY of whose top-level `kind` copies is `contact_card` is
 /// a card, so a duplicate `kind` cannot hide a card from a consumer that
 /// treats "not a card" differently from "a malformed card": it is
-/// [`Classified::MalformedCard`] with [`CardFault::DuplicateMember`],
-/// never [`Classified::NotCard`].
+/// [`Classified::MalformedCard`], never [`Classified::NotCard`]. The
+/// fault is [`CardFault::DuplicateMember`] where every copy is JSON this
+/// parser can hold, and [`CardFault::Unreadable`] where a copy (or any
+/// other member, key or value) is JSON it cannot represent: a number out
+/// of range, a lone surrogate escape, nesting past the recursion limit.
+/// `json_this_parser_cannot_represent_never_hides_a_card` and
+/// `no_member_name_inside_a_kind_copy_hides_a_card` (both in
+/// `tests/frozen_cards.rs`) pin the `Unreadable` answers and the
+/// `DuplicateMember` ones beside them, and that neither is `NotCard`.
 #[must_use]
 pub fn classify(text: &str, route: CardRoute<'_>) -> Classified {
     if !is_card(text) {

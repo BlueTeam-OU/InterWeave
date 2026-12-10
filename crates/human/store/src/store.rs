@@ -217,6 +217,17 @@ fn sql_timestamp(field: &'static str, value: u64) -> Result<i64, StoreError> {
     i64::try_from(value).map_err(|_| StoreError::TimestampOutOfRange { field, got: value })
 }
 
+/// One identity's pending outbound, counted
+/// ([`HumanStore::pending_counts`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct PendingCounts {
+    /// Messages waiting to be sent.
+    pub pending: u64,
+    /// Of `pending`, those holding an attempt (`attempts > 0`): those that
+    /// may already have arrived.
+    pub attempted: u64,
+}
+
 /// What schema v14 discarded (STATE.md §Migrations): counts, and nothing
 /// that says what any row held, each count one thing a person would call
 /// gone or changed. The second copy of a message under (d), an unread row
@@ -866,6 +877,21 @@ impl HumanStore {
     /// row no longer parses.
     pub fn pending_outbound(&self) -> Result<Vec<PendingOutbound>, StoreError> {
         self.lock().pending_outbound()
+    }
+
+    /// How many messages this handle's identity has waiting to be sent,
+    /// and how many of them hold an attempt (`attempts > 0`, RETENTION.md:
+    /// they may already have arrived): what Remove's confirmation counts.
+    /// Counted in one statement, reading no payload, with no page bound,
+    /// so a table past one page is counted whole, where
+    /// [`HumanStore::pending_outbound`] refuses it; another identity's rows
+    /// are not counted
+    /// (`pending_counts_are_the_identitys_own_and_unbounded_by_a_page`).
+    ///
+    /// # Errors
+    /// A storage error.
+    pub fn pending_counts(&self) -> Result<PendingCounts, StoreError> {
+        self.lock().pending_counts()
     }
 
     /// One pending-outbound row, or `None` once it is gone (terminal, or
@@ -1621,6 +1647,19 @@ impl Core {
                 }
             }
         }
+    }
+
+    pub(crate) fn pending_counts(&self) -> Result<PendingCounts, StoreError> {
+        let (pending, attempted): (i64, i64) = self.conn.query_row(
+            "SELECT COUNT(*), COUNT(CASE WHEN attempts > 0 THEN 1 END) FROM pending_outbound
+              WHERE local_endpoint_id = ?1",
+            params![self.identity.as_str()],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        Ok(PendingCounts {
+            pending: u64::try_from(pending).unwrap_or(0),
+            attempted: u64::try_from(attempted).unwrap_or(0),
+        })
     }
 
     pub(crate) fn pending_outbound(&self) -> Result<Vec<PendingOutbound>, StoreError> {

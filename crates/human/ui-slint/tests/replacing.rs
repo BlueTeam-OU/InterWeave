@@ -66,16 +66,28 @@ thread_local! {
     static PLATFORM: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
+/// The window size these tests draw at: wide, and tall enough that the
+/// page's scroll clips nothing (the testing tree leaves out what a
+/// Flickable clips).
+const WIDE: (f32, f32) = (1000.0, 2000.0);
+
+/// A phone's width in logical pixels, as `look.rs` and `window.rs` draw
+/// it: Android shows the same `AppWindow`. Tall, for the reason [`WIDE`]
+/// is.
+const PHONE: (f32, f32) = (390.0, 2000.0);
+
 fn view() -> View {
+    view_at(WIDE)
+}
+
+fn view_at((width, height): (f32, f32)) -> View {
     if !PLATFORM.replace(true) {
         i_slint_backend_testing::init_no_event_loop();
     }
     let view = View::new(RuntimeHost::Embedded).expect("a window");
-    // Tall enough that the page's scroll clips nothing: the testing tree
-    // leaves out what a Flickable clips.
     view.window()
         .window()
-        .set_size(slint::LogicalSize::new(1000.0, 2000.0));
+        .set_size(slint::LogicalSize::new(width, height));
     view.window().show().expect("shown");
     view
 }
@@ -146,6 +158,16 @@ fn one(view: &View, label: &str) -> ElementHandle {
 /// `problem`, on a root that changes identities, `front`'s page open over
 /// Your identities (the page drawn from its own model, as the front's).
 fn paged(front: &str, own: OwnKey, problem: Option<&KeyProblem>) -> (View, UiModel) {
+    paged_at(front, own, problem, WIDE)
+}
+
+/// As [`paged`], in a window of `size`.
+fn paged_at(
+    front: &str,
+    own: OwnKey,
+    problem: Option<&KeyProblem>,
+    size: (f32, f32),
+) -> (View, UiModel) {
     let mut model = UiModel::new();
     let ids = model.identities_mut();
     ids.set_changes(true);
@@ -171,7 +193,7 @@ fn paged(front: &str, own: OwnKey, problem: Option<&KeyProblem>) -> (View, UiMod
         key: own,
         peer: None,
     });
-    let mut view = view();
+    let mut view = view_at(size);
     turn(&mut view, &mut model);
     let ids = model.identities_mut();
     ids.act(IdentityIntent::OpenIdentities, false);
@@ -184,8 +206,13 @@ fn paged(front: &str, own: OwnKey, problem: Option<&KeyProblem>) -> (View, UiMod
 
 /// `b` in front, its key lost.
 fn lost_b(problem: KeyProblem) -> (View, UiModel) {
+    lost_b_at(problem, WIDE)
+}
+
+/// As [`lost_b`], in a window of `size`.
+fn lost_b_at(problem: KeyProblem, size: (f32, f32)) -> (View, UiModel) {
     let held = problem.clone();
-    paged("b", OwnKey::Unusable(problem), Some(&held))
+    paged_at("b", OwnKey::Unusable(problem), Some(&held), size)
 }
 
 /// Tab from the page's title until `id`, each stop's ring whole inside
@@ -690,6 +717,199 @@ fn a_refusal_with_no_action_drawn_is_the_last_line() {
     );
     press(&view, Key::Tab);
     assert_ne!(focus_id(&view), "own-key-refused", "text, no stop");
+}
+
+/// `b`'s page in a window of `size`, Replace confirmed and refused: the
+/// Replace form drawn.
+fn refused_replace_at(size: (f32, f32)) -> (View, UiModel) {
+    let (mut view, mut model) = lost_b_at(KeyProblem::Missing, size);
+    open_dialog(&mut view, &mut model, Some(1));
+    confirm(&mut view, &mut model);
+    model.identities_mut().replace_refused(&key("b"), false);
+    turn(&mut view, &mut model);
+    (view, model)
+}
+
+/// `b`'s page in a window of `size`, its replacement unfinished, Finish
+/// replacing pressed (no dialog) and refused: the Finish replacing form
+/// drawn.
+fn refused_finish_at(size: (f32, f32)) -> (View, UiModel) {
+    let (mut view, mut model) = lost_b_at(KeyProblem::Missing, size);
+    model.identities_mut().replace_told(
+        &key("b"),
+        ReplaceStanding::Unfinished {
+            new: key("c"),
+            trust: None,
+        },
+    );
+    turn(&mut view, &mut model);
+    one(&view, en(UiText::KeyReplaceFinish)).invoke_accessible_default_action();
+    assert_eq!(
+        turn(&mut view, &mut model),
+        [IdentityIntent::ReplaceAction(key("b"))]
+    );
+    model.identities_mut().replace_refused(&key("b"), true);
+    turn(&mut view, &mut model);
+    (view, model)
+}
+
+/// `KeyReplaceRefusedFinish` on `b`'s page.
+fn refused_finish_text() -> String {
+    format!(
+        "Could not finish replacing {}. Nothing was changed.",
+        name("b")
+    )
+}
+
+/// Identity-key acceptance 44's page half at a phone's width (§5.4,
+/// "Refused before step 1"; §8's focus row): Android draws the same
+/// `AppWindow` the desktop does, 390 logical pixels wide. Each form of
+/// `KeyReplaceRefused` -- Replace's, after the dialog confirmed, and
+/// Finish replacing's, after Finish replacing pressed on an unfinished
+/// replacement -- is drawn once with its whole text (the label the
+/// testing tree finds, which leaves out what a Flickable clips, and the
+/// window's property), focused, under the action pressed, which stays
+/// drawn, inside the window's width (its left edge at or right of 0 and
+/// its right edge at or left of 390), its focus ring whole inside the
+/// page's scroll (`common::ring_cut`), and no shorter than the same line
+/// drawn 1000 pixels wide; Shift+Tab from it reaches the action. NOT
+/// proved: the phone's own fonts and scale (the testing backend's), a
+/// screen reader, a device; and a wrapped line measured short, since
+/// with the testing backend's font both forms fit one line (17 px) at
+/// this width, so the height comparison has no mutation behind it.
+/// Mutations (as run): the line given `width: 460px` in `app.slint` --
+/// the width assert fails (x 69, width 460); its `focus-wanted` set to
+/// `false` -- focus is left on the dialog's `id-replace-confirm`.
+#[test]
+fn at_a_phones_width_each_refusal_form_is_drawn_whole_and_focused_under_its_action() {
+    type Drawn = fn((f32, f32)) -> (View, UiModel);
+    let forms: [(Drawn, String, &str); 2] = [
+        (refused_replace_at, refused_text(), en(UiText::KeyReplace)),
+        (
+            refused_finish_at,
+            refused_finish_text(),
+            en(UiText::KeyReplaceFinish),
+        ),
+    ];
+    for (drawn, text, action) in forms {
+        let (wide, _) = drawn(WIDE);
+        let wide_height = one(&wide, &text).size().height;
+        drop(wide);
+
+        let (view, _model) = drawn(PHONE);
+        let line = one(&view, &text);
+        assert_eq!(view.window().get_own_key_refused().as_str(), text);
+        assert_eq!(focus_id(&view), "own-key-refused", "{text}: focused");
+        let at = line.absolute_position();
+        let size = line.size();
+        assert!(
+            at.x >= 0.0 && at.x + size.width <= PHONE.0,
+            "{text}: inside the width, at {at:?} size {size:?}"
+        );
+        assert!(
+            size.height >= wide_height && size.height > 0.0,
+            "{text}: not measured short: {} at the phone's width, {wide_height} wide",
+            size.height
+        );
+        let pressed = one(&view, action);
+        assert!(
+            at.y > pressed.absolute_position().y,
+            "{text}: under the action"
+        );
+        press(&view, Key::Backtab);
+        assert_eq!(focus_id(&view), "own-key-replace", "{text}: Shift+Tab");
+
+        // The ring is drawn in keyboard mode, which the Shift+Tab set: the
+        // line focused again, its ring whole inside the page's scroll.
+        let window = view.window();
+        window.set_focus_target("own-key-refused".into());
+        window.set_focus_seq(window.get_focus_seq() + 1);
+        settle();
+        assert_eq!(focus_id(&view), "own-key-refused", "{text}: again");
+        let cut = common::ring_cut(view.window()).expect("the line's ring");
+        assert!(cut.is_empty(), "{text}: {cut:#?}");
+    }
+}
+
+/// Identity-key acceptance 44, the third run's bullet on an unfinished
+/// replacement (§5.4, §8's focus row; QUESTION 01a24c31-af24 Q2 (a)):
+/// `b`'s page shows `KeyReplaceUnfinished`, with and without the trust
+/// line under it (`KeyReplaceTrustFull`); Finish replacing's dialog is
+/// opened (over the list's bound), another identity's replacement starts
+/// (the held settle: the root refuses a press while one runs), and the
+/// dialog's Finish replacing is confirmed and refused. The block draws no
+/// action, the Finish replacing form is drawn after `KeyReplaceUnfinished`
+/// and the trust line, focused; Shift+Tab from it reaches the trust line
+/// where it shows, else `KeyReplaceUnfinished` -- never the page's control
+/// before the block -- and Tab from the page's title reaches
+/// `KeyReplaceUnfinished`, then the trust line where it shows, never the
+/// refusal. Drawn from the model's state as the root tells it, app-core's
+/// side apart (the desktop's
+/// `a_refusal_while_another_replacement_runs_is_the_blocks_last_line` holds
+/// a real settle, on a page showing `KeyNoNewKey`). Not proved: the hold
+/// of a real settle on this page, a screen reader, a device.
+/// Mutation (as run): `cards.rs` making the block's `before` lines no
+/// stop while a refusal shows (`stop: b.refused.is_none() && ...`) --
+/// Shift+Tab from the line lands on the page's `own-save`.
+#[test]
+fn a_finish_refused_while_another_replacement_runs_steps_back_to_key_replace_unfinished() {
+    for trust in [None, Some(TrustLineKind::Full { remove_line: false })] {
+        let (mut view, mut model) = lost_b(KeyProblem::Missing);
+        model.identities_mut().replace_told(
+            &key("b"),
+            ReplaceStanding::Unfinished {
+                new: key("c"),
+                trust,
+            },
+        );
+        turn(&mut view, &mut model);
+        one(&view, en(UiText::KeyReplaceFinish)).invoke_accessible_default_action();
+        assert_eq!(
+            turn(&mut view, &mut model),
+            [IdentityIntent::ReplaceAction(key("b"))]
+        );
+        model.identities_mut().finish_count(&key("b"), 4_100);
+        turn(&mut view, &mut model);
+        assert!(view.window().get_id_replace().open, "Finish's dialog");
+
+        model.identities_mut().replace_pressed_for_test(&key("a"));
+        model
+            .identities_mut()
+            .replace_told(&key("a"), ReplaceStanding::Running);
+        turn(&mut view, &mut model);
+        confirm(&mut view, &mut model);
+        model.identities_mut().replace_refused(&key("b"), true);
+        turn(&mut view, &mut model);
+
+        assert!(
+            !shows(&view, en(UiText::KeyReplaceFinish)),
+            "no action while the other runs"
+        );
+        let line = one(&view, &refused_finish_text()).absolute_position().y;
+        let unfinished = en(UiText::KeyReplaceUnfinished).replace("{new}", &name("c"));
+        let above = one(&view, &unfinished).absolute_position().y;
+        assert!(line > above, "after KeyReplaceUnfinished");
+        assert_eq!(focus_id(&view), "own-key-refused");
+        let before = if trust.is_some() {
+            let full = en(UiText::KeyReplaceTrustFull).replace("{new}", &name("c"));
+            assert!(
+                line > one(&view, &full).absolute_position().y,
+                "and the trust line"
+            );
+            "own-key-before:1"
+        } else {
+            "own-key-before:0"
+        };
+        press(&view, Key::Backtab);
+        assert_eq!(focus_id(&view), before, "Shift+Tab, trust {trust:?}");
+
+        let passed = tab_to(&view, "own-key-before:0");
+        assert!(!passed.iter().any(|p| p == "own-key-refused"), "{passed:?}");
+        if trust.is_some() {
+            press(&view, Key::Tab);
+            assert_eq!(focus_id(&view), "own-key-before:1", "then the trust line");
+        }
+    }
 }
 
 /// §5.3, §5.4, §8: each way a run ends draws its line where the design

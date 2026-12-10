@@ -466,6 +466,67 @@ fn no_member_name_inside_a_kind_copy_hides_a_card() {
     assert!(!is_card(&text));
 }
 
+/// `text` with JSON whitespace (space, tab, newline, carriage return)
+/// before and after every structural token outside a string.
+fn spaced(text: &str) -> String {
+    let mut out = String::new();
+    let (mut in_string, mut escaped) = (false, false);
+    for c in text.chars() {
+        if in_string {
+            out.push(c);
+            match (escaped, c) {
+                (true, _) => escaped = false,
+                (false, '\\') => escaped = true,
+                (false, '"') => in_string = false,
+                _ => {}
+            }
+        } else if matches!(c, '{' | '}' | '[' | ']' | ':' | ',') {
+            out.push_str(" \t\r\n");
+            out.push(c);
+            out.push_str("\n\t ");
+        } else {
+            if c == '"' {
+                in_string = true;
+            }
+            out.push(c);
+        }
+    }
+    format!(" \n{out}\t\r ")
+}
+
+/// No other test feeds `is_card` a card that is not compact: every frozen
+/// card in the fixture is serialised without whitespace.
+///
+/// Mutation (as run): `token` in `top_level_members` (src/card.rs) had
+/// its `s.trim_start_matches([' ', '\t', '\n', '\r'])` replaced by `s`,
+/// so it skipped no whitespace; this test failed at `valid-minimal:
+/// spaced card` (`is_card` false) and the file was restored with
+/// `git checkout` and touched.
+#[test]
+fn a_card_with_whitespace_around_every_token_is_a_card() {
+    let doc = fixture();
+    for name in ["valid-minimal", "valid-at-the-bounds"] {
+        let compact = wire(vector(&doc, name));
+        let text = spaced(&compact);
+        assert_ne!(text, compact, "{name}: whitespace was added");
+        assert!(is_card(&text), "{name}: spaced card");
+        assert!(
+            matches!(classify_on_fixture_route(&text), Classified::Card(_)),
+            "{name}: spaced card classifies as a card"
+        );
+        // NEGATIVE CONTROLS: a trailing comma, or text after the object,
+        // is not JSON, so not a card.
+        let comma = format!("{},}}", compact.strip_suffix('}').expect("an object"));
+        assert!(!is_card(&comma), "{name}: trailing comma");
+        let comma = format!(
+            "{},\n}}",
+            text.trim_end().strip_suffix('}').expect("an object")
+        );
+        assert!(!is_card(&comma), "{name}: trailing comma, spaced");
+        assert!(!is_card(&format!("{text} x")), "{name}: trailing text");
+    }
+}
+
 #[test]
 fn a_raw_control_character_is_not_json_in_a_key_or_a_value() {
     // RFC 8259 forbids an unescaped control character in any string, so

@@ -632,3 +632,59 @@ fn a_discard_refused_at_its_last_statement_keeps_the_record_and_the_rows() {
     assert_eq!(rows_of(&path, &other()), before, "every row kept");
     assert_eq!(first.replaces().expect("read"), records, "the record kept");
 }
+
+/// Remove's confirmation counts every pending message of the identity and
+/// those holding an attempt, past one page of `pending_outbound` (which
+/// refuses that many), and no other identity's. Mutation: the count read
+/// as `pending_outbound()` and counted -- it refuses `TooManyRows`.
+#[test]
+fn pending_counts_are_the_identitys_own_and_unbounded_by_a_page() {
+    use interweave_human_store::PendingCounts;
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = path_in(&dir);
+    let mut store = open(&path);
+    let mut second = store.handle_speaking_as(other());
+    assert_eq!(
+        store.pending_counts().expect("read"),
+        PendingCounts::default()
+    );
+    let mut rows = Vec::new();
+    for n in 1..=300 {
+        rows.push(
+            store
+                .commit_pending_outbound(&outbound(n, n % 2 == 0, b"pending"))
+                .expect("pending"),
+        );
+    }
+    for row in rows.iter().take(7) {
+        store.record_attempt(*row, 5_000).expect("attempted");
+    }
+    second
+        .commit_pending_outbound(&outbound(1_000, false, b"pending"))
+        .expect("pending");
+    let attempted = second
+        .commit_pending_outbound(&outbound(1_001, true, b"pending"))
+        .expect("pending");
+    second.record_attempt(attempted, 5_000).expect("attempted");
+    assert!(
+        matches!(
+            store.pending_outbound(),
+            Err(StoreError::TooManyRows { .. })
+        ),
+        "more than one page"
+    );
+    assert_eq!(
+        store.pending_counts().expect("read"),
+        PendingCounts {
+            pending: 300,
+            attempted: 7
+        }
+    );
+    assert_eq!(
+        second.pending_counts().expect("read"),
+        PendingCounts {
+            pending: 2,
+            attempted: 1
+        }
+    );
+}

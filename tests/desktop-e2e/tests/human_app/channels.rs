@@ -55,7 +55,7 @@ use crate::removing::{button, named, open_overflow, open_row, press, text, windo
 use crate::world::{World, app_conn, envelope, two_daemons, wall_ms};
 
 /// The added identity's alias: its name until its card says another.
-const ALIAS: &str = "zelinda";
+pub(crate) const ALIAS: &str = "zelinda";
 
 /// The channel the cases join and leave.
 const NEWS: &str = "news";
@@ -74,7 +74,7 @@ fn channel(name: &str) -> ChannelId {
 /// An identity added to `home`'s serving daemon over the admin socket as
 /// the add form adds one: its key sealed by the human store in
 /// `endpoint-keys/`, the daemon writing the entry, aliased [`ALIAS`].
-async fn add_identity(home: &Home) -> EndpointId {
+pub(crate) async fn add_identity(home: &Home) -> EndpointId {
     let id = identity_key::create(&home.paths, &FilesystemCustody)
         .expect("a key sealed")
         .endpoint()
@@ -170,7 +170,7 @@ const SMALL_PAYLOADS: &str = "max_payload_bytes: 1024";
 
 /// The app's store under `home`, opened as the desktop opens it, speaking
 /// as `identity`; the app must not be running.
-fn store_as(home: &Home, identity: &EndpointId) -> HumanStore {
+pub(crate) fn store_as(home: &Home, identity: &EndpointId) -> HumanStore {
     HumanStore::open_profile(
         &home.paths,
         &interweave_human_store::key_custody::FilesystemCustody,
@@ -307,7 +307,7 @@ fn join_of(identity: &EndpointId, name: &str) -> (String, String) {
 }
 
 /// `interweave-human` in `home`, `input` on stdin, to its end.
-fn cli(home: &Home, args: &[&str], input: &str) -> Output {
+pub(crate) fn cli(home: &Home, args: &[&str], input: &str) -> Output {
     use std::io::Write as _;
     let mut command = Command::new(package_binary("interweave-human", "interweave-human-cli"));
     crate::package::in_home(&mut command, home);
@@ -326,7 +326,7 @@ fn cli(home: &Home, args: &[&str], input: &str) -> Output {
     child.wait_with_output().expect("interweave-human ends")
 }
 
-fn said(out: &Output) -> String {
+pub(crate) fn said(out: &Output) -> String {
     format!(
         "exit {:?}\nstdout:\n{}\nstderr:\n{}",
         out.status.code(),
@@ -336,7 +336,7 @@ fn said(out: &Output) -> String {
 }
 
 /// `interweave-human` in `home`, which must end with exit 0; its stdout.
-fn cli_ok(home: &Home, args: &[&str]) -> String {
+pub(crate) fn cli_ok(home: &Home, args: &[&str]) -> String {
     let out = cli(home, args, "");
     assert_eq!(out.status.code(), Some(0), "{args:?}: {}", said(&out));
     String::from_utf8_lossy(&out.stdout).into_owned()
@@ -434,7 +434,7 @@ fn switch_naming(added: bool) -> impl Fn(&Element) -> bool {
 
 /// Switch the window to the added identity (`added`) or to the first,
 /// through the switch and the switcher's row, as a person does.
-async fn switch_to(window: &Window<'_>, added: bool, log: &dyn Fn() -> String) {
+pub(crate) async fn switch_to(window: &Window<'_>, added: bool, log: &dyn Fn() -> String) {
     press(window, "the identity switch", switch_naming(!added), log).await;
     press(
         window,

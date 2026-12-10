@@ -707,7 +707,10 @@ fn a_channel_verb_naming_no_identity_with_two_held_is_refused() {
         let out = human(args, xdg.path());
         let stderr = String::from_utf8_lossy(&out.stderr);
         assert_eq!(out.status.code(), Some(2), "{args:?}: {stderr}");
-        assert!(stderr.contains("need --endpoint"), "{stderr}");
+        assert!(
+            stderr.contains("--endpoint <endpoint> is required"),
+            "{stderr}"
+        );
         for id in ["human", "spare"] {
             assert!(!stderr.contains(endpoint_id(id).as_str()), "{stderr}");
         }
@@ -716,6 +719,154 @@ fn a_channel_verb_naming_no_identity_with_two_held_is_refused() {
     std::thread::sleep(std::time::Duration::from_millis(200));
     assert_eq!(connections.load(SeqCst), 0, "no socket");
     assert_eq!(first_joins(&paths), 1, "the stored join untouched");
+}
+
+/// STATE.md (A 2026-12-05), past the channel verbs: with two identities
+/// held, a verb that acts as one identity naming none -- its messages,
+/// trust, own card, proposals, contacts -- is refused as the channel verbs
+/// are: exit 2, the line saying `--endpoint` is required and naming no
+/// identity, before any socket and before the store is made. The verbs
+/// about the profile as a whole are not: `identities list` and `store
+/// health` run on. Mutation: `names_its_identity` asking the channel
+/// verbs alone -- `status` connects and exits 0.
+#[test]
+fn a_verb_acting_as_one_identity_naming_none_with_two_held_is_refused() {
+    use std::sync::atomic::Ordering::SeqCst;
+    let xdg = private_dir();
+    let (paths, connections) = profile_with_a_listening_socket(xdg.path());
+    let c = format!(
+        "12D3KooWDpJ7As7BWAwRMfu1VU2WCqNjvq387JEYKDBj4kx6nXTN/{}",
+        endpoint_id("human").as_str()
+    );
+    for words in [
+        &["status"][..],
+        &["conversations"],
+        &["send", &c, "hello"],
+        &["listen"],
+        &["trust", "list"],
+        &["card", "show"],
+        &["proposals"],
+        &["contacts"],
+    ] {
+        let mut args = vec!["--profile", "p", "--wait", "200"];
+        args.extend_from_slice(words);
+        let out = human(&args, xdg.path());
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(2), "{words:?}: {stderr}");
+        assert!(
+            stderr.contains("--endpoint <endpoint> is required"),
+            "{stderr}"
+        );
+        for id in ["human", "spare"] {
+            assert!(!stderr.contains(endpoint_id(id).as_str()), "{stderr}");
+        }
+        assert!(out.stdout.is_empty(), "{words:?}");
+    }
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    assert_eq!(connections.load(SeqCst), 0, "no socket");
+    assert!(
+        !paths
+            .human_dir()
+            .join(interweave_human_store::STORE_FILE)
+            .exists(),
+        "no store made"
+    );
+    for words in [&["identities", "list"][..], &["store", "health"]] {
+        let mut args = vec!["--profile", "p", "--wait", "200"];
+        args.extend_from_slice(words);
+        let out = human(&args, xdg.path());
+        assert_ne!(out.status.code(), Some(2), "{words:?}: {out:?}");
+    }
+}
+
+/// Overwrites the profile's endpoint overlay with text that does not read.
+fn break_overlay(paths: &interweave_profile_config::ProfilePaths) {
+    let overlay = interweave_profile_config::endpoint_overlay::EndpointOverlay::path_for(paths);
+    std::fs::write(overlay, "{ not json").expect("the overlay");
+}
+
+/// With the endpoint overlay there and not reading, a verb that acts as
+/// one identity naming none is refused as a state of the profile, never a
+/// usage error: exit 1 with `startup::held`'s sentence, before any socket
+/// and before the store is made. Mutation (as run): `names_its_identity`
+/// reading the overlay's refusal as one identity held
+/// (`startup::held(profile).map_or(1, |held| held.len()) < 2`) -- `status`
+/// exits 0 ("the identity's key is not usable: missing") where exit 1 and
+/// the overlay's sentence were asserted.
+#[test]
+fn an_unreadable_overlay_refuses_an_acting_verb_naming_none() {
+    use std::sync::atomic::Ordering::SeqCst;
+    let xdg = private_dir();
+    let (paths, connections) = profile_with_a_listening_socket(xdg.path());
+    break_overlay(&paths);
+    for words in [&["status"][..], &["conversations"], &["trust", "list"]] {
+        let mut args = vec!["--profile", "p", "--wait", "200"];
+        args.extend_from_slice(words);
+        let out = human(&args, xdg.path());
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(1), "{words:?}: {stderr}");
+        assert!(
+            stderr.contains("endpoint overlay could not be read"),
+            "{words:?}: {stderr}"
+        );
+        assert!(out.stdout.is_empty(), "{words:?}");
+    }
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    assert_eq!(connections.load(SeqCst), 0, "no socket");
+    assert!(
+        !paths
+            .human_dir()
+            .join(interweave_human_store::STORE_FILE)
+            .exists(),
+        "no store made"
+    );
+}
+
+/// The way out of an unreadable overlay: `--endpoint` with the first
+/// identity's id resolves from config.yaml alone and gets past the
+/// identity refusal; the same identity by its alias is refused naming the
+/// overlay, since an alias is resolved within it.
+#[test]
+fn an_unreadable_overlay_is_got_past_by_the_first_identitys_id_not_its_alias() {
+    let xdg = private_dir();
+    let (paths, _connections) = profile_with_a_listening_socket(xdg.path());
+    break_overlay(&paths);
+    let id = endpoint_id("human");
+    let by_id = human(
+        &[
+            "--profile",
+            "p",
+            "--wait",
+            "200",
+            "--endpoint",
+            id.as_str(),
+            "status",
+        ],
+        xdg.path(),
+    );
+    let stderr = String::from_utf8_lossy(&by_id.stderr);
+    assert!(
+        !stderr.contains("endpoint overlay could not be read"),
+        "{stderr}"
+    );
+    let by_alias = human(
+        &[
+            "--profile",
+            "p",
+            "--wait",
+            "200",
+            "--endpoint",
+            "human",
+            "status",
+        ],
+        xdg.path(),
+    );
+    let stderr = String::from_utf8_lossy(&by_alias.stderr);
+    assert_eq!(by_alias.status.code(), Some(1), "{stderr}");
+    assert!(
+        stderr.contains("is an alias, and the profile's endpoint overlay could not be read"),
+        "{stderr}"
+    );
 }
 
 /// A bad channel ID is a usage error, exit 2, naming the rule and the

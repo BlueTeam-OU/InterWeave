@@ -45,7 +45,7 @@ const ALIAS: &str = "zelinda";
 /// the add form's Create leaves one: its key sealed by the human store at
 /// `endpoint-keys/<id>.key` and added under its alias for the human
 /// client. The window is not started.
-async fn added() -> (Home, Daemon, EndpointId) {
+pub(crate) async fn added() -> (Home, Daemon, EndpointId) {
     let home = Home::new("human-desktop");
     home.write_key();
     let listen = format!(
@@ -194,7 +194,7 @@ pub(crate) async fn until_default(home: &Home, to: &EndpointId, log: &dyn Fn() -
 /// column as Remove's delete names them: every table with a
 /// `local_endpoint_id` column, the own card by its key, and the
 /// last-front row naming it.
-fn rows_under(home: &Home, id: &EndpointId) -> Vec<(String, i64)> {
+pub(crate) fn rows_under(home: &Home, id: &EndpointId) -> Vec<(String, i64)> {
     let conn = app_conn(home);
     let tables: Vec<String> = {
         let mut stmt = conn
@@ -241,7 +241,7 @@ fn rows_under(home: &Home, id: &EndpointId) -> Vec<(String, i64)> {
     counts
 }
 
-fn total(rows: &[(String, i64)]) -> i64 {
+pub(crate) fn total(rows: &[(String, i64)]) -> i64 {
     rows.iter().map(|(_, n)| n).sum()
 }
 

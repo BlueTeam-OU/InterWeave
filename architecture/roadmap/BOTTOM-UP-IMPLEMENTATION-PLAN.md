@@ -9294,11 +9294,20 @@ through its `human-client-ui.md` §13 bullet.
   the three channel verbs take `--endpoint` and are refused where
   they name no identity with two held. No verb moves a route, and
   card set, card share, Accept, route delete and trust stand as this
-  bullet says. The note of 2026-12-06 below.)
+  bullet says. The note of 2026-12-06 below. A verb moved a route
+  from #867, the note of 2026-12-08. On rust-ui-dev-02's #871, a
+  draft as this mark was written, every verb that acts as one
+  identity takes `--endpoint`, card set, card share, the proposals'
+  Accept, route delete and trust among them, and is refused with
+  exit 2 where two are held and none is named; the note of
+  2026-12-10 below, which says what was read and that nothing
+  was run.)
 - The card that may have left this device (step 2, carried from
   §29): no column, not assigned.
 - `labels.rs` still says the 64 endpoints are counted "for all its
   identities and contacts together"; the store counts per identity.
+  (Overtaken before 2026-12-09: those words are in no file under
+  `crates/` or `apps/` on `main` at 13aea73e7.)
 
 *Built, and no test found that proves the gate's clause.*
 
@@ -9306,17 +9315,28 @@ through its `human-client-ui.md` §13 bullet.
   holding two identities: every test found has one sending identity,
   or reads the sender's side. The same for a share, an Accept and a
   new conversation run under the identity in front.
+  (Overtaken on the desktop for a message, on #871: a case reads it
+  at the counterparty for each of two identities of one client. No
+  case found for a share, an Accept or a new conversation; the note
+  of 2026-12-10 below.)
 - The proposal consulting no other identity's contacts; and the
   whole case of a message reaching B from a route only A holds, its
   title and B's Accept leaving A's contact unchanged.
+  (Overtaken on the desktop for the message and its title, on #871.
+  The proposal, and B's Accept leaving A's contact unchanged, stand
+  as this bullet says; the note of 2026-12-10 below.)
 - A trusted peer's directory query listing no identity, against a
   real runtime: the one test is over the fake.
 - Trust per identity at the route: `no_route` at the sender for B's
   endpoint while A's delivers (§13).
+  (Overtaken on the desktop, on #871; the note of 2026-12-10
+  below.)
 - The composed-profile check passing with the authored entry
   disabled.
 - After a discard of the store with two or more identities held,
   each still held and named by its label.
+  (Overtaken on the desktop, on #871; the note of 2026-12-10
+  below.)
 - On Android: the assertion's failed overlay write and its three
   re-lease cases, and a lease read on the runtime's side during the
   hold (`tests/android-e2e/tests/advertise_assertion.rs` has the two
@@ -9336,12 +9356,21 @@ through its `human-client-ui.md` §13 bullet.
 - Remove: the e2e case seeds one pending row; no test reads from a
   counterparty that a pending message is attempted no further; the
   command line's confirmation does not say what counterparties keep.
+  (Overtaken for its first clause on the desktop, on #871: a case
+  seeds every kind of row under both identities. The other two
+  clauses stand; the note of 2026-12-10 below.)
 - No end-to-end case drives a switch, on either platform.
   (On Android #811 added one,
   `tests/android-e2e/tests/identity_add.rs`
   `the_switch_to_the_added_identity_and_back_is_taken_on_every_acting_screen`,
   a device case that by #811's own record ran on neither phone as
-  it merged; no desktop case is found still.)
+  it merged; no desktop case is found still. A desktop case was in
+  the tree when that was written, for channels alone:
+  `a_join_under_b_is_bs_alone_and_b_joins_it_again_after_a_restart`,
+  `tests/desktop-e2e/tests/human_app/channels.rs`, switches to the
+  first identity in the window. On #871 a case switches to the added
+  identity and back and reads each one's Chats list and Contacts;
+  the note of 2026-12-10 below.)
 
 *The lanes' answers, the same day.* Each confirmed the reading for
 its surface (rust-ui-dev-01's REPLY 01a2381d-23ef, p2p-network-dev-02's
@@ -10754,6 +10783,132 @@ With this note, of "Move of a route between two contacts with the
 route-delete control in the view" both are built on the desktop and
 Move is built for the command line; exit gate (a) still waits on
 Android for both.
+
+**2026-12-10, one desktop client holding two identities is taken
+end to end, and every command-line verb that acts as one identity
+names it.** rust-ui-dev-02's #871 (their j225, a draft; read at
+4f2e8b73e, `main` at 13aea73e7 and eight work commits, the head before
+this note was folded) overtakes in part the census's "Built, and no
+test found that proves the gate's clause" list and the command line's
+bullet of its "Not built" list (the note of 2026-12-02). Read by this
+note's writer in the tree at that head; nothing was run for it, no
+suite's result and no review of the head had been posted, and no
+mutation was made by the reader.
+
+*Through the desktop's window*
+(`tests/desktop-e2e/tests/human_app/identities_two.rs`, six cases).
+The app's profile holds its first identity, A, and one added to its
+daemon, B; the window is driven over AT-SPI; a counterparty on a
+second daemon is scripted through the human client's facade.
+
+- **`source_endpoint` at the counterparty.**
+  `a_message_typed_in_front_of_b_reaches_the_peer_from_b_and_one_in_front_of_a_from_a`:
+  a message typed in B's conversation, B in front, is read by the
+  counterparty from the client's PeerId and B's EndpointId, and one
+  typed in A's after the switch back from the same PeerId and A's.
+  Each Send button is found by the identity it names.
+- **The switch, and a message reaching B from a route only A holds.**
+  `each_identity_shows_its_own_conversations_and_contacts_across_a_switch_and_back`:
+  A holds the counterparty's route as a contact and B holds another
+  contact; the counterparty writes to both. In front of A the Chats
+  list titles the conversation by the contact's name and Contacts
+  lists A's contact and not B's; in front of B the conversation with
+  the same route is titled by the short PeerId, no row carries A's
+  name for it, and Contacts lists B's contact and not A's; switched
+  back, A's are shown again.
+- **Trust per identity at the route.**
+  `a_peer_trusted_by_a_alone_is_answered_no_route_at_b_and_delivered_at_a`:
+  with the counterparty in A's trusted set and not in B's, read from
+  the daemon as the case's premise, its message to A is committed
+  under A, and its message to B is answered
+  `RemoteEndpointUnavailable` at the sender, the wire's `no_route`,
+  with no row under B and no conversation in B's list. Once the peer
+  is trusted for B, the sender's retry is accepted and shown in B's
+  list. The trust is set over the administrative port
+  (`set_endpoint_trust`), not typed in the window.
+- **Remove with every kind of row.**
+  `remove_of_b_takes_every_kind_of_bs_rows_and_leaves_as`: A and B
+  each hold a pending message, an unread and a kept one with its read
+  pair, their conversations, a contact with its route, a stored join
+  and an own card, nine tables by the case's list, seeded in the
+  store while the window is stopped. Remove of B, pressed and
+  confirmed in the window, leaves no row under B's EndpointId and
+  A's rows as they were.
+- **The 64 endpoints, per identity.**
+  `the_64_endpoints_of_a_peer_are_counted_for_each_identity_apart`: A
+  holds 64 of the counterparty's endpoints as contacts' routes. A
+  message from a 65th to both is committed under B and under A
+  nowhere; B, in front, sends to that endpoint and the counterparty
+  receives it; the command line acting as A is then refused a send to
+  it, its output naming `endpoint-bound`.
+- **A discard with two identities held.**
+  `a_discard_with_two_identities_held_keeps_both_named_by_their_aliases`:
+  both hold rows and a card with a name the person wrote. The store's
+  key file removed and the discard confirmed, the app leases both
+  again, seven tables hold no row, `own_cards` holds one row per
+  identity whose name is its EndpointId, and Your identities names
+  each by its alias and neither by the name written before.
+
+*The command line.* `--endpoint` is taken by every verb that acts as
+one identity and by no other; the class is one function with no
+wildcard arm (`acts_as_one_identity`, `apps/human-cli/src/cli.rs`):
+`status`, `conversations`, `messages`, `read`, `send`, `cancel`,
+`retry`, `unkeep`, `listen`, the three channel verbs, `trust list`,
+`trust allow` and `trust revoke`, the `card` verbs, `proposals` and
+`proposals read`, and every `contacts` verb with `route delete` and
+`route move`. With two or more identities held, such a verb that names
+none is a usage error, exit 2, whose line names no identity, before
+the lock, the store or any socket; with one held it acts as that one.
+The `identities` verbs, `identity show`, the `store` verbs and the
+`peers` verbs take no `--endpoint` and are not refused (ruled for
+`trust` and `identity show` in architect-cto's REPLY 01a25cc6). The
+cases: `endpoint_is_taken_by_every_verb_that_acts_as_one_identity_and_no_other`
+(`src/cli.rs`) and
+`a_verb_acting_as_one_identity_naming_none_is_refused_with_two_held`
+(`src/main.rs`), both over one line of every verb, and as the built
+binary with no daemon
+`a_verb_acting_as_one_identity_naming_none_with_two_held_is_refused`
+(`tests/process.rs`), which runs eight of the verbs. So of the
+census's command-line bullet, "card set, card share, Accept, route
+delete and trust run as the first identity alone" and "an acting
+command that names no identity with two held is not refused" are
+overtaken on this head. Whether §13's "every action of steps 1 to 3
+from a shell with no display" is met was not read again for this note.
+
+`identities remove` counts the identity's pending messages in one
+statement with no page bound (`HumanStore::pending_counts`;
+`pending_counts_are_the_identitys_own_and_unbounded_by_a_page`,
+`crates/human/store/tests/identity_rows.rs`;
+`the_list_counts_pending_messages_past_one_page`,
+`apps/human-cli/src/identities_tests.rs`). By both cases' comments the
+count was read through the paged pending read before, which refuses a
+table past 256 rows.
+
+*Not proved by this head, and carried by name to this stage's close:*
+
+- **B's own send to a route the remote does not serve**, shown as
+  `no_route` in B's window. The trust case reads the refusal at the
+  counterparty's side alone. By rust-ui-dev-02's account B's own send
+  to a peer B does not trust is refused locally as `UnauthorizedPeer`,
+  which is not that clause; this note's writer read no test of either.
+- **The trust act typed in the window** with two identities held: set
+  by the command line or the administrative port in these cases.
+- **A's side of the 65th endpoint** is held by a watch of three
+  seconds in which no row appears under A, not by a refusal read
+  where A's session answered it. The window offers no new-route
+  conversation, so the bound's refusal is read through the command
+  line.
+- **Remove**: no case reads from a counterparty that a pending
+  message is attempted no further, and the command line's
+  confirmation does not say what counterparties keep; both as the
+  census left them.
+- **A share, an Accept and a new conversation under the identity in
+  front, measured at the counterparty; the proposal consulting no
+  other identity's contacts; B's Accept leaving A's contact
+  unchanged.** No case of the file does any of them.
+- **Android.** No file under `apps/human-android` or
+  `crates/human/android-platform` changes on the branch, and no case
+  here runs on a phone.
 
 ### Record
 
