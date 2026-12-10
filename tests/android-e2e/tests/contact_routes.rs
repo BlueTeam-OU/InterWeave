@@ -157,10 +157,11 @@ fn remove_from_this_contact_and_its_undo_on_the_phone() {
 /// the Move with focus back on the route's menu and nothing moved
 /// (F33's half with nothing changed); then Cee chosen by ENTER, the
 /// confirmation that the move takes Ada's last route opening on its
-/// Cancel, Move: the store
-/// moves it (its class) and focus lands on Cee's page title (F20); the
-/// snackbar's Undo, pressed at once, writes it back (its class) and
-/// opens Ada's page, focus on her route's Open conversation by the
+/// Cancel, Move: the store moves it (its class) and focus lands on Cee's
+/// page title (F20), the page holding the moved route; the snackbar's
+/// Undo, pressed after that one TAB cycle and inside the 2 minutes
+/// [`TimeToAct`] holds it, writes it back (its class) and opens Ada's
+/// page, focus on her route's Open conversation by the
 /// handle it had before the Move -- a handle stays with its route
 /// across pages while the route is drawn. A second Move, left to stand,
 /// gives Cee's page both routes and deletes Ada with her last route: the
