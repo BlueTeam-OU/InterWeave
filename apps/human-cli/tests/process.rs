@@ -659,7 +659,10 @@ fn a_leave_lists_then_leaves_with_no_socket() {
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert_eq!(out.status.code(), Some(0), "{out:?}");
     assert!(stdout.starts_with("left #c0 as "), "{stdout}");
-    assert!(stdout.ends_with("cancelled 0\n"), "{stdout}");
+    assert!(
+        stdout.ends_with("cancelled 0 posts waiting to be sent\n"),
+        "{stdout}"
+    );
     std::thread::sleep(std::time::Duration::from_millis(200));
     assert_eq!(connections.load(SeqCst), 0, "no socket");
 }
