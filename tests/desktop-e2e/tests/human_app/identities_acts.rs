@@ -35,7 +35,7 @@ use crate::identities_two::{
     chat_row, contact_row, contact_under, count_under, say, until_store, up, world_with_b,
 };
 use crate::removing::{button, named, press};
-use crate::world::{Peer, World, envelope, wall_ms};
+use crate::world::{Peer, World, app_conn, envelope, wall_ms};
 
 /// A's own card's name: a word no label of the window holds, so its
 /// absence anywhere in the tree is read as the absence of A's name.
@@ -441,6 +441,140 @@ async fn a_new_conversation_in_front_of_b_speaks_from_b_and_one_in_front_of_a_fr
             endpoint: human(),
         },
         "A's new conversation sends from A"
+    );
+    assert!(client.running(), "{}", client.report());
+    assert!(client.terminate().success(), "{}", client.log());
+}
+
+/// Every row of `identity`'s contacts and their routes in the app's
+/// store, read-only while the window runs: what an Accept could change.
+fn contact_rows(home: &Home, identity: &EndpointId) -> Vec<String> {
+    let conn = app_conn(home);
+    let mut rows = Vec::new();
+    for sql in [
+        "SELECT contact_id, display_name, created_at, updated_at, name_source, name_at, \
+         photo_source, photo_at, hex(photo) FROM contacts WHERE local_endpoint_id = ?1 \
+         ORDER BY contact_id",
+        "SELECT contact_id, peer_id, endpoint_id, device_label, verification_note, \
+         last_seen, hex(identity_key), '', '' FROM contact_routes \
+         WHERE local_endpoint_id = ?1 ORDER BY contact_id, peer_id, endpoint_id",
+    ] {
+        let mut stmt = conn.prepare(sql).expect("a select");
+        let read = stmt
+            .query_map([identity.as_str()], |r| {
+                (0..9)
+                    .map(|i| {
+                        r.get::<_, rusqlite::types::Value>(i)
+                            .map(|v| format!("{v:?}"))
+                    })
+                    .collect::<Result<Vec<_>, _>>()
+                    .map(|v| v.join("|"))
+            })
+            .expect("rows");
+        rows.extend(read.map(|r| r.expect("a row")));
+    }
+    rows
+}
+
+/// `identity`'s contacts, each as its name and one route's `PeerId` and
+/// `EndpointId`.
+fn named_routes(home: &Home, identity: &EndpointId) -> Vec<(String, String, String)> {
+    let conn = app_conn(home);
+    let mut stmt = conn
+        .prepare(
+            "SELECT c.display_name, r.peer_id, r.endpoint_id FROM contacts c \
+             JOIN contact_routes r \
+               ON r.contact_id = c.contact_id AND r.local_endpoint_id = c.local_endpoint_id \
+             WHERE c.local_endpoint_id = ?1 ORDER BY c.display_name",
+        )
+        .expect("a select");
+    stmt.query_map([identity.as_str()], |r| {
+        Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+    })
+    .expect("rows")
+    .map(|r| r.expect("a row"))
+    .collect()
+}
+
+/// Stage 22 gate (b) 2: A holds Ada, a contact on the peer's `human`
+/// route, and B holds none. The peer shares its card, named Pia, with B
+/// alone. B's proposal, in front of B, says Accept creates a contact
+/// (`CardWillCreate`, under its `CardAccept`) and names no contact of A's
+/// -- Ada appears nowhere in the window. B's Accept writes B's contact,
+/// Pia on that route, and every row of A's contacts and routes is as it
+/// was before the card came.
+/// Mutation: the store's route lookup reading every identity's routes
+/// -- B's proposal names Ada as the contact it updates.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_card_to_b_on_a_route_only_a_holds_creates_bs_contact_and_leaves_as() {
+    let _focus = display::exclusive().await;
+    let (world, b) = world_named(None).await;
+    contact_under(&world.a, &human(), "Ada", &world.b_peer, &human());
+    let a_before = contact_rows(&world.a, &human());
+    assert_eq!(a_before.len(), 2, "the premise: Ada and her route");
+    let bus = Bus::connect().await;
+    let (mut client, window) = up(&world, &bus, &b).await;
+    let log = || format!("{}\n{}", client.log(), world.logs());
+    let mut peer = Peer::new(&world.b);
+    cards_from_the_peer(&mut peer, &world, std::slice::from_ref(&b), 0xc1, &log).await;
+    until_store(
+        "the card committed under B",
+        || count_under(&world.a, "unread_inbound", &b) == 1,
+        &log,
+    )
+    .await;
+
+    switch(&window, A_NAME, B_NAME, &log).await;
+    press(
+        &window,
+        "B's conversation",
+        chat_row(short_peer(world.b_peer.as_str())),
+        &log,
+    )
+    .await;
+    window
+        .until(
+            "the proposal's create line",
+            named(text(UiText::CardWillCreate)),
+            &log,
+        )
+        .await;
+    let tree = window.read().await;
+    assert!(
+        tree.iter().any(button(text(UiText::CardAccept)))
+            && !tree
+                .iter()
+                .any(|e| e.name.contains("Ada") || e.description.contains("Ada")),
+        "B's proposal creates, and names no contact of A's\n{}\n{}",
+        describe(&tree),
+        log()
+    );
+    press(
+        &window,
+        "Accept on B's proposal",
+        button(text(UiText::CardAccept)),
+        &log,
+    )
+    .await;
+    until_store(
+        "B's contact written",
+        || count_under(&world.a, "contacts", &b) == 1,
+        &log,
+    )
+    .await;
+    assert_eq!(
+        named_routes(&world.a, &b),
+        vec![(
+            "Pia".to_owned(),
+            world.b_peer.as_str().to_owned(),
+            human().as_str().to_owned()
+        )],
+        "B's contact is Pia on the peer's route"
+    );
+    assert_eq!(
+        contact_rows(&world.a, &human()),
+        a_before,
+        "A's contact and its route as they were"
     );
     assert!(client.running(), "{}", client.report());
     assert!(client.terminate().success(), "{}", client.log());
