@@ -41,9 +41,12 @@ use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 
 use interweave_android_e2e_cases::keys;
-use interweave_android_e2e_tests::adb::{self, PACKAGE};
+use interweave_android_e2e_tests::Device as _;
+use interweave_android_e2e_tests::adb::{self, AdbDevice, PACKAGE};
+use interweave_android_e2e_tests::counterparty::{Host, add_host_on_phone, host_address};
 use interweave_android_e2e_tests::platform;
 use interweave_android_e2e_tests::screen::{Screens, Step};
+use interweave_android_e2e_tests::wifi::phone_address;
 
 /// How long a screen's answer may take over the phone's own runtime.
 const PATIENCE: Duration = Duration::from_secs(30);
@@ -251,8 +254,18 @@ fn a_create_on_the_phone_holds_the_identity_across_a_process_death() {
 /// at the attach and at every change of it): each switch is done only
 /// when the line names the row chosen, the line is the one the screens
 /// are opened under, and the lines the whole case said are exactly the
-/// attach's, the switch to the added identity and the switch back -- no
+/// attach's, the two switches that put a conversation under each
+/// identity, the switch to the added identity and the switch back -- no
 /// screen moved the front.
+///
+/// The conversation each identity's loop opens is the host's
+/// (`counterparty.rs`): before the loop one is put under the added
+/// identity and then under the first, each by that identity's own host
+/// peer and contact, and all are removed after the checks, in front of
+/// the identity each belongs to. The FIRST identity therefore holds a
+/// host peer, a contact and a conversation for the case's length, which
+/// is why the case needs the owner's word. Until `add_host_on_phone` has
+/// a route, the case ends at that call.
 ///
 /// What this does NOT prove, and the acceptance asks: that each screen
 /// NAMES the identity in front, in words, and shows nothing of the other
@@ -262,18 +275,49 @@ fn a_create_on_the_phone_holds_the_identity_across_a_process_death() {
 /// calls `identity-row:<n>` is the held list's n-th identity -- the
 /// `front=` line is the app's own reading of its list, read here against
 /// the switcher's row.
-#[test]
-#[ignore = "a phone with the debug APK, an identity and an added one (run a_create_on_the_phone_holds_the_identity_across_a_process_death first), a conversation on Chats, ANDROID_SERIAL naming it"]
-fn the_switch_to_the_added_identity_and_back_is_taken_on_every_acting_screen() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "NEEDS THE OWNER'S WORD: it adds a host peer and a conversation under the FIRST identity for the case's length, removed at the end; a phone with the debug APK, an identity and an added one (run a_create_on_the_phone_holds_the_identity_across_a_process_death first), ANDROID_SERIAL, INTERWEAVE_ANDROID_INSTRUMENTATION and INTERWEAVE_ANDROID_WIFI_ADDRESS naming it, a host on its LAN; ends at add_host_on_phone until its route is ruled"]
+async fn the_switch_to_the_added_identity_and_back_is_taken_on_every_acting_screen() {
     let held = disk();
     assert!(
         !held.added.is_empty(),
         "no added identity: run a_create_on_the_phone_holds_the_identity_across_a_process_death first"
     );
+    // The identity case answers the PeerId with no runtime and
+    // provisions nothing (`AdbDevice::connect`).
+    let phone = AdbDevice::connect().peer();
+    let host = Host::start().await;
+    host.trust(&phone).await;
     let mut s = screens();
     passed(&s.launch(PATIENCE), &s);
     // The attach's line: the first identity is in front at a launch.
     passed(&s.front_is(0, PATIENCE), &s);
+    // The conversation each identity's loop below opens is the host's:
+    // one under the added identity (row 1), then one under the first
+    // (row 0), which is left in front. The host is a peer of each for
+    // the case's length and removed at the end.
+    let mut peers_before = Vec::new();
+    for row in [1, 0] {
+        passed(&s.switch_to(row, PATIENCE), &s);
+        passed(&s.open_peers(PATIENCE), &s);
+        let rows = s
+            .held_handles("row-menu:", 100)
+            .unwrap_or_else(|e| panic!("the Peers rows of identity {row}: {e}"));
+        peers_before.push((row, rows));
+        add_host_on_phone(
+            &mut s,
+            &host_address(host.port(), phone_address(), &host.peer()),
+        );
+        host.dial_the_phone(&phone).await;
+        passed(&s.back_to_conversations(PATIENCE), &s);
+        passed(&s.start_conversation_with_contact(PATIENCE), &s);
+        passed(&s.back_to_conversations(PATIENCE), &s);
+    }
+    assert_eq!(
+        s.identity_in_front(),
+        Some(0),
+        "the loop starts with the first identity in front, a conversation under each"
+    );
     for (row, who) in [(1, "the added identity"), (0, "the first identity")] {
         passed(&s.switch_to(row, PATIENCE), &s);
         assert_eq!(
@@ -298,8 +342,8 @@ fn the_switch_to_the_added_identity_and_back_is_taken_on_every_acting_screen() {
     }
     assert_eq!(
         fronts(s.trace()),
-        [0, 1, 0],
-        "the attach, the switch and the switch back, and no other change of the front: {:#?}",
+        [0, 1, 0, 1, 0],
+        "the attach, the two switches that put a conversation under each identity, the switch and the switch back, and no other change of the front: {:#?}",
         s.trace()
     );
     for problem in ["a command failed", "a command found no running"] {
@@ -309,6 +353,27 @@ fn the_switch_to_the_added_identity_and_back_is_taken_on_every_acting_screen() {
             s.app_log()
         );
     }
+
+    // The host's conversation, contact and peer removed under each
+    // identity, so the phone is as it was found.
+    for (row, before) in peers_before {
+        passed(&s.switch_to(row, PATIENCE), &s);
+        passed(&s.open_conversation(PATIENCE), &s);
+        passed(&s.hide_conversation(PATIENCE), &s);
+        passed(&s.open_contacts(PATIENCE), &s);
+        passed(&s.press_control("contact:", &[], PATIENCE), &s);
+        passed(&s.delete_contact(PATIENCE), &s);
+        passed(&s.back_to_conversations(PATIENCE), &s);
+        passed(&s.open_peers(PATIENCE), &s);
+        let rows = s
+            .held_handles("row-menu:", 100)
+            .unwrap_or_else(|e| panic!("the Peers rows of identity {row}: {e}"));
+        let added: Vec<&String> = rows.difference(&before).collect();
+        assert_eq!(added.len(), 1, "the host's add made one row: {rows:?}");
+        passed(&s.remove_peer_row(added[0], PATIENCE), &s);
+        passed(&s.back_to_conversations(PATIENCE), &s);
+    }
+    host.stop().await;
 }
 
 /// Acceptance 10's Android half (the kill landing in an add, identities
