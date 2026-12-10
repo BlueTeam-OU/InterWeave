@@ -2,7 +2,9 @@
 // Copyright 2026 Andrea Benetton
 //! The roster over the desktop IPC binding: the data socket for each
 //! identity's session, the admin socket -- a separate connection, a
-//! separate authority (ADR-0040) -- for the status reads.
+//! separate authority (ADR-0040) -- for every administrative act: each
+//! identity's assertion, trust, peers and settings acts, the roster's
+//! own and the add's, and the standing status connection.
 //!
 //! The roster holds every identity of the profile (app-core's
 //! `held_list`, architect-cto's REPLY 01a216b6): the first, then each
