@@ -4,6 +4,8 @@ package org.interweave.human.test
 
 import android.app.Activity
 import android.app.Instrumentation
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.os.Build
 import android.os.Bundle
 import android.security.keystore.KeyInfo
@@ -12,6 +14,7 @@ import java.security.KeyStore
 import javax.crypto.SecretKey
 import javax.crypto.SecretKeyFactory
 import org.json.JSONArray
+import java.io.File
 import org.json.JSONObject
 
 /**
@@ -43,7 +46,9 @@ class E2eCase : Instrumentation() {
                     DROP_STORE_KEY -> dropKey(DROP_STORE_KEY, STORE_KEY_ALIAS)
                     DROP_SEED_KEY -> dropKey(DROP_SEED_KEY, SEED_KEY_ALIAS)
                     KEY_INFO -> keyInfo()
-                    else -> JSONObject(run(case, args, targetContext.dataDir.absolutePath))
+                    CLIP_SET -> clipSet(JSONObject(args).getString("text"))
+                    CLIP_RESTORE -> clipRestore()
+                    else -> linkRefused?.let { throw it } ?: JSONObject(run(case, args, targetContext.dataDir.absolutePath))
                 }
             } catch (e: Throwable) {
                 JSONObject().put("case", case).put("result", "fail").put("detail", "the runner: $e")
@@ -113,7 +118,69 @@ class E2eCase : Instrumentation() {
             .put("keys", keys)
     }
 
+    /**
+     * A case's setup, not a case: the clipboard set to `text` for a
+     * paste into the app's own field (the Add page's address, which key
+     * events cannot type while Slint drops Shift: apps/human-android's
+     * README, "Known limit"). The clipboard is the phone owner's: what it
+     * held is kept on the phone, in the app's private files, never sent
+     * to the host, and [clipRestore] puts it back. A platform that hides
+     * the clip from this process (Android 10 and later, unless the app
+     * is in front) leaves nothing to keep: `kept` says so, and the run
+     * record says the clipboard was overwritten.
+     */
+    private fun clipSet(text: String): JSONObject {
+        val clipboard = targetContext.getSystemService(ClipboardManager::class.java)
+        val kept = File(targetContext.filesDir, CLIP_KEPT)
+        val old = clipboard.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(targetContext)
+        if (old != null && !kept.exists()) kept.writeText(old.toString())
+        clipboard.setPrimaryClip(ClipData.newPlainText(CLIP_LABEL, text))
+        return JSONObject()
+            .put("case", CLIP_SET)
+            .put("result", "pass")
+            .put("kept", kept.exists())
+    }
+
+    /**
+     * [clipSet] undone: the kept clip put back and its file deleted; with
+     * none kept, the clip cleared only while it is still the one
+     * [clipSet] made (its label), so a later copy of the owner's stays.
+     */
+    private fun clipRestore(): JSONObject {
+        val clipboard = targetContext.getSystemService(ClipboardManager::class.java)
+        val kept = File(targetContext.filesDir, CLIP_KEPT)
+        val out = JSONObject().put("case", CLIP_RESTORE).put("result", "pass")
+        if (kept.exists()) {
+            clipboard.setPrimaryClip(ClipData.newPlainText("", kept.readText()))
+            kept.delete()
+            return out.put("done", "restored")
+        }
+        val description = clipboard.primaryClipDescription
+        if (description?.label?.toString() == CLIP_LABEL) {
+            clipboard.clearPrimaryClip()
+            return out.put("done", "cleared")
+        }
+        // Hidden from this process (Android 11's `am instrument` restarts
+        // the app, which is then not in front, and has no --no-restart):
+        // the clip [clipSet] made is cleared unseen, since what it
+        // replaced was not kept and only a copy made since would be lost.
+        if (description == null) {
+            clipboard.clearPrimaryClip()
+            return out.put("done", "cleared-unseen")
+        }
+        return out.put("done", "left")
+    }
+
     companion object {
+        const val CLIP_SET = "clip-set"
+        const val CLIP_RESTORE = "clip-restore"
+
+        /** The label of the clip [clipSet] makes, which [clipRestore] knows it by. */
+        const val CLIP_LABEL = "interweave-e2e"
+
+        /** The file, in the app's private files, that holds the owner's clip meanwhile. */
+        const val CLIP_KEPT = "e2e-clip.kept"
+
         const val DROP_STORE_KEY = "drop-store-key"
         const val DROP_SEED_KEY = "drop-seed-key"
         const val KEY_INFO = "key-info"
@@ -127,8 +194,21 @@ class E2eCase : Instrumentation() {
          */
         const val SEED_KEY_ALIAS = "interweave.iwk1.human-android.background-compatible"
 
+        /**
+         * The native library's load refused, if it was. Run with
+         * `am instrument --no-restart` (the clip rows, which need the app
+         * in front), the app's own class loader has the library already,
+         * and a second load from this APK's throws; the class must still
+         * initialise for the rows that call nothing native.
+         */
+        private var linkRefused: Throwable? = null
+
         init {
-            System.loadLibrary("interweave_human_android")
+            try {
+                System.loadLibrary("interweave_human_android")
+            } catch (e: UnsatisfiedLinkError) {
+                linkRefused = e
+            }
         }
 
         /** The case's result JSON (src/e2e.rs). BLOCKS for the case's length. */
