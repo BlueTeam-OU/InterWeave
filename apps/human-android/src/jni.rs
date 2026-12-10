@@ -781,8 +781,9 @@ extern "system" fn Java_org_interweave_human_DebugHooks_seedContacts<'caller>(
 }
 
 /// `DebugHooks.forgetContacts(contacts)`: every contact named in
-/// `Ada;Cee` deleted from the next start's store as it opens, once -- the
-/// end of a device case that seeded them. Debug only, as
+/// `Ada;Cee`, or whose name a `0000ada*` begins, deleted from the next
+/// start's store as it opens, once -- the end of a device case that
+/// seeded them. Debug only, as
 /// [`Java_org_interweave_human_DebugHooks_refuseNextStoreOpen`].
 #[cfg(feature = "dev-stand-ins")]
 #[allow(

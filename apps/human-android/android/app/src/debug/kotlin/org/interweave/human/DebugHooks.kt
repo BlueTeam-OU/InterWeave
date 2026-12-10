@@ -96,7 +96,8 @@ import android.util.Log
  * section 10, acceptance 18 and 19): each contact's name, `=`, its routes'
  * PeerIds separated by `,`, contacts separated by `;`, every route under
  * the identity the store opens as. [FORGET_CONTACTS] deletes the contacts
- * named, `;` between them, at the next start's open. Fire [RESTART] after
+ * named, `;` between them, at the next start's open; a name ending in `*`
+ * stands for every name it begins (`0000ada*`). Fire [RESTART] after
  * either; the app's log then says "contacts hook: N contacts seeded" or
  * "contacts hook: N contacts forgotten":
  *
