@@ -13,7 +13,7 @@
 //!
 //! - its listening port, from the phone's TCP table, by the app's uid
 //!   ([`listening_ports`], [`package_uid`]): the app listens on an
-//!   ephemeral wildcard port, which only the kernel knows;
+//!   ephemeral wildcard port, which the app does not print;
 //! - its `PeerId`, from `AdbDevice::connect`'s `identity` read, which
 //!   starts no runtime and provisions nothing;
 //! - its LAN address, from [`crate::wifi::phone_address`].
@@ -83,10 +83,11 @@ pub fn listening_ports(table: &str, uid: u32) -> Vec<u16> {
     ports
 }
 
-/// The uid of exactly `package` in `pm list packages -U` output
+/// The uid of `package` in `pm list packages -U` output
 /// (`package:<name> uid:<user 0's>,<other users'>`): the first uid of
 /// the line whose name is `package` whole, so `org.interweave.human.test`
-/// is not `org.interweave.human`.
+/// is not `org.interweave.human` (`the_app_is_the_package_named_whole`,
+/// `the_test_package_alone_is_not_the_app`).
 #[must_use]
 pub fn package_uid(listing: &str, package: &str) -> Option<u32> {
     listing.lines().find_map(|line| {
@@ -107,7 +108,7 @@ pub fn package_uid(listing: &str, package: &str) -> Option<u32> {
 ///
 /// # Panics
 /// If adb fails, the app is not installed, or the app does not listen on
-/// exactly one port (its runtime is not up, or it listens on more).
+/// one port (none: its runtime is not up; or several).
 #[must_use]
 pub fn phone_listener() -> u16 {
     let uid = package_uid(
@@ -213,7 +214,8 @@ pub const fn keeps_app_running(sdk: u32) -> bool {
 /// `--no-restart` after `-r` where the level takes it.
 ///
 /// # Panics
-/// Never in practice: `instrument_argv` always passes `-r`.
+/// If `instrument_argv` passes no `-r`: `no_restart_follows_the_level`
+/// reads `-r` in its arguments at both levels.
 #[must_use]
 pub fn clip_argv(
     instrumentation: &str,
@@ -448,7 +450,9 @@ fn step_passed(step: &Step) -> bool {
 /// opened and the card proposal in it accepted, which leaves the host a
 /// contact of the identity in front. Returns that conversation's handle.
 ///
-/// It is opened by handle and never as Chats' first row: under the first
+/// It is opened by its own handle, not as Chats' first row (a press by
+/// handle passes other rows: `screen.rs`,
+/// `a_control_is_pressed_by_its_own_handle_past_other_rows`): under the first
 /// identity the first row is the owner's own conversation, which opening
 /// would mark read, and whose card proposal accepting would be the
 /// owner's. `before` is Chats' handles read before the card was sent.

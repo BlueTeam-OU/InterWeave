@@ -6352,6 +6352,29 @@ mod tests {
 
     use super::{Rows, update_by_key};
 
+    /// A handle is given once in a `Handles`' life: a key `retain` dropped
+    /// and seen again gets a new one, no other key is given a dropped
+    /// key's, and a kept key keeps its own. The android-e2e cases find the
+    /// row a step made by difference on this (`screen.rs`,
+    /// `held_handles`, `the_one_new`). Mutation: `retain` restarting
+    /// `next` at 0 -- the new keys take the dropped handles and the
+    /// assert on the set fails.
+    #[test]
+    fn a_handle_is_given_once_even_after_its_key_is_dropped() {
+        let mut handles = super::Handles::new();
+        let a = handles.of(&"a");
+        let b = handles.of(&"b");
+        handles.retain(&["b"]);
+        let a_again = handles.of(&"a");
+        let c = handles.of(&"c");
+        assert_eq!(handles.of(&"b"), b, "a kept key keeps its handle");
+        assert_eq!(
+            std::collections::BTreeSet::from([a, b, a_again, c]).len(),
+            4,
+            "no handle given twice: {a} {b} {a_again} {c}"
+        );
+    }
+
     mod by_measure {
         use super::super::{BodyLine, ITEM_EXTENT, LineKind, by_measure, pieces_by_measure};
 

@@ -39,7 +39,7 @@
 //! - its Chats rows (`conversation:<handle>` controls) counted.
 //!
 //! A count cannot see a row swapped for another: the trace names handles,
-//! never a peer or a name (`screen.rs`), and the store is under the
+//! not a peer or a name (ui-slint `trace.rs`), and the store is under the
 //! Keystore.
 //!
 //! The host's address is entered by a paste (`add_host_on_phone`): the
@@ -106,7 +106,8 @@ const CYCLE: usize = 100;
 ///
 /// What this does NOT prove: that the card's content is the identity's
 /// (the host reads the source, not the card); an Accept; and a share from
-/// the first identity, which this family never lets touch the host.
+/// the first identity, which this family does not make: each case asserts
+/// that no arrival is the first identity's (`assert_only_the_case_identity`).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "a phone with the debug APK, an identity, ANDROID_SERIAL, INTERWEAVE_ANDROID_INSTRUMENTATION and INTERWEAVE_ANDROID_WIFI_ADDRESS naming it, a host on its LAN; Creates an identity and Removes it; adds the host by a paste, which overwrites the phone's clipboard: the owner's clip is put back where the test code could read and keep it and is otherwise lost, which the case prints"]
 async fn a_card_shared_from_the_case_identity_reaches_the_host_as_that_identity_alone() {
@@ -204,7 +205,9 @@ struct Case {
     made: Made,
     /// The case identity's Chats and Contacts handles before the host's
     /// add: every later step acts on the rows the case made, found by
-    /// difference from these, never on a row that happens to come first.
+    /// difference from these and pressed by handle, not on a row that
+    /// happens to come first (`screen.rs`,
+    /// `a_control_is_pressed_by_its_own_handle_past_other_rows`).
     chats_before: BTreeSet<String>,
     contacts_before: BTreeSet<String>,
 }
@@ -295,7 +298,9 @@ impl Case {
             EndpointId::parse_derived(self.id().to_owned()).expect("the Create's id is derived");
         self.host.send_card(&self.phone, &id, "host").await;
         // By handle, from the difference: the card's conversation is the
-        // only one this case may open and accept in.
+        // one this case opens and accepts in, and `accept_hosts_card`
+        // fails on none new or several (`the_one_new`,
+        // `the_one_new_handle_is_found_by_difference_and_only_when_one`).
         let chat = accept_hosts_card(&mut self.s, &self.chats_before, PATIENCE)
             .unwrap_or_else(|e| panic!("the host's card: {e}\nthe trace: {:#?}", self.s.trace()));
         self.made.under(self.base).chat = Some(chat.clone());
@@ -371,7 +376,7 @@ impl Case {
                 });
         }
 
-        // Only now the identity.
+        // Then the identity.
         passed(&self.s.open_identities_page(PATIENCE), &self.s);
         let id = self.id().to_owned();
         remove_from_list(&mut self.s, self.base, &id);

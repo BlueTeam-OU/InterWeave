@@ -270,7 +270,8 @@ fn a_create_on_the_phone_holds_the_identity_across_a_process_death() {
 /// under each), and the conversations, contacts and trust rows are
 /// removed after the checks, in front of the identity each belongs to,
 /// each by the handle found by difference from what the identity held
-/// before -- never as a list's first row, which under the first identity
+/// before, pressed by that handle (`screen.rs`,
+/// `a_control_is_pressed_by_its_own_handle_past_other_rows`) and not as a list's first row, which under the first identity
 /// is the owner's -- and then the Peers row. The FIRST identity
 /// therefore holds a host contact, a conversation and the host's trust
 /// for the case's length, and its Chats rows, contacts and trust rows
@@ -314,7 +315,7 @@ async fn the_switch_to_the_added_identity_and_back_is_taken_on_every_acting_scre
     // the case's length and removed at the end.
     // What the host's steps made under each identity, found by
     // difference from what the identity held before: every later step
-    // acts on these handles only. The first identity (row 0) is the
+    // acts on these handles, each pressed by its own key. The first identity (row 0) is the
     // owner's own: its first conversation and contact are theirs, so no
     // step here opens, accepts in, hides or deletes "the first row".
     // Every handle is recorded in `made` the moment the case has it, and
@@ -466,8 +467,8 @@ async fn the_switch_to_the_added_identity_and_back_is_taken_on_every_acting_scre
         }
 
         // The host's conversation, contact and trust removed under each
-        // identity, each by the handle the case recorded (never a first
-        // row), and the identity's rows read as they were found; then the
+        // identity, each by the handle the case recorded (not a first
+        // row: `a_control_is_pressed_by_its_own_handle_past_other_rows`), and the identity's rows read as they were found; then the
         // Peers row, once.
         for (row, before) in &befores {
             let owed: Vec<Owed> = made

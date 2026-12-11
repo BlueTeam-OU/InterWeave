@@ -674,7 +674,7 @@ impl Screens {
 
     /// Chats -> the conversation whose row TAB reaches first, drawn.
     ///
-    /// Only for a profile whose first conversation is the case's own. A
+    /// For a profile whose first conversation is the case's own. A
     /// case that runs on a person's phone, under the first identity,
     /// opens its conversation by handle (`press_control` of
     /// `conversation:<handle>`): the first row there is the owner's, and
@@ -715,9 +715,9 @@ impl Screens {
     /// In an open direct conversation, its options (`more-options`,
     /// `ui/app.slint`: the conversation page's overflow button), the
     /// menu's Share my card (`share-card`, `ui/app.slint` ~12269, drawn
-    /// in a direct conversation only: `share-offered`) and the sheet's
-    /// confirm (`share-confirm`, ~13840, drawn only when the card has a
-    /// name and a key: otherwise the sheet offers `share-open-card`, and
+    /// in a direct conversation: `share-offered`) and the sheet's
+    /// confirm (`share-confirm`, ~13840, drawn when the card has a name
+    /// and a key: otherwise the sheet offers `share-open-card`, and
     /// this step fails naming where focus went). Each control is reached
     /// by TAB and pressed with ENTER, so the step is done when the
     /// confirm was pressed and focus settled after it. The trace has no
@@ -741,7 +741,8 @@ impl Screens {
     /// "an empty one when nothing of it is held" (ui-slint `cards.rs`'s
     /// `open_route`), which is the new conversation of the identity in
     /// front (contact-cards 5.7.4: no flow of its own is built).
-    /// The contact is named by handle, never taken as the list's first:
+    /// The contact is named by handle, not taken as the list's first
+    /// (`a_control_is_pressed_by_its_own_handle_past_other_rows`):
     /// under the first identity the first row is the owner's own contact.
     /// Needs the identity in front to hold the contact.
     pub fn start_conversation_with_contact(&mut self, handle: &str, patience: Duration) -> Step {
@@ -818,12 +819,14 @@ impl Screens {
     /// The handles of the controls whose focus key is `prefix` followed
     /// by a handle (`row-menu:`, `contact:`, `conversation:`, `remove:`)
     /// on the page in front, read by one TAB cycle of at most `limit`
-    /// stops. The handles name a control while it is drawn, never a
-    /// peer, so a case compares counts, or a set taken in the same
-    /// launch.
+    /// stops. A handle is the view's number for a drawn control, not a
+    /// peer's name; within one launch it is given to one row and not
+    /// given again (ui-slint `Handles`,
+    /// `a_handle_is_given_once_even_after_its_key_is_dropped`), so a case
+    /// compares counts, or sets taken in the same launch.
     ///
     /// # Errors
-    /// The cycle's own failure: focus never came back.
+    /// The cycle's own failure: focus did not come back.
     pub fn held_handles(
         &mut self,
         prefix: &str,
@@ -838,17 +841,17 @@ impl Screens {
     /// and a failure that names what the page shows.
     ///
     /// # Errors
-    /// The cycle's own failure: focus never came back.
+    /// The cycle's own failure: focus did not come back.
     fn read_cycle(&mut self, limit: usize) -> Result<String, String> {
         // One TAB first, so the cycle starts on the page in front: the
         // focus a page opens with can still read as the control that
         // opened it on another page (`app-trust` from the menu, the
-        // Pixel 9a, 2026-12-10), and a cycle from there never closes.
+        // Pixel 9a, 2026-12-10), and a cycle from there does not close.
         //
         // Up to three reads, 3 s apart: a control that leaves the page
         // while the cycle runs -- a snackbar's `undo`, gone after a
         // delete's few seconds (the Pixel 9a, 2026-12-10) -- leaves a
-        // cycle that never comes back to its start, and the next read
+        // cycle that does not come back to its start, and the next read
         // starts on the page as it settled.
         let mut cycle = Step::new();
         for attempt in 0..3 {
@@ -1777,8 +1780,8 @@ fn answered(seen: &[String], wants: &[&str]) -> Result<Result<(), String>, Strin
 }
 
 /// [`answered`] for an add expected to answer `kind`: any other result
-/// fails the wait naming it, so a wrong answer is never taken for the
-/// expected one.
+/// fails the wait naming it, so a wrong answer is not taken for the
+/// expected one (`an_add_is_held_to_the_result_it_expects`).
 fn answered_as(seen: &[String], kind: &str, wants: &[&str]) -> Result<Result<(), String>, String> {
     if let Some(note) = note_in(seen) {
         return Ok(Err(format!("answered note={note}")));
@@ -2691,6 +2694,28 @@ esac
             .and_then(Value::as_str)
             .unwrap_or_default();
         assert!(detail.contains("row-menu:4 still drawn"), "{detail}");
+    }
+
+    /// A control named with its handle is pressed on that row, TAB
+    /// passing the rows of the same kind before it: what every step that
+    /// acts on "the case's row, not the list's first" rests on. Mutation:
+    /// `tab_to` matching a key's kind (`conversation:`) for a full key --
+    /// ENTER lands on `conversation:3` and the step fails.
+    #[test]
+    fn a_control_is_pressed_by_its_own_handle_past_other_rows() {
+        let (dir, mut s) = scripted(&[
+            (0, "focus=conversations-heading"),
+            (1, "focus=conversation:3"),
+            (2, "focus=conversation:7"),
+            (3, "page=conversation"),
+        ]);
+        let step = s.press_control(
+            "conversation:7",
+            &["page=conversation"],
+            Duration::from_millis(500),
+        );
+        assert_eq!(step.get(keys::RESULT), Some(&json!(keys::PASS)), "{step:?}");
+        assert_eq!(inputs(&dir), ["TAB", "TAB", "ENTER"]);
     }
 
     /// The handles of one kind of control are read off a TAB cycle by

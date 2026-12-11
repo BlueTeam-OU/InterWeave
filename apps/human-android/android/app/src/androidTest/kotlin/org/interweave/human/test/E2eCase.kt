@@ -123,8 +123,9 @@ class E2eCase : Instrumentation() {
      * paste into the app's own field (the Add page's address, which key
      * events cannot type while Slint drops Shift: apps/human-android's
      * README, "Known limit"). The clipboard is the phone owner's: what it
-     * held is kept on the phone, in the app's private files, never sent
-     * to the host, and [clipRestore] puts it back. An empty clipboard,
+     * held is kept on the phone, in the app's private files; this row's
+     * answer carries `kept`, not the clip, and [clipRestore] puts it
+     * back. An empty clipboard,
      * and one the platform hides from this process (Android 10 and later,
      * unless the app is in front), both leave nothing to keep: `kept` is
      * false, and the case prints that the owner's clipboard was
