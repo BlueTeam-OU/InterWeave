@@ -2114,7 +2114,26 @@ async fn a_trusted_peer_violating_the_kad_wire_format_loses_each_stream_and_the_
 
     // NO SEAT FOR THE GARBAGE: the hostile peer negotiated the protocol
     // four times, which libp2p-kad takes as confirming it, and holds no
-    // seat, having advertised no server protocol over Identify.
+    // seat, having advertised no server protocol over Identify. Asked
+    // only once the subject has JUDGED that Identify -- its evidence
+    // report for the peer -- and a grace after it, so a seat the judgement
+    // led to would be in `seen` (#886 review F1: the streams alone end
+    // before the Identify is judged).
+    let judged = |e: &SwarmEvent| matches!(e, SwarmEvent::KademliaServerObserved { peer, .. } if *peer == hostile_peer);
+    let deadline = tokio::time::Instant::now() + PATIENCE;
+    while !seen.iter().any(judged) {
+        match tokio::time::timeout_at(deadline, subject.next_event()).await {
+            Ok(Some(event)) => seen.push(event),
+            Ok(None) => panic!("the subject stopped"),
+            Err(elapsed) => {
+                panic!("the subject never judged the hostile peer's Identify ({elapsed}): {seen:?}")
+            }
+        }
+    }
+    let grace = tokio::time::Instant::now() + Duration::from_secs(2);
+    while let Ok(Some(event)) = tokio::time::timeout_at(grace, subject.next_event()).await {
+        seen.push(event);
+    }
     assert!(
         !seen.iter().any(|e| matches!(
             e,
