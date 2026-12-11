@@ -503,8 +503,12 @@ const KEEPS_PORT: &str =
 
 /// The NATs as the harness builds them (`masquerade`, the source port
 /// kept, an unsolicited SYN reset), on a routable core. Each end's
-/// punch leaves its NAT from its listen port, and each NAT receives the
-/// far end's SYN at the port of its own peer's listener -- aimed right.
+/// punch leaves its NAT from its listen port where that port is free --
+/// a far SYN the NAT reset earlier can still hold the tuple in its
+/// conntrack, and masquerade then moves a later punch to another port,
+/// as the merge queue's runner saw at eb324913b -- and each NAT receives
+/// the far end's SYN at the port of its own peer's listener -- aimed
+/// right.
 /// What it does with it is a race between the two SYNs. When they pass
 /// each other on the core, each meets the mapping its peer's own SYN
 /// made and the simultaneous open completes. Otherwise the first to
@@ -544,8 +548,8 @@ async fn through_two_port_keeping_nats_that_reset_the_first_syn_decides_and_mess
     }
     let logs = pair.logs();
     assert!(
-        both(|c| c.outbound > 0 && c.outbound == c.outbound_keeping_port),
-        "a punch left a NAT from a port other than its peer's listener\n{logs}"
+        both(|c| c.outbound_keeping_port > 0),
+        "no punch left a NAT from its peer's listener\n{logs}"
     );
     assert!(
         both(|c| c.aimed > 0),
