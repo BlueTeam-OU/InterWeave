@@ -25,8 +25,9 @@
 # code; this job checks nothing out and runs none, and event data reaches
 # the script only through env.
 #
-# GitHub blocks pull_request_target in a public repository that has no
-# Actions event policy of its own (enforced from 2026-12-02): every run of
+# GitHub blocks pull_request_target in a public repository unless an
+# Actions event policy, its organisation's or its own, allows it there
+# (GitHub's default policy, enforced from 2026-12-02): every run of
 # this job then ends in startup_failure and nothing disarms, with no red
 # check anywhere. It runs because the BlueTeam-OU organisation policy
 # "disarm-on-push: allow pull_request_target" (id 29869, 2026-12-11)

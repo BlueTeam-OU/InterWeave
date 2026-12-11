@@ -253,11 +253,12 @@ jobs:
       # the callers do and performs there each network operation they
       # perform (the /run mount, two named namespaces and a veth pair
       # between them, a dummy link, an address on lo, an nsenter write of
-      # ip_forward, netns.rs's kind of nft nat and forward tables, its
-      # masquerade both port-keeping and fully-random, its SYN-dropping
-      # input chain and its counting table at prerouting -300, output and
-      # postrouting 300, each counter's comment read back from `nft list
-      # table` the way netns.rs parses it) and
+      # ip_forward, netns.rs's kind of nft nat and forward tables, and
+      # what PR 884 adds to netns.rs ahead of its landing: masquerade
+      # fully-random, a SYN-dropping input chain, and a counting table at
+      # prerouting -300, output and postrouting 300 whose counters'
+      # comments are read back from `nft list table` the way its punches()
+      # parses them; once 884 lands, the caller list above names them) and
       # full_filesystem.rs's mount operation (a tmpfs capped by size=,
       # remounted larger and read back at its new size), so a
       # runner-image change to any of those fails HERE, named, not as
@@ -285,7 +286,8 @@ jobs:
               "counter drop" "}" "chain unsolicited {" "type filter hook input priority 0; policy accept" \
               "iifname \"v0\" tcp flags & (syn | ack) == syn drop" "}" "}" \
               "table ip punch {" "chain pre {" "type filter hook prerouting priority -300; policy accept" \
-              "iifname \"v0\" tcp flags & (syn | ack) == syn counter comment \"inbound\"" "}" \
+              "iifname \"v0\" tcp flags & (syn | ack) == syn counter comment \"inbound\"" \
+              "iifname \"v0\" ip saddr 100.64.0.2 ip daddr 100.64.0.1 tcp dport 4001 tcp flags & (syn | ack) == syn | ack counter comment \"answered\"" "}" \
               "chain out {" "type filter hook output priority 0; policy accept" \
               "oifname \"v0\" tcp flags & rst == rst counter comment \"resets\"" "}" \
               "chain post {" "type filter hook postrouting priority 300; policy accept" \
@@ -293,7 +295,7 @@ jobs:
               | nsenter --net=/run/netns/pa nft -f - &&
             nsenter --net=/run/netns/pa nft list ruleset | grep -q masquerade &&
             test "$(nsenter --net=/run/netns/pa nft list table ip punch |
-              grep -c -E "counter packets [0-9]+ bytes [0-9]+ comment \"(inbound|resets|outbound)\"\$")" -eq 3'
+              grep -c -E "counter packets [0-9]+ bytes [0-9]+ comment \"(inbound|answered|resets|outbound)\"\$")" -eq 4'
 
       # Plan §18 (Stage 15): the desktop client's end-to-end tests open a
       # real window -- winit on X11, Slint's software renderer -- and the
