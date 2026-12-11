@@ -11266,6 +11266,35 @@ None of these runs on Android. The phone items of the second "Open"
 list are rust-ui-dev-01's #885, open as this note is written; their
 marks follow its merge.
 
+**2026-12-11 (ii), carried by name on the owner's word of this day.**
+Put to the owner in session by architect-cto as five items, each with
+its recommendation, and answered "go as you suggest". None is closed
+by this; each is named again in the closing record.
+
+- The Remove clause's "attempted no further", read from a
+  counterparty: carried beside the six `#[ignore]` Move race cases, its
+  case being in the tree, run by hand by its lane and by no suite. A
+  CI step that builds the client with `test-hooks` and runs the seven
+  is asked of devex-tooling, for after the close.
+- The lock screen's one entry, its draw observed on no phone. The
+  question offered it as carried or as a run with the owner at the
+  phone and named neither as the recommendation; it is recorded here
+  as carried, no word for a change of a phone's lock-screen settings
+  having been given, and the closing record asks it again in those
+  words.
+- The switch on a phone,
+  `the_switch_to_the_added_identity_and_back_is_taken_on_every_acting_screen`:
+  it failed on the Pixel 9a from a fault in the case (a Chats row's
+  handle is not kept across a switch) and is held on both phones by
+  architect-cto until it reaches its conversation under the first
+  identity leaving no contact there; its redesign is a later branch of
+  rust-ui-dev-01's. The host cases of the switch stand.
+- The dismissed case's swipe: proved on the Samsung A40, not taken by
+  the Pixel 9a's system surface, and carried as that device's gap.
+- ADR-0034 rule 7: `v0.5.0` composes Kademlia from an entry stating
+  `enabled: true` alone, as every release before it; the gate stays
+  undecided (§22's note of this day).
+
 ### Record
 
 The closing record lands here when the owner closes the stage.
