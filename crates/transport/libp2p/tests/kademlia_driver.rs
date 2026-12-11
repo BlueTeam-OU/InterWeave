@@ -845,11 +845,17 @@ async fn a_walks_established_dial_holds_its_connection_slot_until_it_closes() {
     .await;
     let deadline = tokio::time::Instant::now() + PATIENCE;
     let mut walk = 3;
+    // What the walks met, for the failure message, as `wait_for` keeps it:
+    // a control that never converges otherwise fails with no cause.
+    let mut seen: Vec<String> = Vec::new();
+    let mut unshown = 0_usize;
     'reached: loop {
         assert!(
             tokio::time::Instant::now() < deadline,
-            "no walk reached t2 once t1's slot was free ({} walks)",
-            walk - 3
+            "no walk reached t2 once t1's slot was free ({} walks); refusals: {:?}; \
+             events seen: {seen:#?}, {unshown} more not shown",
+            walk - 3,
+            asker.dial_refusals().recent()
         );
         asker
             .kademlia(KademliaCommand::StartQuery {
@@ -864,8 +870,13 @@ async fn a_walks_established_dial_holds_its_connection_slot_until_it_closes() {
         walk += 1;
         let window = tokio::time::Instant::now() + Duration::from_secs(3);
         while let Ok(Some(event)) = tokio::time::timeout_at(window, asker.next_event()).await {
-            if matches!(event, SwarmEvent::Connected { peer, .. } if peer == t2_peer) {
+            if matches!(&event, SwarmEvent::Connected { peer, .. } if *peer == t2_peer) {
                 break 'reached;
+            }
+            if seen.len() < 64 {
+                seen.push(format!("{event:?}"));
+            } else {
+                unshown += 1;
             }
         }
     }
