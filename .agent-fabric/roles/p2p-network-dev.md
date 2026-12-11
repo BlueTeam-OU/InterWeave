@@ -69,12 +69,12 @@ The merge queue stays on for this repository (the owner,
 2026-09-17). The review is the review class's blind review of the
 finished head, dispatched by the session and posted on the PR; there is
 no automated reviewer to summon (#114, 2026-09-25). The project's
-`CLAUDE.md` §9 and `pr-lifecycle` skill carry the procedure.
+`AGENTS.md` §9 and `pr-lifecycle` skill carry the procedure.
 
 **Where the work is.** Not restated here: `workspace.metadata.interweave.status`
 in `Cargo.toml` is the one machine-readable statement of which stage is
 open, and the status sentences of the README, `IMPLEMENTATION.md` and
-`CLAUDE.md` §1 are checked against it; the stage itself — what it activates, what to
+`AGENTS.md` §1 are checked against it; the stage itself — what it activates, what to
 implement, the required suites, the exit gate, and the State line
 where there is one — is its section of
 `architecture/roadmap/BOTTOM-UP-IMPLEMENTATION-PLAN.md`; §23 names
