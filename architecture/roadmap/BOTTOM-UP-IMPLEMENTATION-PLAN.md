@@ -11480,6 +11480,47 @@ overtakes that statement in the notes of 2026-12-10 (ii) and
 absence being a 10 s wait. The two hooked cases of the migration
 notice need `ui-trace` as well and are not in that job.
 
+**2026-12-11 (iv), the pre-cut record read again.** The draft of
+2026-12-03 (iv) read `v0.4.0..9ad466662`. Read again by architect-cto
+on `9ad466662..f0b6822ea` (`main` this day; 1,080 commits, 198 of them
+merges; `v0.4.0..f0b6822ea` is 3,049 commits, 553 merges), the same
+diff of the public surfaces and nothing run. This note adds to the
+draft and does not complete it: the completion is owed with the
+version commit, on whatever lands between this reading and that one.
+
+- **The human store is at schema 18, not 16** (`schema.rs`). 17 adds
+  the second mark of a replacement's record and 18 creates
+  `channel_joins` empty; neither discards or rewrites a row
+  (`a_v16_store_gains_the_second_mark_unset_and_keeps_its_records`,
+  `a_v17_store_opens_at_v18_with_an_empty_join_table_and_every_row_kept`).
+  What a `v0.4.0` store loses is still the migration to 14 alone, and
+  a `v0.4.0` build refuses a store written at 18 as it would one
+  at 16.
+- **Local IPC is still major 3, minor 0.** Two texts of `LOCAL-IPC.md`
+  changed with their code, neither a new method or member: a request
+  holding the JSON library's reserved member name is a frame the
+  daemon cannot read (A 2026-12-07), and a `set_enabled` of the value
+  in effect is answered `ok` with nothing written. `TRANSPORT.md`'s
+  EndpointId grammar now states the derived name.
+- **No change under `architecture/contracts/schemas/` or `fixtures/`**
+  between the two readings; the draft's counts stand.
+- **The wire is as the draft has it:** `/interweave/direct/3.0.0` and
+  `/interweave/endpoints/2.0.0`. The strings that still spell
+  `direct/2.0.0` are three, in tests of `crates/api/discovery-api` and
+  `crates/discovery/cache`, read as test data.
+- **What is new for a person since the draft**, which the notes name
+  beside the breaks: an identity is turned off and on, replaced,
+  renamed and made the default; a channel is joined and left per
+  identity; a route is moved between contacts or removed from one;
+  on Android an identity is added and removed and a notification
+  names the identity it arrived on.
+- **Unchanged and still not verified:** each item of the draft's "Not
+  verified" paragraph. `tools/ci/previous-builds.txt` still holds the
+  Stage 13 build alone, so no published release is run against
+  `main`, and whether a `v0.4.0` node and a `main` node exchange a
+  broadcast is unmeasured; it stays owed with the version commit.
+  The workspace is at 0.4.0 and the APK's `versionCode` at 4.
+
 ### Record
 
 The closing record lands here when the owner closes the stage.
