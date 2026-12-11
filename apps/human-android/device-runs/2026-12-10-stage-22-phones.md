@@ -240,8 +240,8 @@ is carried.
   refuses to run under an identity that already holds a contact
   (Contacts' handles are positions, so it could not tell the host's
   contact from the owner's): on a phone whose first identity holds
-  contacts it stops at that identity, and its clean-up removes what it made
-  under the added one.
+  contacts it stops at the launch, before it makes anything under either
+  identity.
 - **The lock screen.** Its drawn entry and the two settings variants
   need the owner's word to change a phone's settings. That word was
   not given.
