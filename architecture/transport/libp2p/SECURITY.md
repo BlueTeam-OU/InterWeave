@@ -25,7 +25,7 @@ All ordinary direct, endpoint-directory, GossipSub, and Kademlia participation s
 ```text
 trusted Noise-authenticated PeerId
  -> DirectMessageV2 structural validation
- -> source EndpointId grammar (peer-asserted route label)
+ -> source EndpointId grammar (peer-asserted routing metadata)
  -> explicit/default destination resolution
  -> endpoint inbound policy intersection
  -> active local endpoint lease
@@ -34,7 +34,7 @@ trusted Noise-authenticated PeerId
  -> AcceptedV2
 ```
 
-EndpointId does not add a cryptographic authentication layer. `source_endpoint=human` means only that the authenticated PeerId sent that route string.
+EndpointId does not add a cryptographic authentication layer. A received `source_endpoint` means only that the authenticated PeerId sent that id (peer-asserted routing metadata, `contracts/TRANSPORT.md` EndpointId).
 
 Endpoint policy cannot widen PeerTrustPolicy. After Noise/profile trust admission, inbound direct v2 requests also pass a mandatory trusted-peer token bucket (default 120 requests/minute with burst 32 per PeerId, plus 1200/minute with burst 256 globally) before endpoint routing/queue work. Rate-limit overflow maps to coarse `overloaded`; source EndpointId is never used as the rate-limit principal.
 

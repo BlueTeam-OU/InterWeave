@@ -9,7 +9,7 @@ Transport v2 incorporates network-addressable local endpoints from ADR-0030. The
 ```text
 TransportIdentity = opaque stable string
 PeerAddressHint   = opaque backend-neutral diagnostics only (not required by consumers)
-EndpointId        = ASCII routing identifier, 1..64 bytes
+EndpointId        = derived key name, 52 ASCII characters (see EndpointId below)
 EndpointAddress   = (TransportIdentity, EndpointId)
 ChannelId         = ASCII identifier, 1..128 bytes
 MessageId         = opaque exactly-128-bit identifier, printable form
@@ -22,10 +22,10 @@ DirectDestination = { peer: TransportIdentity, endpoint: EndpointId? }
 Canonical grammar:
 
 ```regex
-^[a-z][a-z0-9._-]{0,63}$
+^12D3KooW[1-9A-HJ-NP-Za-km-z]{44}$
 ```
 
-Endpoint IDs are case-sensitive lowercase ASCII route labels within one profile/PeerId. They are not human identity, application identity, role, trust, or a second cryptographic principal. Full semantics are in `contracts/ENDPOINTS.md`.
+An EndpointId is the derived name of an endpoint's Ed25519 public key, written as the node's PeerId is: 52 characters of canonical base58btc, case-sensitive and compared byte for byte (ADR-0067 decision 2). It names a key, not a person, an application or a role; received from the network it is peer-asserted routing metadata. The grammar it replaced is the local alias's alone. Full semantics are in `contracts/ENDPOINTS.md`.
 
 ### ChannelId
 
