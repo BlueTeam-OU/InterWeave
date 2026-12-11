@@ -56,6 +56,10 @@ const TAB_PATIENCE: Duration = Duration::from_secs(3);
 /// How long the trace must be quiet for focus to count as settled.
 const QUIET: Duration = Duration::from_millis(700);
 
+/// The most stops a TAB cycle of a list page is read over, to see a
+/// removed row gone ([`Screens::until_gone`]).
+const CYCLE_STOPS: usize = 100;
+
 /// How often the log is read while waiting.
 const POLL: Duration = Duration::from_millis(250);
 
@@ -822,6 +826,17 @@ impl Screens {
         prefix: &str,
         limit: usize,
     ) -> Result<std::collections::BTreeSet<String>, String> {
+        self.read_cycle(limit)
+            .map(|cycle| handles_in(&cycle, prefix))
+    }
+
+    /// The focus keys of one TAB cycle of the page in front, space
+    /// separated ([`Self::tab_cycle`]'s `cycle`), for [`Self::held_handles`]
+    /// and a failure that names what the page shows.
+    ///
+    /// # Errors
+    /// The cycle's own failure: focus never came back.
+    fn read_cycle(&mut self, limit: usize) -> Result<String, String> {
         // One TAB first, so the cycle starts on the page in front: the
         // focus a page opens with can still read as the control that
         // opened it on another page (`app-trust` from the menu, the
@@ -846,13 +861,52 @@ impl Screens {
         if cycle.get(keys::RESULT).and_then(Value::as_str) != Some(keys::PASS) {
             return Err(format!("{cycle:?}"));
         }
-        Ok(handles_in(
-            cycle
-                .get("cycle")
-                .and_then(Value::as_str)
-                .unwrap_or_default(),
-            prefix,
-        ))
+        Ok(cycle
+            .get("cycle")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned())
+    }
+
+    /// The page's `prefix` controls read again, a second apart, until
+    /// `handle` is not among them: what says a removal took. Fails once
+    /// `patience` has passed with it still drawn, naming every control
+    /// the page showed at the last read.
+    fn until_gone(&mut self, prefix: &str, handle: &str, patience: Duration) -> Result<(), String> {
+        let deadline = Instant::now() + patience;
+        loop {
+            let cycle = self.read_cycle(CYCLE_STOPS)?;
+            if !handles_in(&cycle, prefix).contains(handle) {
+                return Ok(());
+            }
+            if Instant::now() >= deadline {
+                return Err(format!(
+                    "{prefix}{handle} still drawn {patience:?} after its removal; the page's controls: {cycle}; {}",
+                    self.where_now()
+                ));
+            }
+            std::thread::sleep(Duration::from_secs(1));
+        }
+    }
+
+    /// On Trust (Settings) of the identity in front, the row `handle`'s
+    /// Remove (`remove:<handle>`), the dialog's first focus Do not change
+    /// (`trust-cancel`), its confirm (`trust-confirm`), and the row gone
+    /// from the page: a refused or failed removal leaves the row drawn,
+    /// and the step fails naming what the page shows. The handle is the
+    /// caller's, found by difference ([`the_one_new`]) within one launch,
+    /// where a handle stands for one peer and is not given again.
+    pub fn remove_trust_row(&mut self, handle: &str, patience: Duration) -> Step {
+        let removed = self
+            .press(
+                &format!("remove:{handle}"),
+                &["focus=trust-cancel"],
+                patience,
+            )
+            .and_then(|()| self.press("trust-confirm", &[], patience))
+            .and_then(|()| self.settle().map(drop))
+            .and_then(|()| self.until_gone("remove:", handle, patience));
+        self.answer("remove_trust_row", removed)
     }
 
     /// The field route: `line` typed into the address field (one line:
@@ -2511,6 +2565,60 @@ esac
             answered_as(&made, "unchanged", &wants),
             Ok(Err("answered add=added lines=1".to_owned()))
         );
+    }
+
+    /// A trust row's Remove goes by its own control, the dialog's confirm
+    /// and a read of the page, and is done only once the row is no longer
+    /// drawn; a row still drawn after the confirm (a refused or failed
+    /// removal) fails the step. Mutation: `remove_trust_row` without its
+    /// `until_gone` -- the refused run passes and the second assert fails.
+    #[test]
+    fn a_trust_row_is_removed_only_when_it_leaves_the_page() {
+        let trace = |refused: bool| {
+            let after = if refused {
+                "focus=remove:5"
+            } else {
+                "focus=trust-title"
+            };
+            vec![
+                (0, "page=trust"),
+                (0, "focus=trust-title"),
+                (1, "focus=remove:3"),
+                (2, "focus=remove:5"),
+                (3, "focus=trust-cancel"),
+                (4, "focus=trust-confirm"),
+                (5, after),
+                // The read: one TAB onto the page, then its cycle.
+                (6, "focus=trust-add"),
+                (7, "focus=trust-title"),
+                (8, "focus=remove:3"),
+                (
+                    9,
+                    if refused {
+                        "focus=remove:5"
+                    } else {
+                        "focus=trust-add"
+                    },
+                ),
+                (10, "focus=trust-add"),
+            ]
+        };
+        let (dir, mut s) = scripted(&trace(false));
+        let step = s.remove_trust_row("5", Duration::from_millis(200));
+        assert_eq!(step.get(keys::RESULT), Some(&json!(keys::PASS)), "{step:?}");
+        assert_eq!(
+            inputs(&dir)[..5],
+            ["TAB", "TAB", "ENTER", "TAB", "ENTER"],
+            "its own Remove (past another row's), then the confirm"
+        );
+        let (_dir, mut s) = scripted(&trace(true));
+        let step = s.remove_trust_row("5", Duration::from_millis(200));
+        assert_eq!(step.get(keys::RESULT), Some(&json!(keys::FAIL)), "{step:?}");
+        let detail = step
+            .get(keys::DETAIL)
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        assert!(detail.contains("remove:5 still drawn"), "{detail}");
     }
 
     /// The handles of one kind of control are read off a TAB cycle by

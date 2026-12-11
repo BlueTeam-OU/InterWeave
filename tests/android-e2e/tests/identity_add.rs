@@ -266,14 +266,16 @@ fn a_create_on_the_phone_holds_the_identity_across_a_process_death() {
 /// (`counterparty.rs`): before the loop one is put under the added
 /// identity and then under the first, each by that identity's own host
 /// contact (the peer is the profile's, added once under the added
-/// identity and answered `unchanged` under the first), and the
-/// conversations and contacts are removed after the checks, in front of
-/// the identity each belongs to, each by the handle found by difference
-/// from what the identity held before -- never as a list's first row,
-/// which under the first identity is the owner's. The FIRST identity
-/// therefore holds a host contact and a conversation for the case's
-/// length, and its Chats rows, contacts and trust are read before and
-/// after, which is why the case needs the owner's word. The host is added by a paste
+/// identity and answered `unchanged` under the first, its trust given
+/// under each), and the conversations, contacts and trust rows are
+/// removed after the checks, in front of the identity each belongs to,
+/// each by the handle found by difference from what the identity held
+/// before -- never as a list's first row, which under the first identity
+/// is the owner's -- and then the Peers row. The FIRST identity
+/// therefore holds a host contact, a conversation and the host's trust
+/// for the case's length, and its Chats rows, contacts and trust rows
+/// are read before and after, which is why the case needs the owner's
+/// word. The host is added by a paste
 /// (`add_host_on_phone`), the phone's clipboard held by `OwnersClip` meanwhile.
 ///
 /// What this does NOT prove, and the acceptance asks: that each screen
@@ -285,7 +287,7 @@ fn a_create_on_the_phone_holds_the_identity_across_a_process_death() {
 /// `front=` line is the app's own reading of its list, read here against
 /// the switcher's row.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "NEEDS THE OWNER'S WORD: it adds a host peer and a conversation under the FIRST identity for the case's length, removed at the end; a phone with the debug APK, an identity and an added one (run a_create_on_the_phone_holds_the_identity_across_a_process_death first), ANDROID_SERIAL, INTERWEAVE_ANDROID_INSTRUMENTATION and INTERWEAVE_ANDROID_WIFI_ADDRESS naming it, a host on its LAN; adds the host by a paste, which overwrites the phone's clipboard until the end of the case"]
+#[ignore = "NEEDS THE OWNER'S WORD: it adds a host peer, contact, conversation and trust under the FIRST identity for the case's length, removed at the end; a phone with the debug APK, an identity and an added one (run a_create_on_the_phone_holds_the_identity_across_a_process_death first), ANDROID_SERIAL, INTERWEAVE_ANDROID_INSTRUMENTATION and INTERWEAVE_ANDROID_WIFI_ADDRESS naming it, a host on its LAN; adds the host by a paste, which overwrites the phone's clipboard until the end of the case"]
 async fn the_switch_to_the_added_identity_and_back_is_taken_on_every_acting_screen() {
     let held = disk();
     assert!(
@@ -334,7 +336,7 @@ async fn the_switch_to_the_added_identity_and_back_is_taken_on_every_acting_scre
             .expect("the added identity's id is derived");
     for row in [1, 0] {
         passed(&s.switch_to(row, PATIENCE), &s);
-        let before = reads(&mut s);
+        let (before, trust_before) = reads_and_trust(&mut s);
         // The run record carries both reads (the owner's word's condition).
         println!("READS row {row} before: {before:?}");
         passed(&s.open_peers(PATIENCE), &s);
@@ -350,6 +352,19 @@ async fn the_switch_to_the_added_identity_and_back_is_taken_on_every_acting_scre
             HostAdd::AlreadyHeld
         };
         add_host_on_phone(&mut s, &clip, expect);
+        // The host's trust row under this identity, by difference on
+        // Trust while the same identity is still in front: within one
+        // launch a handle stands for one peer and is not given again, so
+        // the one new handle is the host's. Left on Trust, whose Back
+        // `accept_hosts_card` takes to Chats.
+        passed(&s.back_to_conversations(PATIENCE), &s);
+        passed(&s.open_trust(PATIENCE), &s);
+        let trust = the_one_new(
+            "the host's trust row",
+            &trust_before,
+            &handles(&mut s, "remove:"),
+        )
+        .unwrap_or_else(|e| panic!("row {row}: {e}"));
         host.dial_the_phone(&phone).await;
         // The host becomes this identity's contact by its own card,
         // sent to this identity's endpoint and accepted in front of it.
@@ -382,6 +397,7 @@ async fn the_switch_to_the_added_identity_and_back_is_taken_on_every_acting_scre
             before,
             chat,
             contact,
+            trust,
         });
     }
     assert_eq!(
@@ -439,9 +455,9 @@ async fn the_switch_to_the_added_identity_and_back_is_taken_on_every_acting_scre
         );
     }
 
-    // The host's conversation and contact removed under each identity,
-    // each by the handle the case made (never a first row), so the phone
-    // is as it was found.
+    // The host's conversation, contact and trust removed under each
+    // identity, each by the handle the case made (never a first row), so
+    // the phone is as it was found.
     for m in &made {
         passed(&s.switch_to(m.row, PATIENCE), &s);
         passed(
@@ -465,6 +481,11 @@ async fn the_switch_to_the_added_identity_and_back_is_taken_on_every_acting_scre
             !handles(&mut s, "contact:").contains(&m.contact)
         });
         passed(&s.back_to_conversations(PATIENCE), &s);
+        // The host's trust under this identity, which the Peers row's
+        // removal below does not take back (it removes an address).
+        passed(&s.open_trust(PATIENCE), &s);
+        passed(&s.remove_trust_row(&m.trust, PATIENCE), &s);
+        passed(&s.back_to_conversations(PATIENCE), &s);
         let after = reads(&mut s);
         assert_eq!(after.chats, m.before.chats, "row {}: Chats rows", m.row);
         assert_eq!(
@@ -472,6 +493,7 @@ async fn the_switch_to_the_added_identity_and_back_is_taken_on_every_acting_scre
             "row {}: Contacts rows",
             m.row
         );
+        assert_eq!(after.trusted, m.before.trusted, "row {}: Trust rows", m.row);
     }
     // The host's peer, once: one row of the profile, the one the add
     // under row 1 made.
@@ -512,22 +534,33 @@ struct Made {
     before: Reads,
     chat: String,
     contact: String,
+    /// The host's row on Trust.
+    trust: String,
 }
 
 /// From Chats, the identity in front's rows read, Chats again at the end.
 fn reads(s: &mut Screens) -> Reads {
+    reads_and_trust(s).0
+}
+
+/// [`reads`], and the handles of the Trust page's rows it read, for a
+/// difference taken while the same identity stays in front.
+fn reads_and_trust(s: &mut Screens) -> (Reads, BTreeSet<String>) {
     let chats = handles(s, "conversation:");
     passed(&s.open_contacts(PATIENCE), s);
     let contacts = handles(s, "contact:");
     passed(&s.back_to_conversations(PATIENCE), s);
     passed(&s.open_trust(PATIENCE), s);
-    let trusted = handles(s, "remove:").len();
+    let trust = handles(s, "remove:");
     passed(&s.back_to_conversations(PATIENCE), s);
-    Reads {
-        chats,
-        contacts,
-        trusted,
-    }
+    (
+        Reads {
+            chats,
+            contacts,
+            trusted: trust.len(),
+        },
+        trust,
+    )
 }
 
 /// The handles of the `prefix` controls on the page in front.
