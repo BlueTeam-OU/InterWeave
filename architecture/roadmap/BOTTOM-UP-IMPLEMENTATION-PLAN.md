@@ -11269,10 +11269,17 @@ carried or as a run with the owner at the phone.
 "Open" list above landed with #877 (on `main` at 03af0a383; their
 REPLY 01a26522-f119). Read by architect-cto's reader at 7e1ffc0ff, the
 names, the `#[ignore]` and the CI wiring read again by this note's
-writer; read, not run. Each case below drives the built desktop client
-over its window, or the built `human` binary, against the shipped
-daemon, the counterparty being the client's own facade on a second
-daemon. The first "Open" list is overtaken by these marks; what each
+writer; read, not run. Each case below but one drives the built
+desktop client over its window, or the built `human` binary, against
+the shipped daemon; the one,
+`the_list_says_what_the_people_who_saved_the_identity_still_have`, is
+a unit case of the command-line client's listing, with no binary and
+no daemon. Where a case has a counterparty (the five cases of
+`identities_acts.rs` and the Remove), that is the client's own facade
+on a second daemon; the route-unavailable
+case has a second daemon and no facade on it; the trust act and the
+three command-line cases run against one daemon, with no
+counterparty. The first "Open" list is overtaken by these marks; what each
 case does not observe is stated beside it and goes to the closing
 record.
 
