@@ -183,6 +183,11 @@ val verifyReleaseNative = tasks.register("verifyReleaseNative") {
                 // says its lines with this; a library that could say it
                 // carries the seed.
                 "contacts hook: ",
+                // The Leave and Move races and the send hold
+                // (android-platform's race_hook) say their lines with
+                // these; a library that could say them carries the hooks.
+                "race hook: ",
+                "send hook: ",
             )) {
             check(!bytes.contains(name)) { "the release native library carries $name" }
         }
