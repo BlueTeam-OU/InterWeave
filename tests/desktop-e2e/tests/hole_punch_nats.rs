@@ -24,9 +24,9 @@
 //!   unsolicited SYN: the punch is aimed at the mapping each NAT holds
 //!   for its peer's listener and leaves from it, and it races. A SYN
 //!   that reaches the far NAT before that NAT's own punch has left is
-//!   reset; one that arrives after crosses. The path goes direct exactly
-//!   when a SYN-ACK crossed the NATs, else stays relayed, and messages
-//!   flow either way
+//!   reset; one that arrives after crosses. The path goes direct if and
+//!   only if a SYN-ACK crossed the NATs; otherwise each NAT reset the
+//!   punch and the path stays relayed; messages flow either way
 //!   ([`through_two_port_keeping_nats_that_reset_the_first_syn_decides_and_messages_flow`]).
 //! - The same NATs dropping that SYN silently instead (RFC 5382 REQ-4):
 //!   the simultaneous open completes and each session is told its peer
@@ -40,7 +40,9 @@
 //!   its control
 //!   [`through_two_destination_dependent_nats_a_short_cooldown_lets_the_next_circuit_punch`]).
 //!
-//! What these do NOT prove, by name: a punch through NATs that drop an
+//! What these do NOT prove, by name: that a reset alone defeats a punch
+//! through port-keeping NATs (it races; the destination-dependent case
+//! carries the reset claim); a punch through NATs that drop an
 //! unsolicited SYN and map by destination, or through a NAT of any kind
 //! but nft's on one Linux kernel; QUIC, which the daemon does not build
 //! (its one transport is TCP); a second host, and with it real
@@ -497,18 +499,18 @@ const KEEPS_PORT: &str =
 /// What it does with it is a race between the two SYNs. If a NAT's
 /// own punch has already left, it holds the mapping and lets the far
 /// SYN in; otherwise it answers that SYN with a reset of its own. Both
-/// outcomes happen on one host: most runs here are reset at both NATs
-/// and stay relayed, and some see one SYN-ACK cross and go direct (as
-/// CI's runner did at 637e2a67b). So the case asserts the outcome
-/// against the wire rather than picking one:
+/// outcomes happen on one host, so the case asserts what holds in
+/// either, read from the wire:
 /// - the path is told direct exactly when a SYN-ACK from the far NAT
 ///   crossed;
 /// - when none did, both NATs reset the punch and the one circuit
 ///   carries both ways;
 /// - when one did, each session is told Relayed then Direct by DCUtR,
-///   and messages flow over it.
-/// That a reset alone does not defeat the punch is what this shows. What
-/// a NAT that never resets does is
+///   and messages flow over it; nothing is asserted of resets, since one
+///   NAT may reset a SYN while the other end's finds its mapping.
+/// So a reset alone does not defeat a punch through these NATs; the
+/// reset claim is the destination-dependent case's. What a NAT that
+/// never resets does is
 /// [`through_two_port_keeping_nats_that_drop_an_unsolicited_syn_the_punch_holds`].
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn through_two_port_keeping_nats_that_reset_the_first_syn_decides_and_messages_flow() {
@@ -580,8 +582,7 @@ const DROPS: &str = "through_two_port_keeping_nats_that_drop_an_unsolicited_syn_
 /// route was made relayed. Messages then flow both ways. The NAT's answer
 /// to an unsolicited SYN is the one thing between this and
 /// [`through_two_port_keeping_nats_that_reset_the_first_syn_decides_and_messages_flow`]:
-/// there a reset races the punch and wins most runs; here nothing
-/// resets it, and it holds in every run.
+/// there a reset races the punch; here nothing resets it, and it holds.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn through_two_port_keeping_nats_that_drop_an_unsolicited_syn_the_punch_holds() {
     if !netns::in_nats(
