@@ -74,6 +74,11 @@ use tokio::sync::{mpsc, oneshot};
 
 const NETWORK: &str = "stage-18-adversarial";
 const PATIENCE: Duration = Duration::from_secs(20);
+/// How long the flood's control waits for a hostile query naming the
+/// subject to end: past libp2p-kad's default query timeout (60 s,
+/// `QueryConfig::default` in libp2p-kad 0.49.0's `query.rs`), which the
+/// hostile routers keep, so every query of the flood has ended by then.
+const FLOOD_PATIENCE: Duration = Duration::from_secs(75);
 /// The query parallelism, and the least M that makes disjoint paths the
 /// thing measured (R2).
 const PARALLELISM: usize = 3;
@@ -609,8 +614,16 @@ async fn hostile_routers_seat_no_stranger_and_their_poison_costs_its_address() {
     }
     // The control: the flood landed. A query's result names only peers
     // that answered it, so a hostile result naming the subject is the
-    // subject having served a FIND_NODE of the flood.
-    let deadline = tokio::time::Instant::now() + PATIENCE;
+    // subject having served a FIND_NODE of the flood. Waited for up to
+    // FLOOD_PATIENCE, not PATIENCE: a result exists only once its query
+    // ENDS, and libp2p-kad ends one only when every peer it contacted
+    // has answered or met its 10 s per-peer timeout, the requests queued
+    // behind the 32-stream cap of each connection. Measured in j168 under
+    // load: the first such result arrived 8.8 to 19.7 s into the flood,
+    // and past 20 s in 6 runs of 60 while the subject was serving
+    // throughout (a counter at the driver read 170 to 260 inbound
+    // FIND_NODEs in each of those six).
+    let deadline = tokio::time::Instant::now() + FLOOD_PATIENCE;
     let mut served = 0_usize;
     while served == 0 {
         assert!(
