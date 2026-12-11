@@ -87,6 +87,17 @@ pub enum ToFacade {
         /// When the hub took it.
         asked: std::time::Instant,
     },
+    /// DEBUG BUILDS ONLY: where `identity`'s Move dialog stands, told once
+    /// per dialog and stage after the commands of the view's turn, so the
+    /// race armed from adb acts on what the dialog shows
+    /// (`crate::race_hook`; the desktop's `ToFacade::MoveRace`).
+    #[cfg(feature = "dev-stand-ins")]
+    MoveRace {
+        /// The identity whose dialog it is.
+        identity: EndpointId,
+        /// Where the dialog stands.
+        moment: Box<interweave_human_app_core::test_hooks::MoveMoment>,
+    },
 }
 
 /// What a view is sent.
@@ -959,10 +970,25 @@ impl Hub {
         match self.to_facade(ToFacade::Command { identity, command }) {
             Ok(()) => Ok(()),
             Err(ToFacade::Command { command, .. }) => Err(command),
-            Err(ToFacade::Front(_) | ToFacade::Add(_) | ToFacade::Identity { .. }) => {
-                unreachable!("handed back as it was sent")
-            }
+            Err(_) => unreachable!("handed back as it was sent"),
         }
+    }
+
+    /// DEBUG BUILDS ONLY: tell the facade where `identity`'s Move dialog
+    /// stands ([`ToFacade::MoveRace`]), in the order sent among the
+    /// commands. False when no facade takes it.
+    #[cfg(feature = "dev-stand-ins")]
+    #[must_use]
+    pub fn race_move(
+        &self,
+        identity: EndpointId,
+        moment: interweave_human_app_core::test_hooks::MoveMoment,
+    ) -> bool {
+        self.to_facade(ToFacade::MoveRace {
+            identity,
+            moment: Box::new(moment),
+        })
+        .is_ok()
     }
 
     /// Hand an add act to the facade that takes commands, in the order
@@ -1040,9 +1066,7 @@ impl Hub {
         if let Err(back) = sender.send(ToFacade::Front(to.clone())) {
             return match back.0 {
                 ToFacade::Front(to) => Err(Crossing::Front(to)),
-                ToFacade::Command { .. } | ToFacade::Add(_) | ToFacade::Identity { .. } => {
-                    unreachable!("handed back as it was sent")
-                }
+                _ => unreachable!("handed back as it was sent"),
             };
         }
         let mut slot = self.slot();
@@ -2334,6 +2358,7 @@ mod tests {
                 ToFacade::Add(_) => "add".to_owned(),
                 ToFacade::Front(_) => "front".to_owned(),
                 ToFacade::Identity { act, .. } => format!("{act:?}"),
+                ToFacade::MoveRace { .. } => "move race".to_owned(),
             });
         }
         assert_eq!(

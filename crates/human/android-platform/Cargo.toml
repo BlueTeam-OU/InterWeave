@@ -53,9 +53,16 @@ zeroize = { version = "1", default-features = false, features = ["alloc"] }
 [features]
 # The android-e2e cases' replacement of the profile (src/stand_in.rs).
 # Off by default; the app's debug build turns it on. It also turns on the
-# store's `test-hooks`, for `ServiceHost::refuse_writes_now`: a debug-APK
-# graph, which tools/checks/check_shipped_test_hooks.sh does not read.
-dev-stand-ins = ["interweave-human-store/test-hooks"]
+# store's `test-hooks`, for `ServiceHost::refuse_writes_now`, and
+# app-core's (with ui-model's and transport-client's under it), for the
+# Leave and Move races and the send hold armed from adb
+# (src/race_hook.rs): a debug-APK graph, which
+# tools/checks/check_shipped_test_hooks.sh does not read; were the
+# release graph to reach it, that check would fail it.
+dev-stand-ins = [
+    "interweave-human-store/test-hooks",
+    "interweave-human-app-core/test-hooks",
+]
 # TEST-ONLY: end the runtime from a test (ServiceHost::end_runtime_for_test),
 # through the embedded host's own hook; this crate's tests turn it on.
 test-hooks = ["interweave-transport-embedded/test-hooks"]
