@@ -22,11 +22,13 @@
 //!   ([`on_a_documentation_core_no_punch_reaches_a_nats_public_address`]).
 //! - On a routable core, NATs that keep the source port and reset an
 //!   unsolicited SYN: the punch is aimed at the mapping each NAT holds
-//!   for its peer's listener and leaves from it, and it races. A SYN
-//!   that reaches the far NAT before that NAT's own punch has left is
-//!   reset; one that arrives after crosses. The path goes direct if and
-//!   only if a SYN-ACK crossed the NATs; otherwise each NAT reset the
-//!   punch and the path stays relayed; messages flow either way
+//!   for its peer's listener and leaves from it, and it races. The punch
+//!   crosses when the two SYNs pass each other on the core; when one
+//!   arrives first, it is reset by the far NAT, the reset
+//!   takes the near NAT's mapping with it on its way back, and the
+//!   second is reset too. The path goes direct if and only if a SYN-ACK
+//!   crossed the NATs; otherwise each NAT reset the punch and the path
+//!   stays relayed; messages flow either way
 //!   ([`through_two_port_keeping_nats_that_reset_the_first_syn_decides_and_messages_flow`]).
 //! - The same NATs dropping that SYN silently instead (RFC 5382 REQ-4):
 //!   the simultaneous open completes and each session is told its peer
@@ -489,6 +491,13 @@ async fn on_a_documentation_core_no_punch_reaches_a_nats_public_address() {
     pair.stop().await;
 }
 
+/// Why `inbound >= aimed` is asserted though no daemon or NAT can break
+/// it: `aimed` is `inbound`'s match narrowed to the listener's port, later
+/// in the same chain, so it is the harness's own `inbound` rule that this
+/// checks counts -- the rule whose zero the documentation case reads.
+const INBOUND_COUNTS: &str = "the inbound counter missed SYNs the aimed counter saw: the rule \
+     the documentation case reads as zero is not counting";
+
 const KEEPS_PORT: &str =
     "through_two_port_keeping_nats_that_reset_the_first_syn_decides_and_messages_flow";
 
@@ -496,21 +505,24 @@ const KEEPS_PORT: &str =
 /// kept, an unsolicited SYN reset), on a routable core. Each end's
 /// punch leaves its NAT from its listen port, and each NAT receives the
 /// far end's SYN at the port of its own peer's listener -- aimed right.
-/// What it does with it is a race between the two SYNs. If a NAT's
-/// own punch has already left, it holds the mapping and lets the far
-/// SYN in; otherwise it answers that SYN with a reset of its own. Both
-/// outcomes happen on one host, so the case asserts what holds in
-/// either, read from the wire:
+/// What it does with it is a race between the two SYNs. When they pass
+/// each other on the core, each meets the mapping its peer's own SYN
+/// made and the simultaneous open completes. Otherwise the first to
+/// arrive is answered with the far NAT's reset, which passes back
+/// through the near NAT and leaves it no mapping, so the second is reset
+/// too. Both outcomes happen on one host, so the case asserts what holds
+/// in either, read from the wire:
 /// - the path is told direct exactly when a SYN-ACK from the far NAT
 ///   crossed;
 /// - when none did, both NATs reset the punch and the one circuit
 ///   carries both ways;
 /// - when one did, each session is told Relayed then Direct by DCUtR,
-///   and messages flow over it; nothing is asserted of resets, since one
-///   NAT may reset a SYN while the other end's finds its mapping.
-/// So a reset alone does not defeat a punch through these NATs; the
-/// reset claim is the destination-dependent case's. What a NAT that
-/// never resets does is
+///   and messages flow over it; nothing is asserted of resets, since an
+///   attempt makes more than one round and an earlier round's resets
+///   stay counted beside the round that crossed.
+/// So this case does not show that a reset defeats a punch through these
+/// NATs; the reset claim is the destination-dependent case's. What a NAT
+/// that never resets does is
 /// [`through_two_port_keeping_nats_that_drop_an_unsolicited_syn_the_punch_holds`].
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn through_two_port_keeping_nats_that_reset_the_first_syn_decides_and_messages_flow() {
@@ -536,9 +548,10 @@ async fn through_two_port_keeping_nats_that_reset_the_first_syn_decides_and_mess
         "a punch left a NAT from a port other than its peer's listener\n{logs}"
     );
     assert!(
-        both(|c| c.aimed > 0 && c.inbound >= c.aimed),
+        both(|c| c.aimed > 0),
         "a NAT's mapping for its peer's listener was not aimed at\n{logs}"
     );
+    assert!(both(|c| c.inbound >= c.aimed), "{INBOUND_COUNTS}\n{logs}");
     if crossed {
         let expected = vec![
             (PeerPath::Relayed, "route_established".to_owned()),
@@ -640,9 +653,10 @@ async fn destination_dependent_second_circuit(cooldown: Option<&str>) -> (Pair, 
         "no punch left, or one left from its peer's listen port\n{logs}"
     );
     assert!(
-        both(|c| c.aimed > 0 && c.inbound >= c.aimed && c.resets > 0 && c.answered == 0),
+        both(|c| c.aimed > 0 && c.resets > 0 && c.answered == 0),
         "a punch was not aimed at the port the far end was told, not reset, or answered\n{logs}"
     );
+    assert!(both(|c| c.inbound >= c.aimed), "{INBOUND_COUNTS}\n{logs}");
     assert!(!pair.went_direct(), "the path went direct\n{logs}");
     pair.exchange(false, "b to a").await;
 
