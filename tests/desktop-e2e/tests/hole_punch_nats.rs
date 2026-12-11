@@ -740,8 +740,6 @@ async fn destination_dependent_second_circuit(case: &str, cooldown: Option<&str>
 
     // The first circuit ends at the relay's limit; A's next send opens
     // the second.
-    let first = (netns::punches(Net::NatA), netns::punches(Net::NatB));
-    pair.mark();
     let deadline = tokio::time::Instant::now() + CIRCUIT + PATIENCE;
     while pair.relay.relay().seen_now().closed.is_empty() {
         assert!(
@@ -752,6 +750,10 @@ async fn destination_dependent_second_circuit(case: &str, cooldown: Option<&str>
         pair.drain().await;
         tokio::time::sleep(Duration::from_millis(200)).await;
     }
+    // Counted from here, not from before the wait: a punch SYN of the
+    // first attempt's that left during it is not the second circuit's.
+    let first = (netns::punches(Net::NatA), netns::punches(Net::NatB));
+    pair.mark();
     pair.exchange(true, "a to b over the second circuit").await;
     assert_eq!(pair.circuits(), 2, "a second circuit\n{}", pair.logs());
     let reported = pair.watch(PUNCH_WATCH).await;

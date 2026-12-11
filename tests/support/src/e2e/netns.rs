@@ -840,8 +840,9 @@ fn inside(network: &str, pivoted: &str, test: &str, deadline: Duration) -> bool 
          --- stderr ---\n{stderr}",
         output.status
     );
-    // What the inner copy reported of itself (`report`), passed up so the
-    // outer test's own output -- the one a runner shows -- carries it.
+    // What the inner copy reported of itself (`report`), passed up into
+    // the outer test's own output, which a runner shows for a passing test
+    // where it is told to (nextest's `success-output`).
     // libtest writes `test <name> ... ` before the test's own output on
     // the same line, so a report is found where it starts, not at a line's.
     for line in stdout
