@@ -7011,7 +7011,8 @@ is brought with. The requirements are SPIKE-003's expected evidence
 
 - *Held by a test on `main`, no gap named.* The marks are the
   census's; the cases beside them were found by name at eb3a5f5fa by
-  the review of this note, read and not run.
+  the reviewer that judged this note's first review for architect-cto,
+  read and not run.
   - The namespace from `network_id`:
     `the_namespace_matches_every_frozen_vector`,
     `two_network_ids_never_mix`.
@@ -7026,12 +7027,6 @@ is brought with. The requirements are SPIKE-003's expected evidence
   - Observations superseded:
     `a_fresh_capability_observation_supersedes_the_earlier_one`,
     `a_peer_that_stops_advertising_the_server_protocol_loses_its_seat`.
-    That an observation grants no trust has near cases only
-    (`an_identify_leaves_one_server_observation_for_a_trusted_peer`,
-    where a stranger's Identify leaves nothing, and the untrusted
-    conjunct of `each_targeted_conjunct_refuses_alone`): no case was
-    found that gives an untrusted peer server evidence and reads that
-    it stays unadmitted.
   - Record writes stored nowhere:
     `a_trusted_routers_record_and_provider_writes_are_counted_and_stored_nowhere`,
     `inbound_record_writes_are_counted_never_stored`.
@@ -7045,6 +7040,13 @@ is brought with. The requirements are SPIKE-003's expected evidence
     `a_default_breaks_a_cross_field_limit_as_surely_as_a_written_value`,
     `the_results_to_bucket_cross_field_rule_is_enforced`.
 - *Held, with a stated limit:*
+  - An observation granting no trust, which the census marked held
+    with no gap: near cases only
+    (`an_identify_leaves_one_server_observation_for_a_trusted_peer`,
+    where a stranger's Identify leaves nothing, and the untrusted
+    conjunct of `each_targeted_conjunct_refuses_alone`). No case was
+    found that gives an untrusted peer server evidence and reads that
+    it stays unadmitted.
   - `enabled: false`: `a_disabled_profile_answers_no_kademlia_command`
     and `a_disabled_profile_advertises_no_dht_protocol`; dial silence
     is not asserted.
