@@ -90,9 +90,10 @@ const fn waiting(status: &OutboundStatus) -> Option<(bool, Option<Problem>)> {
 /// `channel` is whether the message is a post to a channel, which has
 /// no peer to name (message-swipe design section 9, "A waiting post"):
 /// its texts say "the network" and "the channel". A post handed the
-/// no-path or no-route problem, which only a direct send produces,
-/// reads as its wait with no problem. A direct conversation keeps the
-/// texts that name the peer.
+/// no-path or no-route problem reads as its wait with no problem. A
+/// direct conversation keeps the texts that name the peer
+/// (`a_channel_post_reads_the_channel_form_of_each_wait_and_never_a_peer`,
+/// `a_direct_conversation_keeps_the_peer_texts_for_the_same_ten_pairs`).
 #[must_use]
 pub fn waiting_text(
     status: &OutboundStatus,

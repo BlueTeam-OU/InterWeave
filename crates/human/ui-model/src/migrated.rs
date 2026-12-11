@@ -22,8 +22,10 @@ pub struct MigratedCounts {
     /// Pending messages never attempted: not sent.
     pub not_sent: u64,
     /// Pending messages attempted before the update: they may have been
-    /// sent, and are never said as not sent. Direct and channel posts
-    /// both count here, so no text names a peer or a channel.
+    /// sent, and are never said as not sent
+    /// (`never_attempted_says_not_sent_and_attempted_never_does`). Direct
+    /// and channel posts both count here, so no text names a peer or a
+    /// channel (`the_may_have_reached_line_names_neither_a_peer_nor_a_channel`).
     pub may_have_reached: u64,
     /// Unread contact card proposals.
     pub cards: u64,

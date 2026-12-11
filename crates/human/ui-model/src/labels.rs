@@ -2034,8 +2034,10 @@ ui_texts! {
     MigratedNotSentOne => "{n} message you were sending was not sent. InterWeave will not send it.",
     /// The same, `{n}` other than 1.
     MigratedNotSent => "{n} messages you were sending were not sent. InterWeave will not send them.",
-    /// A pending row attempted before the update: may have reached the
-    /// peer, never said as not sent.
+    /// A pending row attempted before the update: may have been sent, and
+    /// names neither a peer nor a channel, since direct and channel posts
+    /// both count (`migrated::tests::the_may_have_reached_line_names_neither_a_peer_nor_a_channel`);
+    /// never said as not sent (`never_attempted_says_not_sent_and_attempted_never_does`).
     MigratedMayHaveReachedOne => "{n} message you were sending may have been sent before the update. InterWeave will not send it again.",
     /// The same, `{n}` other than 1.
     MigratedMayHaveReached => "{n} messages you were sending may have been sent before the update. InterWeave will not send them again.",
