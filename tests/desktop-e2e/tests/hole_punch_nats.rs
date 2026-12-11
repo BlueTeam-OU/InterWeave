@@ -8,7 +8,8 @@
 //! A daemon tells its client that an attempt is in flight
 //! (`hole_punch_inflight` in its connectivity summary) and, should a
 //! punch hold, that the peer's path moved (`PeerPathChanged`, reason
-//! `dcutr`); never how an attempt ended or that a peer is cooling down.
+//! `dcutr`); not how an attempt ended or that a peer is cooling down,
+//! for which its connectivity summary has no field.
 //! And the in-flight count is a sample: `ServerState` is coalesced, so an
 //! attempt a NAT resets within milliseconds can come and go between two
 //! reads. So each case reads the punch on the wire, from counters in each
@@ -38,7 +39,8 @@
 //!
 //! What these do NOT prove, by name: a punch through NATs that drop an
 //! unsolicited SYN and map by destination, or through a NAT of any kind
-//! but nft's on one Linux kernel; QUIC; a second host, and with it real
+//! but nft's on one Linux kernel; QUIC, which the daemon does not build
+//! (its one transport is TCP); a second host, and with it real
 //! latency, loss and a NAT's mapping timeouts; the attempt's outcome as
 //! the runtime labels it (`dcutr_attempts_total`), which a daemon does
 //! not report.
@@ -82,6 +84,14 @@ const HORIZON: Duration = Duration::from_millis(netns::ATTEMPT_HORIZON_MS);
 /// would then test nothing; and, in the control, long enough for a 30 s
 /// cooldown after that end to pass.
 const CIRCUIT: Duration = Duration::from_secs(150);
+
+/// How long a case that waits for a second circuit may run before its
+/// inner copy is killed. Every wait run to its deadline -- PATIENCE for
+/// each start step and each half of each of the three exchanges, the
+/// horizon plus PATIENCE for the first attempt, the circuit plus PATIENCE
+/// for its end, the watch -- sums to about 650 s, past the harness's
+/// default of 600 s, which is sized for a hang.
+const SECOND_CIRCUIT_BUDGET: Duration = Duration::from_secs(900);
 
 /// How long a case watches a new relayed connection for a punch: the
 /// attempt begins at the connection's establishment (`DCUTR.md` §3),
@@ -430,10 +440,12 @@ async fn on_a_documentation_core_no_punch_reaches_a_nats_public_address() {
         both(|c| c.inbound == 0 && c.outbound == 0),
         "a punch reached a NAT's public address\n{logs}"
     );
-    // The control beside the two zeros: each NAT's counters saw SYNs from
-    // the far side, to its peer's private address -- the attempt's, and
-    // the daemons' own redials -- so the zeros are not a table that
-    // counts nothing.
+    // The control beside the two zeros: each NAT's prerouting chain, where
+    // `inbound` is counted, saw SYNs from the far side to its peer's
+    // private address -- the attempt's, and the daemons' own redials -- so
+    // that chain is installed and counting. That `inbound` and `outbound`
+    // themselves count a punch is shown by the routable cases, which
+    // assert both above zero on the same table.
     assert!(
         both(|c| c.to_private > 0),
         "no SYN from the far side reached a NAT's counters\n{logs}"
@@ -483,7 +495,7 @@ async fn through_two_port_keeping_nats_the_punch_is_reset_and_the_relay_carries_
         "a punch left a NAT from a port other than its peer's listener\n{logs}"
     );
     assert!(
-        both(|c| c.aimed > 0 && c.resets > 0 && c.answered == 0),
+        both(|c| c.aimed > 0 && c.inbound >= c.aimed && c.resets > 0 && c.answered == 0),
         "a NAT's mapping was not aimed at, or it did not reset the punch\n{logs}"
     );
     assert!(!pair.went_direct(), "the path went direct\n{logs}");
@@ -583,7 +595,7 @@ async fn destination_dependent_second_circuit(cooldown: Option<&str>) -> (Pair, 
         "no punch left, or one left from its peer's listen port\n{logs}"
     );
     assert!(
-        both(|c| c.aimed > 0 && c.resets > 0 && c.answered == 0),
+        both(|c| c.aimed > 0 && c.inbound >= c.aimed && c.resets > 0 && c.answered == 0),
         "a punch was not aimed at the port the far end was told, not reset, or answered\n{logs}"
     );
     assert!(!pair.went_direct(), "the path went direct\n{logs}");
@@ -636,11 +648,12 @@ const DEPENDS: &str =
 /// ways.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn through_two_destination_dependent_nats_the_punch_fails_and_the_peer_cools_down() {
-    if !netns::in_nats(
+    if !netns::in_nats_within(
         DEPENDS,
         PublicSide::Routable,
         Mapping::DependsOnDestination,
         Unsolicited::Reset,
+        SECOND_CIRCUIT_BUDGET,
     ) {
         return;
     }
@@ -663,11 +676,12 @@ const SHORT_COOLDOWN: &str =
 /// connection being one that never would.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn through_two_destination_dependent_nats_a_short_cooldown_lets_the_next_circuit_punch() {
-    if !netns::in_nats(
+    if !netns::in_nats_within(
         SHORT_COOLDOWN,
         PublicSide::Routable,
         Mapping::DependsOnDestination,
         Unsolicited::Reset,
+        SECOND_CIRCUIT_BUDGET,
     ) {
         return;
     }
