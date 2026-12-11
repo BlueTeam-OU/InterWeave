@@ -9,7 +9,7 @@ Transport v2 incorporates network-addressable local endpoints from ADR-0030. The
 ```text
 TransportIdentity = opaque stable string
 PeerAddressHint   = opaque backend-neutral diagnostics only (not required by consumers)
-EndpointId        = ASCII routing identifier, 1..64 bytes
+EndpointId        = derived key name, 52 ASCII characters (see EndpointId below)
 EndpointAddress   = (TransportIdentity, EndpointId)
 ChannelId         = ASCII identifier, 1..128 bytes
 MessageId         = opaque exactly-128-bit identifier, printable form
