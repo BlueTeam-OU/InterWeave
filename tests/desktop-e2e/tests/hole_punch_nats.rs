@@ -1,0 +1,584 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Andrea Benetton
+//! A hole punch between two shipped daemons, each behind its own NAT
+//! (SECURITY-MATRIX C-05; `interweave_test_support::e2e::netns`), DCUtR
+//! on at both ends as the shipped desktop example has it. What the tree
+//! does is the finding; no NAT here is tuned until a punch passes.
+//!
+//! A daemon tells its client that an attempt is in flight
+//! (`hole_punch_inflight` in its connectivity summary) and, should a
+//! punch hold, that the peer's path moved (`PeerPathChanged`, reason
+//! `dcutr`); never how an attempt ended or that a peer is cooling down.
+//! And the in-flight count is a sample: `ServerState` is coalesced, so an
+//! attempt a NAT resets within milliseconds can come and go between two
+//! reads. So each case reads the punch on the wire, from counters in each
+//! NAT ([`netns::watch_punches`]): where the SYNs were aimed, the port
+//! they left from, what answered them.
+//!
+//! - On the harness's own core, a documentation range, the boundary
+//!   withholds every observation of a NAT's public address (ADR-0052),
+//!   so no punch reaches a NAT's public side at all
+//!   ([`on_a_documentation_core_no_punch_reaches_a_nats_public_address`]).
+//! - On a routable core, NATs that keep the source port: the punch is
+//!   aimed at the mapping each NAT holds for its peer's listener and
+//!   leaves from it, and each NAT resets the far end's SYN; the path
+//!   stays relayed and carries messages
+//!   ([`through_two_port_keeping_nats_the_punch_is_reset_and_the_relay_carries_on`]).
+//! - NATs whose mapping depends on the destination: no punch leaves from
+//!   the port the far end was told, so each NAT resets the SYN aimed at
+//!   it, the attempt fails, and a new relayed
+//!   connection within the cooldown starts no punch while one after it
+//!   does ([`through_two_destination_dependent_nats_the_punch_fails_and_the_peer_cools_down`],
+//!   its control
+//!   [`through_two_destination_dependent_nats_a_short_cooldown_lets_the_next_circuit_punch`]).
+//!
+//! What these do NOT prove, by name: a NAT that drops an unsolicited SYN
+//! silently (RFC 5382 REQ-4) rather than resetting it, under which a
+//! punch through port-keeping NATs could hold; the punch's success
+//! anywhere outside `tests/connectivity/tests/dcutr.rs`'s one host with
+//! no NAT; QUIC; a second host; the attempt's outcome as the runtime
+//! labels it (`dcutr_attempts_total`), which a daemon does not report.
+
+#![cfg(target_os = "linux")]
+#![allow(clippy::expect_used, clippy::panic)]
+
+use std::time::Duration;
+
+use interweave_ipc_client::IpcSession;
+use interweave_local_client_api::{
+    DataSessionBinding as _, DataSessionPort as _, LocalSessionEvent, SessionEvent,
+};
+use interweave_transport_api::{
+    DirectDestination, MediaType, MessageId, Payload, PeerPath, TransportIdentity,
+};
+
+mod common;
+
+use common::netns::{self, Mapping, Net, NetRelay, PublicSide, PunchCounts, RelaySettings};
+use common::{Daemon, Home, PATIENCE, free_port, human, lease_request, relayed_example};
+
+/// The shipped example's DCUtR block, which a case may give a cooldown.
+const DCUTR: &str = "dcutr: { enabled: true }";
+
+/// How long a punched direct connection must hold before it is the
+/// peer's path (`direct_stability_period`'s default), and so how long a
+/// case waits past an attempt's end before it reads "still relayed".
+const STABILITY: Duration = Duration::from_secs(10);
+
+/// The attempt horizon (`DCUTR.md` §3's note): the responding end is
+/// told nothing of a failed punch, so its attempt can stay in flight
+/// this long after the relayed connection came up.
+const HORIZON: Duration = Duration::from_millis(netns::ATTEMPT_HORIZON_MS);
+
+/// How long a circuit lives where a case needs a second one: past the
+/// first attempt's horizon with room to read it ended, since an attempt
+/// the relayed close ends earns no cooldown (`DCUTR.md` §7) and the case
+/// would then test nothing; and, in the control, long enough for a 30 s
+/// cooldown after that end to pass.
+const CIRCUIT: Duration = Duration::from_secs(150);
+
+/// How long a case watches a new relayed connection for a punch: the
+/// attempt begins at the connection's establishment (`DCUTR.md` §3),
+/// and the first punch SYN left within a second of it in every run.
+const PUNCH_WATCH: Duration = Duration::from_secs(15);
+
+fn payload(text: &str) -> Payload {
+    Payload::at_ceiling(
+        Some(MediaType::parse("text/plain").expect("a media type")),
+        text.as_bytes().to_vec(),
+    )
+    .expect("a payload")
+}
+
+fn pid(p: &TransportIdentity) -> libp2p::PeerId {
+    p.as_str().parse().expect("a peer id")
+}
+
+/// What one session has been told, drained as it comes.
+#[derive(Default)]
+struct Told {
+    /// Direct messages, as (source, text).
+    messages: Vec<(TransportIdentity, String)>,
+    /// Every path the session was told a peer is on, in order.
+    paths: Vec<(PeerPath, String)>,
+    /// The last `hole_punch_inflight` its daemon reported.
+    inflight: u16,
+    /// Whether it has reported one in flight since [`Told::mark`].
+    punched_since_mark: bool,
+}
+
+impl Told {
+    fn mark(&mut self) {
+        self.punched_since_mark = self.inflight > 0;
+    }
+}
+
+/// The two daemons behind their NATs, the relay between them, and a
+/// session on each.
+struct Pair {
+    a_peer: TransportIdentity,
+    b_peer: TransportIdentity,
+    a_daemon: Daemon,
+    b_daemon: Daemon,
+    a_session: IpcSession,
+    b_session: IpcSession,
+    relay: NetRelay,
+    a_told: Told,
+    b_told: Told,
+    sent: u8,
+    // Kept for the daemons' lifetime: their profiles and sockets.
+    _homes: (Home, Home),
+}
+
+impl Pair {
+    /// Start the pair on `public`'s core (the NATs' mapping is the entry
+    /// point's, [`netns::in_nats`]), a cooldown of `cooldown` when given (the profile's default
+    /// otherwise), circuits ending after `circuit` when given. A holds
+    /// the circuit to B as its one route, so A's sends open every
+    /// circuit and B is the end that receives it, and so the one that
+    /// starts each attempt (`DCUTR.md` §3). Both NATs' punch watches are
+    /// installed before either daemon starts.
+    async fn start(public: PublicSide, cooldown: Option<&str>, circuit: Option<Duration>) -> Self {
+        let (a, b) = (Home::new("human-desktop"), Home::new("human-desktop"));
+        let (a_peer, b_peer) = (a.write_key(), b.write_key());
+        let mut settings = RelaySettings::default();
+        if let Some(circuit) = circuit {
+            settings.max_circuit_duration_ms =
+                u64::try_from(circuit.as_millis()).expect("a short circuit");
+        }
+        let relay = NetRelay::start_with(&[&a_peer, &b_peer], public, settings);
+        let a_port = netns::in_net(Net::A, || free_port(netns::A));
+        let b_port = netns::in_net(Net::B, || free_port(netns::B));
+        netns::watch_punches(Net::NatA, public, a_port);
+        netns::watch_punches(Net::NatB, public, b_port);
+        let a_listen = format!("/ip4/{}/tcp/{a_port}", netns::A);
+        let b_listen = format!("/ip4/{}/tcp/{b_port}", netns::B);
+        let with_cooldown = |yaml: String| -> String {
+            let Some(cooldown) = cooldown else {
+                return yaml;
+            };
+            assert_eq!(yaml.matches(DCUTR).count(), 1, "the example says {DCUTR}");
+            yaml.replace(
+                DCUTR,
+                &format!("dcutr: {{ enabled: true, retry_cooldown: \"{cooldown}\" }}"),
+            )
+        };
+        b.write_config(&with_cooldown(relayed_example(
+            &[&a_peer],
+            &b_listen,
+            relay.relay(),
+            None,
+        )));
+        a.write_config(&with_cooldown(relayed_example(
+            &[&b_peer],
+            &a_listen,
+            relay.relay(),
+            Some(&relay.relay().circuit_to(&b_peer)),
+        )));
+        let mut b_daemon = b.start_in(Net::B, &[]);
+        b_daemon.serving(&b).await;
+        let deadline = tokio::time::Instant::now() + PATIENCE;
+        while !relay
+            .relay()
+            .seen()
+            .await
+            .reservations
+            .contains(&pid(&b_peer))
+        {
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "B never reserved on the relay:\n{}",
+                b_daemon.log()
+            );
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        let mut a_daemon = a.start_in(Net::A, &[]);
+        a_daemon.serving(&a).await;
+        let a_session = a.binding().open(lease_request()).await.expect("A leases");
+        let b_session = b.binding().open(lease_request()).await.expect("B leases");
+        Self {
+            a_peer,
+            b_peer,
+            a_daemon,
+            b_daemon,
+            a_session,
+            b_session,
+            relay,
+            a_told: Told::default(),
+            b_told: Told::default(),
+            sent: 0,
+            _homes: (a, b),
+        }
+    }
+
+    fn logs(&self) -> String {
+        format!(
+            "A:\n{}\nB:\n{}\nthe relay: {:?}\nNAT-A: {:?}\nNAT-B: {:?}",
+            self.a_daemon.log(),
+            self.b_daemon.log(),
+            self.relay.relay().seen_now(),
+            netns::punches(Net::NatA),
+            netns::punches(Net::NatB),
+        )
+    }
+
+    /// Take what both sessions have been told.
+    async fn drain(&mut self) {
+        for (session, told) in [
+            (&self.a_session, &mut self.a_told),
+            (&self.b_session, &mut self.b_told),
+        ] {
+            for event in session.events(64).await.expect("events") {
+                match event {
+                    SessionEvent::Direct(m) => told.messages.push((
+                        m.source_peer.clone(),
+                        String::from_utf8_lossy(m.payload.bytes()).into_owned(),
+                    )),
+                    SessionEvent::Local(LocalSessionEvent::PeerPathChanged {
+                        current,
+                        reason_class,
+                        ..
+                    }) => told.paths.push((current, reason_class)),
+                    SessionEvent::Local(LocalSessionEvent::ServerState {
+                        connectivity: Some(c),
+                        ..
+                    }) => {
+                        told.inflight = c.hole_punch_inflight;
+                        told.punched_since_mark |= c.hole_punch_inflight > 0;
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+
+    /// Send `text` from A to B (or B to A), resending until a route
+    /// exists, and wait for it to land: what proves a path carries.
+    async fn exchange(&mut self, from_a: bool, text: &str) {
+        self.sent += 1;
+        let (session, to) = if from_a {
+            (&self.a_session, self.b_peer.clone())
+        } else {
+            (&self.b_session, self.a_peer.clone())
+        };
+        let deadline = tokio::time::Instant::now() + PATIENCE;
+        loop {
+            let sent = session
+                .send_direct(
+                    DirectDestination {
+                        peer: to.clone(),
+                        endpoint: Some(human()),
+                    },
+                    MessageId::from_bytes([self.sent; 16]),
+                    payload(text),
+                )
+                .await;
+            if sent.is_ok() {
+                break;
+            }
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "no route for {text:?}: {sent:?}\n{}",
+                self.logs()
+            );
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
+        let source = if from_a {
+            self.a_peer.clone()
+        } else {
+            self.b_peer.clone()
+        };
+        let deadline = tokio::time::Instant::now() + PATIENCE;
+        loop {
+            self.drain().await;
+            let told = if from_a { &self.b_told } else { &self.a_told };
+            if told.messages.iter().any(|(s, t)| *s == source && t == text) {
+                return;
+            }
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "{text:?} never arrived\n{}",
+                self.logs()
+            );
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }
+
+    /// Wait for a daemon to have reported the first attempt in flight and
+    /// then for none to be in flight at both ends. Only a daemon can say
+    /// the attempt ENDED, so its report is what begins the wait too: a
+    /// count of zero read before any report is no end. The report is a
+    /// sample (`ServerState` is coalesced, a newer one replacing one not
+    /// yet read), and a first attempt lasts seconds -- its SYNs to the
+    /// private listen addresses wait out their timeouts -- so it is seen;
+    /// one that is not fails the case here rather than passing it.
+    async fn attempt_ended(&mut self) {
+        let deadline = tokio::time::Instant::now() + HORIZON + PATIENCE;
+        loop {
+            self.drain().await;
+            let begun = self.a_told.punched_since_mark || self.b_told.punched_since_mark;
+            if begun && self.a_told.inflight == 0 && self.b_told.inflight == 0 {
+                return;
+            }
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "no attempt began and ended (begun: {begun})\n{}",
+                self.logs()
+            );
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    }
+
+    /// Start a window in which [`Pair::watch`] reads whether either end
+    /// reported an attempt in flight.
+    fn mark(&mut self) {
+        self.a_told.mark();
+        self.b_told.mark();
+    }
+
+    /// Wait `period`, draining, and return whether either end reported
+    /// an attempt in flight since the last [`Pair::mark`].
+    async fn watch(&mut self, period: Duration) -> bool {
+        let until = tokio::time::Instant::now() + period;
+        while tokio::time::Instant::now() < until {
+            self.drain().await;
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        self.a_told.punched_since_mark || self.b_told.punched_since_mark
+    }
+
+    /// The circuits the relay has accepted from A to B.
+    fn circuits(&self) -> usize {
+        let (a, b) = (pid(&self.a_peer), pid(&self.b_peer));
+        self.relay
+            .relay()
+            .seen_now()
+            .circuits
+            .iter()
+            .filter(|c| **c == (a, b))
+            .count()
+    }
+
+    /// Every path either session was told of; none `Direct` is the
+    /// "still relayed" the cases read.
+    fn went_direct(&self) -> bool {
+        self.a_told
+            .paths
+            .iter()
+            .chain(&self.b_told.paths)
+            .any(|(p, _)| *p == PeerPath::Direct)
+    }
+
+    async fn stop(mut self) {
+        drop((self.a_session, self.b_session));
+        let a_stopped = self.a_daemon.terminate().await.success();
+        let b_stopped = self.b_daemon.terminate().await.success();
+        assert!(
+            a_stopped && b_stopped,
+            "A:\n{}\nB:\n{}",
+            self.a_daemon.log(),
+            self.b_daemon.log()
+        );
+    }
+}
+
+fn both(f: impl Fn(PunchCounts) -> bool) -> bool {
+    f(netns::punches(Net::NatA)) && f(netns::punches(Net::NatB))
+}
+
+const DOCUMENTATION: &str = "on_a_documentation_core_no_punch_reaches_a_nats_public_address";
+
+/// The harness's own numbering (`in_second_network`, which every other
+/// C-05 case runs on): the core is `203.0.113.0/24`, which the punch
+/// boundary refuses as special-use, so a peer's observation of a NAT's
+/// public address is withheld and an attempt dials the private listen
+/// addresses alone. An attempt runs and ends; no SYN reaches either
+/// NAT's public address; the path stays relayed and carries both ways.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn on_a_documentation_core_no_punch_reaches_a_nats_public_address() {
+    if !netns::in_nats(DOCUMENTATION, PublicSide::Documentation, Mapping::KeepsPort) {
+        return;
+    }
+    let mut pair = Pair::start(PublicSide::Documentation, None, None).await;
+    pair.exchange(true, "a to b").await;
+    pair.attempt_ended().await;
+    pair.watch(STABILITY).await;
+    let logs = pair.logs();
+    assert!(
+        both(|c| c.inbound == 0 && c.outbound == 0),
+        "a punch reached a NAT's public address\n{logs}"
+    );
+    // The control beside the two zeros: each NAT's counters saw SYNs from
+    // the far side, to its peer's private address -- the attempt's, and
+    // the daemons' own redials -- so the zeros are not a table that
+    // counts nothing.
+    assert!(
+        both(|c| c.to_private > 0),
+        "no SYN from the far side reached a NAT's counters\n{logs}"
+    );
+    assert!(!pair.went_direct(), "the path went direct\n{logs}");
+    pair.exchange(false, "b to a").await;
+    pair.exchange(true, "a to b again").await;
+    assert_eq!(
+        pair.circuits(),
+        1,
+        "one circuit carried it all\n{}",
+        pair.logs()
+    );
+    pair.stop().await;
+}
+
+const KEEPS_PORT: &str =
+    "through_two_port_keeping_nats_the_punch_is_reset_and_the_relay_carries_on";
+
+/// The NATs as the harness builds them (`masquerade`, the source port
+/// kept), on a routable core: the case the request names. Each end's
+/// punch leaves its NAT from its listen port, and each NAT receives the
+/// far end's SYN at the port of its own peer's listener -- aimed right
+/// -- and answers it with a reset of its own, no SYN-ACK coming back to
+/// either: the TCP simultaneous open dies at the first NAT it reaches.
+/// The attempt ends, the path stays relayed past the stability interval,
+/// and the circuit carries both ways.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn through_two_port_keeping_nats_the_punch_is_reset_and_the_relay_carries_on() {
+    if !netns::in_nats(KEEPS_PORT, PublicSide::Routable, Mapping::KeepsPort) {
+        return;
+    }
+    let mut pair = Pair::start(PublicSide::Routable, None, None).await;
+    pair.exchange(true, "a to b").await;
+    pair.attempt_ended().await;
+    pair.watch(STABILITY).await;
+    let logs = pair.logs();
+    assert!(
+        both(|c| c.outbound > 0 && c.outbound == c.outbound_keeping_port),
+        "a punch left a NAT from a port other than its peer's listener\n{logs}"
+    );
+    assert!(
+        both(|c| c.aimed > 0 && c.resets > 0 && c.answered == 0),
+        "a NAT's mapping was not aimed at, or it did not reset the punch\n{logs}"
+    );
+    assert!(!pair.went_direct(), "the path went direct\n{logs}");
+    pair.exchange(false, "b to a").await;
+    pair.exchange(true, "a to b again").await;
+    assert_eq!(
+        pair.circuits(),
+        1,
+        "one circuit carried it all\n{}",
+        pair.logs()
+    );
+    pair.stop().await;
+}
+
+/// The destination-dependent case up to its second circuit: the first
+/// attempt fails, each end told the other's listen port on its NAT's
+/// public address (the observed address translated to the listener) while
+/// its own punch leaves from another port, so every SYN meets a NAT with
+/// no mapping for it and is reset; the first circuit outlives the attempt,
+/// and a new circuit is made once the first ends. Returns whether that
+/// new relayed connection started a punch, read on the wire, and checks
+/// that it carries both ways and that no daemon reported an attempt the
+/// wire did not see.
+async fn destination_dependent_second_circuit(cooldown: Option<&str>) -> (Pair, bool) {
+    let mut pair = Pair::start(PublicSide::Routable, cooldown, Some(CIRCUIT)).await;
+    pair.exchange(true, "a to b").await;
+    pair.attempt_ended().await;
+    let logs = pair.logs();
+    assert!(
+        pair.relay.relay().seen_now().closed.is_empty(),
+        "the first circuit closed before its attempt ended, which earns no cooldown\n{logs}"
+    );
+    assert!(
+        both(|c| c.outbound > 0 && c.outbound_keeping_port == 0),
+        "no punch left, or one left from its peer's listen port\n{logs}"
+    );
+    assert!(
+        both(|c| c.aimed > 0 && c.resets > 0 && c.answered == 0),
+        "a punch was not aimed at the port the far end was told, not reset, or answered\n{logs}"
+    );
+    assert!(!pair.went_direct(), "the path went direct\n{logs}");
+    pair.exchange(false, "b to a").await;
+
+    // The first circuit ends at the relay's limit; A's next send opens
+    // the second.
+    let first = (netns::punches(Net::NatA), netns::punches(Net::NatB));
+    pair.mark();
+    let deadline = tokio::time::Instant::now() + CIRCUIT + PATIENCE;
+    while pair.relay.relay().seen_now().closed.is_empty() {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "the first circuit never ended\n{}",
+            pair.logs()
+        );
+        pair.drain().await;
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    pair.exchange(true, "a to b over the second circuit").await;
+    assert_eq!(pair.circuits(), 2, "a second circuit\n{}", pair.logs());
+    let reported = pair.watch(PUNCH_WATCH).await;
+    let now = (netns::punches(Net::NatA), netns::punches(Net::NatB));
+    let on_the_wire = now.0.outbound > first.0.outbound || now.1.outbound > first.1.outbound;
+    // The wire is the oracle: a daemon's report is a coalesced sample
+    // (`Pair::attempt_ended`), so a reset punch may come and go unseen,
+    // but a reported attempt with no punch on the wire would be one the
+    // boundary or the cooldown refused, which neither case expects.
+    assert!(
+        !reported || on_the_wire,
+        "a daemon reported an attempt on the second circuit and no punch left\n{}",
+        pair.logs()
+    );
+    pair.exchange(false, "b to a over the second circuit").await;
+    assert!(!pair.went_direct(), "the path went direct\n{}", pair.logs());
+    (pair, on_the_wire)
+}
+
+const DEPENDS: &str =
+    "through_two_destination_dependent_nats_the_punch_fails_and_the_peer_cools_down";
+
+/// NATs whose mapping depends on the destination (`masquerade
+/// fully-random`): every punch leaves its NAT from a port other than the
+/// one the far end was told, so the far end's SYN, aimed at the told
+/// port, finds no mapping there and is reset, and none is answered; the
+/// attempt ends and the path stays relayed. The peer then
+/// cools down: the relay ends the circuit, A's next send makes a new
+/// relayed connection inside the default cooldown (5 min), and it starts
+/// no punch -- no punch SYN leaves either NAT -- while it carries both
+/// ways.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn through_two_destination_dependent_nats_the_punch_fails_and_the_peer_cools_down() {
+    if !netns::in_nats(DEPENDS, PublicSide::Routable, Mapping::DependsOnDestination) {
+        return;
+    }
+    let (pair, punched_again) = destination_dependent_second_circuit(None).await;
+    assert!(
+        !punched_again,
+        "a new relayed connection inside the cooldown punched\n{}",
+        pair.logs()
+    );
+    pair.stop().await;
+}
+
+const SHORT_COOLDOWN: &str =
+    "through_two_destination_dependent_nats_a_short_cooldown_lets_the_next_circuit_punch";
+
+/// The control for the cooldown: the same, with the shortest cooldown a
+/// profile may set (30 s), over by the time the second circuit is made.
+/// That relayed connection DOES punch, so what kept the other case's
+/// second connection from punching was the cooldown, not the second
+/// connection being one that never would.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn through_two_destination_dependent_nats_a_short_cooldown_lets_the_next_circuit_punch() {
+    if !netns::in_nats(
+        SHORT_COOLDOWN,
+        PublicSide::Routable,
+        Mapping::DependsOnDestination,
+    ) {
+        return;
+    }
+    let (pair, punched_again) = destination_dependent_second_circuit(Some("30s")).await;
+    assert!(
+        punched_again,
+        "a new relayed connection after a 30 s cooldown did not punch\n{}",
+        pair.logs()
+    );
+    pair.stop().await;
+}
