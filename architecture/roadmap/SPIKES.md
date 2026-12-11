@@ -1197,7 +1197,7 @@ Instrument the Swarm / behaviour boundary so Kademlia-originated `ToSwarm::Dial`
 - consecutive no-new-peer exploration rounds back off as designed and resume after topology/trust/capability change;
 - targeted PeerId lookup is scheduled only with fresh advisory evidence that the target previously advertised the exact project Kademlia **server** protocol; it can recover missing addresses where the DHT knows the target, while client-mode nodes are not misrepresented as generally discoverable;
 - cached positive/negative Kademlia protocol observations are superseded by fresh Identify evidence and never grant trust;
-- `Snapshot` command/response returns the specified bounded driver state;
+- `Snapshot` command/response returns the specified bounded driver state (the spike met this in its harness, K15 of `spikes/spike-003/README.md`, whose text and harness describe the command as it was then specified. Changed 2026-12-11, ADR-0009 A 2026-12-11: the port command is withdrawn, and what production owes in its place is the same seven fields as a Kademlia block of the runtime's status read, which was owed and not built when this pointer was written);
 - server-mode reachability consumes the mandatory normalized Phase-9 evidence: AutoNAT-verified direct or active relay reservation as strong evidence; configured/Identify hints remain weak;
 - record filtering/equivalent prevents value/provider inserts from becoming stored application state;
 - disjoint query paths and multi-seed topologies measurably reduce single-path capture, without claiming Byzantine resistance;

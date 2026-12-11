@@ -6741,7 +6741,14 @@ causes, the valid broadcast flood, and the rest the matrix words. One
 item of test reliability is not a row: the one-off failure of
 `hostile_routers_seat_no_stranger_and_their_poison_costs_its_address`
 under a full workspace run (p2p-network-dev-01's j130), with no record
-of a recurrence in the tree.
+of a recurrence in the tree. (A 2026-12-11: it recurred when run under
+load, 5 of 30 on `main` at b08942eac, from two causes in the test and
+none in the product: its probe of the poisoned address could read
+`PeerBackoff` where the quarantine had landed, and its flood check
+waited 20 s for a result libp2p-kad delivers after its own 10 s
+timeouts. Fixed with #886 (6a7af9a5f, a63113a89, f215529be), then 60
+of 60 at six copies at a time; one failure at seating in a later 60
+is left as it is. p2p-network-dev-02's runs, REPLY 01a265be-e359.)
 
 The status value moves with this record and §22's, which closes Stage
 19 the same day: to `stage-22-several-user-identities`, Stage 22 being
@@ -6989,6 +6996,145 @@ owner's, separate from this close.
 No P1 or P2 finding is recorded in this section. The status value
 moves with §21's record of the same day to
 `stage-22-several-user-identities`.
+
+**2026-12-11, what the gate has and lacks: a census of ADR-0034 rule
+7's evidence.** By p2p-network-dev-02 on architect-cto's request
+(REPLY 01a265be-e359, their j168), with the tests it built on `main`
+by #886 at 7e1ffc0ff. The census is theirs and their runs are theirs:
+every package holding a Kademlia test run whole on one host, 1,545
+passed and 1 failed. Read by architect-cto on `main`: that the tests
+named below as new are in the tree, and the two "not implemented"
+rows. The gate stays undecided and the refusal of an implied
+`enabled` is unchanged; this note is the evidence the owner's decision
+is brought with. The requirements are SPIKE-003's expected evidence
+(`SPIKES.md`) and ADR-0034 rules 5 to 8.
+
+- *Held by a test on `main`, no gap named.* The marks are the
+  census's; the cases beside them were found by name at eb3a5f5fa by
+  the reviewer that judged this note's first review for architect-cto,
+  read and not run.
+  - The namespace from `network_id`:
+    `the_namespace_matches_every_frozen_vector`,
+    `two_network_ids_never_mix`.
+  - Client and server semantics:
+    `a_trusted_server_routes_and_a_client_never_does`.
+  - A peer a router names that trust denies never connecting:
+    `the_gate_refuses_the_walks_dial_to_a_stranger`,
+    `hostile_routers_seat_no_stranger_and_their_poison_costs_its_address`.
+  - Targeted lookup on fresh exact server evidence alone:
+    `an_eligible_targeted_lookup_issues_the_query`,
+    `each_targeted_conjunct_refuses_alone`.
+  - Observations superseded:
+    `a_fresh_capability_observation_supersedes_the_earlier_one`,
+    `a_peer_that_stops_advertising_the_server_protocol_loses_its_seat`.
+  - Record writes stored nowhere:
+    `a_trusted_routers_record_and_provider_writes_are_counted_and_stored_nowhere`,
+    `inbound_record_writes_are_counted_never_stored`.
+  - The implied default refused and a stated one composed, the refusal
+    naming the gate and both ways out:
+    `kademlia_runs_on_a_stated_enabled_and_an_implied_default_is_gated`,
+    `the_gated_default_refusal_names_the_gate_and_both_ways_out`,
+    `composition_refuses_an_implied_kademlia_default_and_runs_a_stated_one`.
+  - Seed-source and cross-field parsing:
+    `every_seed_source_must_be_an_enabled_provider`,
+    `a_default_breaks_a_cross_field_limit_as_surely_as_a_written_value`,
+    `the_results_to_bucket_cross_field_rule_is_enforced`.
+- *Held, with a stated limit:*
+  - An observation granting no trust, which the census marked held
+    with no gap: near cases only
+    (`an_identify_leaves_one_server_observation_for_a_trusted_peer`,
+    where a stranger's Identify leaves nothing, and the untrusted
+    conjunct of `each_targeted_conjunct_refuses_alone`). No case was
+    found that gives an untrusted peer server evidence and reads that
+    it stays unadmitted.
+  - `enabled: false`: `a_disabled_profile_answers_no_kademlia_command`
+    and `a_disabled_profile_advertises_no_dht_protocol`; dial silence
+    is not asserted.
+  - `BucketInserts::Manual`: no case isolates it, and none where it
+    changes an outcome was found, the driver revalidating every
+    insertion.
+  - The bootstrap count: `bootstrap_is_spaced_and_keyed_to_self` and
+    `an_implicit_query_is_announced_once_and_settled_by_name`, unit
+    and synthetic, not over the wire.
+  - Behaviour dials through the root gate: both ceilings in
+    `the_gates_own_tickets_fill_both_ceilings_for_a_behaviour_dial`
+    and the held connection slot in
+    `a_walks_established_dial_holds_its_connection_slot_until_it_closes`,
+    new with #886; dial volume by query class is measured in SPIKE-003
+    alone.
+  - The effective target and the no-progress backoff:
+    `exploration_rests_at_the_effective_target`,
+    `a_small_overlay_backs_off_to_the_cap`,
+    `no_progress_backs_off_to_the_cap`, logic only.
+  - ADR-0009's constraints: EndpointId and ChannelId in the DHT by the
+    absence of a record API, not by a case.
+  - The adversarial set, the six cases of
+    `tests/security/tests/kademlia_adversarial.rs`, where no case
+    makes the driver fail and then reads the data plane (rule 8).
+- *Twenty nodes at the default bounds:* new,
+  `tests/kademlia/tests/twenty_node_convergence.rs`, three runs,
+  each converged in 42 to 67 s with the provider's clock run ten
+  times fast. It passes with exploration switched off: libp2p-kad's
+  implicit bootstrap does the converging, so no production test shows
+  the provider's own exploration expanding the routing table.
+- *Failing on that host:*
+  `a_small_trusted_overlay_becomes_healthy_through_the_port`
+  (`tests/kademlia/tests/overlay_health.rs`), 50 of 50 there and
+  green in CI, unchanged since 2026-09-25; the cause is not found
+  (their j169).
+- *Not implemented:* the `Snapshot` command and response (no such
+  command in `kademlia-control-api` or the driver); server mode
+  consuming AutoNAT or relay evidence
+  (`crates/discovery/kademlia/src/health.rs` caps server mode at
+  `Degraded` "before Stage 11", and nothing feeds a verdict or a
+  reservation into Kademlia's mode or health).
+- *No test, and none buildable on one host today:* disjoint paths and
+  several seeds reducing capture, which needs a router that lies in a
+  topology where capture happens without them (SPIKE-003 found none
+  at nine routers); real NAT, loss and latency behind a convergence
+  figure; SPIKE-004's deferred limits under the server-mode evidence.
+- *Vacuous:* a build without Kademlia refusing `enabled: true`, no
+  reduced build existing.
+
+Open with architect-cto from the census, each a decision before the
+gate can be put as passable: whether the status surface stands in for
+`Snapshot`; whether a production counter of dial volume by query class
+is owed; and the go for server mode to consume Stage 11's evidence,
+which changes behaviour and rests on SPIKE-004's four deferred limits.
+
+**2026-12-11 (ii), the three ruled by architect-cto.** The first and
+the third owe code, not built as this note is written and
+p2p-network-dev's to build after the `v0.5.0` cut; the second owes
+none. None moves the refusal of an implied `enabled`.
+
+- *`Snapshot`.* The status surface as built did not stand in: it
+  carried one Kademlia value, the count of dropped record writes. The
+  carrier is ruled to be the status read all the same, and the command
+  is withdrawn (ADR-0009 A 2026-12-11, `kademlia-integration.md` §3):
+  the seven fields are owed as a Kademlia block of that read, absent
+  with Kademlia off, and owed before the gate is put as passable.
+- *Dial volume by query class.* No production counter is owed. The
+  item is SPIKE-003's expected evidence and the spike met it (K23),
+  with the limit it found: the dial hook names no query, so the figure
+  is exact only while one class is in flight (F13). What production
+  owes is `kademlia-integration.md` §16's list, which counts queries
+  by class and behaviour dials by outcome, and §22's criterion 7,
+  which asks that the root gate's limits apply to those dials and is
+  held by #886's cases. Whether §16's three behaviour-dial totals are
+  all on a surface was not read here.
+- *Server mode and Stage 11's evidence.* The go is given, for what
+  `kademlia-integration.md` §14 already states and no more: the
+  provider's health reads the two strong classes from the neutral
+  `ConnectivitySummary` (`direct_inbound` verified public, or an
+  active relay reservation), and a server-mode provider with neither
+  stays `Degraded` with `server_reachability_unverified`. It changes
+  the health a provider reports and nothing else: the mode stays the
+  operator's (ADR-0009's revisit conditions name automatic promotion),
+  weak hints are not promoted, and evidence that lapses returns the
+  provider to `Degraded`. SPIKE-004's four deferred limits are not
+  discharged by it: they bound what a strong class means outside the
+  measured matrix, and whether that is enough for the default is the
+  owner's at the gate (ADR-0034 rule 7).
 
 ## 23. Parallel workstreams
 
@@ -10393,6 +10539,8 @@ Samsung A40, API 30, 2026-12-06.
 - **Rename,** of the note of 2026-12-06 (ii)'s owed list: a host case,
   `a_card_saved_after_the_switch_renames_the_identity_in_front_and_no_other`
   (`crates/human/android-platform/tests/changing.rs`). On no phone.
+  (Overtaken by #869: a device case passed on both phones; the note
+  of 2026-12-10 (ii) below.)
 
 *Found by the phone's run: a first identity made at Android's
 onboarding has no card, and is offered no Replace until a name is
@@ -10450,7 +10598,9 @@ the switch's device case, which the note of 2026-12-02 records as run
 on neither phone
 (`the_switch_to_the_added_identity_and_back_is_taken_on_every_acting_screen`).
 The refused-replacement notice of the note of 2026-12-05 is owed on
-every surface, built on none. With
+every surface, built on none. (Overtaken by #850 and #872: built and
+tested on the desktop and over Android's host, on no phone; the note
+of 2026-12-10 (ii) below.) With
 this note the §13 replacement bullet is met on Android on one phone
 and one API level for what a focus trace and the app's files show,
 and for the carry and for every text by the desktop's cases and the
@@ -10671,7 +10821,9 @@ pull request held no comment when this note was read.
   this. The pull request's description says Android shows no route
   rows yet; this note's writer did not verify what the APK draws. The
   note of 2026-12-06 (iii)'s owed line, "Move with the route-delete
-  control", stands whole for Android.
+  control", stands whole for Android. (Overtaken by #874 for Remove
+  from this contact, Move and their Undo, run on both phones; the
+  note of 2026-12-10 (ii) below.)
 
 *Added beyond the design:* `MoveUndone::TargetLeftEmpty`, the store's
 refusal of a Move's Undo that would leave the target contact with no
@@ -10754,7 +10906,9 @@ nothing was run for it, and no review of the head had been posted.
   keeps its Move race runs on the Pixel blocked, not failed, until an
   Android form of the hook exists. The note of 2026-12-06 (iii)'s owed
   line, "Move with the route-delete control", stands whole for
-  Android.
+  Android. (Overtaken by #874 for the two acts and their Undo; the
+  hook's Android form stands as not built; the note of 2026-12-10
+  (ii) below.)
 - **The picker's rows.** A row is titled by the contact's name, and by
   the name with the short PeerId of its first route where another
   contact has the same name. The route mark between two contacts on
@@ -10909,6 +11063,321 @@ table past 256 rows.
 - **Android.** No file under `apps/human-android` or
   `crates/human/android-platform` changes on the branch, and no case
   here runs on a phone.
+
+**2026-12-10 (ii), the close census read again: the exit gate against
+`main` at 588a7ed18.** By architect-cto, with every lane's Stage 22
+pull request merged and none open. Read, not run: three readers
+dispatched by this note's writer searched the tree at that commit, one
+for this section's own open statements, one for the desktop, the
+shared crates, the command line and the daemon, one for Android; no
+suite was run and no mutation made for it. Every result on a phone
+below is the run's own record in its pull request, read there and not
+repeated on a phone. As on 2026-12-02, "no test found" is a search's
+answer, which the lane named confirms or corrects by naming the test.
+The stage does not close on this note: it closes on the owner's
+approval, each item under "Open" below being built, proved, or
+carried by the owner by name.
+
+*What this section had not marked.* It named no pull request after
+#871. Two of its marks were written against heads that were not on
+`main`, the window's Move (the note of 2026-12-09, a branch) and the
+two-identity cases with the command line's `--endpoint` (the note of
+2026-12-10, a draft): both are on `main` at this commit, by #870 and
+#871, and the cases those notes name are in the tree. Three later
+merges changed what the notes above say:
+
+- **Rename on a phone** (#869): the device case
+  `a_name_saved_on_an_added_identitys_page_renames_it_on_the_phone`
+  passed on the Samsung A40 and on the Pixel 9a, by that pull
+  request's record; the case was changed after those runs (it waits
+  for the identity's row), and the changed form passed on both phones
+  by rust-ui-dev-01's INFO 01a25add of 2026-12-09, a record no pull
+  request carries yet. Make default passed on both in the same
+  records.
+- **Remove from this contact and Move on Android** (#874): the two
+  cases of `tests/android-e2e/tests/contact_routes.rs` passed on both
+  phones, by that pull request's record, the routes seeded by a debug
+  hook; Android draws both through the shared view. So "stands whole
+  for Android" in the notes of 2026-12-08 and 2026-12-09 is overtaken
+  for the two acts and their Undo. No text of a row, the picker or the
+  confirmation is read on a phone, and no Android form of the Move
+  race hook exists.
+- **The refused replacement** (#850, then #872): `KeyReplaceRefused`
+  is built in the shared model and view, and held by
+  `replace_on_a_degraded_store_is_refused_before_step_one`
+  (`tests/desktop-e2e/tests/human_app/replacing_refused.rs`, the
+  shipped desktop against the shipped daemon) and on Android by a host
+  case over the real service host and a view case at a phone's width.
+  "Owed on every surface, built on none" in the note of 2026-12-06
+  (iii) is overtaken. On no phone.
+
+`design/2026-12-03-channel-join-leave.md` is on `main`, and #873 built
+its six changes with the command line's leave counts; the start-window
+design counts the 64 endpoints for each identity. Both were open
+statements above.
+
+*Gate (a).* The administrative add, remove and set_advertise methods
+are as the census of 2026-12-02 found them. Of steps 1 to 3, one thing
+is not built: step 2's record that a card of the identity may have
+left this device. No column or record holds it; the share-again list
+is built from `conversation_index.card_shared_at` and from the pending
+own-card rows, so a card row that was attempted and then cancelled
+leaves nothing the list reads. It was assigned to no one. The command
+line has no verb that replaces an identity, which is the design's
+(`design/2026-10-24-identity-key.md` §7: "the command line makes no
+key under an existing identity either") and not a gap of step 1; gate
+(b)'s last clause is read with that exception from this note on.
+
+*Gate (b), met as the gate asks.* Each by a case against the shipped
+daemon or a served runtime: a message's `source_endpoint` at the
+counterparty for each of two identities of one client; the title by
+the short PeerId of a message reaching B from a route only A holds; no
+conversation or contact of the other identity in front of one, across
+a switch and back; `no_route` at the sender for B's endpoint while A's
+delivers; Remove of an added identity with every kind of row, absent
+on the first and on the default; the first identity turned off beside
+an added one, the daemon restarted on the composed profile with the
+authored entry disabled, listed as off, and turned on again; a
+trusted peer's directory query listing no identity, at the first lease
+and after a restart; the assertion's fail and block cases at the first
+lease and at the re-lease, on the desktop's composition and on the
+embedded host; an identity created unadvertised; a discard with two
+identities held; an unconfigured endpoint's session refused; an
+authored entry of another kind refused as no identity by the
+command-line binary; the join of a channel per identity, its Leave and
+the configuration's channel.
+
+*Gate (b), held below the layer the gate names.* Built, and tested
+where no daemon or no window is in the path: a client with one
+identity showing no identity control, and the new conversation's "As"
+line (the view on the testing backend); a card on a second endpoint of
+a known PeerId making a second contact and naming the one sharing its
+node (the store); the two statements of what identities of one node
+share (the model and the view; the settings statement's words are
+asserted by no case); Remove's confirmation saying what counterparties
+keep (the model's text, read by no case through the window); the
+desktop offering an authored entry as no identity (a unit case); the
+replacement of an added identity and Finish replacing (the roster and
+the view; the first identity's replacement is taken through the
+window).
+
+*Open: gate (b) clauses, by name, with no test found.* (Overtaken by
+#877 on `main` at 03af0a383: each item has a case, with the limits the
+note of 2026-12-11 below states.)
+
+- A share, an Accept and a new conversation run under the identity in
+  front and no other, with two identities held, measured at the
+  counterparty. The one card case at a counterparty has a sender
+  holding one keyed identity.
+- The proposal consulting no other identity's contacts, and B's Accept
+  on a route only A holds creating B's own contact with A's unchanged.
+- No screen in front of one identity showing the other's card.
+- The add refused at the profile's 64-endpoint bound, through a client
+  against a daemon (the daemon's side and the model each hold their
+  half; the note of 2026-11-27 said the same).
+- Remove: a pending message attempted no further, read from a
+  counterparty.
+- B's own send to a route the remote does not serve, shown in B's
+  window; the trust act typed in the window with two identities held.
+- The command line: `identities remove`'s confirmation says nothing of
+  what counterparties keep (`apps/human-cli/src/identities.rs`), which
+  the gate's Remove clause asks of the one confirmation; and
+  `identities rename` is run by no case as the built binary or against
+  a daemon.
+
+*Open: Android on a phone.* Built and host-tested for every act of
+step 3; what no phone has shown, by the records read:
+
+- The switch: `the_switch_to_the_added_identity_and_back_is_taken_on_every_acting_screen`
+  has run on neither phone.
+- The lock screen's one entry: its draw has been observed on no phone.
+  The notification cases read the posted records, on the A40 alone;
+  by rust-ui-dev-01's account of the same day (REPLY 01a2607a) their
+  last runs there were on builds made before the relay's last change
+  (fdeef3ebd), so the relay as `main` holds it has run on no phone.
+  The two lock-screen settings variants wait on the owner's word for
+  that change of a phone's settings.
+- The Pixel 9a: Turn off, Make default and four of the five channel
+  cases, the Remove of the identity that joined among them, passed
+  there on 2026-12-07 (rust-ui-dev-01's INFO 01a24dab, the app's code
+  at ea0d61dbc; a record no pull request carries yet). No record
+  there of the Remove case that reads the key file, the overlay entry
+  and the Keystore alias, of either replacement, of the chats-menu
+  case, which needs the first identity held alone, or of any
+  notification case.
+- A replacement stopped by the service's end, the refused replacement,
+  and "after a Save of a name, Replace shows": host cases, on no
+  phone. The first two are reached on the host through a hold and a
+  seam the APK does not build, so a phone's run of either needs a new
+  debug hook; none is asked for, and they go to the owner as carried.
+- A share, an Accept or a new conversation with two identities held
+  and a counterparty: no Android case, on the host or on a phone.
+- A run of the earlier device cases at a Stage 22 head: none recorded;
+  the note of 2026-12-06 (ii) asks the release's device run at
+  c7ac04022 or later.
+
+*Not clauses of the gate, standing as the notes above carry them, and
+restated here so the closing record can name each:* C-06, the rendered
+relayed-path indicator on the Android to desktop path; TalkBack, which
+waits on the accessibility tree; the migration notice on a phone, with
+the desktop's reading order and its two hooked cases; Copy PeerId in
+Move's confirmation, which the note of 2026-12-08 left to the owner;
+the route mark between two one-route contacts on one PeerId; the six
+`#[ignore]` Move race cases, run by no suite; the limits carried by
+name (identities against `ipc.max_clients`, a pending row removed
+behind a live client, the copy that tells of no skipped route); the
+review carries of #830 and #838; the Join, Leave and command-line
+texts awaiting ux-designer's placement and language-culture's read;
+and every "not verified" of the pre-cut record (the note of 2026-12-03
+(iv)).
+
+*The lanes' answers and the owner's word, the same day.*
+rust-ui-dev-02 confirmed each of the seven desktop and command-line
+items as standing and reachable and took them all (REPLY
+01a26084-930f, their j262): cases against the shipped daemon for each,
+the bound through `identities create` on a profile filled to 64, the
+counterparties-keep line added to `identities remove`'s listing, and
+`identities rename` run as the binary. The clause that a removed
+identity's pending message is attempted no further is held there by a
+bounded wait at the counterparty, which their pull request names as
+its limit. rust-ui-dev-01 took the phones (REPLY 01a2607a-7caa, their
+j376): one run record for the runs their messages alone held, the
+notification cases and the Remove case on both phones on `main`'s
+relay, the switch case, and new cases of a share, an Accept and a new
+conversation with two identities held, against a daemon on the host as
+the counterparty.
+
+Asked what is carried by name past the close, the owner answered "do
+as you recommend" (in session, to architect-cto). So the clauses under
+the two "Open" lists above are built or proved before the stage
+closes, and these are **carried by name, the owner's word of
+2026-12-10**: step 2's record that a card may have left this device;
+a replacement stopped by the service's end and the refused
+replacement on a phone, which stay host cases (no debug hook is added
+to the APK for them); and each item of the paragraph "Not clauses of
+the gate" above. For the Pixel 9a the owner gave two words, on a
+question naming each act: the removal of the four identities the
+lane's cases added there on 2026-12-03, and the first-identity
+replacement case's move of that identity's key file. Not given, and
+so not done: a change of a phone's lock-screen or notification
+settings, which leaves the lock screen's draw observed on no phone,
+and the replacement of the owner's profile for the earlier device
+cases, which is the release's device run after the cut. The lock
+screen's draw is put to the owner again in the closing record, as
+carried or as a run with the owner at the phone.
+
+**2026-12-11, the desktop and command-line clauses of gate (b) on
+`main`.** rust-ui-dev-02's cases for the seven items of the first
+"Open" list above landed with #877 (on `main` at 03af0a383; their
+REPLY 01a26522-f119). Read by architect-cto's reader at 7e1ffc0ff, the
+names, the `#[ignore]` and the CI wiring read again by this note's
+writer; read, not run. Each case below but one drives the built
+desktop client over its window, or the built `human` binary, against
+the shipped daemon; the one,
+`the_list_says_what_the_people_who_saved_the_identity_still_have`, is
+a unit case of the command-line client's listing, with no binary and
+no daemon. Where a case has a counterparty (the five cases of
+`identities_acts.rs` and the Remove), that is the client's own facade
+on a second daemon; the route-unavailable
+case has a second daemon and no facade on it; the trust act and the
+three command-line cases run against one daemon, with no
+counterparty. The first "Open" list is overtaken by these marks; what each
+case does not observe is stated beside it and goes to the closing
+record.
+
+- **A share and a new conversation under the identity in front,
+  measured at the counterparty:**
+  `a_card_shared_in_front_of_b_reaches_the_peer_from_b_and_one_in_front_of_a_from_a`
+  and
+  `a_new_conversation_in_front_of_b_speaks_from_b_and_one_in_front_of_a_from_a`
+  (`tests/desktop-e2e/tests/human_app/identities_acts.rs`), each
+  reading the source endpoint the counterparty was handed. **An
+  Accept:** `accept_in_front_of_b_writes_bs_contact_and_in_front_of_a_as`,
+  read in the store, an Accept sending nothing a counterparty could
+  measure.
+- **B's Accept on a route only A holds, A's unchanged, no other
+  identity's contact consulted:**
+  `a_card_to_b_on_a_route_only_a_holds_creates_bs_contact_and_leaves_as`.
+  A's contact and route rows are compared whole before and after;
+  "consulted" is observed as the proposal offering to create and
+  naming nothing of A's, not at the lookup. The card arrives on the
+  route A holds; the second endpoint of a known PeerId stays the
+  store's case, as the note above has it.
+- **No screen in front of one showing the other's card:**
+  `bs_card_page_and_share_sheet_never_show_as_name_or_photo_across_a_switch`,
+  on two screens, B's own-card page and B's share sheet. No other
+  screen is read for A's card; conversations and contacts across a
+  switch are the earlier case's.
+- **The add refused at the profile's 64-endpoint bound:**
+  `identities_create_at_the_endpoint_bound_ends_limit_and_writes_nothing`
+  (`tests/desktop-e2e/tests/human_cli.rs`), the binary's `identities
+  create` against a daemon filled to the bound, ending `limit` with no
+  endpoint, key file or pending-add record left. The desktop's add
+  form is not run at the bound.
+- **Remove, a pending message attempted no further, read from a
+  counterparty:**
+  `a_pending_message_of_a_removed_identity_never_reaches_a_live_peer_within_the_wait`
+  (`identities_remove_live.rs`). It is `#[ignore]` and needs the
+  client built with `test-hooks`, which no CI step builds or runs, so
+  it is green on `main` in no suite: the lane ran it by hand. Its
+  absence is a 10 s wait, and that the wait would see a send was
+  measured once by hand, by no case in the tree. It stands with the
+  six `#[ignore]` Move race cases of the paragraph "Not clauses of the
+  gate", except that this one is a clause of the gate, so the owner is
+  asked in the closing record whether it is carried so or a hooked
+  build is asked of devex-tooling for CI.
+- **B's own send to a route the remote does not serve, in B's
+  window:**
+  `bs_message_to_a_route_the_peer_does_not_serve_is_told_route_unavailable`,
+  which reads the row's waiting text for a peer reached that could
+  not accept, and so infers the remote's `no_route` from the label.
+  **The trust act typed in the window:**
+  `a_trust_act_pressed_in_front_of_b_is_written_to_bs_set_and_not_as`,
+  the two sets read from the daemon; an allow only.
+- **The command line:** `identities remove`'s listing now says what
+  the people who saved the identity still have, in the text and as
+  `others_still_have` under `--json`, held by
+  `the_list_says_what_the_people_who_saved_the_identity_still_have`
+  and through the binary by
+  `an_identity_is_created_listed_refused_while_default_and_removed`;
+  the words are the desktop confirmation's, not the gate's "keep the
+  contact they accepted on the removed route", which they say in the
+  person's terms. `identities rename` runs as the binary against a
+  daemon in
+  `identities_rename_sets_the_alias_and_card_name_on_the_daemon_and_is_refused_a_taken_alias`.
+
+None of these runs on Android. The phone items of the second "Open"
+list are rust-ui-dev-01's #885, open as this note is written; their
+marks follow its merge.
+
+**2026-12-11 (ii), carried by name on the owner's word of this day.**
+Put to the owner in session by architect-cto as five items, each with
+its recommendation, and answered "go as you suggest". None is closed
+by this; each is named again in the closing record.
+
+- The Remove clause's "attempted no further", read from a
+  counterparty: carried beside the six `#[ignore]` Move race cases, its
+  case being in the tree, run by hand by its lane and by no suite. A
+  CI step that builds the client with `test-hooks` and runs the seven
+  is asked of devex-tooling, for after the close.
+- The lock screen's one entry, its draw observed on no phone. The
+  question offered it as carried or as a run with the owner at the
+  phone and named neither as the recommendation; it is recorded here
+  as carried, no word for a change of a phone's lock-screen settings
+  having been given, and the closing record asks it again in those
+  words.
+- The switch on a phone,
+  `the_switch_to_the_added_identity_and_back_is_taken_on_every_acting_screen`:
+  it failed on the Pixel 9a from a fault in the case (a Chats row's
+  handle is not kept across a switch) and is held on both phones by
+  architect-cto until it reaches its conversation under the first
+  identity leaving no contact there; its redesign is a later branch of
+  rust-ui-dev-01's. The host cases of the switch stand.
+- The dismissed case's swipe: proved on the Samsung A40, not taken by
+  the Pixel 9a's system surface, and carried as that device's gap.
+- ADR-0034 rule 7: `v0.5.0` composes Kademlia from an entry stating
+  `enabled: true` alone, as every release before it; the gate stays
+  undecided (§22's note of this day).
 
 ### Record
 
