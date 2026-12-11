@@ -310,11 +310,28 @@ pub fn phone_sdk() -> u32 {
     .unwrap_or_else(|e| panic!("{e}"))
 }
 
+/// What a case prints of `clip-set`'s answer: `kept`, and where the
+/// owner's clip was not kept, in plain words that it was overwritten and
+/// will not be put back (`clip-restore` then clears the clipboard).
+#[must_use]
+pub fn clip_set_line(kept: bool, sdk: u32) -> String {
+    if kept {
+        format!(
+            "owner's clipboard: clip-set kept=true (sdk {sdk}); it is put back at the case's end"
+        )
+    } else {
+        format!(
+            "owner's clipboard: clip-set kept=false (sdk {sdk}): THE OWNER'S CLIPBOARD WAS OVERWRITTEN and will not be restored -- the clip it held, if any, was empty or hidden from the test code, so it was not kept; the case's end clears the host's address from it"
+        )
+    }
+}
+
 /// The phone's clipboard holding the host's address for a paste, and the
 /// owner's clip put back when this is dropped, a panicking case's
-/// unwinding included. The clipboard is the person's: `kept` and the
-/// restore's `done` are printed so the run record says whether it was
-/// overwritten.
+/// unwinding included. The clipboard is the person's: `kept` is printed
+/// with, where it is false, the plain statement that the owner's clip was
+/// overwritten and will not be restored ([`clip_set_line`]), and the
+/// restore's `done` after it.
 ///
 /// At API 30 the instrumentation RESTARTS the app (no `--no-restart`),
 /// so there [`OwnersClip::set`] comes BEFORE the app's first launch, or
@@ -348,7 +365,7 @@ impl OwnersClip {
         };
         let status = this.run(CLIP_SET, &serde_json::json!({ "text": address }));
         let kept = clip_kept(&status).unwrap_or_else(|e| panic!("{e}"));
-        println!("owner's clipboard: clip-set kept={kept} (sdk {sdk})");
+        println!("{}", clip_set_line(kept, sdk));
         this
     }
 
@@ -1160,6 +1177,23 @@ mod tests {
         let panic = failed.expect_err("the panic caught");
         assert_eq!(panic.downcast_ref::<&str>(), Some(&"the case failed"));
         assert_eq!(caught(async { 7 }).await.ok(), Some(7));
+    }
+
+    /// A clip not kept is said, in plain words, to be overwritten and not
+    /// restored; a kept one is not. Mutation: `clip_set_line` printing
+    /// `kept=false` alone -- the first assert fails.
+    #[test]
+    fn a_clip_not_kept_is_said_to_be_overwritten_and_not_restored() {
+        let lost = clip_set_line(false, 30);
+        assert!(
+            lost.contains("OVERWRITTEN") && lost.contains("will not be restored"),
+            "{lost}"
+        );
+        let kept = clip_set_line(true, 37);
+        assert!(
+            kept.contains("kept=true") && !kept.contains("OVERWRITTEN"),
+            "{kept}"
+        );
     }
 
     #[test]

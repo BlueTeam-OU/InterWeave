@@ -40,8 +40,9 @@
 //! The host's address is entered by a paste (`add_host_on_phone`): the
 //! address holds capitals the keys cannot type (apps/human-android/README.md,
 //! Known limit), so it is put on the clipboard (`OwnersClip`, which puts
-//! the owner's clip back when the case ends or fails) and sent to the field
-//! as Ctrl+V.
+//! the owner's clip back when the case ends or fails where the test code
+//! could read and keep it, and otherwise prints that the clipboard was
+//! overwritten) and sent to the field as Ctrl+V.
 //!
 //! The `EndpointId` the host reads: the id `create_identity` returns is the
 //! runtime's audit record's `endpoint=` (`admin.endpoints.add`), the
@@ -102,7 +103,7 @@ const CYCLE: usize = 100;
 /// (the host reads the source, not the card); an Accept; and a share from
 /// the first identity, which this family never lets touch the host.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "a phone with the debug APK, an identity, ANDROID_SERIAL, INTERWEAVE_ANDROID_INSTRUMENTATION and INTERWEAVE_ANDROID_WIFI_ADDRESS naming it, a host on its LAN; Creates an identity and Removes it; adds the host by a paste, which overwrites the phone's clipboard until the end of the case"]
+#[ignore = "a phone with the debug APK, an identity, ANDROID_SERIAL, INTERWEAVE_ANDROID_INSTRUMENTATION and INTERWEAVE_ANDROID_WIFI_ADDRESS naming it, a host on its LAN; Creates an identity and Removes it; adds the host by a paste, which overwrites the phone's clipboard: the owner's clip is put back where the test code could read and keep it and is otherwise lost, which the case prints"]
 async fn a_card_shared_from_the_case_identity_reaches_the_host_as_that_identity_alone() {
     let mut case = Case::begin().await;
     let ran = caught(async {
@@ -131,7 +132,7 @@ async fn a_card_shared_from_the_case_identity_reaches_the_host_as_that_identity_
 /// is not built, contact-cards 5.7.4): it is started from the host's
 /// contact, whose route opens the identity in front's conversation.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "a phone with the debug APK, an identity, ANDROID_SERIAL, INTERWEAVE_ANDROID_INSTRUMENTATION and INTERWEAVE_ANDROID_WIFI_ADDRESS naming it, a host on its LAN; Creates an identity and Removes it; adds the host by a paste, which overwrites the phone's clipboard until the end of the case"]
+#[ignore = "a phone with the debug APK, an identity, ANDROID_SERIAL, INTERWEAVE_ANDROID_INSTRUMENTATION and INTERWEAVE_ANDROID_WIFI_ADDRESS naming it, a host on its LAN; Creates an identity and Removes it; adds the host by a paste, which overwrites the phone's clipboard: the owner's clip is put back where the test code could read and keep it and is otherwise lost, which the case prints"]
 async fn a_new_conversation_started_in_front_of_the_case_identity_speaks_as_it_at_the_host() {
     let mut case = Case::begin().await;
     let ran = caught(async {
@@ -180,8 +181,9 @@ struct FirstReads {
 struct Case {
     s: Screens,
     host: Host,
-    /// The phone's clipboard holding the host's address; the owner's clip
-    /// is put back when the case is dropped, a failing case's included.
+    /// The phone's clipboard holding the host's address; the owner's clip,
+    /// where it was kept, is put back when the case is dropped, a failing
+    /// case's included.
     clip: OwnersClip,
     phone: TransportIdentity,
     before: Disk,

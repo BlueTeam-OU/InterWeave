@@ -124,10 +124,12 @@ class E2eCase : Instrumentation() {
      * events cannot type while Slint drops Shift: apps/human-android's
      * README, "Known limit"). The clipboard is the phone owner's: what it
      * held is kept on the phone, in the app's private files, never sent
-     * to the host, and [clipRestore] puts it back. A platform that hides
-     * the clip from this process (Android 10 and later, unless the app
-     * is in front) leaves nothing to keep: `kept` says so, and the run
-     * record says the clipboard was overwritten.
+     * to the host, and [clipRestore] puts it back. An empty clipboard,
+     * and one the platform hides from this process (Android 10 and later,
+     * unless the app is in front), both leave nothing to keep: `kept` is
+     * false, and the case prints that the owner's clipboard was
+     * overwritten and will not be restored (android-e2e counterparty.rs,
+     * `clip_set_line`).
      */
     private fun clipSet(text: String): JSONObject {
         val clipboard = targetContext.getSystemService(ClipboardManager::class.java)

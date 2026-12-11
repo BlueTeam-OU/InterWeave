@@ -287,7 +287,7 @@ fn a_create_on_the_phone_holds_the_identity_across_a_process_death() {
 /// `front=` line is the app's own reading of its list, read here against
 /// the switcher's row.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "NEEDS THE OWNER'S WORD: it adds a host peer, contact, conversation and trust under the FIRST identity for the case's length, removed at the end; a phone with the debug APK, an identity and an added one (run a_create_on_the_phone_holds_the_identity_across_a_process_death first), ANDROID_SERIAL, INTERWEAVE_ANDROID_INSTRUMENTATION and INTERWEAVE_ANDROID_WIFI_ADDRESS naming it, a host on its LAN; adds the host by a paste, which overwrites the phone's clipboard until the end of the case"]
+#[ignore = "NEEDS THE OWNER'S WORD: it adds a host peer, contact, conversation and trust under the FIRST identity for the case's length, removed at the end; a phone with the debug APK, an identity and an added one (run a_create_on_the_phone_holds_the_identity_across_a_process_death first), ANDROID_SERIAL, INTERWEAVE_ANDROID_INSTRUMENTATION and INTERWEAVE_ANDROID_WIFI_ADDRESS naming it, a host on its LAN; adds the host by a paste, which overwrites the phone's clipboard: the owner's clip is put back where the test code could read and keep it and is otherwise lost, which the case prints"]
 async fn the_switch_to_the_added_identity_and_back_is_taken_on_every_acting_screen() {
     let held = disk();
     assert!(
