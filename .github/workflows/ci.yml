@@ -562,10 +562,12 @@ jobs:
     # builds stays in this runner's target/hooked.
     name: desktop hooked cases
     runs-on: ubuntu-26.04
-    # Not yet measured on a runner; the first runs set it. It holds a cold
-    # test build (the rust job's 7 minutes before its cache) and the
-    # client's second build.
-    timeout-minutes: 35
+    # Measured on #889, 2026-12-11, its first run, the cargo cache
+    # restored from a pull request's fallback: 12m47s, of which the
+    # hooked build 4m04s (cold, every run) and the seven cases 7m55s
+    # (the workspace test build, then 3 to 16 s a case). The cap is for a
+    # hang, with room for a cold cargo cache (the rust job's note).
+    timeout-minutes: 25
     env:
       CARGO_INCREMENTAL: "0"
       CARGO_CACHE_PATHS: |
