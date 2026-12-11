@@ -87,10 +87,11 @@ const CIRCUIT: Duration = Duration::from_secs(150);
 
 /// How long a case that waits for a second circuit may run before its
 /// inner copy is killed. Every wait run to its deadline -- PATIENCE for
-/// each start step and each half of each of the three exchanges, the
+/// each start step and each half of each of the four exchanges, the
 /// horizon plus PATIENCE for the first attempt, the circuit plus PATIENCE
-/// for its end, the watch -- sums to about 650 s, past the harness's
-/// default of 600 s, which is sized for a hang.
+/// for its end, the watch, PATIENCE for each daemon's stop -- sums to
+/// about 705 s, past the harness's default of 600 s, which is sized for a
+/// hang.
 const SECOND_CIRCUIT_BUDGET: Duration = Duration::from_mins(15);
 
 /// How long a case watches a new relayed connection for a punch: the
