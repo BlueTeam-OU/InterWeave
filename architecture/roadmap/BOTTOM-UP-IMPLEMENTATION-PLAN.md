@@ -11223,7 +11223,9 @@ waits on the accessibility tree; the migration notice on a phone, with
 the desktop's reading order and its two hooked cases; Copy PeerId in
 Move's confirmation, which the note of 2026-12-08 left to the owner;
 the route mark between two one-route contacts on one PeerId; the six
-`#[ignore]` Move race cases, run by no suite; the limits carried by
+`#[ignore]` Move race cases, run by no suite (as this was written;
+an advisory CI job runs them from #889, the note of 2026-12-11 (iii));
+the limits carried by
 name (identities against `ipc.max_clients`, a pending row removed
 behind a live client, the copy that tells of no skipped route); the
 review carries of #830 and #838; the Join, Leave and command-line
@@ -11325,7 +11327,9 @@ record.
   six `#[ignore]` Move race cases of the paragraph "Not clauses of the
   gate", except that this one is a clause of the gate, so the owner is
   asked in the closing record whether it is carried so or a hooked
-  build is asked of devex-tooling for CI.
+  build is asked of devex-tooling for CI. (Overtaken the same day: the
+  owner carried it, and #889's advisory job runs it; the notes of
+  2026-12-11 (ii) and (iii).)
 - **B's own send to a route the remote does not serve, in B's
   window:**
   `bs_message_to_a_route_the_peer_does_not_serve_is_told_route_unavailable`,
@@ -11359,7 +11363,8 @@ by this; each is named again in the closing record.
   counterparty: carried beside the six `#[ignore]` Move race cases, its
   case being in the tree, run by hand by its lane and by no suite. A
   CI step that builds the client with `test-hooks` and runs the seven
-  is asked of devex-tooling, for after the close.
+  is asked of devex-tooling, for after the close. (Built before it:
+  #889, the note of 2026-12-11 (iii).)
 - The lock screen's one entry, its draw observed on no phone. The
   question offered it as carried or as a run with the owner at the
   phone and named neither as the recommendation; it is recorded here
@@ -11378,6 +11383,99 @@ by this; each is named again in the closing record.
 - ADR-0034 rule 7: `v0.5.0` composes Kademlia from an entry stating
   `enabled: true` alone, as every release before it; the gate stays
   undecided (§22's note of this day).
+
+**2026-12-11 (iii), the phone clauses after #885, and the hooked cases
+in CI.** rust-ui-dev-01's #885 is on `main` at fe77c9ade and answers
+the second "Open" list of the note of 2026-12-10 (ii). Read by
+architect-cto from that pull request's body, from
+`apps/human-android/device-runs/2026-12-10-stage-22-phones.md` and
+from the lane's messages of this day (REQUEST 01a266de-9097, INFO
+01a266de-d433 as corrected by 01a266df-8a14); the case names and the
+relay's code were read again at fe77c9ade. Read, not run: no phone was
+touched for this note. The phones are the Pixel 9a (API 37) and the
+Samsung A40 (API 30). The run record in the tree ends at the runs of
+2026-12-10; the runs after them are the lane's messages alone until
+its next branch carries them, and each is marked so below.
+
+- **The notice relay.** Every notification the relay posts is
+  enqueued at least 250 ms after its previous enqueue, across plans
+  and identities (`NetworkService.kt`, `spaced`, 98c252d1b), which
+  keeps its own posts under the platform's rate of five a second for
+  a package. Before it the Pixel shed a summary at a rate it logged as
+  5.21 (run 1). After it
+  `several_identities_posting_at_once_shed_no_update` passed on both
+  phones (run 3). The case shows no update shed; no case measures the
+  spacing, and the two posts outside the relay (the network-off notice
+  and the foreground service's own) are not spaced, with no
+  measurement of whether one pushes a relay post over the rate.
+- **The notification cases on `main`'s relay.** With the relay as #840
+  merged it and the spacing, on both phones (runs 3 and 6): the one
+  identity held alone naming none, each identity with news, the
+  dismissed last notification, the opening from the shade and the
+  arrival while the service is recreated. The dismissed child's
+  identity staying dismissed passed on the A40 and is carried on the
+  Pixel (the note of 2026-12-11 (ii)). **Not passing on either
+  phone:** `a_post_that_does_not_alert_stays_silent_...`. Its two
+  alert windows pass on both; the case then fails in its clean-up,
+  where the cards page loses its first focus to the menu item that
+  opened it after an endpoint-list answer. That is a defect of the
+  client's focus, rust-ui-dev-01's j378, and it goes to the closing
+  record by name. On the Pixel the alert is read from the platform's
+  `notification_alert` records, on the A40 from One UI's flash line.
+- **Remove on a phone.** The Remove case of `identity_change.rs`
+  passed on both phones on that build (run 3), the Pixel's first
+  record of it.
+- **The Pixel 9a.** After the removal of the identities earlier cases
+  had left there (the owner's word (a) of 2026-12-10; nine removed,
+  the first untouched), the chats-menu case and both replacements
+  passed (run 2). The first identity's key file was at the same path,
+  size and date after its replacement case as before it (word (b)).
+- **A share and a new conversation with two identities held, at a
+  counterparty.**
+  `a_card_shared_from_the_case_identity_reaches_the_host_as_that_identity_alone`
+  and
+  `a_new_conversation_started_in_front_of_the_case_identity_speaks_as_it_at_the_host`
+  (`tests/android-e2e/tests/identity_counterparty.rs`), the
+  counterparty a daemon on the host reading the source endpoint it was
+  handed, and the first identity's trust list, contacts and Chats read
+  the same before and after. Both passed on the Pixel at b2e06c87c
+  and at ad70b558b, and on the A40 before the review's fixes and not
+  since; the case files changed again after ad70b558b, so neither
+  phone ran them as merged. These runs are in the lane's messages and
+  the pull request's body, and in no record in the tree yet. The
+  Accept under an added identity is proved on the desktop (the note
+  of 2026-12-11) and run on no phone.
+- **The switch on a phone** stays as the note of 2026-12-11 (ii) has
+  it. From #885 the case also refuses to start under an identity that
+  already holds a contact, before it makes anything, so on a phone
+  whose first identity holds contacts it does not run.
+- **Unchanged from the census:** the lock screen's draw, on no phone;
+  the replacement stopped by the service's end, the refused
+  replacement and "after a Save of a name, Replace shows", host cases;
+  the earlier device cases (`human_chat`, `paths`, `app_lifecycle`) at
+  a Stage 22 head, which is the release's device run after the cut.
+
+*What the runs left on the phones, for the closing record.* The
+Pixel's first identity keeps one `conversation_index` row and its
+read-pair row with the host daemon from the switch case's failed run,
+listed nowhere: the decided retention (STATE.md, A 2026-10-27 (ii): no
+operation takes an index row away; Remove of the identity or a discard
+does), not a gap. The paste that adds the host overwrote whatever each
+phone's clipboard held, if anything, and did not put it back where the
+test code could not read it.
+
+*The hooked desktop cases run in CI.* devex-tooling's #889 (on `main`
+at af5f2f124) added the job `desktop hooked cases`: it builds the
+desktop client with `test-hooks` and runs the six Move race cases and
+`a_pending_message_of_a_removed_identity_never_reaches_a_live_peer_within_the_wait`.
+It is advisory: the ruleset does not require it, and a red there
+blocks no merge until the owner's word adds it. It was green on #889's
+merge and on `main` at fe77c9ade. So the Remove clause's "attempted no
+further" and the six race cases are no longer run by no suite, which
+overtakes that statement in the notes of 2026-12-10 (ii) and
+2026-12-11; the Remove clause stays carried by name, its case's
+absence being a 10 s wait. The two hooked cases of the migration
+notice need `ui-trace` as well and are not in that job.
 
 ### Record
 
