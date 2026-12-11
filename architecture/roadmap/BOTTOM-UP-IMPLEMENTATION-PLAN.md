@@ -11084,7 +11084,9 @@ replacement of an added identity and Finish replacing (the roster and
 the view; the first identity's replacement is taken through the
 window).
 
-*Open: gate (b) clauses, by name, with no test found.*
+*Open: gate (b) clauses, by name, with no test found.* (Overtaken by
+#877 on `main` at 03af0a383: each item has a case, with the limits the
+note of 2026-12-11 below states.)
 
 - A share, an Accept and a new conversation run under the identity in
   front and no other, with two identities held, measured at the
@@ -11186,6 +11188,83 @@ and the replacement of the owner's profile for the earlier device
 cases, which is the release's device run after the cut. The lock
 screen's draw is put to the owner again in the closing record, as
 carried or as a run with the owner at the phone.
+
+**2026-12-11, the desktop and command-line clauses of gate (b) on
+`main`.** rust-ui-dev-02's cases for the seven items of the first
+"Open" list above landed with #877 (on `main` at 03af0a383; their
+REPLY 01a26522-f119). Read by architect-cto's reader at 7e1ffc0ff, the
+names, the `#[ignore]` and the CI wiring read again by this note's
+writer; read, not run. Each case below drives the built desktop client
+over its window, or the built `human` binary, against the shipped
+daemon, the counterparty being the client's own facade on a second
+daemon. The first "Open" list is overtaken by these marks; what each
+case does not observe is stated beside it and goes to the closing
+record.
+
+- **A share and a new conversation under the identity in front,
+  measured at the counterparty:**
+  `a_card_shared_in_front_of_b_reaches_the_peer_from_b_and_one_in_front_of_a_from_a`
+  and
+  `a_new_conversation_in_front_of_b_speaks_from_b_and_one_in_front_of_a_from_a`
+  (`tests/desktop-e2e/tests/human_app/identities_acts.rs`), each
+  reading the source endpoint the counterparty was handed. **An
+  Accept:** `accept_in_front_of_b_writes_bs_contact_and_in_front_of_a_as`,
+  read in the store, an Accept sending nothing a counterparty could
+  measure.
+- **B's Accept on a route only A holds, A's unchanged, no other
+  identity's contact consulted:**
+  `a_card_to_b_on_a_route_only_a_holds_creates_bs_contact_and_leaves_as`.
+  A's contact and route rows are compared whole before and after;
+  "consulted" is observed as the proposal offering to create and
+  naming nothing of A's, not at the lookup. The card arrives on the
+  route A holds; the second endpoint of a known PeerId stays the
+  store's case, as the note above has it.
+- **No screen in front of one showing the other's card:**
+  `bs_card_page_and_share_sheet_never_show_as_name_or_photo_across_a_switch`,
+  on two screens, B's own-card page and B's share sheet. No other
+  screen is read for A's card; conversations and contacts across a
+  switch are the earlier case's.
+- **The add refused at the profile's 64-endpoint bound:**
+  `identities_create_at_the_endpoint_bound_ends_limit_and_writes_nothing`
+  (`tests/desktop-e2e/tests/human_cli.rs`), the binary's `identities
+  create` against a daemon filled to the bound, ending `limit` with no
+  endpoint, key file or pending-add record left. The desktop's add
+  form is not run at the bound.
+- **Remove, a pending message attempted no further, read from a
+  counterparty:**
+  `a_pending_message_of_a_removed_identity_never_reaches_a_live_peer_within_the_wait`
+  (`identities_remove_live.rs`). It is `#[ignore]` and needs the
+  client built with `test-hooks`, which no CI step builds or runs, so
+  it is green on `main` in no suite: the lane ran it by hand. Its
+  absence is a 10 s wait, and that the wait would see a send was
+  measured once by hand, by no case in the tree. It stands with the
+  six `#[ignore]` Move race cases of the paragraph "Not clauses of the
+  gate", except that this one is a clause of the gate, so the owner is
+  asked in the closing record whether it is carried so or a hooked
+  build is asked of devex-tooling for CI.
+- **B's own send to a route the remote does not serve, in B's
+  window:**
+  `bs_message_to_a_route_the_peer_does_not_serve_is_told_route_unavailable`,
+  which reads the row's waiting text for a peer reached that could
+  not accept, and so infers the remote's `no_route` from the label.
+  **The trust act typed in the window:**
+  `a_trust_act_pressed_in_front_of_b_is_written_to_bs_set_and_not_as`,
+  the two sets read from the daemon; an allow only.
+- **The command line:** `identities remove`'s listing now says what
+  the people who saved the identity still have, in the text and as
+  `others_still_have` under `--json`, held by
+  `the_list_says_what_the_people_who_saved_the_identity_still_have`
+  and through the binary by
+  `an_identity_is_created_listed_refused_while_default_and_removed`;
+  the words are the desktop confirmation's, not the gate's "keep the
+  contact they accepted on the removed route", which they say in the
+  person's terms. `identities rename` runs as the binary against a
+  daemon in
+  `identities_rename_sets_the_alias_and_card_name_on_the_daemon_and_is_refused_a_taken_alias`.
+
+None of these runs on Android. The phone items of the second "Open"
+list are rust-ui-dev-01's #885, open as this note is written; their
+marks follow its merge.
 
 ### Record
 
