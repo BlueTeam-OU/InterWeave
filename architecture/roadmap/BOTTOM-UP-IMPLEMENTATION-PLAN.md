@@ -7005,25 +7005,66 @@ rows. The gate stays undecided and the refusal of an implied
 is brought with. The requirements are SPIKE-003's expected evidence
 (`SPIKES.md`) and ADR-0034 rules 5 to 8.
 
-- *Held by a test on `main`, no gap named:* the namespace from
-  `network_id`; client and server semantics; a peer a router names
-  that trust denies never connecting; targeted lookup on fresh exact
-  server evidence alone; observations superseded and granting no
-  trust; record writes stored nowhere; the implied default refused
-  and a stated one composed, the refusal naming the gate and both
-  ways out; seed-source and cross-field parsing.
-- *Held, with a stated limit:* `enabled: false` (no command answered
-  and no protocol advertised; dial silence is not asserted);
-  `BucketInserts::Manual` (no case where it changes an outcome was
-  found, the driver revalidating every insertion); the bootstrap
-  count (unit and synthetic, not over the wire); behaviour dials
-  through the root gate (both ceilings and the held connection slot
-  are new cases of #886; dial volume by query class is measured in
-  SPIKE-003 alone); the effective target and the no-progress backoff
-  (logic only); ADR-0009's constraints (EndpointId and ChannelId in
-  the DHT by the absence of a record API, not by a case); the
-  adversarial set, where no case makes the driver fail and then reads
-  the data plane (rule 8).
+- *Held by a test on `main`, no gap named.* The marks are the
+  census's; the cases beside them were found by name at eb3a5f5fa by
+  the review of this note, read and not run.
+  - The namespace from `network_id`:
+    `the_namespace_matches_every_frozen_vector`,
+    `two_network_ids_never_mix`.
+  - Client and server semantics:
+    `a_trusted_server_routes_and_a_client_never_does`.
+  - A peer a router names that trust denies never connecting:
+    `the_gate_refuses_the_walks_dial_to_a_stranger`,
+    `hostile_routers_seat_no_stranger_and_their_poison_costs_its_address`.
+  - Targeted lookup on fresh exact server evidence alone:
+    `an_eligible_targeted_lookup_issues_the_query`,
+    `each_targeted_conjunct_refuses_alone`.
+  - Observations superseded:
+    `a_fresh_capability_observation_supersedes_the_earlier_one`,
+    `a_peer_that_stops_advertising_the_server_protocol_loses_its_seat`.
+    That an observation grants no trust has near cases only
+    (`an_identify_leaves_one_server_observation_for_a_trusted_peer`,
+    where a stranger's Identify leaves nothing, and the untrusted
+    conjunct of `each_targeted_conjunct_refuses_alone`): no case was
+    found that gives an untrusted peer server evidence and reads that
+    it stays unadmitted.
+  - Record writes stored nowhere:
+    `a_trusted_routers_record_and_provider_writes_are_counted_and_stored_nowhere`,
+    `inbound_record_writes_are_counted_never_stored`.
+  - The implied default refused and a stated one composed, the refusal
+    naming the gate and both ways out:
+    `kademlia_runs_on_a_stated_enabled_and_an_implied_default_is_gated`,
+    `the_gated_default_refusal_names_the_gate_and_both_ways_out`,
+    `composition_refuses_an_implied_kademlia_default_and_runs_a_stated_one`.
+  - Seed-source and cross-field parsing:
+    `every_seed_source_must_be_an_enabled_provider`,
+    `a_default_breaks_a_cross_field_limit_as_surely_as_a_written_value`,
+    `the_results_to_bucket_cross_field_rule_is_enforced`.
+- *Held, with a stated limit:*
+  - `enabled: false`: `a_disabled_profile_answers_no_kademlia_command`
+    and `a_disabled_profile_advertises_no_dht_protocol`; dial silence
+    is not asserted.
+  - `BucketInserts::Manual`: no case isolates it, and none where it
+    changes an outcome was found, the driver revalidating every
+    insertion.
+  - The bootstrap count: `bootstrap_is_spaced_and_keyed_to_self` and
+    `an_implicit_query_is_announced_once_and_settled_by_name`, unit
+    and synthetic, not over the wire.
+  - Behaviour dials through the root gate: both ceilings in
+    `the_gates_own_tickets_fill_both_ceilings_for_a_behaviour_dial`
+    and the held connection slot in
+    `a_walks_established_dial_holds_its_connection_slot_until_it_closes`,
+    new with #886; dial volume by query class is measured in SPIKE-003
+    alone.
+  - The effective target and the no-progress backoff:
+    `exploration_rests_at_the_effective_target`,
+    `a_small_overlay_backs_off_to_the_cap`,
+    `no_progress_backs_off_to_the_cap`, logic only.
+  - ADR-0009's constraints: EndpointId and ChannelId in the DHT by the
+    absence of a record API, not by a case.
+  - The adversarial set, the six cases of
+    `tests/security/tests/kademlia_adversarial.rs`, where no case
+    makes the driver fail and then reads the data plane (rule 8).
 - *Twenty nodes at the default bounds:* new,
   `tests/kademlia/tests/twenty_node_convergence.rs`, three runs,
   each converged in 42 to 67 s with the provider's clock run ten
