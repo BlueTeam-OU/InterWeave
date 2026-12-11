@@ -1219,6 +1219,70 @@ mod tests {
         assert_eq!(in_flight.outstanding(), 0);
     }
 
+    /// SPIKE-003 F7 and K19 against production: both global ceilings
+    /// bind a behaviour dial, and the gate's OWN deposited tickets are
+    /// what fill them. A gate that asked the policy rather than the
+    /// manager, or dropped the ticket on receipt, admits the second dial.
+    #[tokio::test]
+    async fn the_gates_own_tickets_fill_both_ceilings_for_a_behaviour_dial() {
+        const SECOND: &str = "12D3KooWK99VoVxNE7XzyBwXEzW7xhK7Gpv85r9F3V3fyKSUKPH5";
+        let ceilings = |max_pending: usize, max_connections: usize| {
+            let mut m = ConnectionManager::new(
+                ConnectionPolicy::new(max_pending, max_connections),
+                max_pending,
+            );
+            let _ = m.set_trust(
+                TrustSources::new(
+                    PeerTrustPolicy::new([ident(TRUSTED), ident(SECOND)]).expect("small"),
+                    InfrastructureSet::default(),
+                ),
+                &[],
+            );
+            m
+        };
+        let refused_as = |g: &OutboundAdmission, denial: DialDenial| {
+            g.refusals()
+                .counts()
+                .get(&(Some(DialOrigin::KademliaQuery), Some(denial)))
+                .copied()
+                .unwrap_or(0)
+        };
+
+        // THE PENDING CEILING: one in flight, the next refused, and the
+        // slot back once the first settles.
+        let m = ceilings(1, 8);
+        let (mut g, in_flight) = gate(&m);
+        behaviour_dial(&mut g, 1, TRUSTED).expect("the first fits");
+        assert!(
+            behaviour_dial(&mut g, 2, SECOND).is_err(),
+            "the walk's second dial meets the pending ceiling its first holds"
+        );
+        assert_eq!(refused_as(&g, DialDenial::TooManyPendingDials), 1);
+        drop(
+            in_flight
+                .settle(ConnectionId::new_unchecked(1))
+                .expect("ours"),
+        );
+        behaviour_dial(&mut g, 3, SECOND).expect("a live count, not a latch: the slot came back");
+
+        // THE CONNECTION CEILING: the established first dial keeps its
+        // slot; the next is refused until that connection closes.
+        let mut m = ceilings(8, 1);
+        let (mut g, in_flight) = gate(&m);
+        behaviour_dial(&mut g, 1, TRUSTED).expect("the first fits");
+        let ticket = in_flight
+            .settle(ConnectionId::new_unchecked(1))
+            .expect("ours");
+        let slot = m.record_success(ticket, 0);
+        assert!(
+            behaviour_dial(&mut g, 2, SECOND).is_err(),
+            "the established behaviour connection holds the only slot"
+        );
+        assert_eq!(refused_as(&g, DialDenial::ConnectionLimitReached), 1);
+        m.record_connection_closed(slot);
+        behaviour_dial(&mut g, 3, SECOND).expect("its close returns the slot");
+    }
+
     #[tokio::test(start_paused = true)]
     async fn peer_backoff_binds_and_lapses_on_the_live_clock() {
         // F8b: the spike's gate froze its clock at zero and every
