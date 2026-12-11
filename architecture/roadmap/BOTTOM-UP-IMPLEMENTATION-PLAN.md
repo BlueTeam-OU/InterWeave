@@ -6993,6 +6993,10 @@ all four releases compose Kademlia only from an entry stating `enabled:
 true`, which is what validation enforces, and that decision stays the
 owner's, separate from this close.
 
+No P1 or P2 finding is recorded in this section. The status value
+moves with §21's record of the same day to
+`stage-22-several-user-identities`.
+
 **2026-12-11, what the gate has and lacks: a census of ADR-0034 rule
 7's evidence.** By p2p-network-dev-02 on architect-cto's request
 (REPLY 01a265be-e359, their j168), with the tests it built on `main`
@@ -7128,10 +7132,6 @@ as this note is written; each is p2p-network-dev's to build, after the
   discharged by it: they bound what a strong class means outside the
   measured matrix, and whether that is enough for the default is the
   owner's at the gate (ADR-0034 rule 7).
-
-No P1 or P2 finding is recorded in this section. The status value
-moves with §21's record of the same day to
-`stage-22-several-user-identities`.
 
 ## 23. Parallel workstreams
 
