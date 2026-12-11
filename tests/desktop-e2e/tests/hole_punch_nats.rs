@@ -24,6 +24,10 @@
 //!   leaves from it, and each NAT resets the far end's SYN; the path
 //!   stays relayed and carries messages
 //!   ([`through_two_port_keeping_nats_the_punch_is_reset_and_the_relay_carries_on`]).
+//! - The same NATs dropping that SYN silently instead (RFC 5382 REQ-4):
+//!   the simultaneous open completes and each session is told its peer
+//!   moved to direct by the punch
+//!   ([`through_two_port_keeping_nats_that_drop_an_unsolicited_syn_the_punch_holds`]).
 //! - NATs whose mapping depends on the destination: no punch leaves from
 //!   the port the far end was told, so each NAT resets the SYN aimed at
 //!   it, the attempt fails, and a new relayed
@@ -32,12 +36,12 @@
 //!   its control
 //!   [`through_two_destination_dependent_nats_a_short_cooldown_lets_the_next_circuit_punch`]).
 //!
-//! What these do NOT prove, by name: a NAT that drops an unsolicited SYN
-//! silently (RFC 5382 REQ-4) rather than resetting it, under which a
-//! punch through port-keeping NATs could hold; the punch's success
-//! anywhere outside `tests/connectivity/tests/dcutr.rs`'s one host with
-//! no NAT; QUIC; a second host; the attempt's outcome as the runtime
-//! labels it (`dcutr_attempts_total`), which a daemon does not report.
+//! What these do NOT prove, by name: a punch through NATs that drop an
+//! unsolicited SYN and map by destination, or through a NAT of any kind
+//! but nft's on one Linux kernel; QUIC; a second host, and with it real
+//! latency, loss and a NAT's mapping timeouts; the attempt's outcome as
+//! the runtime labels it (`dcutr_attempts_total`), which a daemon does
+//! not report.
 
 #![cfg(target_os = "linux")]
 #![allow(clippy::expect_used, clippy::panic)]
@@ -54,7 +58,9 @@ use interweave_transport_api::{
 
 mod common;
 
-use common::netns::{self, Mapping, Net, NetRelay, PublicSide, PunchCounts, RelaySettings};
+use common::netns::{
+    self, Mapping, Net, NetRelay, PublicSide, PunchCounts, RelaySettings, Unsolicited,
+};
 use common::{Daemon, Home, PATIENCE, free_port, human, lease_request, relayed_example};
 
 /// The shipped example's DCUtR block, which a case may give a cooldown.
@@ -393,6 +399,10 @@ fn both(f: impl Fn(PunchCounts) -> bool) -> bool {
     f(netns::punches(Net::NatA)) && f(netns::punches(Net::NatB))
 }
 
+fn either(f: impl Fn(PunchCounts) -> bool) -> bool {
+    f(netns::punches(Net::NatA)) || f(netns::punches(Net::NatB))
+}
+
 const DOCUMENTATION: &str = "on_a_documentation_core_no_punch_reaches_a_nats_public_address";
 
 /// The harness's own numbering (`in_second_network`, which every other
@@ -403,7 +413,12 @@ const DOCUMENTATION: &str = "on_a_documentation_core_no_punch_reaches_a_nats_pub
 /// NAT's public address; the path stays relayed and carries both ways.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn on_a_documentation_core_no_punch_reaches_a_nats_public_address() {
-    if !netns::in_nats(DOCUMENTATION, PublicSide::Documentation, Mapping::KeepsPort) {
+    if !netns::in_nats(
+        DOCUMENTATION,
+        PublicSide::Documentation,
+        Mapping::KeepsPort,
+        Unsolicited::Reset,
+    ) {
         return;
     }
     let mut pair = Pair::start(PublicSide::Documentation, None, None).await;
@@ -439,16 +454,23 @@ const KEEPS_PORT: &str =
     "through_two_port_keeping_nats_the_punch_is_reset_and_the_relay_carries_on";
 
 /// The NATs as the harness builds them (`masquerade`, the source port
-/// kept), on a routable core: the case the request names. Each end's
+/// kept, an unsolicited SYN reset), on a routable core. Each end's
 /// punch leaves its NAT from its listen port, and each NAT receives the
 /// far end's SYN at the port of its own peer's listener -- aimed right
 /// -- and answers it with a reset of its own, no SYN-ACK coming back to
 /// either: the TCP simultaneous open dies at the first NAT it reaches.
 /// The attempt ends, the path stays relayed past the stability interval,
-/// and the circuit carries both ways.
+/// and the circuit carries both ways. The reset is what ends it: the
+/// same NATs dropping the SYN instead are
+/// [`through_two_port_keeping_nats_that_drop_an_unsolicited_syn_the_punch_holds`].
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn through_two_port_keeping_nats_the_punch_is_reset_and_the_relay_carries_on() {
-    if !netns::in_nats(KEEPS_PORT, PublicSide::Routable, Mapping::KeepsPort) {
+    if !netns::in_nats(
+        KEEPS_PORT,
+        PublicSide::Routable,
+        Mapping::KeepsPort,
+        Unsolicited::Reset,
+    ) {
         return;
     }
     let mut pair = Pair::start(PublicSide::Routable, None, None).await;
@@ -473,6 +495,68 @@ async fn through_two_port_keeping_nats_the_punch_is_reset_and_the_relay_carries_
         "one circuit carried it all\n{}",
         pair.logs()
     );
+    pair.stop().await;
+}
+
+const DROPS: &str = "through_two_port_keeping_nats_that_drop_an_unsolicited_syn_the_punch_holds";
+
+/// The same port-keeping NATs, except that each drops an unsolicited SYN
+/// to its public address silently, as RFC 5382 REQ-4 asks of a NAT,
+/// rather than resetting it. The far end's first SYN is lost, its
+/// retransmission meets the mapping this end's own SYN has made by then,
+/// and the TCP simultaneous open completes: a SYN-ACK crosses from one
+/// NAT to the other, no NAT resets anything, and once the punched
+/// connection has held for the stability interval each session is told
+/// its peer moved from relayed to direct by the punch, once, after the
+/// route was made relayed. Messages then flow both ways. This and
+/// [`through_two_port_keeping_nats_the_punch_is_reset_and_the_relay_carries_on`]
+/// are each other's control: the NAT's answer to an unsolicited SYN is
+/// the one thing between them.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn through_two_port_keeping_nats_that_drop_an_unsolicited_syn_the_punch_holds() {
+    if !netns::in_nats(
+        DROPS,
+        PublicSide::Routable,
+        Mapping::KeepsPort,
+        Unsolicited::Drop,
+    ) {
+        return;
+    }
+    let mut pair = Pair::start(PublicSide::Routable, None, None).await;
+    pair.exchange(true, "a to b").await;
+    pair.attempt_ended().await;
+    let deadline = tokio::time::Instant::now() + STABILITY + PATIENCE;
+    let told = |p: &Pair| {
+        [&p.a_told, &p.b_told]
+            .iter()
+            .all(|t| t.paths.iter().any(|(path, _)| *path == PeerPath::Direct))
+    };
+    while !told(&pair) {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "a session was never told the path went direct\n{}",
+            pair.logs()
+        );
+        pair.drain().await;
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let logs = pair.logs();
+    assert!(
+        both(|c| c.outbound_keeping_port > 0 && c.resets == 0),
+        "a punch left from another port, or a NAT reset one\n{logs}"
+    );
+    assert!(
+        either(|c| c.answered > 0),
+        "no SYN-ACK crossed between the NATs\n{logs}"
+    );
+    let expected = vec![
+        (PeerPath::Relayed, "route_established".to_owned()),
+        (PeerPath::Direct, "dcutr".to_owned()),
+    ];
+    assert_eq!(pair.a_told.paths, expected, "A's paths\n{logs}");
+    assert_eq!(pair.b_told.paths, expected, "B's paths\n{logs}");
+    pair.exchange(false, "b to a, direct").await;
+    pair.exchange(true, "a to b, direct").await;
     pair.stop().await;
 }
 
@@ -552,7 +636,12 @@ const DEPENDS: &str =
 /// ways.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn through_two_destination_dependent_nats_the_punch_fails_and_the_peer_cools_down() {
-    if !netns::in_nats(DEPENDS, PublicSide::Routable, Mapping::DependsOnDestination) {
+    if !netns::in_nats(
+        DEPENDS,
+        PublicSide::Routable,
+        Mapping::DependsOnDestination,
+        Unsolicited::Reset,
+    ) {
         return;
     }
     let (pair, punched_again) = destination_dependent_second_circuit(None).await;
@@ -578,6 +667,7 @@ async fn through_two_destination_dependent_nats_a_short_cooldown_lets_the_next_c
         SHORT_COOLDOWN,
         PublicSide::Routable,
         Mapping::DependsOnDestination,
+        Unsolicited::Reset,
     ) {
         return;
     }
