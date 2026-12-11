@@ -2020,6 +2020,13 @@ async fn a_trusted_peer_violating_the_kad_wire_format_loses_each_stream_and_the_
             break;
         }
     }
+    let book_admitted = |subject: &SwarmRuntime| {
+        subject
+            .store_refusals()
+            .get(interweave_transport_libp2p::store_refusals::store::ADDRESS_BOOK)
+            .map_or(0, |counts| counts.admitted)
+    };
+    let admitted_before = book_admitted(&subject);
     hostile
         .dial(subject_address)
         .expect("the hostile peer dials");
@@ -2117,7 +2124,7 @@ async fn a_trusted_peer_violating_the_kad_wire_format_loses_each_stream_and_the_
     // seat, having advertised no server protocol over Identify. Asked
     // only once the subject has JUDGED that Identify -- its evidence
     // report for the peer -- and a grace after it, so a seat the judgement
-    // led to would be in `seen` (#886 review F1: the streams alone end
+    // led to would be in `seen` (#886 review F1: the streams can end
     // before the Identify is judged).
     let judged = |e: &SwarmEvent| matches!(e, SwarmEvent::KademliaServerObserved { peer, .. } if *peer == hostile_peer);
     let deadline = tokio::time::Instant::now() + PATIENCE;
@@ -2134,6 +2141,17 @@ async fn a_trusted_peer_violating_the_kad_wire_format_loses_each_stream_and_the_
     while let Ok(Some(event)) = tokio::time::timeout_at(grace, subject.next_event()).await {
         seen.push(event);
     }
+    // THE ADDRESS GOT THROUGH: the boundary admitted the hostile's listen
+    // address into the book, the store `try_admit` reads, so the missing
+    // evidence is all that stands between it and a seat. Without this a
+    // boundary change refusing the address would make the negative below
+    // pass for want of an address (#886 review, risk B).
+    let admitted_after = book_admitted(&subject);
+    assert!(
+        admitted_after > admitted_before,
+        "the hostile peer's Identify address was admitted to the book \
+         ({admitted_before} -> {admitted_after})"
+    );
     assert!(
         !seen.iter().any(|e| matches!(
             e,
