@@ -434,11 +434,11 @@ async fn the_switch_to_the_added_identity_and_back_is_taken_on_every_acting_scre
             // several after
             // (`a_contact_is_the_cases_only_when_the_identity_held_none_before`);
             // a refusal leaves the contact untouched, and the clean-up
-            // says so.
+            // says it may be left, with the refusal.
             let contacts = contacts_read(&mut s);
             let contact = CaseContact::sole("the host's contact", &before.contacts, &contacts)
                 .unwrap_or_else(|e| {
-                    made.contact_untold(row);
+                    made.contact_untold(row, &e);
                     panic!("row {row}: {e}")
                 });
             made.under(row).contact = Some(contact.clone());

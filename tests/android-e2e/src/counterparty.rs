@@ -608,8 +608,9 @@ pub struct Made {
     under: Vec<Under>,
     peer: Option<String>,
     /// The identities, by held place, whose Contacts may hold the host's
-    /// contact the case could not tell from the owner's, so left alone.
-    untold_contacts: Vec<usize>,
+    /// contact though no [`CaseContact`] was proved, so left alone, each
+    /// with [`CaseContact::sole`]'s refusal.
+    untold_contacts: Vec<(usize, String)>,
     /// The rows a step was about to make, in the order marked; one counts
     /// as identified once its record holds a handle.
     making: Vec<Making>,
@@ -644,12 +645,13 @@ impl Made {
     }
 
     /// Under the identity at `row`, the host's contact may be on Contacts
-    /// but is no [`CaseContact`] ([`CaseContact::sole`] refused): it is
-    /// owed no removal, and a clean-up names it as left, untouched.
-    pub fn contact_untold(&mut self, row: usize) {
+    /// but is no [`CaseContact`] ([`CaseContact::sole`] refused, for
+    /// `reason`): it is owed no removal, and a clean-up names it as maybe
+    /// left, untouched, with that reason. A row's first reason is kept.
+    pub fn contact_untold(&mut self, row: usize, reason: &str) {
         self.making.retain(|m| *m != Making::Contact(row));
-        if !self.untold_contacts.contains(&row) {
-            self.untold_contacts.push(row);
+        if !self.untold_contacts.iter().any(|(r, _)| *r == row) {
+            self.untold_contacts.push((row, reason.to_owned()));
         }
     }
 
@@ -683,10 +685,8 @@ impl Made {
     /// made and never identified ([`Self::unidentified`]).
     #[must_use]
     pub fn left(&self) -> Vec<String> {
-        let untold = self.untold_contacts.iter().map(|row| {
-            format!(
-                "left: the host's contact under row {row} -- not touched, cannot be told apart by position"
-            )
+        let untold = self.untold_contacts.iter().map(|(row, reason)| {
+            format!("may be left: the host's contact under row {row} -- not touched ({reason})")
         });
         let unidentified = self.unidentified().into_iter().map(|m| {
             format!(
@@ -1276,19 +1276,19 @@ mod tests {
         assert_eq!(made.get(2), None, "no record for a row never acted under");
     }
 
-    /// A contact the case could not tell from the owner's is owed no
-    /// removal and is named as left, untouched: under an identity that
-    /// held contacts, `CaseContact::sole` refuses, so the clean-up has no
-    /// contact to delete. Mutation: `left` returning nothing -- the
-    /// second assert fails.
+    /// A contact the case could not prove its own is owed no removal and
+    /// is named as maybe left, untouched, with `CaseContact::sole`'s own
+    /// refusal -- here none after none, where nothing may be there.
+    /// Mutation: `left` returning nothing, or printing a fixed reason in
+    /// place of the one recorded -- the assert "maybe left, with sole's
+    /// reason" fails.
     #[test]
     fn a_contact_not_told_apart_is_left_and_owed_no_delete() {
         let mut made = Made::default();
-        let before = BTreeSet::from(["0".to_owned(), "1".to_owned()]);
-        let after = BTreeSet::from(["0".to_owned(), "1".to_owned(), "2".to_owned()]);
-        assert!(CaseContact::sole("x", &before, &after).is_err());
-        made.contact_untold(0);
-        made.contact_untold(0);
+        let refused = CaseContact::sole("x", &BTreeSet::new(), &BTreeSet::new())
+            .expect_err("none after none is no CaseContact");
+        made.contact_untold(0, &refused);
+        made.contact_untold(0, "a second refusal");
         assert!(
             !made
                 .owed()
@@ -1299,16 +1299,17 @@ mod tests {
         );
         assert_eq!(
             made.left(),
-            [
-                "left: the host's contact under row 0 -- not touched, cannot be told apart by position"
-            ]
+            [format!(
+                "may be left: the host's contact under row 0 -- not touched ({refused})"
+            )],
+            "maybe left, with sole's reason"
         );
     }
 
     /// A row marked as being made is named by the clean-up as made and
     /// never identified until its handle is recorded, and not once it is
-    /// recorded or removed; a contact not told apart is named as left
-    /// instead. Mutation: `unidentified` not filtering on the record --
+    /// recorded or removed; a contact not proved the case's is named as
+    /// maybe left, with its reason, instead. Mutation: `unidentified` not filtering on the record --
     /// the recorded conversation is still named and the second assert
     /// fails; `strike` keeping the mark -- the third fails.
     #[test]
@@ -1331,11 +1332,11 @@ mod tests {
             row: 1,
             handle: "7".to_owned(),
         });
-        made.contact_untold(1);
+        made.contact_untold(1, "found two");
         assert_eq!(
             made.left(),
             [
-                "left: the host's contact under row 1 -- not touched, cannot be told apart by position",
+                "may be left: the host's contact under row 1 -- not touched (found two)",
                 "may be left: the host's trust under row 1, made but never identified -- not touched",
             ]
         );

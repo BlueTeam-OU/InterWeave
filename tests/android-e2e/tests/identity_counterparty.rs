@@ -323,7 +323,7 @@ impl Case {
         let contacts = contacts_read(&mut self.s);
         let contact = CaseContact::sole("the host's contact", &self.contacts_before, &contacts)
             .unwrap_or_else(|e| {
-                self.made.contact_untold(self.base);
+                self.made.contact_untold(self.base, &e);
                 panic!("{e}")
             });
         self.made.under(self.base).contact = Some(contact.clone());
