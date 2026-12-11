@@ -11523,4 +11523,179 @@ version commit, on whatever lands between this reading and that one.
 
 ### Record
 
-The closing record lands here when the owner closes the stage.
+**Met (the closing record, written 2026-12-11).** Stage 22 closes on
+the owner's word, given on the arming of the pull request that lands
+this record, which is its approval on record, as Stage 20's was. It
+opened on 2026-11-19 beside Stages 18 and 19 and was the one stage
+open from their close on 2026-11-21. It added no crate. Written by
+architect-cto from the census notes above (2026-12-02, 2026-12-10
+(ii), 2026-12-11 and its (ii) and (iii)) and from a reader's search of
+`main` at f0b6822ea, every case name below found in the tree at that
+commit by name; read, not run, for this record. A phone's case is
+`#[ignore]`d and its result is its run's own record.
+
+*Gate (a).* Steps 1 to 4 are on `main`, with one thing of step 2
+carried (below). The administrative add, remove and set_advertise
+methods are in `LOCAL-IPC.md` (IPC 3.0) and held on a served runtime
+by `crates/transport/composition/tests/endpoint_set.rs`
+(`an_add_is_leasable_at_once_and_after_a_restart`,
+`the_sixty_fifth_endpoint_is_refused_bound`,
+`a_remove_revokes_the_lease_and_closes_only_the_peer_it_held`,
+`set_advertise_is_in_the_directory_before_it_answers` among its
+cases) and over the admin socket by `tests/support/tests/served_runtime.rs`
+(`a_failed_publish_answers_set_advertise_with_an_error_over_the_admin_socket`,
+`a_held_publish_holds_the_answer_and_the_lease_is_read_during_it`).
+The error-contract matrix holds no row for the three methods' own
+refusals; that is stated here as a limit.
+
+*Gate (b), met as the gate asks:* by the built desktop client over
+its window, or the built `human` binary, against the shipped daemon,
+or by a served runtime where the clause is the daemon's. The desktop
+cases are under `tests/desktop-e2e/tests/human_app/`.
+
+- **A conversation's identity at the counterparty, and the act under
+  the identity in front:**
+  `a_message_typed_in_front_of_b_reaches_the_peer_from_b_and_one_in_front_of_a_from_a`
+  (`identities_two.rs`);
+  `a_card_shared_in_front_of_b_reaches_the_peer_from_b_and_one_in_front_of_a_from_a`,
+  `a_new_conversation_in_front_of_b_speaks_from_b_and_one_in_front_of_a_from_a`
+  and `accept_in_front_of_b_writes_bs_contact_and_in_front_of_a_as`
+  (`identities_acts.rs`), the Accept read in the store.
+- **Nothing of the other identity in front of one, and the title by
+  the short PeerId of a message from a route only A holds:**
+  `each_identity_shows_its_own_conversations_and_contacts_across_a_switch_and_back`
+  (`identities_two.rs`) and
+  `bs_card_page_and_share_sheet_never_show_as_name_or_photo_across_a_switch`
+  (`identities_acts.rs`), the card read on those two screens.
+- **B's Accept on a route only A holds, A's unchanged:**
+  `a_card_to_b_on_a_route_only_a_holds_creates_bs_contact_and_leaves_as`
+  (`identities_acts.rs`).
+- **`no_route` for B while A's delivers:**
+  `a_peer_trusted_by_a_alone_is_answered_no_route_at_b_and_delivered_at_a`
+  (`identities_two.rs`).
+- **Remove:** `remove_of_b_takes_every_kind_of_bs_rows_and_leaves_as`
+  (`identities_two.rs`),
+  `remove_takes_the_endpoint_its_trust_set_its_key_and_every_row` and
+  `remove_is_offered_on_neither_the_first_nor_the_default`
+  (`removing.rs`).
+- **The first identity turned off, never removed, listed as off, the
+  daemon restarted on the composed profile:**
+  `turn_off_the_first_identity_once_another_is_on` (`turning_off.rs`),
+  with `the_first_identity_is_turned_off_beside_an_added_one`
+  (`crates/transport/embedded/tests/host.rs`).
+- **Advertise:** created off by
+  `an_added_identity_is_leased_unadvertised_beside_the_first`
+  (`identities.rs`); a trusted peer's query listing no identity at
+  the first lease and after a restart by
+  `a_trusted_peer_is_listed_no_unadvertised_identity_while_leased` and
+  `a_trusted_peer_is_listed_no_identity_after_a_restart`
+  (`served_runtime.rs`) and by the two cases of
+  `apps/human-desktop/tests/hiding_directory.rs`; the assertion's
+  fail and block cases at the first lease and at the re-lease by the
+  six cases of `apps/human-desktop/tests/hiding_served.rs` and, for
+  the embedded host, of `tests/android-e2e/tests/advertise_assertion.rs`,
+  whose seventh is
+  `the_delta_on_an_existing_profile_turns_human_off_in_the_overlay_and_leaves_config_yaml`.
+- **A discard:**
+  `a_discard_with_two_identities_held_keeps_both_named_by_their_aliases`
+  (`identities_two.rs`).
+- **An unconfigured endpoint's session refused:**
+  `item_4_local_refusals_map_exactly`, over IPC, embedded and in
+  process (`tests/local-client-conformance`).
+- **The add refused at the 64-endpoint bound, by name:**
+  `identities_create_at_the_endpoint_bound_ends_limit_and_writes_nothing`
+  (`tests/desktop-e2e/tests/human_cli.rs`), with
+  `the_sixty_fifth_endpoint_is_refused_bound` on the daemon's side.
+- **Every act from the command line with no display:** the cases of
+  `human_cli.rs`, among them
+  `an_identity_is_created_listed_refused_while_default_and_removed`,
+  `identities_rename_sets_the_alias_and_card_name_on_the_daemon_and_is_refused_a_taken_alias`,
+  `identities_disable_turns_the_first_off_once_another_is_the_default`
+  and `listen_with_endpoint_leases_the_one_named`; an authored entry
+  refused as no identity by
+  `identity_show_names_any_identity_held_and_a_list_is_judged_before_any_daemon`.
+  The command line replaces no identity, which is the design's (the
+  note of 2026-12-10 (ii)).
+
+*Gate (b), held below the layer the gate names.* Built, and tested
+where no daemon or no window is in the path, each limit stated in the
+census: no identity control with one identity and the "As" line
+(`with_one_identity_nothing_of_the_switch_is_shown`,
+`the_as_line_and_send_as_follow_the_identity_in_front`, the view); a
+card on a second endpoint of a known PeerId
+(`a_card_on_another_route_of_a_known_peer_id_makes_its_own_contact_and_names_the_one_sharing_its_node`,
+the store); one route of a PeerId in a contact
+(`a_contact_holds_at_most_one_route_per_peer_id`, the store); what
+identities of one node share (the model and the view; the settings
+statement's words are asserted by no case); Remove's confirmation
+(`the_dialog_lists_what_goes_in_the_designs_order_with_the_key_and_what_others_keep`,
+the model); the desktop offering an authored entry as no identity
+(`a_second_authored_human_entry_is_not_held`); the notification
+naming its identity, opening to it, and the lock screen's one entry
+naming none (`a_notification_names_its_identity_as_sub_text`,
+`a_notification_of_no_one_identity_switches_only_to_the_one_with_news`,
+`the_lock_screen_entry_is_one_and_names_nothing`, the model; on
+Android the notice plan's unit cases).
+
+*Built beyond the gate's clauses, on the owner's word of 2026-12-03
+("Build"):* the replacement of an identity
+(`replacing_the_first_identity_turns_it_off_and_turn_on_brings_it_back`,
+`replace_on_a_degraded_store_is_refused_before_step_one`); the join of
+a channel per identity and its Leave
+(`a_join_under_b_is_bs_alone_and_b_joins_it_again_after_a_restart`,
+`the_configurations_channel_is_the_first_identitys_with_no_leave`);
+Remove from this contact and Move
+(`a_move_lands_on_the_target_page_and_its_undo_restores_the_source`);
+rename and Make default.
+
+*On the phones* (Pixel 9a, API 37; Samsung A40, API 30), by the run
+records the notes above name and by no run of this record's: Add,
+Remove, Turn off, Make default, rename, both replacements, the join
+and Leave of a channel, Remove from this contact and Move, a card and
+a new conversation from an added identity read at a host daemon, and
+the notification cases, with the two exceptions carried below. No TalkBack pass: the accessibility
+tree is not built.
+
+**Carried by name.** None is met by this close; each stays with the
+lane named or with the owner.
+
+- **On the owner's word of 2026-12-10:** step 2's record that a card
+  of the identity may have left this device, assigned to no one; a
+  replacement stopped by the service's end and the refused
+  replacement on a phone, which stay host cases; and each item of
+  that census's paragraph "Not clauses of the gate": C-06, TalkBack,
+  the migration notice on a phone with the desktop's reading order
+  and its two hooked cases, Copy PeerId in Move's confirmation, the
+  route mark between two one-route contacts of one PeerId, the limits
+  carried by name there, the review carries of #830 and #838, the
+  Join, Leave and command-line texts awaiting their placement and
+  their language read, and every "not verified" of the pre-cut
+  record.
+- **On the owner's word of 2026-12-11:** the Remove clause's
+  "attempted no further", whose case is a 10 s wait at a counterparty
+  and runs, with the six Move race cases, in the advisory job
+  `desktop hooked cases` and in no required one; the switch on a
+  phone, held on both until its case is redesigned (rust-ui-dev-01);
+  the dismissed child's swipe on the Pixel 9a, proved on the A40;
+  ADR-0034 rule 7's gate, undecided, `v0.5.0` composing Kademlia from
+  an entry stating `enabled: true` alone.
+- **Put to the owner with this record:** the lock screen's one entry,
+  its draw observed on no phone, no word for a change of a phone's
+  lock-screen settings having been given; and
+  `a_post_that_does_not_alert_stays_silent_...`, passing on neither
+  phone: its alert windows pass and its clean-up fails on a focus
+  defect of the client's cards page (rust-ui-dev-01's j378).
+- **Limits of what was proved:** the two counterparty cases on a
+  phone ran before their last changes and not as merged, and the
+  Accept under an added identity ran on no phone; the earlier device
+  cases (`human_chat`, `paths`, `app_lifecycle`) ran at no Stage 22
+  head and are the release's device run; the desktop's add form is
+  not run at the bound; the relay's spacing is measured by no case.
+  The Pixel's first identity keeps one index row and its read-pair
+  row with a host daemon from a failed run, the decided retention,
+  and both phones' clipboards were overwritten by the paste that adds
+  the host.
+
+With this close no stage is open. The next release, `v0.5.0`,
+is cut from here: the notes of 2026-12-03 (iv) and 2026-12-11 (iv)
+say what is owed before and after the tag.
