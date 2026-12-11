@@ -70,7 +70,7 @@ currently active relay-reservation addresses
 
 It does not publish a merely guessed/observed public address as verified by default. Relay addresses disappear from the live advertisement set when their reservation ends.
 
-Address publication is independent from EndpointId directory advertisement. Peer reachability answers “how to connect to PeerId”; Model B endpoint directory answers “which local direct route labels are currently advertised after connecting to that trusted PeerId.”
+Address publication is independent from EndpointId directory advertisement. Peer reachability answers “how to connect to PeerId”; Model B endpoint directory answers “which of that node's endpoints, by derived EndpointId, are currently advertised after connecting to that trusted PeerId.”
 
 ## 7. Path examples
 

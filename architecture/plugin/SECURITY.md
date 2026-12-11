@@ -7,7 +7,7 @@ Every P2P message delivered through the Channel is **untrusted external input**,
 `source_peer`, `source_endpoint`, `destination_endpoint`, `channel`, and `delivery_mode` are transport facts with different strengths:
 
 - `source_peer`: authenticated libp2p transport identity;
-- `source_endpoint`: route label claimed by that authenticated peer;
+- `source_endpoint`: the EndpointId of the sending endpoint, the derived name of that endpoint's key (ADR-0067 decision 2), asserted by the sending node; the message is not signed under that key, so it shows only that the authenticated peer claimed it;
 - `destination_endpoint`: local route selected/admitted by this daemon;
 - `channel`: broadcast context;
 - `delivery_mode`: direct/broadcast transport mode.
@@ -62,7 +62,7 @@ Direct reply tokens bind remote PeerId + remote source endpoint + this bridge's 
 
 ## Endpoint enumeration
 
-The Claude bridge does not need to expose remote endpoint enumeration as a default tool. If that is added later, endpoint names must still be described as advertised route labels, not verified service identities.
+The Claude bridge does not need to expose remote endpoint enumeration as a default tool. If that is added later, an EndpointId in the listing must still be described as an id the remote node advertises, the derived name of an endpoint key the listing does not prove the node holds, and not as a verified service identity; an alias is local and never appears in it (ADR-0067 decision 3).
 
 
 ## Endpoint-directory capability

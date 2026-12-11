@@ -161,6 +161,6 @@ Endpoint-directory lookup and direct sends use the existing trusted ConnectionMa
 
 ## Security properties
 
-Noise authenticates the remote PeerId, not the claimed `source_endpoint`. `source_endpoint` is a route label under that authenticated peer's control. Applications must not treat it as proof of a person or role.
+Noise authenticates the remote PeerId, not the claimed `source_endpoint`. `source_endpoint` is an EndpointId that authenticated peer asserts: the derived name of an endpoint key, under which the message is not signed. Applications must not treat it as proof of a person or role.
 
 Endpoint enumeration is an information disclosure surface, which is why advertisement is opt-in, results are bounded, and queries are trust-gated. Direct `no_route` response causes share one code/shape/encoder; exact timing equivalence is not claimed, and trusted probing is instead bounded by direct ingress rate limits.

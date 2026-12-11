@@ -132,7 +132,7 @@ Every provider runs `contracts/DISCOVERY-CONFORMANCE.md` tests. Endpoint routing
 - human retention state follows ADR-0044: pending outbound + unread inbound + receiver-kept inbound survive restart; transport-terminal outbound and read-unkept inbound do not; daemon provides no missed-message replay;
 - network send while human endpoint offline returns no_route and produces no daemon backlog;
 - contact display name/avatar never changes transport identity/trust decision;
-- endpoint-directory route label is displayed as unverified routing metadata unless app-level identity verifies it;
+- an endpoint-directory EndpointId is displayed as unverified routing metadata unless app-level identity verifies it;
 - explicit local user gesture/admin capability is required for trust or endpoint-config mutation;
 - multiple UI windows share one application endpoint owner or use explicitly separate EndpointIds.
 - outbound content is committed before first send; direct `AcceptedV2` / successful broadcast publication deletes the durable pending copy;

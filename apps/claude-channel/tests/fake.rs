@@ -97,8 +97,9 @@ struct Record {
     hold_ready: AtomicBool,
     /// How many times the bridge has asked `ready`.
     readies: AtomicU64,
-    /// `losses` answers `ProtocolUnsupported`, as the IPC client does on
-    /// a connection below 2.11.
+    /// `losses` answers `ProtocolUnsupported`, which no major-3
+    /// connection does (3.0 has the method); scripted to keep the mapping
+    /// tested.
     losses_unsupported: AtomicBool,
     /// `losses` never answers, recorded `losses cancelled` when dropped.
     hold_losses: AtomicBool,
@@ -2477,8 +2478,11 @@ async fn a_paused_status_does_not_ask_for_losses() {
     );
 }
 
-/// Counts that cannot be read are never reported as zeros: a daemon
-/// below IPC 2.11 is `protocol_unsupported`, no session `no_session`.
+/// Counts that cannot be read are never reported as zeros: a session
+/// that answers `session.losses` with `ProtocolUnsupported` is
+/// `protocol_unsupported` (no daemon of major 3 does, since 3.0 has the
+/// method; the scripted answer keeps the mapping tested), no session
+/// `no_session`.
 #[tokio::test]
 async fn unread_losses_say_why_and_are_never_zeros() {
     let mut w = World::start().await;
