@@ -686,8 +686,8 @@ async fn a_draining_runtime_refuses_new_queries_and_settles_them() {
 
 /// Wait until `runtime`'s gate has recorded `denial` under
 /// `DialOrigin::KademliaQuery` at least once more than `before`,
-/// draining its events meanwhile (an undrained runtime stops polling its
-/// Swarm and the walk never dials).
+/// draining its events meanwhile (a runtime whose outbox fills stops
+/// polling its Swarm, and the walk's dial would wait on it).
 async fn wait_for_kad_refusal(runtime: &mut SwarmRuntime, denial: DialDenial, before: u64) {
     let deadline = tokio::time::Instant::now() + PATIENCE;
     loop {
@@ -721,8 +721,8 @@ async fn wait_for_kad_refusal(runtime: &mut SwarmRuntime, denial: DialDenial, be
 /// walk's dial to t2 must be refused as `ConnectionLimitReached` under
 /// `KademliaQuery`. A settlement that released the slot when the walk's
 /// dial established -- the cleanup that reads as obvious -- admits it.
-/// The control: once t1 is gone, the very same walk reaches t2, so the
-/// refusal was the ceiling and nothing about t2.
+/// The control: once t1 is gone, a new walk to the same point reaches t2,
+/// so the refusal was the ceiling and nothing about t2.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_walks_established_dial_holds_its_connection_slot_until_it_closes() {
     let ip = interweave_test_support::net::require_private_interface_v4();
@@ -829,7 +829,13 @@ async fn a_walks_established_dial_holds_its_connection_slot_until_it_closes() {
     )
     .await;
 
-    // THE CONTROL: t1 goes, its slot comes back, the same walk reaches t2.
+    // THE CONTROL: t1 goes, its slot comes back, a new walk to the same
+    // point reaches t2. Walked again until it does: t1 keeps its routing
+    // seat after it closes, so a walk dials it too, and that pending dial
+    // holds the freed slot until its refusal settles -- a walk whose t2
+    // dial lands first meets the ceiling again (#886 review R1). The
+    // refused dial puts t1 in backoff, which a later walk is refused by
+    // without taking a slot.
     t1.shutdown().await.expect("stops");
     wait_for(
         &mut asker,
@@ -837,20 +843,32 @@ async fn a_walks_established_dial_holds_its_connection_slot_until_it_closes() {
         |e| matches!(e, SwarmEvent::Disconnected { peer, .. } if *peer == t1_peer),
     )
     .await;
-    asker
-        .kademlia(KademliaCommand::StartQuery {
-            handle: QueryHandle::commanded(3),
-            class: QueryClass::Exploration,
-            key: interweave_kademlia_control_api::LookupKey::KeySpacePoint { point: [0x43; 32] },
-        })
-        .await
-        .expect("command delivered");
-    wait_for(
-        &mut asker,
-        "the walk's dial to t2 once a slot is free",
-        |e| matches!(e, SwarmEvent::Connected { peer, .. } if *peer == t2_peer),
-    )
-    .await;
+    let deadline = tokio::time::Instant::now() + PATIENCE;
+    let mut walk = 3;
+    'reached: loop {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "no walk reached t2 once t1's slot was free ({} walks)",
+            walk - 3
+        );
+        asker
+            .kademlia(KademliaCommand::StartQuery {
+                handle: QueryHandle::commanded(walk),
+                class: QueryClass::Exploration,
+                key: interweave_kademlia_control_api::LookupKey::KeySpacePoint {
+                    point: [0x43; 32],
+                },
+            })
+            .await
+            .expect("command delivered");
+        walk += 1;
+        let window = tokio::time::Instant::now() + Duration::from_secs(3);
+        while let Ok(Some(event)) = tokio::time::timeout_at(window, asker.next_event()).await {
+            if matches!(event, SwarmEvent::Connected { peer, .. } if peer == t2_peer) {
+                break 'reached;
+            }
+        }
+    }
 
     hub.shutdown().await.expect("stops");
     t2.shutdown().await.expect("stops");
