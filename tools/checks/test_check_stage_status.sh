@@ -177,6 +177,53 @@ make_tree "$TMP/stub-twice" "stage-3-persistence" \
 printf '@AGENTS.md\n@AGENTS.md\n' > "$TMP/stub-twice/CLAUDE.md"
 expect "a doubled import fails" "$TMP/stub-twice" 1
 
+echo "check_stage_status: the none-open form (stage-<N>-none-open)"
+# When the last open stage closes no stage is open, and the value keeps
+# its shape with the reserved slug (plan §26): the three files say the
+# one sentence, and none names a stage as open.
+NONE="No stage is open."
+make_tree "$TMP/none" "stage-23-none-open" "$NONE" "$NONE" "$NONE"
+expect "the sentence in all three passes" "$TMP/none" 0
+make_tree "$TMP/none-case" "stage-23-none-open" \
+  "**no stage is open.** Stage 22 closed 2026-12-12." "$NONE" "$NONE"
+expect "any case, inside emphasis, beside a past-tense close passes" "$TMP/none-case" 0
+make_tree "$TMP/none-opened" "stage-23-none-open" \
+  "$NONE Stage 22 opened in November." "$NONE" "$NONE"
+expect "\"opened\" is still prose under none-open" "$TMP/none-opened" 0
+make_tree "$TMP/none-quote" "stage-23-none-open" \
+  "$NONE The status is \`stage-23-none-open\`." "$NONE" "$NONE"
+expect "quoting the value beside the sentence passes" "$TMP/none-quote" 0
+
+make_tree "$TMP/none-silent" "stage-23-none-open" "$NONE" "$NONE" "Nothing here."
+expect_names_agents "a file without the sentence fails, and is the file named" "$TMP/none-silent"
+make_tree "$TMP/none-backtick" "stage-23-none-open" \
+  "$NONE" "$NONE" "The status is \`stage-23-none-open\`."
+expect "quoting the value alone is not the sentence" "$TMP/none-backtick" 1
+make_tree "$TMP/none-stale" "stage-23-none-open" \
+  "$NONE Stage 22 is open." "$NONE" "$NONE"
+expect "the closed stage still named open fails" "$TMP/none-stale" 1
+make_tree "$TMP/none-next" "stage-23-none-open" \
+  "$NONE" "$NONE Stage 23 open." "$NONE"
+expect "the next number named open, short form, fails" "$TMP/none-next" 1
+make_tree "$TMP/none-runon" "stage-23-none-open" \
+  "No stage is open until the owner says so" "$NONE" "$NONE"
+expect "a sentence that runs on is not the sentence" "$TMP/none-runon" 1
+make_tree "$TMP/none-opened-only" "stage-23-none-open" \
+  "No stage is opened." "$NONE" "$NONE"
+expect "\"no stage is opened\" is not the sentence" "$TMP/none-opened-only" 1
+
+echo "check_stage_status: the reserved slug matches exactly, and only it"
+make_tree "$TMP/none-like" "stage-23-none-open-later" \
+  "Stage 23 is open." "Stage 23 is open." "Stage 23 is open."
+expect "a slug that only begins none-open is an open stage" "$TMP/none-like" 0
+make_tree "$TMP/none-like-sentence" "stage-23-none-open-later" "$NONE" "$NONE" "$NONE"
+expect "and the sentence does not state it" "$TMP/none-like-sentence" 1
+
+echo "check_stage_status: the sentence left behind when a stage opens fails"
+make_tree "$TMP/open-and-none" "stage-23-next" \
+  "Stage 23 is open. $NONE" "Stage 23 is open." "Stage 23 is open."
+expect "an open stage beside \"$NONE\" fails" "$TMP/open-and-none" 1
+
 echo "check_stage_status: a malformed status is an invocation error"
 mkdir -p "$TMP/bad"
 printf '[workspace.metadata.interweave]\nstatus = "whatever"\n' > "$TMP/bad/Cargo.toml"
