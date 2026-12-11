@@ -24,6 +24,14 @@
 # arming. The usual danger of the trigger is a write token running PR
 # code; this job checks nothing out and runs none, and event data reaches
 # the script only through env.
+#
+# GitHub blocks pull_request_target in a public repository that has no
+# Actions event policy of its own (enforced from 2026-12-02): every run of
+# this job then ends in startup_failure and nothing disarms, with no red
+# check anywhere. It runs because the BlueTeam-OU organisation policy
+# "disarm-on-push: allow pull_request_target" (id 29869, 2026-12-11)
+# allows that one event for this one path in InterWeave and agent-fabric;
+# renaming this file, or the repository, takes it out of that policy.
 on:  # zizmor: ignore[dangerous-triggers] nothing of the PR is checked out or run
   pull_request_target:
     types: [synchronize]
