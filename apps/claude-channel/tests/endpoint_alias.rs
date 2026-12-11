@@ -777,9 +777,10 @@ fn an_alias_start_reads_the_overlay_and_writes_nothing() {
 /// daemon answers `close{VersionIncompatible}` listing 2.13, as a 2.x
 /// server answers a major it does not speak. The bridge reports the
 /// daemon unavailable with `VersionIncompatible` as the last connect
-/// error, keeps its id and alias, and goes on reconnecting, so a daemon
-/// upgraded while it runs is met (packaging/claude-plugin/INSTALL.md,
-/// "Upgrading from a release before Stage 22's").
+/// error, keeps its id and alias, and goes on reconnecting. The scripted
+/// daemon's answer is fixed, so a lease taken after an upgrade is not
+/// shown here, and packaging/claude-plugin/INSTALL.md ("Upgrading from
+/// a release before Stage 22's") says it was not run.
 #[test]
 fn a_daemon_on_major_two_is_reported_by_version_and_retried() {
     let scratch = Scratch::new();
