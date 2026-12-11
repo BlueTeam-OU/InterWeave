@@ -20,8 +20,8 @@
 //! --endpoint`, before the window starts.
 //!
 //! What this does NOT prove: the trust act typed into the window's own
-//! field (`trust.rs` and the view's tests), Android, a screen reader's own
-//! reading.
+//! field (`identities_remove_live.rs` types one in front of B; `trust.rs`
+//! and the view's tests), Android, a screen reader's own reading.
 
 use std::time::Duration;
 
@@ -42,7 +42,7 @@ fn text(key: UiText) -> &'static str {
 }
 
 /// `s` without the first-strong isolates a view puts around a name.
-fn plain(s: &str) -> String {
+pub(crate) fn plain(s: &str) -> String {
     s.chars()
         .filter(|c| !matches!(c, '\u{2068}' | '\u{2069}'))
         .collect()
@@ -50,7 +50,7 @@ fn plain(s: &str) -> String {
 
 /// Two daemons, B added to the app's, and, when `b_trusts`, the other
 /// daemon's peer trusted in front of B by the command line.
-async fn world_with_b(b_trusts: bool) -> (World, EndpointId) {
+pub(crate) async fn world_with_b(b_trusts: bool) -> (World, EndpointId) {
     let world = two_daemons().await;
     let b = add_identity(&world.a).await;
     if b_trusts {
@@ -67,7 +67,7 @@ async fn world_with_b(b_trusts: bool) -> (World, EndpointId) {
 
 /// The window started over `world`'s app side, both identities leased,
 /// the first seeded, the display's focus given to it.
-async fn up<'b>(world: &World, bus: &'b Bus, b: &EndpointId) -> (App, Window<'b>) {
+pub(crate) async fn up<'b>(world: &World, bus: &'b Bus, b: &EndpointId) -> (App, Window<'b>) {
     let client = app::start(&world.a);
     let log = || format!("{}\n{}", client.log(), world.logs());
     let window = window_up(bus, &world.a, b, &client, &log).await;
@@ -77,7 +77,7 @@ async fn up<'b>(world: &World, bus: &'b Bus, b: &EndpointId) -> (App, Window<'b>
 
 /// A contact named `name` under `identity`, accepted on `peer`'s `route`
 /// in the app's store while the window is stopped, as Accept writes one.
-fn contact_under(
+pub(crate) fn contact_under(
     home: &Home,
     identity: &EndpointId,
     name: &str,
@@ -101,7 +101,7 @@ fn contact_under(
 }
 
 /// How many rows of `table` the app's store holds under `identity`.
-fn count_under(home: &Home, table: &str, identity: &EndpointId) -> i64 {
+pub(crate) fn count_under(home: &Home, table: &str, identity: &EndpointId) -> i64 {
     app_conn(home)
         .query_row(
             &format!("SELECT COUNT(*) FROM {table} WHERE local_endpoint_id = ?1"),
@@ -112,7 +112,7 @@ fn count_under(home: &Home, table: &str, identity: &EndpointId) -> i64 {
 }
 
 /// Wait until `held` is true of the app's store.
-async fn until_store(what: &str, held: impl Fn() -> bool, log: &dyn Fn() -> String) {
+pub(crate) async fn until_store(what: &str, held: impl Fn() -> bool, log: &dyn Fn() -> String) {
     let deadline = tokio::time::Instant::now() + PATIENCE;
     while !held() {
         assert!(tokio::time::Instant::now() < deadline, "{what}\n{}", log());
@@ -121,7 +121,7 @@ async fn until_store(what: &str, held: impl Fn() -> bool, log: &dyn Fn() -> Stri
 }
 
 /// A direct conversation's row in the Chats list, titled `title`.
-fn chat_row(title: String) -> impl Fn(&Element) -> bool {
+pub(crate) fn chat_row(title: String) -> impl Fn(&Element) -> bool {
     move |e: &Element| {
         e.role == "list item"
             && plain(&e.name) == title
@@ -149,7 +149,7 @@ async fn shown_without(
 }
 
 /// A contact's row on Contacts, by its name.
-fn contact_row(name: &'static str) -> impl Fn(&Element) -> bool {
+pub(crate) fn contact_row(name: &'static str) -> impl Fn(&Element) -> bool {
     move |e: &Element| e.role == "button" && plain(&e.name) == name
 }
 
@@ -272,7 +272,7 @@ async fn each_identity_shows_its_own_conversations_and_contacts_across_a_switch_
 }
 
 /// Wait until the element `found` accepts holds the keyboard focus.
-async fn until_focused(
+pub(crate) async fn until_focused(
     window: &Window<'_>,
     what: &str,
     found: impl Fn(&Element) -> bool,
@@ -298,7 +298,13 @@ async fn until_focused(
 /// which names the identity sending (`SendAs`, two identities held): `as`.
 /// Lowercase ASCII letters and spaces only: the keyboard is pressed with
 /// no modifier.
-async fn say(window: &Window<'_>, pid: u32, words: &str, r#as: &str, log: &dyn Fn() -> String) {
+pub(crate) async fn say(
+    window: &Window<'_>,
+    pid: u32,
+    words: &str,
+    r#as: &str,
+    log: &dyn Fn() -> String,
+) {
     let send = plain(&fill(text(UiText::SendAs), &[("identity", r#as)]));
     let field = |e: &Element| e.role == "entry" && e.name == text(UiText::Composer);
     display::focus(pid, log).await;
@@ -334,7 +340,10 @@ async fn say(window: &Window<'_>, pid: u32, words: &str, r#as: &str, log: &dyn F
 
 /// The origin the peer's facade read for the message whose text is
 /// `words`.
-fn origin_of(peer: &crate::world::Peer, words: &str) -> interweave_human_transport_client::Origin {
+pub(crate) fn origin_of(
+    peer: &crate::world::Peer,
+    words: &str,
+) -> interweave_human_transport_client::Origin {
     peer.received
         .iter()
         .find(|r| r.envelope.text == words)

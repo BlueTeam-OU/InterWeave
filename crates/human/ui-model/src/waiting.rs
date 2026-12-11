@@ -86,28 +86,52 @@ const fn waiting(status: &OutboundStatus) -> Option<(bool, Option<Problem>)> {
 /// The status of a message written at `written_ms` that waits, at
 /// `now_ms`, as it reads where the runtime runs; `None` for one that
 /// does not wait.
+///
+/// `channel` is whether the message is a post to a channel, which has
+/// no peer to name (message-swipe design section 9, "A waiting post"):
+/// its texts say "the network" and "the channel". A post handed the
+/// no-path or no-route problem reads as its wait with no problem. A
+/// direct conversation keeps the texts that name the peer
+/// (`a_channel_post_reads_the_channel_form_of_each_wait_and_never_a_peer`,
+/// `a_direct_conversation_keeps_the_peer_texts_for_the_same_ten_pairs`).
 #[must_use]
 pub fn waiting_text(
     status: &OutboundStatus,
     written_ms: u64,
     now_ms: u64,
     host: RuntimeHost,
+    channel: bool,
 ) -> Option<String> {
     let (maybe, problem) = waiting(status)?;
-    let template = match (maybe, problem) {
-        (false, None) => placeholder_en::text(UiText::WaitingSending),
-        (false, Some(Problem::NoPath)) => placeholder_en::text(UiText::WaitingSendingNoPath),
-        (false, Some(Problem::Route)) => placeholder_en::text(UiText::WaitingSendingRoute),
-        (false, Some(Problem::Busy)) => placeholder_en::text(UiText::WaitingSendingBusy),
-        (false, Some(Problem::Unavailable)) => {
-            placeholder_en::host_text(host, HostText::WaitingSendingUnavailable)
+    let template = if channel {
+        match (maybe, problem) {
+            (false, Some(Problem::Busy)) => placeholder_en::text(UiText::WaitingSendingBusyChannel),
+            (false, Some(Problem::Unavailable)) => {
+                placeholder_en::host_text(host, HostText::WaitingSendingUnavailable)
+            }
+            (false, _) => placeholder_en::text(UiText::WaitingSending),
+            (true, Some(Problem::Busy)) => placeholder_en::text(UiText::WaitingMaybeBusyChannel),
+            (true, Some(Problem::Unavailable)) => {
+                placeholder_en::host_text(host, HostText::WaitingMaybeUnavailableChannel)
+            }
+            (true, _) => placeholder_en::text(UiText::WaitingMaybeChannel),
         }
-        (true, None) => placeholder_en::text(UiText::WaitingMaybe),
-        (true, Some(Problem::NoPath)) => placeholder_en::text(UiText::WaitingMaybeNoPath),
-        (true, Some(Problem::Route)) => placeholder_en::text(UiText::WaitingMaybeRoute),
-        (true, Some(Problem::Busy)) => placeholder_en::text(UiText::WaitingMaybeBusy),
-        (true, Some(Problem::Unavailable)) => {
-            placeholder_en::host_text(host, HostText::WaitingMaybeUnavailable)
+    } else {
+        match (maybe, problem) {
+            (false, None) => placeholder_en::text(UiText::WaitingSending),
+            (false, Some(Problem::NoPath)) => placeholder_en::text(UiText::WaitingSendingNoPath),
+            (false, Some(Problem::Route)) => placeholder_en::text(UiText::WaitingSendingRoute),
+            (false, Some(Problem::Busy)) => placeholder_en::text(UiText::WaitingSendingBusy),
+            (false, Some(Problem::Unavailable)) => {
+                placeholder_en::host_text(host, HostText::WaitingSendingUnavailable)
+            }
+            (true, None) => placeholder_en::text(UiText::WaitingMaybe),
+            (true, Some(Problem::NoPath)) => placeholder_en::text(UiText::WaitingMaybeNoPath),
+            (true, Some(Problem::Route)) => placeholder_en::text(UiText::WaitingMaybeRoute),
+            (true, Some(Problem::Busy)) => placeholder_en::text(UiText::WaitingMaybeBusy),
+            (true, Some(Problem::Unavailable)) => {
+                placeholder_en::host_text(host, HostText::WaitingMaybeUnavailable)
+            }
         }
     };
     Some(fill(template, &[("age", &age_text(written_ms, now_ms))]))
@@ -176,7 +200,7 @@ mod tests {
             last_problem,
         };
         let at = WRITTEN + 3 * HOUR_MS;
-        let read = |s: &OutboundStatus, host| waiting_text(s, WRITTEN, at, host);
+        let read = |s: &OutboundStatus, host| waiting_text(s, WRITTEN, at, host, false);
         assert_eq!(
             read(&sending(None), RuntimeHost::Embedded).as_deref(),
             Some("Still sending, started 3 hours ago")
@@ -220,6 +244,110 @@ mod tests {
             read(&OutboundStatus::Published, RuntimeHost::Embedded),
             None
         );
+    }
+
+    /// The ten (status, problem) pairs a post can be handed: the wait it
+    /// is, and the last problem (none, or one of the four classes).
+    fn every_pair() -> Vec<(OutboundStatus, bool, Option<SendProblem>)> {
+        let problems = [
+            None,
+            Some(SendProblem::NoNetworkPath),
+            Some(SendProblem::RouteUnavailable),
+            Some(SendProblem::Busy),
+            Some(SendProblem::ServiceUnavailable),
+        ];
+        let mut pairs = Vec::new();
+        for last_problem in problems {
+            pairs.push((
+                OutboundStatus::Sending {
+                    attempts: 2,
+                    next_retry_at: Some(1),
+                    last_problem,
+                },
+                false,
+                last_problem,
+            ));
+            pairs.push((
+                OutboundStatus::Unconfirmed {
+                    next_retry_at: Some(1),
+                    last_problem,
+                },
+                true,
+                last_problem,
+            ));
+        }
+        pairs
+    }
+
+    /// A channel post's waiting text is the table's (message-swipe design
+    /// section 9, "A waiting post"; acceptance 8) for every one of the
+    /// ten (status, problem) pairs, on both hosts, and none names a
+    /// peer. A post handed no-path or no-route reads as its wait with no
+    /// problem. Mutation: `waiting_text` ignoring `channel` -- fails.
+    #[test]
+    fn a_channel_post_reads_the_channel_form_of_each_wait_and_never_a_peer() {
+        let at = WRITTEN + 3 * HOUR_MS;
+        for host in [RuntimeHost::Daemon, RuntimeHost::Embedded] {
+            let unavailable = match host {
+                RuntimeHost::Daemon => "the transport daemon",
+                RuntimeHost::Embedded => "the network service",
+            };
+            for (status, maybe, problem) in every_pair() {
+                let expected = match (maybe, problem) {
+                    (false, Some(SendProblem::Busy)) => {
+                        "Still sending, started 3 hours ago. Last attempt: the network was busy"
+                            .to_owned()
+                    }
+                    (false, Some(SendProblem::ServiceUnavailable)) => format!(
+                        "Still sending, started 3 hours ago. Last attempt: {unavailable} was not available"
+                    ),
+                    (false, _) => "Still sending, started 3 hours ago".to_owned(),
+                    (true, Some(SendProblem::Busy)) => {
+                        "May have reached the channel. Still sending, started 3 hours ago. Last attempt: the network was busy"
+                            .to_owned()
+                    }
+                    (true, Some(SendProblem::ServiceUnavailable)) => format!(
+                        "May have reached the channel. Still sending, started 3 hours ago. Last attempt: {unavailable} was not available"
+                    ),
+                    (true, _) => {
+                        "May have reached the channel. Still sending, started 3 hours ago"
+                            .to_owned()
+                    }
+                };
+                let text = waiting_text(&status, WRITTEN, at, host, true).expect("it waits");
+                assert_eq!(text, expected, "{host:?} {status:?}");
+                assert!(!text.contains("peer"), "{host:?} {status:?}: {text}");
+            }
+        }
+    }
+
+    /// A direct conversation keeps today's texts for the same ten pairs,
+    /// each naming the peer where it did (acceptance 8: the same ten
+    /// (status, problem) pairs in a direct conversation give the peer
+    /// texts). Mutation: the direct arm answering the channel texts --
+    /// fails.
+    #[test]
+    fn a_direct_conversation_keeps_the_peer_texts_for_the_same_ten_pairs() {
+        let at = WRITTEN + 3 * HOUR_MS;
+        for (status, maybe, problem) in every_pair() {
+            let tail = match problem {
+                None => "",
+                Some(SendProblem::NoNetworkPath) => ". Last attempt: the peer could not be reached",
+                Some(SendProblem::RouteUnavailable) => {
+                    ". Last attempt: the peer was reached but could not accept the message"
+                }
+                Some(SendProblem::Busy) => ". Last attempt: the network or the peer was busy",
+                _ => ". Last attempt: the network service was not available",
+            };
+            let head = if maybe {
+                "May have reached the peer. Still sending, started 3 hours ago"
+            } else {
+                "Still sending, started 3 hours ago"
+            };
+            let text =
+                waiting_text(&status, WRITTEN, at, RuntimeHost::Embedded, false).expect("it waits");
+            assert_eq!(text, format!("{head}{tail}"), "{status:?}");
+        }
     }
 
     #[test]

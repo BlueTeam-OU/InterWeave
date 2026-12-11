@@ -4047,6 +4047,21 @@ mod tests {
     }
 
     #[test]
+    fn the_gated_default_refusal_names_the_gate_and_both_ways_out() {
+        // ADR-0034 §7: the refusal is "an error of its own naming this
+        // gate", so an operator reading it learns why and what to write.
+        let text = ConfigError::KademliaDefaultEnablementGated.to_string();
+        for needle in [
+            "ADR-0034 §7",
+            "release gate",
+            "`enabled: true`",
+            "`enabled: false`",
+        ] {
+            assert!(text.contains(needle), "{needle:?} missing from: {text}");
+        }
+    }
+
+    #[test]
     fn an_implied_kademlia_default_survives_a_round_trip_as_absent() {
         let parsed: DiscoveryProviderConfig =
             serde_json::from_str(r#"{"type":"kademlia","priority":40,"config":{}}"#)

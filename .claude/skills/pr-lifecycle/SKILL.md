@@ -191,7 +191,12 @@ have the new range reviewed, then `fabric-pr arm` again. Pushing to an armed
 or queued PR does both for you: `disarm-on-push.yml` takes off an arming
 older than the push and any queue entry older than the push or made by
 such an arming, then everything present while it runs, and comments on the PR (AGENTS.md
-§9, "Never race your own CI"). Arm again only once the pushed range is
+§9, "Never race your own CI") — when it runs. A lost push webhook, or a
+run GitHub refuses at startup (`startup_failure`, as every run was from
+2026-12-03 to 2026-12-11 until an Actions event policy allowed its
+pull_request_target), leaves the arming on with no comment, so after the
+push read `autoMergeRequest` and `mergeQueueEntry` yourself, and look
+for the job's comment. Arm again only once the pushed range is
 reviewed.
 
 ## Concurrent sessions and worktrees

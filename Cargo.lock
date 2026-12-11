@@ -4024,6 +4024,7 @@ dependencies = [
  "interweave-discovery-api",
  "interweave-discovery-kademlia",
  "interweave-kademlia-control-api",
+ "interweave-profile-config",
  "interweave-profile-identity",
  "interweave-test-support",
  "interweave-transport-api",

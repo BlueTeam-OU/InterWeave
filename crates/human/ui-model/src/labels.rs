@@ -51,6 +51,12 @@ labels! {
     /// Outbound, waiting for the person, and an earlier attempt may
     /// already have been received.
     NeedsAttentionMayHaveBeenReceived => "status.needs_attention.may_have_been_received",
+    /// The same on a post in a channel's conversation, which has no single
+    /// peer (swipe design §9). Chosen by the conversation's kind, through
+    /// [`channel_label`], never by the status alone (ui-model's
+    /// `tests/swipe.rs`: `a_channel_posts_may_have_reached_labels_name_the_channel`
+    /// and `a_direct_posts_may_have_reached_labels_still_name_the_peer`).
+    NeedsAttentionMayHaveReachedChannel => "status.needs_attention.may_have_reached_channel",
     /// Outbound, the remote transport's queue accepted it (`AcceptedV2`):
     /// not read, not seen, not processed.
     AcceptedByRemoteTransport => "status.accepted_by_remote_transport",
@@ -61,6 +67,9 @@ labels! {
     Cancelled => "status.cancelled",
     /// Outbound, cancelled after an attempt that may have been received.
     CancelledMayHaveBeenReceived => "status.cancelled.may_have_been_received",
+    /// The same on a post in a channel's conversation (swipe design §9),
+    /// chosen through [`channel_label`].
+    CancelledMayHaveReachedChannel => "status.cancelled.may_have_reached_channel",
     /// Inbound, not yet read here.
     Unread => "status.unread",
     /// Inbound, read here and not kept: gone after a restart.
@@ -385,6 +394,9 @@ ui_texts! {
     ConfirmSendingCanceled => "Sending canceled",
     /// The same, when an earlier attempt may have been received.
     ConfirmSendingCanceledMayHaveReached => "Sending canceled, may have reached the peer",
+    /// The same for a post in a channel's conversation, which has no single
+    /// peer (swipe design §9).
+    ConfirmSendingCanceledMayHaveReachedChannel => "Sending canceled, may have reached the channel",
     /// Announced to a screen reader after an Undo put things back as they
     /// were before the action.
     ActionUndone => "Action undone",
@@ -814,6 +826,8 @@ ui_texts! {
     WaitingSendingRoute => "Still sending, started {age}. Last attempt: the peer was reached but could not accept the message",
     /// A0 after a busy answer (A3).
     WaitingSendingBusy => "Still sending, started {age}. Last attempt: the network or the peer was busy",
+    /// A0 after a busy answer, a post to a channel: no peer is named.
+    WaitingSendingBusyChannel => "Still sending, started {age}. Last attempt: the network was busy",
     /// An earlier attempt may have reached the peer, no problem known
     /// (B0).
     WaitingMaybe => "May have reached the peer. Still sending, started {age}",
@@ -823,6 +837,10 @@ ui_texts! {
     WaitingMaybeRoute => "May have reached the peer. Still sending, started {age}. Last attempt: the peer was reached but could not accept the message",
     /// B0 with A3's problem (B3).
     WaitingMaybeBusy => "May have reached the peer. Still sending, started {age}. Last attempt: the network or the peer was busy",
+    /// B0, a post to a channel: it may have been published to it.
+    WaitingMaybeChannel => "May have reached the channel. Still sending, started {age}",
+    /// B0 with A3's problem, a post to a channel.
+    WaitingMaybeBusyChannel => "May have reached the channel. Still sending, started {age}. Last attempt: the network was busy",
     /// DESKTOP, start-up refusal screen: its heading, over every reason.
     RefusalHeading => "InterWeave could not start",
     /// DESKTOP, start-up refusal screen: the label of the file or folder
@@ -2016,11 +2034,13 @@ ui_texts! {
     MigratedNotSentOne => "{n} message you were sending was not sent. InterWeave will not send it.",
     /// The same, `{n}` other than 1.
     MigratedNotSent => "{n} messages you were sending were not sent. InterWeave will not send them.",
-    /// A pending row attempted before the update: may have reached the
-    /// peer, never said as not sent.
-    MigratedMayHaveReachedOne => "{n} message you were sending may have reached the peer before the update. InterWeave will not send it again.",
+    /// A pending row attempted before the update: may have been sent, and
+    /// names neither a peer nor a channel, since direct and channel posts
+    /// both count (`migrated::tests::the_may_have_reached_line_names_neither_a_peer_nor_a_channel`);
+    /// never said as not sent (`never_attempted_says_not_sent_and_attempted_never_does`).
+    MigratedMayHaveReachedOne => "{n} message you were sending may have been sent before the update. InterWeave will not send it again.",
     /// The same, `{n}` other than 1.
-    MigratedMayHaveReached => "{n} messages you were sending may each have reached its peer before the update. InterWeave will not send them again.",
+    MigratedMayHaveReached => "{n} messages you were sending may have been sent before the update. InterWeave will not send them again.",
     /// An unread contact card proposal.
     MigratedCardsOne => "{n} contact card that you had not accepted or declined was removed. The sender can share it again.",
     /// The same, `{n}` other than 1.
@@ -2418,6 +2438,11 @@ host_texts! {
         daemon: "May have reached the peer. Still sending, started {age}. Last attempt: the transport daemon was not available",
         embedded: "May have reached the peer. Still sending, started {age}. Last attempt: the network service was not available",
     },
+    /// B0 with A4's problem, a post to a channel.
+    WaitingMaybeUnavailableChannel => {
+        daemon: "May have reached the channel. Still sending, started {age}. Last attempt: the transport daemon was not available",
+        embedded: "May have reached the channel. Still sending, started {age}. Last attempt: the network service was not available",
+    },
     /// Your identities, always: what the identities share on this device
     /// and who can see it (cards §5.1), its second half as identities
     /// §13 changed it for ADR-0067. Each platform's first half is cards
@@ -2463,10 +2488,14 @@ pub mod placeholder_en {
             LabelKey::NeedsAttentionMayHaveBeenReceived => {
                 "May have reached the peer, send again or cancel"
             }
+            LabelKey::NeedsAttentionMayHaveReachedChannel => {
+                "May have reached the channel, send again or cancel"
+            }
             LabelKey::AcceptedByRemoteTransport => "Accepted by remote transport",
             LabelKey::PublishedLocally => "Accepted by local transport",
             LabelKey::Cancelled => "Canceled",
             LabelKey::CancelledMayHaveBeenReceived => "Canceled, may have reached the peer",
+            LabelKey::CancelledMayHaveReachedChannel => "Canceled, may have reached the channel",
             LabelKey::Unread => "Unread",
             LabelKey::ReadNotKept => "Read, not kept",
             LabelKey::Kept => "Kept",
@@ -2745,6 +2774,21 @@ pub const fn outbound_label(status: &OutboundStatus) -> LabelKey {
     }
 }
 
+/// The form of a status label for a post in a channel's conversation: the
+/// two that name "the peer" say "the channel" there, every other label is
+/// unchanged. [`outbound_label`] cannot choose this, it sees the status
+/// alone; the caller knows the conversation's kind.
+#[must_use]
+pub const fn channel_label(key: LabelKey) -> LabelKey {
+    match key {
+        LabelKey::NeedsAttentionMayHaveBeenReceived => {
+            LabelKey::NeedsAttentionMayHaveReachedChannel
+        }
+        LabelKey::CancelledMayHaveBeenReceived => LabelKey::CancelledMayHaveReachedChannel,
+        other => other,
+    }
+}
+
 /// A user-actionable error class: one stable key per message
 /// `human-client-ui.md` §12 asks for. The raw code stays in diagnostics.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -3017,7 +3061,10 @@ mod tests {
             UiText::WaitingSendingNoPath,
             UiText::WaitingSendingRoute,
             UiText::WaitingSendingBusy,
+            UiText::WaitingSendingBusyChannel,
             UiText::WaitingMaybe,
+            UiText::WaitingMaybeChannel,
+            UiText::WaitingMaybeBusyChannel,
             UiText::WaitingMaybeNoPath,
             UiText::WaitingMaybeRoute,
             UiText::WaitingMaybeBusy,
@@ -3028,6 +3075,7 @@ mod tests {
             let unavailable = [
                 HostText::WaitingSendingUnavailable,
                 HostText::WaitingMaybeUnavailable,
+                HostText::WaitingMaybeUnavailableChannel,
             ]
             .map(|t| placeholder_en::host_text(host, t));
             let statuses = LabelKey::ALL
@@ -3475,6 +3523,25 @@ mod tests {
                 texts.len(),
                 5,
                 "each problem says its own cause on {host:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn channel_label_maps_only_the_two_peer_forms() {
+        assert_eq!(
+            channel_label(LabelKey::CancelledMayHaveBeenReceived),
+            LabelKey::CancelledMayHaveReachedChannel
+        );
+        assert_eq!(
+            channel_label(LabelKey::NeedsAttentionMayHaveBeenReceived),
+            LabelKey::NeedsAttentionMayHaveReachedChannel
+        );
+        for key in LabelKey::ALL {
+            let said = placeholder_en::label(channel_label(*key));
+            assert!(
+                !said.contains("peer"),
+                "{key:?} says the peer on a channel post"
             );
         }
     }

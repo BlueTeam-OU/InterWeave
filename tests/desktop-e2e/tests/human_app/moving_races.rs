@@ -40,7 +40,7 @@ const HOOKED: &str = "INTERWEAVE_HOOKED_DESKTOP";
 /// The hook's variable (app-core's `MOVE_RACE_VARIABLE`).
 const RACE: &str = "INTERWEAVE_TEST_MOVE_RACE";
 
-fn hooked_binary() -> PathBuf {
+pub(crate) fn hooked_binary() -> PathBuf {
     let bin = std::env::var_os(HOOKED).map_or_else(
         || {
             panic!(

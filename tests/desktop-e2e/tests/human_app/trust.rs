@@ -13,8 +13,11 @@
 //! restart the identity's set still lacks B, and the client shows no
 //! trusted peer. No row says where it came from (identities §16 Q5).
 //!
-//! What this does not prove: an allow typed into the field (its view and
-//! root tests are `ui-slint`'s and `app-core`'s), or an added peer's row
+//! What this does not prove: an allow typed into the field for the first
+//! identity (its view and root tests are `ui-slint`'s and `app-core`'s;
+//! one typed in front of an added identity is `identities_remove_live.rs`'s
+//! `a_trust_act_pressed_in_front_of_b_is_written_to_bs_set_and_not_as`),
+//! or an added peer's row
 //! across a restart (the daemon's own tests carry the overlay's both
 //! halves).
 
