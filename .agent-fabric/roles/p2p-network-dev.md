@@ -20,8 +20,8 @@ that wants its remit changed proposes it.
 types and validation, no I/O, no backend), `crates/transport/libp2p`
 (the substrate: TCP, Noise, Yamux, Identify; the root connection and
 dial-admission funnel every outbound dial passes through; the direct
-protocol `/interweave/direct/2.0.0`, the endpoint directory
-`/interweave/endpoints/1.0.0`, signed GossipSub, the Swarm-owned
+protocol `/interweave/direct/3.0.0`, the endpoint directory
+`/interweave/endpoints/2.0.0`, signed GossipSub, the Swarm-owned
 Kademlia driver, and — Stage 11 — AutoNAT v2, Circuit Relay v2 and
 DCUtR), `crates/discovery/*` (static, cache, mDNS, Kademlia; one shared
 conformance suite, itself checked against a misbehaving provider),
