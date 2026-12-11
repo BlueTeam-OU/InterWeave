@@ -198,8 +198,12 @@ Both are in `40b9b4fd2`.
 | the owner's clip kept | no (`kept=false`) | no (`kept=false`; Android 11 has no `--no-restart`) |
 | our clip removed | `cleared` | `cleared-unseen` |
 
-Neither phone let the test code read the clip it replaced. **Each
-phone's clipboard was overwritten by these runs, if it held anything.**
+`kept=false` says only that `clip-set` read no clip: an empty
+clipboard and one hidden from the test code give the same answer, and
+these runs do not say which it was. On the Pixel the restore did read
+the clip's label (`done=cleared`), so that process could read the
+clipboard at the restore. **Whatever either phone's clipboard held
+before these runs, if anything, was overwritten and not put back.**
 
 ### Run 6, Pixel, about 17:55: the alerts by the platform's record
 
