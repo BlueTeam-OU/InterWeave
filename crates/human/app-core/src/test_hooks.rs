@@ -24,7 +24,10 @@
 //! recorded, once the dialog's counts are read, and the attempts held
 //! while a file exists, for design/2026-12-03-channel-join-leave.md
 //! acceptance 9d's runs, which no command line can drive while the
-//! graphical client holds the store.
+//! graphical client holds the store. A client that cannot set the
+//! environment -- the debug APK, an app process forked from zygote --
+//! arms the same races and names the same file through
+//! [`arm_leave_race`], [`arm_move_race`] and [`name_send_hold_file`].
 //! Nothing that ships builds this module (architect-cto's A1 for j68).
 
 use std::collections::HashSet;
@@ -284,7 +287,8 @@ pub const LEAVE_RACE_VARIABLE: &str = "INTERWEAVE_TEST_LEAVE_RACE";
 /// attempt none -- neither a first attempt nor a retry -- and do all
 /// else they do; an attempt already on the wire still lands. A test
 /// makes and removes the file at the moments it chooses. Unset or empty,
-/// nothing is held. Read once, when the identity's facade is built.
+/// nothing is held. Read once, when the identity's facade is built;
+/// a file [`name_send_hold_file`] named is used in its place.
 pub const SEND_HOLD_FILE_VARIABLE: &str = "INTERWEAVE_TEST_SEND_HOLD_FILE";
 
 /// What races a Leave dialog, acting once its counts are read.
@@ -324,10 +328,9 @@ impl LeaveRace {
     }
 }
 
-/// The race [`LEAVE_RACE_VARIABLE`] names, handed out once in the
-/// process: the first dialog whose counts are read takes it, and every
-/// later one, under any identity, finds none.
-pub(crate) fn take_env_leave_race() -> Option<LeaveRace> {
+/// The process's Leave race: what [`LEAVE_RACE_VARIABLE`] names, read
+/// at the first use, until [`arm_leave_race`] replaces it.
+fn leave_race_slot() -> &'static Mutex<Option<LeaveRace>> {
     static RACE: OnceLock<Mutex<Option<LeaveRace>>> = OnceLock::new();
     RACE.get_or_init(|| {
         Mutex::new(
@@ -337,9 +340,28 @@ pub(crate) fn take_env_leave_race() -> Option<LeaveRace> {
                 .and_then(LeaveRace::parse),
         )
     })
-    .lock()
-    .unwrap_or_else(PoisonError::into_inner)
-    .take()
+}
+
+/// The race [`LEAVE_RACE_VARIABLE`] names, or the one [`arm_leave_race`]
+/// laid, handed out once: the first dialog whose counts are read takes
+/// it, and every later one, under any identity, finds none until another
+/// is armed.
+pub(crate) fn take_env_leave_race() -> Option<LeaveRace> {
+    leave_race_slot()
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .take()
+}
+
+/// Arm `race` for the next Leave dialog in the process, in place of
+/// whatever waits -- the environment's, or one armed before -- for a
+/// client that cannot set [`LEAVE_RACE_VARIABLE`] (the debug APK, which
+/// arms it from adb). Taken once, as the environment's is
+/// (`tests/leave_race_armed.rs`).
+pub fn arm_leave_race(race: LeaveRace) {
+    *leave_race_slot()
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner) = Some(race);
 }
 
 /// The variable naming what changes a contact or a route while Move's
@@ -410,11 +432,17 @@ impl MoveRace {
         }
     }
 
+    /// Whether it acts as the picker opens, rather than as the
+    /// confirmation shows.
+    #[must_use]
+    pub const fn at_picker(self) -> bool {
+        matches!(self, Self::DeleteOnlyTarget | Self::RouteToListed)
+    }
+
     /// Whether it acts at `moment`'s kind.
     #[must_use]
     pub const fn acts_at(self, moment: &MoveMoment) -> bool {
-        let at_picker = matches!(self, Self::DeleteOnlyTarget | Self::RouteToListed);
-        at_picker == matches!(moment, MoveMoment::PickerOpened { .. })
+        self.at_picker() == matches!(moment, MoveMoment::PickerOpened { .. })
     }
 }
 
@@ -489,10 +517,9 @@ impl MoveMoment {
     }
 }
 
-/// The race [`MOVE_RACE_VARIABLE`] names, handed out once in the process,
-/// at the first moment of its kind: every later moment, under any
-/// identity, finds none (`tests/move_race_env.rs`).
-pub(crate) fn take_env_move_race(moment: &MoveMoment) -> Option<MoveRace> {
+/// The process's Move race: what [`MOVE_RACE_VARIABLE`] names, read at
+/// the first use, until [`arm_move_race`] replaces it.
+fn move_race_slot() -> &'static Mutex<Option<MoveRace>> {
     static RACE: OnceLock<Mutex<Option<MoveRace>>> = OnceLock::new();
     RACE.get_or_init(|| {
         Mutex::new(
@@ -502,16 +529,57 @@ pub(crate) fn take_env_move_race(moment: &MoveMoment) -> Option<MoveRace> {
                 .and_then(MoveRace::parse),
         )
     })
-    .lock()
-    .unwrap_or_else(PoisonError::into_inner)
-    .take_if(|race| race.acts_at(moment))
 }
 
-/// The hold file [`SEND_HOLD_FILE_VARIABLE`] names, if any.
+/// The race [`MOVE_RACE_VARIABLE`] names, or the one [`arm_move_race`]
+/// laid, handed out once, at the first moment of its kind: every later
+/// moment, under any identity, finds none until another is armed
+/// (`tests/move_race_env.rs`, `tests/move_race_armed.rs`).
+pub(crate) fn take_env_move_race(moment: &MoveMoment) -> Option<MoveRace> {
+    move_race_slot()
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .take_if(|race| race.acts_at(moment))
+}
+
+/// Arm `race` for the next moment of its kind of a Move dialog in the
+/// process, in place of whatever waits -- the environment's, or one armed
+/// before -- for a client that cannot set [`MOVE_RACE_VARIABLE`] (the
+/// debug APK, which arms it from adb). Taken once, as the environment's
+/// is (`tests/move_race_armed.rs`).
+pub fn arm_move_race(race: MoveRace) {
+    *move_race_slot()
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner) = Some(race);
+}
+
+/// The hold file [`name_send_hold_file`] named.
+static NAMED_SEND_HOLD_FILE: Mutex<Option<PathBuf>> = Mutex::new(None);
+
+/// Name `file` as the hold file of every facade side built from now on in
+/// the process, in place of what [`SEND_HOLD_FILE_VARIABLE`] names: for a
+/// client that cannot set the variable (the debug APK, whose adb hook
+/// makes and removes the file). `None` gives the environment's back. A
+/// side built before keeps the file it was built with
+/// (`tests/leave_race_armed.rs`).
+pub fn name_send_hold_file(file: Option<PathBuf>) {
+    *NAMED_SEND_HOLD_FILE
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner) = file;
+}
+
+/// The hold file [`name_send_hold_file`] named, else the one
+/// [`SEND_HOLD_FILE_VARIABLE`] names, if any.
 pub(crate) fn env_send_hold_file() -> Option<PathBuf> {
-    std::env::var_os(SEND_HOLD_FILE_VARIABLE)
-        .filter(|path| !path.is_empty())
-        .map(PathBuf::from)
+    NAMED_SEND_HOLD_FILE
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone()
+        .or_else(|| {
+            std::env::var_os(SEND_HOLD_FILE_VARIABLE)
+                .filter(|path| !path.is_empty())
+                .map(PathBuf::from)
+        })
 }
 
 #[cfg(test)]
