@@ -24,7 +24,9 @@
 //! the first identity's trust list, contacts and Chats rows before and
 //! after: the case fails if they differ. A case that fails on the way
 //! removes what it made and had not yet removed -- each recorded by its
-//! handle the moment it was made, and nothing it did not record -- and
+//! handle the moment it was made, and nothing it did not record; the
+//! contact only as the case identity's sole one (`CaseContact::sole`),
+//! since Contacts' handles are positions in name order -- and
 //! prints each outcome before its own panic goes on (`Case::finish`,
 //! `counterparty::Made`).
 //!
@@ -79,7 +81,7 @@ use interweave_android_e2e_tests::counterparty::{
 };
 use interweave_android_e2e_tests::platform;
 use interweave_android_e2e_tests::screen::the_one_new;
-use interweave_android_e2e_tests::screen::{Screens, Step};
+use interweave_android_e2e_tests::screen::{CaseContact, Screens, Step};
 use interweave_android_e2e_tests::{Device as _, wifi};
 use interweave_transport_api::{EndpointId, TransportIdentity};
 
@@ -306,9 +308,15 @@ impl Case {
         self.made.under(self.base).chat = Some(chat.clone());
         passed(&self.s.back_to_conversations(PATIENCE), &self.s);
         passed(&self.s.open_contacts(PATIENCE), &self.s);
+        // The case identity is new and held no contact, so the host's is
+        // its sole one: the only Contacts row a positional handle can be
+        // proved to name (`CaseContact::sole`).
         let contacts = held(&mut self.s, "contact:");
-        let contact = the_one_new("the host's contact", &self.contacts_before, &contacts)
-            .unwrap_or_else(|e| panic!("{e}"));
+        let contact = CaseContact::sole("the host's contact", &self.contacts_before, &contacts)
+            .unwrap_or_else(|e| {
+                self.made.contact_untold(self.base);
+                panic!("{e}")
+            });
         self.made.under(self.base).contact = Some(contact.clone());
         passed(&self.s.back_to_conversations(PATIENCE), &self.s);
         passed(

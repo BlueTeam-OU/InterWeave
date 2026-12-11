@@ -48,7 +48,7 @@ use interweave_android_e2e_tests::counterparty::{
     host_address, keeps_app_running, phone_sdk,
 };
 use interweave_android_e2e_tests::platform;
-use interweave_android_e2e_tests::screen::{Screens, Step, the_one_new};
+use interweave_android_e2e_tests::screen::{CaseContact, Screens, Step, the_one_new};
 use interweave_android_e2e_tests::wifi::phone_address;
 use interweave_transport_api::EndpointId;
 
@@ -272,7 +272,13 @@ fn a_create_on_the_phone_holds_the_identity_across_a_process_death() {
 /// each by the handle found by difference from what the identity held
 /// before, pressed by that handle (`screen.rs`,
 /// `a_control_is_pressed_by_its_own_handle_past_other_rows`) and not as a list's first row, which under the first identity
-/// is the owner's -- and then the Peers row. The FIRST identity
+/// is the owner's -- and then the Peers row. The contact is the one
+/// exception to "by difference": Contacts' handles are positions in name
+/// order, so the case acts on a contact only where it is the identity's
+/// sole one (`CaseContact::sole`), and under an identity that held
+/// contacts before the case fails at its contact step, pressing nothing
+/// on Contacts, and its clean-up leaves that contact untouched and says
+/// so. The FIRST identity
 /// therefore holds a host contact, a conversation and the host's trust
 /// for the case's length, and its Chats rows, contacts and trust rows
 /// are read before and after, which is why the case needs the owner's
@@ -398,9 +404,19 @@ async fn the_switch_to_the_added_identity_and_back_is_taken_on_every_acting_scre
             made.under(row).chat = Some(chat.clone());
             passed(&s.back_to_conversations(PATIENCE), &s);
             passed(&s.open_contacts(PATIENCE), &s);
+            // The host's contact only as the identity's sole one:
+            // Contacts' handles are positions in name order, so under an
+            // identity that held contacts before the difference names the
+            // last position, which can be the owner's. There the case
+            // stops before pressing anything on Contacts, and its
+            // clean-up leaves the contact untouched
+            // (`a_contact_is_the_cases_only_when_the_identity_held_none_before`).
             let contacts = handles(&mut s, "contact:");
-            let contact = the_one_new("the host's contact", &before.contacts, &contacts)
-                .unwrap_or_else(|e| panic!("row {row}: {e}"));
+            let contact = CaseContact::sole("the host's contact", &before.contacts, &contacts)
+                .unwrap_or_else(|e| {
+                    made.contact_untold(row);
+                    panic!("row {row}: {e}")
+                });
             made.under(row).contact = Some(contact.clone());
             passed(&s.back_to_conversations(PATIENCE), &s);
             passed(&s.start_conversation_with_contact(&contact, PATIENCE), &s);

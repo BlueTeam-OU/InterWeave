@@ -42,7 +42,7 @@ use interweave_transport_api::{
     TransportIdentity,
 };
 
-use crate::screen::{Screens, Step, the_one_new};
+use crate::screen::{CaseContact, Screens, Step, the_one_new};
 use crate::wifi::phone_address;
 use crate::{Desktop, PATIENCE, free_port};
 
@@ -527,8 +527,9 @@ pub struct Under {
     pub row: usize,
     /// The host's conversation on Chats.
     pub chat: Option<String>,
-    /// The host's contact on Contacts.
-    pub contact: Option<String>,
+    /// The host's contact on Contacts, recorded only as a
+    /// [`CaseContact`]: Contacts' handles are positions in name order.
+    pub contact: Option<CaseContact>,
     /// The host's row on Trust.
     pub trust: Option<String>,
 }
@@ -547,8 +548,8 @@ pub enum Owed {
     Contact {
         /// The identity's held place.
         row: usize,
-        /// The row's handle.
-        handle: String,
+        /// The row, the identity's sole contact.
+        contact: CaseContact,
     },
     /// The host's trust under the identity at `row`, taken back.
     Trust {
@@ -574,6 +575,9 @@ pub enum Owed {
 pub struct Made {
     under: Vec<Under>,
     peer: Option<String>,
+    /// The identities, by held place, whose Contacts may hold the host's
+    /// contact the case could not tell from the owner's, so left alone.
+    untold_contacts: Vec<usize>,
 }
 
 impl Made {
@@ -604,6 +608,29 @@ impl Made {
         self.peer = Some(handle);
     }
 
+    /// Under the identity at `row`, the host's contact may be on Contacts
+    /// but is no [`CaseContact`] ([`CaseContact::sole`] refused): it is
+    /// owed no removal, and a clean-up names it as left, untouched.
+    pub fn contact_untold(&mut self, row: usize) {
+        if !self.untold_contacts.contains(&row) {
+            self.untold_contacts.push(row);
+        }
+    }
+
+    /// What a clean-up leaves on the phone knowingly, one line each: the
+    /// contacts [`Self::contact_untold`] named, which nothing deletes.
+    #[must_use]
+    pub fn left(&self) -> Vec<String> {
+        self.untold_contacts
+            .iter()
+            .map(|row| {
+                format!(
+                    "left: the host's contact under row {row} -- not touched, cannot be told apart by position"
+                )
+            })
+            .collect()
+    }
+
     /// The removals still owed, in the order a clean-up makes them: under
     /// each identity, in the order recorded, its conversation, contact
     /// and trust; the Peers row last.
@@ -615,8 +642,8 @@ impl Made {
             if let Some(handle) = u.chat.clone() {
                 owed.push(Owed::Chat { row, handle });
             }
-            if let Some(handle) = u.contact.clone() {
-                owed.push(Owed::Contact { row, handle });
+            if let Some(contact) = u.contact.clone() {
+                owed.push(Owed::Contact { row, contact });
             }
             if let Some(handle) = u.trust.clone() {
                 owed.push(Owed::Trust { row, handle });
@@ -656,7 +683,8 @@ impl Made {
 
     /// After a failure: every removal still owed tried in turn, a failed
     /// one not stopping the next, and each outcome printed -- what was
-    /// removed, and what was not, with why.
+    /// removed, and what was not, with why; then what is left untouched
+    /// ([`Self::left`]).
     pub fn clean_up(&mut self, s: &mut Screens, patience: Duration) {
         let owed = self.owed();
         if owed.is_empty() {
@@ -667,6 +695,9 @@ impl Made {
                 Ok(()) => println!("clean-up after the failure: {o:?} removed"),
                 Err(e) => println!("clean-up after the failure: {o:?} NOT removed: {e}"),
             }
+        }
+        for line in self.left() {
+            println!("clean-up after the failure: {line}");
         }
     }
 }
@@ -690,14 +721,10 @@ impl Owed {
                 ))?;
                 ok(&s.hide_conversation(patience))
             }
-            Self::Contact { row, handle } => {
+            Self::Contact { row, contact } => {
                 in_front(s, *row, patience)?;
                 ok(&s.open_contacts(patience))?;
-                ok(&s.press_control(&format!("contact:{handle}"), &[], patience))?;
-                ok(&s.delete_contact(patience))?;
-                // The app stays on Contacts after a delete, so the
-                // handle leaving the list is what says it is gone.
-                ok(&s.wait_gone("contact:", handle, patience))?;
+                ok(&s.delete_contact(contact, patience))?;
                 ok(&s.back_to_conversations(patience))
             }
             Self::Trust { row, handle } => {
@@ -1111,10 +1138,12 @@ mod tests {
     #[test]
     fn what_is_owed_is_what_was_recorded_and_not_struck() {
         let h = |s: &str| s.to_owned();
+        let contact = CaseContact::sole("x", &BTreeSet::new(), &BTreeSet::from([h("0")]))
+            .expect("the sole contact");
         let mut made = Made::default();
         assert!(made.owed().is_empty(), "nothing made, nothing owed");
         made.under(1).chat = Some(h("7"));
-        made.under(1).contact = Some(h("2"));
+        made.under(1).contact = Some(contact.clone());
         made.set_peer(h("4"));
         made.under(0).trust = Some(h("9"));
         made.under(1).trust = Some(h("3"));
@@ -1127,7 +1156,7 @@ mod tests {
                 },
                 Owed::Contact {
                     row: 1,
-                    handle: h("2")
+                    contact: contact.clone()
                 },
                 Owed::Trust {
                     row: 1,
@@ -1150,7 +1179,7 @@ mod tests {
             [
                 Owed::Contact {
                     row: 1,
-                    handle: h("2")
+                    contact: contact.clone()
                 },
                 Owed::Trust {
                     row: 1,
@@ -1164,6 +1193,35 @@ mod tests {
         );
         assert_eq!(made.get(1).and_then(|u| u.chat.clone()), None);
         assert_eq!(made.get(2), None, "no record for a row never acted under");
+    }
+
+    /// A contact the case could not tell from the owner's is owed no
+    /// removal and is named as left, untouched: under an identity that
+    /// held contacts, `CaseContact::sole` refuses, so the clean-up has no
+    /// contact to delete. Mutation: `left` returning nothing -- the
+    /// second assert fails.
+    #[test]
+    fn a_contact_not_told_apart_is_left_and_owed_no_delete() {
+        let mut made = Made::default();
+        let before = BTreeSet::from(["0".to_owned(), "1".to_owned()]);
+        let after = BTreeSet::from(["0".to_owned(), "1".to_owned(), "2".to_owned()]);
+        assert!(CaseContact::sole("x", &before, &after).is_err());
+        made.contact_untold(0);
+        made.contact_untold(0);
+        assert!(
+            !made
+                .owed()
+                .iter()
+                .any(|o| matches!(o, Owed::Contact { .. })),
+            "no contact delete owed: {:?}",
+            made.owed()
+        );
+        assert_eq!(
+            made.left(),
+            [
+                "left: the host's contact under row 0 -- not touched, cannot be told apart by position"
+            ]
+        );
     }
 
     /// A body that panics after an await is caught as `Err` once its

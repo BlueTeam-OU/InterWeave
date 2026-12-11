@@ -733,19 +733,25 @@ impl Screens {
         self.answer("share_card", shared)
     }
 
-    /// From Chats, a conversation with the contact `handle` opened: the
-    /// app's menu, Contacts (`app-contacts`), that contact's row
+    /// From Chats, a conversation with the case's own `contact` opened:
+    /// the app's menu, Contacts (`app-contacts`), that contact's row
     /// (`contact:<handle>`) and its first route's
     /// Open conversation (`route-open:<handle>`), whose trace line is
     /// `page=conversation`. That route's direct conversation is opened
     /// "an empty one when nothing of it is held" (ui-slint `cards.rs`'s
     /// `open_route`), which is the new conversation of the identity in
     /// front (contact-cards 5.7.4: no flow of its own is built).
-    /// The contact is named by handle, not taken as the list's first
-    /// (`a_control_is_pressed_by_its_own_handle_past_other_rows`):
-    /// under the first identity the first row is the owner's own contact.
+    /// The contact is a [`CaseContact`], the one row a Contacts handle
+    /// can be proved to name: Contacts' handles are positions in name
+    /// order, so no other row is pressed
+    /// (`a_contact_is_the_cases_only_when_the_identity_held_none_before`).
     /// Needs the identity in front to hold the contact.
-    pub fn start_conversation_with_contact(&mut self, handle: &str, patience: Duration) -> Step {
+    pub fn start_conversation_with_contact(
+        &mut self,
+        contact: &CaseContact,
+        patience: Duration,
+    ) -> Step {
+        let handle = contact.handle();
         let started = self
             .open_menu(patience)
             .and_then(|()| {
@@ -793,13 +799,22 @@ impl Screens {
         self.answer("hide_conversation", hidden)
     }
 
-    /// On a contact's page, Delete contact (`contact-delete`) and its
-    /// confirmation (`contact-delete-confirm`).
-    pub fn delete_contact(&mut self, patience: Duration) -> Step {
+    /// On Contacts, the case's own `contact` opened (`contact:<handle>`),
+    /// Delete contact (`contact-delete`) and its confirmation
+    /// (`contact-delete-confirm`), and the handle gone from the list: the
+    /// app stays on Contacts after a delete. Only a [`CaseContact`] is
+    /// deleted: Contacts' handles are positions in name order, and a
+    /// position under an identity that held contacts before can be the
+    /// owner's
+    /// (`a_contact_is_the_cases_only_when_the_identity_held_none_before`).
+    pub fn delete_contact(&mut self, contact: &CaseContact, patience: Duration) -> Step {
+        let handle = contact.handle();
         let deleted = self
-            .press("contact-delete", &[], patience)
+            .press(&format!("contact:{handle}"), &[], patience)
+            .and_then(|()| self.press("contact-delete", &[], patience))
             .and_then(|()| self.press("contact-delete-confirm", &[], patience))
-            .and_then(|()| self.settle().map(drop));
+            .and_then(|()| self.settle().map(drop))
+            .and_then(|()| self.until_gone("contact:", handle, patience));
         self.answer("delete_contact", deleted)
     }
 
@@ -820,10 +835,16 @@ impl Screens {
     /// by a handle (`row-menu:`, `contact:`, `conversation:`, `remove:`)
     /// on the page in front, read by one TAB cycle of at most `limit`
     /// stops. A handle is the view's number for a drawn control, not a
-    /// peer's name; within one launch it is given to one row and not
-    /// given again (ui-slint `Handles`,
+    /// peer's name. On Chats, Trust and Peers (`conversation:`,
+    /// `remove:`, `row-menu:`) within one launch it is given to one row
+    /// and not given again (ui-slint `Handles`,
     /// `a_handle_is_given_once_even_after_its_key_is_dropped`), so a case
-    /// compares counts, or sets taken in the same launch.
+    /// compares counts, or sets taken in the same launch. Contacts'
+    /// `contact:` handles are not `Handles`: each is the row's position
+    /// in name order (ui-slint `cards.rs`, `render_contacts`), so a set
+    /// difference there names the last position, not the new row, and a
+    /// contact is acted on only as a [`CaseContact`]
+    /// (`a_contact_is_the_cases_only_when_the_identity_held_none_before`).
     ///
     /// # Errors
     /// The cycle's own failure: focus did not come back.
@@ -893,14 +914,6 @@ impl Screens {
             }
             std::thread::sleep(Duration::from_secs(1));
         }
-    }
-
-    /// [`Self::until_gone`] as a step: the page's `prefix` controls read
-    /// until `handle` is not among them, for a removal whose own step
-    /// does not wait for it (a contact's delete, which stays on Contacts).
-    pub fn wait_gone(&mut self, prefix: &str, handle: &str, patience: Duration) -> Step {
-        let gone = self.until_gone(prefix, handle, patience);
-        self.answer("wait_gone", gone)
     }
 
     /// The page the trace last named (`page=<kind>`), `None` before any.
@@ -1719,6 +1732,59 @@ pub fn the_one_new(
     }
 }
 
+/// A Contacts row the case can prove is its own: the identity in front
+/// held no contact before the case's step and holds exactly one after.
+///
+/// Contacts' handles are positions in name order (ui-slint `cards.rs`,
+/// `render_contacts`), not `Handles`: a difference of two reads always
+/// names the last position, whichever row is new, so under an identity
+/// that held contacts before it can name one of the owner's. Only the
+/// sole contact of an identity that held none is provably the case's,
+/// and this type is built from nothing else ([`Self::sole`]), so a step
+/// that presses or deletes a contact
+/// ([`Screens::start_conversation_with_contact`],
+/// [`Screens::delete_contact`]) cannot be handed another row
+/// (`a_contact_is_the_cases_only_when_the_identity_held_none_before`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CaseContact(String);
+
+impl CaseContact {
+    /// The case's contact, from Contacts read `before` the case's step
+    /// and `after` it, under the same identity in the same launch.
+    ///
+    /// # Errors
+    /// `before` held a contact: positional handles cannot tell the case's
+    /// contact from the owner's, and nothing may act on Contacts; or
+    /// `after` holds none, or several.
+    pub fn sole(
+        what: &str,
+        before: &std::collections::BTreeSet<String>,
+        after: &std::collections::BTreeSet<String>,
+    ) -> Result<Self, String> {
+        if !before.is_empty() {
+            return Err(format!(
+                "{what}: the identity held {} contact(s) before the case's ({before:?}); \
+                 Contacts' handles are positions in name order, which cannot tell the \
+                 case's contact from the owner's, so the case acts on no Contacts row here",
+                before.len()
+            ));
+        }
+        let mut only = after.iter();
+        match (only.next(), only.next()) {
+            (Some(one), None) => Ok(Self(one.clone())),
+            _ => Err(format!(
+                "{what}: expected exactly one contact after none, found {after:?}"
+            )),
+        }
+    }
+
+    /// The row's handle: `contact:<handle>` on Contacts.
+    #[must_use]
+    pub fn handle(&self) -> &str {
+        &self.0
+    }
+}
+
 /// The first add-page note among trace `lines`, by kind: `none` is not
 /// one, since Add pressed again clears the last note before its answer.
 fn note_in(lines: &[String]) -> Option<&str> {
@@ -2482,7 +2548,7 @@ esac
                 (5, "focus=app-contacts"),
                 (6, "page=cards"),
                 (6, "focus=cards-title"),
-                (7, "focus=contact:3"),
+                (7, "focus=contact:0"),
                 (8, "focus=close-cards"),
                 (9, "focus=route-open:4"),
             ];
@@ -2491,8 +2557,15 @@ esac
             }
             t
         };
+        let none = std::collections::BTreeSet::new();
+        let contact = CaseContact::sole(
+            "x",
+            &none,
+            &std::collections::BTreeSet::from(["0".to_owned()]),
+        )
+        .expect("the sole contact of an identity that held none");
         let (dir, mut s) = scripted(&trace(true));
-        let step = s.start_conversation_with_contact("3", Duration::from_millis(200));
+        let step = s.start_conversation_with_contact(&contact, Duration::from_millis(200));
         assert_eq!(step.get(keys::RESULT), Some(&json!(keys::PASS)), "{step:?}");
         assert_eq!(
             inputs(&dir),
@@ -2501,7 +2574,7 @@ esac
             ]
         );
         let (_dir, mut s) = scripted(&trace(false));
-        let step = s.start_conversation_with_contact("3", Duration::from_millis(200));
+        let step = s.start_conversation_with_contact(&contact, Duration::from_millis(200));
         assert_eq!(step.get(keys::RESULT), Some(&json!(keys::FAIL)), "{step:?}");
     }
 
@@ -2533,6 +2606,48 @@ esac
             );
             assert!(calls(&dir).is_empty(), "{refused:?} sent something");
         }
+    }
+
+    /// A Contacts row is the case's, and can be pressed or deleted, only
+    /// when the identity held no contact before the case's step and holds
+    /// exactly one after: Contacts' handles are positions in name order,
+    /// so with any contact held before, the difference names the last
+    /// position -- here "2", the owner's "zoe" while the host's "host" is
+    /// "1" -- and no `CaseContact` is made. Mutation: `sole` without its
+    /// `before.is_empty()` check, falling back to the difference -- the
+    /// first assert gets `Ok("2")` and fails.
+    #[test]
+    fn a_contact_is_the_cases_only_when_the_identity_held_none_before() {
+        let set = |h: &[&str]| {
+            h.iter()
+                .map(|s| (*s).to_owned())
+                .collect::<std::collections::BTreeSet<_>>()
+        };
+        // Before: "ada" 0, "zoe" 1. After the host's card: "ada" 0,
+        // "host" 1, "zoe" 2.
+        let held = CaseContact::sole("x", &set(&["0", "1"]), &set(&["0", "1", "2"]));
+        assert!(
+            held.as_ref()
+                .is_err_and(|e| e.contains("cannot tell the case's contact from the owner's")),
+            "a positional handle under an identity that held contacts: {held:?}"
+        );
+        assert!(
+            CaseContact::sole("x", &set(&["0"]), &set(&["0"])).is_err(),
+            "held one, none new"
+        );
+        assert_eq!(
+            CaseContact::sole("x", &set(&[]), &set(&["0"])).map(|c| c.handle().to_owned()),
+            Ok("0".to_owned()),
+            "the sole contact of an identity that held none"
+        );
+        assert!(
+            CaseContact::sole("x", &set(&[]), &set(&[])).is_err(),
+            "none after"
+        );
+        assert!(
+            CaseContact::sole("x", &set(&[]), &set(&["0", "1"])).is_err(),
+            "several after none"
+        );
     }
 
     /// The case's own row is the one handle `after` holds and `before`

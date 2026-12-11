@@ -6355,8 +6355,14 @@ mod tests {
     /// A handle is given once in a `Handles`' life: a key `retain` dropped
     /// and seen again gets a new one, no other key is given a dropped
     /// key's, and a kept key keeps its own. The android-e2e cases find the
-    /// row a step made by difference on this (`screen.rs`,
-    /// `held_handles`, `the_one_new`). Mutation: `retain` restarting
+    /// row a step made by difference on this for the lists drawn through
+    /// `Handles` -- conversations, trust and Peers (`screen.rs`,
+    /// `held_handles`, `the_one_new`). Contacts' rows are not: their
+    /// handle is the row's position in name order (`cards.rs`,
+    /// `render_contacts`), and a case acts on a contact only as the
+    /// identity's sole one (android-e2e `screen.rs`,
+    /// `a_contact_is_the_cases_only_when_the_identity_held_none_before`).
+    /// Mutation: `retain` restarting
     /// `next` at 0 -- the new keys take the dropped handles and the
     /// assert on the set fails.
     #[test]
