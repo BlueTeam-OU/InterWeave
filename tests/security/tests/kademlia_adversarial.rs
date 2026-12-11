@@ -555,14 +555,31 @@ async fn hostile_routers_seat_no_stranger_and_their_poison_costs_its_address() {
 
     // THE POISON PAID FOR ITSELF: the walk dialled the target at the
     // impostor, the identity check failed, and the address is
-    // quarantined, whoever asks for it now.
-    assert_eq!(
-        subject
-            .dial(target_peer.clone(), poisoned.clone())
-            .await
-            .expect("delivered"),
-        Err(DialRefusal::Policy(DialDenial::AddressQuarantined)),
-        "the walk dialled the poisoned address and it is quarantined"
+    // quarantined, whoever asks for it now. Asked by a dial of it, which
+    // policy refuses -- but WHICH refusal it reads depends on what else
+    // the walks' dials met there. One that broke mid-handshake (the
+    // impostor is the attacker's, and under load its close can land
+    // before the identity check) is a transient failure, which ADR-0011
+    // scores against the peer while it has no known-good route, and the
+    // policy asks the peer's backoff before the address's quarantine.
+    // Measured in j168: 1 run in 80 under load. So a backoff answer counts
+    // only beside the runtime's own report of the quarantine; the gate
+    // row cannot stand in for it, since it reads only addresses in the
+    // book and a walk's address never enters it. The true address learned
+    // below is admitted through that backoff (ADR-0011 A 2026-10-01),
+    // which the end of this test reaches.
+    let refusal = subject
+        .dial(target_peer.clone(), poisoned.clone())
+        .await
+        .expect("delivered");
+    let reported = events
+        .iter()
+        .any(|e| matches!(e, SwarmEvent::AddressQuarantined { peer, .. } if *peer == target_peer));
+    assert!(
+        refusal == Err(DialRefusal::Policy(DialDenial::AddressQuarantined))
+            || (reported && refusal == Err(DialRefusal::Policy(DialDenial::PeerBackoff))),
+        "the walk dialled the poisoned address and it is quarantined: \
+         {refusal:?}, quarantine reported: {reported}"
     );
 
     // RESPONSIVE through an inbound flood: every hostile asks for the
