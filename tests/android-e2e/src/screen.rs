@@ -744,7 +744,11 @@ impl Screens {
     /// The contact is a [`CaseContact`], the one row a Contacts handle
     /// can be proved to name: Contacts' handles are positions in name
     /// order, so no other row is pressed
-    /// (`a_contact_is_the_cases_only_when_the_identity_held_none_before`).
+    /// (`a_contact_is_the_cases_only_when_the_identity_held_none_before`),
+    /// and Contacts is read again just before the press: a list that is
+    /// not exactly that contact's row fails the step with the row
+    /// unpressed ([`Self::still_sole`],
+    /// `a_contact_is_pressed_only_while_it_is_the_identitys_sole_one`).
     /// Needs the identity in front to hold the contact.
     pub fn start_conversation_with_contact(
         &mut self,
@@ -761,6 +765,7 @@ impl Screens {
                     patience,
                 )
             })
+            .and_then(|()| self.still_sole(contact))
             .and_then(|()| self.press(&format!("contact:{handle}"), &[], patience))
             .and_then(|()| self.press("route-open:", &["page=conversation"], patience));
         self.answer("start_conversation_with_contact", started)
@@ -806,11 +811,16 @@ impl Screens {
     /// deleted: Contacts' handles are positions in name order, and a
     /// position under an identity that held contacts before can be the
     /// owner's
-    /// (`a_contact_is_the_cases_only_when_the_identity_held_none_before`).
+    /// (`a_contact_is_the_cases_only_when_the_identity_held_none_before`);
+    /// and Contacts is read again just before the press, a list that is
+    /// not exactly that contact's row failing the step with nothing
+    /// pressed ([`Self::still_sole`],
+    /// `a_contact_is_pressed_only_while_it_is_the_identitys_sole_one`).
     pub fn delete_contact(&mut self, contact: &CaseContact, patience: Duration) -> Step {
         let handle = contact.handle();
         let deleted = self
-            .press(&format!("contact:{handle}"), &[], patience)
+            .still_sole(contact)
+            .and_then(|()| self.press(&format!("contact:{handle}"), &[], patience))
             .and_then(|()| self.press("contact-delete", &[], patience))
             .and_then(|()| self.press("contact-delete-confirm", &[], patience))
             .and_then(|()| self.settle().map(drop))
@@ -829,6 +839,44 @@ impl Screens {
             .and_then(|()| self.settle().map(drop))
             .and_then(|()| self.until_gone("row-menu:", handle, patience));
         self.answer("remove_peer_row", removed)
+    }
+
+    /// On Contacts, the handles of its rows (`contact:<handle>`), read by
+    /// one TAB cycle like [`Self::held_handles`], from a list the app has
+    /// read: a cycle holding Try again (`contacts-try-again`, drawn while
+    /// the contacts are unread) fails, and so does one with no row and no
+    /// `contacts-empty` heading, which `ui/app.slint` draws only once the
+    /// contacts are read (the progress row of a read still running is no
+    /// focus stop). An empty answer is therefore an identity that holds
+    /// no contact, not a list still unread
+    /// (`a_contacts_read_is_one_the_app_answered`).
+    ///
+    /// # Errors
+    /// The cycle's own failure, or the list not read, naming its controls.
+    pub fn read_contacts(
+        &mut self,
+        limit: usize,
+    ) -> Result<std::collections::BTreeSet<String>, String> {
+        self.read_cycle(limit)
+            .and_then(|cycle| contacts_answered(&cycle))
+    }
+
+    /// On Contacts, the list read again ([`Self::read_contacts`]) and
+    /// `Ok` when it is exactly `contact`'s row: what a press of that row
+    /// waits on, since a row added under the identity after
+    /// [`CaseContact::sole`] proved it would move the positions
+    /// (`a_contact_is_pressed_only_while_it_is_the_identitys_sole_one`).
+    fn still_sole(&mut self, contact: &CaseContact) -> Result<(), String> {
+        let held = self.read_contacts(CYCLE_STOPS)?;
+        let handle = contact.handle();
+        if held.len() == 1 && held.contains(handle) {
+            return Ok(());
+        }
+        Err(format!(
+            "contact:{handle} is no longer the identity's sole contact: Contacts holds {held:?}, \
+             so its position may name another row; nothing pressed; {}",
+            self.where_now()
+        ))
     }
 
     /// The handles of the controls whose focus key is `prefix` followed
@@ -1712,6 +1760,24 @@ fn handles_in(cycle: &str, prefix: &str) -> std::collections::BTreeSet<String> {
         .collect()
 }
 
+/// Contacts' row handles off a TAB `cycle`, or why the list it shows is
+/// not one the app read ([`Screens::read_contacts`]).
+fn contacts_answered(cycle: &str) -> Result<std::collections::BTreeSet<String>, String> {
+    let keys: Vec<&str> = cycle.split(' ').collect();
+    if keys.contains(&"contacts-try-again") {
+        return Err(format!(
+            "Contacts are unread: the page draws Try again (contacts-try-again); its controls: {cycle}"
+        ));
+    }
+    let held = handles_in(cycle, "contact:");
+    if held.is_empty() && !keys.contains(&"contacts-empty") {
+        return Err(format!(
+            "Contacts are not read yet: no row and no contacts-empty heading; its controls: {cycle}"
+        ));
+    }
+    Ok(held)
+}
+
 /// The one handle in `after` that `before` did not hold: what a case's
 /// own step made, found by difference so that no step acts on a row the
 /// case did not make (the first identity's rows are the owner's).
@@ -2566,12 +2632,17 @@ esac
                 (5, "focus=app-contacts"),
                 (6, "page=cards"),
                 (6, "focus=cards-title"),
+                // The read just before the press: one TAB onto the page,
+                // then its cycle back to `contact:0`.
                 (7, "focus=contact:0"),
                 (8, "focus=close-cards"),
-                (9, "focus=route-open:4"),
+                (9, "focus=cards-title"),
+                (10, "focus=contact:0"),
+                (11, "focus=close-cards"),
+                (12, "focus=route-open:4"),
             ];
             if with_page {
-                t.push((10, "page=conversation"));
+                t.push((13, "page=conversation"));
             }
             t
         };
@@ -2588,7 +2659,8 @@ esac
         assert_eq!(
             inputs(&dir),
             [
-                "TAB", "ENTER", "TAB", "TAB", "TAB", "ENTER", "TAB", "ENTER", "TAB", "ENTER"
+                "TAB", "ENTER", "TAB", "TAB", "TAB", "ENTER", "TAB", "TAB", "TAB", "TAB", "ENTER",
+                "TAB", "ENTER"
             ]
         );
         let (_dir, mut s) = scripted(&trace(false));
@@ -2859,6 +2931,163 @@ esac
         );
         assert_eq!(step.get(keys::RESULT), Some(&json!(keys::PASS)), "{step:?}");
         assert_eq!(inputs(&dir), ["TAB", "TAB", "ENTER"]);
+    }
+
+    /// Contacts is read only from a list the app answered: Try again
+    /// drawn fails the read naming it, no row and no `contacts-empty`
+    /// heading (a read still running) fails it, and the heading alone
+    /// reads as none held. Mutation: `contacts_answered` without its
+    /// `contacts-empty` check -- the assert "no row and no heading is no
+    /// read" gets `Ok({})` and fails; without its Try again check -- the
+    /// assert "Try again is named" gets the other refusal and fails.
+    #[test]
+    fn a_contacts_read_is_one_the_app_answered() {
+        let read = |mid: &str| {
+            let (_dir, mut s) = scripted(&[
+                (0, "page=cards"),
+                (0, "focus=cards-title"),
+                (1, mid),
+                (2, "focus=close-cards"),
+                (3, "focus=cards-title"),
+                (4, mid),
+            ]);
+            s.read_contacts(10)
+        };
+        assert_eq!(
+            read("focus=contacts-empty"),
+            Ok(std::collections::BTreeSet::new()),
+            "the heading of a read list with no row"
+        );
+        assert_eq!(
+            read("focus=contact:0"),
+            Ok(["0".to_owned()].into()),
+            "a row"
+        );
+        let unread = read("focus=contacts-try-again");
+        assert!(
+            unread.as_ref().is_err_and(|e| e.contains("Try again")),
+            "Try again is named: {unread:?}"
+        );
+        let (_dir, mut s) = scripted(&[
+            (0, "page=cards"),
+            (0, "focus=cards-title"),
+            (1, "focus=close-cards"),
+            (2, "focus=cards-title"),
+            (3, "focus=close-cards"),
+        ]);
+        let reading = s.read_contacts(10);
+        assert!(
+            reading.as_ref().is_err_and(|e| e.contains("not read yet")),
+            "no row and no heading is no read: {reading:?}"
+        );
+    }
+
+    /// A contact is pressed, to delete it or to start a conversation, only
+    /// while Contacts, read again just before the press, is exactly its
+    /// row: with another row drawn the step fails and nothing is pressed
+    /// on Contacts. Mutation: `delete_contact` without its `still_sole`
+    /// -- the assert "the read, then the row, Delete and its confirm"
+    /// fails; `start_conversation_with_contact` without it -- the assert
+    /// "a start under a second row fails" fails.
+    #[test]
+    fn a_contact_is_pressed_only_while_it_is_the_identitys_sole_one() {
+        let contact = CaseContact::sole(
+            "x",
+            &std::collections::BTreeSet::new(),
+            &std::collections::BTreeSet::from(["0".to_owned()]),
+        )
+        .expect("the sole contact of an identity that held none");
+        // Delete: on Contacts, the read, the row, Delete, its confirm,
+        // and the read that finds it gone.
+        let (dir, mut s) = scripted(&[
+            (0, "page=cards"),
+            (0, "focus=cards-title"),
+            (1, "focus=contact:0"),
+            (2, "focus=close-cards"),
+            (3, "focus=cards-title"),
+            (4, "focus=contact:0"),
+            (5, "focus=contact-title"),
+            (6, "focus=contact-delete"),
+            (7, "focus=contact-delete-cancel"),
+            (8, "focus=contact-delete-confirm"),
+            (9, "focus=cards-title"),
+            (10, "focus=contacts-empty"),
+            (11, "focus=close-cards"),
+            (12, "focus=cards-title"),
+            (13, "focus=contacts-empty"),
+        ]);
+        let step = s.delete_contact(&contact, Duration::from_millis(200));
+        assert_eq!(step.get(keys::RESULT), Some(&json!(keys::PASS)), "{step:?}");
+        assert_eq!(
+            inputs(&dir)[..9],
+            [
+                "TAB", "TAB", "TAB", "TAB", "ENTER", "TAB", "ENTER", "TAB", "ENTER"
+            ],
+            "the read, then the row, Delete and its confirm"
+        );
+        let (dir, mut s) = scripted(&[
+            (0, "page=cards"),
+            (0, "focus=cards-title"),
+            (1, "focus=contact:0"),
+            (2, "focus=contact:1"),
+            (3, "focus=close-cards"),
+            (4, "focus=cards-title"),
+            (5, "focus=contact:0"),
+            (6, "focus=contact-title"),
+            (7, "focus=contact-delete"),
+            (8, "focus=contact-delete-cancel"),
+            (9, "focus=contact-delete-confirm"),
+        ]);
+        let step = s.delete_contact(&contact, Duration::from_millis(200));
+        assert_eq!(
+            step.get(keys::RESULT),
+            Some(&json!(keys::FAIL)),
+            "a delete under a second row fails: {step:?}"
+        );
+        assert!(
+            !inputs(&dir).iter().any(|i| i == "ENTER"),
+            "nothing pressed under a second row: {:?}",
+            inputs(&dir)
+        );
+        let detail = step
+            .get(keys::DETAIL)
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        assert!(
+            detail.contains("no longer the identity's sole contact"),
+            "{detail}"
+        );
+        // Start: the menu, Contacts, then the same read finding two rows.
+        let (dir, mut s) = scripted(&[
+            (0, "focus=conversations-heading"),
+            (1, "focus=app-options"),
+            (2, "focus=app-join"),
+            (3, "focus=app-trust"),
+            (4, "focus=app-peers"),
+            (5, "focus=app-contacts"),
+            (6, "page=cards"),
+            (6, "focus=cards-title"),
+            (7, "focus=contact:0"),
+            (8, "focus=contact:1"),
+            (9, "focus=close-cards"),
+            (10, "focus=cards-title"),
+            (11, "focus=contact:0"),
+            (12, "focus=close-cards"),
+            (13, "focus=route-open:4"),
+            (14, "page=conversation"),
+        ]);
+        let step = s.start_conversation_with_contact(&contact, Duration::from_millis(200));
+        assert_eq!(
+            step.get(keys::RESULT),
+            Some(&json!(keys::FAIL)),
+            "a start under a second row fails: {step:?}"
+        );
+        assert_eq!(
+            inputs(&dir).iter().filter(|i| *i == "ENTER").count(),
+            2,
+            "no row pressed after the menu's two ENTERs: {:?}",
+            inputs(&dir)
+        );
     }
 
     /// The handles of one kind of control are read off a TAB cycle by

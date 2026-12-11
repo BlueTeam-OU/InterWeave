@@ -435,7 +435,7 @@ async fn the_switch_to_the_added_identity_and_back_is_taken_on_every_acting_scre
             // (`a_contact_is_the_cases_only_when_the_identity_held_none_before`);
             // a refusal leaves the contact untouched, and the clean-up
             // says so.
-            let contacts = handles(&mut s, "contact:");
+            let contacts = contacts_read(&mut s);
             let contact = CaseContact::sole("the host's contact", &before.contacts, &contacts)
                 .unwrap_or_else(|e| {
                     made.contact_untold(row);
@@ -583,7 +583,7 @@ fn reads(s: &mut Screens) -> Reads {
 fn reads_and_trust(s: &mut Screens) -> (Reads, BTreeSet<String>) {
     let chats = handles(s, "conversation:");
     passed(&s.open_contacts(PATIENCE), s);
-    let contacts = handles(s, "contact:");
+    let contacts = contacts_read(s);
     passed(&s.back_to_conversations(PATIENCE), s);
     passed(&s.open_trust(PATIENCE), s);
     let trust = handles(s, "remove:");
@@ -596,6 +596,15 @@ fn reads_and_trust(s: &mut Screens) -> (Reads, BTreeSet<String>) {
         },
         trust,
     )
+}
+
+/// On Contacts, its rows' handles from a list the app has read: an
+/// empty set is an identity holding no contact, not a list still unread
+/// (`Screens::read_contacts`, `a_contacts_read_is_one_the_app_answered`),
+/// which the case's contact steps rest on.
+fn contacts_read(s: &mut Screens) -> BTreeSet<String> {
+    s.read_contacts(100)
+        .unwrap_or_else(|e| panic!("reading Contacts: {e}\nthe trace: {:#?}", s.trace()))
 }
 
 /// The handles of the `prefix` controls on the page in front.

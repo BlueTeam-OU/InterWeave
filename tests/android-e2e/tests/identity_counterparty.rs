@@ -279,7 +279,9 @@ impl Case {
         // must tell from the host's by difference.
         self.chats_before = held(&mut self.s, "conversation:");
         passed(&self.s.open_contacts(PATIENCE), &self.s);
-        self.contacts_before = held(&mut self.s, "contact:");
+        // From a list the app has read, so an empty one is no contact
+        // held (`a_contacts_read_is_one_the_app_answered`).
+        self.contacts_before = contacts_read(&mut self.s);
         passed(&self.s.back_to_conversations(PATIENCE), &self.s);
         passed(&self.s.open_peers(PATIENCE), &self.s);
         let peers_before = held(&mut self.s, "row-menu:");
@@ -318,7 +320,7 @@ impl Case {
         // The case identity is new and held no contact, so the host's is
         // its sole one: the only Contacts row a positional handle can be
         // proved to name (`CaseContact::sole`).
-        let contacts = held(&mut self.s, "contact:");
+        let contacts = contacts_read(&mut self.s);
         let contact = CaseContact::sole("the host's contact", &self.contacts_before, &contacts)
             .unwrap_or_else(|e| {
                 self.made.contact_untold(self.base);
@@ -451,7 +453,7 @@ fn first_reads(s: &mut Screens) -> FirstReads {
     let trusted_rows = held(s, "remove:").len();
     passed(&s.back_to_conversations(PATIENCE), s);
     passed(&s.open_contacts(PATIENCE), s);
-    let contacts = held(s, "contact:").len();
+    let contacts = contacts_read(s).len();
     passed(&s.back_to_conversations(PATIENCE), s);
     let chats = held(s, "conversation:").len();
     FirstReads {
@@ -467,6 +469,13 @@ fn first_reads(s: &mut Screens) -> FirstReads {
 fn held(s: &mut Screens, prefix: &str) -> BTreeSet<String> {
     s.held_handles(prefix, CYCLE)
         .unwrap_or_else(|e| panic!("reading {prefix}: {e}\nthe trace: {:#?}", s.trace()))
+}
+
+/// On Contacts, its rows' handles from a list the app has read
+/// (`Screens::read_contacts`, `a_contacts_read_is_one_the_app_answered`).
+fn contacts_read(s: &mut Screens) -> BTreeSet<String> {
+    s.read_contacts(CYCLE)
+        .unwrap_or_else(|e| panic!("reading Contacts: {e}\nthe trace: {:#?}", s.trace()))
 }
 
 // --- steps shared by the cases (copied from identity_change.rs) ---------
