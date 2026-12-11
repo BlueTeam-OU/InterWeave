@@ -842,7 +842,12 @@ fn inside(network: &str, pivoted: &str, test: &str, deadline: Duration) -> bool 
     );
     // What the inner copy reported of itself (`report`), passed up so the
     // outer test's own output -- the one a runner shows -- carries it.
-    for line in stdout.lines().filter(|l| l.starts_with(REPORT)) {
+    // libtest writes `test <name> ... ` before the test's own output on
+    // the same line, so a report is found where it starts, not at a line's.
+    for line in stdout
+        .lines()
+        .filter_map(|l| l.find(REPORT).map(|at| &l[at..]))
+    {
         println!("{line}");
     }
     false

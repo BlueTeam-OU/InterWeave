@@ -436,26 +436,6 @@ impl Pair {
         }
     }
 
-    /// Whether both ends aimed a punch at the far NAT's public address --
-    /// each NAT saw one at its peer's listener -- read once the first
-    /// attempt has ended, and reported with the case's name so a run that
-    /// passes still says which branch it took. An end that begins its
-    /// attempt before it has learned its own public address (from the
-    /// relay's Identify) sends its peer private candidates alone, and the
-    /// far NAT then sees no punch aimed at it; DCUtR's eligibility asks for
-    /// no public candidate (DCUTR.md section 2), so that is inside the
-    /// contract and the case takes [`Pair::startup_fallback`] instead.
-    fn both_aimed(&self, case: &str) -> bool {
-        let (a, b) = (netns::punches(Net::NatA), netns::punches(Net::NatB));
-        let met = a.aimed > 0 && b.aimed > 0;
-        netns::report(&format!(
-            "{case}: both ends aimed a punch at the far NAT's public address: {met} \
-             (NAT-A saw {}, NAT-B saw {})",
-            a.aimed, b.aimed
-        ));
-        met
-    }
-
     /// The outcome of an attempt begun before an end knew its public
     /// address: it fails, the path stays relayed past the stability
     /// interval -- a direct path here would be a finding, so it fails the
@@ -492,6 +472,26 @@ impl Pair {
 
 fn both(f: impl Fn(PunchCounts) -> bool) -> bool {
     f(netns::punches(Net::NatA)) && f(netns::punches(Net::NatB))
+}
+
+/// Whether both ends aimed a punch at the far NAT's public address --
+/// each NAT saw one at its peer's listener -- read once the first
+/// attempt has ended, and reported with the case's name so a run that
+/// passes still says which branch it took. An end that begins its
+/// attempt before it has learned its own public address (from the
+/// relay's Identify) sends its peer private candidates alone, and the
+/// far NAT then sees no punch aimed at it; DCUtR's eligibility asks for
+/// no public candidate (DCUTR.md section 2), so that is inside the
+/// contract and the case takes [`Pair::startup_fallback`] instead.
+fn both_aimed(case: &str) -> bool {
+    let (a, b) = (netns::punches(Net::NatA), netns::punches(Net::NatB));
+    let met = a.aimed > 0 && b.aimed > 0;
+    netns::report(&format!(
+        "{case}: both ends aimed a punch at the far NAT's public address: {met} \
+         (NAT-A saw {}, NAT-B saw {})",
+        a.aimed, b.aimed
+    ));
+    met
 }
 
 fn either(f: impl Fn(PunchCounts) -> bool) -> bool {
@@ -597,7 +597,7 @@ async fn through_two_port_keeping_nats_that_reset_the_first_syn_decides_and_mess
     let mut pair = Pair::start(PublicSide::Routable, None, None).await;
     pair.exchange(true, "a to b").await;
     pair.attempt_ended().await;
-    if !pair.both_aimed(KEEPS_PORT) {
+    if !both_aimed(KEEPS_PORT) {
         pair.startup_fallback().await;
         pair.stop().await;
         return;
@@ -676,7 +676,7 @@ async fn through_two_port_keeping_nats_that_drop_an_unsolicited_syn_an_aimed_pun
     let mut pair = Pair::start(PublicSide::Routable, None, None).await;
     pair.exchange(true, "a to b").await;
     pair.attempt_ended().await;
-    if !pair.both_aimed(DROPS) {
+    if !both_aimed(DROPS) {
         pair.startup_fallback().await;
         pair.stop().await;
         return;
@@ -704,8 +704,9 @@ async fn through_two_port_keeping_nats_that_drop_an_unsolicited_syn_an_aimed_pun
 
 /// The destination-dependent case up to its second circuit: the first
 /// attempt fails -- when both ends aimed a punch at the far NAT's public
-/// address ([`Pair::both_aimed`]; else [`Pair::startup_fallback`]), each end told the other's listen port on its NAT's
-/// public address (the observed address translated to the listener) while
+/// address ([`both_aimed`]; else [`Pair::startup_fallback`]), each end
+/// told the other's listen port on its NAT's public address (the
+/// observed address translated to the listener) while
 /// its own punch leaves from another port, so every SYN meets a NAT with
 /// no mapping for it and is reset; the first circuit outlives the attempt,
 /// and a new circuit is made once the first ends. Returns whether that
@@ -721,7 +722,7 @@ async fn destination_dependent_second_circuit(case: &str, cooldown: Option<&str>
         pair.relay.relay().seen_now().closed.is_empty(),
         "the first circuit closed before its attempt ended, which earns no cooldown\n{logs}"
     );
-    if pair.both_aimed(case) {
+    if both_aimed(case) {
         assert!(
             both(|c| c.outbound > 0 && c.outbound_keeping_port == 0),
             "no punch left, or one left from its peer's listen port\n{logs}"
