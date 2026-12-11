@@ -9732,7 +9732,9 @@ holds one build, of Stage 13, and no published release); whether
 broadcast between the two versions still passes; the 12 files changed
 under the other fixture directories; the profile-format marker; and
 `crates/api/discovery-api`'s two test strings that still spell
-`direct/2.0.0`, which read as test data.
+`direct/2.0.0`, which read as test data. (The schema figure above is
+overtaken, 18 where this draft says 16, and this count of strings is
+corrected: the note of 2026-12-11 (iv) below.)
 
 *Owed before the cut, in order:* the stage's close, the owner's, on
 the census re-read once the lanes' builds are on `main`; the version
@@ -11203,8 +11205,11 @@ note of 2026-12-11 below states.)
   `identities rename` is run by no case as the built binary or against
   a daemon.
 
-*Open: Android on a phone.* Built and host-tested for every act of
-step 3; what no phone has shown, by the records read:
+*Open: Android on a phone.* (Overtaken in part by #885 on `main` at
+fe77c9ade: the notification cases, the Pixel's cases and the two
+counterparty cases have runs, and the rest stands; the note of
+2026-12-11 (iii) below says which.) Built and host-tested for every
+act of step 3; what no phone has shown, by the records read:
 
 - The switch: `the_switch_to_the_added_identity_and_back_is_taken_on_every_acting_screen`
   has run on neither phone.
@@ -11523,9 +11528,13 @@ version commit, on whatever lands between this reading and that one.
 - **No change under `architecture/contracts/schemas/` or `fixtures/`**
   between the two readings; the draft's counts stand.
 - **The wire is as the draft has it:** `/interweave/direct/3.0.0` and
-  `/interweave/endpoints/2.0.0`. The strings that still spell
-  `direct/2.0.0` are three, in tests of `crates/api/discovery-api` and
-  `crates/discovery/cache`, read as test data.
+  `/interweave/endpoints/2.0.0`. Under `crates/`, `direct/2.0.0` is
+  still spelled in four places, each in a test: two in
+  `crates/api/discovery-api` and one in `crates/discovery/cache` as an
+  accepted protocol id of another family, read as test data, and one
+  in `crates/config/profile-config` in a list of values the parse
+  refuses. Under `tests/` the interoperability and contract suites
+  spell it on purpose, for the refusal.
 - **What is new for a person since the draft**, which the notes name
   beside the breaks: an identity is turned off and on, replaced,
   renamed and made the default; a channel is joined and left per
@@ -11587,10 +11596,18 @@ cases are under `tests/desktop-e2e/tests/human_app/`.
   (`identities_acts.rs`), the card read on those two screens.
 - **B's Accept on a route only A holds, A's unchanged:**
   `a_card_to_b_on_a_route_only_a_holds_creates_bs_contact_and_leaves_as`
-  (`identities_acts.rs`).
+  (`identities_acts.rs`). That no other identity's contact is
+  consulted is observed as the proposal naming nothing of A's, not at
+  the lookup.
 - **`no_route` for B while A's delivers:**
   `a_peer_trusted_by_a_alone_is_answered_no_route_at_b_and_delivered_at_a`
-  (`identities_two.rs`).
+  (`identities_two.rs`). B's own send to a route the remote does not
+  serve, in B's window:
+  `bs_message_to_a_route_the_peer_does_not_serve_is_told_route_unavailable`
+  (`identities_remove_live.rs`), which infers the remote's `no_route`
+  from the row's label. The trust act with two identities held:
+  `a_trust_act_pressed_in_front_of_b_is_written_to_bs_set_and_not_as`
+  (the same file), an allow only.
 - **Remove:** `remove_of_b_takes_every_kind_of_bs_rows_and_leaves_as`
   (`identities_two.rs`),
   `remove_takes_the_endpoint_its_trust_set_its_key_and_every_row` and
@@ -11631,7 +11648,9 @@ cases are under `tests/desktop-e2e/tests/human_app/`.
   `identities_disable_turns_the_first_off_once_another_is_the_default`
   and `listen_with_endpoint_leases_the_one_named`; an authored entry
   refused as no identity by
-  `identity_show_names_any_identity_held_and_a_list_is_judged_before_any_daemon`.
+  `identity_show_names_any_identity_held_and_a_list_is_judged_before_any_daemon`,
+  which runs the built binary with no daemon, the refusal being judged
+  before one is reached.
   The command line replaces no identity, which is the design's (the
   note of 2026-12-10 (ii)).
 
@@ -11684,14 +11703,17 @@ lane named or with the owner.
   that census's paragraph "Not clauses of the gate": C-06, TalkBack,
   the migration notice on a phone with the desktop's reading order
   and its two hooked cases, Copy PeerId in Move's confirmation, the
-  route mark between two one-route contacts of one PeerId, the limits
+  route mark between two one-route contacts of one PeerId, the six
+  `#[ignore]` Move race cases (the next item says where they run), the
+  limits
   carried by name there, the review carries of #830 and #838, the
   Join, Leave and command-line texts awaiting their placement and
   their language read, and every "not verified" of the pre-cut
   record.
 - **On the owner's word of 2026-12-11:** the Remove clause's
   "attempted no further", whose case is a 10 s wait at a counterparty
-  and runs, with the six Move race cases, in the advisory job
+  (that the wait would see a send was measured once by hand, by no
+  case in the tree) and runs, with the six Move race cases, in the advisory job
   `desktop hooked cases` and in no required one; the switch on a
   phone, held on both until its case is redesigned (rust-ui-dev-01);
   the dismissed child's swipe on the Pixel 9a, proved on the A40;
