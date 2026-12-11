@@ -6065,7 +6065,8 @@ fn announcement(before: &Seen, now: &Seen) -> Option<String> {
 ///
 /// `channel` is whether the conversation is a channel: a post waiting in
 /// one reads the channel form of its status, never "the peer" (message
-/// swipe design section 9, "A waiting post").
+/// swipe design section 9, "A waiting post";
+/// `tests/waiting_post.rs::a_waiting_posts_drawn_and_announced_status_follows_the_conversations_kind`).
 fn status_text(item: &MessageItem, now_ms: u64, host: RuntimeHost, channel: bool) -> String {
     match &item.status {
         ItemStatus::Inbound(Retention::Unread) if item.kept => {
