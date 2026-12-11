@@ -517,9 +517,9 @@ const KEEPS_PORT: &str =
 /// - when none did, both NATs reset the punch and the one circuit
 ///   carries both ways;
 /// - when one did, each session is told Relayed then Direct by DCUtR,
-///   and messages flow over it; nothing is asserted of resets, since an
-///   attempt makes more than one round and an earlier round's resets
-///   stay counted beside the round that crossed.
+///   and messages flow over it; nothing is asserted of resets, since a
+///   failed round opens another (DCUTR.md §3) and an earlier round's
+///   resets stay counted beside the round that crossed.
 /// So this case does not show that a reset defeats a punch through these
 /// NATs; the reset claim is the destination-dependent case's. What a NAT
 /// that never resets does is
