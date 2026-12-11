@@ -85,7 +85,7 @@ KadDriverEvent
   DriverError { class }
 ```
 
-The driver's bounded diagnostic state is not a command on this port (ADR-0009 A 2026-12-11): the runtime's status read answers it, from the Swarm task that owns the behaviour, as a Kademlia block that is absent with Kademlia off:
+The driver's bounded diagnostic state is not a command on this port (ADR-0009 A 2026-12-11): the runtime's status read answers it, from the Swarm task that owns the behaviour, as a Kademlia block that is absent with Kademlia off. The block is design owed by the code: it was not on the status surface when that amendment was written, and no test held it (plan §22, note of 2026-12-11 (ii)). Its fields:
 
 ```text
 mode

@@ -30,3 +30,11 @@ is owed by the code before rule 7's gate can be put as passable,
 because a default-on DHT whose mode and routing population an operator
 cannot read is not "part of ordinary operational testing and
 observability" (ADR-0034, Consequences).
+
+Why this is an amendment and not a superseding record: the twelve
+numbered decisions are untouched, and what the withdrawn sentence was
+for is kept, the same seven fields under the same bound; what changed
+is the carrier, in the implementation implications. The census found
+no code built from the old sentence, so no implementation that followed
+it exists to be made wrong; a reader who would have built the command
+is sent by the body to the status read instead.
