@@ -97,7 +97,8 @@ pub use interweave_transport_libp2p::runtime::relay_server_driver::RelayServerSe
 /// How long the inner copy may run before it is killed, every process it
 /// started with it: its own waits are bounded by `PATIENCE` each, so
 /// this is reached only by a hang -- unless the case waits on purpose,
-/// which names its own through [`in_overlay_within`].
+/// which names its own through [`in_overlay_within`] or
+/// [`in_nats_within`].
 const INNER_DEADLINE: Duration = Duration::from_secs(600);
 
 /// Where the outer copy makes the new root's mount point, when set: the
@@ -392,13 +393,18 @@ mkdir "$NR/old"; cd "$NR"; pivot_root . old; cd /; umount -l /old; rmdir /old
 /// copy did not pass -- never a skip.
 #[must_use]
 pub fn in_second_network(test: &str) -> bool {
-    in_nats(
-        test,
-        PublicSide::Documentation,
-        Mapping::KeepsPort,
-        Unsolicited::Reset,
-    )
+    let (public, mapping, unsolicited) = SECOND_NETWORK;
+    in_nats(test, public, mapping, unsolicited)
 }
+
+/// What [`in_second_network`] builds, which every C-05 case before the
+/// variants ran on: pinned by
+/// `the_default_topology_is_the_documentation_core_with_the_port_kept`.
+const SECOND_NETWORK: (PublicSide, Mapping, Unsolicited) = (
+    PublicSide::Documentation,
+    Mapping::KeepsPort,
+    Unsolicited::Reset,
+);
 
 /// [`in_second_network`] on `public`'s core, each NAT mapping as
 /// `mapping` and answering an unsolicited SYN as `unsolicited`; a test
@@ -408,11 +414,28 @@ pub fn in_second_network(test: &str) -> bool {
 /// As [`in_second_network`].
 #[must_use]
 pub fn in_nats(test: &str, public: PublicSide, mapping: Mapping, unsolicited: Unsolicited) -> bool {
+    in_nats_within(test, public, mapping, unsolicited, INNER_DEADLINE)
+}
+
+/// [`in_nats`] for a case that waits longer than the default deadline on
+/// purpose (a circuit that must end, a cooldown that must pass): the
+/// inner copy is killed after `deadline` instead.
+///
+/// # Panics
+/// As [`in_second_network`].
+#[must_use]
+pub fn in_nats_within(
+    test: &str,
+    public: PublicSide,
+    mapping: Mapping,
+    unsolicited: Unsolicited,
+    deadline: Duration,
+) -> bool {
     inside(
         &nat_network(public, mapping, unsolicited),
         "",
         test,
-        INNER_DEADLINE,
+        deadline,
     )
 }
 
@@ -604,8 +627,8 @@ pub fn outbound_drops(net: Net) -> u64 {
 
 /// What [`watch_punches`] counts at one NAT, each read from its own
 /// rule: the wire's account of a hole punch through that NAT, which a
-/// daemon does not give (it reports an attempt in flight, never how it
-/// ended).
+/// daemon does not give (its connectivity summary counts the attempts in
+/// flight and has no field for how one ended).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct PunchCounts {
     /// TCP SYNs (no ACK) from the core to the NAT's public address.
@@ -987,17 +1010,26 @@ impl Drop for NetRelay {
 #[cfg(test)]
 mod tests {
     use super::{
-        Mapping, NAT_A, NAT_B, NAT_NETWORK, PublicSide, RELAY, Unsolicited, nat_network,
-        package_mount,
+        Mapping, NAT_A, NAT_B, NAT_NETWORK, PublicSide, RELAY, SECOND_NETWORK, Unsolicited,
+        nat_network, package_mount,
     };
 
     /// The default topology is the one every C-05 case ran on before the
-    /// variants: the documentation core's addresses are the constants,
-    /// and its script is the template with nothing but the mapping
-    /// filled in.
+    /// variants: what `in_second_network` passes is the documentation
+    /// core, the port kept and the SYN reset; that core's addresses are
+    /// the constants; and its script is the template with the mapping
+    /// filled in and nothing else.
     #[test]
     fn the_default_topology_is_the_documentation_core_with_the_port_kept() {
-        let documentation = PublicSide::Documentation;
+        assert_eq!(
+            SECOND_NETWORK,
+            (
+                PublicSide::Documentation,
+                Mapping::KeepsPort,
+                Unsolicited::Reset
+            )
+        );
+        let (documentation, mapping, unsolicited) = SECOND_NETWORK;
         assert_eq!(
             (
                 documentation.nat_a(),
@@ -1007,7 +1039,7 @@ mod tests {
             (NAT_A, NAT_B, RELAY)
         );
         assert_eq!(
-            nat_network(documentation, Mapping::KeepsPort, Unsolicited::Reset),
+            nat_network(documentation, mapping, unsolicited),
             NAT_NETWORK
                 .replace("MAPPING", "masquerade")
                 .replace("UNSOLICITED", "")
