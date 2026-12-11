@@ -70,7 +70,6 @@ KadCommand
   LookupTrustedPeer { peer_id }
   Explore { random_key, max_results }
   SetMode { client | server }
-  Snapshot { request_id }
 ```
 
 Conceptual driver events:
@@ -83,20 +82,22 @@ KadDriverEvent
   QueryProgress { query_id, kind, step, result, stats }
   ModeChanged { mode }
   InboundRecordWriteAttempt { peer_id, kind }
-  SnapshotResult {
-    request_id,
-    mode,
-    protocol_hash,
-    routing_peer_count,
-    nonempty_bucket_count,
-    active_queries_by_class,
-    pending_behaviour_dials,
-    last_query_progress_at?
-  }
   DriverError { class }
 ```
 
-`SnapshotResult` is bounded diagnostic state only: no payloads, private keys, unbounded peer lists, or raw routing-table dumps. A request ID correlates the asynchronous response; missing response within the local control deadline is a driver-health failure.
+The driver's bounded diagnostic state is not a command on this port (ADR-0009 A 2026-12-11): the runtime's status read answers it, from the Swarm task that owns the behaviour, as a Kademlia block that is absent with Kademlia off. The block is design owed by the code: it was not on the status surface when that amendment was written, and no test held it (plan §22, note of 2026-12-11 (ii)). Its fields:
+
+```text
+mode
+protocol_hash
+routing_peer_count
+nonempty_bucket_count
+active_queries_by_class
+pending_behaviour_dials
+last_query_progress_at?
+```
+
+It is diagnostic state only: no payloads, private keys, unbounded peer lists, or raw routing-table dumps. It is an operator's read (section 16), outside the neutral connectivity summary.
 
 Both directions use bounded Tokio channels. The provider may schedule work; the Swarm task serializes all libp2p behavior mutation.
 
@@ -645,7 +646,7 @@ The port remains internal and Kademlia-specific; it does not become another gene
 - root dial-admission behavior for Kademlia-originated dials under backoff/global limits;
 - peer-cache positive/negative server-capability observation freshness/supersession;
 - Kademlia cross-field config and enabled seed-source validation;
-- bounded `SnapshotResult` correlation/shape;
+- the status read's Kademlia block: its shape and bound, and its absence with Kademlia off;
 - `PeerInfo` normalization/address caps/self filtering;
 - Kademlia provenance TTL/expiry;
 - inbound record/provider write attempts are not stored.

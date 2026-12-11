@@ -15,7 +15,10 @@ import java.lang.reflect.Method;
  * {@code CLASSPATH=<this APK> app_process /system/bin
  * org.interweave.human.test.KeySender KEY:ms...}. Each argument is a key
  * code name and how long after the previous press was sent this one is
- * sent ({@code ENTER:0 BACK:600 BACK:30}).
+ * sent ({@code ENTER:0 BACK:600 BACK:30}). A name {@code CTRL_LEFT+V}
+ * is a chord: Ctrl down, V down and up with Ctrl's meta state, Ctrl up,
+ * which {@code input keycombination} sends from Android 12 on and Android
+ * 11's {@code input} cannot (the Add page's paste, tests/android-e2e).
  *
  * <p>Why one process and not one {@code input keyevent} per key: each
  * {@code input} is a fresh runtime, so when its press leaves varies with
@@ -58,8 +61,12 @@ public final class KeySender {
             int colon = arg.indexOf(':');
             String name = colon < 0 ? arg : arg.substring(0, colon);
             long after = colon < 0 ? 0 : Long.parseLong(arg.substring(colon + 1));
-            int code = KeyEvent.keyCodeFromString("KEYCODE_" + name);
-            if (code == KeyEvent.KEYCODE_UNKNOWN) {
+            int plus = name.indexOf('+');
+            int modifier =
+                    plus < 0 ? 0 : KeyEvent.keyCodeFromString("KEYCODE_" + name.substring(0, plus));
+            int code = KeyEvent.keyCodeFromString("KEYCODE_" + name.substring(plus + 1));
+            if (code == KeyEvent.KEYCODE_UNKNOWN
+                    || (plus >= 0 && modifier != KeyEvent.KEYCODE_CTRL_LEFT)) {
                 System.out.println("unsent " + name + " no such key code");
                 System.exit(2);
                 return;
@@ -69,7 +76,8 @@ public final class KeySender {
                 if (wait > 0) SystemClock.sleep(wait);
             }
             long at = SystemClock.uptimeMillis();
-            String failed = press(manager, inject, code, at);
+            String failed =
+                    plus < 0 ? press(manager, inject, code, at) : ctrlChord(manager, inject, code, at);
             if (failed == null) {
                 System.out.println("sent " + name + " " + at);
             } else {
@@ -92,6 +100,29 @@ public final class KeySender {
                 if (!Boolean.TRUE.equals(took)) return "refused";
             } catch (ReflectiveOperationException e) {
                 return "threw " + e.getCause();
+            }
+        }
+        return null;
+    }
+
+    /** Ctrl-left down, `code` down and up under it, Ctrl-left up, at `at`. */
+    private static String ctrlChord(Object manager, Method inject, int code, long at) {
+        int ctrl = KeyEvent.META_CTRL_ON | KeyEvent.META_CTRL_LEFT_ON;
+        int[][] events = {
+            {KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_CTRL_LEFT, ctrl},
+            {KeyEvent.ACTION_DOWN, code, ctrl},
+            {KeyEvent.ACTION_UP, code, ctrl},
+            {KeyEvent.ACTION_UP, KeyEvent.KEYCODE_CTRL_LEFT, 0},
+        };
+        for (int[] e : events) {
+            KeyEvent event =
+                    new KeyEvent(at, at, e[0], e[1], 0, e[2], KeyCharacterMap.VIRTUAL_KEYBOARD, 0, 0,
+                            android.view.InputDevice.SOURCE_KEYBOARD);
+            try {
+                Object took = inject.invoke(manager, event, ASYNC);
+                if (!Boolean.TRUE.equals(took)) return "refused";
+            } catch (ReflectiveOperationException ex) {
+                return "threw " + ex.getCause();
             }
         }
         return null;

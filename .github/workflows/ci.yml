@@ -21,9 +21,10 @@
 #      mirror-image failure: the job runs, reports, and gates nothing at
 #      all until its name is added to the ruleset's required_status_checks.
 #
-# Contexts reported here, every one required: `rust`, `tree checks`,
+# Contexts reported here and required: `rust`, `tree checks`,
 # `tool self-tests`, `android check (aarch64-linux-android)` and
-# `android apk (assembleDebug)`.
+# `android apk (assembleDebug)`; and one advisory, `desktop hooked
+# cases`, which the ruleset does not require (AGENTS.md §9).
 #
 # Deliberately NOT conditional-per-surface. The run's wall clock is
 # `rust`'s, ~10 minutes with its cargo cache warm (2026-10-16; the job's
@@ -79,9 +80,10 @@ env:
   CARGO_MACHETE_VERSION: "v0.9.2"
   CARGO_MACHETE_SHA256: "48200087f54c55aabcd4db4af1e25742b49846c02a1b1bfa134711945b35b2e9"
   # cargo-nextest, which runs the `rust` job's tests (.config/nextest.toml
-  # says what it changes against `cargo test`). One job installs it; the
-  # pin is here with the others so every tool's release is read in one
-  # place. The checksum is the release's own published .sha256, compared.
+  # says what it changes against `cargo test`) and `desktop hooked cases`'.
+  # Two jobs install it; the pin is here with the others so every tool's
+  # release is read in one place. The checksum is the release's own
+  # published .sha256, compared.
   CARGO_NEXTEST_VERSION: "0.9.148"
   CARGO_NEXTEST_SHA256: "223ba936714cc861a9cdedad5a8eb664dfdd69d6fbdf6cea6aa8184f523290dc"
 
@@ -539,6 +541,142 @@ jobs:
         with:
           path: ${{ env.CARGO_CACHE_PATHS }}
           key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
+
+  desktop-hooked:
+    # CONTEXT NAME: `desktop hooked cases`. ADVISORY: the ruleset does not
+    # require it (AGENTS.md §9 names it so) until the owner's word adds it
+    # there, together with that sentence; until then a red here blocks no
+    # merge.
+    #
+    # The desktop cases that need the client built with its `test-hooks`
+    # feature alone: moving_races.rs' six and identities_remove_live.rs'
+    # one (Stage 22's exit gate, plan §30), each #[ignore]d in the Tests run,
+    # which starts the shipped client, and panicking without
+    # INTERWEAVE_HOOKED_DESKTOP (moving_races.rs, hooked_binary).
+    # migrated.rs' two #[ignore]d cases read the same variable but need a
+    # client built with `ui-trace` as well (its own hooked_binary), and
+    # are not run here. A job
+    # of its own, not steps of `rust`: that job ran 27 to 32 minutes on
+    # main on 2026-12-11 against its 35-minute cap, and a second build of
+    # the client plus seven windowed cases does not fit beside it.
+    #
+    # The hooked client is not a shipped one: tree-checks'
+    # check_shipped_test_hooks.sh holds the release command lines to no
+    # test-only feature, and this job changes none of them; what it
+    # builds stays in this runner's target/hooked.
+    name: desktop hooked cases
+    runs-on: ubuntu-26.04
+    # Measured on #889, 2026-12-11, its first run, the cargo cache
+    # restored from a pull request's fallback: 12m47s, of which the
+    # hooked build 4m04s (cold, every run) and the seven cases 7m55s
+    # (the workspace test build, then 3 to 16 s a case). The cap is for a
+    # hang, with room for a cold cargo cache (the rust job's note).
+    timeout-minutes: 25
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_CACHE_PATHS: |
+        ~/.cargo/registry/index
+        ~/.cargo/registry/cache
+        ~/.cargo/git/db
+        target
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the pinned toolchain
+        run: rustup toolchain install --no-self-update && rustup show active-toolchain
+
+      # The rust job's cache, by its key, restored and never saved here:
+      # the rust job saves it from main, and this job builds the same
+      # workspace test selection with the same features, so what it holds
+      # is what this job's test build needs.
+      - name: The cargo cache's week
+        id: cargo-week
+        run: echo "week=$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the cargo registry and the dependency builds
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.CARGO_CACHE_PATHS }}
+          key: rust-cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-${{ steps.cargo-week.outputs.week }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            rust-cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-${{ steps.cargo-week.outputs.week }}-
+            ${{ github.event_name != 'push' && format('rust-cargo-{0}-{1}-', runner.os, hashFiles('rust-toolchain.toml')) || '' }}
+
+      # The rust job's display packages and their cache, restored and
+      # never saved here, for the rust job's reasons.
+      - name: The apt cache's key
+        id: apt-key
+        run: |
+          key="$(bash tools/ci/apt_install.sh key tools/ci/apt-display.txt)"
+          echo "key=$key" >> "$GITHUB_OUTPUT"
+          echo "prefix=${key%-*-W*}-" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the display packages' .debs
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/apt-debs
+          key: ${{ steps.apt-key.outputs.key }}
+          restore-keys: ${{ steps.apt-key.outputs.prefix }}
+
+      - name: Install the display, the session bus and AT-SPI (desktop client)
+        run: bash tools/ci/apt_install.sh install --cache "$RUNNER_TEMP/apt-debs" tools/ci/apt-display.txt
+
+      - name: Install cargo-nextest
+        run: |
+          set -euo pipefail
+          asset="cargo-nextest-${CARGO_NEXTEST_VERSION}-x86_64-unknown-linux-gnu.tar.gz"
+          url="https://github.com/nextest-rs/nextest/releases/download/cargo-nextest-${CARGO_NEXTEST_VERSION}/${asset}"
+          curl -fsSL -o "$asset" "$url"
+          echo "${CARGO_NEXTEST_SHA256}  ${asset}" | sha256sum --check --strict
+          mkdir -p "${RUNNER_TEMP}/bin"
+          tar -xzf "$asset" -C "${RUNNER_TEMP}/bin" cargo-nextest
+          rm -f "$asset"
+          echo "${RUNNER_TEMP}/bin" >> "$GITHUB_PATH"
+          "${RUNNER_TEMP}/bin/cargo-nextest" nextest --version
+
+      # The hooked client, in a target directory of its own (the command
+      # hooked_binary names), so the workspace's target/debug/human-desktop
+      # stays the shipped build the daemon-side programs are found beside.
+      # Its dependencies are built cold here on every run: target/hooked
+      # is not in the rust job's cache.
+      - name: Build the desktop client with its test hooks
+        run: cargo build -p interweave-human-desktop --features test-hooks --target-dir target/hooked --locked
+
+      # One run per case, each named whole: a filter matching nothing
+      # fails (--no-tests=fail), and in one filter ORing the seven a
+      # renamed case would leave the others matching and the step green
+      # (the rust job's rollback row says the same). The selection is
+      # Tests' own (--workspace --all-targets), so the first run builds
+      # the daemon beside the test as Tests does and the rest reuse it.
+      # A failing case does not stop the loop: every case runs and the
+      # step names each one that failed, as .config/nextest.toml's
+      # fail-fast = false does for Tests.
+      - name: The seven hooked desktop cases
+        env:
+          INTERWEAVE_HOOKED_DESKTOP: ${{ github.workspace }}/target/hooked/debug/human-desktop
+        run: |
+          set -euo pipefail
+          failed=()
+          for case in \
+            moving_races::the_only_target_deleted_under_the_picker_then_cancel \
+            moving_races::the_only_target_deleted_under_the_picker_then_move \
+            moving_races::the_chosen_contact_deleted_under_the_confirmation \
+            moving_races::the_route_removed_under_the_confirmation \
+            moving_races::the_other_route_removed_under_the_confirmation \
+            moving_races::the_last_route_stops_being_last_under_the_confirmation \
+            identities_remove_live::a_pending_message_of_a_removed_identity_never_reaches_a_live_peer_within_the_wait
+          do
+            bash tools/ci/with_display.sh cargo nextest run --workspace --all-targets --locked --profile ci \
+              --run-ignored only --no-tests=fail \
+              -E "binary_id(interweave-desktop-e2e-tests::human_app) & test(=${case})" \
+              || failed+=("$case")
+          done
+          if [ "${#failed[@]}" -ne 0 ]; then
+            printf 'failed: %s\n' "${failed[@]}" >&2
+            exit 1
+          fi
 
   android-check:
     # CONTEXT NAME: `android check (aarch64-linux-android)`. Required (the
