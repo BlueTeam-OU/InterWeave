@@ -985,12 +985,11 @@ fn a_post_that_does_not_alert_stays_silent_across_a_service_stop_and_start() {
             panic!("an alert record not of the form read: {line}");
         });
         assert!(!posted.is_empty(), "control: the restart posted nothing");
-        for tag in &posted {
-            assert!(
-                records.iter().any(|r| &r.tag == tag),
-                "no alert record for the restart's post of {tag}: {window}"
-            );
-        }
+        let missing = posts_without_records(&posted, &records);
+        assert!(
+            missing.is_empty(),
+            "posts of the restart with no alert record, as (tag, posts, records): {missing:?}\n{window}"
+        );
     }
 
     drop(shade);
@@ -1833,6 +1832,25 @@ fn enqueued_tags_in(log: &str, package: &str) -> Vec<String> {
         .collect()
 }
 
+/// The tags whose posts outnumber their alert records, each as (tag,
+/// posts, records): a post with no record of what the platform did with
+/// it. Counted per tag, so two posts of one tag need two records.
+fn posts_without_records(
+    posted: &[String],
+    records: &[AlertRecord],
+) -> Vec<(String, usize, usize)> {
+    let mut tags: Vec<&String> = posted.iter().collect();
+    tags.sort();
+    tags.dedup();
+    tags.into_iter()
+        .filter_map(|tag| {
+            let posts = posted.iter().filter(|t| *t == tag).count();
+            let recorded = records.iter().filter(|r| &r.tag == tag).count();
+            (recorded < posts).then(|| (tag.clone(), posts, recorded))
+        })
+        .collect()
+}
+
 fn events_log() -> String {
     let out = platform::adb()
         .args(["logcat", "-b", "events", "-d"])
@@ -2598,6 +2616,35 @@ fn an_alert_record_reads_buzz_beep_blink_and_the_mute_reason() {
     assert_eq!(
         enqueued_tags_in(enqueued, PACKAGE),
         vec![SUMMARY_TAG.to_owned()]
+    );
+}
+
+/// Each post needs its own record: two summary posts (the restart's, as
+/// measured on the Pixel 9a) with one summary record leave one post
+/// unrecorded, and two records cover both. Mutation: a tag counted as
+/// recorded when any record has it -- the first assert fails.
+#[test]
+fn two_posts_of_one_tag_need_two_alert_records() {
+    let record = |tag: &str| AlertRecord {
+        tag: tag.to_owned(),
+        buzz: false,
+        beep: false,
+        blink: false,
+        mute_reason: 1024,
+    };
+    let posted = vec![SUMMARY_TAG.to_owned(), SUMMARY_TAG.to_owned()];
+    assert_eq!(
+        posts_without_records(&posted, &[record(SUMMARY_TAG)]),
+        vec![(SUMMARY_TAG.to_owned(), 2, 1)]
+    );
+    assert_eq!(
+        posts_without_records(&posted, &[record(SUMMARY_TAG), record(SUMMARY_TAG)]),
+        Vec::new()
+    );
+    assert_eq!(
+        posts_without_records(&posted, &[record("other"), record("other")]),
+        vec![(SUMMARY_TAG.to_owned(), 2, 0)],
+        "another tag's records are not the summary's"
     );
 }
 
