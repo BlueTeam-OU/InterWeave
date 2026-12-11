@@ -11423,8 +11423,9 @@ its next branch carries them, and each is marked so below.
   record by name. On the Pixel the alert is read from the platform's
   `notification_alert` records, on the A40 from One UI's flash line.
 - **Remove on a phone.** The Remove case of `identity_change.rs`
-  passed on both phones on that build (run 3), the Pixel's first
-  record of it.
+  passed on the Pixel in run 1, its first record there, and on both
+  phones on the spaced build (run 3); before these runs the A40 alone
+  had a record of it (#840).
 - **The Pixel 9a.** After the removal of the identities earlier cases
   had left there (the owner's word (a) of 2026-12-10; nine removed,
   the first untouched), the chats-menu case and both replacements
@@ -11441,8 +11442,10 @@ its next branch carries them, and each is marked so below.
   the same before and after. Both passed on the Pixel at b2e06c87c
   and at ad70b558b, and on the A40 before the review's fixes and not
   since; the case files changed again after ad70b558b, so neither
-  phone ran them as merged. These runs are in the lane's messages and
-  the pull request's body, and in no record in the tree yet. The
+  phone ran them as merged (the lane's REPLY 01a266eb-1743 confirms
+  both). These runs are in the lane's messages and the pull request's
+  body; their record is written (5608ab12d, on the lane's branch) and
+  not on `main`. The
   Accept under an added identity is proved on the desktop (the note
   of 2026-12-11) and run on no phone.
 - **The switch on a phone** stays as the note of 2026-12-11 (ii) has
