@@ -11,11 +11,16 @@
 //! put on it. The phone's identities are the person's own profile: no case
 //! provisions a configuration, clears the app or changes a system setting.
 //!
-//! Each case Creates one identity, puts it in front, and only then makes
-//! the host a peer of the phone (`add_host_on_phone`) -- the FIRST
-//! identity never gets the host as a peer, a contact or a conversation.
-//! At the end it removes the host's peer, contact and conversation under
-//! the case's identity BEFORE it removes the identity itself, and reads
+//! Each case Creates one identity, puts it in front, and then makes the
+//! host a peer of the phone (`add_host_on_phone`): the host's trust, its
+//! contact and its conversation are the case identity's, and the FIRST
+//! identity gets none of them. The host's Peers row is not an
+//! identity's: Peers are profile-level, one row per address
+//! (`counterparty::HostAdd`), so for the case's length the first
+//! identity's Peers page shows it too. At the end the case removes the
+//! host's conversation, contact and Peers row -- the row's removal done
+//! when it has left the page (`Screens::remove_peer_row`) -- BEFORE it
+//! removes the identity itself, and reads
 //! the first identity's trust list, contacts and Chats rows before and
 //! after: the case fails if they differ. A case that fails on the way
 //! removes what it made and had not yet removed -- each recorded by its
