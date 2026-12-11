@@ -6741,7 +6741,14 @@ causes, the valid broadcast flood, and the rest the matrix words. One
 item of test reliability is not a row: the one-off failure of
 `hostile_routers_seat_no_stranger_and_their_poison_costs_its_address`
 under a full workspace run (p2p-network-dev-01's j130), with no record
-of a recurrence in the tree.
+of a recurrence in the tree. (A 2026-12-11: it recurred when run under
+load, 5 of 30 on `main` at b08942eac, from two causes in the test and
+none in the product: its probe of the poisoned address could read
+`PeerBackoff` where the quarantine had landed, and its flood check
+waited 20 s for a result libp2p-kad delivers after its own 10 s
+timeouts. Fixed with #886 (6a7af9a5f, a63113a89, f215529be), then 60
+of 60 at six copies at a time; one failure at seating in a later 60
+is left as it is. p2p-network-dev-02's runs, REPLY 01a265be-e359.)
 
 The status value moves with this record and §22's, which closes Stage
 19 the same day: to `stage-22-several-user-identities`, Stage 22 being
@@ -6985,6 +6992,68 @@ configured Kademlia entries ship default-enabled is still undecided;
 all four releases compose Kademlia only from an entry stating `enabled:
 true`, which is what validation enforces, and that decision stays the
 owner's, separate from this close.
+
+**2026-12-11, what the gate has and lacks: a census of ADR-0034 rule
+7's evidence.** By p2p-network-dev-02 on architect-cto's request
+(REPLY 01a265be-e359, their j168), with the tests it built on `main`
+by #886 at 7e1ffc0ff. The census is theirs and their runs are theirs:
+every package holding a Kademlia test run whole on one host, 1,545
+passed and 1 failed. Read by architect-cto on `main`: that the tests
+named below as new are in the tree, and the two "not implemented"
+rows. The gate stays undecided and the refusal of an implied
+`enabled` is unchanged; this note is the evidence the owner's decision
+is brought with. The requirements are SPIKE-003's expected evidence
+(`SPIKES.md`) and ADR-0034 rules 5 to 8.
+
+- *Held by a test on `main`, no gap named:* the namespace from
+  `network_id`; client and server semantics; a peer a router names
+  that trust denies never connecting; targeted lookup on fresh exact
+  server evidence alone; observations superseded and granting no
+  trust; record writes stored nowhere; the implied default refused
+  and a stated one composed, the refusal naming the gate and both
+  ways out; seed-source and cross-field parsing.
+- *Held, with a stated limit:* `enabled: false` (no command answered
+  and no protocol advertised; dial silence is not asserted);
+  `BucketInserts::Manual` (no case where it changes an outcome was
+  found, the driver revalidating every insertion); the bootstrap
+  count (unit and synthetic, not over the wire); behaviour dials
+  through the root gate (both ceilings and the held connection slot
+  are new cases of #886; dial volume by query class is measured in
+  SPIKE-003 alone); the effective target and the no-progress backoff
+  (logic only); ADR-0009's constraints (EndpointId and ChannelId in
+  the DHT by the absence of a record API, not by a case); the
+  adversarial set, where no case makes the driver fail and then reads
+  the data plane (rule 8).
+- *Twenty nodes at the default bounds:* new,
+  `tests/kademlia/tests/twenty_node_convergence.rs`, three runs,
+  each converged in 42 to 67 s with the provider's clock run ten
+  times fast. It passes with exploration switched off: libp2p-kad's
+  implicit bootstrap does the converging, so no production test shows
+  the provider's own exploration expanding the routing table.
+- *Failing on that host:*
+  `a_small_trusted_overlay_becomes_healthy_through_the_port`
+  (`tests/kademlia/tests/overlay_health.rs`), 50 of 50 there and
+  green in CI, unchanged since 2026-09-25; the cause is not found
+  (their j169).
+- *Not implemented:* the `Snapshot` command and response (no such
+  command in `kademlia-control-api` or the driver); server mode
+  consuming AutoNAT or relay evidence
+  (`crates/discovery/kademlia/src/health.rs` caps server mode at
+  `Degraded` "before Stage 11", and nothing feeds a verdict or a
+  reservation into Kademlia's mode or health).
+- *No test, and none buildable on one host today:* disjoint paths and
+  several seeds reducing capture, which needs a router that lies in a
+  topology where capture happens without them (SPIKE-003 found none
+  at nine routers); real NAT, loss and latency behind a convergence
+  figure; SPIKE-004's deferred limits under the server-mode evidence.
+- *Vacuous:* a build without Kademlia refusing `enabled: true`, no
+  reduced build existing.
+
+Open with architect-cto from the census, each a decision before the
+gate can be put as passable: whether the status surface stands in for
+`Snapshot`; whether a production counter of dial volume by query class
+is owed; and the go for server mode to consume Stage 11's evidence,
+which changes behaviour and rests on SPIKE-004's four deferred limits.
 
 No P1 or P2 finding is recorded in this section. The status value
 moves with §21's record of the same day to
