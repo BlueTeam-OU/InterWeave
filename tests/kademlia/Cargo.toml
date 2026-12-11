@@ -28,6 +28,7 @@ workspace = true
 interweave-discovery-api = { path = "../../crates/api/discovery-api" }
 interweave-discovery-kademlia = { path = "../../crates/discovery/kademlia" }
 interweave-kademlia-control-api = { path = "../../crates/api/kademlia-control-api" }
+interweave-profile-config = { path = "../../crates/config/profile-config" }
 interweave-profile-identity = { path = "../../crates/identity/profile-identity" }
 interweave-test-support = { path = "../support" }
 interweave-transport-api = { path = "../../crates/api/transport-api" }
@@ -36,4 +37,4 @@ interweave-transport-runtime = { path = "../../crates/transport/runtime" }
 interweave-trust-api = { path = "../../crates/api/trust-api" }
 libp2p = { workspace = true }
 futures = { workspace = true }
-tokio = { workspace = true, features = ["macros", "rt-multi-thread", "time"] }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time"] }
