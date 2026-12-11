@@ -764,7 +764,7 @@ mod tests {
     /// (acceptance 9e); the conversation shows `ChannelLeftLine` with Join
     /// again, focused (F7), and no Leave. Mutation: the may-have-reached
     /// post kept shown as cancelled -- one row is left, reading
-    /// `CancelledMayHaveBeenReceived`.
+    /// `CancelledMayHaveReachedChannel`.
     #[test]
     fn leave_done_drops_the_pending_posts_and_shows_the_left_line() {
         let mut model = UiModel::new();
@@ -801,7 +801,9 @@ mod tests {
         assert!(
             !shown.iter().any(|m| matches!(
                 m.label,
-                LabelKey::Cancelled | LabelKey::CancelledMayHaveBeenReceived
+                LabelKey::Cancelled
+                    | LabelKey::CancelledMayHaveBeenReceived
+                    | LabelKey::CancelledMayHaveReachedChannel
             )),
             "no row shows a cancelled status"
         );

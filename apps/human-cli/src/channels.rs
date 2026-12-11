@@ -246,6 +246,29 @@ fn confirm_flags(told: LeaveTold) -> String {
     flags
 }
 
+/// "1 post waiting to be sent" or "{n} posts waiting to be sent": the
+/// listing's phrase, which the Leave's result line repeats so the person
+/// reads back what they confirmed (language-culture-en REPLY 01a25fc7).
+fn posts_waiting(n: u64) -> String {
+    if n == 1 {
+        "1 post waiting to be sent".to_owned()
+    } else {
+        format!("{n} posts waiting to be sent")
+    }
+}
+
+/// A done Leave's result line: what the store cancelled, and how many of
+/// those may already have arrived. One of one is said without a count,
+/// since "1 post ..., 1 of which" reads as a puzzle (REPLY 01a25fc7).
+pub(crate) fn cancelled_line(cancelled: u64, maybe: u64) -> String {
+    let posts = posts_waiting(cancelled);
+    match (cancelled, maybe) {
+        (_, 0) => format!("cancelled {posts}"),
+        (1, _) => format!("cancelled {posts}, which may already have arrived"),
+        (_, m) => format!("cancelled {posts}, {m} of which may already have arrived"),
+    }
+}
+
 /// What a Leave would do, as `channels leave` without `--confirm leave`
 /// prints it: the unread and kept posts that stay, the posts waiting to
 /// be sent that it cancels, of which those that may already have arrived
@@ -270,9 +293,11 @@ fn would_leave(channel: &ChannelId, identity: &EndpointId, c: LeaveCounts, json:
     let mut out = act_line("would-leave", channel, identity, false);
     let _ = writeln!(
         out,
-        "keeps {} unread and {} kept; cancels {} waiting to be sent, {} of which may already \
-         have arrived",
-        c.unread, c.kept, told.pending, told.may_have_reached
+        "keeps {} unread and {} kept; cancels {}, {} of which may already have arrived",
+        c.unread,
+        c.kept,
+        posts_waiting(told.pending),
+        told.may_have_reached
     );
     let _ = writeln!(out, "to leave, add: {}", confirm_flags(told));
     out
@@ -404,13 +429,15 @@ pub(crate) async fn leave<B: interweave_human_transport_client::SessionBinding, 
         // The flags are on stdout's last line ("to leave, add: ..."), so
         // stderr does not repeat them.
         return Err(Failure::Refused(
-            "nothing was left: the leave was not confirmed".to_owned(),
+            "the channel is still joined: the leave was not confirmed (stdout's last line gives the \
+             flags to add)"
+                .to_owned(),
         ));
     };
     let refused_more = |recount: Option<LeaveTold>, out: &mut String| {
         out.push_str(&more_pending(channel, &identity, recount, told, r.json));
         Err(Failure::Refused(
-            "nothing was left: more posts wait to be sent to the channel, or more of them may \
+            "the channel is still joined: more posts wait to be sent to the channel, or more of them may \
              already have arrived, than were confirmed; list it again and confirm the counts \
              it prints"
                 .to_owned(),
@@ -450,15 +477,12 @@ pub(crate) async fn leave<B: interweave_human_transport_client::SessionBinding, 
                 })));
             } else {
                 out.push_str(&act_line("left", channel, &identity, false));
-                if maybe == 0 {
-                    let _ = writeln!(out, "cancelled {}", cancelled.len());
-                } else {
-                    let _ = writeln!(
-                        out,
-                        "cancelled {}, {maybe} of which may already have arrived",
-                        cancelled.len()
-                    );
-                }
+                let count = |n: usize| u64::try_from(n).unwrap_or(u64::MAX);
+                let _ = writeln!(
+                    out,
+                    "{}",
+                    cancelled_line(count(cancelled.len()), count(maybe))
+                );
             }
             Ok(())
         }

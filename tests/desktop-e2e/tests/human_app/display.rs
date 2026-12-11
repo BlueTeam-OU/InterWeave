@@ -249,6 +249,29 @@ impl Hand {
         ]);
     }
 
+    /// `text` typed key by key, Shift held over an ASCII capital, as a
+    /// person types a `PeerId`. ASCII letters and digits only: a keysym
+    /// of each is its own code point, and a capital is the shifted level
+    /// of its lowercase key.
+    pub(crate) fn type_text(&self, text: &str) {
+        use x11rb::protocol::xproto::{KEY_PRESS_EVENT, KEY_RELEASE_EVENT};
+        for c in text.chars() {
+            assert!(c.is_ascii_alphanumeric(), "{c:?} is a letter or a digit");
+            let key = self.code(u32::from(c));
+            if c.is_ascii_uppercase() {
+                let shift = self.code(SHIFT);
+                self.send([
+                    (KEY_PRESS_EVENT, shift, 0, 0),
+                    (KEY_PRESS_EVENT, key, 0, 0),
+                    (KEY_RELEASE_EVENT, key, 0, 0),
+                    (KEY_RELEASE_EVENT, shift, 0, 0),
+                ]);
+            } else {
+                self.send([(KEY_PRESS_EVENT, key, 0, 0), (KEY_RELEASE_EVENT, key, 0, 0)]);
+            }
+        }
+    }
+
     /// The keycode that types `keysym`.
     fn code(&self, keysym: u32) -> u8 {
         self.keysyms

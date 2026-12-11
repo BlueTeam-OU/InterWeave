@@ -14,7 +14,8 @@ use interweave_human_store::{
     AppMessageId, HumanStore, NewOutbound, OutboundDestination, StoreOptions,
 };
 use interweave_human_transport_client::{
-    ClientConfig, ClientEvent, Destination, OutboundStatus, Received, SessionState, TransportClient,
+    ClientConfig, ClientEvent, Destination, Inbound, OutboundStatus, Received, ReceivedCard,
+    SessionState, TransportClient,
 };
 use interweave_ipc_client::IpcBinding;
 use interweave_transport_api::{
@@ -131,6 +132,8 @@ pub(crate) struct Peer {
     client: TransportClient<IpcBinding, IpcBinding>,
     clock: Instant,
     pub(crate) received: Vec<Received>,
+    /// The contact cards it received, apart from the messages.
+    pub(crate) cards: Vec<ReceivedCard>,
     pub(crate) outbound: BTreeMap<String, OutboundStatus>,
     /// Each row's last raw failure code, for a failure message: a status
     /// class can stand for more than one code.
@@ -186,6 +189,7 @@ impl Peer {
             client,
             clock: Instant::now(),
             received: Vec::new(),
+            cards: Vec::new(),
             outbound: BTreeMap::new(),
             codes: BTreeMap::new(),
             _store_dir: store_dir,
@@ -196,12 +200,17 @@ impl Peer {
         u64::try_from(self.clock.elapsed().as_millis()).expect("ms")
     }
 
-    /// One turn of the facade's loop: tick, drain, read the events.
+    /// One turn of the facade's loop: tick, drain -- messages and cards
+    /// apart -- read the events.
     pub(crate) async fn step(&mut self) {
         let now = self.now();
         Box::pin(self.client.tick(now)).await;
-        let drained = Box::pin(self.client.drain(64, now)).await;
-        self.received.extend(drained);
+        for inbound in Box::pin(self.client.drain_inbound(64, now)).await {
+            match inbound {
+                Inbound::Message(received) => self.received.push(received),
+                Inbound::Card(card) => self.cards.push(card),
+            }
+        }
         while let Some(event) = self.client.next_event() {
             if let ClientEvent::Outbound(update) = event {
                 let id = update.app_message_id.as_str().to_owned();
