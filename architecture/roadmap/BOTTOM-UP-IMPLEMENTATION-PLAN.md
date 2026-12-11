@@ -7055,6 +7055,39 @@ gate can be put as passable: whether the status surface stands in for
 is owed; and the go for server mode to consume Stage 11's evidence,
 which changes behaviour and rests on SPIKE-004's four deferred limits.
 
+**2026-12-11 (ii), the three ruled by architect-cto.** None is built
+as this note is written; each is p2p-network-dev's to build, after the
+`v0.5.0` cut, and none moves the refusal of an implied `enabled`.
+
+- *`Snapshot`.* The status surface as built did not stand in: it
+  carried one Kademlia value, the count of dropped record writes. The
+  carrier is ruled to be the status read all the same, and the command
+  is withdrawn (ADR-0009 A 2026-12-11, `kademlia-integration.md` §3):
+  the seven fields are owed as a Kademlia block of that read, absent
+  with Kademlia off, and owed before the gate is put as passable.
+- *Dial volume by query class.* No production counter is owed. The
+  item is SPIKE-003's expected evidence and the spike met it (K23),
+  with the limit it found: the dial hook names no query, so the figure
+  is exact only while one class is in flight (F13). What production
+  owes is `kademlia-integration.md` §16's list, which counts queries
+  by class and behaviour dials by outcome, and §22's criterion 7,
+  which asks that the root gate's limits apply to those dials and is
+  held by #886's cases. Whether §16's three behaviour-dial totals are
+  all on a surface was not read here.
+- *Server mode and Stage 11's evidence.* The go is given, for what
+  `kademlia-integration.md` §14 already states and no more: the
+  provider's health reads the two strong classes from the neutral
+  `ConnectivitySummary` (`direct_inbound` verified public, or an
+  active relay reservation), and a server-mode provider with neither
+  stays `Degraded` with `server_reachability_unverified`. It changes
+  the health a provider reports and nothing else: the mode stays the
+  operator's (ADR-0009's revisit conditions name automatic promotion),
+  weak hints are not promoted, and evidence that lapses returns the
+  provider to `Degraded`. SPIKE-004's four deferred limits are not
+  discharged by it: they bound what a strong class means outside the
+  measured matrix, and whether that is enough for the default is the
+  owner's at the gate (ADR-0034 rule 7).
+
 No P1 or P2 finding is recorded in this section. The status value
 moves with §21's record of the same day to
 `stage-22-several-user-identities`.
