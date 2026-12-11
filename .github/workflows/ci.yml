@@ -21,9 +21,10 @@
 #      mirror-image failure: the job runs, reports, and gates nothing at
 #      all until its name is added to the ruleset's required_status_checks.
 #
-# Contexts reported here, every one required: `rust`, `tree checks`,
+# Contexts reported here and required: `rust`, `tree checks`,
 # `tool self-tests`, `android check (aarch64-linux-android)` and
-# `android apk (assembleDebug)`.
+# `android apk (assembleDebug)`; and one advisory, `desktop hooked
+# cases`, which the ruleset does not require (AGENTS.md §9).
 #
 # Deliberately NOT conditional-per-surface. The run's wall clock is
 # `rust`'s, ~10 minutes with its cargo cache warm (2026-10-16; the job's
@@ -548,10 +549,13 @@ jobs:
     # merge.
     #
     # The desktop cases that need the client built with its `test-hooks`
-    # feature: moving_races.rs' six and identities_remove_live.rs' one
-    # (Stage 22's exit gate, plan §30), each #[ignore]d in the Tests run,
+    # feature alone: moving_races.rs' six and identities_remove_live.rs'
+    # one (Stage 22's exit gate, plan §30), each #[ignore]d in the Tests run,
     # which starts the shipped client, and panicking without
-    # INTERWEAVE_HOOKED_DESKTOP (moving_races.rs, hooked_binary). A job
+    # INTERWEAVE_HOOKED_DESKTOP (moving_races.rs, hooked_binary).
+    # migrated.rs' two #[ignore]d cases read the same variable but need a
+    # client built with `ui-trace` as well (its own hooked_binary), and
+    # are not run here. A job
     # of its own, not steps of `rust`: that job ran 27 to 32 minutes on
     # main on 2026-12-11 against its 35-minute cap, and a second build of
     # the client plus seven windowed cases does not fit beside it.
@@ -646,11 +650,15 @@ jobs:
       # (the rust job's rollback row says the same). The selection is
       # Tests' own (--workspace --all-targets), so the first run builds
       # the daemon beside the test as Tests does and the rest reuse it.
+      # A failing case does not stop the loop: every case runs and the
+      # step names each one that failed, as .config/nextest.toml's
+      # fail-fast = false does for Tests.
       - name: The seven hooked desktop cases
         env:
           INTERWEAVE_HOOKED_DESKTOP: ${{ github.workspace }}/target/hooked/debug/human-desktop
         run: |
           set -euo pipefail
+          failed=()
           for case in \
             moving_races::the_only_target_deleted_under_the_picker_then_cancel \
             moving_races::the_only_target_deleted_under_the_picker_then_move \
@@ -662,8 +670,13 @@ jobs:
           do
             bash tools/ci/with_display.sh cargo nextest run --workspace --all-targets --locked --profile ci \
               --run-ignored only --no-tests=fail \
-              -E "binary_id(interweave-desktop-e2e-tests::human_app) & test(=${case})"
+              -E "binary_id(interweave-desktop-e2e-tests::human_app) & test(=${case})" \
+              || failed+=("$case")
           done
+          if [ "${#failed[@]}" -ne 0 ]; then
+            printf 'failed: %s\n' "${failed[@]}" >&2
+            exit 1
+          fi
 
   android-check:
     # CONTEXT NAME: `android check (aarch64-linux-android)`. Required (the
