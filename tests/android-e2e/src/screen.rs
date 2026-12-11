@@ -802,13 +802,16 @@ impl Screens {
         self.answer("delete_contact", deleted)
     }
 
-    /// On Peers, the row `handle`'s menu (`row-menu:<handle>`) and its
-    /// Remove (`row-remove:<handle>`).
+    /// On Peers, the row `handle`'s menu (`row-menu:<handle>`), its
+    /// Remove (`row-remove:<handle>`), and the row gone from the page: a
+    /// Remove the model drops, or one the daemon refuses or fails, leaves
+    /// the row drawn, and the step fails naming what the page shows.
     pub fn remove_peer_row(&mut self, handle: &str, patience: Duration) -> Step {
         let removed = self
             .press(&format!("row-menu:{handle}"), &[], patience)
             .and_then(|()| self.press(&format!("row-remove:{handle}"), &[], patience))
-            .and_then(|()| self.settle().map(drop));
+            .and_then(|()| self.settle().map(drop))
+            .and_then(|()| self.until_gone("row-menu:", handle, patience));
         self.answer("remove_peer_row", removed)
     }
 
@@ -2633,6 +2636,61 @@ esac
             .and_then(Value::as_str)
             .unwrap_or_default();
         assert!(detail.contains("remove:5 still drawn"), "{detail}");
+    }
+
+    /// A Peers row's Remove goes by its own menu and Remove, and is done
+    /// only once the row is no longer drawn; a row still drawn after the
+    /// Remove (dropped, refused or failed) fails the step. Mutation:
+    /// `remove_peer_row` without its `until_gone` -- the refused run
+    /// passes and the second assert fails.
+    #[test]
+    fn a_peers_row_is_removed_only_when_it_leaves_the_page() {
+        let trace = |refused: bool| {
+            vec![
+                (0, "page=peers"),
+                (0, "focus=peers-title"),
+                (1, "focus=row-menu:1"),
+                (2, "focus=row-menu:4"),
+                (3, "focus=row-remove:4"),
+                (
+                    4,
+                    if refused {
+                        "focus=row-menu:4"
+                    } else {
+                        "focus=peers-title"
+                    },
+                ),
+                // The read: one TAB onto the page, then its cycle.
+                (5, "focus=peers-add"),
+                (6, "focus=peers-title"),
+                (7, "focus=row-menu:1"),
+                (
+                    8,
+                    if refused {
+                        "focus=row-menu:4"
+                    } else {
+                        "focus=peers-add"
+                    },
+                ),
+                (9, "focus=peers-add"),
+            ]
+        };
+        let (dir, mut s) = scripted(&trace(false));
+        let step = s.remove_peer_row("4", Duration::from_millis(200));
+        assert_eq!(step.get(keys::RESULT), Some(&json!(keys::PASS)), "{step:?}");
+        assert_eq!(
+            inputs(&dir)[..4],
+            ["TAB", "TAB", "ENTER", "ENTER"],
+            "its own menu (past another row's), then its Remove"
+        );
+        let (_dir, mut s) = scripted(&trace(true));
+        let step = s.remove_peer_row("4", Duration::from_millis(200));
+        assert_eq!(step.get(keys::RESULT), Some(&json!(keys::FAIL)), "{step:?}");
+        let detail = step
+            .get(keys::DETAIL)
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        assert!(detail.contains("row-menu:4 still drawn"), "{detail}");
     }
 
     /// The handles of one kind of control are read off a TAB cycle by
