@@ -565,12 +565,44 @@ pub enum Owed {
     },
 }
 
+/// A row a case's step is about to make, marked before the step
+/// ([`Made::making`]) and identified once its handle is recorded: between
+/// the two a failure leaves a row the case made and cannot name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Making {
+    /// The host's Peers row, the profile's (`add_host_on_phone`).
+    Peer,
+    /// The host's trust under the identity at the held place
+    /// (`add_host_on_phone`'s trust step).
+    Trust(usize),
+    /// The host's conversation under the identity at the held place (the
+    /// host's card, accepted).
+    Chat(usize),
+    /// The host's contact under the identity at the held place (the
+    /// host's card, accepted).
+    Contact(usize),
+}
+
+impl Making {
+    /// What the row is, in a clean-up's words.
+    fn what(self) -> String {
+        match self {
+            Self::Peer => "the host's Peers row (the profile's)".to_owned(),
+            Self::Trust(row) => format!("the host's trust under row {row}"),
+            Self::Chat(row) => format!("the host's conversation under row {row}"),
+            Self::Contact(row) => format!("the host's contact under row {row}"),
+        }
+    }
+}
+
 /// What a counterparty case made on the person's phone, each thing
 /// recorded the moment the case has its handle and struck the moment
 /// the case removed it: what a failing case's clean-up
 /// ([`Made::clean_up`]) still removes. A row is acted on by the handle
 /// recorded for it, so a row the case did not record is not in
-/// [`Made::owed`] (`what_is_owed_is_what_was_recorded_and_not_struck`).
+/// [`Made::owed`] (`what_is_owed_is_what_was_recorded_and_not_struck`);
+/// one marked as being made and never recorded is named by the clean-up
+/// and not touched (`a_row_made_and_never_identified_is_named_not_touched`).
 #[derive(Debug, Default)]
 pub struct Made {
     under: Vec<Under>,
@@ -578,6 +610,9 @@ pub struct Made {
     /// The identities, by held place, whose Contacts may hold the host's
     /// contact the case could not tell from the owner's, so left alone.
     untold_contacts: Vec<usize>,
+    /// The rows a step was about to make, in the order marked; one counts
+    /// as identified once its record holds a handle.
+    making: Vec<Making>,
 }
 
 impl Made {
@@ -612,23 +647,54 @@ impl Made {
     /// but is no [`CaseContact`] ([`CaseContact::sole`] refused): it is
     /// owed no removal, and a clean-up names it as left, untouched.
     pub fn contact_untold(&mut self, row: usize) {
+        self.making.retain(|m| *m != Making::Contact(row));
         if !self.untold_contacts.contains(&row) {
             self.untold_contacts.push(row);
         }
     }
 
-    /// What a clean-up leaves on the phone knowingly, one line each: the
-    /// contacts [`Self::contact_untold`] named, which nothing deletes.
+    /// `what` is about to be made by the case's next step: until its
+    /// handle is recorded, a clean-up names it as made and never
+    /// identified.
+    pub fn making(&mut self, what: Making) {
+        if !self.making.contains(&what) {
+            self.making.push(what);
+        }
+    }
+
+    /// The rows marked as being made ([`Self::making`]) whose handle was
+    /// never recorded, in the order marked.
     #[must_use]
-    pub fn left(&self) -> Vec<String> {
-        self.untold_contacts
+    pub fn unidentified(&self) -> Vec<Making> {
+        self.making
             .iter()
-            .map(|row| {
-                format!(
-                    "left: the host's contact under row {row} -- not touched, cannot be told apart by position"
-                )
+            .copied()
+            .filter(|m| match *m {
+                Making::Peer => self.peer.is_none(),
+                Making::Trust(row) => self.get(row).is_none_or(|u| u.trust.is_none()),
+                Making::Chat(row) => self.get(row).is_none_or(|u| u.chat.is_none()),
+                Making::Contact(row) => self.get(row).is_none_or(|u| u.contact.is_none()),
             })
             .collect()
+    }
+
+    /// What a clean-up leaves on the phone, one line each, none of it
+    /// touched: the contacts [`Self::contact_untold`] named, and each row
+    /// made and never identified ([`Self::unidentified`]).
+    #[must_use]
+    pub fn left(&self) -> Vec<String> {
+        let untold = self.untold_contacts.iter().map(|row| {
+            format!(
+                "left: the host's contact under row {row} -- not touched, cannot be told apart by position"
+            )
+        });
+        let unidentified = self.unidentified().into_iter().map(|m| {
+            format!(
+                "may be left: {}, made but never identified -- not touched",
+                m.what()
+            )
+        });
+        untold.chain(unidentified).collect()
     }
 
     /// The removals still owed, in the order a clean-up makes them: under
@@ -655,14 +721,27 @@ impl Made {
         owed
     }
 
-    /// `owed` removed: no longer owed.
+    /// `owed` removed: no longer owed, nor marked as being made.
     pub fn strike(&mut self, owed: &Owed) {
-        match owed {
-            Owed::Chat { row, .. } => self.under(*row).chat = None,
-            Owed::Contact { row, .. } => self.under(*row).contact = None,
-            Owed::Trust { row, .. } => self.under(*row).trust = None,
-            Owed::Peer { .. } => self.peer = None,
-        }
+        let made = match owed {
+            Owed::Chat { row, .. } => {
+                self.under(*row).chat = None;
+                Making::Chat(*row)
+            }
+            Owed::Contact { row, .. } => {
+                self.under(*row).contact = None;
+                Making::Contact(*row)
+            }
+            Owed::Trust { row, .. } => {
+                self.under(*row).trust = None;
+                Making::Trust(*row)
+            }
+            Owed::Peer { .. } => {
+                self.peer = None;
+                Making::Peer
+            }
+        };
+        self.making.retain(|m| *m != made);
     }
 
     /// `owed` removed on the phone ([`Owed::remove`]) and struck; `Err`
@@ -684,11 +763,13 @@ impl Made {
     /// After a failure: every removal still owed tried in turn, a failed
     /// one not stopping the next, and each outcome printed -- what was
     /// removed, and what was not, with why; then what is left untouched
-    /// ([`Self::left`]).
+    /// ([`Self::left`]). With nothing owed it says only that: a row made
+    /// and never recorded is no removal it owes, and [`Self::left`]
+    /// names it.
     pub fn clean_up(&mut self, s: &mut Screens, patience: Duration) {
         let owed = self.owed();
         if owed.is_empty() {
-            println!("clean-up after the failure: nothing the case made is left");
+            println!("clean-up after the failure: nothing recorded is owed");
         }
         for o in owed {
             match self.remove(s, &o, patience) {
@@ -1222,6 +1303,46 @@ mod tests {
                 "left: the host's contact under row 0 -- not touched, cannot be told apart by position"
             ]
         );
+    }
+
+    /// A row marked as being made is named by the clean-up as made and
+    /// never identified until its handle is recorded, and not once it is
+    /// recorded or removed; a contact not told apart is named as left
+    /// instead. Mutation: `unidentified` not filtering on the record --
+    /// the recorded conversation is still named and the second assert
+    /// fails; `strike` keeping the mark -- the third fails.
+    #[test]
+    fn a_row_made_and_never_identified_is_named_not_touched() {
+        let mut made = Made::default();
+        assert!(made.left().is_empty(), "nothing marked, nothing named");
+        made.making(Making::Peer);
+        made.making(Making::Trust(1));
+        made.making(Making::Chat(1));
+        made.making(Making::Contact(1));
+        made.under(1).chat = Some("7".to_owned());
+        assert_eq!(made.owed().len(), 1, "only the conversation is owed");
+        assert_eq!(
+            made.unidentified(),
+            [Making::Peer, Making::Trust(1), Making::Contact(1)],
+            "the recorded conversation is identified"
+        );
+        made.set_peer("4".to_owned());
+        made.strike(&Owed::Chat {
+            row: 1,
+            handle: "7".to_owned(),
+        });
+        made.contact_untold(1);
+        assert_eq!(
+            made.left(),
+            [
+                "left: the host's contact under row 1 -- not touched, cannot be told apart by position",
+                "may be left: the host's trust under row 1, made but never identified -- not touched",
+            ]
+        );
+        made.strike(&Owed::Peer {
+            handle: "4".to_owned(),
+        });
+        assert_eq!(made.unidentified(), [Making::Trust(1)]);
     }
 
     /// A body that panics after an await is caught as `Err` once its

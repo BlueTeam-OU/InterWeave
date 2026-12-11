@@ -44,7 +44,7 @@ use interweave_android_e2e_cases::keys;
 use interweave_android_e2e_tests::Device as _;
 use interweave_android_e2e_tests::adb::{self, AdbDevice, PACKAGE};
 use interweave_android_e2e_tests::counterparty::{
-    Host, HostAdd, Made, Owed, OwnersClip, accept_hosts_card, add_host_on_phone, caught,
+    Host, HostAdd, Made, Making, Owed, OwnersClip, accept_hosts_card, add_host_on_phone, caught,
     host_address, keeps_app_running, phone_sdk,
 };
 use interweave_android_e2e_tests::platform;
@@ -361,6 +361,13 @@ async fn the_switch_to_the_added_identity_and_back_is_taken_on_every_acting_scre
             } else {
                 HostAdd::AlreadyHeld
             };
+            // Marked before they are made, so a failure before a
+            // handle is recorded is named by the clean-up, not passed
+            // over: the Peers row is new under row 1 only.
+            if row == 1 {
+                made.making(Making::Peer);
+            }
+            made.making(Making::Trust(row));
             add_host_on_phone(&mut s, &clip, expect);
             passed(&s.back_to_conversations(PATIENCE), &s);
             if row == 1 {
@@ -395,6 +402,8 @@ async fn the_switch_to_the_added_identity_and_back_is_taken_on_every_acting_scre
             } else {
                 added_id.clone()
             };
+            made.making(Making::Chat(row));
+            made.making(Making::Contact(row));
             host.send_card(&phone, &id, "host").await;
             // By handle: the card's conversation is the one Chats row this
             // identity did not hold before.

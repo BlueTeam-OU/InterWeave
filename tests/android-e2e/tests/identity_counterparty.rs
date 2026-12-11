@@ -26,7 +26,8 @@
 //! removes what it made and had not yet removed -- each recorded by its
 //! handle the moment it was made, and nothing it did not record; the
 //! contact only as the case identity's sole one (`CaseContact::sole`),
-//! since Contacts' handles are positions in name order -- and
+//! since Contacts' handles are positions in name order -- names, not
+//! touching it, a row a step made before its handle was recorded, and
 //! prints each outcome before its own panic goes on (`Case::finish`,
 //! `counterparty::Made`).
 //!
@@ -76,8 +77,8 @@ use std::time::{Duration, Instant};
 use interweave_android_e2e_cases::keys;
 use interweave_android_e2e_tests::adb::{AdbDevice, PACKAGE};
 use interweave_android_e2e_tests::counterparty::{
-    Host, HostAdd, Made, OwnersClip, accept_hosts_card, add_host_on_phone, caught, host_address,
-    keeps_app_running, phone_sdk, to_chats,
+    Host, HostAdd, Made, Making, OwnersClip, accept_hosts_card, add_host_on_phone, caught,
+    host_address, keeps_app_running, phone_sdk, to_chats,
 };
 use interweave_android_e2e_tests::platform;
 use interweave_android_e2e_tests::screen::the_one_new;
@@ -282,6 +283,10 @@ impl Case {
         passed(&self.s.back_to_conversations(PATIENCE), &self.s);
         passed(&self.s.open_peers(PATIENCE), &self.s);
         let peers_before = held(&mut self.s, "row-menu:");
+        // Marked before it is made, so a failure before its handle is
+        // recorded is named by the clean-up, not passed over. The host's
+        // trust is the case identity's, taken by its Remove.
+        self.made.making(Making::Peer);
         add_host_on_phone(&mut self.s, &self.clip, HostAdd::New);
         // The host's Peers row, recorded by difference now that it is
         // made. Left on Peers, whose Back `accept_hosts_card` takes to
@@ -298,6 +303,8 @@ impl Case {
         // that identity is in front, makes the host its contact.
         let id =
             EndpointId::parse_derived(self.id().to_owned()).expect("the Create's id is derived");
+        self.made.making(Making::Chat(self.base));
+        self.made.making(Making::Contact(self.base));
         self.host.send_card(&self.phone, &id, "host").await;
         // By handle, from the difference: the card's conversation is the
         // one this case opens and accepts in, and `accept_hosts_card`
