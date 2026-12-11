@@ -7273,6 +7273,24 @@ When a stage starts:
 6. when empirical spike evidence invalidates architecture, amend the ADR/contract first;
 7. keep the Git tree green at every stage boundary.
 
+**When no stage is open** (recorded 2026-12-11, with Stage 22's closing
+record, §30). Every stage of this plan may be closed at once, and the
+status value then says so in the form the guards already read:
+`stage-<N>-none-open`, the slug reserved and N the number the next
+stage would take. The number is kept because two guards read the value
+as one number and expire a deferral or an exemption that names a stage
+below it (`tests/transport-contract`'s error-contract matrix,
+`tools/checks/check_domain_fns_are_called.sh`); with every stage below
+N closed, expiring them all is the right answer. README.md,
+IMPLEMENTATION.md and AGENTS.md then each say "No stage is open." and
+name no stage as open, which `tools/checks/check_stage_status.sh`
+holds (devex-tooling's form of it, landed with this paragraph). While
+the value has that slug no record authorises a new package (`AGENTS.md`
+§3): the work is what the closing records carry by name, defects,
+review findings, dependency updates and releases. A stage opens as
+before, by a record in this plan on the owner's word, which sets the
+value to that stage's own slug in the same change.
+
 ## 27. Release interpretation of the old numbered phases
 
 The historical phase numbers remain useful as scope labels:
@@ -11696,6 +11714,6 @@ lane named or with the owner.
   and both phones' clipboards were overwritten by the paste that adds
   the host.
 
-With this close no stage is open. The next release, `v0.5.0`,
+With this close no stage is open (§26). The next release, `v0.5.0`,
 is cut from here: the notes of 2026-12-03 (iv) and 2026-12-11 (iv)
 say what is owed before and after the tag.
