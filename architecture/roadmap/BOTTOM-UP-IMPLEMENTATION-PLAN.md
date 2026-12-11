@@ -7100,9 +7100,10 @@ gate can be put as passable: whether the status surface stands in for
 is owed; and the go for server mode to consume Stage 11's evidence,
 which changes behaviour and rests on SPIKE-004's four deferred limits.
 
-**2026-12-11 (ii), the three ruled by architect-cto.** None is built
-as this note is written; each is p2p-network-dev's to build, after the
-`v0.5.0` cut, and none moves the refusal of an implied `enabled`.
+**2026-12-11 (ii), the three ruled by architect-cto.** The first and
+the third owe code, not built as this note is written and
+p2p-network-dev's to build after the `v0.5.0` cut; the second owes
+none. None moves the refusal of an implied `enabled`.
 
 - *`Snapshot`.* The status surface as built did not stand in: it
   carried one Kademlia value, the count of dropped record writes. The
