@@ -22,9 +22,10 @@
 //!
 //! # The core's numbering and the NATs' mapping
 //!
-//! [`in_nats`] builds the same topology on another core or with another
-//! mapping ([`PublicSide`], [`Mapping`]); [`in_second_network`] is its
-//! documentation core with the port kept. The numbering matters to a
+//! [`in_nats`] builds the same topology on another core, with another
+//! mapping, or with NATs that drop an unsolicited SYN rather than reset
+//! it ([`PublicSide`], [`Mapping`], [`Unsolicited`]); [`in_second_network`]
+//! is its documentation core with the port kept and the SYN reset. The numbering matters to a
 //! hole punch: ADR-0052's punch boundary refuses a documentation range,
 //! so on the default core no observation of a NAT's public address ever
 //! reaches DCUtR, and a punch is aimed at private listen addresses the
@@ -173,10 +174,8 @@ impl PublicSide {
 }
 
 /// How each NAT chooses the public port of a connection leaving its
-/// private side. Both forward nothing new inward and answer an
-/// unsolicited packet to their own address as the kernel does (a TCP
-/// SYN to a port with no mapping draws a reset): only the mapping
-/// differs.
+/// private side. Both forward nothing new inward; what the NAT does with
+/// an unsolicited SYN to its own address is [`Unsolicited`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mapping {
     /// nft's `masquerade`, as [`in_second_network`] builds it: the
@@ -196,6 +195,34 @@ impl Mapping {
         match self {
             Self::KeepsPort => "masquerade",
             Self::DependsOnDestination => "masquerade fully-random",
+        }
+    }
+}
+
+/// What each NAT does with a TCP SYN to its own public address that no
+/// mapping takes -- a hole punch's SYN arriving before this side's own
+/// SYN has made the mapping.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Unsolicited {
+    /// The kernel's answer, as [`in_second_network`] builds it: a reset,
+    /// which ends the far end's half of a TCP simultaneous open.
+    Reset,
+    /// Dropped silently, as RFC 5382 REQ-4 asks of a NAT: the far end's
+    /// SYN is lost, its retransmission meets the mapping this side's own
+    /// SYN has made by then, and a simultaneous open can complete.
+    Drop,
+}
+
+impl Unsolicited {
+    const fn chain(self) -> &'static str {
+        match self {
+            Self::Reset => "",
+            Self::Drop => {
+                "chain unsolicited {
+    type filter hook input priority 0; policy accept
+    iifname \"$2\" tcp flags & (syn | ack) == syn drop
+  }"
+            }
         }
     }
 }
@@ -273,6 +300,7 @@ table ip filter {
     iifname "$3" accept
     counter drop
   }
+  UNSOLICITED
 }
 NFT
 }
@@ -285,12 +313,14 @@ ip -n core route add 10.1.0.0/24 via 203.0.113.2
 ip -n core route add 10.2.0.0/24 via 203.0.113.6
 "#;
 
-/// [`NAT_NETWORK`] on `public`'s core, each NAT mapping as `mapping`.
-fn nat_network(public: PublicSide, mapping: Mapping) -> String {
+/// [`NAT_NETWORK`] on `public`'s core, each NAT mapping as `mapping` and
+/// answering an unsolicited SYN as `unsolicited`.
+fn nat_network(public: PublicSide, mapping: Mapping, unsolicited: Unsolicited) -> String {
     let [a, b, c] = public.prefix();
     NAT_NETWORK
         .replace("203.0.113.", &format!("{a}.{b}.{c}."))
         .replace("MAPPING", mapping.statement())
+        .replace("UNSOLICITED", unsolicited.chain())
 }
 
 /// The capped medium's network: the namespace's loopback, up, and
@@ -362,17 +392,28 @@ mkdir "$NR/old"; cd "$NR"; pivot_root . old; cd /; umount -l /old; rmdir /old
 /// copy did not pass -- never a skip.
 #[must_use]
 pub fn in_second_network(test: &str) -> bool {
-    in_nats(test, PublicSide::Documentation, Mapping::KeepsPort)
+    in_nats(
+        test,
+        PublicSide::Documentation,
+        Mapping::KeepsPort,
+        Unsolicited::Reset,
+    )
 }
 
 /// [`in_second_network`] on `public`'s core, each NAT mapping as
-/// `mapping`; a test places the relay with [`NetRelay::start_on`].
+/// `mapping` and answering an unsolicited SYN as `unsolicited`; a test
+/// places the relay with [`NetRelay::start_on`].
 ///
 /// # Panics
 /// As [`in_second_network`].
 #[must_use]
-pub fn in_nats(test: &str, public: PublicSide, mapping: Mapping) -> bool {
-    inside(&nat_network(public, mapping), "", test, INNER_DEADLINE)
+pub fn in_nats(test: &str, public: PublicSide, mapping: Mapping, unsolicited: Unsolicited) -> bool {
+    inside(
+        &nat_network(public, mapping, unsolicited),
+        "",
+        test,
+        INNER_DEADLINE,
+    )
 }
 
 /// Run the calling test with a capped medium at [`CAPPED_MEDIUM`] and
@@ -946,7 +987,8 @@ impl Drop for NetRelay {
 #[cfg(test)]
 mod tests {
     use super::{
-        Mapping, NAT_A, NAT_B, NAT_NETWORK, PublicSide, RELAY, nat_network, package_mount,
+        Mapping, NAT_A, NAT_B, NAT_NETWORK, PublicSide, RELAY, Unsolicited, nat_network,
+        package_mount,
     };
 
     /// The default topology is the one every C-05 case ran on before the
@@ -965,8 +1007,10 @@ mod tests {
             (NAT_A, NAT_B, RELAY)
         );
         assert_eq!(
-            nat_network(documentation, Mapping::KeepsPort),
-            NAT_NETWORK.replace("MAPPING", "masquerade")
+            nat_network(documentation, Mapping::KeepsPort, Unsolicited::Reset),
+            NAT_NETWORK
+                .replace("MAPPING", "masquerade")
+                .replace("UNSOLICITED", "")
         );
     }
 
@@ -974,7 +1018,11 @@ mod tests {
     /// and the destination-dependent mapping changes the one statement.
     #[test]
     fn a_variant_renumbers_the_core_and_changes_the_one_mapping_statement() {
-        let routable = nat_network(PublicSide::Routable, Mapping::DependsOnDestination);
+        let routable = nat_network(
+            PublicSide::Routable,
+            Mapping::DependsOnDestination,
+            Unsolicited::Reset,
+        );
         assert!(!routable.contains("203.0.113."), "{routable}");
         assert_eq!(
             routable.matches("11.0.0.").count(),
@@ -988,6 +1036,24 @@ mod tests {
             1
         );
         assert!(!routable.contains("MAPPING"));
+        assert!(!routable.contains("UNSOLICITED"));
+        assert!(!routable.contains("hook input"), "{routable}");
+    }
+
+    /// NATs that drop an unsolicited SYN carry one input chain each,
+    /// dropping a bare SYN on the public side, and nothing else changes.
+    #[test]
+    fn dropping_nats_add_one_input_chain_on_the_public_side() {
+        let dropping = nat_network(PublicSide::Routable, Mapping::KeepsPort, Unsolicited::Drop);
+        assert_eq!(dropping.matches("hook input").count(), 1, "{dropping}");
+        assert!(
+            dropping.contains("iifname \"$2\" tcp flags & (syn | ack) == syn drop"),
+            "{dropping}"
+        );
+        assert_eq!(
+            dropping.replace(Unsolicited::Drop.chain(), ""),
+            nat_network(PublicSide::Routable, Mapping::KeepsPort, Unsolicited::Reset)
+        );
     }
 
     /// An absolute package directory is mounted as named; none, nothing.
