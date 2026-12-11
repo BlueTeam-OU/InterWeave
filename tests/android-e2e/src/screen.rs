@@ -845,11 +845,14 @@ impl Screens {
     /// one TAB cycle like [`Self::held_handles`], from a list the app has
     /// read: a cycle holding Try again (`contacts-try-again`, drawn while
     /// the contacts are unread) fails, and so does one with no row and no
-    /// `contacts-empty` heading, which `ui/app.slint` draws only once the
-    /// contacts are read (the progress row of a read still running is no
-    /// focus stop). An empty answer is therefore an identity that holds
-    /// no contact, not a list still unread
-    /// (`a_contacts_read_is_one_the_app_answered`).
+    /// `contacts-empty` heading (the progress row of a read still running
+    /// is no focus stop); `a_contacts_read_is_one_the_app_answered` pins
+    /// that parse. `ui/app.slint` draws the heading whenever the model's
+    /// contacts state is `Read` with no row, and `Read` is also the state
+    /// of an identity's model before its start has arrived. So an empty
+    /// answer means no contact held once the identity has started: the
+    /// cases read an identity after its switch or launch has settled, and
+    /// nothing here tells a started identity from one still starting.
     ///
     /// # Errors
     /// The cycle's own failure, or the list not read, naming its controls.

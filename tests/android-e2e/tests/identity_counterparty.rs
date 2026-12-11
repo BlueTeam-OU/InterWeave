@@ -280,8 +280,10 @@ impl Case {
         // must tell from the host's by difference.
         self.chats_before = held(&mut self.s, "conversation:");
         passed(&self.s.open_contacts(PATIENCE), &self.s);
-        // From a list the app has read, so an empty one is no contact
-        // held (`a_contacts_read_is_one_the_app_answered`).
+        // From a list the app answered (`read_contacts`,
+        // `a_contacts_read_is_one_the_app_answered`); empty is no contact
+        // held once the identity has started (`read_contacts`' doc); a
+        // just-Created identity holds none either way.
         self.contacts_before = contacts_read(&mut self.s);
         passed(&self.s.back_to_conversations(PATIENCE), &self.s);
         passed(&self.s.open_peers(PATIENCE), &self.s);

@@ -610,10 +610,11 @@ fn reads_and_trust(s: &mut Screens) -> (Reads, BTreeSet<String>) {
     )
 }
 
-/// On Contacts, its rows' handles from a list the app has read: an
-/// empty set is an identity holding no contact, not a list still unread
-/// (`Screens::read_contacts`, `a_contacts_read_is_one_the_app_answered`),
-/// which the case's contact steps rest on.
+/// On Contacts, its rows' handles from a list the app answered
+/// (`Screens::read_contacts`, `a_contacts_read_is_one_the_app_answered`):
+/// no Try again and no unread list. An empty set is no contact held once
+/// the identity has started, which `read_contacts`' doc says it cannot
+/// itself tell; the case's contact steps rest on that.
 fn contacts_read(s: &mut Screens) -> BTreeSet<String> {
     s.read_contacts(100)
         .unwrap_or_else(|e| panic!("reading Contacts: {e}\nthe trace: {:#?}", s.trace()))
