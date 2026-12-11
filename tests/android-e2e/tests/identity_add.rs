@@ -48,7 +48,9 @@ use interweave_android_e2e_tests::counterparty::{
     host_address, keeps_app_running, phone_sdk,
 };
 use interweave_android_e2e_tests::platform;
-use interweave_android_e2e_tests::screen::{CaseContact, Screens, Step, the_one_new};
+use interweave_android_e2e_tests::screen::{
+    CaseContact, Screens, Step, holds_no_contact, the_one_new,
+};
 use interweave_android_e2e_tests::wifi::phone_address;
 use interweave_transport_api::EndpointId;
 
@@ -275,13 +277,20 @@ fn a_create_on_the_phone_holds_the_identity_across_a_process_death() {
 /// is the owner's -- and then the Peers row. The contact is the one
 /// exception to "by difference": Contacts' handles are positions in name
 /// order, so the case acts on a contact only where it is the identity's
-/// sole one (`CaseContact::sole`), and under an identity that held
-/// contacts before the case fails at its contact step, pressing nothing
-/// on Contacts, and its clean-up leaves that contact untouched and says
-/// so. The FIRST identity
-/// therefore holds a host contact, a conversation and the host's trust
-/// for the case's length, and its Chats rows, contacts and trust rows
-/// are read before and after, which is why the case needs the owner's
+/// sole one (`CaseContact::sole`). It therefore refuses to run under an
+/// identity that already holds a contact: right after it reads an
+/// identity, before it makes anything under it, it fails naming the
+/// contacts held (`holds_no_contact`, pinned by
+/// `a_contact_is_the_cases_only_when_the_identity_held_none_before`),
+/// and its clean-up removes what it made under the identity read before.
+/// The added identity is read first, so an added identity holding a
+/// contact stops the case with nothing made, and a first identity
+/// holding one stops it after the added identity's rows, which the
+/// clean-up removes. Where it runs, the FIRST identity holds a host
+/// contact, a conversation and the host's trust until the case removes
+/// them after its checks (or its clean-up does, on a failure, and says
+/// what it could not), and its Chats rows, contacts and trust rows are
+/// read before and after, which is why the case needs the owner's
 /// word. The host is added by a paste
 /// (`add_host_on_phone`), the phone's clipboard held by `OwnersClip` meanwhile.
 ///
@@ -294,7 +303,7 @@ fn a_create_on_the_phone_holds_the_identity_across_a_process_death() {
 /// `front=` line is the app's own reading of its list, read here against
 /// the switcher's row.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "NEEDS THE OWNER'S WORD: it adds a host peer, contact, conversation and trust under the FIRST identity for the case's length, removed at the end; a phone with the debug APK, an identity and an added one (run a_create_on_the_phone_holds_the_identity_across_a_process_death first), ANDROID_SERIAL, INTERWEAVE_ANDROID_INSTRUMENTATION and INTERWEAVE_ANDROID_WIFI_ADDRESS naming it, a host on its LAN; adds the host by a paste, which overwrites the phone's clipboard: the owner's clip is put back where the test code could read and keep it and is otherwise lost, which the case prints"]
+#[ignore = "NEEDS THE OWNER'S WORD: it adds a host peer (the profile's) and, under each identity, the host's contact, conversation and trust, and removes them after its checks or, on a failure, in its clean-up, which prints what it could not remove; it refuses to run under an identity that already holds a contact (Contacts' handles are positions, so it could not tell the host's contact from the owner's), failing before it makes anything under that identity; a phone with the debug APK, an identity and an added one (run a_create_on_the_phone_holds_the_identity_across_a_process_death first), ANDROID_SERIAL, INTERWEAVE_ANDROID_INSTRUMENTATION and INTERWEAVE_ANDROID_WIFI_ADDRESS naming it, a host on its LAN; adds the host by a paste, which overwrites the phone's clipboard: the owner's clip is put back where the test code could read and keep it and is otherwise lost, which the case prints"]
 async fn the_switch_to_the_added_identity_and_back_is_taken_on_every_acting_screen() {
     let held = disk();
     assert!(
@@ -317,8 +326,8 @@ async fn the_switch_to_the_added_identity_and_back_is_taken_on_every_acting_scre
     let clip = early.unwrap_or_else(|| OwnersClip::set(&address));
     // The conversation each identity's loop below opens is the host's:
     // one under the added identity (row 1), then one under the first
-    // (row 0), which is left in front. The host is a peer of each for
-    // the case's length and removed at the end.
+    // (row 0), which is left in front. The host is a peer of each until
+    // the removals after the checks (or the clean-up's, on a failure).
     // What the host's steps made under each identity, found by
     // difference from what the identity held before: every later step
     // acts on these handles, each pressed by its own key. The first identity (row 0) is the
@@ -349,6 +358,13 @@ async fn the_switch_to_the_added_identity_and_back_is_taken_on_every_acting_scre
             // The run record carries both reads (the owner's word's condition).
             println!("READS row {row} before: {before:?}");
             befores.push((row, before.clone()));
+            // Nothing is made under an identity that holds a contact:
+            // Contacts' handles are positions in name order, so the case
+            // could not later tell the host's contact from the owner's,
+            // and it makes nothing it cannot remove. The clean-up below
+            // removes what the rows read before this one made.
+            holds_no_contact("the host's contact", &before.contacts)
+                .unwrap_or_else(|e| panic!("row {row}: {e}"));
             passed(&s.open_peers(PATIENCE), &s);
             // Peers are profile-level, one per address: the host's add
             // is new under row 1 and makes the one Peers row; under row
@@ -413,13 +429,12 @@ async fn the_switch_to_the_added_identity_and_back_is_taken_on_every_acting_scre
             made.under(row).chat = Some(chat.clone());
             passed(&s.back_to_conversations(PATIENCE), &s);
             passed(&s.open_contacts(PATIENCE), &s);
-            // The host's contact only as the identity's sole one:
-            // Contacts' handles are positions in name order, so under an
-            // identity that held contacts before the difference names the
-            // last position, which can be the owner's. There the case
-            // stops before pressing anything on Contacts, and its
-            // clean-up leaves the contact untouched
-            // (`a_contact_is_the_cases_only_when_the_identity_held_none_before`).
+            // The host's contact as the identity's sole one: the identity
+            // held none (checked above), and `sole` refuses none or
+            // several after
+            // (`a_contact_is_the_cases_only_when_the_identity_held_none_before`);
+            // a refusal leaves the contact untouched, and the clean-up
+            // says so.
             let contacts = handles(&mut s, "contact:");
             let contact = CaseContact::sole("the host's contact", &before.contacts, &contacts)
                 .unwrap_or_else(|e| {

@@ -236,7 +236,12 @@ is carried.
   owner's word is given on both phones (architect-cto `01a26103`): the
   host peer trusted under the first identity and one conversation under
   it, for the case's length. The case is built; it runs once the
-  paste-driven add lands.
+  paste-driven add lands. Since PR #885's review round 3 it also
+  refuses to run under an identity that already holds a contact
+  (Contacts' handles are positions, so it could not tell the host's
+  contact from the owner's): on a phone whose first identity holds
+  contacts it stops at that identity, and its clean-up removes what it made
+  under the added one.
 - **The lock screen.** Its drawn entry and the two settings variants
   need the owner's word to change a phone's settings. That word was
   not given.

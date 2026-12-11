@@ -1761,14 +1761,7 @@ impl CaseContact {
         before: &std::collections::BTreeSet<String>,
         after: &std::collections::BTreeSet<String>,
     ) -> Result<Self, String> {
-        if !before.is_empty() {
-            return Err(format!(
-                "{what}: the identity held {} contact(s) before the case's ({before:?}); \
-                 Contacts' handles are positions in name order, which cannot tell the \
-                 case's contact from the owner's, so the case acts on no Contacts row here",
-                before.len()
-            ));
-        }
+        holds_no_contact(what, before)?;
         let mut only = after.iter();
         match (only.next(), only.next()) {
             (Some(one), None) => Ok(Self(one.clone())),
@@ -1783,6 +1776,31 @@ impl CaseContact {
     pub fn handle(&self) -> &str {
         &self.0
     }
+}
+
+/// `Ok` when Contacts read `before` a case's step holds no row, the one
+/// state a [`CaseContact`] can come from; otherwise why: Contacts'
+/// handles are positions in name order, so a later read could not tell
+/// a contact the case makes from one the identity held. A case calls it
+/// before it makes anything under the identity, to make nothing it
+/// could not remove
+/// (`a_contact_is_the_cases_only_when_the_identity_held_none_before`).
+///
+/// # Errors
+/// `before` holds a contact, named with the count and its handles.
+pub fn holds_no_contact(
+    what: &str,
+    before: &std::collections::BTreeSet<String>,
+) -> Result<(), String> {
+    if before.is_empty() {
+        return Ok(());
+    }
+    Err(format!(
+        "{what}: the identity held {} contact(s) before the case's ({before:?}); \
+         Contacts' handles are positions in name order, which cannot tell the \
+         case's contact from the owner's, so the case acts on no Contacts row here",
+        before.len()
+    ))
 }
 
 /// The first add-page note among trace `lines`, by kind: `none` is not
@@ -2613,9 +2631,12 @@ esac
     /// exactly one after: Contacts' handles are positions in name order,
     /// so with any contact held before, the difference names the last
     /// position -- here "2", the owner's "zoe" while the host's "host" is
-    /// "1" -- and no `CaseContact` is made. Mutation: `sole` without its
-    /// `before.is_empty()` check, falling back to the difference -- the
-    /// first assert gets `Ok("2")` and fails.
+    /// "1" -- and no `CaseContact` is made; `holds_no_contact`, the check
+    /// a case makes before its step, refuses the same `before`. Mutation:
+    /// `sole` without its `holds_no_contact` check, falling back to the
+    /// difference -- the assert "a positional handle under an identity
+    /// that held contacts" gets `Ok("2")` and fails; `holds_no_contact`
+    /// always `Ok` -- that assert fails too.
     #[test]
     fn a_contact_is_the_cases_only_when_the_identity_held_none_before() {
         let set = |h: &[&str]| {
@@ -2635,6 +2656,13 @@ esac
             CaseContact::sole("x", &set(&["0"]), &set(&["0"])).is_err(),
             "held one, none new"
         );
+        // What a case checks before it makes anything under an identity.
+        assert!(
+            holds_no_contact("x", &set(&["0"]))
+                .is_err_and(|e| e.contains("cannot tell the case's contact from the owner's")),
+            "an identity holding a contact is refused before the case's step"
+        );
+        assert_eq!(holds_no_contact("x", &set(&[])), Ok(()));
         assert_eq!(
             CaseContact::sole("x", &set(&[]), &set(&["0"])).map(|c| c.handle().to_owned()),
             Ok("0".to_owned()),
