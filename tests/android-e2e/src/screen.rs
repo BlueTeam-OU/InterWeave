@@ -56,6 +56,10 @@ const TAB_PATIENCE: Duration = Duration::from_secs(3);
 /// How long the trace must be quiet for focus to count as settled.
 const QUIET: Duration = Duration::from_millis(700);
 
+/// The most stops a TAB cycle of a list page is read over, to see a
+/// removed row gone ([`Screens::until_gone`]).
+const CYCLE_STOPS: usize = 100;
+
 /// How often the log is read while waiting.
 const POLL: Duration = Duration::from_millis(250);
 
@@ -146,12 +150,6 @@ impl Screens {
             .open_menu(patience)
             .and_then(|()| self.press("app-peers", &["page=peers"], patience));
         self.answer("open_peers", opened)
-    }
-
-    /// Chats -> the conversation whose row TAB reaches first, drawn.
-    pub fn open_conversation(&mut self, patience: Duration) -> Step {
-        let opened = self.press("conversation:", &["page=conversation"], patience);
-        self.answer("open_conversation", opened)
     }
 
     /// The first Read the whole message TAB reaches whose focus key is
@@ -674,6 +672,18 @@ impl Screens {
         self.answer(label, fired)
     }
 
+    /// Chats -> the conversation whose row TAB reaches first, drawn.
+    ///
+    /// For a profile whose first conversation is the case's own. A
+    /// case that runs on a person's phone, under the first identity,
+    /// opens its conversation by handle (`press_control` of
+    /// `conversation:<handle>`): the first row there is the owner's, and
+    /// opening it marks its unread messages read.
+    pub fn open_conversation(&mut self, patience: Duration) -> Step {
+        let opened = self.press("conversation:", &["page=conversation"], patience);
+        self.answer("open_conversation", opened)
+    }
+
     /// Chats -> the app's menu -> Contacts, the cards page with its
     /// title focused, as every cards page opens; the list's first row,
     /// `contact:0`, is the contact the client's one order puts first.
@@ -700,6 +710,287 @@ impl Screens {
     #[must_use]
     pub fn focus(&self) -> &str {
         &self.focus
+    }
+
+    /// In an open direct conversation, its options (`more-options`,
+    /// `ui/app.slint`: the conversation page's overflow button), the
+    /// menu's Share my card (`share-card`, `ui/app.slint` ~12269, drawn
+    /// in a direct conversation: `share-offered`) and the sheet's
+    /// confirm (`share-confirm`, ~13840, drawn when the card has a name
+    /// and a key: otherwise the sheet offers `share-open-card`, and
+    /// this step fails naming where focus went). Each control is reached
+    /// by TAB and pressed with ENTER, so the step is done when the
+    /// confirm was pressed and focus settled after it. The trace has no
+    /// line for a card's outcome (as for [`Self::accept_card`]): the
+    /// step answers that the press was taken, and the counterparty says
+    /// what arrived.
+    pub fn share_card(&mut self, patience: Duration) -> Step {
+        let shared = self
+            .press("more-options", &[], patience)
+            .and_then(|()| self.press("share-card", &[], patience))
+            .and_then(|()| self.press("share-confirm", &[], patience))
+            .and_then(|()| self.settle().map(drop));
+        self.answer("share_card", shared)
+    }
+
+    /// From Chats, a conversation with the case's own `contact` opened:
+    /// the app's menu, Contacts (`app-contacts`), that contact's row
+    /// (`contact:<handle>`) and its first route's
+    /// Open conversation (`route-open:<handle>`), whose trace line is
+    /// `page=conversation`. That route's direct conversation is opened
+    /// "an empty one when nothing of it is held" (ui-slint `cards.rs`'s
+    /// `open_route`), which is the new conversation of the identity in
+    /// front (contact-cards 5.7.4: no flow of its own is built).
+    /// The contact is a [`CaseContact`], the one row a Contacts handle
+    /// can be proved to name: Contacts' handles are positions in name
+    /// order, so no other row is pressed
+    /// (`a_contact_is_the_cases_only_when_the_identity_held_none_before`),
+    /// and Contacts is read again just before the press: a list that is
+    /// not exactly that contact's row fails the step with the row
+    /// unpressed ([`Self::still_sole`],
+    /// `a_contact_is_pressed_only_while_it_is_the_identitys_sole_one`).
+    /// Needs the identity in front to hold the contact.
+    pub fn start_conversation_with_contact(
+        &mut self,
+        contact: &CaseContact,
+        patience: Duration,
+    ) -> Step {
+        let handle = contact.handle();
+        let started = self
+            .open_menu(patience)
+            .and_then(|()| {
+                self.press(
+                    "app-contacts",
+                    &["page=cards", "focus=cards-title"],
+                    patience,
+                )
+            })
+            .and_then(|()| self.still_sole(contact))
+            .and_then(|()| self.press(&format!("contact:{handle}"), &[], patience))
+            .and_then(|()| self.press("route-open:", &["page=conversation"], patience));
+        self.answer("start_conversation_with_contact", started)
+    }
+
+    /// In an open conversation, `text` typed into its composer
+    /// (`composer`, which TAB reaches; [`typable`]: a lowercase letter, a
+    /// digit, `/`, `.` or `-`, no space) and Send (`send`, `ui/app.slint`
+    /// ~11125) pressed. Done when the press was taken and focus settled:
+    /// the trace has no line for a message leaving, so the counterparty
+    /// says whether it did.
+    pub fn send_message(&mut self, text: &str, patience: Duration) -> Step {
+        let name = "send_message";
+        if !typable(text) {
+            return step(
+                name,
+                false,
+                format!("{text:?} holds a character key events cannot type into the composer"),
+            );
+        }
+        let sent = self
+            .tab_to("composer")
+            .and_then(|()| self.adb_ok(&["shell", "input", "text", text]).map(drop))
+            .and_then(|()| self.press("send", &[], patience))
+            .and_then(|()| self.settle().map(drop));
+        self.answer(name, sent)
+    }
+
+    /// In an open conversation, Hide conversation (`more-options`, then
+    /// `hide-conversation`), and the list shown again
+    /// (`page=conversations`).
+    pub fn hide_conversation(&mut self, patience: Duration) -> Step {
+        let hidden = self
+            .press("more-options", &[], patience)
+            .and_then(|()| self.press("hide-conversation", &["page=conversations"], patience));
+        self.answer("hide_conversation", hidden)
+    }
+
+    /// On Contacts, the case's own `contact` opened (`contact:<handle>`),
+    /// Delete contact (`contact-delete`) and its confirmation
+    /// (`contact-delete-confirm`), and the handle gone from the list: the
+    /// app stays on Contacts after a delete. Only a [`CaseContact`] is
+    /// deleted: Contacts' handles are positions in name order, and a
+    /// position under an identity that held contacts before can be the
+    /// owner's
+    /// (`a_contact_is_the_cases_only_when_the_identity_held_none_before`);
+    /// and Contacts is read again just before the press, a list that is
+    /// not exactly that contact's row failing the step with nothing
+    /// pressed ([`Self::still_sole`],
+    /// `a_contact_is_pressed_only_while_it_is_the_identitys_sole_one`).
+    pub fn delete_contact(&mut self, contact: &CaseContact, patience: Duration) -> Step {
+        let handle = contact.handle();
+        let deleted = self
+            .still_sole(contact)
+            .and_then(|()| self.press(&format!("contact:{handle}"), &[], patience))
+            .and_then(|()| self.press("contact-delete", &[], patience))
+            .and_then(|()| self.press("contact-delete-confirm", &[], patience))
+            .and_then(|()| self.settle().map(drop))
+            .and_then(|()| self.until_gone("contact:", handle, patience));
+        self.answer("delete_contact", deleted)
+    }
+
+    /// On Peers, the row `handle`'s menu (`row-menu:<handle>`), its
+    /// Remove (`row-remove:<handle>`), and the row gone from the page: a
+    /// Remove the model drops, or one the daemon refuses or fails, leaves
+    /// the row drawn, and the step fails naming what the page shows.
+    pub fn remove_peer_row(&mut self, handle: &str, patience: Duration) -> Step {
+        let removed = self
+            .press(&format!("row-menu:{handle}"), &[], patience)
+            .and_then(|()| self.press(&format!("row-remove:{handle}"), &[], patience))
+            .and_then(|()| self.settle().map(drop))
+            .and_then(|()| self.until_gone("row-menu:", handle, patience));
+        self.answer("remove_peer_row", removed)
+    }
+
+    /// On Contacts, the handles of its rows (`contact:<handle>`), read by
+    /// one TAB cycle like [`Self::held_handles`], from a list the app has
+    /// read: a cycle holding Try again (`contacts-try-again`, drawn while
+    /// the contacts are unread) fails, and so does one with no row and no
+    /// `contacts-empty` heading (the progress row of a read still running
+    /// is no focus stop); `a_contacts_read_is_one_the_app_answered` pins
+    /// that parse. `ui/app.slint` draws the heading whenever the model's
+    /// contacts state is `Read` with no row, and `Read` is also the state
+    /// of an identity's model before its start has arrived. So an empty
+    /// answer means no contact held once the identity has started: the
+    /// cases read an identity after its switch or launch has settled, and
+    /// nothing here tells a started identity from one still starting.
+    ///
+    /// # Errors
+    /// The cycle's own failure, or the list not read, naming its controls.
+    pub fn read_contacts(
+        &mut self,
+        limit: usize,
+    ) -> Result<std::collections::BTreeSet<String>, String> {
+        self.read_cycle(limit)
+            .and_then(|cycle| contacts_answered(&cycle))
+    }
+
+    /// On Contacts, the list read again ([`Self::read_contacts`]) and
+    /// `Ok` when it is exactly `contact`'s row: what a press of that row
+    /// waits on, since a row added under the identity after
+    /// [`CaseContact::sole`] proved it would move the positions
+    /// (`a_contact_is_pressed_only_while_it_is_the_identitys_sole_one`).
+    fn still_sole(&mut self, contact: &CaseContact) -> Result<(), String> {
+        let held = self.read_contacts(CYCLE_STOPS)?;
+        let handle = contact.handle();
+        if held.len() == 1 && held.contains(handle) {
+            return Ok(());
+        }
+        Err(format!(
+            "contact:{handle} is no longer the identity's sole contact: Contacts holds {held:?}, \
+             so its position may name another row; nothing pressed; {}",
+            self.where_now()
+        ))
+    }
+
+    /// The handles of the controls whose focus key is `prefix` followed
+    /// by a handle (`row-menu:`, `contact:`, `conversation:`, `remove:`)
+    /// on the page in front, read by one TAB cycle of at most `limit`
+    /// stops. A handle is the view's number for a drawn control, not a
+    /// peer's name. On Chats, Trust and Peers (`conversation:`,
+    /// `remove:`, `row-menu:`) within one launch it is given to one row
+    /// and not given again (ui-slint `Handles`,
+    /// `a_handle_is_given_once_even_after_its_key_is_dropped`), so a case
+    /// compares counts, or sets taken in the same launch. Contacts'
+    /// `contact:` handles are not `Handles`: each is the row's position
+    /// in name order (ui-slint `cards.rs`, `render_contacts`), so a set
+    /// difference there names the last position, not the new row, and a
+    /// contact is acted on only as a [`CaseContact`]
+    /// (`a_contact_is_the_cases_only_when_the_identity_held_none_before`).
+    ///
+    /// # Errors
+    /// The cycle's own failure: focus did not come back.
+    pub fn held_handles(
+        &mut self,
+        prefix: &str,
+        limit: usize,
+    ) -> Result<std::collections::BTreeSet<String>, String> {
+        self.read_cycle(limit)
+            .map(|cycle| handles_in(&cycle, prefix))
+    }
+
+    /// The focus keys of one TAB cycle of the page in front, space
+    /// separated ([`Self::tab_cycle`]'s `cycle`), for [`Self::held_handles`]
+    /// and a failure that names what the page shows.
+    ///
+    /// # Errors
+    /// The cycle's own failure: focus did not come back.
+    fn read_cycle(&mut self, limit: usize) -> Result<String, String> {
+        // One TAB first, so the cycle starts on the page in front: the
+        // focus a page opens with can still read as the control that
+        // opened it on another page (`app-trust` from the menu, the
+        // Pixel 9a, 2026-12-10), and a cycle from there does not close.
+        //
+        // Up to three reads, 3 s apart: a control that leaves the page
+        // while the cycle runs -- a snackbar's `undo`, gone after a
+        // delete's few seconds (the Pixel 9a, 2026-12-10) -- leaves a
+        // cycle that does not come back to its start, and the next read
+        // starts on the page as it settled.
+        let mut cycle = Step::new();
+        for attempt in 0..3 {
+            if attempt > 0 {
+                std::thread::sleep(Duration::from_secs(3));
+            }
+            self.key("KEYCODE_TAB")?;
+            cycle = self.tab_cycle(limit);
+            if cycle.get(keys::RESULT).and_then(Value::as_str) == Some(keys::PASS) {
+                break;
+            }
+        }
+        if cycle.get(keys::RESULT).and_then(Value::as_str) != Some(keys::PASS) {
+            return Err(format!("{cycle:?}"));
+        }
+        Ok(cycle
+            .get("cycle")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned())
+    }
+
+    /// The page's `prefix` controls read again, a second apart, until
+    /// `handle` is not among them: what says a removal took. Fails once
+    /// `patience` has passed with it still drawn, naming every control
+    /// the page showed at the last read.
+    fn until_gone(&mut self, prefix: &str, handle: &str, patience: Duration) -> Result<(), String> {
+        let deadline = Instant::now() + patience;
+        loop {
+            let cycle = self.read_cycle(CYCLE_STOPS)?;
+            if !handles_in(&cycle, prefix).contains(handle) {
+                return Ok(());
+            }
+            if Instant::now() >= deadline {
+                return Err(format!(
+                    "{prefix}{handle} still drawn {patience:?} after its removal; the page's controls: {cycle}; {}",
+                    self.where_now()
+                ));
+            }
+            std::thread::sleep(Duration::from_secs(1));
+        }
+    }
+
+    /// The page the trace last named (`page=<kind>`), `None` before any.
+    #[must_use]
+    pub fn page(&self) -> Option<&str> {
+        last_of(&self.seen, "page=")
+    }
+
+    /// On Trust (Settings) of the identity in front, the row `handle`'s
+    /// Remove (`remove:<handle>`), the dialog's first focus Do not change
+    /// (`trust-cancel`), its confirm (`trust-confirm`), and the row gone
+    /// from the page: a refused or failed removal leaves the row drawn,
+    /// and the step fails naming what the page shows. The handle is the
+    /// caller's, found by difference ([`the_one_new`]) within one launch,
+    /// where a handle stands for one peer and is not given again.
+    pub fn remove_trust_row(&mut self, handle: &str, patience: Duration) -> Step {
+        let removed = self
+            .press(
+                &format!("remove:{handle}"),
+                &["focus=trust-cancel"],
+                patience,
+            )
+            .and_then(|()| self.press("trust-confirm", &[], patience))
+            .and_then(|()| self.settle().map(drop))
+            .and_then(|()| self.until_gone("remove:", handle, patience));
+        self.answer("remove_trust_row", removed)
     }
 
     /// The field route: `line` typed into the address field (one line:
@@ -734,6 +1025,51 @@ impl Screens {
                 )
             });
         self.answer(name, added)
+    }
+
+    /// The paste route, for an address whose capitals the keys cannot
+    /// type: with the address on the clipboard (`OwnersClip`), the address
+    /// field reached and Ctrl+V sent (`counterparty::paste_shell`), Add
+    /// pressed, the add answered `added` and its trust step drawn. The
+    /// chord's own line must say `sent` (API 30's `KeySender`); an empty
+    /// field would trace `note=address-needed` and a bare `PeerId`
+    /// `note=refused:grammar`, which end the wait named.
+    pub fn add_by_paste(&mut self, patience: Duration) -> Step {
+        let pasted = self.paste_and_add("added", patience);
+        self.answer("add_by_paste", pasted)
+    }
+
+    /// [`Self::add_by_paste`] for an address the profile already holds
+    /// under another identity: peers are profile-level, one per address,
+    /// so the add answers `unchanged` and still draws the trust step
+    /// (trust is per identity). Any other answer fails.
+    pub fn add_by_paste_held(&mut self, patience: Duration) -> Step {
+        let pasted = self.paste_and_add("unchanged", patience);
+        self.answer("add_by_paste_held", pasted)
+    }
+
+    fn paste_and_add(&mut self, kind: &str, patience: Duration) -> Result<(), String> {
+        self.adb_ok(&["shell", "getprop", "ro.build.version.sdk"])
+            .and_then(|out| crate::counterparty::sdk_level(&out))
+            .and_then(|sdk| {
+                self.tab_to("address-field")?;
+                let mut args = vec!["shell".to_owned()];
+                args.extend(crate::counterparty::paste_shell(sdk));
+                let args: Vec<&str> = args.iter().map(String::as_str).collect();
+                let out = self.adb_ok(&args)?;
+                if !crate::counterparty::keeps_app_running(sdk) {
+                    crate::counterparty::paste_sent(&out)?;
+                }
+                self.tab_to("add-action")?;
+                let from = self.seen.len();
+                self.key("KEYCODE_ENTER")?;
+                self.wait_answer_as(
+                    from,
+                    kind,
+                    &[&format!("add={kind} lines=1"), "page=peers-add-trust"],
+                    patience,
+                )
+            })
     }
 
     /// The camera route: Scan pressed, the viewfinder open, and the add
@@ -1182,8 +1518,22 @@ impl Screens {
         wants: &[&str],
         patience: Duration,
     ) -> Result<(), String> {
-        self.wait_until(patience, |seen| answered(&seen[from..], wants).err())?;
-        answered(&self.seen[from..], wants).unwrap_or_else(Err)
+        self.wait_answer_as(from, "added", wants, patience)
+    }
+
+    /// [`Self::wait_answer`] for an add whose expected result is `kind`
+    /// (`added`, or `unchanged` for an address the profile already holds).
+    fn wait_answer_as(
+        &mut self,
+        from: usize,
+        kind: &str,
+        wants: &[&str],
+        patience: Duration,
+    ) -> Result<(), String> {
+        self.wait_until(patience, |seen| {
+            answered_as(&seen[from..], kind, wants).err()
+        })?;
+        answered_as(&self.seen[from..], kind, wants).unwrap_or_else(Err)
     }
 
     /// Poll until `missing` says nothing is missing, or fail naming what
@@ -1402,6 +1752,126 @@ fn typable(line: &str) -> bool {
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '/' | '.' | '-'))
 }
 
+/// The handles after `prefix` among the focus keys of a TAB cycle (space
+/// separated, as [`Screens::tab_cycle`] carries them), each once: the
+/// controls of one kind that the page drew.
+fn handles_in(cycle: &str, prefix: &str) -> std::collections::BTreeSet<String> {
+    cycle
+        .split(' ')
+        .filter_map(|k| k.strip_prefix(prefix))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// Contacts' row handles off a TAB `cycle`, or why the list it shows is
+/// not one the app read ([`Screens::read_contacts`]).
+fn contacts_answered(cycle: &str) -> Result<std::collections::BTreeSet<String>, String> {
+    let keys: Vec<&str> = cycle.split(' ').collect();
+    if keys.contains(&"contacts-try-again") {
+        return Err(format!(
+            "Contacts are unread: the page draws Try again (contacts-try-again); its controls: {cycle}"
+        ));
+    }
+    let held = handles_in(cycle, "contact:");
+    if held.is_empty() && !keys.contains(&"contacts-empty") {
+        return Err(format!(
+            "Contacts are not read yet: no row and no contacts-empty heading; its controls: {cycle}"
+        ));
+    }
+    Ok(held)
+}
+
+/// The one handle in `after` that `before` did not hold: what a case's
+/// own step made, found by difference so that no step acts on a row the
+/// case did not make (the first identity's rows are the owner's).
+///
+/// # Errors
+/// None new, or several: naming what `what` found.
+pub fn the_one_new(
+    what: &str,
+    before: &std::collections::BTreeSet<String>,
+    after: &std::collections::BTreeSet<String>,
+) -> Result<String, String> {
+    let new: Vec<&String> = after.difference(before).collect();
+    match new.as_slice() {
+        [one] => Ok((*one).clone()),
+        _ => Err(format!(
+            "{what}: expected one new handle, found {new:?} (before {before:?}, after {after:?})"
+        )),
+    }
+}
+
+/// A Contacts row the case can prove is its own: the identity in front
+/// held no contact before the case's step and holds exactly one after.
+///
+/// Contacts' handles are positions in name order (ui-slint `cards.rs`,
+/// `render_contacts`), not `Handles`: a difference of two reads always
+/// names the last position, whichever row is new, so under an identity
+/// that held contacts before it can name one of the owner's. Only the
+/// sole contact of an identity that held none is provably the case's,
+/// and this type is built from nothing else ([`Self::sole`]), so a step
+/// that presses or deletes a contact
+/// ([`Screens::start_conversation_with_contact`],
+/// [`Screens::delete_contact`]) cannot be handed another row
+/// (`a_contact_is_the_cases_only_when_the_identity_held_none_before`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CaseContact(String);
+
+impl CaseContact {
+    /// The case's contact, from Contacts read `before` the case's step
+    /// and `after` it, under the same identity in the same launch.
+    ///
+    /// # Errors
+    /// `before` held a contact: positional handles cannot tell the case's
+    /// contact from the owner's, and nothing may act on Contacts; or
+    /// `after` holds none, or several.
+    pub fn sole(
+        what: &str,
+        before: &std::collections::BTreeSet<String>,
+        after: &std::collections::BTreeSet<String>,
+    ) -> Result<Self, String> {
+        holds_no_contact(what, before)?;
+        let mut only = after.iter();
+        match (only.next(), only.next()) {
+            (Some(one), None) => Ok(Self(one.clone())),
+            _ => Err(format!(
+                "{what}: expected exactly one contact after none, found {after:?}"
+            )),
+        }
+    }
+
+    /// The row's handle: `contact:<handle>` on Contacts.
+    #[must_use]
+    pub fn handle(&self) -> &str {
+        &self.0
+    }
+}
+
+/// `Ok` when Contacts read `before` a case's step holds no row, the one
+/// state a [`CaseContact`] can come from; otherwise why: Contacts'
+/// handles are positions in name order, so a later read could not tell
+/// a contact the case makes from one the identity held. A case calls it
+/// before it makes anything under the identity, to make nothing it
+/// could not remove
+/// (`a_contact_is_the_cases_only_when_the_identity_held_none_before`).
+///
+/// # Errors
+/// `before` holds a contact, named with the count and its handles.
+pub fn holds_no_contact(
+    what: &str,
+    before: &std::collections::BTreeSet<String>,
+) -> Result<(), String> {
+    if before.is_empty() {
+        return Ok(());
+    }
+    Err(format!(
+        "{what}: the identity held {} contact(s) before the case's ({before:?}); \
+         Contacts' handles are positions in name order, which cannot tell the \
+         case's contact from the owner's, so the case acts on no Contacts row here",
+        before.len()
+    ))
+}
+
 /// The first add-page note among trace `lines`, by kind: `none` is not
 /// one, since Add pressed again clears the last note before its answer.
 fn note_in(lines: &[String]) -> Option<&str> {
@@ -1459,10 +1929,18 @@ fn step(case: &str, passed: bool, detail: String) -> Step {
 /// every one of `wants` shows; `Err` naming what is still missing while
 /// none has.
 fn answered(seen: &[String], wants: &[&str]) -> Result<Result<(), String>, String> {
-    if let Some(kind) = note_in(seen) {
-        return Ok(Err(format!("answered note={kind}")));
+    answered_as(seen, "added", wants)
+}
+
+/// [`answered`] for an add expected to answer `kind`: any other result
+/// fails the wait naming it, so a wrong answer is not taken for the
+/// expected one (`an_add_is_held_to_the_result_it_expects`).
+fn answered_as(seen: &[String], kind: &str, wants: &[&str]) -> Result<Result<(), String>, String> {
+    if let Some(note) = note_in(seen) {
+        return Ok(Err(format!("answered note={note}")));
     }
-    if let Some(result) = result_in(seen).filter(|r| !r.starts_with("added ")) {
+    let expected = format!("{kind} ");
+    if let Some(result) = result_in(seen).filter(|r| !r.starts_with(&expected)) {
         return Ok(Err(format!("answered add={result}")));
     }
     let missing: Vec<&str> = wants
@@ -1480,6 +1958,7 @@ fn answered(seen: &[String], wants: &[&str]) -> Result<Result<(), String>, Strin
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fmt::Write as _;
 
     #[test]
     fn the_trace_is_read_out_of_the_apps_other_lines() {
@@ -2056,5 +2535,577 @@ esac
         assert_eq!(s.get(keys::CASE), Some(&json!("trust")));
         assert_eq!(s.get(keys::RESULT), Some(&json!(keys::FAIL)));
         assert_eq!(s.get(keys::DETAIL), Some(&json!("why")));
+    }
+
+    /// A stand-in adb whose logcat shows the trace as the keys make it
+    /// happen: each `(n, line)` is shown once `n` key events were sent
+    /// (`input keyevent`), the way a phone answers a press with the
+    /// lines that press causes. Every call is appended to `calls`.
+    fn scripted(trace: &[(usize, &str)]) -> (tempfile::TempDir, Screens) {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path().display();
+        let mut lines = String::new();
+        for (n, l) in trace {
+            writeln!(lines, "{n} ui-trace {l}").unwrap();
+        }
+        std::fs::write(dir.path().join("trace"), lines).unwrap();
+        let script = format!(
+            r#"#!/bin/sh
+echo "$*" >> {d}/calls
+case "$*" in
+  *logcat\ -d*)
+    n=$(grep -c 'input keyevent' {d}/calls)
+    awk -v n="$n" '$1 <= n {{ $1 = ""; sub(/^ /, ""); print }}' {d}/trace ;;
+esac
+"#
+        );
+        let program = dir.path().join("adb");
+        write_script(&program, &script);
+        let mut screens = Screens::new("stand-in");
+        screens.program = program.into();
+        (dir, screens)
+    }
+
+    /// What was sent to the phone as input, in order: `TAB`, `ENTER`, or
+    /// `text <text>`.
+    fn inputs(dir: &tempfile::TempDir) -> Vec<String> {
+        calls(dir)
+            .iter()
+            .filter_map(|c| c.split_once("shell input ").map(|(_, rest)| rest))
+            .map(|rest| {
+                rest.strip_prefix("keyevent KEYCODE_")
+                    .unwrap_or(rest)
+                    .to_owned()
+            })
+            .collect()
+    }
+
+    /// Sharing a card goes by the conversation's options, Share my card
+    /// and the sheet's confirm, in that order, and is done when the
+    /// confirm was pressed. Mutation: `share_card` pressing
+    /// `share-confirm` without `share-card` first -- the stand-in's
+    /// trace never reaches the confirm and the step fails.
+    #[test]
+    fn a_card_is_shared_by_the_options_the_menu_item_and_the_sheets_confirm() {
+        let (dir, mut s) = scripted(&[
+            (0, "focus=composer"),
+            (1, "focus=more-options"),
+            (2, "focus=hide-conversation"),
+            (3, "focus=share-card"),
+            (4, "focus=share-cancel"),
+            (5, "focus=share-confirm"),
+        ]);
+        let step = s.share_card(Duration::from_millis(200));
+        assert_eq!(step.get(keys::RESULT), Some(&json!(keys::PASS)), "{step:?}");
+        assert_eq!(
+            inputs(&dir),
+            ["TAB", "ENTER", "TAB", "ENTER", "TAB", "ENTER"],
+            "options, Share my card, confirm"
+        );
+        assert_eq!(s.focus(), "share-confirm");
+    }
+
+    /// A sheet that offers Open my card in place of the confirm (a card
+    /// with no name or no key) fails the step, and presses no confirm.
+    #[test]
+    fn a_sheet_with_no_confirm_fails_the_share() {
+        let (_dir, mut s) = scripted(&[
+            (0, "focus=composer"),
+            (1, "focus=more-options"),
+            (2, "focus=share-card"),
+            (3, "focus=share-cancel"),
+            (4, "focus=share-open-card"),
+        ]);
+        let step = s.share_card(Duration::from_millis(200));
+        assert_eq!(step.get(keys::RESULT), Some(&json!(keys::FAIL)), "{step:?}");
+    }
+
+    /// A new conversation is opened from a contact's first
+    /// route, by Contacts in the app's menu, and is done on the
+    /// `page=conversation` line. Without that line the step fails.
+    #[test]
+    fn a_conversation_is_started_from_a_contacts_route_and_done_on_its_page() {
+        let trace = |with_page: bool| {
+            let mut t = vec![
+                (0, "focus=conversations-heading"),
+                (1, "focus=app-options"),
+                (2, "focus=app-join"),
+                (3, "focus=app-trust"),
+                (4, "focus=app-peers"),
+                (5, "focus=app-contacts"),
+                (6, "page=cards"),
+                (6, "focus=cards-title"),
+                // The read just before the press: one TAB onto the page,
+                // then its cycle back to `contact:0`.
+                (7, "focus=contact:0"),
+                (8, "focus=close-cards"),
+                (9, "focus=cards-title"),
+                (10, "focus=contact:0"),
+                (11, "focus=close-cards"),
+                (12, "focus=route-open:4"),
+            ];
+            if with_page {
+                t.push((13, "page=conversation"));
+            }
+            t
+        };
+        let none = std::collections::BTreeSet::new();
+        let contact = CaseContact::sole(
+            "x",
+            &none,
+            &std::collections::BTreeSet::from(["0".to_owned()]),
+        )
+        .expect("the sole contact of an identity that held none");
+        let (dir, mut s) = scripted(&trace(true));
+        let step = s.start_conversation_with_contact(&contact, Duration::from_millis(200));
+        assert_eq!(step.get(keys::RESULT), Some(&json!(keys::PASS)), "{step:?}");
+        assert_eq!(
+            inputs(&dir),
+            [
+                "TAB", "ENTER", "TAB", "TAB", "TAB", "ENTER", "TAB", "TAB", "TAB", "TAB", "ENTER",
+                "TAB", "ENTER"
+            ]
+        );
+        let (_dir, mut s) = scripted(&trace(false));
+        let step = s.start_conversation_with_contact(&contact, Duration::from_millis(200));
+        assert_eq!(step.get(keys::RESULT), Some(&json!(keys::FAIL)), "{step:?}");
+    }
+
+    /// A message is typed into the composer before Send is looked for,
+    /// and a text the keys cannot type is refused with nothing sent.
+    /// Mutation: `send_message` pressing Send before typing -- the
+    /// sequence assert fails.
+    #[test]
+    fn a_message_is_typed_into_the_composer_and_then_sent() {
+        let (dir, mut s) = scripted(&[
+            (0, "focus=conversation-title"),
+            (1, "focus=composer"),
+            (2, "focus=send"),
+        ]);
+        let step = s.send_message("hello-1", Duration::from_millis(200));
+        assert_eq!(step.get(keys::RESULT), Some(&json!(keys::PASS)), "{step:?}");
+        assert_eq!(
+            inputs(&dir),
+            ["TAB", "text hello-1", "TAB", "ENTER"],
+            "the text in the composer, then Send"
+        );
+        for refused in ["Hello", "two words", ""] {
+            let (dir, mut s) = scripted(&[(0, "focus=composer")]);
+            let step = s.send_message(refused, Duration::from_millis(200));
+            assert_eq!(
+                step.get(keys::RESULT),
+                Some(&json!(keys::FAIL)),
+                "{refused:?}"
+            );
+            assert!(calls(&dir).is_empty(), "{refused:?} sent something");
+        }
+    }
+
+    /// A Contacts row is the case's, and can be pressed or deleted, only
+    /// when the identity held no contact before the case's step and holds
+    /// exactly one after: Contacts' handles are positions in name order,
+    /// so with any contact held before, the difference names the last
+    /// position -- here "2", the owner's "zoe" while the host's "host" is
+    /// "1" -- and no `CaseContact` is made; `holds_no_contact`, the check
+    /// a case makes before its step, refuses the same `before`. Mutation:
+    /// `sole` without its `holds_no_contact` check, falling back to the
+    /// difference -- the assert "a positional handle under an identity
+    /// that held contacts" gets `Ok("2")` and fails; `holds_no_contact`
+    /// always `Ok` -- that assert fails too.
+    #[test]
+    fn a_contact_is_the_cases_only_when_the_identity_held_none_before() {
+        let set = |h: &[&str]| {
+            h.iter()
+                .map(|s| (*s).to_owned())
+                .collect::<std::collections::BTreeSet<_>>()
+        };
+        // Before: "ada" 0, "zoe" 1. After the host's card: "ada" 0,
+        // "host" 1, "zoe" 2.
+        let held = CaseContact::sole("x", &set(&["0", "1"]), &set(&["0", "1", "2"]));
+        assert!(
+            held.as_ref()
+                .is_err_and(|e| e.contains("cannot tell the case's contact from the owner's")),
+            "a positional handle under an identity that held contacts: {held:?}"
+        );
+        assert!(
+            CaseContact::sole("x", &set(&["0"]), &set(&["0"])).is_err(),
+            "held one, none new"
+        );
+        // What a case checks before it makes anything under an identity.
+        assert!(
+            holds_no_contact("x", &set(&["0"]))
+                .is_err_and(|e| e.contains("cannot tell the case's contact from the owner's")),
+            "an identity holding a contact is refused before the case's step"
+        );
+        assert_eq!(holds_no_contact("x", &set(&[])), Ok(()));
+        assert_eq!(
+            CaseContact::sole("x", &set(&[]), &set(&["0"])).map(|c| c.handle().to_owned()),
+            Ok("0".to_owned()),
+            "the sole contact of an identity that held none"
+        );
+        assert!(
+            CaseContact::sole("x", &set(&[]), &set(&[])).is_err(),
+            "none after"
+        );
+        assert!(
+            CaseContact::sole("x", &set(&[]), &set(&["0", "1"])).is_err(),
+            "several after none"
+        );
+    }
+
+    /// The case's own row is the one handle `after` holds and `before`
+    /// did not; none or several is no answer, and the owner's rows,
+    /// held before, are never it. Mutation: taking the first of `after`
+    /// -- the owner's row "1" would be returned and the assert fails.
+    #[test]
+    fn the_one_new_handle_is_found_by_difference_and_only_when_one() {
+        let set = |h: &[&str]| {
+            h.iter()
+                .map(|s| (*s).to_owned())
+                .collect::<std::collections::BTreeSet<_>>()
+        };
+        assert_eq!(
+            the_one_new("x", &set(&["1", "2"]), &set(&["1", "2", "7"])),
+            Ok("7".to_owned())
+        );
+        assert!(
+            the_one_new("x", &set(&["1"]), &set(&["1"])).is_err(),
+            "none"
+        );
+        assert!(
+            the_one_new("x", &set(&["1"]), &set(&["1", "5", "6"])).is_err(),
+            "several"
+        );
+    }
+
+    /// An add expected `unchanged` (an address held under another
+    /// identity) passes on that result and fails on `added`, and the
+    /// reverse. Mutation: `answered_as` ignoring `kind` -- one of the
+    /// two asserts fails.
+    #[test]
+    fn an_add_is_held_to_the_result_it_expects() {
+        let lines = |l: &[&str]| l.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+        let held = lines(&[
+            "ui-trace add=unchanged lines=1",
+            "ui-trace page=peers-add-trust",
+        ]);
+        let wants = ["add=unchanged lines=1", "page=peers-add-trust"];
+        assert_eq!(answered_as(&held, "unchanged", &wants), Ok(Ok(())));
+        assert_eq!(
+            answered_as(&held, "added", &["add=added lines=1"]),
+            Ok(Err("answered add=unchanged lines=1".to_owned()))
+        );
+        let made = lines(&[
+            "ui-trace add=added lines=1",
+            "ui-trace page=peers-add-trust",
+        ]);
+        assert_eq!(
+            answered_as(&made, "unchanged", &wants),
+            Ok(Err("answered add=added lines=1".to_owned()))
+        );
+    }
+
+    /// A trust row's Remove goes by its own control, the dialog's confirm
+    /// and a read of the page, and is done only once the row is no longer
+    /// drawn; a row still drawn after the confirm (a refused or failed
+    /// removal) fails the step. Mutation: `remove_trust_row` without its
+    /// `until_gone` -- the refused run passes and the second assert fails.
+    #[test]
+    fn a_trust_row_is_removed_only_when_it_leaves_the_page() {
+        let trace = |refused: bool| {
+            let after = if refused {
+                "focus=remove:5"
+            } else {
+                "focus=trust-title"
+            };
+            vec![
+                (0, "page=trust"),
+                (0, "focus=trust-title"),
+                (1, "focus=remove:3"),
+                (2, "focus=remove:5"),
+                (3, "focus=trust-cancel"),
+                (4, "focus=trust-confirm"),
+                (5, after),
+                // The read: one TAB onto the page, then its cycle.
+                (6, "focus=trust-add"),
+                (7, "focus=trust-title"),
+                (8, "focus=remove:3"),
+                (
+                    9,
+                    if refused {
+                        "focus=remove:5"
+                    } else {
+                        "focus=trust-add"
+                    },
+                ),
+                (10, "focus=trust-add"),
+            ]
+        };
+        let (dir, mut s) = scripted(&trace(false));
+        let step = s.remove_trust_row("5", Duration::from_millis(200));
+        assert_eq!(step.get(keys::RESULT), Some(&json!(keys::PASS)), "{step:?}");
+        assert_eq!(
+            inputs(&dir)[..5],
+            ["TAB", "TAB", "ENTER", "TAB", "ENTER"],
+            "its own Remove (past another row's), then the confirm"
+        );
+        let (_dir, mut s) = scripted(&trace(true));
+        let step = s.remove_trust_row("5", Duration::from_millis(200));
+        assert_eq!(step.get(keys::RESULT), Some(&json!(keys::FAIL)), "{step:?}");
+        let detail = step
+            .get(keys::DETAIL)
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        assert!(detail.contains("remove:5 still drawn"), "{detail}");
+    }
+
+    /// A Peers row's Remove goes by its own menu and Remove, and is done
+    /// only once the row is no longer drawn; a row still drawn after the
+    /// Remove (dropped, refused or failed) fails the step. Mutation:
+    /// `remove_peer_row` without its `until_gone` -- the refused run
+    /// passes and the second assert fails.
+    #[test]
+    fn a_peers_row_is_removed_only_when_it_leaves_the_page() {
+        let trace = |refused: bool| {
+            vec![
+                (0, "page=peers"),
+                (0, "focus=peers-title"),
+                (1, "focus=row-menu:1"),
+                (2, "focus=row-menu:4"),
+                (3, "focus=row-remove:4"),
+                (
+                    4,
+                    if refused {
+                        "focus=row-menu:4"
+                    } else {
+                        "focus=peers-title"
+                    },
+                ),
+                // The read: one TAB onto the page, then its cycle.
+                (5, "focus=peers-add"),
+                (6, "focus=peers-title"),
+                (7, "focus=row-menu:1"),
+                (
+                    8,
+                    if refused {
+                        "focus=row-menu:4"
+                    } else {
+                        "focus=peers-add"
+                    },
+                ),
+                (9, "focus=peers-add"),
+            ]
+        };
+        let (dir, mut s) = scripted(&trace(false));
+        let step = s.remove_peer_row("4", Duration::from_millis(200));
+        assert_eq!(step.get(keys::RESULT), Some(&json!(keys::PASS)), "{step:?}");
+        assert_eq!(
+            inputs(&dir)[..4],
+            ["TAB", "TAB", "ENTER", "ENTER"],
+            "its own menu (past another row's), then its Remove"
+        );
+        let (_dir, mut s) = scripted(&trace(true));
+        let step = s.remove_peer_row("4", Duration::from_millis(200));
+        assert_eq!(step.get(keys::RESULT), Some(&json!(keys::FAIL)), "{step:?}");
+        let detail = step
+            .get(keys::DETAIL)
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        assert!(detail.contains("row-menu:4 still drawn"), "{detail}");
+    }
+
+    /// A control named with its handle is pressed on that row, TAB
+    /// passing the rows of the same kind before it: what every step that
+    /// acts on "the case's row, not the list's first" rests on. Mutation:
+    /// `tab_to` matching a key's kind (`conversation:`) for a full key --
+    /// ENTER lands on `conversation:3` and the step fails.
+    #[test]
+    fn a_control_is_pressed_by_its_own_handle_past_other_rows() {
+        let (dir, mut s) = scripted(&[
+            (0, "focus=conversations-heading"),
+            (1, "focus=conversation:3"),
+            (2, "focus=conversation:7"),
+            (3, "page=conversation"),
+        ]);
+        let step = s.press_control(
+            "conversation:7",
+            &["page=conversation"],
+            Duration::from_millis(500),
+        );
+        assert_eq!(step.get(keys::RESULT), Some(&json!(keys::PASS)), "{step:?}");
+        assert_eq!(inputs(&dir), ["TAB", "TAB", "ENTER"]);
+    }
+
+    /// Contacts is read only from a list the app answered: Try again
+    /// drawn fails the read naming it, no row and no `contacts-empty`
+    /// heading (a read still running) fails it, and the heading alone
+    /// reads as none held. Mutation: `contacts_answered` without its
+    /// `contacts-empty` check -- the assert "no row and no heading is no
+    /// read" gets `Ok({})` and fails; without its Try again check -- the
+    /// assert "Try again is named" gets the other refusal and fails.
+    #[test]
+    fn a_contacts_read_is_one_the_app_answered() {
+        let read = |mid: &str| {
+            let (_dir, mut s) = scripted(&[
+                (0, "page=cards"),
+                (0, "focus=cards-title"),
+                (1, mid),
+                (2, "focus=close-cards"),
+                (3, "focus=cards-title"),
+                (4, mid),
+            ]);
+            s.read_contacts(10)
+        };
+        assert_eq!(
+            read("focus=contacts-empty"),
+            Ok(std::collections::BTreeSet::new()),
+            "the heading of a read list with no row"
+        );
+        assert_eq!(
+            read("focus=contact:0"),
+            Ok(["0".to_owned()].into()),
+            "a row"
+        );
+        let unread = read("focus=contacts-try-again");
+        assert!(
+            unread.as_ref().is_err_and(|e| e.contains("Try again")),
+            "Try again is named: {unread:?}"
+        );
+        let (_dir, mut s) = scripted(&[
+            (0, "page=cards"),
+            (0, "focus=cards-title"),
+            (1, "focus=close-cards"),
+            (2, "focus=cards-title"),
+            (3, "focus=close-cards"),
+        ]);
+        let reading = s.read_contacts(10);
+        assert!(
+            reading.as_ref().is_err_and(|e| e.contains("not read yet")),
+            "no row and no heading is no read: {reading:?}"
+        );
+    }
+
+    /// A contact is pressed, to delete it or to start a conversation, only
+    /// while Contacts, read again just before the press, is exactly its
+    /// row: with another row drawn the step fails and nothing is pressed
+    /// on Contacts. Mutation: `delete_contact` without its `still_sole`
+    /// -- the assert "the read, then the row, Delete and its confirm"
+    /// fails; `start_conversation_with_contact` without it -- the assert
+    /// "a start under a second row fails" fails.
+    #[test]
+    fn a_contact_is_pressed_only_while_it_is_the_identitys_sole_one() {
+        let contact = CaseContact::sole(
+            "x",
+            &std::collections::BTreeSet::new(),
+            &std::collections::BTreeSet::from(["0".to_owned()]),
+        )
+        .expect("the sole contact of an identity that held none");
+        // Delete: on Contacts, the read, the row, Delete, its confirm,
+        // and the read that finds it gone.
+        let (dir, mut s) = scripted(&[
+            (0, "page=cards"),
+            (0, "focus=cards-title"),
+            (1, "focus=contact:0"),
+            (2, "focus=close-cards"),
+            (3, "focus=cards-title"),
+            (4, "focus=contact:0"),
+            (5, "focus=contact-title"),
+            (6, "focus=contact-delete"),
+            (7, "focus=contact-delete-cancel"),
+            (8, "focus=contact-delete-confirm"),
+            (9, "focus=cards-title"),
+            (10, "focus=contacts-empty"),
+            (11, "focus=close-cards"),
+            (12, "focus=cards-title"),
+            (13, "focus=contacts-empty"),
+        ]);
+        let step = s.delete_contact(&contact, Duration::from_millis(200));
+        assert_eq!(step.get(keys::RESULT), Some(&json!(keys::PASS)), "{step:?}");
+        assert_eq!(
+            inputs(&dir)[..9],
+            [
+                "TAB", "TAB", "TAB", "TAB", "ENTER", "TAB", "ENTER", "TAB", "ENTER"
+            ],
+            "the read, then the row, Delete and its confirm"
+        );
+        let (dir, mut s) = scripted(&[
+            (0, "page=cards"),
+            (0, "focus=cards-title"),
+            (1, "focus=contact:0"),
+            (2, "focus=contact:1"),
+            (3, "focus=close-cards"),
+            (4, "focus=cards-title"),
+            (5, "focus=contact:0"),
+            (6, "focus=contact-title"),
+            (7, "focus=contact-delete"),
+            (8, "focus=contact-delete-cancel"),
+            (9, "focus=contact-delete-confirm"),
+        ]);
+        let step = s.delete_contact(&contact, Duration::from_millis(200));
+        assert_eq!(
+            step.get(keys::RESULT),
+            Some(&json!(keys::FAIL)),
+            "a delete under a second row fails: {step:?}"
+        );
+        assert!(
+            !inputs(&dir).iter().any(|i| i == "ENTER"),
+            "nothing pressed under a second row: {:?}",
+            inputs(&dir)
+        );
+        let detail = step
+            .get(keys::DETAIL)
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        assert!(
+            detail.contains("no longer the identity's sole contact"),
+            "{detail}"
+        );
+        // Start: the menu, Contacts, then the same read finding two rows.
+        let (dir, mut s) = scripted(&[
+            (0, "focus=conversations-heading"),
+            (1, "focus=app-options"),
+            (2, "focus=app-join"),
+            (3, "focus=app-trust"),
+            (4, "focus=app-peers"),
+            (5, "focus=app-contacts"),
+            (6, "page=cards"),
+            (6, "focus=cards-title"),
+            (7, "focus=contact:0"),
+            (8, "focus=contact:1"),
+            (9, "focus=close-cards"),
+            (10, "focus=cards-title"),
+            (11, "focus=contact:0"),
+            (12, "focus=close-cards"),
+            (13, "focus=route-open:4"),
+            (14, "page=conversation"),
+        ]);
+        let step = s.start_conversation_with_contact(&contact, Duration::from_millis(200));
+        assert_eq!(
+            step.get(keys::RESULT),
+            Some(&json!(keys::FAIL)),
+            "a start under a second row fails: {step:?}"
+        );
+        assert_eq!(
+            inputs(&dir).iter().filter(|i| *i == "ENTER").count(),
+            2,
+            "no row pressed after the menu's two ENTERs: {:?}",
+            inputs(&dir)
+        );
+    }
+
+    /// The handles of one kind of control are read off a TAB cycle by
+    /// their prefix, each once. Mutation: matching a prefix without its
+    /// colon -- `contact-delete` would be a handle, and the assert fails.
+    #[test]
+    fn the_handles_of_a_kind_are_read_off_a_cycle_by_prefix() {
+        let cycle = "close-cards contact:3 contact:9 contact-delete contact:3 row-menu:1";
+        assert_eq!(
+            handles_in(cycle, "contact:"),
+            ["3", "9"].map(str::to_owned).into()
+        );
+        assert_eq!(
+            handles_in(cycle, "remove:"),
+            std::collections::BTreeSet::new()
+        );
     }
 }
