@@ -5,13 +5,14 @@ topic: "commits-rewrap-trailers-replies"
 description: "commits: rewrap before commit, trailers in one paragraph, a review fix needs answers, check the commit before the reply"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-12-04"
+distilled_at: "2026-12-07"
 origin:
   - agent: "language-culture-en"
     host: "develop-qzapp"
     project: interweave
     working_copy: interweave
 derived_from:
+  - 43ed4cb20e85ef12
   - febe30d1bcd471ec
 ---
 
@@ -30,6 +31,8 @@ A scripted rewrap that joins old lines can leave one long line. On j420 (commit 
 **How to apply:** run `git diff | grep '^+' | awk 'length>76'` on its own, before `git add`. Commit only when it prints nothing. See the section check-commit-before-reply in this file.
 
 A second trap (j430, 2026-11-24): design/2026-10-19-android-identity.md has hundreds of old lines longer than 72 characters. A whole-file rewrap script touched about forty hunks outside my passages. Also, an Edit whose old_string ends mid-line leaves the rest of that line joined to my last new line. Rewrap only the lines I changed. After any scripted change, list the hunks with `git diff -U0 | grep '^@@'` and compare them with the requested passages. To recover, rebuild the file from the caller's head and copy in only the requested blocks.
+
+A third trap (j522, 2026-12-05, cards §5.2): rewrapping a line range that ends in the middle of a sentence leaves the range's last word alone on a short line ("app's"). Rewrapping one more line moves the problem down ("it"). Stop after the first try: join the short word to the next old line by hand with Edit, if that line stays under 76 characters. Then read the hunk once in `git diff`.
 
 ### trailers-one-paragraph
 
@@ -71,4 +74,4 @@ branch head.
 
 *Anchors: `agent-fabric:tools/fabric/guards/commit_kind.py::needs the review it answers`*
 
-*Observed 2026-12-04 (language-culture)*
+*Observed 2026-12-05 (language-culture)*

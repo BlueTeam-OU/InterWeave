@@ -25,8 +25,8 @@ use crate::connect::{
 };
 use crate::identities::Identities;
 use crate::labels::{
-    ErrorClass, LabelKey, UiText, fill, outbound_label, placeholder_en, send_error_class,
-    session_problem_class, short_peer,
+    ErrorClass, LabelKey, UiText, channel_label, fill, outbound_label, placeholder_en,
+    send_error_class, session_problem_class, short_peer,
 };
 use crate::look::Avatar;
 use crate::peers::{Peers, PeersInput, ScanVerdict};
@@ -802,7 +802,13 @@ impl Item {
 
     fn label(&self) -> LabelKey {
         match &self.outbound {
-            Some(status) => outbound_label(status),
+            Some(status) => {
+                let label = outbound_label(status);
+                match self.conversation {
+                    ConversationKey::Channel { .. } => channel_label(label),
+                    ConversationKey::Direct { .. } => label,
+                }
+            }
             None => match self.retention() {
                 Retention::Unread => LabelKey::Unread,
                 Retention::ReadEphemeral => LabelKey::ReadNotKept,

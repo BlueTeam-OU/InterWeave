@@ -811,9 +811,13 @@ pub(crate) fn pending_counts(store: &HumanStore) -> Result<(u64, u64), StoreErro
 }
 
 /// What `identities remove` without `--confirm remove` prints: what
-/// Remove deletes and the counts, and a refusal (exit 1) saying nothing
-/// was removed, as `store discard` without `--confirm` is: a script that
-/// left the flag out never reads its run as a remove done
+/// Remove deletes, the counts, and what the people who saved the
+/// identity as a contact still have (the dialog's
+/// `IdentityRemoveOthersKeep`, in the command line's words:
+/// `the_list_says_what_the_people_who_saved_the_identity_still_have`),
+/// and a refusal (exit 1) saying nothing was removed, as `store discard`
+/// without `--confirm` is: a script that left the flag out never reads
+/// its run as a remove done
 /// (`the_list_counts_that_identitys_pending_messages_alone`,
 /// `an_identity_is_created_listed_refused_while_default_and_removed`).
 pub(crate) fn listed_outcome(endpoint: &EndpointId, counts: (u64, u64), json: bool) -> Outcome {
@@ -826,6 +830,7 @@ pub(crate) fn listed_outcome(endpoint: &EndpointId, counts: (u64, u64), json: bo
             "removes": ["identity", "key", "card", "rows"],
             "pending": pending,
             "may_have_reached": reached,
+            "others_still_have": ["name", "photo"],
             "removed": false,
         }))
     } else {
@@ -833,7 +838,10 @@ pub(crate) fn listed_outcome(endpoint: &EndpointId, counts: (u64, u64), json: bo
             "remove {id} deletes the identity, its key, its card and its rows (its \
              messages, contacts and conversations)\n\
              pending {pending}: messages waiting to be sent, deleted unsent; {reached} of \
-             them may already have arrived\n"
+             them may already have arrived\n\
+             people who saved this identity as a contact still have its name and \
+             photo; their messages to it reach no one; to them, a new identity you add \
+             later is a different one\n"
         )
     };
     Outcome {

@@ -124,7 +124,7 @@ committed swipe except Retry shows the snackbar (§6).
 | A right, Keep | `Intent::Keep { item, from }` as `actions` offers it | slides back to rest. Its status reads Kept and it becomes kind B | "Kept" | the Unkeep of that kept row |
 | A left, Dismiss | removes the row from this session's list (new; §8) | slides out, then the space closes (150 ms) | "Dismissed" | puts the row back in the same place |
 | B left, Unkeep | `Intent::Unkeep(row)`, at once | slides back to rest. Its status reads "Read, not kept", and it becomes kind A | "No longer kept" | the Keep `actions` now offers on it (`from` is the kept row the Unkeep released, whose content this session holds). The row reads Kept again |
-| C right, Retry now | `Intent::Retry(row)` | slides back to rest. Its status is what the facade reports: Sending, or "Not confirmed, trying again" for a row an earlier attempt may have reached (`may_have_reached`), as after Retry from the menu | none (nothing to undo) | — |
+| C right, Retry now | `Intent::Retry(row)` | slides back to rest. Its status is what the facade reports, shown as its waiting status (`waiting_text`): "Still sending, started {age}" while Sending, or "May have reached the peer. Still sending, started {age}" while Unconfirmed, for a row an earlier attempt may have reached (`may_have_reached`). Either text adds the last attempt's problem when one is known, and a post in a channel's conversation shows the channel form of its waiting status (§9, a waiting post). This is the same status as after Retry from the menu | none (nothing to undo) | — |
 | C left, Cancel send | `Intent::Cancel(row)`, at once | slides out, then the space closes | "Sending canceled", or §8's may-have-reached text when `may_have_reached` is true | restores the cancelled pending record itself: everything §8 lists unchanged (both ids, destination, media type, stored payload bytes, attempt count), never a re-serialised copy. It is shown in its old place and sent as a retry of that record (§8) |
 
 **The rule: after any interruption, the state is what the person last
@@ -540,6 +540,42 @@ Every swipe is a shortcut. Nothing is reachable only by a gesture.
   | a post's status label where `NeedsAttentionMayHaveBeenReceived` would show | May have reached the channel, send again or cancel | `LabelKey::NeedsAttentionMayHaveReachedChannel` |
 
   A direct conversation keeps the texts that say "the peer".
+
+  **A waiting post** says "the peer" too: a post waiting to be sent
+  shows its waiting status (`waiting_text`, chosen by status alone
+  today) in place of its label, and four of the six texts a post can
+  reach (below) name the peer.
+  Each has a channel form, chosen by the kind of conversation as
+  above. Which waits a post can reach is rust-ui-dev-02's reading of
+  the code (REPLY 01a261ae, not observed in a run). A post waits as
+  Sending or as Unconfirmed. Its last problem is none, Busy (the
+  transport's own outgoing queues were full) or the runtime
+  unavailable. Unavailable includes a session that lost its join of
+  the channel. The Sending text for an unavailable runtime names no
+  peer and stands. The Unconfirmed text for an unavailable runtime
+  names the peer, and its channel form is one string for each host
+  (in the table below). No-path
+  and no-route come only from a direct send: a post with no member
+  connected is published and stops waiting. "May have reached the
+  channel" means the post may have been published to it, never that a
+  member got it; the texts below say no more than that. Their words
+  are language-culture-en's final English (REPLY 01a261b5).
+
+  | the post's wait | text today | channel form | key (proposed) |
+  |---|---|---|---|
+  | Sending, no problem | Still sending, started {age} | stands: it names no peer | — |
+  | Sending, Busy | Still sending, started {age}. Last attempt: the network or the peer was busy | Still sending, started {age}. Last attempt: the network was busy | `UiText::WaitingSendingBusyChannel` |
+  | Sending, runtime unavailable | daemon host: Still sending, started {age}. Last attempt: the transport daemon was not available; embedded host: Still sending, started {age}. Last attempt: the network service was not available | stands | `HostText::WaitingSendingUnavailable`, unchanged |
+  | Unconfirmed, no problem | May have reached the peer. Still sending, started {age} | May have reached the channel. Still sending, started {age} | `UiText::WaitingMaybeChannel` |
+  | Unconfirmed, Busy | May have reached the peer. Still sending, started {age}. Last attempt: the network or the peer was busy | May have reached the channel. Still sending, started {age}. Last attempt: the network was busy | `UiText::WaitingMaybeBusyChannel` |
+  | Unconfirmed, runtime unavailable | daemon host: May have reached the peer. Still sending, started {age}. Last attempt: the transport daemon was not available; embedded host: May have reached the peer. Still sending, started {age}. Last attempt: the network service was not available | daemon host: May have reached the channel. Still sending, started {age}. Last attempt: the transport daemon was not available; embedded host: May have reached the channel. Still sending, started {age}. Last attempt: the network service was not available | `HostText::WaitingMaybeUnavailableChannel`, both hosts |
+
+  A post must never show "the peer". If the build ever hands a post
+  the no-path or no-route problem, the post shows the channel form of
+  its status with no problem: Still sending, started {age} when it is
+  Sending, or the Unconfirmed form when it is Unconfirmed. The clause
+  that names the peer is dropped. A direct conversation keeps
+  every waiting text as it is.
 - **The colour values and icon shapes.** rust-ui-dev chooses them,
   against the roles and contrasts named in §7, until a brand-comms
   holder is placed here.
@@ -634,15 +670,23 @@ passed.
    restart the message is still kept.
 8. On a kind-C row (no daemon or network, so it stays pending):
    - a drag right retries it and shows no snackbar. Its status is what
-     the facade reports: Sending, or "Not confirmed, trying again" for a
-     row an earlier attempt may have reached (`may_have_reached`, §5:
-     for example after a timeout, or after the peer was unreachable),
-     the same as after Retry from the menu. Within one app session, a row
-     whose only failures leave that false (an unknown peer, for
-     example) reads Sending. After a restart, a row with any earlier
-     attempt reads "Not confirmed, trying again", since the outcome of
-     an attempt made before the restart is not known (`may_have_reached`
-     is rebuilt as `attempts > 0` for every pending row the client
+     the facade reports, shown as its waiting status: "Still sending,
+     started {age}" while Sending, or "May have reached the peer. Still
+     sending, started {age}" while Unconfirmed, for a row an earlier
+     attempt may have reached (`may_have_reached`, §5: for example after
+     a timeout, or after the peer was unreachable). Either text may add
+     the last attempt's problem. A post in a channel's conversation
+     shows the channel form of its waiting status instead (the bullet
+     on a post waiting to be sent, below). The status is the same as
+     after Retry from the menu. Within one app session, a row whose only
+     failures leave `may_have_reached` false (an unknown peer, for
+     example) has a status beginning "Still sending". After a restart,
+     a row with any earlier attempt has a status beginning "May have
+     reached the peer. Still sending", or "May have reached the
+     channel. Still sending" when the row is a post in a channel's
+     conversation, because the outcome of an attempt made before the
+     restart is not known (`may_have_reached` is rebuilt as
+     `attempts > 0` for every pending row the client
      reloads: `crates/human/transport-client/src/client.rs`, agreed
      amendment A1b; the transport-client README states it under
      `Cancelled`, and RETENTION.md §2 for an undone cancel). Items 5, 6
@@ -671,6 +715,17 @@ passed.
      needs-attention labels with `may_have_reached` true are the
      channel forms of §9, and that a direct conversation's labels are
      the peer forms.
+   - a post waiting to be sent shows the channel form of its waiting
+     status (§9, a waiting post), never "the peer". No device run can
+     hold a post in each wait, so the ui-model tests of `waiting_text`
+     show it. Each of the six waits a post can reach gives the table's
+     text for a channel post. A post handed the no-path or no-route
+     problem gives the form with no problem. The same ten
+     (status, problem) pairs in a direct conversation give the peer
+     texts. Because the text is chosen where the row is drawn, a
+     ui-slint test also shows that a channel post's drawn status and
+     announced status are both the channel form, and that for a message
+     in a direct conversation both are the peer form.
 9. On a kind-C row, a drag left followed by killing the app before the
    snackbar closes: after restart the message is not pending, and this
    client never sends it again, even once a network is available.

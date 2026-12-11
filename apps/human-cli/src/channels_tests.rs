@@ -503,7 +503,10 @@ async fn leave_with_confirm_cancels_the_pending_posts_and_says_how_many() {
     left.expect("left");
     assert_eq!(
         out,
-        format!("left #news as {}\ncancelled 2\n", human().as_str())
+        format!(
+            "left #news as {}\ncancelled 2 posts waiting to be sent\n",
+            human().as_str()
+        )
     );
     s.close().await;
     assert_eq!(pending(dir.path()), 0, "cancelled in the transaction");
@@ -576,10 +579,11 @@ async fn leave_confirming_both_counts_cancels_the_attempted_post_too() {
     let (out, refused) = run(&mut s, leave("news", None), false).await;
     assert_eq!(
         refused.expect_err("not confirmed").message(),
-        "nothing was left: the leave was not confirmed"
+        "the channel is still joined: the leave was not confirmed (stdout's last line gives the \
+         flags to add)"
     );
     assert!(
-        out.contains("cancels 2 waiting to be sent, 1 of which may already have arrived"),
+        out.contains("cancels 2 posts waiting to be sent, 1 of which may already have arrived"),
         "{out}"
     );
     assert!(
@@ -606,7 +610,8 @@ async fn leave_confirming_both_counts_cancels_the_attempted_post_too() {
     assert_eq!(
         out,
         format!(
-            "left #news as {}\ncancelled 2, 1 of which may already have arrived\n",
+            "left #news as {}\ncancelled 2 posts waiting to be sent, 1 of which may already have \
+             arrived\n",
             human().as_str()
         )
     );
@@ -686,7 +691,10 @@ async fn leave_with_confirm_deletes_the_stored_join_and_opens_no_session() {
     left.expect("left");
     assert_eq!(
         out,
-        format!("left #news as {}\ncancelled 0\n", human().as_str())
+        format!(
+            "left #news as {}\ncancelled 0 posts waiting to be sent\n",
+            human().as_str()
+        )
     );
     assert_eq!(b.open_sessions(), 0, "no session opened");
     s.close().await;
@@ -720,4 +728,31 @@ async fn the_configurations_channel_and_one_not_joined_are_refused_by_name() {
     assert_eq!(lines(&out)[0]["ending"], "not-joined", "{out}");
     s.close().await;
     assert_eq!(joined(dir.path(), &me), vec![ch("room")], "kept");
+}
+
+/// The four forms of a done Leave's result line (language-culture-en
+/// REPLY 01a25fc7): the noun says what is counted, and one post of one
+/// that may have arrived is said without "1 of which".
+#[test]
+fn a_leaves_result_line_names_what_it_counts_in_four_forms() {
+    assert_eq!(
+        crate::channels::cancelled_line(0, 0),
+        "cancelled 0 posts waiting to be sent"
+    );
+    assert_eq!(
+        crate::channels::cancelled_line(1, 0),
+        "cancelled 1 post waiting to be sent"
+    );
+    assert_eq!(
+        crate::channels::cancelled_line(3, 0),
+        "cancelled 3 posts waiting to be sent"
+    );
+    assert_eq!(
+        crate::channels::cancelled_line(1, 1),
+        "cancelled 1 post waiting to be sent, which may already have arrived"
+    );
+    assert_eq!(
+        crate::channels::cancelled_line(3, 2),
+        "cancelled 3 posts waiting to be sent, 2 of which may already have arrived"
+    );
 }

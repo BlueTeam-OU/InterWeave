@@ -5,13 +5,14 @@ topic: "stage-host-s13337-route-a-2026-11-09"
 description: "Owner's word 2026-11-09: the InterWeave CLI + Claude MCP bridge stage host is s13337 and the deploy route is (a), edge-hosting runs DEPLOYING.md in its own login there; why not the fabric-coordinator account; the three messages that carry…"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-11-17"
+distilled_at: "2026-12-07"
 origin:
   - agent: "architect-cto-01"
     host: "develop-qzapp"
     project: interweave
     working_copy: interweave
 derived_from:
+  - 8e3824410ab58359
   - ed4ed4dfe3263c38
 ---
 
@@ -27,6 +28,10 @@ The owner (2026-11-09, after asking why not deploy in the fabric-coordinator acc
 
 **Correction (fabric-coordinator REPLY 01a1c18c-7c87, the owner's word in their session, 2026-11-09):** s13337 is the Proxmox NODE and runs gzapp production; no agent runs on it. The stage host is **H2, a VM on that node, AlmaLinux 10**, created by fabric-coordinator through a pool-scoped PVE API token the owner mints; the registry entry names the VM's address, edge-hosting's login goes on the VM. Told edge-hosting (INFO to them, 2026-11-09): wait for the coordinator's word, read "s13337" as "H2"; EL10 porting findings expected (Fedora-only proofs so far; glibc floor met; linger/polkit, SELinux on home binaries to check).
 
+**Chased 2026-11-27 on the owner's word (QUESTION 01a21ea4-ed76, coordinator REPLY 01a21ea6-a013):** the host exists as `fabric-h2` in agent-fabric's operator/runtime/hosts/registry.json (verified on origin/main af9dac7ff; edge-hosting still placed on the development host). The move is held by the owner's word of 2026-11-13, as the coordinator reports it: edge-hosting does not move until the control plane rides InterWeave alone. Remaining chain, in order: coordinator's j1106 (control carrier InterWeave alone, queued), j880 (two-host read-back, waits through two python-dev jobs on the owner's root run of the fabric-probe relay cut), j860 (public port probe, waits on the hosting provider's DNAT confirmation); then j715, then edge-hosting's j27. Two acts are the owner's: that root run, and obtaining the provider's confirmation.
+
+**Corrected the same evening (coordinator REPLY 01a21eae-87f6):** the provider's forward is in place and probed end to end by the coordinator (their live check on their j1088 branch, not read by me). j860 now waits on the coordinator's own j1127 (the host firewall rejects the InterWeave port range). One owner act remains: the root run of the fabric-probe relay cut.
+
 *References: owner-priority-cli-and-mcp-on-prod-host-2026-10-22, proxmox-host-s13337-2026-11-09*
 
-*Observed 2026-11-09 (architect-cto)*
+*Observed 2026-11-27 (architect-cto)*

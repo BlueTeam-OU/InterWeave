@@ -1011,6 +1011,41 @@ fn a_cancels_snackbar_says_whether_it_may_have_reached_the_peer() {
     }
 }
 
+/// A post to a channel has no single peer: its snackbar names the channel
+/// (design §9, acceptance 8).
+#[test]
+fn a_channel_posts_cancel_snackbar_names_the_channel_never_the_peer() {
+    let mut view = view();
+    let mut model = UiModel::new();
+    let channel = interweave_transport_api::ChannelId::parse("general").expect("channel");
+    model.sent(
+        RowId::from_stored(1),
+        &Destination::Broadcast(channel.clone()),
+        envelope(1, "out"),
+        1,
+    );
+    model.client_event(ClientEvent::Outbound(OutboundUpdate {
+        row: RowId::from_stored(1),
+        app_message_id: AppMessageId::parse(format!("{:032x}", 1)).expect("id"),
+        status: OutboundStatus::Cancelled {
+            may_have_reached: true,
+        },
+        last_code: None,
+    }));
+    model.cancelled(RowId::from_stored(1), true);
+    open(&mut view, &mut model, &ConversationKey::Channel(channel));
+    let said = view.window().get_snack_text();
+    assert_eq!(
+        said.as_str(),
+        "Sending canceled, may have reached the channel"
+    );
+    assert_eq!(
+        said.as_str(),
+        text(UiText::ConfirmSendingCanceledMayHaveReachedChannel)
+    );
+    assert!(!said.contains("the peer"));
+}
+
 /// A conversation row's swipe is labelled "Hide", a message's "Dismiss".
 #[test]
 fn a_conversation_rows_swipe_says_hide() {

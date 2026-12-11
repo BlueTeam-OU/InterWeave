@@ -5,7 +5,7 @@ topic: "empty-response-stream-is-peer-unreachable-2026-10-26"
 description: "InterWeave direct v2 and endpoint directory — a response stream ending with zero bytes is PeerUnreachable (the remote never answered), a short field means at least one byte; ruled 2026-10-26 on #460 F3, supplied on a for/ branch"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-11-08"
+distilled_at: "2026-12-07"
 origin:
   - agent: "architect-cto-01"
     host: "develop-qzapp"
@@ -53,6 +53,6 @@ CI-outage shape.
 
 *References: rustsec-zbus-family-ignores-and-arming-below-minimum*
 
-*Anchors: `crates/transport/libp2p/src/direct_codec.rs::refuse_an_unanswered_exchange`, `architecture/transport/libp2p/DIRECT.md::ends with no bytes at all is not a short field`, `architecture/contracts/TRANSPORT.md::ended with no bytes`*
+*Anchors: `crates/transport/libp2p/src/direct_codec.rs::refuse_an_unanswered_exchange`, `architecture/transport/libp2p/DIRECT.md::"ends with no bytes at all is not a short field"`, `architecture/contracts/TRANSPORT.md::"ended with no bytes"`*
 
 *Observed 2026-10-26 (architect-cto)*

@@ -1316,6 +1316,36 @@ fn the_list_counts_that_identitys_pending_messages_alone() {
     assert_eq!(line["removed"], false);
 }
 
+/// Remove's list says, third, what the people who saved the identity as a
+/// contact still have, as the dialog's `IdentityRemoveOthersKeep` does
+/// (Stage 22's gate: Remove's confirmation says what counterparties
+/// keep), in language-culture-en's words; `--json` names it as a field.
+/// Mutation: the line dropped from the text form fails the line count
+/// and the third line; the field dropped fails the JSON half.
+#[test]
+fn the_list_says_what_the_people_who_saved_the_identity_still_have() {
+    let added = endpoint_id("added");
+    let text = crate::identities::listed_outcome(&added, (2, 1), false);
+    assert!(matches!(text.result, Err(crate::Failure::Refused(_))));
+    let lines: Vec<&str> = text.out.lines().collect();
+    assert_eq!(lines.len(), 3, "{}", text.out);
+    assert!(lines[0].starts_with("remove "), "{}", text.out);
+    assert!(lines[1].starts_with("pending 2:"), "{}", text.out);
+    assert_eq!(
+        lines[2],
+        "people who saved this identity as a contact still have its name and photo; \
+         their messages to it reach no one; to them, a new identity you add later is a \
+         different one"
+    );
+    let json: serde_json::Value =
+        serde_json::from_str(&crate::identities::listed_outcome(&added, (2, 1), true).out)
+            .expect("json");
+    assert_eq!(
+        json["others_still_have"],
+        serde_json::json!(["name", "photo"])
+    );
+}
+
 /// Remove's list counts every pending message of the identity, past one
 /// page of the store's pending read (256 rows), which refuses a table
 /// that large: 300 pending, 3 of them attempted, are listed as 300 and 3.

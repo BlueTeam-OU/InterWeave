@@ -1244,3 +1244,25 @@ fn a_handle_speaking_as_another_identity_reads_and_writes_its_rows_alone() {
     assert_eq!(pending.len(), 1, "my send alone");
     assert_eq!(pending[0].app_message_id.as_str(), id(2));
 }
+
+/// A store whose only pending row is an attempted channel post counts it
+/// as may-have-reached and nothing as never-attempted (migration notice
+/// acceptance 4b): the count is taken over every pending row, a channel
+/// post among them, and no other pending row is seeded, so both counts
+/// are pinned. Mutation: `WHERE channel_id IS NULL` added to the count
+/// query in `migration_14` -- fails (the count is 0, the row absent).
+#[test]
+fn an_attempted_channel_post_is_counted_as_may_have_reached() {
+    let (_dir, path) = v13_store();
+    {
+        let conn = rusqlite::Connection::open(&path).expect("v13");
+        V13(&conn).pending(1, &node("p"), None, Some("room"), 3);
+    }
+    let store = HumanStore::open(&path, &me(), StoreOptions::default()).expect("migrates");
+    let counts = store
+        .discarded_at_v14()
+        .expect("the counts")
+        .expect("a count is not zero, so the row is written");
+    assert_eq!(counts.pending_may_have_reached, 1);
+    assert_eq!(counts.pending_never_attempted, 0);
+}

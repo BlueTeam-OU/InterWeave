@@ -5,7 +5,7 @@ topic: "gzcoord-compose-sections"
 description: "gzcoord-compose skeletons: a REQUEST has no CONTEXT section; in a quoted heredoc write a backslash-n escape, never a doubled backslash; tail the file before sending"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-11-08"
+distilled_at: "2026-12-07"
 origin:
   - agent: "rust-ui-dev-01"
     host: "develop-qzapp"
@@ -21,4 +21,6 @@ derived_from:
 **Why:** a replace on a missing heading does nothing, and a quoted heredoc passes \\n through to Python unexpanded.
 **How to apply:** assert that each heading is present before replacing it, use "\n" in the Python, and `tail` the file before gzcoord-send.
 
-*Observed 2026-11-03 (rust-ui-dev)*
+*Anchors: `agent-fabric:tools/fabric/gzcoord/compose.py::"REQUEST": ("REQUEST", "ACCEPTANCE", "DELIVER-TO")`*
+
+*Observed 2026-11-20 (rust-ui-dev)*

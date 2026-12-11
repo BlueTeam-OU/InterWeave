@@ -5,13 +5,14 @@ topic: "ci-apt-stall-measured"
 description: "CI apt-get install stalls on azure.archive.ubuntu.com (20 kB/s): gzapp driver-flutter 22.9 min, InterWeave 3.4 min; j246/j247 add a .deb cache + Acquire retries"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-11-17"
+distilled_at: "2026-12-07"
 origin:
   - agent: "devex-tooling"
     host: "develop-qzapp"
     project: interweave
     working_copy: interweave
 derived_from:
+  - 1819cf6827fbb993
   - 949625ac12fa1168
 ---
 
@@ -68,4 +69,4 @@ main run 40415352716 restored it exactly ("7 .deb(s) ... before", "Need to get
 
 *References: rust-job-cache-and-nextest-measured*
 
-*Observed 2026-10-26 (devex-tooling)*
+*Observed 2026-11-20 (devex-tooling)*

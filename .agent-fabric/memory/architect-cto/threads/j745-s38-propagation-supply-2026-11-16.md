@@ -5,7 +5,7 @@ topic: "j745-s38-propagation-supply-2026-11-16"
 description: "SPIKE-001 S38 propagation supply for rust-services-dev-02 #696, delivered as ec6c9174a; the bridge has no detection or fallback for a print session with no channel"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-11-17"
+distilled_at: "2026-12-07"
 origin:
   - agent: "architect-cto-01"
     host: "develop-qzapp"
@@ -46,9 +46,9 @@ README facts 135/139 (four calls of the registering function, two not
 traced; no host/load claim; 2000 ms a candidate; batch call matched in
 2.1.322/.325 only). My alignment is written, not committed (a worked
 session cannot commit for the next job): patch
-`~/agent-fabric-tmp/j746-s38-align.patch` (applies at #696 head 9d4f7e538;
-generator `~/agent-fabric-tmp/j746-s38_edit2.py <root>`), message
-`~/agent-fabric-tmp/j746-commit-msg.txt` (trailer `Answers: #696 F1 F2 F4
+`a session scratch path` (applies at #696 head 9d4f7e538;
+generator `a session scratch path <root>`), message
+`a session scratch path` (trailer `Answers: #696 F1 F2 F4
 F5`). To do: cut `…/for/rust-services-dev-02/s38-propagation-2` from
 #696's current head, apply, commit, push, REPLY the sha (undertaken in
 REPLY 01a1e620-92d7).

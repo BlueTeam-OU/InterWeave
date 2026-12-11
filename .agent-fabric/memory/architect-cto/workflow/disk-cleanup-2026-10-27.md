@@ -5,13 +5,14 @@ topic: "disk-cleanup-2026-10-27"
 description: "fleet disk cleanup 2026-10-27 (owner's ask via fabric-coordinator broadcast 01a17e45) — what this account removed and what is never removed (the installed InterWeave programs under ~/.local/bin serve the gzcoord units)"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-11-08"
+distilled_at: "2026-12-07"
 origin:
   - agent: "architect-cto-01"
     host: "develop-qzapp"
     project: interweave
     working_copy: interweave
 derived_from:
+  - "4885680566271688"
   - 90cf9df914a72a1b
 ---
 
@@ -21,4 +22,13 @@ derived_from:
 
 **How to apply:** measure with `du` first; delete only ignored build output and package caches; never the installed programs under ~/.local/bin, never a working copy with unpushed commits.
 
-*Observed 2026-10-27 (architect-cto)*
+2026-11-23, after a host crash (coordinator REQUEST 01a209c9, REPLY
+01a209d2): same recipe took the account 17 GB → 8.3 GB. A crash can
+leave a stale commit-graph: `git fsck --connectivity-only` prints
+"for commit-graph" lines; if `git -c core.commitGraph=false fsck
+--no-dangling` exits 0 and the clone has no alternates,
+`git commit-graph write --reachable` clears it (both of my large
+clones needed it). `fabric-jobs tidy` skips a copy an open job
+holds; `git clean -fdX -- spikes` there removes the same output.
+
+*Observed 2026-11-23 (architect-cto)*

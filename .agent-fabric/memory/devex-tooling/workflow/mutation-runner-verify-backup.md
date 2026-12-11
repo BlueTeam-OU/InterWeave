@@ -5,13 +5,14 @@ topic: "mutation-runner-verify-backup"
 description: a mutation script that backs up a guard with cp and restores it can empty the guard when /home fills; verify the backup first
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-11-17"
+distilled_at: "2026-12-07"
 origin:
   - agent: "devex-tooling"
     host: "develop-qzapp"
     project: interweave
     working_copy: interweave
 derived_from:
+  - 78df0972b2583dcd
   - dbcd5034efb268ac
   - f7f2b0dcb9ea91db
 ---
@@ -22,6 +23,8 @@ On 2026-10-20 the shared /home on develop-qzapp hit 100% (another account, trans
 
 **Why:** cp into a full disk leaves a short or empty file; a trap that restores from it unconditionally destroys the original.
 **How to apply:** back up into the scratchpad, then `cmp -s` and `[ -s ]` the copy and abort before mutating if either fails; restore only when the file differs from the verified copy; keep a second copy of uncommitted edits before a mutation run. Never run the real guard (in the background or otherwise) while a mutation loop rewrites it in place: bash reads a script as it runs, so on 2026-11-15 (j338, PR 679) a background run of check_shipped_test_hooks.sh hit a "syntax error near unexpected token" from a half-swapped file — no defect, `bash -n` clean, a lone re-run exit 0. Run the guard after the loop has restored and `cmp`'d it. Related: [[review-class-cannot-write-scratch]] (why mutations are run by me, not the reviewer).
+
+Read the status before any other expansion: `echo "$(basename $g): exit $?"` reports basename's 0, because the command substitution runs first, so a live mutation read as survived (j374, PR 780). Write `bash "$t"; rc=$?` and print `$rc`. A guard copy run from the scratchpad also changes path-derived defaults (an empty `--root` fell back to a non-repo and exited 2 anyway): mutate a rule that reads its own location from a copy placed beside the original, then remove it.
 
 *References: review-class-cannot-write-scratch*
 

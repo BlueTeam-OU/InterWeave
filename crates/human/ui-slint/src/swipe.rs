@@ -291,7 +291,8 @@ pub(crate) const fn action_text(action: RowAction) -> &'static str {
 }
 
 /// What a snackbar says, and its announcement: what just happened, a
-/// cancel saying whether an attempt may have reached the peer (§8). A
+/// cancel saying whether an attempt may have reached the peer, or the
+/// channel for a post to one (§8, §9). A
 /// snackbar that names what it acted on carries its words, filled as it
 /// opened ([`interweave_human_ui_model::Snackbar::said`]): those are said.
 pub(crate) fn confirmation_text(
@@ -312,10 +313,16 @@ fn confirmation_words(confirms: Confirmation) -> &'static str {
         Confirmation::ConversationHidden => placeholder_en::text(UiText::ConfirmConversationHidden),
         Confirmation::Cancelled {
             may_have_reached: false,
+            ..
         } => placeholder_en::text(UiText::ConfirmSendingCanceled),
         Confirmation::Cancelled {
             may_have_reached: true,
+            channel: false,
         } => placeholder_en::text(UiText::ConfirmSendingCanceledMayHaveReached),
+        Confirmation::Cancelled {
+            may_have_reached: true,
+            channel: true,
+        } => placeholder_en::text(UiText::ConfirmSendingCanceledMayHaveReachedChannel),
         Confirmation::IdentifierCopied { channel: false } => {
             placeholder_en::text(UiText::PeerIdCopied)
         }

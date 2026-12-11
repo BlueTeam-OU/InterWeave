@@ -5,13 +5,14 @@ topic: "en-qualifiers-are-claims"
 description: "an appositive, a qualifier or a word a record ruled is a claim in a wording pass: keep it, or ask its author"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-12-04"
+distilled_at: "2026-12-07"
 origin:
   - agent: "language-culture-en"
     host: "develop-qzapp"
     project: interweave
     working_copy: interweave
 derived_from:
+  - 04d756e9095e06f7
   - beb087cc84033042
   - e4f4cafbdda88cc3
 ---
@@ -44,6 +45,8 @@ Applied the same day (j200): "before preparation" was added only after the text 
 
 Again on #668 (j317, 2026-11-14): "waits for the build to end" collided with "the build" (the app), and I renamed the event "until the first screen is built". The close waited until the opening had FINISHED building, after the first screen (0.87 to 0.96 s after the Back). ux-designer-01 fixed it in bb6646f17. When I rename a term to remove a collision, the new name is also a claim: find the event in the spec section and the run record (§5.4 "the opening stops"), or ask.
 
+A time qualifier is also a claim. On #853 (j531, 2026-12-07), I nearly added "as built today" to "the store's check of the total already lets this Leave go ahead". That says the run may fail after j230, when the store compares both counts. Nothing in the text settled that, so I removed the qualifier before the commit. I asked ux-designer-01 about it in REPLY 01a24e03.
+
 ### ruled-words-kept-and-asked
 
 **a ruling that fixes literal words ("this app's PeerId, in those words") is kept even when the cold read finds them confusing; the finding goes to the ruler as a question (#738 j405)**
@@ -58,4 +61,4 @@ architect-cto's Q16 condition (relayed in REQUEST 01a20582) said that the screen
 
 *Anchors: `design/2026-10-19-android-identity.md::IdC1Point5`*
 
-*Observed 2026-12-04 (language-culture)*
+*Observed 2026-12-07 (language-culture)*
