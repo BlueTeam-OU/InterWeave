@@ -21,8 +21,11 @@ use crate::labels::{UiText, by_count};
 pub struct MigratedCounts {
     /// Pending messages never attempted: not sent.
     pub not_sent: u64,
-    /// Pending messages attempted before the update: they may have
-    /// reached their peer, and are never said as not sent.
+    /// Pending messages attempted before the update: they may have been
+    /// sent, and are never said as not sent
+    /// (`never_attempted_says_not_sent_and_attempted_never_does`). Direct
+    /// and channel posts both count here, so no text names a peer or a
+    /// channel (`the_may_have_reached_line_names_neither_a_peer_nor_a_channel`).
     pub may_have_reached: u64,
     /// Unread contact card proposals.
     pub cards: u64,
@@ -237,6 +240,22 @@ mod tests {
                 .all(|l| !matches!(l.text, UiText::MigratedNotSent | UiText::MigratedNotSentOne)),
             "an attempted send is never said as not sent"
         );
+    }
+
+    /// The may-have-reached line holds direct and channel posts alike
+    /// (migration notice acceptance 4b), so its words name neither a peer
+    /// nor a channel, in either form. Mutation: "the peer" written into
+    /// `MigratedMayHaveReached` -- fails.
+    #[test]
+    fn the_may_have_reached_line_names_neither_a_peer_nor_a_channel() {
+        for key in [
+            UiText::MigratedMayHaveReachedOne,
+            UiText::MigratedMayHaveReached,
+        ] {
+            let text = crate::labels::placeholder_en::text(key).to_ascii_lowercase();
+            assert!(!text.contains("peer"), "{text}");
+            assert!(!text.contains("channel"), "{text}");
+        }
     }
 
     /// At 1 each line takes its one form, at 2 its other form.

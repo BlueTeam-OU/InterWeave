@@ -74,9 +74,9 @@ pub use identity_replace::{
 /// The store row an intent names, as the model hands it to a view.
 pub use interweave_human_core::RowId;
 pub use labels::{
-    ErrorClass, HostText, LabelKey, RuntimeHost, UiText, attention_class, by_count, fill, isolated,
-    outbound_label, placeholder_en, send_error_class, send_problem_class, session_problem_class,
-    short_peer, visible_destination,
+    ErrorClass, HostText, LabelKey, RuntimeHost, UiText, attention_class, by_count, channel_label,
+    fill, isolated, outbound_label, placeholder_en, send_error_class, send_problem_class,
+    session_problem_class, short_peer, visible_destination,
 };
 pub use look::{Avatar, AvatarHue, Day, LocalTime, Weekday, local_time};
 pub use migrated::{MigratedCounts, MigratedLine, MigratedNotice};

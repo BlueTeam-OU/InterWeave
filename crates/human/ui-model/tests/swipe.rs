@@ -11,13 +11,14 @@ use interweave_human_client_api::{
     ClientEvent, Destination, Origin, OutboundStatus, OutboundUpdate,
 };
 use interweave_human_core::{AppMessageId, RowId};
+use interweave_human_ui_model::LabelKey;
 use interweave_human_ui_model::{
     Announce, Confirmation, ConversationKey, FocusTarget, Intent, ItemKey, ListedInbound, Reply,
     RowAction, SESSION_ITEM_CAP, SwipeOffer, Table, UiModel, UndoClosed,
 };
 use interweave_profile_identity::ProfileIdentity;
 use interweave_test_support::endpoint_keys::endpoint_id;
-use interweave_transport_api::{EndpointId, TransportIdentity};
+use interweave_transport_api::{ChannelId, EndpointId, TransportIdentity};
 
 fn peer() -> TransportIdentity {
     ProfileIdentity::generate()
@@ -389,7 +390,8 @@ fn the_undo_of_cancel_raises_restore_and_brings_the_row_back_in_its_place() {
     assert_eq!(
         snack.confirms,
         Confirmation::Cancelled {
-            may_have_reached: false
+            may_have_reached: false,
+            channel: false,
         }
     );
     assert_eq!(
@@ -430,7 +432,8 @@ fn a_cancel_says_may_have_been_received_in_the_rows_own_words() {
     assert_eq!(
         model.snackbar().expect("confirmed").confirms,
         Confirmation::Cancelled {
-            may_have_reached: true
+            may_have_reached: true,
+            channel: false,
         }
     );
 }
@@ -922,7 +925,8 @@ fn a_cancels_late_success_under_a_newer_snackbar_is_only_announced() {
     assert_eq!(
         outcome.announce,
         Some(Announce::Confirmed(Confirmation::Cancelled {
-            may_have_reached: false
+            may_have_reached: false,
+            channel: false,
         })),
         "announced in the snackbar's words"
     );
@@ -952,7 +956,8 @@ fn a_cancels_success_after_the_newer_snackbar_closed_shows_its_own() {
     assert_eq!(
         snack.confirms,
         Confirmation::Cancelled {
-            may_have_reached: false
+            may_have_reached: false,
+            channel: false,
         }
     );
     assert!(snack.undo);
@@ -1577,4 +1582,132 @@ fn a_card_rows_undo_let_go_closes_its_snackbar() {
     assert!(model.snackbar().expect("the card row's Cancel").undo);
     model.card_undos_withdrawn();
     assert_eq!(model.snackbar(), None, "closed with its Undo");
+}
+
+// --- a post to a channel has no single peer (design §9, acceptance 8) -------
+
+/// A pending post to channel `name` as pending row `n`.
+fn channel_post(model: &mut UiModel, name: &str, n: i64, at: u64) -> (ConversationKey, ItemKey) {
+    let channel = ChannelId::parse(name).expect("channel");
+    model.sent(
+        row(n),
+        &Destination::Broadcast(channel.clone()),
+        envelope(1000 + u32::try_from(n).expect("small"), "out"),
+        at,
+    );
+    let conversation = ConversationKey::Channel(channel);
+    let item = item_at(model, &conversation, at);
+    (conversation, item)
+}
+
+fn label_of(model: &UiModel, conversation: &ConversationKey, item: ItemKey) -> LabelKey {
+    model
+        .messages(conversation)
+        .iter()
+        .find(|m| m.key == item)
+        .expect("shown")
+        .label
+}
+
+fn needs_attention_may_have_reached() -> OutboundStatus {
+    OutboundStatus::NeedsAttention {
+        problem: interweave_human_client_api::SendProblem::Busy,
+        may_have_reached: true,
+    }
+}
+
+#[test]
+fn a_channel_posts_may_have_reached_labels_name_the_channel() {
+    let mut model = UiModel::new();
+    let (conversation, a) = channel_post(&mut model, "general", 1, 1);
+    let (_, b) = channel_post(&mut model, "general", 2, 2);
+    status(&mut model, 1, needs_attention_may_have_reached());
+    status(
+        &mut model,
+        2,
+        OutboundStatus::Cancelled {
+            may_have_reached: true,
+        },
+    );
+    assert_eq!(
+        label_of(&model, &conversation, a),
+        LabelKey::NeedsAttentionMayHaveReachedChannel
+    );
+    assert_eq!(
+        label_of(&model, &conversation, b),
+        LabelKey::CancelledMayHaveReachedChannel
+    );
+    // The other statuses keep their labels on a channel post.
+    status(
+        &mut model,
+        1,
+        OutboundStatus::Cancelled {
+            may_have_reached: false,
+        },
+    );
+    assert_eq!(label_of(&model, &conversation, a), LabelKey::Cancelled);
+}
+
+#[test]
+fn a_direct_posts_may_have_reached_labels_still_name_the_peer() {
+    let p = peer();
+    let mut model = UiModel::new();
+    let a = pending(&mut model, &p, 1, 1);
+    let b = pending(&mut model, &p, 2, 2);
+    status(&mut model, 1, needs_attention_may_have_reached());
+    status(
+        &mut model,
+        2,
+        OutboundStatus::Cancelled {
+            may_have_reached: true,
+        },
+    );
+    assert_eq!(
+        label_of(&model, &key(&p), a),
+        LabelKey::NeedsAttentionMayHaveBeenReceived
+    );
+    assert_eq!(
+        label_of(&model, &key(&p), b),
+        LabelKey::CancelledMayHaveBeenReceived
+    );
+}
+
+#[test]
+fn a_cancel_snackbar_says_channel_only_for_a_channel_post() {
+    let mut model = UiModel::new();
+    channel_post(&mut model, "general", 1, 1);
+    status(
+        &mut model,
+        1,
+        OutboundStatus::Cancelled {
+            may_have_reached: true,
+        },
+    );
+    model.cancelled(row(1), true);
+    assert_eq!(
+        model.snackbar().expect("confirmed").confirms,
+        Confirmation::Cancelled {
+            may_have_reached: true,
+            channel: true,
+        }
+    );
+
+    let p = peer();
+    let mut direct = UiModel::new();
+    pending(&mut direct, &p, 1, 1);
+    status(
+        &mut direct,
+        1,
+        OutboundStatus::Cancelled {
+            may_have_reached: true,
+        },
+    );
+    direct.cancelled(row(1), true);
+    assert_eq!(
+        direct.snackbar().expect("confirmed").confirms,
+        Confirmation::Cancelled {
+            may_have_reached: true,
+            channel: false,
+        }
+    );
 }
