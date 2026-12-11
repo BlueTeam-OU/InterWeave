@@ -1190,7 +1190,12 @@ observable on the running build, on the desktop and on Android.
   asks them, and their shape is rust-ui-dev-02's. Its refusal reasons
   are §6's classes. Their lines and tokens are rust-ui-dev-02's to
   draft and this note's to place, as for the rename (rust-ui-dev-02's
-  U9): they come to this note when sent.
+  U9). They were sent (rust-ui-dev-02's REPLY 01a25e68), placed by
+  this note's REPLY 01a25e6a, with two changes: a leave left
+  unconfirmed no longer cites the person's word, and a finished leave
+  says how many of its posts may already have arrived. They are built
+  on PR #873, with `{p}` counting grapheme clusters from 1; the words
+  had their language-culture pass there (01a25f6e).
 - **`channels.desired`'s own refusal at the start.** It still closes
   the session as today. This note changes only stored joins. Whether a
   desired join should behave as §8 does is a change of what the product
