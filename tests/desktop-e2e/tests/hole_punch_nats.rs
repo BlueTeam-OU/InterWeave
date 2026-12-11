@@ -20,11 +20,14 @@
 //!   withholds every observation of a NAT's public address (ADR-0052),
 //!   so no punch reaches a NAT's public side at all
 //!   ([`on_a_documentation_core_no_punch_reaches_a_nats_public_address`]).
-//! - On a routable core, NATs that keep the source port: the punch is
-//!   aimed at the mapping each NAT holds for its peer's listener and
-//!   leaves from it, and each NAT resets the far end's SYN; the path
-//!   stays relayed and carries messages
-//!   ([`through_two_port_keeping_nats_the_punch_is_reset_and_the_relay_carries_on`]).
+//! - On a routable core, NATs that keep the source port and reset an
+//!   unsolicited SYN: the punch is aimed at the mapping each NAT holds
+//!   for its peer's listener and leaves from it, and it races. A SYN
+//!   that reaches the far NAT before that NAT's own punch has left is
+//!   reset; one that arrives after crosses. The path goes direct exactly
+//!   when a SYN-ACK crossed the NATs, else stays relayed, and messages
+//!   flow either way
+//!   ([`through_two_port_keeping_nats_that_reset_the_first_syn_decides_and_messages_flow`]).
 //! - The same NATs dropping that SYN silently instead (RFC 5382 REQ-4):
 //!   the simultaneous open completes and each session is told its peer
 //!   moved to direct by the punch
@@ -393,6 +396,27 @@ impl Pair {
             .any(|(p, _)| *p == PeerPath::Direct)
     }
 
+    /// Waits until both sessions were told a direct path: a punched
+    /// connection is the path only once it has held for the stability
+    /// interval, so this allows that and PATIENCE.
+    async fn until_both_told_direct(&mut self) {
+        let deadline = tokio::time::Instant::now() + STABILITY + PATIENCE;
+        let told = |p: &Self| {
+            [&p.a_told, &p.b_told]
+                .iter()
+                .all(|t| t.paths.iter().any(|(path, _)| *path == PeerPath::Direct))
+        };
+        while !told(self) {
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "a session was never told the path went direct\n{}",
+                self.logs()
+            );
+            self.drain().await;
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    }
+
     async fn stop(mut self) {
         drop((self.a_session, self.b_session));
         let a_stopped = self.a_daemon.terminate().await.success();
@@ -464,20 +488,30 @@ async fn on_a_documentation_core_no_punch_reaches_a_nats_public_address() {
 }
 
 const KEEPS_PORT: &str =
-    "through_two_port_keeping_nats_the_punch_is_reset_and_the_relay_carries_on";
+    "through_two_port_keeping_nats_that_reset_the_first_syn_decides_and_messages_flow";
 
 /// The NATs as the harness builds them (`masquerade`, the source port
 /// kept, an unsolicited SYN reset), on a routable core. Each end's
 /// punch leaves its NAT from its listen port, and each NAT receives the
-/// far end's SYN at the port of its own peer's listener -- aimed right
-/// -- and answers it with a reset of its own, no SYN-ACK coming back to
-/// either: the TCP simultaneous open dies at the first NAT it reaches.
-/// The attempt ends, the path stays relayed past the stability interval,
-/// and the circuit carries both ways. The reset is what ends it: the
-/// same NATs dropping the SYN instead are
+/// far end's SYN at the port of its own peer's listener -- aimed right.
+/// What it does with it is a race between the two SYNs. If a NAT's
+/// own punch has already left, it holds the mapping and lets the far
+/// SYN in; otherwise it answers that SYN with a reset of its own. Both
+/// outcomes happen on one host: most runs here are reset at both NATs
+/// and stay relayed, and some see one SYN-ACK cross and go direct (as
+/// CI's runner did at 637e2a67b). So the case asserts the outcome
+/// against the wire rather than picking one:
+/// - the path is told direct exactly when a SYN-ACK from the far NAT
+///   crossed;
+/// - when none did, both NATs reset the punch and the one circuit
+///   carries both ways;
+/// - when one did, each session is told Relayed then Direct by DCUtR,
+///   and messages flow over it.
+/// That a reset alone does not defeat the punch is what this shows. What
+/// a NAT that never resets does is
 /// [`through_two_port_keeping_nats_that_drop_an_unsolicited_syn_the_punch_holds`].
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn through_two_port_keeping_nats_the_punch_is_reset_and_the_relay_carries_on() {
+async fn through_two_port_keeping_nats_that_reset_the_first_syn_decides_and_messages_flow() {
     if !netns::in_nats(
         KEEPS_PORT,
         PublicSide::Routable,
@@ -490,24 +524,46 @@ async fn through_two_port_keeping_nats_the_punch_is_reset_and_the_relay_carries_
     pair.exchange(true, "a to b").await;
     pair.attempt_ended().await;
     pair.watch(STABILITY).await;
+    let crossed = either(|c| c.answered > 0);
+    if crossed {
+        pair.until_both_told_direct().await;
+    }
     let logs = pair.logs();
     assert!(
         both(|c| c.outbound > 0 && c.outbound == c.outbound_keeping_port),
         "a punch left a NAT from a port other than its peer's listener\n{logs}"
     );
     assert!(
-        both(|c| c.aimed > 0 && c.inbound >= c.aimed && c.resets > 0 && c.answered == 0),
-        "a NAT's mapping was not aimed at, or it did not reset the punch\n{logs}"
+        both(|c| c.aimed > 0 && c.inbound >= c.aimed),
+        "a NAT's mapping for its peer's listener was not aimed at\n{logs}"
     );
-    assert!(!pair.went_direct(), "the path went direct\n{logs}");
-    pair.exchange(false, "b to a").await;
-    pair.exchange(true, "a to b again").await;
-    assert_eq!(
-        pair.circuits(),
-        1,
-        "one circuit carried it all\n{}",
-        pair.logs()
-    );
+    if crossed {
+        let expected = vec![
+            (PeerPath::Relayed, "route_established".to_owned()),
+            (PeerPath::Direct, "dcutr".to_owned()),
+        ];
+        assert_eq!(pair.a_told.paths, expected, "A's paths\n{logs}");
+        assert_eq!(pair.b_told.paths, expected, "B's paths\n{logs}");
+        pair.exchange(false, "b to a, direct").await;
+        pair.exchange(true, "a to b, direct").await;
+    } else {
+        assert!(
+            !pair.went_direct(),
+            "the path went direct, yet no SYN-ACK crossed the NATs\n{logs}"
+        );
+        assert!(
+            both(|c| c.resets > 0),
+            "no SYN-ACK crossed, yet a NAT reset no punch\n{logs}"
+        );
+        pair.exchange(false, "b to a").await;
+        pair.exchange(true, "a to b again").await;
+        assert_eq!(
+            pair.circuits(),
+            1,
+            "one circuit carried it all\n{}",
+            pair.logs()
+        );
+    }
     pair.stop().await;
 }
 
@@ -521,10 +577,11 @@ const DROPS: &str = "through_two_port_keeping_nats_that_drop_an_unsolicited_syn_
 /// NAT to the other, no NAT resets anything, and once the punched
 /// connection has held for the stability interval each session is told
 /// its peer moved from relayed to direct by the punch, once, after the
-/// route was made relayed. Messages then flow both ways. This and
-/// [`through_two_port_keeping_nats_the_punch_is_reset_and_the_relay_carries_on`]
-/// are each other's control: the NAT's answer to an unsolicited SYN is
-/// the one thing between them.
+/// route was made relayed. Messages then flow both ways. The NAT's answer
+/// to an unsolicited SYN is the one thing between this and
+/// [`through_two_port_keeping_nats_that_reset_the_first_syn_decides_and_messages_flow`]:
+/// there a reset races the punch and wins most runs; here nothing
+/// resets it, and it holds in every run.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn through_two_port_keeping_nats_that_drop_an_unsolicited_syn_the_punch_holds() {
     if !netns::in_nats(
@@ -538,21 +595,7 @@ async fn through_two_port_keeping_nats_that_drop_an_unsolicited_syn_the_punch_ho
     let mut pair = Pair::start(PublicSide::Routable, None, None).await;
     pair.exchange(true, "a to b").await;
     pair.attempt_ended().await;
-    let deadline = tokio::time::Instant::now() + STABILITY + PATIENCE;
-    let told = |p: &Pair| {
-        [&p.a_told, &p.b_told]
-            .iter()
-            .all(|t| t.paths.iter().any(|(path, _)| *path == PeerPath::Direct))
-    };
-    while !told(&pair) {
-        assert!(
-            tokio::time::Instant::now() < deadline,
-            "a session was never told the path went direct\n{}",
-            pair.logs()
-        );
-        pair.drain().await;
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
+    pair.until_both_told_direct().await;
     let logs = pair.logs();
     assert!(
         both(|c| c.outbound_keeping_port > 0 && c.resets == 0),
