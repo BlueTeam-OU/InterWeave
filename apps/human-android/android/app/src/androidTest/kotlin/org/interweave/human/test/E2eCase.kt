@@ -142,9 +142,15 @@ class E2eCase : Instrumentation() {
     }
 
     /**
-     * [clipSet] undone: the kept clip put back and its file deleted; with
-     * none kept, the clip cleared only while it is still the one
-     * [clipSet] made (its label), so a later copy of the owner's stays.
+     * [clipSet] undone: the kept clip put back and its file deleted
+     * (`restored`). With none kept, the clip is cleared when it is still
+     * the one [clipSet] made, read by its label (`cleared`), or when the
+     * platform hides the clip's description from this process
+     * (`cleared-unseen`): there the clip cannot be told apart, so a copy
+     * the owner made since [clipSet] is cleared with it. A clip with
+     * another label is left (`left`). No test runs these branches off a
+     * phone; the host side reads the four answers
+     * (android-e2e counterparty.rs, `the_clip_rows_answers_are_read`).
      */
     private fun clipRestore(): JSONObject {
         val clipboard = targetContext.getSystemService(ClipboardManager::class.java)
@@ -163,7 +169,8 @@ class E2eCase : Instrumentation() {
         // Hidden from this process (Android 11's `am instrument` restarts
         // the app, which is then not in front, and has no --no-restart):
         // the clip [clipSet] made is cleared unseen, since what it
-        // replaced was not kept and only a copy made since would be lost.
+        // replaced was not kept; a copy the owner made since is lost
+        // with it.
         if (description == null) {
             clipboard.clearPrimaryClip()
             return out.put("done", "cleared-unseen")
