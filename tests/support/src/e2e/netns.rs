@@ -840,7 +840,22 @@ fn inside(network: &str, pivoted: &str, test: &str, deadline: Duration) -> bool 
          --- stderr ---\n{stderr}",
         output.status
     );
+    // What the inner copy reported of itself (`report`), passed up so the
+    // outer test's own output -- the one a runner shows -- carries it.
+    for line in stdout.lines().filter(|l| l.starts_with(REPORT)) {
+        println!("{line}");
+    }
     false
+}
+
+/// The prefix of a line the inner copy reports through [`report`].
+const REPORT: &str = "netns report: ";
+
+/// Says, from inside the namespaces, something a reader of the run should
+/// see though the test passed (which branch a case took, say): the outer
+/// copy prints every such line once the inner one has passed.
+pub fn report(line: &str) {
+    println!("{REPORT}{line}");
 }
 
 /// The package directory to mount, when one is named: at its own path

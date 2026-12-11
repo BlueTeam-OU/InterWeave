@@ -16,6 +16,17 @@
 //! NAT ([`netns::watch_punches`]): where the SYNs were aimed, the port
 //! they left from, what answered them.
 //!
+//! Each case on a routable core states its claim for a run in which both
+//! ends aimed a punch at the far NAT's public address, which the case
+//! reads on the wire once the first attempt has ended and reports in the
+//! run's output (`netns report:` lines). An end that begins its attempt
+//! before it has learned its own public address -- the relay's Identify
+//! tells it -- sends its peer private candidates alone; DCUtR's
+//! eligibility asks for no public candidate (DCUTR.md section 2), so that
+//! attempt is inside the contract: it fails, the peer cools down, and the
+//! case asserts that outcome instead (relayed, one circuit carrying both
+//! ways, no path direct).
+//!
 //! - On the harness's own core, a documentation range, the boundary
 //!   withholds every observation of a NAT's public address (ADR-0052),
 //!   so no punch reaches a NAT's public side at all
@@ -31,9 +42,10 @@
 //!   stays relayed; messages flow either way
 //!   ([`through_two_port_keeping_nats_that_reset_the_first_syn_decides_and_messages_flow`]).
 //! - The same NATs dropping that SYN silently instead (RFC 5382 REQ-4):
+//!   whenever both ends aimed a punch at the far NAT's public address,
 //!   the simultaneous open completes and each session is told its peer
 //!   moved to direct by the punch
-//!   ([`through_two_port_keeping_nats_that_drop_an_unsolicited_syn_the_punch_holds`]).
+//!   ([`through_two_port_keeping_nats_that_drop_an_unsolicited_syn_an_aimed_punch_holds`]).
 //! - NATs whose mapping depends on the destination: no punch leaves from
 //!   the port the far end was told, so each NAT resets the SYN aimed at
 //!   it, the attempt fails, and a new relayed
@@ -42,7 +54,10 @@
 //!   its control
 //!   [`through_two_destination_dependent_nats_a_short_cooldown_lets_the_next_circuit_punch`]).
 //!
-//! What these do NOT prove, by name: that a reset alone defeats a punch
+//! What these do NOT prove, by name: that a punch begun before an end
+//! learned its public address succeeds (it fails and the peer cools down
+//! for `retry_cooldown`, DCUTR.md section 3; whether eligibility should
+//! wait for a public candidate is open with architect-cto); that a reset alone defeats a punch
 //! through port-keeping NATs (it races; the destination-dependent case
 //! carries the reset claim); a punch through NATs that drop an
 //! unsolicited SYN and map by destination, or through a NAT of any kind
@@ -421,6 +436,47 @@ impl Pair {
         }
     }
 
+    /// Whether both ends aimed a punch at the far NAT's public address --
+    /// each NAT saw one at its peer's listener -- read once the first
+    /// attempt has ended, and reported with the case's name so a run that
+    /// passes still says which branch it took. An end that begins its
+    /// attempt before it has learned its own public address (from the
+    /// relay's Identify) sends its peer private candidates alone, and the
+    /// far NAT then sees no punch aimed at it; DCUtR's eligibility asks for
+    /// no public candidate (DCUTR.md section 2), so that is inside the
+    /// contract and the case takes [`Pair::startup_fallback`] instead.
+    fn both_aimed(&self, case: &str) -> bool {
+        let (a, b) = (netns::punches(Net::NatA), netns::punches(Net::NatB));
+        let met = a.aimed > 0 && b.aimed > 0;
+        netns::report(&format!(
+            "{case}: both ends aimed a punch at the far NAT's public address: {met} \
+             (NAT-A saw {}, NAT-B saw {})",
+            a.aimed, b.aimed
+        ));
+        met
+    }
+
+    /// The outcome of an attempt begun before an end knew its public
+    /// address: it fails, the path stays relayed past the stability
+    /// interval -- a direct path here would be a finding, so it fails the
+    /// case -- and the one circuit carries both ways.
+    async fn startup_fallback(&mut self) {
+        self.watch(STABILITY).await;
+        assert!(
+            !self.went_direct(),
+            "the path went direct, yet an end aimed no punch at the far NAT's public address\n{}",
+            self.logs()
+        );
+        self.exchange(false, "b to a").await;
+        self.exchange(true, "a to b again").await;
+        assert_eq!(
+            self.circuits(),
+            1,
+            "one circuit carried it all\n{}",
+            self.logs()
+        );
+    }
+
     async fn stop(mut self) {
         drop((self.a_session, self.b_session));
         let a_stopped = self.a_daemon.terminate().await.success();
@@ -527,7 +583,7 @@ const KEEPS_PORT: &str =
 /// So this case does not show that a reset defeats a punch through these
 /// NATs; the reset claim is the destination-dependent case's. What a NAT
 /// that never resets does is
-/// [`through_two_port_keeping_nats_that_drop_an_unsolicited_syn_the_punch_holds`].
+/// [`through_two_port_keeping_nats_that_drop_an_unsolicited_syn_an_aimed_punch_holds`].
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn through_two_port_keeping_nats_that_reset_the_first_syn_decides_and_messages_flow() {
     if !netns::in_nats(
@@ -541,6 +597,11 @@ async fn through_two_port_keeping_nats_that_reset_the_first_syn_decides_and_mess
     let mut pair = Pair::start(PublicSide::Routable, None, None).await;
     pair.exchange(true, "a to b").await;
     pair.attempt_ended().await;
+    if !pair.both_aimed(KEEPS_PORT) {
+        pair.startup_fallback().await;
+        pair.stop().await;
+        return;
+    }
     pair.watch(STABILITY).await;
     let crossed = either(|c| c.answered > 0);
     if crossed {
@@ -586,7 +647,8 @@ async fn through_two_port_keeping_nats_that_reset_the_first_syn_decides_and_mess
     pair.stop().await;
 }
 
-const DROPS: &str = "through_two_port_keeping_nats_that_drop_an_unsolicited_syn_the_punch_holds";
+const DROPS: &str =
+    "through_two_port_keeping_nats_that_drop_an_unsolicited_syn_an_aimed_punch_holds";
 
 /// The same port-keeping NATs, except that each drops an unsolicited SYN
 /// to its public address silently, as RFC 5382 REQ-4 asks of a NAT,
@@ -599,9 +661,10 @@ const DROPS: &str = "through_two_port_keeping_nats_that_drop_an_unsolicited_syn_
 /// route was made relayed. Messages then flow both ways. The NAT's answer
 /// to an unsolicited SYN is the one thing between this and
 /// [`through_two_port_keeping_nats_that_reset_the_first_syn_decides_and_messages_flow`]:
-/// there a reset races the punch; here nothing resets it, and it holds.
+/// there a reset races the punch; here nothing resets it, and whenever
+/// both ends aimed a punch at the far NAT's public address it holds.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn through_two_port_keeping_nats_that_drop_an_unsolicited_syn_the_punch_holds() {
+async fn through_two_port_keeping_nats_that_drop_an_unsolicited_syn_an_aimed_punch_holds() {
     if !netns::in_nats(
         DROPS,
         PublicSide::Routable,
@@ -613,6 +676,11 @@ async fn through_two_port_keeping_nats_that_drop_an_unsolicited_syn_the_punch_ho
     let mut pair = Pair::start(PublicSide::Routable, None, None).await;
     pair.exchange(true, "a to b").await;
     pair.attempt_ended().await;
+    if !pair.both_aimed(DROPS) {
+        pair.startup_fallback().await;
+        pair.stop().await;
+        return;
+    }
     pair.until_both_told_direct().await;
     let logs = pair.logs();
     assert!(
@@ -635,7 +703,8 @@ async fn through_two_port_keeping_nats_that_drop_an_unsolicited_syn_the_punch_ho
 }
 
 /// The destination-dependent case up to its second circuit: the first
-/// attempt fails, each end told the other's listen port on its NAT's
+/// attempt fails -- when both ends aimed a punch at the far NAT's public
+/// address ([`Pair::both_aimed`]; else [`Pair::startup_fallback`]), each end told the other's listen port on its NAT's
 /// public address (the observed address translated to the listener) while
 /// its own punch leaves from another port, so every SYN meets a NAT with
 /// no mapping for it and is reset; the first circuit outlives the attempt,
@@ -643,7 +712,7 @@ async fn through_two_port_keeping_nats_that_drop_an_unsolicited_syn_the_punch_ho
 /// new relayed connection started a punch, read on the wire, and checks
 /// that it carries both ways and that no daemon reported an attempt the
 /// wire did not see.
-async fn destination_dependent_second_circuit(cooldown: Option<&str>) -> (Pair, bool) {
+async fn destination_dependent_second_circuit(case: &str, cooldown: Option<&str>) -> (Pair, bool) {
     let mut pair = Pair::start(PublicSide::Routable, cooldown, Some(CIRCUIT)).await;
     pair.exchange(true, "a to b").await;
     pair.attempt_ended().await;
@@ -652,17 +721,21 @@ async fn destination_dependent_second_circuit(cooldown: Option<&str>) -> (Pair, 
         pair.relay.relay().seen_now().closed.is_empty(),
         "the first circuit closed before its attempt ended, which earns no cooldown\n{logs}"
     );
-    assert!(
-        both(|c| c.outbound > 0 && c.outbound_keeping_port == 0),
-        "no punch left, or one left from its peer's listen port\n{logs}"
-    );
-    assert!(
-        both(|c| c.aimed > 0 && c.resets > 0 && c.answered == 0),
-        "a punch was not aimed at the port the far end was told, not reset, or answered\n{logs}"
-    );
-    assert!(both(|c| c.inbound >= c.aimed), "{INBOUND_COUNTS}\n{logs}");
-    assert!(!pair.went_direct(), "the path went direct\n{logs}");
-    pair.exchange(false, "b to a").await;
+    if pair.both_aimed(case) {
+        assert!(
+            both(|c| c.outbound > 0 && c.outbound_keeping_port == 0),
+            "no punch left, or one left from its peer's listen port\n{logs}"
+        );
+        assert!(
+            both(|c| c.aimed > 0 && c.resets > 0 && c.answered == 0),
+            "a punch was not aimed at the port the far end was told, not reset, or answered\n{logs}"
+        );
+        assert!(both(|c| c.inbound >= c.aimed), "{INBOUND_COUNTS}\n{logs}");
+        assert!(!pair.went_direct(), "the path went direct\n{logs}");
+        pair.exchange(false, "b to a").await;
+    } else {
+        pair.startup_fallback().await;
+    }
 
     // The first circuit ends at the relay's limit; A's next send opens
     // the second.
@@ -720,7 +793,7 @@ async fn through_two_destination_dependent_nats_the_punch_fails_and_the_peer_coo
     ) {
         return;
     }
-    let (pair, punched_again) = destination_dependent_second_circuit(None).await;
+    let (pair, punched_again) = destination_dependent_second_circuit(DEPENDS, None).await;
     assert!(
         !punched_again,
         "a new relayed connection inside the cooldown punched\n{}",
@@ -748,7 +821,8 @@ async fn through_two_destination_dependent_nats_a_short_cooldown_lets_the_next_c
     ) {
         return;
     }
-    let (pair, punched_again) = destination_dependent_second_circuit(Some("30s")).await;
+    let (pair, punched_again) =
+        destination_dependent_second_circuit(SHORT_COOLDOWN, Some("30s")).await;
     assert!(
         punched_again,
         "a new relayed connection after a 30 s cooldown did not punch\n{}",
