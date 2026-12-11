@@ -724,10 +724,6 @@ async fn wait_for_kad_refusal(runtime: &mut SwarmRuntime, denial: DialDenial, be
 /// The control: once t1 is gone, the very same walk reaches t2, so the
 /// refusal was the ceiling and nothing about t2.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[expect(
-    clippy::too_many_lines,
-    reason = "one scenario over real sockets; its length is its steps"
-)]
 async fn a_walks_established_dial_holds_its_connection_slot_until_it_closes() {
     let ip = interweave_test_support::net::require_private_interface_v4();
     let network = "kad-ceiling";
