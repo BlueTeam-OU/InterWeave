@@ -213,9 +213,12 @@ impl Pair {
 
     fn logs(&self) -> String {
         format!(
-            "A:\n{}\nB:\n{}\nthe relay: {:?}\nNAT-A: {:?}\nNAT-B: {:?}",
+            "A:\n{}\nB:\n{}\nA was told the paths {:?}\nB was told the paths {:?}\n\
+             the relay: {:?}\nNAT-A: {:?}\nNAT-B: {:?}",
             self.a_daemon.log(),
             self.b_daemon.log(),
+            self.a_told.paths,
+            self.b_told.paths,
             self.relay.relay().seen_now(),
             netns::punches(Net::NatA),
             netns::punches(Net::NatB),
@@ -311,12 +314,16 @@ impl Pair {
     /// sample (`ServerState` is coalesced, a newer one replacing one not
     /// yet read), and a first attempt lasts seconds -- its SYNs to the
     /// private listen addresses wait out their timeouts -- so it is seen;
-    /// one that is not fails the case here rather than passing it.
+    /// one that is not fails the case here rather than passing it. A path
+    /// that moved to direct is an attempt begun and ended too: a punch
+    /// that lands at once is over before either count is read.
     async fn attempt_ended(&mut self) {
         let deadline = tokio::time::Instant::now() + HORIZON + PATIENCE;
         loop {
             self.drain().await;
-            let begun = self.a_told.punched_since_mark || self.b_told.punched_since_mark;
+            let begun = self.a_told.punched_since_mark
+                || self.b_told.punched_since_mark
+                || self.went_direct();
             if begun && self.a_told.inflight == 0 && self.b_told.inflight == 0 {
                 return;
             }
