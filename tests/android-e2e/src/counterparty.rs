@@ -474,6 +474,263 @@ pub fn accept_hosts_card(
     Ok(handle)
 }
 
+/// `body` run with a panic caught: the panic as `Err`, once the unwind
+/// has ended, so that what a failing case made can be removed with the
+/// phone's steps (which may fail, and panic, in their turn) before the
+/// case's own panic is resumed (`std::panic::resume_unwind`).
+///
+/// A clean-up in a `Drop` would run while the thread panics, where a
+/// second panic aborts the process; and a case's steps await the host,
+/// so the body is a future, caught at each poll.
+///
+/// # Errors
+/// The body's panic, as `catch_unwind` hands it.
+pub async fn caught<F: std::future::Future>(body: F) -> std::thread::Result<F::Output> {
+    let mut body = std::pin::pin!(body);
+    std::future::poll_fn(|cx| {
+        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| body.as_mut().poll(cx))) {
+            Ok(std::task::Poll::Ready(out)) => std::task::Poll::Ready(Ok(out)),
+            Ok(std::task::Poll::Pending) => std::task::Poll::Pending,
+            Err(panic) => std::task::Poll::Ready(Err(panic)),
+        }
+    })
+    .await
+}
+
+/// What the host's steps made under one identity, by its held place,
+/// each by its handle once the case has it; `None` once removed, or
+/// before it is made.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct Under {
+    /// The identity's held place (0 is the first identity).
+    pub row: usize,
+    /// The host's conversation on Chats.
+    pub chat: Option<String>,
+    /// The host's contact on Contacts.
+    pub contact: Option<String>,
+    /// The host's row on Trust.
+    pub trust: Option<String>,
+}
+
+/// One removal a case still owes the phone.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Owed {
+    /// The host's conversation under the identity at `row`, hidden.
+    Chat {
+        /// The identity's held place.
+        row: usize,
+        /// The row's handle.
+        handle: String,
+    },
+    /// The host's contact under the identity at `row`, deleted.
+    Contact {
+        /// The identity's held place.
+        row: usize,
+        /// The row's handle.
+        handle: String,
+    },
+    /// The host's trust under the identity at `row`, taken back.
+    Trust {
+        /// The identity's held place.
+        row: usize,
+        /// The row's handle.
+        handle: String,
+    },
+    /// The host's Peers row, which is the profile's, removed.
+    Peer {
+        /// The row's handle.
+        handle: String,
+    },
+}
+
+/// What a counterparty case made on the person's phone, each thing
+/// recorded the moment the case has its handle and struck the moment
+/// the case removed it: what a failing case's clean-up
+/// ([`Made::clean_up`]) still removes. A row is acted on by the handle
+/// recorded for it, so a row the case did not record is not in
+/// [`Made::owed`] (`what_is_owed_is_what_was_recorded_and_not_struck`).
+#[derive(Debug, Default)]
+pub struct Made {
+    under: Vec<Under>,
+    peer: Option<String>,
+}
+
+impl Made {
+    /// The record for the identity at `row`, made empty if there is none.
+    pub fn under(&mut self, row: usize) -> &mut Under {
+        let at = self
+            .under
+            .iter()
+            .position(|u| u.row == row)
+            .unwrap_or_else(|| {
+                self.under.push(Under {
+                    row,
+                    ..Under::default()
+                });
+                self.under.len() - 1
+            });
+        &mut self.under[at]
+    }
+
+    /// The record for the identity at `row`, if any.
+    #[must_use]
+    pub fn get(&self, row: usize) -> Option<&Under> {
+        self.under.iter().find(|u| u.row == row)
+    }
+
+    /// The host's Peers row, by handle, recorded.
+    pub fn set_peer(&mut self, handle: String) {
+        self.peer = Some(handle);
+    }
+
+    /// The removals still owed, in the order a clean-up makes them: under
+    /// each identity, in the order recorded, its conversation, contact
+    /// and trust; the Peers row last.
+    #[must_use]
+    pub fn owed(&self) -> Vec<Owed> {
+        let mut owed = Vec::new();
+        for u in &self.under {
+            let row = u.row;
+            if let Some(handle) = u.chat.clone() {
+                owed.push(Owed::Chat { row, handle });
+            }
+            if let Some(handle) = u.contact.clone() {
+                owed.push(Owed::Contact { row, handle });
+            }
+            if let Some(handle) = u.trust.clone() {
+                owed.push(Owed::Trust { row, handle });
+            }
+        }
+        if let Some(handle) = self.peer.clone() {
+            owed.push(Owed::Peer { handle });
+        }
+        owed
+    }
+
+    /// `owed` removed: no longer owed.
+    pub fn strike(&mut self, owed: &Owed) {
+        match owed {
+            Owed::Chat { row, .. } => self.under(*row).chat = None,
+            Owed::Contact { row, .. } => self.under(*row).contact = None,
+            Owed::Trust { row, .. } => self.under(*row).trust = None,
+            Owed::Peer { .. } => self.peer = None,
+        }
+    }
+
+    /// `owed` removed on the phone ([`Owed::remove`]) and struck; `Err`
+    /// leaves it owed.
+    ///
+    /// # Errors
+    /// The removal's own failure.
+    pub fn remove(
+        &mut self,
+        s: &mut Screens,
+        owed: &Owed,
+        patience: Duration,
+    ) -> Result<(), String> {
+        owed.remove(s, patience)?;
+        self.strike(owed);
+        Ok(())
+    }
+
+    /// After a failure: every removal still owed tried in turn, a failed
+    /// one not stopping the next, and each outcome printed -- what was
+    /// removed, and what was not, with why.
+    pub fn clean_up(&mut self, s: &mut Screens, patience: Duration) {
+        let owed = self.owed();
+        if owed.is_empty() {
+            println!("clean-up after the failure: nothing the case made is left");
+        }
+        for o in owed {
+            match self.remove(s, &o, patience) {
+                Ok(()) => println!("clean-up after the failure: {o:?} removed"),
+                Err(e) => println!("clean-up after the failure: {o:?} NOT removed: {e}"),
+            }
+        }
+    }
+}
+
+impl Owed {
+    /// The removal made on the phone: from any page, Chats reached by
+    /// Back; the identity it is under put in front; the row pressed by
+    /// its handle; and Chats again at the end.
+    ///
+    /// # Errors
+    /// A step that did not pass, named.
+    pub fn remove(&self, s: &mut Screens, patience: Duration) -> Result<(), String> {
+        to_chats(s, patience)?;
+        match self {
+            Self::Chat { row, handle } => {
+                in_front(s, *row, patience)?;
+                ok(&s.press_control(
+                    &format!("conversation:{handle}"),
+                    &["page=conversation"],
+                    patience,
+                ))?;
+                ok(&s.hide_conversation(patience))
+            }
+            Self::Contact { row, handle } => {
+                in_front(s, *row, patience)?;
+                ok(&s.open_contacts(patience))?;
+                ok(&s.press_control(&format!("contact:{handle}"), &[], patience))?;
+                ok(&s.delete_contact(patience))?;
+                // The app stays on Contacts after a delete, so the
+                // handle leaving the list is what says it is gone.
+                ok(&s.wait_gone("contact:", handle, patience))?;
+                ok(&s.back_to_conversations(patience))
+            }
+            Self::Trust { row, handle } => {
+                in_front(s, *row, patience)?;
+                ok(&s.open_trust(patience))?;
+                ok(&s.remove_trust_row(handle, patience))?;
+                ok(&s.back_to_conversations(patience))
+            }
+            Self::Peer { handle } => {
+                ok(&s.open_peers(patience))?;
+                ok(&s.remove_peer_row(handle, patience))?;
+                ok(&s.back_to_conversations(patience))
+            }
+        }
+    }
+}
+
+/// Chats reached from wherever a case stopped: Back until the trace's
+/// last page is the conversation list, at most four times (a dialog, a
+/// contact's page and Contacts each take one).
+///
+/// # Errors
+/// Chats not reached.
+pub fn to_chats(s: &mut Screens, patience: Duration) -> Result<(), String> {
+    for _ in 0..4 {
+        if s.page() == Some("conversations") {
+            return Ok(());
+        }
+        // A Back that lands elsewhere than Chats is no failure here: the
+        // next turn reads where it landed.
+        let _ = s.back_to_conversations(patience);
+    }
+    if s.page() == Some("conversations") {
+        Ok(())
+    } else {
+        Err(format!("Chats not reached by four Backs: {:?}", s.page()))
+    }
+}
+
+fn in_front(s: &mut Screens, row: usize, patience: Duration) -> Result<(), String> {
+    if s.identity_in_front() == Some(row) {
+        return Ok(());
+    }
+    ok(&s.switch_to(row, patience))
+}
+
+fn ok(step: &Step) -> Result<(), String> {
+    if step_passed(step) {
+        Ok(())
+    } else {
+        Err(format!("{step:?}"))
+    }
+}
+
 /// The host: a daemon with its `human` endpoint leased by a session that
 /// keeps what arrives, and an admin connection.
 pub struct Host {
@@ -823,6 +1080,86 @@ mod tests {
             "INSTRUMENTATION_STATUS: interweave.result=pass\nINSTRUMENTATION_STATUS: interweave.done=gone\n",
         );
         assert!(clip_done(&odd).is_err());
+    }
+
+    /// What is owed is what was recorded and not yet struck, in the
+    /// clean-up's order (under each identity its conversation, contact
+    /// and trust, the Peers row last), and a row never recorded is never
+    /// in it. Mutation: `strike` leaving the record -- the second assert
+    /// fails; `owed` putting the Peers row first -- the first fails.
+    #[test]
+    fn what_is_owed_is_what_was_recorded_and_not_struck() {
+        let h = |s: &str| s.to_owned();
+        let mut made = Made::default();
+        assert!(made.owed().is_empty(), "nothing made, nothing owed");
+        made.under(1).chat = Some(h("7"));
+        made.under(1).contact = Some(h("2"));
+        made.set_peer(h("4"));
+        made.under(0).trust = Some(h("9"));
+        made.under(1).trust = Some(h("3"));
+        assert_eq!(
+            made.owed(),
+            [
+                Owed::Chat {
+                    row: 1,
+                    handle: h("7")
+                },
+                Owed::Contact {
+                    row: 1,
+                    handle: h("2")
+                },
+                Owed::Trust {
+                    row: 1,
+                    handle: h("3")
+                },
+                Owed::Trust {
+                    row: 0,
+                    handle: h("9")
+                },
+                Owed::Peer { handle: h("4") },
+            ]
+        );
+        made.strike(&Owed::Chat {
+            row: 1,
+            handle: h("7"),
+        });
+        made.strike(&Owed::Peer { handle: h("4") });
+        assert_eq!(
+            made.owed(),
+            [
+                Owed::Contact {
+                    row: 1,
+                    handle: h("2")
+                },
+                Owed::Trust {
+                    row: 1,
+                    handle: h("3")
+                },
+                Owed::Trust {
+                    row: 0,
+                    handle: h("9")
+                },
+            ]
+        );
+        assert_eq!(made.get(1).and_then(|u| u.chat.clone()), None);
+        assert_eq!(made.get(2), None, "no record for a row never acted under");
+    }
+
+    /// A body that panics after an await is caught as `Err` once its
+    /// unwind ended, and one that ends is `Ok` with its output: what lets
+    /// a failing case's clean-up run before its panic is resumed.
+    /// Mutation: `caught` polling without `catch_unwind` -- the test
+    /// itself panics.
+    #[tokio::test]
+    async fn a_panic_in_the_body_is_caught_after_an_await() {
+        let failed = caught(async {
+            tokio::task::yield_now().await;
+            panic!("the case failed");
+        })
+        .await;
+        let panic = failed.expect_err("the panic caught");
+        assert_eq!(panic.downcast_ref::<&str>(), Some(&"the case failed"));
+        assert_eq!(caught(async { 7 }).await.ok(), Some(7));
     }
 
     #[test]

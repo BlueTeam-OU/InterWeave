@@ -889,6 +889,20 @@ impl Screens {
         }
     }
 
+    /// [`Self::until_gone`] as a step: the page's `prefix` controls read
+    /// until `handle` is not among them, for a removal whose own step
+    /// does not wait for it (a contact's delete, which stays on Contacts).
+    pub fn wait_gone(&mut self, prefix: &str, handle: &str, patience: Duration) -> Step {
+        let gone = self.until_gone(prefix, handle, patience);
+        self.answer("wait_gone", gone)
+    }
+
+    /// The page the trace last named (`page=<kind>`), `None` before any.
+    #[must_use]
+    pub fn page(&self) -> Option<&str> {
+        last_of(&self.seen, "page=")
+    }
+
     /// On Trust (Settings) of the identity in front, the row `handle`'s
     /// Remove (`remove:<handle>`), the dialog's first focus Do not change
     /// (`trust-cancel`), its confirm (`trust-confirm`), and the row gone

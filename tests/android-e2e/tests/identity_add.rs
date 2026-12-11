@@ -44,8 +44,8 @@ use interweave_android_e2e_cases::keys;
 use interweave_android_e2e_tests::Device as _;
 use interweave_android_e2e_tests::adb::{self, AdbDevice, PACKAGE};
 use interweave_android_e2e_tests::counterparty::{
-    Host, HostAdd, OwnersClip, accept_hosts_card, add_host_on_phone, host_address,
-    keeps_app_running, phone_sdk,
+    Host, HostAdd, Made, Owed, OwnersClip, accept_hosts_card, add_host_on_phone, caught,
+    host_address, keeps_app_running, phone_sdk,
 };
 use interweave_android_e2e_tests::platform;
 use interweave_android_e2e_tests::screen::{Screens, Step, the_one_new};
@@ -317,11 +317,12 @@ async fn the_switch_to_the_added_identity_and_back_is_taken_on_every_acting_scre
     // acts on these handles only. The first identity (row 0) is the
     // owner's own: its first conversation and contact are theirs, so no
     // step here opens, accepts in, hides or deletes "the first row".
-    let mut made: Vec<Made> = Vec::new();
-    // Peers are profile-level, one per address: the host's add is made
-    // once, under row 1, and the Peers rows before it say which row it
-    // made.
-    let mut peers_before = BTreeSet::new();
+    // Every handle is recorded in `made` the moment the case has it, and
+    // struck as the case removes it: what a failing case still removes
+    // (`Made::clean_up`, after the body below).
+    let mut made = Made::default();
+    // What each identity held before the host's steps, by row.
+    let mut befores: Vec<(usize, Reads)> = Vec::new();
     // The ids by row: the configured identity is row 0, the added one
     // row 1 (one added identity is assumed, as `switch_to(1)` does).
     let first_id = EndpointId::parse_derived(
@@ -334,190 +335,193 @@ async fn the_switch_to_the_added_identity_and_back_is_taken_on_every_acting_scre
     let added_id =
         EndpointId::parse_derived(held.added.iter().next().expect("an added identity").clone())
             .expect("the added identity's id is derived");
-    for row in [1, 0] {
-        passed(&s.switch_to(row, PATIENCE), &s);
-        let (before, trust_before) = reads_and_trust(&mut s);
-        // The run record carries both reads (the owner's word's condition).
-        println!("READS row {row} before: {before:?}");
-        passed(&s.open_peers(PATIENCE), &s);
-        if row == 1 {
-            peers_before = handles(&mut s, "row-menu:");
-        }
-        // Under row 1 the address is new; under row 0 the profile holds
-        // it already and the add answers `unchanged`, the trust step
-        // still drawn (trust is per identity).
-        let expect = if row == 1 {
-            HostAdd::New
-        } else {
-            HostAdd::AlreadyHeld
-        };
-        add_host_on_phone(&mut s, &clip, expect);
-        // The host's trust row under this identity, by difference on
-        // Trust while the same identity is still in front: within one
-        // launch a handle stands for one peer and is not given again, so
-        // the one new handle is the host's. Left on Trust, whose Back
-        // `accept_hosts_card` takes to Chats.
-        passed(&s.back_to_conversations(PATIENCE), &s);
-        passed(&s.open_trust(PATIENCE), &s);
-        let trust = the_one_new(
-            "the host's trust row",
-            &trust_before,
-            &handles(&mut s, "remove:"),
-        )
-        .unwrap_or_else(|e| panic!("row {row}: {e}"));
-        host.dial_the_phone(&phone).await;
-        // The host becomes this identity's contact by its own card,
-        // sent to this identity's endpoint and accepted in front of it.
-        let id = if row == 0 {
-            first_id.clone()
-        } else {
-            added_id.clone()
-        };
-        host.send_card(&phone, &id, "host").await;
-        // By handle: the card's conversation is the one Chats row this
-        // identity did not hold before.
-        let chat = accept_hosts_card(&mut s, &before.chats, PATIENCE)
-            .unwrap_or_else(|e| panic!("the host's card under row {row}: {e}\n{:#?}", s.trace()));
-        passed(&s.back_to_conversations(PATIENCE), &s);
-        passed(&s.open_contacts(PATIENCE), &s);
-        let contacts = handles(&mut s, "contact:");
-        let contact = the_one_new("the host's contact", &before.contacts, &contacts)
+    let ran = caught(async {
+        for row in [1, 0] {
+            passed(&s.switch_to(row, PATIENCE), &s);
+            let (before, trust_before) = reads_and_trust(&mut s);
+            // The run record carries both reads (the owner's word's condition).
+            println!("READS row {row} before: {before:?}");
+            befores.push((row, before.clone()));
+            passed(&s.open_peers(PATIENCE), &s);
+            // Peers are profile-level, one per address: the host's add
+            // is new under row 1 and makes the one Peers row; under row
+            // 0 the profile holds it already and the add answers
+            // `unchanged`, the trust step still drawn (trust is per
+            // identity).
+            let peers_before = handles(&mut s, "row-menu:");
+            let expect = if row == 1 {
+                HostAdd::New
+            } else {
+                HostAdd::AlreadyHeld
+            };
+            add_host_on_phone(&mut s, &clip, expect);
+            passed(&s.back_to_conversations(PATIENCE), &s);
+            if row == 1 {
+                passed(&s.open_peers(PATIENCE), &s);
+                let peer = the_one_new(
+                    "the host's Peers row",
+                    &peers_before,
+                    &handles(&mut s, "row-menu:"),
+                )
+                .unwrap_or_else(|e| panic!("{e}"));
+                made.set_peer(peer);
+                passed(&s.back_to_conversations(PATIENCE), &s);
+            }
+            // The host's trust row under this identity, by difference on
+            // Trust while the same identity is still in front: within one
+            // launch a handle stands for one peer and is not given again,
+            // so the one new handle is the host's. Left on Trust, whose
+            // Back `accept_hosts_card` takes to Chats.
+            passed(&s.open_trust(PATIENCE), &s);
+            let trust = the_one_new(
+                "the host's trust row",
+                &trust_before,
+                &handles(&mut s, "remove:"),
+            )
             .unwrap_or_else(|e| panic!("row {row}: {e}"));
-        passed(&s.back_to_conversations(PATIENCE), &s);
-        passed(&s.start_conversation_with_contact(&contact, PATIENCE), &s);
-        passed(&s.back_to_conversations(PATIENCE), &s);
-        // The host's direct conversation is the card's: a second new row
-        // would be one the cleanup below does not know.
-        let chats = handles(&mut s, "conversation:");
-        let only = the_one_new("Chats after the contact's start", &before.chats, &chats)
-            .unwrap_or_else(|e| panic!("row {row}: {e} (the card's was {chat})"));
-        assert_eq!(only, chat, "row {row}: the start made another conversation");
-        made.push(Made {
-            row,
-            before,
-            chat,
-            contact,
-            trust,
-        });
-    }
-    assert_eq!(
-        s.identity_in_front(),
-        Some(0),
-        "the loop starts with the first identity in front, a conversation under each"
-    );
-    for (row, who) in [(1, "the added identity"), (0, "the first identity")] {
-        passed(&s.switch_to(row, PATIENCE), &s);
+            made.under(row).trust = Some(trust);
+            host.dial_the_phone(&phone).await;
+            // The host becomes this identity's contact by its own card,
+            // sent to this identity's endpoint and accepted in front of it.
+            let id = if row == 0 {
+                first_id.clone()
+            } else {
+                added_id.clone()
+            };
+            host.send_card(&phone, &id, "host").await;
+            // By handle: the card's conversation is the one Chats row this
+            // identity did not hold before.
+            let chat = accept_hosts_card(&mut s, &before.chats, PATIENCE).unwrap_or_else(|e| {
+                panic!("the host's card under row {row}: {e}\n{:#?}", s.trace())
+            });
+            made.under(row).chat = Some(chat.clone());
+            passed(&s.back_to_conversations(PATIENCE), &s);
+            passed(&s.open_contacts(PATIENCE), &s);
+            let contacts = handles(&mut s, "contact:");
+            let contact = the_one_new("the host's contact", &before.contacts, &contacts)
+                .unwrap_or_else(|e| panic!("row {row}: {e}"));
+            made.under(row).contact = Some(contact.clone());
+            passed(&s.back_to_conversations(PATIENCE), &s);
+            passed(&s.start_conversation_with_contact(&contact, PATIENCE), &s);
+            passed(&s.back_to_conversations(PATIENCE), &s);
+            // The host's direct conversation is the card's: a second new row
+            // would be one the cleanup below does not know.
+            let chats = handles(&mut s, "conversation:");
+            let only = the_one_new("Chats after the contact's start", &before.chats, &chats)
+                .unwrap_or_else(|e| panic!("row {row}: {e} (the card's was {chat})"));
+            assert_eq!(only, chat, "row {row}: the start made another conversation");
+        }
         assert_eq!(
             s.identity_in_front(),
-            Some(row),
-            "{who}: the front after the switch"
+            Some(0),
+            "the loop starts with the first identity in front, a conversation under each"
         );
-        passed(&s.open_peers(PATIENCE), &s);
-        passed(&s.back_to_conversations(PATIENCE), &s);
-        passed(&s.open_trust(PATIENCE), &s);
-        passed(&s.back_to_conversations(PATIENCE), &s);
-        passed(&s.open_identities_page(PATIENCE), &s);
-        passed(&s.back_to_conversations(PATIENCE), &s);
-        // The conversation screen, opened as the HOST's conversation of
-        // this row by its handle: Chats' first row may be the owner's.
-        let chat = &made
-            .iter()
-            .find(|m| m.row == row)
-            .expect("a conversation was made under every row")
-            .chat;
-        passed(
-            &s.press_control(
-                &format!("conversation:{chat}"),
-                &["page=conversation"],
-                PATIENCE,
-            ),
-            &s,
-        );
-        passed(&s.back_to_conversations(PATIENCE), &s);
+        for (row, who) in [(1, "the added identity"), (0, "the first identity")] {
+            passed(&s.switch_to(row, PATIENCE), &s);
+            assert_eq!(
+                s.identity_in_front(),
+                Some(row),
+                "{who}: the front after the switch"
+            );
+            passed(&s.open_peers(PATIENCE), &s);
+            passed(&s.back_to_conversations(PATIENCE), &s);
+            passed(&s.open_trust(PATIENCE), &s);
+            passed(&s.back_to_conversations(PATIENCE), &s);
+            passed(&s.open_identities_page(PATIENCE), &s);
+            passed(&s.back_to_conversations(PATIENCE), &s);
+            // The conversation screen, opened as the HOST's conversation of
+            // this row by its handle: Chats' first row may be the owner's.
+            let chat = made
+                .get(row)
+                .and_then(|u| u.chat.clone())
+                .expect("a conversation was made under every row");
+            passed(
+                &s.press_control(
+                    &format!("conversation:{chat}"),
+                    &["page=conversation"],
+                    PATIENCE,
+                ),
+                &s,
+            );
+            passed(&s.back_to_conversations(PATIENCE), &s);
+            assert_eq!(
+                s.identity_in_front(),
+                Some(row),
+                "{who}: an acting screen moved the front: {:#?}",
+                s.trace()
+            );
+        }
         assert_eq!(
-            s.identity_in_front(),
-            Some(row),
-            "{who}: an acting screen moved the front: {:#?}",
+            fronts(s.trace()),
+            [0, 1, 0, 1, 0],
+            "the attach, the two switches that put a conversation under each identity, the switch and the switch back, and no other change of the front: {:#?}",
             s.trace()
         );
-    }
-    assert_eq!(
-        fronts(s.trace()),
-        [0, 1, 0, 1, 0],
-        "the attach, the two switches that put a conversation under each identity, the switch and the switch back, and no other change of the front: {:#?}",
-        s.trace()
-    );
-    for problem in ["a command failed", "a command found no running"] {
-        assert!(
-            !s.app_log().iter().any(|l| l.contains(problem)),
-            "the app said {problem:?}: {:#?}",
-            s.app_log()
-        );
-    }
+        for problem in ["a command failed", "a command found no running"] {
+            assert!(
+                !s.app_log().iter().any(|l| l.contains(problem)),
+                "the app said {problem:?}: {:#?}",
+                s.app_log()
+            );
+        }
 
-    // The host's conversation, contact and trust removed under each
-    // identity, each by the handle the case made (never a first row), so
-    // the phone is as it was found.
-    for m in &made {
-        passed(&s.switch_to(m.row, PATIENCE), &s);
-        passed(
-            &s.press_control(
-                &format!("conversation:{}", m.chat),
-                &["page=conversation"],
-                PATIENCE,
-            ),
-            &s,
-        );
-        passed(&s.hide_conversation(PATIENCE), &s);
-        passed(&s.open_contacts(PATIENCE), &s);
-        passed(
-            &s.press_control(&format!("contact:{}", m.contact), &[], PATIENCE),
-            &s,
-        );
-        passed(&s.delete_contact(PATIENCE), &s);
-        // The app stays on Contacts after a delete, so its handle
-        // leaving the list is what says it is gone.
-        until("the host's contact gone from Contacts", || {
-            !handles(&mut s, "contact:").contains(&m.contact)
-        });
-        passed(&s.back_to_conversations(PATIENCE), &s);
-        // The host's trust under this identity, which the Peers row's
-        // removal below does not take back (it removes an address).
-        passed(&s.open_trust(PATIENCE), &s);
-        passed(&s.remove_trust_row(&m.trust, PATIENCE), &s);
-        passed(&s.back_to_conversations(PATIENCE), &s);
-        let after = reads(&mut s);
-        assert_eq!(after.chats, m.before.chats, "row {}: Chats rows", m.row);
+        // The host's conversation, contact and trust removed under each
+        // identity, each by the handle the case recorded (never a first
+        // row), and the identity's rows read as they were found; then the
+        // Peers row, once.
+        for (row, before) in &befores {
+            let owed: Vec<Owed> = made
+                .owed()
+                .into_iter()
+                .filter(|o| owed_under(o) == Some(*row))
+                .collect();
+            for o in owed {
+                made.remove(&mut s, &o, PATIENCE)
+                    .unwrap_or_else(|e| panic!("removing {o:?}: {e}\n{:#?}", s.trace()));
+            }
+            let after = reads(&mut s);
+            assert_eq!(after.chats, before.chats, "row {row}: Chats rows");
+            assert_eq!(after.contacts, before.contacts, "row {row}: Contacts rows");
+            assert_eq!(after.trusted, before.trusted, "row {row}: Trust rows");
+        }
+        for o in made.owed() {
+            made.remove(&mut s, &o, PATIENCE)
+                .unwrap_or_else(|e| panic!("removing {o:?}: {e}\n{:#?}", s.trace()));
+        }
+        // The first identity, in front, reads as it did before the case:
+        // Chats rows, contacts and trust.
+        let first = befores
+            .iter()
+            .find(|(row, _)| *row == 0)
+            .map(|(_, b)| b.clone())
+            .expect("row 0 was read");
         assert_eq!(
-            after.contacts, m.before.contacts,
-            "row {}: Contacts rows",
-            m.row
+            s.identity_in_front(),
+            Some(0),
+            "the cleanup ends on the first identity"
         );
-        assert_eq!(after.trusted, m.before.trusted, "row {}: Trust rows", m.row);
+        let after = reads(&mut s);
+        println!("READS row 0 after: {after:?}");
+        assert_eq!(
+            after, first,
+            "the first identity's Chats rows, contacts or trust changed"
+        );
+    })
+    .await;
+    if let Err(panic) = ran {
+        println!("the case failed: removing what it made and did not remove");
+        made.clean_up(&mut s, PATIENCE);
+        std::panic::resume_unwind(panic);
     }
-    // The host's peer, once: one row of the profile, the one the add
-    // under row 1 made.
-    passed(&s.open_peers(PATIENCE), &s);
-    let rows = handles(&mut s, "row-menu:");
-    let added =
-        the_one_new("the host's Peers row", &peers_before, &rows).unwrap_or_else(|e| panic!("{e}"));
-    passed(&s.remove_peer_row(&added, PATIENCE), &s);
-    passed(&s.back_to_conversations(PATIENCE), &s);
-    // The first identity, in front, reads as it did before the case:
-    // Chats rows, contacts and trust.
-    let first = made.iter().find(|m| m.row == 0).expect("row 0 was made");
-    assert_eq!(
-        s.identity_in_front(),
-        Some(0),
-        "the cleanup ends on the first identity"
-    );
-    let after = reads(&mut s);
-    println!("READS row 0 after: {after:?}");
-    assert_eq!(
-        after, first.before,
-        "the first identity's Chats rows, contacts or trust changed"
-    );
     host.stop().await;
+}
+
+/// The identity a removal is under, `None` for the profile's Peers row.
+const fn owed_under(owed: &Owed) -> Option<usize> {
+    match owed {
+        Owed::Chat { row, .. } | Owed::Contact { row, .. } | Owed::Trust { row, .. } => Some(*row),
+        Owed::Peer { .. } => None,
+    }
 }
 
 /// What an identity held on Chats, Contacts and the Trust page.
@@ -526,16 +530,6 @@ struct Reads {
     chats: BTreeSet<String>,
     contacts: BTreeSet<String>,
     trusted: usize,
-}
-
-/// What the case made under one identity, by handle.
-struct Made {
-    row: usize,
-    before: Reads,
-    chat: String,
-    contact: String,
-    /// The host's row on Trust.
-    trust: String,
 }
 
 /// From Chats, the identity in front's rows read, Chats again at the end.
