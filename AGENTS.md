@@ -455,7 +455,9 @@ than the push or made by such an arming (even after it); once it has
 found one, it takes off everything present while it runs, a fresh arming
 included, and says so on the PR. Its `disarm` context is not a required one. A push therefore always means: review the
 new range, then `fabric-pr arm` again. A lost push webhook means the job
-never ran, so after a push to an armed PR read both `autoMergeRequest` and
+never ran, and so does a run GitHub refuses to start (`startup_failure`,
+no red check: a pull_request_target run needs the organisation's Actions
+event policy, the workflow's header says which), so after a push to an armed PR read both `autoMergeRequest` and
 `mergeQueueEntry` yourself: GitHub clears the first once the PR is queued.
 
 #### Every PR waits for its review
