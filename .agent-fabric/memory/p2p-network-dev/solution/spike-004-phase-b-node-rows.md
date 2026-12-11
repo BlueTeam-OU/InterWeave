@@ -24,7 +24,7 @@ derived_from:
 **Harness facts, each found by a row that measured the wrong thing first:**
 - AutoNAT probes only a public literal (`is_probeable_address`), and a relay hands out
   reservation addresses only once AutoNAT verified one → public side on `PUB_SUBNET`
-  11.0.0.0/24 (rootless netns, routes nowhere on the host); two relays verify EACH OTHER.
+  an outside address/24 (rootless netns, routes nowhere on the host); two relays verify EACH OTHER.
 - Rootless podman routes between every bridge (forwarding on): punches "succeeded" over
   LAN private addresses (ADR-0052 admits them beside a private listener). Blackhole the LAN
   pool on routers and public nodes.

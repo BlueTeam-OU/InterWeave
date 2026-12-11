@@ -7399,7 +7399,7 @@
       "host": "develop-qzapp",
       "observed": "2026-11-21"
     },
-    ".agent-fabric/memory/devex-tooling/threads/threads-2026-11-14-fabric-h2-probe.md#OPEN: fabric-h2 public forward probe (195.69.140.18, TCP 47100-47199) waits on the provider's confirmation, then fabric-coordinator's probe REQUEST": {
+    ".agent-fabric/memory/devex-tooling/threads/threads-2026-11-14-fabric-h2-probe.md#OPEN: fabric-h2 public forward probe (an outside address, TCP 47100-47199) waits on the provider's confirmation, then fabric-coordinator's probe REQUEST": {
       "agent": "devex-tooling",
       "host": "develop-qzapp",
       "observed": "2026-11-14"
