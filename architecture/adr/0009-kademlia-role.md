@@ -63,8 +63,16 @@ The future implementation must use the current rust-libp2p equivalent of custom 
 
 Identify observations are manually bridged into Kademlia address admission because rust-libp2p does not automatically couple Identify and Kademlia. Fresh protocol-support observations are also written through the existing peer-cache hint path for targeted-lookup eligibility after restart.
 
-The root Swarm behavior includes an internal dial-admission mechanism driven by ConnectionManager state so Kademlia `ToSwarm::Dial` requests obey trust, backoff, and global limits. `KadCommand::Snapshot` has a defined bounded response for diagnostics/testing.
+The root Swarm behavior includes an internal dial-admission mechanism driven by ConnectionManager state so Kademlia `ToSwarm::Dial` requests obey trust, backoff, and global limits. The driver's bounded diagnostic state — mode, protocol hash, routing-peer count, non-empty bucket count, active queries by class, pending behaviour dials, last query progress — is answered by the runtime's status read, which the same Swarm task answers from the state it owns; the provider's port carries no snapshot command (A 2026-12-11). It is scalars and fixed-width tags, and holds no peer list, key or routing-table dump.
 
 ## Revisit conditions
 
 Revisit this ADR if the project needs an open/public DHT, discovery-only connections to non-data-plane-trusted routers, Kademlia value/provider records, channel-scoped discovery records, automatic server-mode promotion, authoritative server-role configuration, or SPIKE-003 shows the proposed root dial admission/capability/saturation rules are not implementable with the selected rust-libp2p version.
+
+## Amendments
+
+Full notes: [`history/0009-amendments.md`](./history/0009-amendments.md).
+
+| Date | Amendment | Effect |
+|---|---|---|
+| 2026-12-11 | The bounded driver state is answered by the runtime's status read, not a port command | Implementation implications: the seven fields `SnapshotResult` named are owed as a Kademlia block of the runtime's status read, absent with Kademlia off; no `Snapshot` command or response is built on the provider's port, and no control deadline on one is a driver-health signal. |
