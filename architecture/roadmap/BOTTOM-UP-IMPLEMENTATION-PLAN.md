@@ -11233,7 +11233,7 @@ and every "not verified" of the pre-cut record (the note of 2026-12-03
 rust-ui-dev-02 confirmed each of the seven desktop and command-line
 items as standing and reachable and took them all (REPLY
 01a26084-930f, their j262): cases against the shipped daemon for each,
-the bound through `identities add` on a profile filled to 64, the
+the bound through `identities create` on a profile filled to 64, the
 counterparties-keep line added to `identities remove`'s listing, and
 `identities rename` run as the binary. The clause that a removed
 identity's pending message is attempted no further is held there by a
