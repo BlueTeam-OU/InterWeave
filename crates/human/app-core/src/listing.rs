@@ -203,7 +203,9 @@ pub(crate) fn reply_target(store: &HumanStore, ask: &ReplyAsk) -> Result<bool, S
 /// how many rows the store gave.
 ///
 /// # Errors
-/// The store's, when the page or a proposal's context cannot be read.
+/// The store's, when the page or a proposal's context cannot be read; a
+/// proposal whose route is damaged ([`StoreError::Corrupt`]) is left out
+/// of the page instead (`a_damaged_route_key_sets_its_proposal_aside_not_the_page`).
 pub(crate) fn page(store: &HumanStore, ask: PageAsk) -> Result<(PageRows, u64), StoreError> {
     let mut rows = PageRows {
         ask,
@@ -246,7 +248,15 @@ pub(crate) fn page(store: &HumanStore, ask: PageAsk) -> Result<(PageRows, u64), 
         } else if let Some(message) = inbound(&row) {
             rows.unread.push(message);
         } else if let Some(card) = card(&row) {
-            rows.proposals.push(crate::cards::proposal(store, card)?);
+            match crate::cards::proposal(store, card) {
+                Ok(proposal) => rows.proposals.push(proposal),
+                // A route whose recorded key differs from its card's is a
+                // damaged row (STATE.md, `contact_routes`): the one card is
+                // set aside as a row this build cannot show, and the rest
+                // of the page opens. Any other failure is the page's.
+                Err(StoreError::Corrupt(_)) => {}
+                Err(other) => return Err(other),
+            }
         }
     }
     Ok((rows, read))
