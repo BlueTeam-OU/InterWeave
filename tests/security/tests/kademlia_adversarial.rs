@@ -531,8 +531,9 @@ async fn hostile_routers_seat_no_stranger_and_their_poison_costs_its_address() {
     // dialling: a dial of the test's own would quarantine the address
     // and prove nothing about the walk. Either signal will do, since the
     // event is dropped when the outbox is full and the gate row counts
-    // only addresses in the book. The subject keeps draining meanwhile,
-    // or its Swarm stops being polled and the handshake never ends.
+    // only addresses in the book. The subject keeps draining meanwhile:
+    // once its outbox fills, its Swarm stops being polled and the
+    // handshake waits on it.
     let mismatched = |e: &SwarmEvent| matches!(e, SwarmEvent::DialFailed { peer: Some(p), class: DialFailureClass::IdentityMismatch, .. } if *p == target_peer);
     let deadline = tokio::time::Instant::now() + PATIENCE;
     while !events.iter().any(mismatched) {
@@ -566,20 +567,34 @@ async fn hostile_routers_seat_no_stranger_and_their_poison_costs_its_address() {
     // impostor is the attacker's, and under load its close can land
     // before the identity check) is a transient failure, which ADR-0011
     // scores against the peer while it has no known-good route, and the
-    // policy asks the peer's backoff before the address's quarantine.
-    // Measured in j168: 1 run in 80 under load. So a backoff answer counts
-    // only beside the runtime's own report of the quarantine; the gate
-    // row cannot stand in for it, since it reads only addresses in the
-    // book and a walk's address never enters it. The true address learned
-    // below is admitted through that backoff (ADR-0011 A 2026-10-01),
-    // which the end of this test reaches.
+    // policy asks the peer's backoff before the address's quarantine
+    // (1 run in 80 under load; PR #886). So a backoff answer counts only
+    // beside the runtime's own report of the quarantine,
+    // `AddressQuarantined`, which the runtime emits on the turn AFTER the
+    // `DialFailed` the wait above may have stopped on: it is drained for
+    // here. The gate row is no substitute: it reads addresses in the book,
+    // which an identity-mismatched dial never enters. The true address
+    // learned below is admitted through that backoff (ADR-0011
+    // A 2026-10-01), which the end of this test reaches.
     let refusal = subject
         .dial(target_peer.clone(), poisoned.clone())
         .await
         .expect("delivered");
-    let reported = events
-        .iter()
-        .any(|e| matches!(e, SwarmEvent::AddressQuarantined { peer, .. } if *peer == target_peer));
+    let quarantine_reported = |e: &SwarmEvent| matches!(e, SwarmEvent::AddressQuarantined { peer, .. } if *peer == target_peer);
+    if refusal == Err(DialRefusal::Policy(DialDenial::PeerBackoff))
+        && !events.iter().any(quarantine_reported)
+    {
+        events.extend(
+            drive(
+                &mut subject,
+                "waiting for the quarantine's report",
+                PATIENCE,
+                quarantine_reported,
+            )
+            .await,
+        );
+    }
+    let reported = events.iter().any(quarantine_reported);
     assert!(
         refusal == Err(DialRefusal::Policy(DialDenial::AddressQuarantined))
             || (reported && refusal == Err(DialRefusal::Policy(DialDenial::PeerBackoff))),
@@ -618,8 +633,8 @@ async fn hostile_routers_seat_no_stranger_and_their_poison_costs_its_address() {
     // FLOOD_PATIENCE, not PATIENCE: a result exists only once its query
     // ENDS, and libp2p-kad ends one only when every peer it contacted
     // has answered or met its 10 s per-peer timeout, the requests queued
-    // behind the 32-stream cap of each connection. Measured in j168 under
-    // load: the first such result arrived 8.8 to 19.7 s into the flood,
+    // behind the 32-stream cap of each connection. Measured under load
+    // (PR #886): the first such result arrived 8.8 to 19.7 s into the flood,
     // and past 20 s in 6 runs of 60 while the subject was serving
     // throughout (a counter at the driver read 170 to 260 inbound
     // FIND_NODEs in each of those six).
@@ -1989,6 +2004,22 @@ async fn a_trusted_peer_violating_the_kad_wire_format_loses_each_stream_and_the_
     // subject that seats nobody.
     let mut seen = seat(&mut subject, &witness.peer, witness.address.clone()).await;
 
+    // THE HOSTILE LISTENS on the host's private address, so its Identify
+    // hands the subject an address the routing boundary admits: without
+    // one, the subject could not seat it whatever its evidence said, and
+    // "no seat" below would not be about the evidence (#886 review F1).
+    hostile
+        .listen_on(format!("/ip4/{ip}/tcp/0").parse().expect("valid"))
+        .expect("listens");
+    loop {
+        if let libp2p::swarm::SwarmEvent::NewListenAddr { .. } =
+            tokio::time::timeout(PATIENCE, hostile.select_next_some())
+                .await
+                .expect("binds")
+        {
+            break;
+        }
+    }
     hostile
         .dial(subject_address)
         .expect("the hostile peer dials");
