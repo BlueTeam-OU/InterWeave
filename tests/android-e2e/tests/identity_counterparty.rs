@@ -25,7 +25,8 @@
 //! after: the case fails if they differ. A case that fails on the way
 //! removes what it made and had not yet removed -- each recorded by its
 //! handle the moment it was made, and nothing it did not record; the
-//! contact only as the case identity's sole one (`CaseContact::sole`),
+//! contact only as the case identity's sole one (`CaseContact::sole`,
+//! `a_contact_is_the_cases_only_when_the_identity_held_none_before`),
 //! since Contacts' handles are positions in name order -- names, not
 //! touching it, a row a step made before its handle was recorded, and
 //! prints each outcome before its own panic goes on (`Case::finish`,
@@ -319,7 +320,8 @@ impl Case {
         passed(&self.s.open_contacts(PATIENCE), &self.s);
         // The case identity is new and held no contact, so the host's is
         // its sole one: the only Contacts row a positional handle can be
-        // proved to name (`CaseContact::sole`).
+        // proved to name (`CaseContact::sole`,
+        // `a_contact_is_the_cases_only_when_the_identity_held_none_before`).
         let contacts = contacts_read(&mut self.s);
         let contact = CaseContact::sole("the host's contact", &self.contacts_before, &contacts)
             .unwrap_or_else(|e| {

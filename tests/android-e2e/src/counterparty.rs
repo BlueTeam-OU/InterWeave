@@ -527,8 +527,8 @@ pub struct Under {
     pub row: usize,
     /// The host's conversation on Chats.
     pub chat: Option<String>,
-    /// The host's contact on Contacts, recorded only as a
-    /// [`CaseContact`]: Contacts' handles are positions in name order.
+    /// The host's contact on Contacts, as a [`CaseContact`] (the field's
+    /// type): Contacts' handles are positions in name order.
     pub contact: Option<CaseContact>,
     /// The host's row on Trust.
     pub trust: Option<String>,
@@ -656,16 +656,17 @@ impl Made {
     }
 
     /// `what` is about to be made by the case's next step: until its
-    /// handle is recorded, a clean-up names it as made and never
-    /// identified.
+    /// handle is recorded, a clean-up names it as made and not
+    /// identified (`a_row_made_and_never_identified_is_named_not_touched`).
     pub fn making(&mut self, what: Making) {
         if !self.making.contains(&what) {
             self.making.push(what);
         }
     }
 
-    /// The rows marked as being made ([`Self::making`]) whose handle was
-    /// never recorded, in the order marked.
+    /// The rows marked as being made ([`Self::making`]) whose handle is
+    /// not recorded, in the order marked
+    /// (`a_row_made_and_never_identified_is_named_not_touched`).
     #[must_use]
     pub fn unidentified(&self) -> Vec<Making> {
         self.making
@@ -682,7 +683,9 @@ impl Made {
 
     /// What a clean-up leaves on the phone, one line each, none of it
     /// touched: the contacts [`Self::contact_untold`] named, and each row
-    /// made and never identified ([`Self::unidentified`]).
+    /// made and not identified ([`Self::unidentified`];
+    /// `a_contact_not_told_apart_is_left_and_owed_no_delete`,
+    /// `a_row_made_and_never_identified_is_named_not_touched`).
     #[must_use]
     pub fn left(&self) -> Vec<String> {
         let untold = self.untold_contacts.iter().map(|(row, reason)| {
@@ -763,9 +766,11 @@ impl Made {
     /// After a failure: every removal still owed tried in turn, a failed
     /// one not stopping the next, and each outcome printed -- what was
     /// removed, and what was not, with why; then what is left untouched
-    /// ([`Self::left`]). With nothing owed it says only that: a row made
-    /// and never recorded is no removal it owes, and [`Self::left`]
-    /// names it.
+    /// ([`Self::left`]). With nothing owed it says so first: a row made
+    /// and not recorded is no removal it owes
+    /// (`what_is_owed_is_what_was_recorded_and_not_struck`), and
+    /// [`Self::left`] names it. No host test drives this printing; its
+    /// parts are those two tests' subjects.
     pub fn clean_up(&mut self, s: &mut Screens, patience: Duration) {
         let owed = self.owed();
         if owed.is_empty() {
@@ -1213,9 +1218,10 @@ mod tests {
 
     /// What is owed is what was recorded and not yet struck, in the
     /// clean-up's order (under each identity its conversation, contact
-    /// and trust, the Peers row last), and a row never recorded is never
-    /// in it. Mutation: `strike` leaving the record -- the second assert
-    /// fails; `owed` putting the Peers row first -- the first fails.
+    /// and trust, the Peers row last), and a row not recorded is not in
+    /// it. Mutation: `strike` leaving the record -- the assert "owed
+    /// after the two strikes" fails; `owed` putting the Peers row first --
+    /// the assert "owed before the strikes" fails.
     #[test]
     fn what_is_owed_is_what_was_recorded_and_not_struck() {
         let h = |s: &str| s.to_owned();
@@ -1248,7 +1254,8 @@ mod tests {
                     handle: h("9")
                 },
                 Owed::Peer { handle: h("4") },
-            ]
+            ],
+            "owed before the strikes"
         );
         made.strike(&Owed::Chat {
             row: 1,
@@ -1270,7 +1277,8 @@ mod tests {
                     row: 0,
                     handle: h("9")
                 },
-            ]
+            ],
+            "owed after the two strikes"
         );
         assert_eq!(made.get(1).and_then(|u| u.chat.clone()), None);
         assert_eq!(made.get(2), None, "no record for a row never acted under");
@@ -1309,9 +1317,10 @@ mod tests {
     /// A row marked as being made is named by the clean-up as made and
     /// never identified until its handle is recorded, and not once it is
     /// recorded or removed; a contact not proved the case's is named as
-    /// maybe left, with its reason, instead. Mutation: `unidentified` not filtering on the record --
-    /// the recorded conversation is still named and the second assert
-    /// fails; `strike` keeping the mark -- the third fails.
+    /// maybe left, with its reason, instead. Mutation: `unidentified` not
+    /// filtering on the record -- the assert "the recorded conversation
+    /// is identified" fails; `strike` keeping the mark -- the assert
+    /// "the struck conversation is not named" fails.
     #[test]
     fn a_row_made_and_never_identified_is_named_not_touched() {
         let mut made = Made::default();
@@ -1338,7 +1347,8 @@ mod tests {
             [
                 "may be left: the host's contact under row 1 -- not touched (found two)",
                 "may be left: the host's trust under row 1, made but never identified -- not touched",
-            ]
+            ],
+            "the struck conversation is not named"
         );
         made.strike(&Owed::Peer {
             handle: "4".to_owned(),

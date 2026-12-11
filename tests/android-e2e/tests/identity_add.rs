@@ -277,7 +277,10 @@ fn a_create_on_the_phone_holds_the_identity_across_a_process_death() {
 /// is the owner's -- and then the Peers row. The contact is the one
 /// exception to "by difference": Contacts' handles are positions in name
 /// order, so the case acts on a contact only where it is the identity's
-/// sole one (`CaseContact::sole`). It therefore refuses to run under an
+/// sole one (`CaseContact::sole`,
+/// `a_contact_is_the_cases_only_when_the_identity_held_none_before`,
+/// and again just before each press,
+/// `a_contact_is_pressed_only_while_it_is_the_identitys_sole_one`). It therefore refuses to run under an
 /// identity that already holds a contact: right after it reads an
 /// identity, before it makes anything under it, it fails naming the
 /// contacts held (`holds_no_contact`, pinned by
@@ -379,7 +382,9 @@ async fn the_switch_to_the_added_identity_and_back_is_taken_on_every_acting_scre
             };
             // Marked before they are made, so a failure before a
             // handle is recorded is named by the clean-up, not passed
-            // over: the Peers row is new under row 1 only.
+            // over: the Peers row is marked under row 1, where the add
+            // is held to `New`; under row 0 it is held to `AlreadyHeld`
+            // (`an_add_is_held_to_the_result_it_expects`).
             if row == 1 {
                 made.making(Making::Peer);
             }
