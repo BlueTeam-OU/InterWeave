@@ -286,10 +286,9 @@ fn a_create_on_the_phone_holds_the_identity_across_a_process_death() {
 /// contacts held (`holds_no_contact`, pinned by
 /// `a_contact_is_the_cases_only_when_the_identity_held_none_before`),
 /// and its clean-up removes what it made under the identity read before.
-/// The added identity is read first, so an added identity holding a
-/// contact stops the case with nothing made, and a first identity
-/// holding one stops it after the added identity's rows, which the
-/// clean-up removes. Where it runs, the FIRST identity holds a host
+/// The first identity is read at the launch and the added one first in
+/// the loop, each before anything is made under either, so an identity
+/// holding a contact stops the case with nothing made. Where it runs, the FIRST identity holds a host
 /// contact, a conversation and the host's trust until the case removes
 /// them after its checks (or its clean-up does, on a failure, and says
 /// what it could not), and its Chats rows, contacts and trust rows are
@@ -354,6 +353,14 @@ async fn the_switch_to_the_added_identity_and_back_is_taken_on_every_acting_scre
     let added_id =
         EndpointId::parse_derived(held.added.iter().next().expect("an added identity").clone())
             .expect("the added identity's id is derived");
+    // The first identity, in front at the launch, is read before the
+    // loop: a first identity holding a contact stops the case here, with
+    // nothing made under either identity (the loop reads row 1 before
+    // making anything under it, and row 0 again after the switch back).
+    let (at_launch, _) = reads_and_trust(&mut s);
+    println!("READS row 0 at the launch: {at_launch:?}");
+    holds_no_contact("the host's contact", &at_launch.contacts)
+        .unwrap_or_else(|e| panic!("row 0, before anything is made: {e}"));
     let ran = caught(async {
         for row in [1, 0] {
             passed(&s.switch_to(row, PATIENCE), &s);
