@@ -690,14 +690,25 @@ class NetworkService : Service() {
      * each plan's posts, its count times the spacing, was not enough:
      * a plan's posts went out back to back, and the Pixel 9a shed the
      * summary at a rate it read as 5.2 (2026-12-10). Spaced one by one,
-     * no two enqueues come closer than the spacing, whatever window the
-     * system reads its rate over. The wait is made under [noticeLock],
-     * which a newer relay's start then waits on; it is bounded by the
-     * spacing for each post of one plan. The unbounded wait for a change
-     * stays outside the lock. The runtime's plan is the notices as they
+     * the relay's posts -- each identity's notice and the summary, the
+     * ones [post] makes -- keep the spacing between any two of them,
+     * whatever window the system reads its rate over.
+     *
+     * Two enqueues of this package are not spaced: [networkOff]'s one
+     * notice and [startForeground]'s ongoing one. Both are made on the
+     * main or lifecycle thread, which must not sleep, as the service
+     * starts; they count toward the same rate, and nothing measured
+     * whether they can bring a relay post past it.
+     *
+     * The wait is made under [noticeLock], which a newer relay's start
+     * then waits on for as long as the spacing asks before each of a
+     * plan's posts. The wait for a change stays outside the lock. The
+     * runtime's plan is the notices as they
      * are at the take, so a wait loses nothing: changes meanwhile are
-     * one take (android-e2e identity_change.rs,
-     * several_identities_posting_at_once_shed_no_update).
+     * one take. What a phone shows of the spacing is that no update is
+     * shed (android-e2e identity_change.rs,
+     * several_identities_posting_at_once_shed_no_update); that case does
+     * not measure the spacing itself.
      */
     private inline fun spaced(enqueue: () -> Unit) {
         val wait = lastEnqueueAt + NOTICE_ENQUEUE_SPACING_MS - SystemClock.elapsedRealtime()
@@ -893,7 +904,10 @@ class NetworkService : Service() {
          */
         private val noticesCancelled = HashSet<String>()
 
-        /** When [spaced] last enqueued, elapsed-realtime; under [noticeLock]. */
+        /**
+         * When [spaced] last enqueued, elapsed-realtime; under [noticeLock].
+         * [networkOff] and [startForeground] do not set it.
+         */
         private var lastEnqueueAt = 0L
 
         /**
