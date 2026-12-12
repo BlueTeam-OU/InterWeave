@@ -194,6 +194,18 @@ make_tree "$TMP/none-quote" "stage-23-none-open" \
   "$NONE The status is \`stage-23-none-open\`." "$NONE" "$NONE"
 expect "quoting the value beside the sentence passes" "$TMP/none-quote" 0
 
+# A status value quoted beside the sentence must be the manifest's own
+# (the QUOTED check): another stage's value states a different status.
+make_tree "$TMP/none-quote-other" "stage-23-none-open" \
+  "$NONE (\`stage-22-several-user-identities\`: the open stage.)" "$NONE" "$NONE"
+expect "another stage's value quoted beside the sentence fails" "$TMP/none-quote-other" 1
+make_tree "$TMP/none-quote-next" "stage-23-none-open" \
+  "$NONE" "$NONE The status is \`stage-23-next\`." "$NONE"
+expect "quoting the next stage's value beside the sentence fails" "$TMP/none-quote-next" 1
+make_tree "$TMP/none-quote-form" "stage-23-none-open" \
+  "$NONE The form is \`stage-N-slug\`, or \`stage-23-…\` in prose." "$NONE" "$NONE"
+expect "a form described, not quoted whole, passes" "$TMP/none-quote-form" 0
+
 make_tree "$TMP/none-silent" "stage-23-none-open" "$NONE" "$NONE" "Nothing here."
 expect_names_agents "a file without the sentence fails, and is the file named" "$TMP/none-silent"
 make_tree "$TMP/none-backtick" "stage-23-none-open" \
@@ -218,6 +230,18 @@ make_tree "$TMP/none-like" "stage-23-none-open-later" \
 expect "a slug that only begins none-open is an open stage" "$TMP/none-like" 0
 make_tree "$TMP/none-like-sentence" "stage-23-none-open-later" "$NONE" "$NONE" "$NONE"
 expect "and the sentence does not state it" "$TMP/none-like-sentence" 1
+
+echo "check_stage_status: a quoted status value is the manifest's own"
+make_tree "$TMP/open-quote" "stage-23-next" \
+  "Stage 23 is open: \`stage-23-next\`." "Stage 23 is open." "Stage 23 is open."
+expect "quoting the manifest's value passes" "$TMP/open-quote" 0
+make_tree "$TMP/open-quote-other" "stage-23-next" \
+  "Stage 23 is open. \`stage-22-several-user-identities\` is the status." \
+  "Stage 23 is open." "Stage 23 is open."
+expect "another stage's value beside \"Stage 23 is open.\" fails" "$TMP/open-quote-other" 1
+make_tree "$TMP/open-quote-slug" "stage-23-next" \
+  "\`stage-23-other\`" "Stage 23 is open." "Stage 23 is open."
+expect "the right number with another slug fails" "$TMP/open-quote-slug" 1
 
 echo "check_stage_status: the sentence left behind when a stage opens fails"
 make_tree "$TMP/open-and-none" "stage-23-next" \
