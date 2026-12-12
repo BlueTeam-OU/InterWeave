@@ -942,6 +942,90 @@ extern "system" fn Java_org_interweave_human_DebugHooks_holdIdentityAdds<'caller
     .resolve::<ThrowRuntimeExAndDefault>();
 }
 
+/// `DebugHooks.armLeaveRace(race)`, the debug build's hook for the Leave
+/// dialog's race of design/2026-12-03-channel-join-leave.md acceptance
+/// 9d, broadcast from adb (`LEAVE_RACE`): `post`, `attempt` or
+/// `post-held` races the next Leave dialog's counts, once, as the
+/// desktop's `INTERWEAVE_TEST_LEAVE_RACE` does; any other value arms
+/// nothing and says so (android-platform's `race_hook`). Debug only, as
+/// [`Java_org_interweave_human_DebugHooks_refuseNextStoreOpen`].
+#[cfg(feature = "dev-stand-ins")]
+#[allow(
+    unsafe_code,
+    reason = "the JVM finds a native method by its unmangled name"
+)]
+#[unsafe(no_mangle)]
+extern "system" fn Java_org_interweave_human_DebugHooks_armLeaveRace<'caller>(
+    mut env: EnvUnowned<'caller>,
+    _class: JClass<'caller>,
+    race: JString<'caller>,
+) {
+    env.with_env(|env| -> Result<(), jni::errors::Error> {
+        let race = race.try_to_string(env)?;
+        log(&interweave_human_android_platform::race_hook::arm_leave(
+            &race,
+        ));
+        Ok(())
+    })
+    .resolve::<ThrowRuntimeExAndDefault>();
+}
+
+/// `DebugHooks.armMoveRace(race)`, the debug build's hook for Move's race
+/// of design/2026-11-04-identities.md F33 and acceptance 18, broadcast
+/// from adb (`MOVE_RACE`): one of its six values races the next moment of
+/// its kind of a Move dialog, once, as the desktop's
+/// `INTERWEAVE_TEST_MOVE_RACE` does, and what it did is said in the log
+/// where the desktop says it on standard error; any other value arms
+/// nothing and says so (android-platform's `race_hook`). Debug only, as
+/// [`Java_org_interweave_human_DebugHooks_refuseNextStoreOpen`].
+#[cfg(feature = "dev-stand-ins")]
+#[allow(
+    unsafe_code,
+    reason = "the JVM finds a native method by its unmangled name"
+)]
+#[unsafe(no_mangle)]
+extern "system" fn Java_org_interweave_human_DebugHooks_armMoveRace<'caller>(
+    mut env: EnvUnowned<'caller>,
+    _class: JClass<'caller>,
+    race: JString<'caller>,
+) {
+    env.with_env(|env| -> Result<(), jni::errors::Error> {
+        let race = race.try_to_string(env)?;
+        log(&interweave_human_android_platform::race_hook::arm_move(
+            &race, log,
+        ));
+        Ok(())
+    })
+    .resolve::<ThrowRuntimeExAndDefault>();
+}
+
+/// `DebugHooks.holdSends(hold)`, the debug build's hook for the attempts'
+/// hold of design/2026-12-03-channel-join-leave.md acceptance 9d,
+/// broadcast from adb (`HOLD_SENDS`, `RELEASE_SENDS`): the hold file the
+/// service's start named made or removed, as the desktop's
+/// `INTERWEAVE_TEST_SEND_HOLD_FILE` names one; while it exists no pending
+/// post is attempted (android-platform's `race_hook`). Debug only, as
+/// [`Java_org_interweave_human_DebugHooks_refuseNextStoreOpen`].
+#[cfg(feature = "dev-stand-ins")]
+#[allow(
+    unsafe_code,
+    reason = "the JVM finds a native method by its unmangled name"
+)]
+#[unsafe(no_mangle)]
+extern "system" fn Java_org_interweave_human_DebugHooks_holdSends<'caller>(
+    mut env: EnvUnowned<'caller>,
+    _class: JClass<'caller>,
+    hold: jboolean,
+) {
+    env.with_env(|_| -> Result<(), jni::errors::Error> {
+        log(&interweave_human_android_platform::race_hook::hold_sends(
+            hold,
+        ));
+        Ok(())
+    })
+    .resolve::<ThrowRuntimeExAndDefault>();
+}
+
 /// `DebugHooks.holdNextStartReads(ms)`, the debug build's hook for
 /// add-a-peer §8 item 12: the next start's address and trust reads each
 /// answer `ms` after they were asked, once. Debug only, as

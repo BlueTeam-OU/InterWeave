@@ -169,6 +169,17 @@ async fn carry<F: Facade>(
             facade.change(act, asked_at, now).await;
             Vec::new()
         }
+        // What a race armed from adb did is said in the app's log, where
+        // the desktop says it on its standard error
+        // (`a_move_moment_is_raced_and_its_line_said`).
+        #[cfg(feature = "dev-stand-ins")]
+        ToFacade::MoveRace { identity, moment } => match facade.race_move(&identity, &moment) {
+            Some((routed, line)) => {
+                crate::race_hook::say(&line);
+                routed
+            }
+            None => Vec::new(),
+        },
     }
 }
 
@@ -877,6 +888,22 @@ mod closing_tests {
             }
             self.rows.take()
         }
+        /// A confirmation's moment races, answering under its identity;
+        /// a picker's races nothing.
+        fn race_move(
+            &mut self,
+            identity: &EndpointId,
+            moment: &interweave_human_app_core::test_hooks::MoveMoment,
+        ) -> Option<(Routed, String)> {
+            use interweave_human_app_core::test_hooks::MoveMoment;
+            let MoveMoment::ConfirmationShown { chosen, .. } = moment else {
+                return None;
+            };
+            Some((
+                vec![(identity.clone(), vec![Update::Done(Command::Reopen)])],
+                format!("move race delete-chosen: deleted {chosen}"),
+            ))
+        }
     }
 
     fn a_start() -> Start {
@@ -1118,6 +1145,60 @@ mod closing_tests {
         assert_eq!(facade.front, other());
         assert_eq!(*said.borrow(), vec![FacadeNote::FrontUnremembered]);
         assert!(facade.ran.is_empty(), "a switch runs no command");
+    }
+
+    /// A Move dialog's moment is carried to the facade's race: what a race
+    /// answers is routed under its identity and its line said, prefixed,
+    /// where the arming named; a moment nothing races answers and says
+    /// nothing. Mutations: the arm answering nothing fails the `answered`
+    /// assert; the line not said fails the `SAID` assert.
+    #[test]
+    fn a_move_moment_is_raced_and_its_line_said() {
+        use interweave_human_app_core::test_hooks::MoveMoment;
+        static SAID: Mutex<Vec<String>> = Mutex::new(Vec::new());
+        fn keep(line: &str) {
+            SAID.lock().expect("unpoisoned").push(line.to_owned());
+        }
+        // Names where the line goes; the race it arms in app-core is
+        // taken by no facade in this binary.
+        let _ = crate::race_hook::arm_move("delete-chosen", keep);
+        let mut facade = Recorder::new(vec![me()], me());
+        let peer = interweave_profile_identity::ProfileIdentity::generate()
+            .transport_identity()
+            .expect("a PeerId");
+        let picker = MoveMoment::PickerOpened {
+            source: "Ada".to_owned(),
+            peer: peer.clone(),
+            endpoint: me(),
+            listed: vec!["Bea".to_owned()],
+        };
+        let shown = MoveMoment::ConfirmationShown {
+            source: "Ada".to_owned(),
+            peer,
+            endpoint: me(),
+            chosen: "Bea".to_owned(),
+            last: true,
+        };
+        let race = |facade: &mut Recorder, moment| {
+            run(carry(
+                facade,
+                ToFacade::MoveRace {
+                    identity: me(),
+                    moment: Box::new(moment),
+                },
+                0,
+                start(),
+                &|_| {},
+            ))
+        };
+        assert!(race(&mut facade, picker).is_empty(), "nothing raced");
+        assert!(SAID.lock().expect("unpoisoned").is_empty(), "nothing said");
+        let answered = race(&mut facade, shown);
+        assert_eq!(answered, vec![(me(), vec![Update::Done(Command::Reopen)])]);
+        assert_eq!(
+            *SAID.lock().expect("unpoisoned"),
+            ["race hook: move race delete-chosen: deleted Bea"]
+        );
     }
 
     /// An add act is carried to the facade as the act itself, answering

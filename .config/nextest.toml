@@ -50,6 +50,23 @@ end-to-end = { max-threads = 1 }
 filter = 'binary_id(interweave-desktop-e2e-tests::human_app)'
 test-group = 'end-to-end'
 
+# desktop-e2e's hole_punch_nats: a PASSING case's output is shown, because
+# each two-NAT case prints which branch it took (an aimed punch at the far
+# NAT's public address, or the startup fallback) as a `netns report: `
+# line (tests/support/src/e2e/netns.rs, `report`), and a suite that only
+# ever proves the fallback must show in the rust job's log, not only when
+# a case fails (architect-cto's ruling on #884). nextest's default
+# success-output is "never". "final" puts the lines in the run's closing
+# summary, where a reader of the log finds them together, rather than
+# among the other binaries' lines as each case ends. The outer tests print
+# nothing else on a pass, so this adds the report lines and their headers.
+# An override of the default profile also reaches `--profile ci`: nextest
+# applies the default profile's overrides after the named profile's own,
+# which is how the end-to-end group above reaches the rust job too.
+[[profile.default.overrides]]
+filter = 'binary_id(interweave-desktop-e2e-tests::hole_punch_nats)'
+success-output = 'final'
+
 [profile.ci]
 # Run every test and report the whole tally. `cargo test` stopped at the
 # first failing binary, so a flake early in the run hid every later result.

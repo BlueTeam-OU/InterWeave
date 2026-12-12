@@ -145,6 +145,11 @@ pub struct ViewSide<S: Surface, O: Opener> {
     /// waits for that choice, so the form keeps its photo across the stop
     /// (identities §6.2).
     photo_owed: Option<AddAct>,
+    /// DEBUG BUILDS ONLY: the Move dialog and stage last told
+    /// ([`Self::move_moment`]); cleared with every model made or shown
+    /// again, whose dialogs count afresh.
+    #[cfg(feature = "dev-stand-ins")]
+    move_seen: Option<(u64, bool)>,
 }
 
 impl<S: Surface, O: Opener> ViewSide<S, O> {
@@ -176,6 +181,8 @@ impl<S: Surface, O: Opener> ViewSide<S, O> {
             change_classes: Vec::new(),
             left_owed: false,
             photo_owed: None,
+            #[cfg(feature = "dev-stand-ins")]
+            move_seen: None,
         }
     }
 
@@ -235,6 +242,10 @@ impl<S: Surface, O: Opener> ViewSide<S, O> {
     /// rows as the hub last said them, none once the service stopped
     /// (`a_model_made_again_is_told_the_identities_again`).
     fn made(&mut self) -> ModelSide<S, O> {
+        #[cfg(feature = "dev-stand-ins")]
+        {
+            self.move_seen = None;
+        }
         let mut side = (self.fresh)();
         if self.adds == Adds::Yes {
             Self::told_adds(&mut side);
@@ -596,6 +607,10 @@ impl<S: Surface, O: Opener> ViewSide<S, O> {
             }
             kept.remade();
             self.side = kept;
+            #[cfg(feature = "dev-stand-ins")]
+            {
+                self.move_seen = None;
+            }
             // Set aside before the facts a refused restart learnt: the
             // locked Trust page shows the hub's last word, not the
             // running client's (unlock note A13(b); #610 review F1).
@@ -681,6 +696,31 @@ impl<S: Surface, O: Opener> ViewSide<S, O> {
     pub fn front_index(&self) -> Option<usize> {
         let front = self.side.front()?;
         self.held.as_ref()?.held.iter().position(|e| e == front)
+    }
+
+    /// DEBUG BUILDS ONLY: where the front's Move dialog stands, with the
+    /// front, when it stands somewhere not told yet -- each dialog's picker
+    /// and its confirmation once -- for the root to hand to the hub's
+    /// [`race_move`](crate::Hub::race_move) after its turn's commands, as
+    /// the desktop's pump does (`crate::race_hook`;
+    /// `each_stage_of_a_move_dialog_is_told_once`). `None` while no
+    /// identity is named in front.
+    #[cfg(feature = "dev-stand-ins")]
+    pub fn move_moment(
+        &mut self,
+    ) -> Option<(
+        EndpointId,
+        interweave_human_app_core::test_hooks::MoveMoment,
+    )> {
+        use interweave_human_app_core::test_hooks::MoveMoment;
+        let front = self.side.front()?.clone();
+        let dialog = self.side.model().move_dialog()?;
+        let key = MoveMoment::key(dialog);
+        if self.move_seen == Some(key) {
+            return None;
+        }
+        self.move_seen = Some(key);
+        Some((front, MoveMoment::of(dialog)))
     }
 
     /// Bring `to` in front, as the desktop's window does: the model side
@@ -1753,6 +1793,115 @@ mod tests {
         side.apply(ToView::Running(false)).expect("applied");
         side.apply(ToView::Running(true)).expect("applied");
         assert_eq!(model(&side).composer(&key).draft, "half written");
+    }
+
+    /// A view whose events are the test's: what the person pressed.
+    struct MovePresses(std::rc::Rc<std::cell::RefCell<Vec<ViewEvent>>>);
+
+    impl Surface for MovePresses {
+        fn render(&mut self, _model: &UiModel) {}
+
+        fn take_events(&mut self, _model: &UiModel) -> Vec<ViewEvent> {
+            std::mem::take(&mut self.0.borrow_mut())
+        }
+    }
+
+    /// Each stage of a Move dialog of the front -- its picker, then its
+    /// confirmation -- is told once, with the front; a dialog opened again
+    /// is told again, and no dialog, nothing. Mutation: `move_seen` not
+    /// consulted -- the second ask tells the picker again.
+    #[test]
+    fn each_stage_of_a_move_dialog_is_told_once() {
+        use interweave_human_app_core::test_hooks::MoveMoment;
+        use interweave_human_ui_model::{ContactView, DirectoryContact, MoveInput, RouteView};
+        let presses = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let theirs = std::rc::Rc::clone(&presses);
+        let mut side =
+            ViewSide::new(move || ModelSide::new(MovePresses(std::rc::Rc::clone(&theirs)), Blank));
+        side.apply(ToView::Held(held())).expect("applied");
+        let (p, q) = (
+            ProfileIdentity::generate()
+                .transport_identity()
+                .expect("a peer id"),
+            ProfileIdentity::generate()
+                .transport_identity()
+                .expect("a peer id"),
+        );
+        let contact =
+            |id: &str, peer: &interweave_transport_api::TransportIdentity| DirectoryContact {
+                view: ContactView {
+                    contact_id: id.to_owned(),
+                    name: id.to_owned(),
+                    name_from_card: true,
+                    name_at: None,
+                    photo_from_card: None,
+                    photo_at: None,
+                    photo: None,
+                    routes: vec![RouteView {
+                        peer: peer.clone(),
+                        endpoint: me(),
+                        fingerprint: None,
+                    }],
+                },
+                has_photo: false,
+            };
+        side.apply(ToView::Update(
+            me(),
+            Box::new(Update::Started(Box::new(
+                interweave_human_app_core::Start {
+                    pending: Vec::new(),
+                    summaries: Vec::new(),
+                    counted_through: None,
+                    undecodable_unread: 0,
+                    undecodable_other: 0,
+                    kept: 0,
+                    contacts: Ok(vec![contact("Ada", &p), contact("Bea", &q)]),
+                    identity: None,
+                    migrated: None,
+                    migrated_unread: None,
+                    channels: interweave_human_app_core::ChannelsStart {
+                        joined: Vec::new(),
+                        configured: Vec::new(),
+                        refused: Vec::new(),
+                    },
+                },
+            ))),
+        ))
+        .expect("applied");
+        let press = |side: &mut ViewSide<MovePresses, Blank>, input: MoveInput| {
+            presses.borrow_mut().push(ViewEvent::Move(input));
+            let _ = side.side_mut().turn();
+        };
+        let open = MoveInput::Open {
+            source: "Ada".to_owned(),
+            peer: p.clone(),
+            endpoint: me(),
+        };
+        assert_eq!(side.move_moment(), None, "no dialog");
+        press(&mut side, open.clone());
+        let id = side.side().model().move_dialog().expect("shown").id;
+        assert!(matches!(
+            side.move_moment(),
+            Some((front, MoveMoment::PickerOpened { listed, .. }))
+                if front == me() && listed == ["Bea"]
+        ));
+        assert_eq!(side.move_moment(), None, "the picker once");
+        press(&mut side, MoveInput::Choose { dialog: id, row: 0 });
+        assert!(matches!(
+            side.move_moment(),
+            Some((_, MoveMoment::ConfirmationShown { chosen, .. })) if chosen == "Bea"
+        ));
+        assert_eq!(side.move_moment(), None, "the confirmation once");
+        press(&mut side, MoveInput::Cancel { dialog: id });
+        assert_eq!(side.move_moment(), None, "cancelled: no dialog");
+        press(&mut side, open);
+        assert!(
+            matches!(
+                side.move_moment(),
+                Some((_, MoveMoment::PickerOpened { .. }))
+            ),
+            "a new dialog, told again"
+        );
     }
 
     fn ch(c: &str) -> interweave_transport_api::ChannelId {

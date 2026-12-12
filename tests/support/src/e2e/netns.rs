@@ -20,6 +20,18 @@
 //! counts what it drops ([`inward_drops`]): the refusal a test asserts
 //! is the NAT's, not an unroutable address's.
 //!
+//! # The core's numbering and the NATs' mapping
+//!
+//! [`in_nats`] builds the same topology on another core, with another
+//! mapping, or with NATs that drop an unsolicited SYN rather than reset
+//! it ([`PublicSide`], [`Mapping`], [`Unsolicited`]); [`in_second_network`]
+//! is its documentation core with the port kept and the SYN reset. The numbering matters to a
+//! hole punch: ADR-0052's punch boundary refuses a documentation range,
+//! so on the default core no observation of a NAT's public address ever
+//! reaches DCUtR, and a punch is aimed at private listen addresses the
+//! far NAT drops. [`watch_punches`] counts what a punch puts on the wire
+//! at each NAT.
+//!
 //! # The overlay: two hosts on one private link
 //!
 //! The other topology ([`in_overlay`], ADR-0055 decision 5b): A and B
@@ -76,11 +88,17 @@ use std::time::Duration;
 use interweave_transport_api::TransportIdentity;
 
 use super::relay::Relay;
+/// How long a hole-punch attempt may stay in flight at the end the
+/// crate tells nothing of a failure: what a case waits for an attempt to
+/// end, read from the crate rather than copied.
+pub use interweave_transport_libp2p::hole_punch::ATTEMPT_HORIZON_MS;
+pub use interweave_transport_libp2p::runtime::relay_server_driver::RelayServerSettings as RelaySettings;
 
 /// How long the inner copy may run before it is killed, every process it
 /// started with it: its own waits are bounded by `PATIENCE` each, so
 /// this is reached only by a hang -- unless the case waits on purpose,
-/// which names its own through [`in_overlay_within`].
+/// which names its own through [`in_overlay_within`] or
+/// [`in_nats_within`].
 const INNER_DEADLINE: Duration = Duration::from_secs(600);
 
 /// Where the outer copy makes the new root's mount point, when set: the
@@ -104,6 +122,113 @@ pub const NAT_A: Ipv4Addr = Ipv4Addr::new(203, 0, 113, 2);
 pub const NAT_B: Ipv4Addr = Ipv4Addr::new(203, 0, 113, 6);
 /// The relay's address, on the core.
 pub const RELAY: Ipv4Addr = Ipv4Addr::new(203, 0, 113, 10);
+
+/// What the core between the NATs is numbered from: the three addresses
+/// the far side sees, and so what a peer's Identify reports it observed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PublicSide {
+    /// `203.0.113.0/24`, a documentation range ([`NAT_A`], [`NAT_B`],
+    /// [`RELAY`]): what [`in_second_network`] builds. ADR-0052's punch
+    /// boundary refuses it as special-use, so no punch is aimed at a
+    /// NAT's public address here, only at the private listen addresses
+    /// (`hole_punch_nats.rs`'
+    /// `on_a_documentation_core_no_punch_reaches_a_nats_public_address`
+    /// fails if one is).
+    Documentation,
+    /// `11.0.0.0/24`, a global unicast range the boundary admits, as
+    /// SPIKE-004 phase B numbered its public side: an observation of a
+    /// NAT's public address is a candidate, so a punch is aimed at the
+    /// NATs and what they do with it is the NATs' answer. It routes
+    /// nowhere: the namespaces hold no link to the host's network.
+    Routable,
+}
+
+impl PublicSide {
+    /// The first three octets every core address shares.
+    const fn prefix(self) -> [u8; 3] {
+        match self {
+            Self::Documentation => [203, 0, 113],
+            Self::Routable => [11, 0, 0],
+        }
+    }
+
+    const fn at(self, host: u8) -> Ipv4Addr {
+        let [a, b, c] = self.prefix();
+        Ipv4Addr::new(a, b, c, host)
+    }
+
+    /// NAT-A's public address on this core: what the relay sees of A.
+    #[must_use]
+    pub const fn nat_a(self) -> Ipv4Addr {
+        self.at(2)
+    }
+
+    /// NAT-B's public address on this core: what the relay sees of B.
+    #[must_use]
+    pub const fn nat_b(self) -> Ipv4Addr {
+        self.at(6)
+    }
+
+    /// The relay's address on this core.
+    #[must_use]
+    pub const fn relay(self) -> Ipv4Addr {
+        self.at(10)
+    }
+}
+
+/// How each NAT chooses the public port of a connection leaving its
+/// private side. Both forward nothing new inward; what the NAT does with
+/// an unsolicited SYN to its own address is [`Unsolicited`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mapping {
+    /// nft's `masquerade`, as [`in_second_network`] builds it: the
+    /// source port is kept where it is free, so one private port maps
+    /// to one public port whatever the destination.
+    KeepsPort,
+    /// `masquerade fully-random`: every new connection is given a
+    /// random public port, so the port a peer observed on the
+    /// connection to the relay is not the one a punch toward another
+    /// destination leaves from -- a mapping that depends on the
+    /// destination.
+    DependsOnDestination,
+}
+
+impl Mapping {
+    const fn statement(self) -> &'static str {
+        match self {
+            Self::KeepsPort => "masquerade",
+            Self::DependsOnDestination => "masquerade fully-random",
+        }
+    }
+}
+
+/// What each NAT does with a TCP SYN to its own public address that no
+/// mapping takes -- a hole punch's SYN arriving before this side's own
+/// SYN has made the mapping.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Unsolicited {
+    /// The kernel's answer, as [`in_second_network`] builds it: a reset,
+    /// which ends the far end's half of a TCP simultaneous open.
+    Reset,
+    /// Dropped silently, as RFC 5382 REQ-4 asks of a NAT: the far end's
+    /// SYN is lost, its retransmission meets the mapping this side's own
+    /// SYN has made by then, and a simultaneous open can complete.
+    Drop,
+}
+
+impl Unsolicited {
+    const fn chain(self) -> &'static str {
+        match self {
+            Self::Reset => "",
+            Self::Drop => {
+                "chain unsolicited {
+    type filter hook input priority 0; policy accept
+    iifname \"$2\" tcp flags & (syn | ack) == syn drop
+  }"
+            }
+        }
+    }
+}
 
 /// Where [`in_capped_medium`] mounts the capped tmpfs, `0700` and the
 /// namespace's own.
@@ -154,7 +279,7 @@ mount -t tmpfs -o mode=0755 none /run; mkdir /run/netns
 "#;
 
 /// The NATs' topology, built inside the inner copy before it execs the
-/// test.
+/// test: [`nat_network`] fills in the core's prefix and the mapping.
 const NAT_NETWORK: &str = r#"
 for n in core natA natB A B R; do ip netns add $n; ip -n $n link set lo up; done
 link() { ip link add "$1" type veth peer name "$3"; ip link set "$1" netns "$2"; ip link set "$3" netns "$4"; ip -n "$2" link set "$1" up; ip -n "$4" link set "$3" up; }
@@ -168,7 +293,7 @@ nat() { nsenter --net=/run/netns/$1 nft -f - <<NFT
 table ip nat {
   chain post {
     type nat hook postrouting priority 100
-    oifname "$2" masquerade
+    oifname "$2" MAPPING
   }
 }
 table ip filter {
@@ -178,6 +303,7 @@ table ip filter {
     iifname "$3" accept
     counter drop
   }
+  UNSOLICITED
 }
 NFT
 }
@@ -189,6 +315,16 @@ nat natB nb b1
 ip -n core route add 10.1.0.0/24 via 203.0.113.2
 ip -n core route add 10.2.0.0/24 via 203.0.113.6
 "#;
+
+/// [`NAT_NETWORK`] on `public`'s core, each NAT mapping as `mapping` and
+/// answering an unsolicited SYN as `unsolicited`.
+fn nat_network(public: PublicSide, mapping: Mapping, unsolicited: Unsolicited) -> String {
+    let [a, b, c] = public.prefix();
+    NAT_NETWORK
+        .replace("203.0.113.", &format!("{a}.{b}.{c}."))
+        .replace("MAPPING", mapping.statement())
+        .replace("UNSOLICITED", unsolicited.chain())
+}
 
 /// The capped medium's network: the namespace's loopback, up, and
 /// nothing else.
@@ -259,7 +395,50 @@ mkdir "$NR/old"; cd "$NR"; pivot_root . old; cd /; umount -l /old; rmdir /old
 /// copy did not pass -- never a skip.
 #[must_use]
 pub fn in_second_network(test: &str) -> bool {
-    inside(NAT_NETWORK, "", test, INNER_DEADLINE)
+    let (public, mapping, unsolicited) = SECOND_NETWORK;
+    in_nats(test, public, mapping, unsolicited)
+}
+
+/// What [`in_second_network`] builds, which every C-05 case before the
+/// variants ran on: pinned by
+/// `the_default_topology_is_the_documentation_core_with_the_port_kept`.
+const SECOND_NETWORK: (PublicSide, Mapping, Unsolicited) = (
+    PublicSide::Documentation,
+    Mapping::KeepsPort,
+    Unsolicited::Reset,
+);
+
+/// [`in_second_network`] on `public`'s core, each NAT mapping as
+/// `mapping` and answering an unsolicited SYN as `unsolicited`; a test
+/// places the relay with [`NetRelay::start_on`].
+///
+/// # Panics
+/// As [`in_second_network`].
+#[must_use]
+pub fn in_nats(test: &str, public: PublicSide, mapping: Mapping, unsolicited: Unsolicited) -> bool {
+    in_nats_within(test, public, mapping, unsolicited, INNER_DEADLINE)
+}
+
+/// [`in_nats`] for a case that waits longer than the default deadline on
+/// purpose (a circuit that must end, a cooldown that must pass): the
+/// inner copy is killed after `deadline` instead.
+///
+/// # Panics
+/// As [`in_second_network`].
+#[must_use]
+pub fn in_nats_within(
+    test: &str,
+    public: PublicSide,
+    mapping: Mapping,
+    unsolicited: Unsolicited,
+    deadline: Duration,
+) -> bool {
+    inside(
+        &nat_network(public, mapping, unsolicited),
+        "",
+        test,
+        deadline,
+    )
 }
 
 /// Run the calling test with a capped medium at [`CAPPED_MEDIUM`] and
@@ -448,6 +627,115 @@ pub fn outbound_drops(net: Net) -> u64 {
         .unwrap_or_else(|| panic!("no counter on the rule in:\n{text}"))
 }
 
+/// What [`watch_punches`] counts at one NAT, each read from its own
+/// rule: the wire's account of a hole punch through that NAT, which a
+/// daemon does not give (its connectivity summary counts the attempts in
+/// flight and has no field for how one ended).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct PunchCounts {
+    /// TCP SYNs (no ACK) from the core to the NAT's public address.
+    pub inbound: u64,
+    /// Of those, the ones to the port the NAT's peer listens on: a punch
+    /// aimed at the mapping a port-keeping NAT holds for that listener.
+    pub aimed: u64,
+    /// SYN-ACKs from the FAR NAT's public address to this one's: a far
+    /// end answering a punch this side sent. The relay's own answers to
+    /// the daemons' control dials are not counted.
+    pub answered: u64,
+    /// TCP resets the NAT's own stack sent to the core: its answer to a
+    /// segment to its public address that no mapping took.
+    pub resets: u64,
+    /// SYNs leaving for the FAR NAT's public address, after translation:
+    /// this side's punch.
+    pub outbound: u64,
+    /// Of those, the ones that left from the port the peer listens on.
+    pub outbound_keeping_port: u64,
+    /// SYNs from the core to the private range behind the NAT, which the
+    /// forward chain drops: a punch aimed at the peer's private listen
+    /// address, and any other dial to it (a daemon's own direct redial
+    /// counts here too, so this is not a count of punches).
+    pub to_private: u64,
+}
+
+/// Count, at `nat`, what a hole punch through it puts on the wire (see
+/// [`PunchCounts`]): `listen_port` is the port its peer listens on, and
+/// `public` the core the NATs are on. A table of its own, `ip punch`,
+/// that accepts everything: it counts, and changes no verdict.
+///
+/// # Panics
+/// When `nat` is not a NAT, outside the second network, or when `nft`
+/// refuses.
+pub fn watch_punches(nat: Net, public: PublicSide, listen_port: u16) {
+    let (wan, own, far) = match nat {
+        Net::NatA => ("na", public.nat_a(), public.nat_b()),
+        Net::NatB => ("nb", public.nat_b(), public.nat_a()),
+        other => panic!("{other:?} is not a NAT"),
+    };
+    let syn = "tcp flags & (syn | ack) == syn";
+    shell(
+        "watching punches",
+        &format!(
+            "nsenter --net={} nft -f - <<NFT
+table ip punch {{
+  chain pre {{
+    type filter hook prerouting priority -300; policy accept
+    iifname \"{wan}\" ip daddr {own} {syn} counter comment \"inbound\"
+    iifname \"{wan}\" ip daddr {own} tcp dport {listen_port} {syn} counter comment \"aimed\"
+    iifname \"{wan}\" ip saddr {far} ip daddr {own} tcp flags & (syn | ack) == syn | ack counter comment \"answered\"
+    iifname \"{wan}\" ip daddr 10.0.0.0/8 {syn} counter comment \"to_private\"
+  }}
+  chain out {{
+    type filter hook output priority 0; policy accept
+    oifname \"{wan}\" tcp flags & rst == rst counter comment \"resets\"
+  }}
+  chain post {{
+    type filter hook postrouting priority 300; policy accept
+    oifname \"{wan}\" ip daddr {far} {syn} counter comment \"outbound\"
+    oifname \"{wan}\" ip daddr {far} tcp sport {listen_port} {syn} counter comment \"outbound_keeping_port\"
+  }}
+}}
+NFT",
+            nat.path().display()
+        ),
+    );
+}
+
+/// What [`watch_punches`] has counted at `nat` so far.
+///
+/// # Panics
+/// When `nat` holds no punch watch, or `nft` cannot be read.
+#[must_use]
+pub fn punches(nat: Net) -> PunchCounts {
+    let out = Command::new("nsenter")
+        .arg(format!("--net={}", nat.path().display()))
+        .args(["--", "nft", "list", "table", "ip", "punch"])
+        .output()
+        .expect("nft runs");
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let text = String::from_utf8_lossy(&out.stdout);
+    let read = |name: &str| -> u64 {
+        let tag = format!("comment \"{name}\"");
+        text.lines()
+            .find(|l| l.trim_end().ends_with(&tag))
+            .and_then(|l| l.split_whitespace().skip_while(|w| *w != "packets").nth(1))
+            .and_then(|n| n.parse().ok())
+            .unwrap_or_else(|| panic!("no {name} counter in:\n{text}"))
+    };
+    PunchCounts {
+        inbound: read("inbound"),
+        aimed: read("aimed"),
+        answered: read("answered"),
+        resets: read("resets"),
+        outbound: read("outbound"),
+        outbound_keeping_port: read("outbound_keeping_port"),
+        to_private: read("to_private"),
+    }
+}
+
 fn shell(what: &str, script: &str) {
     let out = Command::new("sh")
         .args(["-c", script])
@@ -554,7 +842,28 @@ fn inside(network: &str, pivoted: &str, test: &str, deadline: Duration) -> bool 
          --- stderr ---\n{stderr}",
         output.status
     );
+    // What the inner copy reported of itself (`report`), passed up into
+    // the outer test's own output, which a runner shows for a passing test
+    // where it is told to (nextest's `success-output`).
+    // libtest writes `test <name> ... ` before the test's own output on
+    // the same line, so a report is found where it starts, not at a line's.
+    for line in stdout
+        .lines()
+        .filter_map(|l| l.find(REPORT).map(|at| &l[at..]))
+    {
+        println!("{line}");
+    }
     false
+}
+
+/// The prefix of a line the inner copy reports through [`report`].
+const REPORT: &str = "netns report: ";
+
+/// Says, from inside the namespaces, something a reader of the run should
+/// see though the test passed (which branch a case took, say): the outer
+/// copy prints every such line once the inner one has passed.
+pub fn report(line: &str) {
+    println!("{REPORT}{line}");
 }
 
 /// The package directory to mount, when one is named: at its own path
@@ -650,6 +959,31 @@ impl NetRelay {
     /// Outside the second network.
     #[must_use]
     pub fn start(clients: &[&TransportIdentity]) -> Self {
+        Self::start_on(clients, PublicSide::Documentation)
+    }
+
+    /// [`start`](Self::start) on `public`'s core, at its
+    /// [`relay`](PublicSide::relay) address.
+    ///
+    /// # Panics
+    /// Outside the second network.
+    #[must_use]
+    pub fn start_on(clients: &[&TransportIdentity], public: PublicSide) -> Self {
+        Self::start_with(clients, public, RelaySettings::default())
+    }
+
+    /// [`start_on`](Self::start_on), the relay's server field built from
+    /// `settings` ([`Relay::start_with`]).
+    ///
+    /// # Panics
+    /// Outside the second network.
+    #[must_use]
+    pub fn start_with(
+        clients: &[&TransportIdentity],
+        public: PublicSide,
+        settings: RelaySettings,
+    ) -> Self {
+        let ip = public.relay();
         let clients: Vec<TransportIdentity> = clients.iter().map(|c| (*c).clone()).collect();
         let (ready, relay) = std::sync::mpsc::channel();
         let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
@@ -661,7 +995,7 @@ impl NetRelay {
                 .expect("the relay's runtime");
             runtime.block_on(async move {
                 let clients: Vec<&TransportIdentity> = clients.iter().collect();
-                let relay = Relay::start_on(&clients, RELAY).await;
+                let relay = Relay::start_with(&clients, ip, &settings).await;
                 let _ = ready.send(relay);
                 let _ = stopped.await;
             });
@@ -698,7 +1032,84 @@ impl Drop for NetRelay {
 
 #[cfg(test)]
 mod tests {
-    use super::package_mount;
+    use super::{
+        Mapping, NAT_A, NAT_B, NAT_NETWORK, PublicSide, RELAY, SECOND_NETWORK, Unsolicited,
+        nat_network, package_mount,
+    };
+
+    /// The default topology is the one every C-05 case ran on before the
+    /// variants: what `in_second_network` passes is the documentation
+    /// core, the port kept and the SYN reset; that core's addresses are
+    /// the constants; and its script is the template with the mapping
+    /// filled in and nothing else.
+    #[test]
+    fn the_default_topology_is_the_documentation_core_with_the_port_kept() {
+        assert_eq!(
+            SECOND_NETWORK,
+            (
+                PublicSide::Documentation,
+                Mapping::KeepsPort,
+                Unsolicited::Reset
+            )
+        );
+        let (documentation, mapping, unsolicited) = SECOND_NETWORK;
+        assert_eq!(
+            (
+                documentation.nat_a(),
+                documentation.nat_b(),
+                documentation.relay()
+            ),
+            (NAT_A, NAT_B, RELAY)
+        );
+        assert_eq!(
+            nat_network(documentation, mapping, unsolicited),
+            NAT_NETWORK
+                .replace("MAPPING", "masquerade")
+                .replace("UNSOLICITED", "")
+        );
+    }
+
+    /// The routable core renumbers every core address and nothing else,
+    /// and the destination-dependent mapping changes the one statement.
+    #[test]
+    fn a_variant_renumbers_the_core_and_changes_the_one_mapping_statement() {
+        let routable = nat_network(
+            PublicSide::Routable,
+            Mapping::DependsOnDestination,
+            Unsolicited::Reset,
+        );
+        assert!(!routable.contains("203.0.113."), "{routable}");
+        assert_eq!(
+            routable.matches("11.0.0.").count(),
+            NAT_NETWORK.matches("203.0.113.").count()
+        );
+        assert!(routable.contains("10.1.0.0/24 via 11.0.0.2"), "{routable}");
+        assert_eq!(
+            routable
+                .matches("oifname \"$2\" masquerade fully-random")
+                .count(),
+            1
+        );
+        assert!(!routable.contains("MAPPING"));
+        assert!(!routable.contains("UNSOLICITED"));
+        assert!(!routable.contains("hook input"), "{routable}");
+    }
+
+    /// NATs that drop an unsolicited SYN carry one input chain each,
+    /// dropping a bare SYN on the public side, and nothing else changes.
+    #[test]
+    fn dropping_nats_add_one_input_chain_on_the_public_side() {
+        let dropping = nat_network(PublicSide::Routable, Mapping::KeepsPort, Unsolicited::Drop);
+        assert_eq!(dropping.matches("hook input").count(), 1, "{dropping}");
+        assert!(
+            dropping.contains("iifname \"$2\" tcp flags & (syn | ack) == syn drop"),
+            "{dropping}"
+        );
+        assert_eq!(
+            dropping.replace(Unsolicited::Drop.chain(), ""),
+            nat_network(PublicSide::Routable, Mapping::KeepsPort, Unsolicited::Reset)
+        );
+    }
 
     /// An absolute package directory is mounted as named; none, nothing.
     #[test]

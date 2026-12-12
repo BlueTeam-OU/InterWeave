@@ -848,6 +848,8 @@ fn an_unreadable_overlay_is_got_past_by_the_first_identitys_id_not_its_alias() {
         xdg.path(),
     );
     let stderr = String::from_utf8_lossy(&by_id.stderr);
+    assert_eq!(by_id.status.code(), Some(0), "{stderr}");
+    assert!(stderr.contains("key is not usable"), "{stderr}");
     assert!(
         !stderr.contains("endpoint overlay could not be read"),
         "{stderr}"

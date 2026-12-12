@@ -115,8 +115,17 @@ jobs:
     # since #288), and the own-features clippy step that PR added 2m38s,
     # its first run, with none of its feature sets in the cache. A cold
     # cache plus a previous-builds miss on top of that no longer fit in
-    # 25 minutes, hence 35.
-    timeout-minutes: 35
+    # 25 minutes, hence 35. On #884, 2026-12-11, at a03f2da2f, the cargo
+    # cache restored: 35m13s and cancelled by that cap after every test
+    # had passed (Tests 1719 s, of which the test build 7m03s and 7561
+    # tests 1288 s; clippy 129 s and its own-features step 125 s), and
+    # main ran 27 to 31 minutes that week. The tests' summed time was
+    # 5174 s, 4.0 times the wall time, the runner's four CPUs: the run
+    # is bound by slots, so each slow case (#884's netns cases, 100 to
+    # 167 s each) lengthens the job. A cold cache and a previous-builds
+    # miss add about 12 minutes to a warm run by the figures above (4m26s
+    # and 7m38s, the second not yet timed on a runner), hence 50.
+    timeout-minutes: 50
     env:
       # Incremental compilation pays off only when a build is redone in
       # place. Here every run starts from a fresh checkout, so it is
@@ -380,7 +389,7 @@ jobs:
       # The timeout: the step measured 1m04s without the daemon build
       # (#238, run 37860086742), and that build is no larger than the
       # previous build's cold 3m24s; 10 minutes stops a hang well inside
-      # the job's 25 without failing a cold runner.
+      # the job's cap without failing a cold runner.
       - name: The upgrade matrix against the previous production builds
         timeout-minutes: 10
         env:
@@ -557,7 +566,7 @@ jobs:
     # client built with `ui-trace` as well (its own hooked_binary), and
     # are not run here. A job
     # of its own, not steps of `rust`: that job ran 27 to 32 minutes on
-    # main on 2026-12-11 against its 35-minute cap, and a second build of
+    # main on 2026-12-11 against its then 35-minute cap, and a second build of
     # the client plus seven windowed cases does not fit beside it.
     #
     # The hooked client is not a shipped one: tree-checks'
