@@ -30,7 +30,10 @@ use std::time::{Duration, Instant};
 
 use ed25519_dalek::Signer as _;
 use interweave_android_e2e_cases::keys;
-use interweave_human_chat_protocol::{CardDraft, CardRoute, build_card, encode_raw_envelope};
+use interweave_human_chat_protocol::{
+    CardDraft, CardRoute, HumanChatV2, MessageKind, build_card, encode_outbound,
+    encode_raw_envelope,
+};
 use interweave_ipc_client::{IpcAdmin, IpcSession};
 use interweave_local_client_api::{
     AddressChange, AdminBinding as _, AdminCapability, AdminPort as _, DataSessionBinding as _,
@@ -465,21 +468,7 @@ pub fn accept_hosts_card(
     before: &BTreeSet<String>,
     patience: Duration,
 ) -> Result<String, String> {
-    let left = s.back_to_conversations(patience);
-    if !step_passed(&left) {
-        return Err(format!("{left:?}"));
-    }
-    let deadline = Instant::now() + patience;
-    let handle = loop {
-        let now = s.held_handles("conversation:", 100)?;
-        match the_one_new("the host's card's conversation", before, &now) {
-            Ok(h) => break h,
-            Err(e) if now.difference(before).count() > 1 || Instant::now() >= deadline => {
-                return Err(e);
-            }
-            Err(_) => std::thread::sleep(Duration::from_secs(1)),
-        }
-    };
+    let handle = the_hosts_conversation(s, "the host's card's conversation", before, patience)?;
     let opened = s.press_control(
         &format!("conversation:{handle}"),
         &["page=conversation"],
@@ -493,6 +482,72 @@ pub fn accept_hosts_card(
         return Err(format!("{accepted:?}"));
     }
     Ok(handle)
+}
+
+/// From any page Back reaches Chats from, the one conversation the host's
+/// send made under the identity in front: the one `conversation:` handle
+/// Chats holds that `before` (Chats' handles read before the send) did
+/// not, waited for until it is drawn. Nothing is opened or pressed. A
+/// conversation keeps its handle for the launch under its identity,
+/// across switches (ui-slint's `IdentityHandles`), so `before` may be
+/// read before a switch away and back.
+///
+/// # Errors
+/// Chats not reached; no new conversation within `patience`, or more
+/// than one.
+pub fn the_hosts_conversation(
+    s: &mut Screens,
+    what: &str,
+    before: &BTreeSet<String>,
+    patience: Duration,
+) -> Result<String, String> {
+    let left = s.back_to_conversations(patience);
+    if !step_passed(&left) {
+        return Err(format!("{left:?}"));
+    }
+    let deadline = Instant::now() + patience;
+    loop {
+        let now = s.held_handles("conversation:", 100)?;
+        match the_one_new(what, before, &now) {
+            Ok(h) => return Ok(h),
+            Err(e) if now.difference(before).count() > 1 || Instant::now() >= deadline => {
+                return Err(e);
+            }
+            Err(_) => std::thread::sleep(Duration::from_secs(1)),
+        }
+    }
+}
+
+/// A plain human-chat text, `text`, as message `id`: the payload a
+/// person's client sends, a `HumanChatV2` of kind text whose body is no
+/// contact card, so its arrival makes a conversation and no card
+/// proposal (`a_plain_text_is_a_text_and_no_card`).
+///
+/// # Panics
+/// If `text` does not fit one payload.
+#[must_use]
+pub fn plain_text(text: &str, id: [u8; 16]) -> Payload {
+    let envelope = HumanChatV2 {
+        v: 2,
+        kind: MessageKind::Text,
+        app_message_id: format!("{:032x}", u128::from_be_bytes(id)),
+        text: text.to_owned(),
+        reply_to: None,
+        sent_at_ms: None,
+        from_endpoint: Some(crate::human()),
+    };
+    let encoded = encode_outbound(&envelope, MAX_PAYLOAD_BYTES).expect("the text fits");
+    let media = MediaType::parse(&encoded.media_type).expect("the v2 media type");
+    Payload::at_ceiling(Some(media), encoded.bytes).expect("a payload within the ceiling")
+}
+
+/// A message id for a send made now, `serial` its last byte: the
+/// wall-clock milliseconds above it, so a later run's message is not
+/// taken for an earlier one's, and two sends of one run with distinct
+/// serials have distinct ids (`a_send_id_keeps_its_serial_under_the_time`).
+#[must_use]
+pub fn send_id(now_ms: u128, serial: u8) -> [u8; 16] {
+    ((now_ms << 8) | u128::from(serial)).to_be_bytes()
 }
 
 /// `body` run with a panic caught: the panic as `Err`, once the unwind
@@ -1018,10 +1073,48 @@ impl Host {
         let encoded =
             encode_raw_envelope(card.into_bytes(), MAX_PAYLOAD_BYTES).expect("a card fits");
         let media = MediaType::parse(encoded.media_type).expect("the envelope's media type");
+        let payload =
+            Payload::at_ceiling(Some(media), encoded.bytes).expect("a payload within the ceiling");
+        self.send_until_taken("card", phone, endpoint, id, payload)
+            .await;
+    }
+
+    /// A plain text message ([`plain_text`]), `text`, sent to `endpoint`
+    /// of `phone` (the identity there), tried until a route exists: no
+    /// card, so the phone shows a conversation and no proposal, and
+    /// nothing makes a contact. Its id is [`send_id`]'s, of now and
+    /// `serial`.
+    ///
+    /// # Panics
+    /// If no send is taken within [`PATIENCE`].
+    pub async fn send_text(
+        &self,
+        phone: &TransportIdentity,
+        endpoint: &EndpointId,
+        text: &str,
+        serial: u8,
+    ) {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("a clock")
+            .as_millis();
+        let id = send_id(now, serial);
+        self.send_until_taken("text", phone, endpoint, id, plain_text(text, id))
+            .await;
+    }
+
+    /// `payload` sent as message `id` to `endpoint` of `phone`, tried
+    /// until the host's daemon takes it.
+    async fn send_until_taken(
+        &self,
+        what: &str,
+        phone: &TransportIdentity,
+        endpoint: &EndpointId,
+        id: [u8; 16],
+        payload: Payload,
+    ) {
         let deadline = Instant::now() + PATIENCE;
         loop {
-            let payload = Payload::at_ceiling(Some(media.clone()), encoded.bytes.clone())
-                .expect("a payload within the ceiling");
             let sent = self
                 .session
                 .send_direct(
@@ -1030,7 +1123,7 @@ impl Host {
                         endpoint: Some(endpoint.clone()),
                     },
                     MessageId::from_bytes(id),
-                    payload,
+                    payload.clone(),
                 )
                 .await;
             if sent.is_ok() {
@@ -1038,7 +1131,7 @@ impl Host {
             }
             assert!(
                 Instant::now() < deadline,
-                "the host's card to {endpoint:?} was not taken: {sent:?}\n{}",
+                "the host's {what} to {endpoint:?} was not taken: {sent:?}\n{}",
                 self.log()
             );
             tokio::time::sleep(Duration::from_millis(200)).await;
@@ -1404,6 +1497,71 @@ mod tests {
         assert!(paste_sent("unsent CTRL_LEFT+V no-injection\n").is_err());
         assert!(paste_sent("").is_err());
         assert!(paste_sent("sent KEYCODE_BACK 5\n").is_err());
+    }
+
+    /// What the switch case sends each identity decodes, as a receiving
+    /// client decodes it, to a text of kind `text` carrying the words and
+    /// the id given, and is no contact card: the phone draws a
+    /// conversation of it and no proposal, so no contact is made. The
+    /// control: a card built as `send_card` builds it classifies as one.
+    /// Mutation: `plain_text` carrying another text than given -- the
+    /// text assert fails.
+    #[test]
+    fn a_plain_text_is_a_text_and_no_card() {
+        use interweave_human_chat_protocol::{
+            Classified, classify, decode_envelope_bytes, parse_media_type,
+        };
+        let decoded = |payload: &Payload| {
+            let media = payload.media_type().expect("a media type").as_str();
+            let info = parse_media_type(media).expect("a HumanChatV2 media type");
+            decode_envelope_bytes(payload.bytes(), info.encoding).expect("decodes")
+        };
+        let peer = stranger();
+        let human = crate::human();
+        let route = || CardRoute {
+            source_peer: &peer,
+            source_endpoint: &human,
+        };
+        let id = send_id(1_765_000_000_000, 1);
+        let text = decoded(&plain_text("the host's message", id));
+        let envelope = HumanChatV2::parse(&text).expect("a HumanChatV2");
+        assert_eq!(envelope.kind, MessageKind::Text);
+        assert_eq!(envelope.text, "the host's message");
+        assert_eq!(
+            envelope.app_message_id,
+            format!("{:032x}", u128::from_be_bytes(id))
+        );
+        assert!(matches!(classify(&text, route()), Classified::NotCard));
+
+        let key = interweave_test_support::endpoint_keys::signing_key("human");
+        let card = build_card(
+            &format!("{:032x}", 1),
+            CardDraft {
+                name: "host",
+                surname: None,
+                photo: None,
+            },
+            key.verifying_key().to_bytes(),
+            route(),
+            Some(1_765_000_000_000),
+            |m| key.sign(m).to_bytes(),
+        )
+        .expect("a card");
+        assert!(matches!(classify(&card, route()), Classified::Card(_)));
+    }
+
+    /// Two sends of one run, serials 0 and 1, have distinct ids, and a
+    /// send a millisecond later with the same serial another: the
+    /// serial is the last byte and the time above it. Mutation: the
+    /// serial dropped -- the first two are equal.
+    #[test]
+    fn a_send_id_keeps_its_serial_under_the_time() {
+        let now = 1_765_000_000_000;
+        let ids = [send_id(now, 0), send_id(now, 1), send_id(now + 1, 0)];
+        assert_ne!(ids[0], ids[1]);
+        assert_ne!(ids[0], ids[2]);
+        assert_ne!(ids[1], ids[2]);
+        assert_eq!(ids[1][15], 1);
     }
 
     /// The host side against a second daemon standing in for the phone:
