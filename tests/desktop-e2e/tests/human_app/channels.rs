@@ -885,7 +885,14 @@ async fn leave_under_b_keeps_its_posts_cancels_the_waiting_one_and_takes_no_late
             "no cancelled row after the Leave:\n{}",
             crate::a11y::describe(&tree)
         );
-        if !tree.iter().any(outbound_row(&WAITING)) {
+        // A read that ends the loop shows the conversation whole: `read`
+        // skips a subtree whose call failed, and a short tree with no
+        // waiting row in it would end the loop for a model that kept the row.
+        let whole = ["seeded 193", "seeded 194"].iter().all(|said| {
+            tree.iter()
+                .any(|e| e.role == "list item" && e.name.contains(said))
+        });
+        if whole && !tree.iter().any(outbound_row(&WAITING)) {
             break;
         }
         assert!(
