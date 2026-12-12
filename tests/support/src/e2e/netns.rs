@@ -129,9 +129,11 @@ pub const RELAY: Ipv4Addr = Ipv4Addr::new(203, 0, 113, 10);
 pub enum PublicSide {
     /// `203.0.113.0/24`, a documentation range ([`NAT_A`], [`NAT_B`],
     /// [`RELAY`]): what [`in_second_network`] builds. ADR-0052's punch
-    /// boundary refuses it as special-use, so a peer's observation of a
-    /// NAT's public address never reaches DCUtR, and a hole punch here
-    /// is offered the private listen addresses alone.
+    /// boundary refuses it as special-use, so no punch is aimed at a
+    /// NAT's public address here, only at the private listen addresses
+    /// (`hole_punch_nats.rs`'
+    /// `on_a_documentation_core_no_punch_reaches_a_nats_public_address`
+    /// fails if one is).
     Documentation,
     /// `11.0.0.0/24`, a global unicast range the boundary admits, as
     /// SPIKE-004 phase B numbered its public side: an observation of a

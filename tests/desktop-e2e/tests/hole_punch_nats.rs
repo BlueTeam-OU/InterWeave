@@ -23,9 +23,9 @@
 //! before it has learned its own public address -- the relay's Identify
 //! tells it -- sends its peer private candidates alone; DCUtR's
 //! eligibility asks for no public candidate (DCUTR.md section 2), so that
-//! attempt is inside the contract: it fails, the peer cools down, and the
-//! case asserts that outcome instead (relayed, one circuit carrying both
-//! ways, no path direct).
+//! attempt is inside the contract, and the case asserts instead what it
+//! can of that run: relayed, one circuit carrying both ways, no path
+//! direct.
 //!
 //! - On the harness's own core, a documentation range, the boundary
 //!   withholds every observation of a NAT's public address (ADR-0052),
@@ -55,9 +55,11 @@
 //!   [`through_two_destination_dependent_nats_a_short_cooldown_lets_the_next_circuit_punch`]).
 //!
 //! What these do NOT prove, by name: that a punch begun before an end
-//! learned its public address succeeds (it fails and the peer cools down
-//! for `retry_cooldown`, DCUTR.md section 3; whether eligibility should
-//! wait for a public candidate is open with architect-cto); that a reset alone defeats a punch
+//! learned its public address fails and the peer cools down for
+//! `retry_cooldown` (DCUTR.md section 3; the fallback asserts only
+//! relayed, one circuit, no path direct, and no case shows that the
+//! fallback's cause was such a punch; whether eligibility should wait for
+//! a public candidate is open with architect-cto); that a reset alone defeats a punch
 //! through port-keeping NATs (it races; the destination-dependent case
 //! carries the reset claim); a punch through NATs that drop an
 //! unsolicited SYN and map by destination, or through a NAT of any kind
@@ -117,8 +119,12 @@ const CIRCUIT: Duration = Duration::from_secs(150);
 const SECOND_CIRCUIT_BUDGET: Duration = Duration::from_mins(15);
 
 /// How long a case watches a new relayed connection for a punch: the
-/// attempt begins at the connection's establishment (`DCUTR.md` §3),
-/// and the first punch SYN left within a second of it in every run.
+/// attempt begins at the connection's establishment (`DCUTR.md` §3), so
+/// its first SYN is due within the crate's handshake round trip over the
+/// circuit, a few seconds at most on one host's veths; 15 s is a margin
+/// over that, and the control case
+/// ([`through_two_destination_dependent_nats_a_short_cooldown_lets_the_next_circuit_punch`])
+/// fails if the watch is too short to see a punch that does start.
 const PUNCH_WATCH: Duration = Duration::from_secs(15);
 
 fn payload(text: &str) -> Payload {
@@ -417,7 +423,10 @@ impl Pair {
 
     /// Waits until both sessions were told a direct path: a punched
     /// connection is the path only once it has held for the stability
-    /// interval, so this allows that and PATIENCE.
+    /// interval (`DCUTR.md` section 4, held by
+    /// `tests/connectivity/tests/dcutr.rs`'s
+    /// `a_relayed_peer_is_upgraded_by_a_hole_punch_at_both_ends`), so this
+    /// allows that and PATIENCE.
     async fn until_both_told_direct(&mut self) {
         let deadline = tokio::time::Instant::now() + STABILITY + PATIENCE;
         let told = |p: &Self| {
@@ -604,6 +613,12 @@ async fn through_two_port_keeping_nats_that_reset_the_first_syn_decides_and_mess
     }
     pair.watch(STABILITY).await;
     let crossed = either(|c| c.answered > 0);
+    let (a, b) = (netns::punches(Net::NatA), netns::punches(Net::NatB));
+    netns::report(&format!(
+        "{KEEPS_PORT}: a SYN-ACK crossed the NATs, so the direct branch: {crossed} \
+         (NAT-A answered {}, NAT-B answered {})",
+        a.answered, b.answered
+    ));
     if crossed {
         pair.until_both_told_direct().await;
     }
