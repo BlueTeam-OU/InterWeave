@@ -794,16 +794,16 @@ impl StageStatus {
             .find(|l| l.trim_start().starts_with("status = \"stage-"))
             .expect("workspace.metadata.interweave.status is stage-<number>-<name>");
         let rest = line.split("stage-").nth(1).expect("checked above");
-        let number = rest
-            .chars()
-            .take_while(char::is_ascii_digit)
-            .collect::<String>()
-            .parse()
-            .expect("the status is stage-<number>-<name>");
+        let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
+        let number = digits.parse().expect("the status is stage-<number>-<name>");
         let slug = rest.split('"').next().expect("split yields one item");
+        // The reserved form is the whole value `stage-<n>-none-open`, as
+        // check_stage_status.sh and check_domain_fns_are_called.sh match
+        // it; a longer name that merely ends in `-none-open` is an open
+        // stage to them, and so to this reader.
         Self {
             number,
-            none_open: slug.ends_with("-none-open"),
+            none_open: slug.strip_prefix(digits.as_str()) == Some("-none-open"),
         }
     }
 
@@ -1093,6 +1093,13 @@ fn the_stage_status_reads_none_open_and_an_open_stage_apart() {
     assert_eq!(open.number, 22);
     assert!(!open.none_open);
     assert_eq!(open.describe(), "stage 22 is open");
+
+    // Only the whole value is reserved: a stage whose name ends in
+    // `-none-open` is open, as the two shell guards read it.
+    let suffixed = StageStatus::parse("status = \"stage-23-foo-none-open\"\n");
+    assert_eq!(suffixed.number, 23);
+    assert!(!suffixed.none_open);
+    assert_eq!(suffixed.describe(), "stage 23 is open");
 }
 
 /// No two rows claim the same clause, and none is dead.
