@@ -549,7 +549,7 @@ impl ParkedForm {
 
     /// A parked form that carries only the acts a held roster deferred,
     /// for a test of whoever carries a parked form from one facade to the
-    /// next. TEST BUILDS ONLY.
+    /// next. TEST/DEBUG BUILDS ONLY.
     #[cfg(feature = "test-hooks")]
     #[must_use]
     pub fn held_for_test(acts: Vec<AddAct>) -> Self {
@@ -579,7 +579,7 @@ impl ParkedForm {
 
     /// A form with no key whose photo preparation `seq` is under way,
     /// and the sender that answers it, for a test of whoever carries a
-    /// parked form from one facade to the next. TEST BUILDS ONLY.
+    /// parked form from one facade to the next. TEST/DEBUG BUILDS ONLY.
     #[cfg(feature = "test-hooks")]
     #[must_use]
     pub fn photo_only_for_test(seq: u64) -> (Self, std::sync::mpsc::Sender<Option<Vec<u8>>>) {
@@ -1341,7 +1341,7 @@ impl<B: SessionBinding, A: AdminBinding> Roster<B, A> {
         self.held.iter().position(|h| &h.endpoint == endpoint)
     }
 
-    /// TEST BUILDS ONLY: Move's race for `identity`'s side, at `moment`
+    /// TEST/DEBUG BUILDS ONLY: Move's race for `identity`'s side, at `moment`
     /// ([`FacadeSide::race_move`]), its updates routed to `identity`.
     #[cfg(feature = "test-hooks")]
     pub fn race_move(

@@ -315,14 +315,14 @@ pub struct FacadeSide<B: interweave_human_transport_client::SessionBinding, A: A
     /// What came of the identity acts this side carries out alone
     /// ([`crate::Facade::change`] on a side alone), until taken.
     change_told: Vec<crate::protocol::IdentityTold>,
-    /// TEST BUILDS ONLY: the faults a test lays on the windowed reads.
+    /// TEST/DEBUG BUILDS ONLY: the faults a test lays on the windowed reads.
     #[cfg(feature = "test-hooks")]
     faults: Option<std::sync::Arc<crate::test_hooks::StoreFaults>>,
-    /// TEST BUILDS ONLY: the posts a Leave's race committed where nothing
+    /// TEST/DEBUG BUILDS ONLY: the posts a Leave's race committed where nothing
     /// could be told ([`Self::change_alone`]), told by the next turn.
     #[cfg(feature = "test-hooks")]
     raced: Vec<Update>,
-    /// TEST BUILDS ONLY: the channel a `post-held` race posts to at the
+    /// TEST/DEBUG BUILDS ONLY: the channel a `post-held` race posts to at the
     /// first moment the attempts are held.
     #[cfg(feature = "test-hooks")]
     race_held: Option<ChannelId>,
@@ -579,7 +579,7 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
         self
     }
 
-    /// TEST BUILDS ONLY: lay `faults` on this side's windowed reads.
+    /// TEST/DEBUG BUILDS ONLY: lay `faults` on this side's windowed reads.
     #[cfg(feature = "test-hooks")]
     #[must_use]
     pub fn with_store_faults(
@@ -590,7 +590,7 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
         self
     }
 
-    /// TEST BUILDS ONLY: lay `faults` on a side a roster already holds.
+    /// TEST/DEBUG BUILDS ONLY: lay `faults` on a side a roster already holds.
     #[cfg(feature = "test-hooks")]
     pub fn lay_store_faults(&mut self, faults: std::sync::Arc<crate::test_hooks::StoreFaults>) {
         self.faults = Some(faults);
@@ -606,7 +606,7 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
         self.client.hold_attempts_while(file);
     }
 
-    /// TEST BUILDS ONLY: the race of Move's dialog at `moment` -- laid by
+    /// TEST/DEBUG BUILDS ONLY: the race of Move's dialog at `moment` -- laid by
     /// the test's faults, else the environment's, once in the process, at
     /// a moment of its kind -- carried out through the store's own calls,
     /// then the contacts read again and the proposals judged again, as
@@ -796,8 +796,8 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
         }
     }
 
-    /// TEST BUILDS ONLY: the race of a Leave dialog whose counts were just
-    /// read for `channel` -- laid by the test's faults, else the
+    /// TEST/DEBUG BUILDS ONLY: the race of a Leave dialog whose counts were
+    /// just read for `channel` -- laid by the test's faults, else the
     /// environment's, once in the process -- carried out
     /// (`a_post_raced_after_the_count_refuses_the_leave_it_was_not_told_of`,
     /// `an_attempt_raced_after_the_count_refuses_the_leave_it_was_not_told_of`,
@@ -832,7 +832,7 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
         }
     }
 
-    /// TEST BUILDS ONLY: a `post-held` race's post, committed once the
+    /// TEST/DEBUG BUILDS ONLY: a `post-held` race's post, committed once the
     /// attempts are held, and not before.
     #[cfg(feature = "test-hooks")]
     fn race_held_due(&mut self, now: u64) {
@@ -844,7 +844,7 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
         }
     }
 
-    /// TEST BUILDS ONLY: one pending post to `channel`, committed as a
+    /// TEST/DEBUG BUILDS ONLY: one pending post to `channel`, committed as a
     /// Send commits one and told by the next turn as a Send's is.
     #[cfg(feature = "test-hooks")]
     fn race_post(&mut self, channel: &ChannelId, now: u64) {
