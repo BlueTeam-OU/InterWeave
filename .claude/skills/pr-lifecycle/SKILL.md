@@ -38,7 +38,7 @@ is what to check before the first commit.
 
 Steps 4–5 are for a session with no open pull request of its own in this repository, or whose branch is no longer addable (the git rules say when). With an addable one open, the work is another commit on that branch: check it out, fetch, and do not cut a second. Where steps 4–5 apply they do not wait on step 2, whose lookup only speaks when a PR already exists.
 
-**Step 4 destroys uncommitted work, and so does any checkout or reset onto
+**Step 4 destroys uncommitted work, and so does any other reset onto
 `origin/main`; this is the rule that guards them.** Your starting directory is yours exclusively: assume sole
 ownership, and `git add -A`, builds and tests are all trustworthy. If you
 observe changes you did not make — a dirty tree at start, foreign edits, or
@@ -123,8 +123,8 @@ merge. A PR can and does merge with findings outstanding.
 fetch, check where you are. The findings arrived on a branch that is
 already merged and deleted, so a code fix cannot go there: it is another
 commit on your open pull request's branch while that is addable, and
-otherwise a fresh branch off `origin/main`. Only the replies go to the
-old PR.
+otherwise it is committed on a fresh branch off `origin/main` and opened
+when your open one merges. Only the replies go to the old PR.
 
 Never post a reply body through `gh api -f body="…"`: replies quote code,
 and a double-quoted body has its backticks command-substituted and its
@@ -323,7 +323,7 @@ Any other source of that rule — a key, a token, a passphrase, an
 application's user identifier — is a real finding until shown
 otherwise.
 
-## When to open a NEW PR
+## One open PR, and the two cases for another
 
 **A PR waiting on review does not block the next task, and the next
 task is not a second PR.** The repository's git rules allow one open
@@ -334,8 +334,8 @@ other sessions' work apart from yours — partition by FILE SET rather
 than intent, and a task depending on another waits for it to be MERGED —
 are start-of-task decisions, in Phase 1 above.
 
-Within one branch, the old rule stands: if the work belongs to the batch
-the branch is for, it is another commit on it, not a second PR. "Different
+Within one branch, any piece of work, whatever its topic, is another
+commit on it, not a second PR. "Different
 concerns", "different packages" and "different root causes" are commit
 boundaries, satisfied by committing separately. So is "a different small
 task": a PR is a review unit, and the arming policy sets a minimum of
@@ -343,7 +343,10 @@ work commits before arming without a fresh ask (`fabric-pr arm --dry-run`
 prints it) — two small pieces of work ready at the same time are one PR,
 not two (the owner, 2026-09-19). A branch at the count the git rules
 name is landed and the rest starts a new one after it merges, not a
-second PR alongside.
+second PR alongside. The fleet's `pull-requests` skill names the only
+two cases for a second one, each said in the new PR: a finding on your
+queued PR itself, and a user-visible or CI-blocking fix that must land
+now.
 
 **Track what is outstanding.** With several PRs open,
 `fabric-pr sessions /unresolved` is the list of what still owes a
