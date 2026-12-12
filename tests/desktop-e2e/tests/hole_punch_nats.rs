@@ -19,13 +19,19 @@
 //! Each case on a routable core states its claim for a run in which both
 //! ends aimed a punch at the far NAT's public address, which the case
 //! reads on the wire once the first attempt has ended and reports in the
-//! run's output (`netns report:` lines). An end that begins its attempt
-//! before it has learned its own public address -- the relay's Identify
-//! tells it -- sends its peer private candidates alone; DCUtR's
-//! eligibility asks for no public candidate (DCUTR.md section 2), so that
-//! attempt is inside the contract, and the case asserts instead what it
-//! can of that run: relayed, one circuit carrying both ways, no path
-//! direct.
+//! run's output (`netns report:` lines). An end learns its own public
+//! address from the relay's Identify, and the DCUtR crate fixes the
+//! candidates an attempt sends when the circuit comes up; as this case
+//! was first written nothing ordered the two, and an end whose circuit
+//! came first sent its peer private candidates alone. DCUTR.md section 2
+//! decides the order (A 2026-12-12): a circuit waits for its relay's
+//! Identify on the connection it rides, at most 2 s from that
+//! connection's establishment, and the runtime conforms
+//! (`interweave_transport_libp2p::circuit_hold`). The wire-read
+//! precondition and the fallback branch stay, on architect-cto's word,
+//! until a run shows the daemons conform: where the precondition is not
+//! met, the case asserts instead what it can of that run: relayed, one
+//! circuit carrying both ways, no path direct.
 //!
 //! - On the harness's own core, a documentation range, the boundary
 //!   withholds every observation of a NAT's public address (ADR-0052),
@@ -58,8 +64,13 @@
 //! learned its public address fails and the peer cools down for
 //! `retry_cooldown` (DCUTR.md section 3; the fallback asserts only
 //! relayed, one circuit, no path direct, and no case shows that the
-//! fallback's cause was such a punch; whether eligibility should wait for
-//! a public candidate is open with architect-cto); that a reset alone defeats a punch
+//! fallback's cause was such a punch); that the daemons now wait for the
+//! relay's Identify before a circuit (DCUTR.md section 2, A 2026-12-12)
+//! -- `tests/connectivity/tests/circuit_hold.rs` pins the runtime's
+//! wait, and no run of these cases has yet been read for it -- or that
+//! a circuit opened at the 2 s bound carries a public candidate (with
+//! the relay's Identify still absent it can still carry private
+//! candidates alone); that a reset alone defeats a punch
 //! through port-keeping NATs (it races; the destination-dependent case
 //! carries the reset claim); a punch through NATs that drop an
 //! unsolicited SYN and map by destination, or through a NAT of any kind
@@ -486,12 +497,13 @@ fn both(f: impl Fn(PunchCounts) -> bool) -> bool {
 /// Whether both ends aimed a punch at the far NAT's public address --
 /// each NAT saw one at its peer's listener -- read once the first
 /// attempt has ended, and reported with the case's name so a run that
-/// passes still says which branch it took. An end that begins its
-/// attempt before it has learned its own public address (from the
-/// relay's Identify) sends its peer private candidates alone, and the
-/// far NAT then sees no punch aimed at it; DCUtR's eligibility asks for
-/// no public candidate (DCUTR.md section 2), so that is inside the
-/// contract and the case takes [`Pair::startup_fallback`] instead.
+/// passes still says which branch it took. An end whose circuit came up
+/// before the relay's Identify reached it sends its peer private
+/// candidates alone, and the far NAT then sees no punch aimed at it.
+/// DCUTR.md section 2 now orders the circuit after that Identify (A
+/// 2026-12-12, at most 2 s) and the runtime conforms, but the branch
+/// stays, on architect-cto's word, until a run shows it is not taken:
+/// the case then takes [`Pair::startup_fallback`] instead.
 fn both_aimed(case: &str) -> bool {
     let (a, b) = (netns::punches(Net::NatA), netns::punches(Net::NatB));
     let met = a.aimed > 0 && b.aimed > 0;
