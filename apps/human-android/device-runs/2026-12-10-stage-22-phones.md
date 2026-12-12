@@ -310,6 +310,55 @@ one). Both cases were run again:
 Each run ended with no added identity and `"peers": []`. The A40 has
 not run them since these changes.
 
+### Run 15, Pixel, 2026-12-12 about 18:00 UTC: the switch case fails again
+
+`49c78906e`, which keeps a conversation's and a trust row's handle per
+identity across a switch (`29fd430c0`) and makes the case's
+conversations from a plain text the host sends, with no card and no
+contact (`35a820b1e`), under architect-cto's `01a26103` and `01a261c3`
+conditions. A Create gave the added identity (pass, 71 s). The switch
+case failed (667 s).
+
+- **Reads.** The first identity at the launch, and each identity before
+  the case acted: Chats, Contacts and Trust empty. Contacts read the
+  same after.
+- **The failure.** After its conversation was hidden, the added
+  identity's Chats still listed it. Two causes fit, and **neither was
+  checked**: a second delivery of the plain text (the host sends until
+  the phone takes it), or the hide not applying.
+- **The clean-up.** It removed the first identity's conversation and
+  its trust of the host. It did not remove the host's Peers row: that
+  row's handle had changed across the switch, which the per-identity
+  handles do not cover. The case-made identity `phone98459` was left
+  too. The run stopped there (OBSERVATION `01a26b75`).
+
+### Run 16, Pixel, 2026-12-12 about 18:15 UTC: run 15's leftovers removed
+
+Under architect-cto's `01a26b76`, each act read its list first.
+
+- **The first attempt stopped before it acted.** Its check that an
+  identity is case-made wanted six digits after the name's letters. A
+  case-made name ends in the creation second modulo one million, not
+  padded, so one to six digits: `phone98459` has five. Nothing was
+  removed.
+- **The earlier removal.** The same six-digit check guarded run 12's
+  removal of `phone935873`. It held there only because that name's
+  number had six digits.
+- **The second attempt** (architect-cto `01a26b78`) passed with the
+  check taking one to six digits and asserting the added list is
+  exactly the one expected:
+  - `phone98459` removed (53 s);
+  - the host's Peers row removed (224 s), `config.yaml` read the same
+    before and after;
+  - after a relaunch, the first identity's Chats, Contacts and Trust
+    read empty (44 s).
+
+  The overlays then held the first identity only and `"peers": []`.
+
+The switch case stays held until both causes are known: why the hidden
+conversation stayed listed, and a Peers row handle that holds across a
+switch.
+
 ## Still on no phone at this file's writing
 
 These are listed by name with what each needs. The owner decides what
@@ -320,9 +369,9 @@ is carried.
   It needs a conversation under each identity, so a host peer. The
   owner's word is given on both phones (architect-cto `01a26103`): the
   host peer trusted under the first identity and one conversation under
-  it, for the case's length. It ran once and failed (run 10); it is held
-  on both phones until it reaches its conversation under the first
-  identity without leaving a contact there. Since PR #885's review round 3 it also
+  it, for the case's length. It failed in run 10 and, rebuilt on a plain
+  text with no card and no contact, again in run 15; it is held on both
+  phones until the two causes under run 15 are settled. Since PR #885's review round 3 it also
   refuses to run under an identity that already holds a contact
   (Contacts' handles are positions, so it could not tell the host's
   contact from the owner's): on a phone whose first identity holds
