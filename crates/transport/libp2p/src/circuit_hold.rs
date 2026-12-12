@@ -60,11 +60,15 @@
 //! `identify::Event::Received`; for a connection whose handler is still
 //! holding it sends that handler the release ([`HoldIn::IdentifyReceived`],
 //! `NotifyHandler::One`) once, and for any other connection it does
-//! nothing. What it tracks is keyed by connection and removed on the
-//! release, on `ConnectionClosed`, and on the `DialFailure` or
-//! `ListenFailure` the Swarm reports when a later behaviour denied a
-//! connection this one had already built a handler for. Pinned by
-//! `tracked_state_leaves_at_every_exit`.
+//! nothing. A handler whose bound fired first says so
+//! ([`HoldOut::BoundReached`]), so the behaviour stops holding it and an
+//! Identify after the bound sends nothing. What it tracks is keyed by
+//! connection and removed on the release, on the bound, on
+//! `ConnectionClosed`, and on the `DialFailure` or `ListenFailure` the
+//! Swarm reports when a later behaviour denied a connection this one had
+//! already built a handler for. Pinned by
+//! `tracked_state_leaves_at_every_exit` and
+//! `the_bound_leaves_the_behaviour_and_a_late_identify_sends_nothing`.
 
 use std::collections::{HashMap, VecDeque};
 use std::future::Future as _;
@@ -99,11 +103,22 @@ pub enum HoldIn<T> {
     IdentifyReceived,
 }
 
+/// What the handler sends its behaviour: the inner handler's own event,
+/// or that the bound released it before Identify did.
+#[derive(Debug)]
+pub enum HoldOut<T> {
+    /// The wrapped handler's event, passed to the inner behaviour.
+    Inner(T),
+    /// [`IDENTIFY_WAIT`] passed with no Identify: the handler released
+    /// itself.
+    BoundReached,
+}
+
 /// The relay client under `DCUTR.md` §2's ordering.
 pub struct CircuitHold<B> {
     inner: B,
-    /// Connections whose handler is holding and has not been told of
-    /// Identify, with the peer each one is to.
+    /// Connections whose handler is holding: not told of Identify, and
+    /// not reported its bound. With the peer each one is to.
     holding: HashMap<ConnectionId, PeerId>,
     /// Releases to deliver, in order.
     releases: VecDeque<(PeerId, ConnectionId)>,
@@ -247,7 +262,10 @@ impl<B: NetworkBehaviour> NetworkBehaviour for CircuitHold<B> {
         id: ConnectionId,
         event: THandlerOutEvent<Self>,
     ) {
-        self.inner.on_connection_handler_event(peer, id, event);
+        match event {
+            HoldOut::Inner(event) => self.inner.on_connection_handler_event(peer, id, event),
+            HoldOut::BoundReached => self.forget(id),
+        }
     }
 
     fn poll(
@@ -269,7 +287,7 @@ impl<B: NetworkBehaviour> NetworkBehaviour for CircuitHold<B> {
 type HandlerEvent<H> = ConnectionHandlerEvent<
     <H as ConnectionHandler>::OutboundProtocol,
     <H as ConnectionHandler>::OutboundOpenInfo,
-    <H as ConnectionHandler>::ToBehaviour,
+    HoldOut<<H as ConnectionHandler>::ToBehaviour>,
 >;
 
 /// The relay client's handler, its hop requests held until Identify or
@@ -312,7 +330,7 @@ impl<H: ConnectionHandler> CircuitHoldHandler<H> {
 
 impl<H: ConnectionHandler> ConnectionHandler for CircuitHoldHandler<H> {
     type FromBehaviour = HoldIn<H::FromBehaviour>;
-    type ToBehaviour = H::ToBehaviour;
+    type ToBehaviour = HoldOut<H::ToBehaviour>;
     type InboundProtocol = H::InboundProtocol;
     type OutboundProtocol = H::OutboundProtocol;
     type InboundOpenInfo = H::InboundOpenInfo;
@@ -342,6 +360,11 @@ impl<H: ConnectionHandler> ConnectionHandler for CircuitHoldHandler<H> {
             && until.as_mut().poll(cx).is_ready()
         {
             self.until = None;
+            // Only the bound reports itself: a release by Identify came
+            // from the behaviour, which already stopped holding.
+            return Poll::Ready(ConnectionHandlerEvent::NotifyBehaviour(
+                HoldOut::BoundReached,
+            ));
         }
         if self.until.is_none()
             && let Some(event) = self.held.pop_front()
@@ -353,15 +376,17 @@ impl<H: ConnectionHandler> ConnectionHandler for CircuitHoldHandler<H> {
                 Poll::Ready(event @ ConnectionHandlerEvent::OutboundSubstreamRequest { .. })
                     if self.until.is_some() =>
                 {
-                    self.held.push_back(event);
+                    self.held.push_back(event.map_custom(HoldOut::Inner));
                 }
-                other => return other,
+                other => return other.map(|e| e.map_custom(HoldOut::Inner)),
             }
         }
     }
 
     fn poll_close(&mut self, cx: &mut Context<'_>) -> Poll<Option<Self::ToBehaviour>> {
-        self.inner.poll_close(cx)
+        self.inner
+            .poll_close(cx)
+            .map(|event| event.map(HoldOut::Inner))
     }
 
     fn on_connection_event(
@@ -442,14 +467,20 @@ mod tests {
     }
 
     /// What the next poll yields: `Some(("substream", tag))`,
-    /// `Some(("notify", tag))` or `None` for pending.
+    /// `Some(("notify", tag))`, `Some(("bound", 0))` or `None` for
+    /// pending.
     fn next(h: &mut CircuitHoldHandler<Scripted>) -> Option<(&'static str, u8)> {
         match h.poll(&mut cx()) {
             Poll::Pending => None,
             Poll::Ready(ConnectionHandlerEvent::OutboundSubstreamRequest { protocol }) => {
                 Some(("substream", *protocol.info()))
             }
-            Poll::Ready(ConnectionHandlerEvent::NotifyBehaviour(tag)) => Some(("notify", tag)),
+            Poll::Ready(ConnectionHandlerEvent::NotifyBehaviour(HoldOut::Inner(tag))) => {
+                Some(("notify", tag))
+            }
+            Poll::Ready(ConnectionHandlerEvent::NotifyBehaviour(HoldOut::BoundReached)) => {
+                Some(("bound", 0))
+            }
             Poll::Ready(_) => panic!("the script emits nothing else"),
         }
     }
@@ -503,10 +534,24 @@ mod tests {
         tokio::time::advance(Duration::from_millis(1)).await;
         assert_eq!(
             next(&mut h),
+            Some(("bound", 0)),
+            "the bound is reported to the behaviour, once"
+        );
+        assert!(!h.is_holding());
+        assert_eq!(
+            next(&mut h),
             Some(("substream", 1)),
             "released at the bound"
         );
-        assert!(!h.is_holding());
+        assert_eq!(next(&mut h), None);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_release_by_identify_reports_no_bound() {
+        let mut h = CircuitHoldHandler::holding(Scripted::default());
+        h.on_behaviour_event(HoldIn::IdentifyReceived);
+        tokio::time::advance(IDENTIFY_WAIT * 2).await;
+        assert_eq!(next(&mut h), None, "the behaviour released it, and knows");
     }
 
     #[tokio::test(start_paused = true)]
@@ -527,7 +572,8 @@ mod tests {
         // The bound reached first, then Identify: the same.
         let mut h = CircuitHoldHandler::holding(Scripted::default());
         tokio::time::advance(IDENTIFY_WAIT).await;
-        assert_eq!(next(&mut h), None);
+        assert_eq!(next(&mut h), Some(("bound", 0)));
+        assert_eq!(next(&mut h), None, "the bound is reported once");
         assert!(!h.is_holding());
         h.on_behaviour_event(HoldIn::IdentifyReceived);
         ask(&mut h, Ask::Substream(3));
@@ -705,5 +751,31 @@ mod tests {
         }));
         assert_eq!(b.tracked(), 0);
         assert!(releases(&mut b).is_empty());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_bound_leaves_the_behaviour_and_a_late_identify_sends_nothing() {
+        let mut b = CircuitHold::new(Inner);
+        let relay = PeerId::random();
+        let mut h = outbound(&mut b, 1, relay, &direct());
+        let _other = outbound(&mut b, 2, relay, &direct());
+        assert_eq!(b.tracked(), 2);
+
+        // The handler's own report at the bound, carried to the
+        // behaviour as the Swarm carries it.
+        tokio::time::advance(IDENTIFY_WAIT).await;
+        let Poll::Ready(ConnectionHandlerEvent::NotifyBehaviour(event)) = h.poll(&mut cx()) else {
+            panic!("the bound is reported");
+        };
+        b.on_connection_handler_event(relay, id(1), event);
+        assert_eq!(b.tracked(), 1, "the released connection leaves");
+
+        // Identify after the bound: no release for a released handler.
+        b.identify_received(id(1));
+        assert!(releases(&mut b).is_empty());
+        // The control: one still holding is released as before.
+        b.identify_received(id(2));
+        assert_eq!(releases(&mut b), vec![(relay, id(2))]);
+        assert_eq!(b.tracked(), 0);
     }
 }
