@@ -950,7 +950,8 @@ pub enum Update {
     /// could not be judged: content the store holds stays unshown until a
     /// later read of the summaries or the conversation's next page. Also
     /// told after a page that set aside a card whose context the store
-    /// refuses as corrupt, which no later page shows either.
+    /// refuses as corrupt, which no later page shows while that damage
+    /// stands.
     UnreadNotListed(Failure),
     /// A message committed unread and handed over.
     Received(Received),
