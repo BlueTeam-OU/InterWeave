@@ -11530,9 +11530,10 @@ version commit, on whatever lands between this reading and that one.
 - **The wire is as the draft has it:** `/interweave/direct/3.0.0` and
   `/interweave/endpoints/2.0.0`. Under `crates/`, `direct/2.0.0` is
   still spelled in four places, each in a test: two in
-  `crates/api/discovery-api` and one in `crates/discovery/cache` as an
-  accepted protocol id of another family, read as test data, and one
-  in `crates/config/profile-config` in a list of values the parse
+  `crates/api/discovery-api` as an accepted protocol id, read as test
+  data; one in `crates/discovery/cache` as an id of another family
+  that the Kademlia protocol parse refuses; and one in
+  `crates/config/profile-config` in a list of values the parse
   refuses. Under `tests/` the interoperability and contract suites
   spell it on purpose, for the refusal.
 - **What is new for a person since the draft**, which the notes name
