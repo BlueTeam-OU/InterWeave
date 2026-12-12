@@ -1044,71 +1044,98 @@ async fn a_reply_target_beyond_the_window_reads_present_from_the_store() {
 
 /// A route whose recorded key differs from its card's is a damaged row
 /// (STATE.md, `contact_routes`), and the store answers its standing
-/// `Corrupt`. That one proposal is set aside, as a row this build cannot
-/// show is, and the conversation's page opens with the rest: an ordinary
-/// message beside it is listed, the damaged card is no proposal, and no
-/// page failure reaches the model. The control: the same card on a route
-/// recording the card's own key is a proposal. Mutation: `listing::page`
-/// propagating the proposal's error with `?` -- the page read fails.
+/// `Corrupt`. That one proposal is set aside and the conversation's page
+/// opens with the rest: an ordinary message beside it is listed, the
+/// damaged card is no proposal, no page failure reaches the model, and the
+/// card left unshown is told as `UnreadNotListed(Corrupt)`, as an arriving
+/// card's failure is. The control: the same card on a route recording the
+/// card's own key is a proposal, and nothing is told. Mutations:
+/// `listing::page` propagating the proposal's error with `?` -- the page
+/// read fails; the facade not telling what the page set aside -- the
+/// planted run hears nothing.
 #[tokio::test]
 async fn a_damaged_route_key_sets_its_proposal_aside_not_the_page() {
-    for planted in [true, false] {
-        let dir = common::private_tempdir();
-        let path = dir.path().join("state").join("human.sqlite3");
-        let from = peer();
-        let key = human_key();
-        {
-            let mut store =
-                HumanStore::open(&path, &human(), StoreOptions::default()).expect("store");
-            let mut text = message(1, &from, 1);
-            text.kind = InboundKind::Text;
-            store.commit_unread_inbound(&text).expect("a message");
-            store
-                .commit_unread_inbound(&card(2, &key, &from, 2, None))
-                .expect("a card");
-            store
-                .accept_card(
-                    &interweave_human_store::AcceptedCard {
-                        peer: &from,
-                        endpoint: &human(),
-                        name: "Ada",
-                        surname: None,
-                        identity_key: key.public_key(),
-                        photo: None,
-                    },
-                    3,
-                )
-                .expect("a route recording the card's key");
-        }
-        if planted {
-            // The damage no writer makes: the route's key, planted by hand.
-            rusqlite::Connection::open(&path)
-                .expect("raw")
-                .execute(
-                    "UPDATE contact_routes SET identity_key = ?1",
-                    rusqlite::params![[7_u8; 32].as_slice()],
-                )
-                .expect("planted");
-        }
-        let store = HumanStore::open(&path, &human(), StoreOptions::default()).expect("store");
-        let (a, _b) = FakeNetwork::pair(node(), node());
-        let mut root = Root::start(facade(&a, store));
-        let conversation = direct(&from);
-        root.model.window(WindowInput::Opened(conversation.clone()));
-        root.turn().await;
-        assert!(
-            !top_failed(&root, &conversation),
-            "planted {planted}: the page opens"
-        );
-        assert_eq!(
-            root.model().messages(&conversation).len(),
-            1,
-            "planted {planted}: the ordinary message is listed"
-        );
-        assert_eq!(
-            root.model().proposals(&conversation).len(),
-            usize::from(!planted),
-            "planted {planted}: the damaged card is no proposal, the sound one is"
-        );
+    damaged_card_context(None).await;
+    damaged_card_context(Some("UPDATE contact_routes SET identity_key = x'0707070707070707070707070707070707070707070707070707070707070707'")).await;
+}
+
+/// Any other corrupt row of the card's contact -- here a negative
+/// `name_at`, which `Core::contact` refuses as corrupt -- sets the card
+/// aside and is told as the damaged key is, never failing the page
+/// (`a_damaged_route_key_sets_its_proposal_aside_not_the_page` has the
+/// control and the mutations).
+#[tokio::test]
+async fn a_damaged_contact_row_sets_its_proposal_aside_and_is_told() {
+    damaged_card_context(Some("UPDATE contacts SET name_at = -1")).await;
+}
+
+/// One message and one card from a peer whose route is accepted on the
+/// card's key; `damage`, when given, is run on the closed store before the
+/// conversation opens.
+async fn damaged_card_context(damage: Option<&str>) {
+    let planted = damage.is_some();
+    let dir = common::private_tempdir();
+    let path = dir.path().join("state").join("human.sqlite3");
+    let from = peer();
+    let key = human_key();
+    {
+        let mut store = HumanStore::open(&path, &human(), StoreOptions::default()).expect("store");
+        let mut text = message(1, &from, 1);
+        text.kind = InboundKind::Text;
+        store.commit_unread_inbound(&text).expect("a message");
+        store
+            .commit_unread_inbound(&card(2, &key, &from, 2, None))
+            .expect("a card");
+        store
+            .accept_card(
+                &interweave_human_store::AcceptedCard {
+                    peer: &from,
+                    endpoint: &human(),
+                    name: "Ada",
+                    surname: None,
+                    identity_key: key.public_key(),
+                    photo: None,
+                },
+                3,
+            )
+            .expect("a route recording the card's key");
     }
+    if let Some(damage) = damage {
+        // The damage no writer makes, planted by hand.
+        let changed = rusqlite::Connection::open(&path)
+            .expect("raw")
+            .execute(damage, [])
+            .expect("planted");
+        assert_eq!(changed, 1, "{damage}: one row damaged");
+    }
+    let store = HumanStore::open(&path, &human(), StoreOptions::default()).expect("store");
+    let (a, _b) = FakeNetwork::pair(node(), node());
+    let mut root = Root::start(facade(&a, store));
+    let conversation = direct(&from);
+    root.model.window(WindowInput::Opened(conversation.clone()));
+    root.turn().await;
+    assert!(
+        !top_failed(&root, &conversation),
+        "{damage:?}: the page opens"
+    );
+    assert_eq!(
+        root.model().messages(&conversation).len(),
+        1,
+        "{damage:?}: the ordinary message is listed"
+    );
+    assert_eq!(
+        root.model().proposals(&conversation).len(),
+        usize::from(!planted),
+        "{damage:?}: the damaged card is no proposal, the sound one is"
+    );
+    let told = root
+        .updates
+        .iter()
+        .filter(|u| matches!(u, Update::UnreadNotListed(Failure::Corrupt)))
+        .count();
+    assert_eq!(
+        told,
+        usize::from(planted),
+        "{damage:?}: the card set aside is told once, a sound page tells nothing"
+    );
 }

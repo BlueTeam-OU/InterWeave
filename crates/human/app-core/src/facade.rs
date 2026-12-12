@@ -1231,10 +1231,15 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
         let store = self.client.store_mut();
         match command {
             WindowCommand::FetchPage(ask) => {
-                let (rows, read) =
+                let (rows, read, set_aside) =
                     listing::page(store, (**ask).clone()).map_err(|e| store_failure(&e))?;
                 self.rows_read += read;
                 updates.push(Update::Page(Box::new(rows)));
+                // A card the page set aside stays unread and unshown: told
+                // as an arriving card's failure is.
+                if let Some(e) = set_aside {
+                    updates.push(Update::UnreadNotListed(store_failure(&e)));
+                }
             }
             WindowCommand::ReadReplyTarget(ask) => updates.push(Update::ReplyTarget {
                 stored: listing::reply_target(store, ask).map_err(|e| store_failure(&e))?,
