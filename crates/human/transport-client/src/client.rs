@@ -616,7 +616,7 @@ pub struct TransportClient<B: DataSessionBinding, A: AdminBinding> {
     /// The configuration's channels, the identity's rows, and the joins
     /// and leaves on their way (`joins.rs`).
     channels: Channels,
-    /// TEST/DEBUG BUILDS ONLY (tools/checks/check_shipped_test_hooks.sh): while
+    /// TEST/DEBUG BUILDS ONLY (`check_shipped_test_hooks.sh`): while
     /// a file exists at this path, no pending row is attempted
     /// ([`Self::hold_attempts_while`]).
     #[cfg(feature = "test-hooks")]
@@ -948,7 +948,7 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
         Ok((app_message_id, encoded))
     }
 
-    /// TEST/DEBUG BUILDS ONLY (tools/checks/check_shipped_test_hooks.sh):
+    /// TEST/DEBUG BUILDS ONLY (`check_shipped_test_hooks.sh`):
     /// [`Self::send`] with no wait, for a hook that commits a post where
     /// nothing can be awaited (app-core's `INTERWEAVE_TEST_LEAVE_RACE`). The
     /// row is committed and held as a sent one is, so it is attempted and
@@ -972,7 +972,7 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
             })
     }
 
-    /// TEST/DEBUG BUILDS ONLY (tools/checks/check_shipped_test_hooks.sh): while
+    /// TEST/DEBUG BUILDS ONLY (`check_shipped_test_hooks.sh`): while
     /// a file exists at `file`, the turns attempt no pending row -- neither a
     /// first attempt nor a retry -- and do all else they do; an attempt already
     /// on the wire still lands. `None` lifts it. A test makes the file and
@@ -983,7 +983,7 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
         self.attempts_hold = file;
     }
 
-    /// TEST/DEBUG BUILDS ONLY (tools/checks/check_shipped_test_hooks.sh):
+    /// TEST/DEBUG BUILDS ONLY (`check_shipped_test_hooks.sh`):
     /// whether [`Self::hold_attempts_while`]'s file exists now.
     #[cfg(feature = "test-hooks")]
     #[must_use]
