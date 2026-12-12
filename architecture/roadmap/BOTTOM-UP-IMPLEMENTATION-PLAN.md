@@ -7277,14 +7277,18 @@ When a stage starts:
 record, §30). Every stage of this plan may be closed at once, and the
 status value then says so in the form the guards already read:
 `stage-<N>-none-open`, the slug reserved and N the number the next
-stage would take. The number is kept because two guards read the value
-as one number and expire a deferral or an exemption that names a stage
-below it (`tests/transport-contract`'s error-contract matrix,
-`tools/checks/check_domain_fns_are_called.sh`); with every stage below
-N closed, expiring them all is the right answer. README.md,
-IMPLEMENTATION.md and AGENTS.md then each say "No stage is open." and
-name no stage as open, which `tools/checks/check_stage_status.sh`
-holds (devex-tooling's form of it, landed with this paragraph). While
+stage would take. The number is kept because two guards compare by
+the value's number and expire a deferral or an exemption that names a
+stage below it (`tests/transport-contract`'s error-contract matrix,
+`tools/checks/check_domain_fns_are_called.sh`; each reads the slug
+only to word its message); with every stage below N closed, expiring
+them all is the right answer. README.md, IMPLEMENTATION.md and
+AGENTS.md then each say "No stage is open." and name no stage as
+open, which `tools/checks/check_stage_status.sh` holds (devex-tooling's
+form of it, landed with this paragraph). From the same change that
+check holds, whatever the slug, a status value one of the three quotes
+in backticks to the manifest's own: a tightening of the open-stage
+form too, which changed the outcome for no tree that existed. While
 the value has that slug no record authorises a new package (`AGENTS.md`
 §3): the work is what the closing records carry by name, defects,
 review findings, dependency updates and releases. A stage opens as
