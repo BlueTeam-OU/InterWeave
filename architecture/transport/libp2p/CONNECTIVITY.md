@@ -446,6 +446,8 @@ DCUtR applies only when:
 - the peer negotiates DCUtR;
 - per-peer/global attempt limits and cooldown allow an attempt.
 
+A circuit is dialled, and listened on, once its relay's Identify has arrived or a bound has passed (`DCUTR.md` §2, A 2026-12-12): the candidates an attempt sends are fixed when the relayed connection comes up.
+
 Defaults:
 
 - max concurrent hole-punch attempts: **4**;
