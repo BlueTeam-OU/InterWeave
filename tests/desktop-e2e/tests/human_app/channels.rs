@@ -791,7 +791,7 @@ async fn a_post_is_committed_once_under_each_joined_identity_and_read_and_kept_a
 /// leaves; it holds an attempt, and the dialog tells it as one that may
 /// already have arrived (STATE.md A 2026-12-07 (ii)). After it B's join is gone and A's is
 /// not, the unread and kept posts are still B's, the waiting one is
-/// cancelled and its row gone at once, no row reading a cancelled status
+/// cancelled and its row goes, no row reading a cancelled status
 /// (acceptance 9e), and a later post to the channel is committed under A and
 /// under B nowhere; after a restart the channel B left is shown as a
 /// channel not joined. Mutation: `FacadeSide::leave_channel` answering
@@ -860,21 +860,42 @@ async fn leave_under_b_keeps_its_posts_cancels_the_waiting_one_and_takes_no_late
     )
     .await;
     window.until("ConfirmLeft", left_said(NEWS), &log).await;
-    // Acceptance 9e: the cancelled post is gone from the conversation at
-    // once, while ConfirmLeft is up, and no row shows a cancelled status.
-    let tree = window.read().await;
+    // Acceptance 9e: the cancelled post goes from the conversation, and no
+    // row shows a cancelled status meanwhile. It goes as every removed row
+    // does (swipe spec section 5): the view keeps it, as last drawn --
+    // waiting -- while its space closes, and the accessible tree holds it
+    // through most of that close, which runs in event-loop time: the
+    // render that shows ConfirmLeft is the one that starts it, and a
+    // single read right after it read the row on a loaded host
+    // (2026-12-10). The view's hold on a leaving row was measured at 2.3
+    // to 3.5 s under load against the 170 ms it asks, and with the close
+    // lengthened to 15 s a single read here failed. So the read is
+    // repeated until the row has gone; a model that keeps the row (its
+    // `drop_items` in `leave_ended` skipped) fails it at `PATIENCE`.
     let cancelled = [
         LabelKey::Cancelled,
         LabelKey::CancelledMayHaveBeenReceived,
         LabelKey::CancelledMayHaveReachedChannel,
     ];
-    assert!(
-        !tree
-            .iter()
-            .any(|e| outbound_row(&WAITING)(e) || outbound_row(&cancelled)(e)),
-        "no waiting and no cancelled row after the Leave:\n{}",
-        crate::a11y::describe(&tree)
-    );
+    let deadline = tokio::time::Instant::now() + PATIENCE;
+    loop {
+        let tree = window.read().await;
+        assert!(
+            !tree.iter().any(outbound_row(&cancelled)),
+            "no cancelled row after the Leave:\n{}",
+            crate::a11y::describe(&tree)
+        );
+        if !tree.iter().any(outbound_row(&WAITING)) {
+            break;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "the waiting row gone after the Leave:\n{}\n{}",
+            crate::a11y::describe(&tree),
+            log()
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
 
     assert_eq!(joins(&world.a), [join_of(&human(), NEWS)].into());
     assert_eq!(pending(&world.a, &b, NEWS), 0, "the waiting post cancelled");
