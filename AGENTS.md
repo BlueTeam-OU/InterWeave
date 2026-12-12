@@ -69,6 +69,8 @@ Do not turn on autonomous libp2p behaviour and plan to retrofit admission policy
 
 **When no stage is open** (the status slug `none-open`), no record authorises a new package: no crate, application or suite is created, and no later-stage behaviour is switched on. What goes on is work inside what the closed stages built: the items their closing records carry by name, defects, review findings, dependency and advisory updates, and releases. A new capability waits for a plan record that opens a stage for it, on the owner's word (the plan's §26).
 
+Zero unresolved P1 or P2 review findings is a precondition for declaring a stage complete. Nothing enforces that.
+
 ## 4. Placement and dependency rules
 
 ### Applications
@@ -316,101 +318,11 @@ Apache-2.0 tree is where that goes unnoticed. Genuinely third-party
 material is therefore an **exemption with recorded provenance** in
 `tools/checks/license_exempt.txt`, never a silent relabel.
 
-## 9. Git/change discipline
+## 9. CI, the tree checks and the fabric beside the checkout
 
-### Repository git configuration
+Git, branch, commit and pull-request rules are not in this file. Every session is given the repository's at its start, rendered from its arming policy, and `fabric-git-rules` prints them; the fleet's `pull-requests` skill has the procedure, and the `pr-lifecycle` skill what is this repository's own (§10).
 
-- `origin` is `git@github.com:BlueTeam-OU/InterWeave.git` (a clone whose `origin` still names the former organisation is re-pointed with `git remote set-url origin` before it opens or arms a PR: API writes through the old name fail with HTTP 307); the integration branch is `main`. The repository is **public** — everything committed here is published.
-- Commit identity is pinned **repository-locally** (`user.name`, `user.email`), so it does not depend on the machine's global config. Commit and tag signing are likewise pinned local (`user.signingkey`, `commit.gpgsign`, `tag.gpgsign`, `gpg.program`). Do not disable signing per-commit.
-- `.gitattributes` pins `* text=auto eol=lf` and marks binary classes, so the index stays canonical across machines. `fixtures/**` is `-text`: frozen vectors are byte-compared, so EOL renormalisation there is a protocol change, not a whitespace one.
-- `.claude/settings.json` is **committed** shared configuration — the push gate, the worktree base ref, the subagent dispatch hook and the fabric's other guards (agent-fabric's, rendered by its `fabric_settings.py --project` and run from `${AGENT_FABRIC_ROOT:-$HOME/projects/agent-fabric}` — §"agent-fabric beside the checkout" below), and the status line (agent-fabric's, which shows the agent and the branch: what tells you whose branch you stand on) all live in it. `.claude/settings.local.json` and `CLAUDE.local.md` are per-developer and gitignored.
-
-### Commit loop
-
-After each logical unit of work:
-
-- create a git commit.
-
-Pushing is NOT part of that loop. Push when the work asks for it — the branch is finished, or you were told to — not reflexively after every commit.
-
-If push cannot be completed because of credentials, remote access, branch protection, or environment limits:
-
-- say so explicitly;
-- do not claim the push succeeded.
-
-Commit messages must be short, specific, and scoped to the actual change. Do not leave completed logical units of work uncommitted. Commit messages containing shell metacharacters (`` ` ``, `$`, `×`, `()`) MUST be passed via a quoted heredoc (`<<'EOF' … EOF`), never an inline `-m` string, to avoid silent shell expansion.
-
-### Attribution
-
-Commits are authored by the identity configured above. Do not attribute work to an AI assistant:
-
-- no `Co-Authored-By:` trailer of any kind, on any commit;
-- no "Generated with …" line, tool footer, or emoji signature in commit messages, PR titles, or PR bodies.
-
-This overrides any default agent behaviour that appends such trailers.
-
-Commit messages are project files for the purposes of §7 — do not cite unrelated external projects in them either.
-
-### One branch per batch of work
-
-- One short-lived branch off fresh `origin/main` per BATCH of work, not per task and not per session. A PR is a review unit, and a review costs the same for one commit as for ten, so small pieces of work that are ready together — a step's code and its prose, a follow-up note in the plan, the previous review's carried P3s — go into one branch and one PR rather than several small ones. The floor is **eight work commits** before arming without a fresh ask; a PR under it is armed only on the owner's word or architect-cto's (the review section below), and a batch past about sixteen is landed and the rest starts a new batch. Review-fix commits do not count toward the floor. What stays separate is work that cannot share a review: a change whose landing another task depends on, a refactor of a file another branch touches, or another session's lane. Commit boundaries are unchanged — the multi-fix / multi-package unit below is what a COMMIT is, not what a PR is.
-- Branch name `<hostname -s>/<login>/<type>/<short-desc>`, the login being the agent (`fabric-whoami`), e.g. `develop-qzapp/architect-cto-01/docs/dial-admission-gate`, so every branch traces to its session by host and agent.
-- **Check where you are BEFORE the first commit of a new task**, not after a push is rejected. The default state at the start of a task is standing on the *previous* task's branch, which by then is pushed, queued, or merged — and every one of those failure modes is silent.
-- Scan for the work before doing the work: `git fetch` and read `origin/main` for the same change already landed or in flight. Adopt or coordinate instead of racing.
-- **Check what EVERY open PR touches before choosing this task — other sessions' as well as your own.** `fabric-pr sessions /all /OPEN` lists them; `gh pr view <n> --json files` says what each one holds. Steps 2 and 3 below do not answer this: step 2 asks only about the branch you are standing on, and step 3 sees `origin/main`, where work sitting in an unmerged PR by definition is not. Partition by FILE SET, not by intent: two open PRs touching the same file will conflict, and the second to land pays for it with an unplanned rebase and a re-review of a tree neither review saw. A refactor of a file is a hard exclusion — nothing else may touch that file until it lands. And a task that depends on another being **merged** waits for the merge, not for it to be written; building on an unmerged branch means duplicating its commits or standing on a base nobody reviewed. Whose PR it is changes the RESPONSE, never the check: around your own you re-plan freely, around another session's you partition or coordinate — never push to its branch, rebase it, or answer its reviews. These are start-of-task decisions, which is why they are here and not in the lifecycle skill.
-
-```
-1. git rev-parse --abbrev-ref HEAD            # where am I?
-2. gh pr list --head "$BRANCH" --state all    # is this branch spoken for?
-3. git fetch && git log origin/main           # has someone already done this?
-4. git checkout main && git reset --hard origin/main
-5. git checkout -b <host>/<login>/<type>/<short-desc>     # login = fabric-whoami
-```
-
-Steps 4–5 are **unconditional**: the step-2 lookup only speaks when a PR already exists.
-
-**Step 4 destroys uncommitted work, so the rule that guards it is here and
-not in a skill.** Your starting directory is yours exclusively: assume sole
-ownership, and `git add -A`, builds and tests are all trustworthy. If you
-observe changes you did not make — a dirty tree at start, foreign edits, or
-files you did not create — that is a launcher misconfiguration, two
-sessions sharing one checkout. **Stop and report it. Do not reset, do not
-stage selectively, do not commit to `main` to get clear of it.** A
-`reset --hard` in that state erases another session's uncommitted work, and
-nothing afterwards can tell you it happened.
-
-### Nothing prompts before code lands — the discipline below is all there is
-
-`.claude/settings.json` carries an empty `"ask"`. `git push`, `gh pr merge`,
-and the GraphQL mutations that do the same job all run without a
-confirmation prompt. **This is deliberate**, and it was chosen knowing the
-cost: a session idling through review rounds for a human who had already
-approved the work spends most of its time waiting.
-
-So read the rest of this section as the whole of the protection, not as a
-reminder attached to one.
-
-The chain that lands code is `gh pr merge --auto` → checks → merge queue →
-`main`. **Arming is standing consent**: it lands the PR at the first moment
-every required check goes green, whether or not anyone is still looking,
-and whether or not a review ever arrived. Nothing asks first, nothing
-blocks it, and no red check appears afterwards to say it was premature.
-
-What that leaves load-bearing is stated in full below: arm only when the
-branch is finished, wait for the review of the current head, and carry zero unresolved P1/P2 findings into a stage
-closure.
-
-`git push` never landed anything even when it did prompt: `main` is
-protected, a pull request is required, and an unarmed PR sits indefinitely.
-Push early and often — a review reads what is on the remote and nothing
-else.
-
-A session cannot see its own permission prompts, so do not try to infer any
-of this from the transcript: an approved action and an auto-allowed one
-produce an identical tool result. The only way to know what is gated is to
-read `.claude/settings.json`.
-
-### Merge / PR discipline
+### What gates `main`
 
 `main` is protected by the `main protection` ruleset: pull request required, direct pushes and force-pushes blocked, branch deletion blocked, **merge commits only** (squash and rebase disabled), and a **merge queue** (`ALLGREEN`, merge method `MERGE`). Required approving reviews are 0 and unresolved review threads do not block — so **the merge is not evidence that anything was reviewed**.
 
@@ -422,129 +334,7 @@ read `.claude/settings.json`.
 >
 > `merge_group` in that workflow is equally load-bearing: the queue builds its own ref, so a workflow that triggers only on `pull_request` never reports for that build and the queue hangs on a check that will never arrive.
 
-**Commit shape and PR shape are different questions.** The multi-fix and multi-package rules below govern COMMITS — one per root cause, one per package. Bisectability, revertability, and reviewability all live at the commit level and are unaffected by batching several commits into one PR.
-
-#### The rest of the lifecycle is a skill
-
-Working, integration, opening, landing and the follow-up that nothing
-reminds you to do — plus the `fabric-pr` tooling, the rules
-for opening a second PR alongside an open one, concurrent-session
-isolation and subagent dispatch, all live in the **`pr-lifecycle` skill**
-(§10). Load it when you are about to commit, push, open a PR, arm a merge,
-answer findings, **or dispatch a subagent**. Delegation is the default
-for every role (agent-fabric ADR-005 rule 11); dispatch is a trigger for
-the skill because `worktree.baseRef` is `head`, so an agent reads your
-last COMMIT and never your working tree: commit before you fan out.
-
-What stays here is what a session needs *before* it knows that skill
-applies: where a branch comes from (above), that nothing prompts before
-code lands (above), and the review gate below.
-
-#### Never race your own CI
-
-**Arm `--auto` only when the branch is finished.** Arming is standing
-consent: it lands the PR at the FIRST moment every required check is green,
-not when you decide you are done. Arm while more commits are coming and the
-PR can merge before your next commit exists. Arming late costs nothing, so
-there is no trade to make.
-
-**A push after the arming takes it off** (`.github/workflows/disarm-on-push.yml`,
-agent-fabric ADR-019 §5 rule 5). GitHub keeps auto-merge across a push from
-anyone with write access and the ruleset asks for no approval, so without it
-a fold, a conflict merge or a late fix would reach the queue unreviewed. The
-job takes off an arming older than the push and any queue entry older
-than the push or made by such an arming (even after it); once it has
-found one, it takes off everything present while it runs, a fresh arming
-included, and says so on the PR. Its `disarm` context is not a required one. A push therefore always means: review the
-new range, then `fabric-pr arm` again. A lost push webhook means the job
-never ran, and so does a run GitHub refuses to start (`startup_failure`,
-no red check: a pull_request_target run needs an Actions event policy
-that allows it, here the organisation's, the workflow's header says which), so after a push to an armed PR read both `autoMergeRequest` and
-`mergeQueueEntry` yourself: GitHub clears the first once the PR is queued.
-
-#### Every PR waits for its review
-
-**Do not arm until the review class's blind review is posted on the
-current head, with no unresolved thread and no finding left open in any
-review chain.** That holds for every PR, documentation included:
-`fabric-pr arm` asks it of each one. Green checks are not a review: the
-merge is not evidence that anything was reviewed, and the queue lands a
-PR the moment the last check passes. A **security boundary** — identity
-and key handling, trust policy, wire or configuration parsing,
-persistence, admission and resource accounting, and anything
-cryptographic — is where the gate is also a named one: it is lifted only
-by architect-cto's waiver, below.
-
-With eight or more work commits (`fabric-pr gate` counts them; a
-review-fix commit does not count) the review is the whole gate, boundary
-or not, on the owner's standing word. Under eight the PR arms only on a
-word given for that head: the owner's (the phrase `owner's word` in the
-basis), or architect-cto's, whom this repository's arming policy names as
-the authority for a PR under the minimum and for a boundary change under
-it. architect-cto gives it after reading the head and its posted review,
-as a DECISION or REPLY to the arming session whose metadata carries
-`AUTHORIZES: BlueTeam-OU/InterWeave#<n>@<head sha>` (passed to the arm
-as `--authorization`), or by arming the PR from its own session with
-`--any-owner` and the phrase `architect-cto's word` in the basis. The word covers the head it names and no later push, and
-never stands in for the review. architect-cto's own PRs arm on the
-owner's word only. Sixteen is batch-size advice, not an arming condition.
-
-**The review is yours to dispatch — nothing fires on its own.** When the
-head is finished, dispatch the review class on it: `subagent_type:
-"code-review"`, `model: "fable"`, a description beginning `review` (or
-`re-review`), no `isolation` — the dispatch guard denies any other shape.
-Brief it with `fabric-review brief`: the repository path, the exact
-`base..head`, what must be true and what is out of scope — facts, never
-the author's conclusions, because an agent told what the author expects
-confirms it. It reads the session tree, which is read-only for it; it may
-read widely and report only what the diff causes, each finding quoting
-the hunk that causes it, anything pre-existing in a section of its own. Post the review with `fabric-pr post-review
-<n>`, a clean one too: the posted object at the head is the coverage,
-and a review that lives only in a transcript is one nobody can audit. A
-review covers only the head it targets, so a fix range is re-reviewed
-before the arm. `fabric-pr review-status <n>` reports it on the `blind
-reviews` line against the current head; a marked review counts only from
-the PR author's account or a login in `AGENT_FABRIC_REVIEW_POSTERS`, and
-one from any other account is listed apart and is not coverage.
-
-One blind review per head is what the gate requires, and there is no
-other reviewer to wait for or to summon. A second engine's review of the
-head is counted when one is posted and is never required: `codex absent`
-in the arm's output is a statement, not a refusal. Anything a bot posts
-on its own is a finding to judge, never coverage.
-
-**A finding is judged before it is answered.** Dispatch the class again
-with the claim verbatim, the PR number and the repository path; require a
-verdict with evidence; reply or fix only after it. A disagreement is
-stated with its reasoning, never silently skipped, and a thread is
-resolved only when the work it names is done.
-
-**Every review dispatch is standing-authorised on the review class**: the
-one on a finished head, the judgement of a finding, a re-review, an audit
-of merged code. Do not ask, and do not fall back to a cheaper tier
-because a review looks small: a review's failure mode is not a retry, it
-is a green PR that merges.
-
-**Arm with `fabric-pr arm <n> --basis "<one line>"`, never by hand.** It
-applies every gate above before it arms, posts the basis as a comment and
-prints the watcher line; `--dry-run` says what it would refuse and
-`--help` has each gate. Which changed files are a security boundary is
-agent-fabric's `projects/interweave/integration/gh/arm.json`; where a
-change touches the subject in a file the paths miss, pass `--boundary`
-and propose the path to fabric-coordinator. `--no-boundary "<why>"` lifts
-the boundary gate only with `--waiver <message-id>`: architect-cto's
-DECISION or REPLY to the arming session carrying `WAIVES:
-BlueTeam-OU/InterWeave#<n>@<head sha>` for the current head, asked with
-the PR, the head and the reason, never taken on your own reading or on
-the owner's word alone.
-
-Zero unresolved P1 or P2 findings is also a precondition for declaring a
-stage complete. Nothing enforces that.
-
-Why each of these rules exists — the merges that taught them — is in the
-`pr-lifecycle` skill.
-
-#### agent-fabric beside the checkout
+### agent-fabric beside the checkout
 
 The review and PR tools are `fabric-pr <verb>` from the account's PATH.
 The hooks, the status line and the forwarders are agent-fabric's. Each
@@ -583,50 +373,6 @@ visible sign. An account's provisioning is what clones
 where both paths look; the fabric's `bootstrap.sh` then writes the
 workspace's settings and the working copies' git hooks.
 
-### Always
-
-- `git fetch` before any push or integrate — your `origin/main` goes stale.
-- Orient before EVERY `fetch` / `checkout` / `pull`, not just at task start. The five orientation steps above cost one command each and are what stop a reflexive `checkout` from moving you off work you had not committed.
-- **Never move the tree while async work is in flight.** Background agents and watchers outlive the turn that started them; a `checkout` / `pull` / `reset` underneath them is an unguarded race.
-- **Never force-push** unless the user explicitly asks; no history rewrites of published commits.
-- Read `git log` before assuming a commit is yours.
-- Keep commits coherent and reviewable.
-- Preserve repository history when moving files (`git mv` when appropriate).
-- Do not mix unrelated architecture changes into implementation commits.
-- Do not commit generated build outputs, local runtime state, or secrets.
-- Do not publish releases, or change remotes/repository settings, unless explicitly instructed.
-- Before committing, inspect the complete staged diff, not only the files you remember editing.
-
-### Commit shape
-
-These rules shape **what a commit contains**. They are not about git hosting, and they apply whether or not the work ends in a PR.
-
-#### Multi-fix prompts
-
-When a single prompt asks for **more than one unrelated fix** (different files, different bugs, different ADRs, different concerns — not the natural sub-tasks of one feature), do not bundle them into a single commit. For each fix in turn:
-
-1. implement only that one fix;
-2. add or update only the tests directly related to it;
-3. run the impacted tests; verify they pass;
-4. create one commit scoped to that fix, with a message describing only it;
-5. move to the next fix.
-
-A multi-fix prompt produces N commits, not one. Related sub-tasks of the same fix — a change plus its test plus the ADR cross-reference it requires — belong in the same commit; the discriminator is whether they share a single root cause, ADR, or feature.
-
-Do not bundle "while I'm here" cleanups into a fix commit. Note the drift and defer it, or handle it as its own follow-up commit.
-
-#### Multi-package prompts
-
-When a single prompt's work spans more than one package under `apps/` or `crates/`, do not bundle it into a single commit even when it is one coherent feature. One commit per package, each with its own tests run before it lands.
-
-Shared contract or documentation edits that enable **one** package's commit may ride with it. Shared edits that enable **more than one** go into their own preceding commit, so each package commit depends on it cleanly. Order by the authority direction: neutral API contracts before the backends and clients that consume them (§4).
-
-#### Debugging hygiene
-
-When a bug hunt peels back several independent root causes, each gets its own commit — the multi-fix discriminator is root cause, not symptom. Squashing the chain loses bisectability and the diagnostic narrative.
-
-Clean up before committing: diagnostic instrumentation added during the chase, throw-away fixtures, and commented-out hypotheses. Keep what is genuinely production signal — a warning on a real fallback path, a log on a previously silent swallow. Never push noise "to clean up later".
-
 ### Repository-wide change verification
 
 **`cargo xtask checks` runs every tree check; `cargo xtask ci` adds fmt,
@@ -660,7 +406,7 @@ Task-scoped context loads on demand. Do not paste it back into this file.
 - **Reading or navigating ADRs** → the `adr-lookup` skill. Digest first: `architecture/adr/ADR-DIGEST.md` keyword table, then the matching entries, then the full ADR only when your change touches its substance.
 - **Writing a new ADR, amending one, or propagating an ADR change** → the `adr-authoring` skill, with `architecture/adr/ADR-TEMPLATE.md` as the structure and ADR-0048 as the model.
 - **Why an ADR changed** → `architecture/adr/history/`. Research only; the body already says what the decision is today.
-- **Committing, pushing, opening a PR, arming a merge, answering findings, or dispatching a subagent** → the `pr-lifecycle` skill. §9 keeps only what you need before that skill applies: where a branch comes from, that nothing prompts before code lands, and the review gate.
+- **Starting a task (before the first checkout, reset or commit), committing, pushing, opening a PR, arming a merge, answering findings, or dispatching a subagent** → the repository's git rules (`fabric-git-rules`, given at session start), the fleet's `pull-requests` skill, and this repository's `pr-lifecycle` skill: where a task starts, what a commit contains, the phases against this tree, and why the review rules are what they are. A working copy that holds changes you did not make is two sessions in one checkout: stop and report it, and move nothing.
 - **What a PR tool does, its flags and exit codes** → `fabric-pr <verb> --help`; a remaining `tools/gh/` script, `tools/gh/<script>.sh --help`. Each ships its own, and a table written elsewhere goes stale while the script does not.
 - **Changing `crates/transport/libp2p` or `tests/connectivity`, or reading a comment that cites a "route 1/2/3"** → the `libp2p-connectivity` skill: what Stage 11 found and what still binds the code built on it.
 - **The construction order and what may be built next** → `architecture/roadmap/BOTTOM-UP-IMPLEMENTATION-PLAN.md` and ADR-0046 (§1, §3).
