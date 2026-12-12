@@ -93,9 +93,11 @@ STAGE="$(printf '%s' "$STATUS" | sed 's/^stage-\([0-9][0-9]*\)-.*$/\1/')"
 
 # The reserved slug for "every stage up to N-1 closed, none opened yet".
 # It keeps the stage-<N>-<slug> shape because the other readers of the
-# value parse the number alone (error_contract_matrix.rs open_stage,
-# check_domain_fns_are_called.sh), and for them a deferral naming a stage
-# below N expiring is right once those stages are all closed. Exact
+# value (error_contract_matrix.rs StageStatus::parse,
+# check_domain_fns_are_called.sh) read the slug only to word their
+# message and compare a deferral's stage against the number alone, and
+# for them a deferral naming a stage below N expiring is right once
+# those stages are all closed. Exact
 # match: `none-open-x` is an ordinary slug and wants "Stage N is open".
 NONE_OPEN=0
 case "$STATUS" in
