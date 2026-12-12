@@ -33,8 +33,11 @@
 #              N the number the next stage would take; plan §26) the
 #              check turns over: each file must carry the sentence
 #              "No stage is open." (any case), and naming ANY stage as
-#              open fails. Quoting the value in backticks counts as
-#              stating an open stage, never as stating none.
+#              open fails. Quoting the value in backticks does not stand
+#              in for the sentence.
+#              In either form, a status value quoted in backticks
+#              (`stage-<N>-<slug>`) must be the manifest's own: quoting
+#              any other, a closed stage's or the next one's, fails.
 #   ROSTER   — no file restates the workspace member list in prose. The
 #              manifest is the roster; a sentence enumerating it goes
 #              stale the moment a stage opens, which is exactly how the
@@ -157,6 +160,21 @@ for rel in $FILES; do
         [ -n "$line" ] && report "$rel: says \"$line\" but the manifest says Stage $STAGE"
       done <<< "$others"
     fi
+  fi
+
+  # QUOTED — a status value in backticks is the manifest's, or nothing.
+  # Both checks above read prose: a quoted `stage-22-...` beside
+  # "No stage is open." or "Stage 23 is open." passed while the file
+  # stated another value as the status. The positive check accepts a
+  # quote by its `stage-N-` prefix alone, so the quote is held to the
+  # whole value here. Only a closed quote: "`stage-N-…`" in prose
+  # describing the form is no value.
+  quoted="$(grep -Eo '`stage-[0-9]+-[a-z0-9-]*`' "$f" | tr -d '`' \
+            | grep -Fvx -- "$STATUS" | sort -u || true)"
+  if [ -n "$quoted" ]; then
+    while IFS= read -r line; do
+      [ -n "$line" ] && report "$rel: quotes \`$line\` but the manifest says $STATUS"
+    done <<< "$quoted"
   fi
 
   # ROSTER — prose must not enumerate the workspace members.
