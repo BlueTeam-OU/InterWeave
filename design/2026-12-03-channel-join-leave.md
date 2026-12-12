@@ -1045,8 +1045,38 @@ observable on the running build, on the desktop and on Android.
    chooses, while the service is still running: in the first and third
    runs, from before the run's first post is written, so that no post
    of the run is ever attempted; in the fourth, after the counted post
-   is sent. Those runs are blocked until such a build exists, and
-   naming that build is also rust-ui-dev-02's task.
+   is sent. The debug APK has these hooks as adb broadcasts
+   (rust-ui-dev-02's; `DebugHooks.kt` in
+   `apps/human-android/android/app/src/debug/` gives each command in
+   full): `LEAVE_RACE` with `--es race` and `post`, `attempt` or
+   `post-held`, the races above; `HOLD_SENDS`, which holds every
+   attempt while the service runs, as the hold file does on the
+   desktop; and `RELEASE_SENDS`, which lifts the hold. They differ from
+   the desktop's in three ways that a run must follow. A race is armed
+   for the next Leave dialog, not once per process: a later arming
+   replaces one that no dialog has taken yet, and a race not taken is
+   gone when the app's process ends. The hold lasts across a restart of
+   the service and of the app's process, until `RELEASE_SENDS` or until
+   the app's data is cleared. And what each hook did is said in the
+   app's log (logcat, tag `interweave`), in a line that begins
+   `race hook: ` or `send hook: `, not on a standard error;
+   `HOLD_SENDS` fired before the service has started holds nothing,
+   and its line says so. So on Android the first and third runs use
+   `HOLD_SENDS` in place of the stopped daemon. It is fired with the
+   service running and before the run's first post is written, and the
+   run goes on only once the log says "send hook: pending posts are
+   held". The race is armed before the dialog is opened, and the run
+   counts only when the log says the race was armed. The fourth run
+   arms `post-held` before the dialog is opened, with no hold; once the
+   counted post has been sent while the dialog is open, `HOLD_SENDS` is
+   fired, and the race adds the second post. A run whose dialog does
+   not open saying 1 post under `LeavePending` is set up again, never
+   counted as passed. Every check that a post is not sent "even after
+   a restart" is made after `RELEASE_SENDS`, since a post that is still
+   held proves nothing. Each run ends with `RELEASE_SENDS` and no race
+   armed, so the next run starts with no hold. No phone has run these
+   hooks yet: until a run passes on the Pixel, these Android runs are
+   not run, never passed.
    In those Android runs B's session stays held, so the session's leave
    follows the delete (§7.3); in the desktop runs B's session is held
    only in the two runs where the daemon is running: the second and
@@ -1062,8 +1092,11 @@ observable on the running build, on the desktop and on Android.
    made"): with the daemon stopped, two posts are sent to the channel;
    the dialog is opened, saying 2 posts under `LeavePending`, and the
    race then records an attempt on the older post; Cancel is chosen, and
-   the dialog is opened again. On Android, the first pass is blocked, as
-   9d's Android runs are, until their test build exists. After Leave,
+   the dialog is opened again. On Android, the first pass is set up in
+   the same order, with `HOLD_SENDS` in place of the stopped daemon and
+   `LEAVE_RACE` `attempt` in place of the variable, as 9d's Android
+   runs are (9d, "How a post is added, or an attempt made"), and like
+   them it has not yet been run on the Pixel. After Leave,
    both posts are gone from the conversation at once, and no row shows a
    cancelled status. Neither is sent again, not even after a restart. In
    a second pass, the
