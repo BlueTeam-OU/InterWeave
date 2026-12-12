@@ -35,8 +35,8 @@ rand = { workspace = true }
 image = { workspace = true }
 
 [features]
-# TEST/DEBUG BUILDS ONLY: `test_hooks` -- faults laid on the facade's windowed
-# reads (a page or the contacts failing or held, a photo slowed or
+# TEST/DEBUG BUILDS ONLY: `test_hooks` -- faults laid on the facade's
+# windowed reads (a page or the contacts failing or held, a photo slowed or
 # unreadable) through `FacadeSide::with_store_faults`, and the model's
 # lower bounds through `ModelSide::set_bounds_for_test` (ui-model's own
 # `test-hooks`), and the Leave race, the Move race and the attempts' hold
