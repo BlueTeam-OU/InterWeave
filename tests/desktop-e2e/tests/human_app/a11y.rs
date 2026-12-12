@@ -497,6 +497,34 @@ mod tests {
         }
     }
 
+    /// A call left unanswered fails the read; any other error is the
+    /// element gone. Read as gone, a timeout would shorten the tree and
+    /// pass every case that asserts a control is absent.
+    #[test]
+    #[should_panic(expected = "never answered GetChildren")]
+    fn an_unanswered_call_fails_the_read() {
+        let timed_out = std::io::Error::from(std::io::ErrorKind::TimedOut);
+        let _ = answered::<()>(
+            Err(zbus::Error::InputOutput(timed_out.into())),
+            "GetChildren",
+        );
+    }
+
+    #[test]
+    fn another_error_is_the_element_gone() {
+        let gone = zbus::Error::MethodError(
+            zbus::names::OwnedErrorName::try_from("org.freedesktop.DBus.Error.UnknownObject")
+                .expect("an error name"),
+            None,
+            zbus::message::Message::method_call("/", "Ping")
+                .expect("a message")
+                .build(&())
+                .expect("built"),
+        );
+        assert_eq!(answered::<()>(Err(gone), "GetChildren"), None);
+        assert_eq!(answered(Ok(7), "GetChildren"), Some(7));
+    }
+
     /// A call to a peer on the AT-SPI bus that never replies ends in an
     /// error at [`CALL_TIMEOUT`], not at the end of the world: the timeout
     /// is on the connection [`Bus::connect`] makes. Without it the call
