@@ -29,6 +29,8 @@ pub mod notice_plan;
 pub mod offline;
 pub mod onboarding;
 mod profile;
+#[cfg(feature = "dev-stand-ins")]
+pub mod race_hook;
 pub mod service;
 #[cfg(feature = "dev-stand-ins")]
 pub mod stand_in;

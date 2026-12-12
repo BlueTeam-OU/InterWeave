@@ -478,18 +478,21 @@ fn a_proposals_fingerprint_is_read_before_accept_and_accept_has_no_focus() {
 }
 
 fn open_contact(view: &mut View, model: &mut UiModel, name: &str) {
-    press(view, text(UiText::AppOptions));
-    press(view, text(UiText::ContactsTitle));
-    let _ = intents(view, model);
-    // The row as a screen reader reads it: a drawn mark spoken as words.
-    let spoken = interweave_human_ui_model::cluster::spoken(
-        &isolated(name),
-        text(UiText::ReplacedCharacter),
-    )
-    .into_owned();
-    press(view, &spoken);
+    open_contact_titled(view, model, &isolated(name));
+}
+
+/// The Contacts list opened, then the row whose title is `title`, as a
+/// screen reader reads it.
+fn open_contact_titled(view: &mut View, model: &mut UiModel, title: &str) {
+    open_contacts(view, model);
+    press(view, &spoken(title));
     let _ = intents(view, model);
     settle();
+}
+
+/// `drawn` as a screen reader is given it: a drawn mark spoken as words.
+fn spoken(drawn: &str) -> String {
+    interweave_human_ui_model::cluster::spoken(drawn, text(UiText::ReplacedCharacter)).into_owned()
 }
 
 /// Plan section 29's exit gate and section 13 bullet 8: the contact page
@@ -787,6 +790,239 @@ fn two_same_name_contacts_are_drawn_told_apart_by_their_short_peer_ids() {
         isolated("Ada"),
         "the control"
     );
+}
+
+/// `ContactTitle` filled with `name`, isolated, and the short form of `p`.
+fn twin_title(name: &str, p: &str) -> String {
+    fill(
+        text(UiText::ContactTitle),
+        &[
+            ("name", &isolated(name)),
+            ("peer", &interweave_human_ui_model::short_peer(p)),
+        ],
+    )
+}
+
+/// A contact with a route on each of `peers`.
+fn contact_on(id: &str, name: &str, peers: &[&str]) -> ContactView {
+    ContactView {
+        routes: peers
+            .iter()
+            .map(|p| RouteView {
+                peer: peer(p),
+                endpoint: human(),
+                fingerprint: None,
+            })
+            .collect(),
+        ..contact(id, name, peers[0])
+    }
+}
+
+/// Contact-cards design 6.1 and 6.3, acceptance 9, `human-client-ui.md`
+/// §13 (A 2026-12-05): two contacts of one name are told apart on their
+/// Contacts rows and on their contact pages' titles by their short
+/// `PeerId`s, as a screen reader is given each, the row's label and the
+/// heading's being the whole title; a contact with two routes and no
+/// other of its name is its name alone on both. The page's title follows
+/// the other contacts while the page shows: the twin deleted, the mark
+/// goes. The model's rule is its own test
+/// (`a_contacts_own_row_title_is_marked_for_a_same_name_contact_and_never_for_its_routes`).
+/// Mutations: the row's label cut to the name; the page's title set only
+/// when the contact itself changes (the twin's going leaves the mark).
+#[test]
+fn a_twin_contacts_row_and_page_title_carry_its_short_peer_id_and_no_routes_mark() {
+    use i_slint_backend_testing::AccessibleRole;
+    let short = interweave_human_ui_model::short_peer;
+    let mut view = view();
+    let mut model = UiModel::new();
+    model.contacts_listed(vec![
+        contact("c1", "Ada", P),
+        contact("c2", "Ada", Q),
+        contact_on("c3", "Bea", &[R, S]),
+    ]);
+    open_contacts(&mut view, &mut model);
+    let rows: Vec<_> = view.window().get_contact_rows().iter().collect();
+    for p in [P, Q] {
+        let title = twin_title("Ada", p);
+        let row = rows
+            .iter()
+            .find(|r| r.name == title)
+            .unwrap_or_else(|| panic!("a row titled {title:?}: {rows:?}"));
+        assert_eq!(row.title_name, isolated("Ada"), "the name, drawn apart");
+        assert!(row.title_after.contains(&short(p)), "the mark, after it");
+        let read = labelled(&view, &spoken(&title))
+            .iter()
+            .filter(|e| e.accessible_role() == Some(AccessibleRole::Button))
+            .count();
+        assert_eq!(read, 1, "one row read as {title:?}");
+    }
+    let bea = rows
+        .iter()
+        .find(|r| r.title_name == isolated("Bea"))
+        .expect("Bea's row");
+    assert_eq!(
+        (bea.name.as_str(), bea.title_after.as_str()),
+        (isolated("Bea").as_str(), ""),
+        "two routes, no other Bea: the name alone"
+    );
+
+    press(&view, &spoken(&isolated("Bea")));
+    let _ = intents(&mut view, &mut model);
+    settle();
+    assert_eq!(view.window().get_contact_title(), isolated("Bea"));
+    assert_eq!(view.window().get_contact_title_after(), "");
+
+    open_contact_titled(&mut view, &mut model, &twin_title("Ada", P));
+    let title = twin_title("Ada", P);
+    assert_eq!(view.window().get_contact_title(), title, "its row's title");
+    assert_eq!(view.window().get_contact_title_name(), isolated("Ada"));
+    assert!(view.window().get_contact_title_after().contains(&short(P)));
+    assert!(
+        labelled(&view, &spoken(&title))
+            .iter()
+            .any(|e| e.accessible_role() == Some(AccessibleRole::Text)),
+        "the heading read as {title:?}"
+    );
+
+    model.contacts_listed(vec![
+        contact("c1", "Ada", P),
+        contact_on("c3", "Bea", &[R, S]),
+    ]);
+    view.render(&model);
+    assert_eq!(
+        view.window().get_contact_title(),
+        isolated("Ada"),
+        "the twin gone, the mark goes"
+    );
+    assert_eq!(view.window().get_contact_title_after(), "");
+}
+
+/// Contact-cards design 6.1 ("Long names"), 6.3: at a phone's width of
+/// 390 px a twin's name too long for its line is ellipsised and its mark
+/// stays whole -- as wide as beside a short name, inside the line's clip
+/// and after the name -- on the Contacts row and on the contact page's
+/// title. The premises, checked: a short name is not cut, a long one
+/// takes every width its mark leaves. Mutations: the name's minimum width
+/// its whole width (the mark is pushed out of the line); the mark
+/// ellipsised and stretching beside an uncapped name (it is squeezed).
+#[test]
+fn a_long_twin_names_mark_stays_whole_at_a_phones_width() {
+    let mut view = view();
+    view.window()
+        .window()
+        .set_size(slint::LogicalSize::new(390.0, 800.0));
+    let long = "Augusta Ada King Noel Byron Countess of Lovelace of Ockham Park";
+    let twins = |name: &str| vec![contact("c1", name, P), contact("c2", name, Q)];
+    let mut model = UiModel::new();
+    // The same contacts relisted under the short names or the long, the
+    // view drawn again where it stands.
+    let relisted = |view: &mut View, model: &mut UiModel, name: &str| {
+        model.contacts_listed(twins(name));
+        view.render(model);
+        settle();
+    };
+    model.contacts_listed(twins("Ada"));
+    open_contacts(&mut view, &mut model);
+    let rows = marked_lines(&view, 2, "the short rows");
+    relisted(&mut view, &mut model, long);
+    let long_rows = marked_lines(&view, 2, "the Contacts rows");
+    press(&view, &spoken(&twin_title(long, P)));
+    let _ = intents(&mut view, &mut model);
+    settle();
+    assert_eq!(view.window().get_contact_title(), twin_title(long, P));
+    let long_page = marked_lines(&view, 1, "the contact page's title");
+    relisted(&mut view, &mut model, "Ada");
+    assert_eq!(view.window().get_contact_title(), twin_title("Ada", P));
+    let page = marked_lines(&view, 1, "the short page title");
+    for (place, short) in [("the short rows", &rows), ("the short page title", &page)] {
+        for line in short {
+            assert!(
+                line.name + line.mark < line.width - 1.0,
+                "the premise, {place}: a short name is not cut: {line:?}"
+            );
+        }
+    }
+    for (place, short, long) in [
+        ("the Contacts rows", &rows, &long_rows),
+        ("the contact page's title", &page, &long_page),
+    ] {
+        for (short, long) in short.iter().zip(long.iter()) {
+            assert!(
+                long.mark >= short.mark - 0.5,
+                "{place}: the mark as wide as beside a short name: {long:?} against {short:?}"
+            );
+            assert!(
+                long.name + long.mark >= long.width - 1.0,
+                "the premise, {place}: the name takes every width its mark leaves: {long:?}"
+            );
+        }
+    }
+}
+
+/// One `MarkedLine` as drawn: its width, its name's and its mark's.
+#[derive(Debug)]
+struct Marked {
+    width: f32,
+    name: f32,
+    mark: f32,
+}
+
+/// Each `MarkedLine` drawn -- `n` of them, top to bottom -- with its name
+/// and its mark inside its own box and inside the window, the mark after
+/// the name.
+fn marked_lines(view: &View, n: usize, place: &str) -> Vec<Marked> {
+    let drawn = |e: &ElementHandle| e.size().width > 0.0 && e.size().height > 0.0;
+    let mut lines: Vec<ElementHandle> =
+        ElementHandle::find_by_element_type_name(view.window(), "MarkedLine")
+            .filter(drawn)
+            .collect();
+    assert_eq!(lines.len(), n, "{place}: lines drawn with a mark");
+    lines.sort_by(|a, b| a.absolute_position().y.total_cmp(&b.absolute_position().y));
+    let mut out = Vec::new();
+    for line in &lines {
+        let (at, size) = (line.absolute_position(), line.size());
+        assert!(
+            at.x >= 0.0 && at.x + size.width <= 390.5,
+            "{place}: the line inside the window: {at:?} {size:?}"
+        );
+        let inside = |id: &str| -> Vec<ElementHandle> {
+            ElementHandle::find_by_element_id(view.window(), id)
+                .filter(drawn)
+                .filter(|e| {
+                    let y = e.absolute_position().y;
+                    y >= at.y - 0.5 && y <= at.y + size.height
+                })
+                .collect()
+        };
+        let (names, marks) = (
+            inside("MarkedLine::name-text"),
+            inside("MarkedLine::right-text"),
+        );
+        assert_eq!(
+            (names.len(), marks.len()),
+            (1, 1),
+            "{place}: one name and one mark in the line"
+        );
+        let (name, mark) = (&names[0], &marks[0]);
+        let (name_x, name_w) = (name.absolute_position().x, name.size().width);
+        let (mark_x, mark_w) = (mark.absolute_position().x, mark.size().width);
+        assert!(
+            mark_x + mark_w <= at.x + size.width + 0.5,
+            "{place}: the mark inside the line: {mark_x}+{mark_w} past {}+{}",
+            at.x,
+            size.width
+        );
+        assert!(
+            name_x + name_w <= mark_x + 0.5,
+            "{place}: the name ends before its mark"
+        );
+        out.push(Marked {
+            width: size.width,
+            name: name_w,
+            mark: mark_w,
+        });
+    }
+    out
 }
 
 const MINUTE: u64 = 60_000;
@@ -1943,7 +2179,7 @@ fn delete_contact_asks_first_and_deletes_only_on_its_confirmation() {
 }
 
 /// Contacts with none says how one is made; every row is a control
-/// labelled by the name, in the client's one order (human-client-ui.md
+/// labelled by its title, the name drawn in it in the client's one order (human-client-ui.md
 /// section 3): the root's collation, so case stands together and an
 /// accent never sends a name past "Zoe". Mutation: the view sorting the
 /// rows again by lowercase then code point ("Åke" drawn last).
@@ -1973,15 +2209,18 @@ fn contacts_with_none_say_how_one_is_made_and_each_row_opens_its_contact() {
     view.render(&model);
     assert!(!shows(&view, text(UiText::ContactsEmpty)));
     let rows = view.window().get_contact_rows();
-    let names: Vec<String> = rows.iter().map(|r| r.name.to_string()).collect();
+    let names: Vec<String> = rows.iter().map(|r| r.title_name.to_string()).collect();
     let order: Vec<String> = ["Åke", "ben", "Ben", "Chloe", "Zoe"]
         .iter()
         .map(|n| isolated(n))
         .collect();
     assert_eq!(names, order, "by name, collated");
-    press(&view, &isolated("ben"));
+    // "ben" and "Ben" are one name by the same-name rule's case key, so
+    // each row is labelled with its short PeerId beside the name
+    // (contact-cards design 6.1).
+    press(&view, &twin_title("ben", P));
     let _ = intents(&mut view, &mut model);
-    assert_eq!(view.window().get_contact_title(), isolated("ben"));
+    assert_eq!(view.window().get_contact_title(), twin_title("ben", P));
 }
 
 /// Section 13 bullet 5: a contact's page shows each conversation's
