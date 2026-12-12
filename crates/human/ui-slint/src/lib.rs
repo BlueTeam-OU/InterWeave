@@ -27,10 +27,11 @@ use std::time::{Duration, Instant};
 use interweave_human_client_api::{Connectivity, OutboundStatus};
 use interweave_human_ui_model::{
     Announce, Avatar, AvatarHue, ConversationKey, ConversationSummary, Direction, ErrorClass,
-    FocusTarget, HostText, Intent, ItemKey, ItemStatus, LabelKey, MessageItem, OutcomeFrom, Reply,
-    Retention, RowAction, RuntimeHost, SessionNotice, Snackbar, StartBusy, TrustChange, TrustInput,
-    TrustOutcome, TrustSettings, UiModel, UiText, UnlockLineKind, announced_change,
-    attention_class, fill, next_age_change, placeholder_en, short_peer, waiting_text,
+    FocusTarget, HeldIdentity, HostText, IdentityKey, Intent, ItemKey, ItemStatus, LabelKey,
+    MessageItem, OutcomeFrom, Reply, Retention, RowAction, RuntimeHost, SessionNotice, Snackbar,
+    StartBusy, TrustChange, TrustInput, TrustOutcome, TrustSettings, UiModel, UiText,
+    UnlockLineKind, announced_change, attention_class, fill, next_age_change, placeholder_en,
+    short_peer, waiting_text,
 };
 use interweave_transport_api::TransportIdentity;
 use slint::{Model as _, ModelRc, SharedString, VecModel};
@@ -1121,6 +1122,112 @@ impl<K: Ord + Clone> Handles<K> {
     }
 }
 
+/// [`Handles`] for rows each held identity draws of its own -- its
+/// conversations, its trusted peers -- under one key space that two
+/// identities share: the same peer's conversation, or its trust row, is
+/// the same key in both identities' models. A row's handle is the
+/// row's for the whole launch while its identity is held, so a handle a
+/// person or a hooked act took under one identity names the same row
+/// when that identity is back in front after a switch; and it names
+/// NOTHING while the identity is behind, never the same key's row of the
+/// identity in front (`a_behind_identitys_handle_names_nothing_until_it_is_back`).
+///
+/// An identity's handles go when it is no longer held -- removed, or
+/// replaced, whose new identity is another key -- and a row's when the
+/// identity in front stops drawing it (`retain`): what is kept is bounded
+/// by what the held identities drew and still draw
+/// (`an_identitys_handles_go_with_it_and_a_rows_with_its_row`).
+struct IdentityHandles<K> {
+    /// Each row's handle, under the identity that drew it: `None` before
+    /// the identities are named, the one model there is.
+    by_key: BTreeMap<(Option<IdentityKey>, K), i32>,
+    next: i32,
+    /// The identity whose rows the window draws.
+    front: Option<IdentityKey>,
+    /// False from a switch until the next render names the new front:
+    /// what the window still holds then is the old front's, and acts on
+    /// nothing (`View::front_changed`).
+    acting: bool,
+}
+
+impl<K: Ord + Clone> IdentityHandles<K> {
+    const fn new() -> Self {
+        Self {
+            by_key: BTreeMap::new(),
+            next: 0,
+            front: None,
+            acting: true,
+        }
+    }
+
+    /// The render's identity in front, of the `held` ones: the rows the
+    /// window draws from here are `front`'s. An identity no longer held
+    /// takes its handles with it. The one model before the identities
+    /// are named becomes the first front's, so its rows keep their
+    /// handles when the root names it (app-core's `ModelSide::hold`:
+    /// "the model shown so far becomes `front`'s").
+    fn front_is(&mut self, front: Option<&IdentityKey>, held: &[HeldIdentity]) {
+        if let Some(front) = front
+            && self.by_key.keys().any(|(scope, _)| scope.is_none())
+        {
+            let unnamed: Vec<(K, i32)> = self
+                .by_key
+                .iter()
+                .filter(|((scope, _), _)| scope.is_none())
+                .map(|((_, key), handle)| (key.clone(), *handle))
+                .collect();
+            self.by_key.retain(|(scope, _), _| scope.is_some());
+            for (key, handle) in unnamed {
+                self.by_key
+                    .entry((Some(front.clone()), key))
+                    .or_insert(handle);
+            }
+        }
+        self.by_key.retain(|(scope, _), _| match scope {
+            None => front.is_none(),
+            Some(scope) => Some(scope) == front || held.iter().any(|h| &h.key == scope),
+        });
+        self.front = front.cloned();
+        self.acting = true;
+    }
+
+    /// The identity in front changed and the window has not drawn the
+    /// new one's rows: no handle acts until [`Self::front_is`].
+    const fn front_left(&mut self) {
+        self.acting = false;
+    }
+
+    /// The handle of the front's row `key`, given now if it had none.
+    fn of(&mut self, key: &K) -> i32 {
+        let scoped = (self.front.clone(), key.clone());
+        if let Some(handle) = self.by_key.get(&scoped) {
+            return *handle;
+        }
+        let handle = self.next;
+        self.next = self.next.wrapping_add(1);
+        self.by_key.insert(scoped, handle);
+        handle
+    }
+
+    /// The front's rows drawn now are `live`; another identity's stay.
+    fn retain(&mut self, live: &[K]) {
+        let front = &self.front;
+        self.by_key
+            .retain(|(scope, key), _| scope != front || live.contains(key));
+    }
+
+    /// The key `handle` stands for, while its identity is in front.
+    fn key_of(&self, handle: i32) -> Option<&K> {
+        if !self.acting {
+            return None;
+        }
+        self.by_key
+            .iter()
+            .find(|((scope, _), h)| **h == handle && *scope == self.front)
+            .map(|((_, k), _)| k)
+    }
+}
+
 /// What the right-hand pane shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Page {
@@ -1154,7 +1261,7 @@ pub struct View {
     window: AppWindow,
     conversations: Rc<VecModel<ConversationRow>>,
     conversation_keys: Vec<ConversationKey>,
-    conversation_handles: Handles<ConversationKey>,
+    conversation_handles: IdentityHandles<ConversationKey>,
     messages: Rc<VecModel<MessageRow>>,
     message_keys: Vec<ItemKey>,
     item_handles: Handles<ItemKey>,
@@ -1191,7 +1298,7 @@ pub struct View {
     page: Page,
     trusted: Rc<VecModel<TrustRow>>,
     trusted_keys: Vec<TransportIdentity>,
-    trusted_handles: Handles<TransportIdentity>,
+    trusted_handles: IdentityHandles<TransportIdentity>,
     /// The trust change the last render showed, to tell when its dialog
     /// closed, and where its row stood then: the answer that closes it
     /// may already list the peer gone.
@@ -1661,7 +1768,7 @@ impl View {
             window,
             conversations,
             conversation_keys: Vec::new(),
-            conversation_handles: Handles::new(),
+            conversation_handles: IdentityHandles::new(),
             messages,
             message_keys: Vec::new(),
             item_handles: Handles::new(),
@@ -1701,7 +1808,7 @@ impl View {
             page: Page::Conversation,
             trusted,
             trusted_keys: Vec::new(),
-            trusted_handles: Handles::new(),
+            trusted_handles: IdentityHandles::new(),
             pending_was: None,
             removing: None,
             focus_wanted: Rc::new(RefCell::new(None)),
@@ -2026,6 +2133,25 @@ impl View {
         self.conversation_keys.clear();
         self.leaving_conversations.clear();
         self.previews.clear();
+        // What the window still holds of the old front acts on nothing
+        // until the new front's rows are drawn: a press or a hooked act
+        // carrying an old handle reaches no row of either identity
+        // (`a_behind_identitys_press_reaches_no_row`). The old front's
+        // handles are kept for its return; its items' are not, as a
+        // row id names another message in each identity's store and the
+        // conversation they were drawn in closes here.
+        self.conversation_handles.front_left();
+        self.trusted_handles.front_left();
+        self.item_handles.retain(&[]);
+        {
+            let mut shared = self.shared.borrow_mut();
+            shared.conversations.clear();
+            shared.items.clear();
+            shared.trusted.clear();
+            shared
+                .swipes
+                .retain(|k, _| !k.starts_with("c:") && !k.starts_with("m:"));
+        }
         let emptied = match self.page {
             Page::Trust => {
                 self.page = Page::Conversation;
@@ -3347,6 +3473,12 @@ impl View {
         // Every time drawn this render follows the platform's setting as
         // it is now.
         self.clock.hour24 = self.shared.borrow().touch.hour24;
+        // The rows drawn from here are this model's identity's: its
+        // handles act again, a behind identity's are kept for its
+        // return, and one no longer held lets its go.
+        let ids = model.identities();
+        self.conversation_handles.front_is(ids.front(), ids.held());
+        self.trusted_handles.front_is(ids.front(), ids.held());
         // Before the lists retire the handles of the rows they remove.
         let focused = self.focused_row();
         // The snackbar's Undo reports "undo" on gaining focus, and nothing
@@ -4567,7 +4699,7 @@ impl View {
             self.removing = None;
             return;
         }
-        let row = |handles: &mut Handles<TransportIdentity>, peer: &TransportIdentity| {
+        let row = |handles: &mut IdentityHandles<TransportIdentity>, peer: &TransportIdentity| {
             format!("remove:{}", handles.of(peer))
         };
         if let Some((change, stood)) = closed {
@@ -6361,9 +6493,11 @@ mod tests {
     /// A handle is given once in a `Handles`' life: a key `retain` dropped
     /// and seen again gets a new one, no other key is given a dropped
     /// key's, and a kept key keeps its own. The android-e2e cases find the
-    /// row a step made by difference on this for the lists drawn through
-    /// `Handles` -- conversations, trust and Peers (`screen.rs`,
-    /// `held_handles`, `the_one_new`). Contacts' rows are not: their
+    /// row a step made by difference on this for Peers, drawn through
+    /// `Handles`, and for conversations and trust, drawn through
+    /// `IdentityHandles`, which gives handles alike
+    /// (`an_identitys_handles_go_with_it_and_a_rows_with_its_row`;
+    /// `screen.rs`, `held_handles`, `the_one_new`). Contacts' rows are not: their
     /// handle is the row's position in name order (`cards.rs`,
     /// `render_contacts`), and a case acts on a contact only as the
     /// identity's sole one (android-e2e `screen.rs`,
@@ -6384,6 +6518,115 @@ mod tests {
             std::collections::BTreeSet::from([a, b, a_again, c]).len(),
             4,
             "no handle given twice: {a} {b} {a_again} {c}"
+        );
+    }
+
+    fn held(tags: &[&str]) -> Vec<interweave_human_ui_model::HeldIdentity> {
+        tags.iter()
+            .enumerate()
+            .map(|(i, tag)| interweave_human_ui_model::HeldIdentity {
+                key: id(tag),
+                card_name: None,
+                alias: (*tag).to_owned(),
+                state: interweave_human_ui_model::IdentityState::Ready,
+                is_first: i == 0,
+                is_default: i == 0,
+                unread: 0,
+                not_sent: false,
+                key_problem: None,
+            })
+            .collect()
+    }
+
+    fn id(tag: &str) -> interweave_human_ui_model::IdentityKey {
+        interweave_human_ui_model::IdentityKey::new(tag)
+    }
+
+    /// The switch case's ground (android-e2e `identity_add.rs`): a row's
+    /// handle, given under one identity, names nothing while another is
+    /// in front -- not that identity's row of the same key, which has a
+    /// handle of its own -- and names its row again once its identity is
+    /// back, as the same handle. Mutations: `key_of` not asking the
+    /// scope -- `a`'s handle names `b`'s row; `front_is` dropping a
+    /// behind identity's handles -- `a`'s row comes back under a new
+    /// handle; `front_left` not stopping `key_of` -- the old front's
+    /// handle acts before the new front is drawn.
+    #[test]
+    fn a_behind_identitys_handle_names_nothing_until_it_is_back() {
+        let both = held(&["a", "b"]);
+        let mut handles = super::IdentityHandles::new();
+        handles.front_is(Some(&id("a")), &both);
+        let under_a = handles.of(&"peer");
+        assert_eq!(handles.key_of(under_a), Some(&"peer"));
+        handles.front_left();
+        assert_eq!(
+            handles.key_of(under_a),
+            None,
+            "between the switch and the render"
+        );
+        handles.front_is(Some(&id("b")), &both);
+        let under_b = handles.of(&"peer");
+        assert_ne!(under_a, under_b, "the same key under b is b's own row");
+        assert_eq!(
+            handles.key_of(under_a),
+            None,
+            "a's handle names no row of b's"
+        );
+        assert_eq!(handles.key_of(under_b), Some(&"peer"));
+        handles.retain(&["peer"]);
+        handles.front_is(Some(&id("a")), &both);
+        assert_eq!(
+            handles.key_of(under_b),
+            None,
+            "b's, now behind, names nothing"
+        );
+        assert_eq!(handles.of(&"peer"), under_a, "a's row keeps its handle");
+        assert_eq!(handles.key_of(under_a), Some(&"peer"));
+    }
+
+    /// An identity's handles go when it is no longer held -- removed, or
+    /// replaced by another key -- and the front's row's when the front
+    /// stops drawing it, a behind identity's staying; what the rows
+    /// drawn before the identities were named had is the first front's.
+    /// No handle is given twice through any of it. Mutations: `front_is`
+    /// keeping an identity not held -- the map keeps `b`'s row; `retain`
+    /// dropping every scope's -- `b`'s row loses its handle while behind;
+    /// the unnamed rows not adopted -- the first front's row has a new
+    /// handle.
+    #[test]
+    fn an_identitys_handles_go_with_it_and_a_rows_with_its_row() {
+        let both = held(&["a", "b"]);
+        let mut handles = super::IdentityHandles::new();
+        handles.front_is(None, &[]);
+        let unnamed = handles.of(&"p");
+        handles.front_is(Some(&id("a")), &both);
+        assert_eq!(handles.of(&"p"), unnamed, "the first front's row keeps it");
+        let gone = handles.of(&"q");
+        handles.front_is(Some(&id("b")), &both);
+        let b_p = handles.of(&"p");
+        let b_r = handles.of(&"r");
+        handles.front_is(Some(&id("a")), &both);
+        handles.retain(&["p"]);
+        assert_eq!(
+            handles.by_key.len(),
+            3,
+            "a's q left a's list; b's p and r stay"
+        );
+        handles.front_is(Some(&id("b")), &both);
+        assert_eq!(handles.of(&"p"), b_p, "a's retain left b's rows alone");
+        assert_eq!(handles.of(&"r"), b_r, "even one a does not draw");
+        handles.front_is(Some(&id("a")), &held(&["a"]));
+        assert_eq!(handles.by_key.len(), 1, "b removed takes its handles");
+        handles.front_is(Some(&id("b")), &both);
+        let b_again = handles.of(&"p");
+        let a_q = {
+            handles.front_is(Some(&id("a")), &both);
+            handles.of(&"q")
+        };
+        assert_eq!(
+            std::collections::BTreeSet::from([unnamed, gone, b_p, b_r, b_again, a_q]).len(),
+            6,
+            "no handle given twice"
         );
     }
 
