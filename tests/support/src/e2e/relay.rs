@@ -103,6 +103,17 @@ impl Relay {
     /// loopback reaches no one else. Call from inside a tokio runtime
     /// whose thread sits in the network the relay is to serve.
     pub async fn start_on(clients: &[&TransportIdentity], ip: std::net::Ipv4Addr) -> Self {
+        Self::start_with(clients, ip, &RelayServerSettings::default()).await
+    }
+
+    /// [`start_on`](Self::start_on) with the server field built from
+    /// `settings` in place of §8's defaults: a case that needs a circuit
+    /// to end on its own gives it a short `max_circuit_duration_ms`.
+    pub async fn start_with(
+        clients: &[&TransportIdentity],
+        ip: std::net::Ipv4Addr,
+        settings: &RelayServerSettings,
+    ) -> Self {
         let mut manager = ConnectionManager::new(ConnectionPolicy::new(64, 64), 64);
         let _ = manager.set_trust(
             TrustSources::new(
@@ -127,11 +138,7 @@ impl Relay {
                     "/interweave-desktop-e2e-relay/1".to_owned(),
                     k.public(),
                 )),
-                relay: build_behaviour(
-                    &RelayServerSettings::default(),
-                    k.public().to_peer_id(),
-                    policy,
-                ),
+                relay: build_behaviour(settings, k.public().to_peer_id(), policy),
                 ping: libp2p::ping::Behaviour::new(libp2p::ping::Config::new()),
             })
             .expect("the behaviour")

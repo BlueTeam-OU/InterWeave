@@ -12,11 +12,11 @@
 //! and not a listener that is not there; and the relay takes one from
 //! both sides, so the network between them is up.
 //!
-//! What this does NOT prove, by name: a NAT whose mapping depends on the
-//! destination (nft's masquerade keeps the source port where it can); a
-//! hole punch -- the route is asserted to BEGIN relayed, and what DCUtR
-//! makes of these NATs afterwards is neither required nor refused; a
-//! second host (Stage 19's drill); the bridge, which is
+//! What this does NOT prove, by name: a hole punch -- the route is
+//! asserted to BEGIN relayed, and what DCUtR makes of these NATs, and of
+//! NATs whose mapping depends on the destination, is `hole_punch_nats.rs`'s
+//! (on this core, a documentation range, no punch reaches a NAT's public
+//! address at all); a second host (Stage 19's drill); the bridge, which is
 //! rust-services-dev's side of the run.
 
 #![cfg(target_os = "linux")]
