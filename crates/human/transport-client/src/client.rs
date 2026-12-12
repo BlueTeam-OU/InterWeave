@@ -616,8 +616,9 @@ pub struct TransportClient<B: DataSessionBinding, A: AdminBinding> {
     /// The configuration's channels, the identity's rows, and the joins
     /// and leaves on their way (`joins.rs`).
     channels: Channels,
-    /// TEST/DEBUG BUILDS ONLY: while a file exists at this path, no pending
-    /// row is attempted ([`Self::hold_attempts_while`]).
+    /// TEST/DEBUG BUILDS ONLY (tools/checks/check_shipped_test_hooks.sh): while
+    /// a file exists at this path, no pending row is attempted
+    /// ([`Self::hold_attempts_while`]).
     #[cfg(feature = "test-hooks")]
     attempts_hold: Option<std::path::PathBuf>,
 }
@@ -947,12 +948,12 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
         Ok((app_message_id, encoded))
     }
 
-    /// TEST/DEBUG BUILDS ONLY: [`Self::send`] with no wait, for a hook that
-    /// commits a post where nothing can be awaited (app-core's
-    /// `INTERWEAVE_TEST_LEAVE_RACE`). The row is committed and held as a
-    /// sent one is, so it is attempted and cancelled as any other. A
-    /// store that fails the commit leaves the degrade to the next
-    /// [`Self::tick`], which notices it first.
+    /// TEST/DEBUG BUILDS ONLY (tools/checks/check_shipped_test_hooks.sh):
+    /// [`Self::send`] with no wait, for a hook that commits a post where
+    /// nothing can be awaited (app-core's `INTERWEAVE_TEST_LEAVE_RACE`). The
+    /// row is committed and held as a sent one is, so it is attempted and
+    /// cancelled as any other. A store that fails the commit leaves the degrade
+    /// to the next [`Self::tick`], which notices it first.
     ///
     /// # Errors
     /// As [`Self::send`]: no row exists after any of them.
@@ -971,18 +972,19 @@ impl<B: SessionBinding, A: AdminBinding> TransportClient<B, A> {
             })
     }
 
-    /// TEST/DEBUG BUILDS ONLY: while a file exists at `file`, the turns
-    /// attempt no pending row -- neither a first attempt nor a retry -- and
-    /// do all else they do; an attempt already on the wire still lands.
-    /// `None` lifts it. A test makes the file and removes it at the
-    /// moments it chooses (app-core's `INTERWEAVE_TEST_SEND_HOLD_FILE`).
+    /// TEST/DEBUG BUILDS ONLY (tools/checks/check_shipped_test_hooks.sh): while
+    /// a file exists at `file`, the turns attempt no pending row -- neither a
+    /// first attempt nor a retry -- and do all else they do; an attempt already
+    /// on the wire still lands. `None` lifts it. A test makes the file and
+    /// removes it at the moments it chooses (app-core's
+    /// `INTERWEAVE_TEST_SEND_HOLD_FILE`).
     #[cfg(feature = "test-hooks")]
     pub fn hold_attempts_while(&mut self, file: Option<std::path::PathBuf>) {
         self.attempts_hold = file;
     }
 
-    /// TEST/DEBUG BUILDS ONLY: whether [`Self::hold_attempts_while`]'s
-    /// file exists now.
+    /// TEST/DEBUG BUILDS ONLY (tools/checks/check_shipped_test_hooks.sh):
+    /// whether [`Self::hold_attempts_while`]'s file exists now.
     #[cfg(feature = "test-hooks")]
     #[must_use]
     pub fn attempts_held(&self) -> bool {
