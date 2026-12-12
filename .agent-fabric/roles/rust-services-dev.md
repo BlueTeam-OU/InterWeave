@@ -75,7 +75,8 @@ open pull requests never change the same crate. Each blind-reviews its
 own; the other may be asked for a second reading, never as the review.
 
 **Where the work is.** `workspace.metadata.interweave.status` in
-`Cargo.toml` says which stage is open; the stage, its carries and the
-lane each is in are its section of
+`Cargo.toml` says which stage is open, or that none is (`AGENTS.md`
+§3 says what work goes on then); a stage, its carries and the lane
+each is in are its section of
 `architecture/roadmap/BOTTOM-UP-IMPLEMENTATION-PLAN.md`. Read it
 against the tree before each step.

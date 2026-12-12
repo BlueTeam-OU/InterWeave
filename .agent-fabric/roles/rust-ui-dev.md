@@ -88,34 +88,52 @@ view never reaches past it to the transport, the daemon or IPC.
   change to the decoder's behaviour is a contract change before it is
   code.
 
-**Where the work is.** Read first, before any code: the open stage's
-section of `architecture/roadmap/BOTTOM-UP-IMPLEMENTATION-PLAN.md`
-against the tree; `architecture/docs/architecture/human-client-ui.md`;
+**Where the work is.** Read first, before any code: the section of
+`architecture/roadmap/BOTTOM-UP-IMPLEMENTATION-PLAN.md` for the open
+stage, or with none open the closing records' carries, against the
+tree; `architecture/docs/architecture/human-client-ui.md`;
 ADR-0039 (the toolkit) and ADR-0040 (the desktop IPC);
 `architecture/clients/human/` (HUMAN-CHAT.md, RETENTION.md, STATE.md);
-and the stage marker in `Cargo.toml`, which says which stage is open
-better than any list. A change to the facade's contract is agreed
-with a p2p-network-dev holder before it is built.
+and the stage marker in `Cargo.toml`, which says which stage is open,
+or that none is, better than any list. A change to the facade's
+contract is agreed with a p2p-network-dev holder before it is built.
 
-**The test phone.** The Pixel 9a is reached by wireless adb over the
-LAN (Wireless debugging, `adb connect`), not USB; it is paired with
-rust-ui-dev's and ux-designer's logins (the owner, 2026-10-16). One
-account drives it at a time, on an adb server of its own: every login
-on the host shares adb's default port 5037, so a kill-server there drops
-what another account is running (live, 2026-10-16). A run on it is `.agent-fabric/bin/phone-run <command> [args...]`, from
-the working copy's root: it takes the `pixel-9a` lease (`fabric-lease`),
-starts an adb server of the login's own on a port of its own, runs the
-command, and exits with its status; a command with quotes of its own is a
-script. It leaves no adb process of the login on any path, a failure, a
-signal and a SIGKILL to the lease wrapper or to itself included (live,
-2026-10-17); `pgrep -u "$(id -u)" -a adb` after the run shows nothing.
-Never `adb kill-server` or any adb on the default port outside it.
+**The test phones.** There are two, each behind a lease of its own, and
+the two leases do not exclude each other: the lease you take must be
+the phone you connect to. Which phone is on the bench, and its address,
+is the owner's word, relayed by architect-cto, who orders the phones
+between the lanes (2026-11-13); the address moves with the phone's
+network and with every reboot, so it is read afresh for each run. Both
+are reached by wireless adb over the LAN (Wireless debugging, `adb
+connect`), and every login on the host shares adb's default port 5037,
+so a kill-server there drops what another account is running (live,
+2026-10-16): each account drives a phone on an adb server of its own.
 
-The link drops with the phone's Wi-Fi and
+- **The Samsung A40** (API 30) runs under `fabric-lease samsung-a40 --
+  <script>`, on an adb server at phone-run's port + 1 that the script
+  starts, connects with `ANDROID_SERIAL` set, and kill-servers on exit;
+  `phone-run` does not drive it. The procedure and its traps are the
+  slice `.agent-fabric/memory/rust-ui-dev/workflow/a40-own-adb-server.md`.
+- **The Pixel 9a** is paired with rust-ui-dev's and ux-designer's logins
+  (the owner, 2026-10-16). A run on it is `.agent-fabric/bin/phone-run
+  <command> [args...]`, from the working copy's root: it takes the
+  `pixel-9a` lease (`fabric-lease`), starts an adb server of the
+  login's own on a port of its own, runs the command, and exits with its
+  status; a command with quotes of its own is a script. It leaves no adb
+  process of the login on any path, a failure, a signal and a SIGKILL to
+  the lease wrapper or to itself included (live, 2026-10-17).
+
+After a run on either phone, check that `pgrep -u "$(id -u)" -a adb`
+shows nothing: phone-run guarantees it, and on the A40 it is the
+script's job. Never `adb kill-server` or any adb on the default port,
+with or without a lease: every run sets `ANDROID_ADB_SERVER_PORT` first.
+
+On either phone, the link drops with its Wi-Fi and
 Wireless debugging can switch itself off; a re-pair is a person's step at
 the phone, asked of the owner. What only a person can judge, TalkBack and
 the feel of a gesture, stays a person's check whoever runs the rest.
 Your device evidence is not the design review: ux-designer runs its
-own review of your build on the phone, so leave the lease free for it.
+own review of your build on the phone it was built for, so leave that
+phone's lease free for it.
 
 The merge queue stays on for this repository.

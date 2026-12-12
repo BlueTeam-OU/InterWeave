@@ -242,6 +242,16 @@ if ! [[ "$open_stage" =~ ^[0-9]+$ ]]; then
     echo "  Expected a workspace.metadata.interweave \`status = \"stage-N-...\"\` line." >&2
     exit 2
 fi
+# What the deadline messages say the stage is. The reserved slug
+# `stage-<N>-none-open` (check_stage_status.sh, plan §26) keeps N as the
+# number the next stage will take, with every stage below it closed: a
+# deadline below N has passed all the same, but no stage is open to name,
+# and "stage N is open" would state one.
+if [[ "$status_line" =~ \"stage-${open_stage}-none-open\" ]]; then
+    stage_now="no stage is open (every stage below $open_stage closed)"
+else
+    stage_now="stage $open_stage is open"
+fi
 
 # name -> "stage reason", parsed once.
 # `exempt_reason` is READ, in both deadline-passed diagnostics. It was
@@ -476,7 +486,7 @@ for file in "${domain[@]}"; do
                 if [[ -n "${exempt_stage[$owner]:-}" ]]; then
                     seen_exempt["$owner"]=1
                     if (( exempt_stage[$owner] < open_stage )); then
-                        echo "check_domain_fns_are_called: $file: type \`$owner\` is exempt until stage ${exempt_stage[$owner]} (${exempt_reason[$owner]:-no reason recorded}), but stage $open_stage is open — the deadline passed." >&2
+                        echo "check_domain_fns_are_called: $file: type \`$owner\` is exempt until stage ${exempt_stage[$owner]} (${exempt_reason[$owner]:-no reason recorded}), but $stage_now — the deadline passed." >&2
                         problems=$((problems + 1))
                     fi
                 else
@@ -524,7 +534,7 @@ for file in "${domain[@]}"; do
                 echo "check_domain_fns_are_called: $EXEMPT_FILE: \`$qualified\` is exempt but IS referred to elsewhere — drop the entry." >&2
                 problems=$((problems + 1))
             elif (( exempt_stage[$qualified] < open_stage )); then
-                echo "check_domain_fns_are_called: $file: \`$qualified\` is exempt until stage ${exempt_stage[$qualified]} (${exempt_reason[$qualified]:-no reason recorded}), but stage $open_stage is open — the deadline passed." >&2
+                echo "check_domain_fns_are_called: $file: \`$qualified\` is exempt until stage ${exempt_stage[$qualified]} (${exempt_reason[$qualified]:-no reason recorded}), but $stage_now — the deadline passed." >&2
                 problems=$((problems + 1))
             fi
             continue
