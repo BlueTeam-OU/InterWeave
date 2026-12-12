@@ -490,8 +490,11 @@ async fn an_open_never_answered_at_the_close_is_dropped_at_its_bound() {
     daemon.silence.open.store(true, Ordering::SeqCst);
     let wait = Duration::from_millis(200);
     let mut client = client(&daemon).without_status().waiting_at_close(wait);
-    tick(&mut client, 0).await;
+    // Taken before the tick: the client stamps the open inside it, and
+    // the close's bound counts from that stamp, so a reference taken
+    // after it could read the bound as up to that gap short.
     let started = std::time::Instant::now();
+    tick(&mut client, 0).await;
     tokio::time::timeout(Duration::from_secs(5), client.close())
         .await
         .expect("the close ends at its bound");
@@ -512,8 +515,11 @@ async fn an_open_asked_long_ago_is_waited_for_only_what_is_left_of_its_bound() {
     daemon.silence.open.store(true, Ordering::SeqCst);
     let wait = Duration::from_millis(1_500);
     let mut client = client(&daemon).without_status().waiting_at_close(wait);
-    tick(&mut client, 0).await;
+    // Before the tick, which stamps the open the close's bound counts
+    // from: a reference taken after it read the bound 0.43 ms short once
+    // under CI load.
     let asked = std::time::Instant::now();
+    tick(&mut client, 0).await;
     tokio::time::sleep(Duration::from_millis(1_000)).await;
     let started = std::time::Instant::now();
     tokio::time::timeout(Duration::from_secs(5), client.close())
