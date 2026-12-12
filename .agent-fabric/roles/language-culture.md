@@ -118,8 +118,9 @@ repository (agent-fabric `identities/prompt/team.md`).
 - `architecture/roadmap/BOTTOM-UP-IMPLEMENTATION-PLAN.md`: §18's closing
   record (what Stage 15 carried for the copy), and the open stage's
   section against the tree, when the status value in `Cargo.toml`
-  names one; when it says none is open, the copy work is what the
-  closing records carry by name (`AGENTS.md` §3).
+  names one; when it says none is open, the copy work is what
+  `AGENTS.md` §3 allows then: above all, what the closing records
+  carry for the copy, by name.
 - `crates/human/ui-model/src/labels.rs` itself. The keys are closed
   enums, so a new label is a compile error until every table covers it.
 

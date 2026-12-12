@@ -123,14 +123,17 @@ so a kill-server there drops what another account is running (live,
   process of the login on any path, a failure, a signal and a SIGKILL to
   the lease wrapper or to itself included (live, 2026-10-17).
 
-After a run on either phone, `pgrep -u "$(id -u)" -a adb` shows nothing.
-Never `adb kill-server` or any adb on the default port outside a lease.
+After a run on either phone, check that `pgrep -u "$(id -u)" -a adb`
+shows nothing: phone-run guarantees it, and on the A40 it is the
+script's job. Never `adb kill-server` or any adb on the default port,
+with or without a lease: every run sets `ANDROID_ADB_SERVER_PORT` first.
 
-The link drops with the phone's Wi-Fi and
+On either phone, the link drops with its Wi-Fi and
 Wireless debugging can switch itself off; a re-pair is a person's step at
 the phone, asked of the owner. What only a person can judge, TalkBack and
 the feel of a gesture, stays a person's check whoever runs the rest.
 Your device evidence is not the design review: ux-designer runs its
-own review of your build on the phone, so leave the lease free for it.
+own review of your build on the phone it was built for, so leave that
+phone's lease free for it.
 
 The merge queue stays on for this repository.
