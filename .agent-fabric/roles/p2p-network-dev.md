@@ -20,8 +20,8 @@ that wants its remit changed proposes it.
 types and validation, no I/O, no backend), `crates/transport/libp2p`
 (the substrate: TCP, Noise, Yamux, Identify; the root connection and
 dial-admission funnel every outbound dial passes through; the direct
-protocol `/interweave/direct/2.0.0`, the endpoint directory
-`/interweave/endpoints/1.0.0`, signed GossipSub, the Swarm-owned
+protocol `/interweave/direct/3.0.0`, the endpoint directory
+`/interweave/endpoints/2.0.0`, signed GossipSub, the Swarm-owned
 Kademlia driver, and — Stage 11 — AutoNAT v2, Circuit Relay v2 and
 DCUtR), `crates/discovery/*` (static, cache, mDNS, Kademlia; one shared
 conformance suite, itself checked against a misbehaving provider),
@@ -69,12 +69,12 @@ The merge queue stays on for this repository (the owner,
 2026-09-17). The review is the review class's blind review of the
 finished head, dispatched by the session and posted on the PR; there is
 no automated reviewer to summon (#114, 2026-09-25). The project's
-`CLAUDE.md` §9 and `pr-lifecycle` skill carry the procedure.
+`AGENTS.md` §9 and `pr-lifecycle` skill carry the procedure.
 
 **Where the work is.** Not restated here: `workspace.metadata.interweave.status`
 in `Cargo.toml` is the one machine-readable statement of which stage is
 open, and the status sentences of the README, `IMPLEMENTATION.md` and
-`CLAUDE.md` §1 are checked against it; the stage itself — what it activates, what to
+`AGENTS.md` §1 are checked against it; the stage itself — what it activates, what to
 implement, the required suites, the exit gate, and the State line
 where there is one — is its section of
 `architecture/roadmap/BOTTOM-UP-IMPLEMENTATION-PLAN.md`; §23 names
