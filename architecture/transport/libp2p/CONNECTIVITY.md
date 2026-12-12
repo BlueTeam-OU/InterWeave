@@ -446,7 +446,7 @@ DCUtR applies only when:
 - the peer negotiates DCUtR;
 - per-peer/global attempt limits and cooldown allow an attempt.
 
-A circuit is dialled, and listened on, once its relay's Identify has arrived or a bound has passed (`DCUTR.md` §2, A 2026-12-12): the candidates an attempt sends are fixed when the relayed connection comes up.
+A circuit is dialled, and listened on, once its relay's Identify has arrived or a bound has passed (`DCUTR.md` §2, A 2026-12-12): the candidates an attempt sends are fixed when the relayed connection comes up. Built in the runtime, which holds the relay client's hop requests on that connection (`crates/transport/libp2p/src/circuit_hold.rs`, timed over real sockets by `tests/connectivity/tests/circuit_hold.rs`); no run of the daemons has yet been read for it (`DCUTR.md` §2).
 
 Defaults:
 
