@@ -315,7 +315,12 @@ pub struct SubstrateBehaviour {
     /// refuses it like any other behaviour dial. Beneath that,
     /// `ReservationScope` swallows the crate's own
     /// `ExternalAddrConfirmed`, so what the Swarm advertises is the
-    /// reservation manager's set and nothing the crate decided (§5).
+    /// reservation manager's set and nothing the crate decided (§5);
+    /// and `CircuitHold` holds every hop request -- a reservation or a
+    /// circuit -- until the relay's Identify is received on the
+    /// connection it rides, or two seconds after that connection was
+    /// established (`DCUTR.md` §2, A 2026-12-12), since the DCUtR crate
+    /// fixes a circuit's candidates when the circuit comes up.
     ///
     /// `ClassGated` for the INFRASTRUCTURE service: the stop protocol
     /// -- a relay handing this profile an inbound circuit -- is offered

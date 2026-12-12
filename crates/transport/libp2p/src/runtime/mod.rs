@@ -2892,6 +2892,20 @@ impl SwarmRuntime {
                             }
                             continue;
                         };
+                        // A RELAY'S IDENTIFY releases the circuits held on
+                        // its connection (`DCUTR.md` section 2, A
+                        // 2026-12-12; `crate::circuit_hold`). Here, before
+                        // any driver, because every Identify event passes
+                        // this line and several drivers below consume or
+                        // peek one; peeked, never consumed.
+                        if let libp2p::swarm::SwarmEvent::Behaviour(
+                            crate::behaviour::SubstrateBehaviourEvent::Identify(
+                                libp2p::identify::Event::Received { connection_id, .. },
+                            ),
+                        ) = &event
+                        {
+                            swarm.relay_client_identified(*connection_id);
+                        }
                         // SETTLE THE ADMISSION FIRST. Every dial holds a
                         // pending slot until its outcome arrives, so an
                         // outcome that did not release one is a slot

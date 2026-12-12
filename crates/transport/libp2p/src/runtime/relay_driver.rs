@@ -95,6 +95,7 @@ use rand::Rng as _;
 use super::messages::{RelayReservationOutcome, SwarmEvent};
 use crate::attribution::{Attributing, DialAttribution, always};
 use crate::behaviour::SubstrateBehaviourEvent;
+use crate::circuit_hold::CircuitHold;
 use crate::class_gate::{ClassGated, Service};
 use crate::gated_swarm::GatedSwarm;
 use crate::reservation_scope::ReservationScope;
@@ -123,7 +124,7 @@ const _: () = assert!(
 );
 
 /// The client field's type in the composed behaviour.
-pub type ClientField = Toggle<ClassGated<Attributing<ReservationScope<Client>>>>;
+pub type ClientField = Toggle<ClassGated<Attributing<CircuitHold<ReservationScope<Client>>>>>;
 
 /// One configured relay: its identity and the address to reach it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -255,9 +256,10 @@ fn relay_of(address: &str) -> Result<TransportIdentity, &'static str> {
         .map_err(|_| "relay static_relays: PeerId outside the neutral grammar")
 }
 
-/// Build the client field: the crate's client under the three wrappers,
+/// Build the client field: the crate's client under the four wrappers,
 /// announcing `RelayReservation` for its control dial into
-/// `attribution`, class-gated for the infrastructure service so the
+/// `attribution`, its hop requests held for the relay's Identify
+/// ([`CircuitHold`], `DCUTR.md` §2, A 2026-12-12), class-gated for the infrastructure service so the
 /// stop protocol -- the relay handing this profile an inbound circuit --
 /// is offered to `DataPlaneTrusted` and `ConnectivityInfrastructureOnly`
 /// peers and to nobody else. The client itself comes from the Swarm
@@ -270,7 +272,7 @@ pub fn build_behaviour(
 ) -> ClientField {
     Toggle::from(Some(ClassGated::for_service(
         Attributing::new(
-            ReservationScope::new(client),
+            CircuitHold::new(ReservationScope::new(client)),
             always(DialOrigin::RelayReservation),
             attribution,
         ),
