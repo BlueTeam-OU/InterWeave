@@ -778,19 +778,52 @@ fn read(doc: &str) -> String {
         .unwrap_or_else(|e| panic!("cannot read the normative contract {}: {e}", path.display()))
 }
 
-/// The open stage, from the one machine-readable place it is recorded.
-fn open_stage() -> u32 {
-    let manifest = read("Cargo.toml");
-    let line = manifest
-        .lines()
-        .find(|l| l.trim_start().starts_with("status = \"stage-"))
-        .expect("workspace.metadata.interweave.status names the open stage");
-    let rest = line.split("stage-").nth(1).expect("checked above");
-    rest.chars()
-        .take_while(char::is_ascii_digit)
-        .collect::<String>()
-        .parse()
-        .expect("the status is stage-<number>-<name>")
+/// The stage status, from the one machine-readable place it is recorded:
+/// `stage-<n>-<name>` while stage `n` is open, `stage-<n>-none-open` once
+/// every stage below `n` is closed and none is open. Either way every
+/// stage below `n` is past, which is all the expiry check compares.
+struct StageStatus {
+    number: u32,
+    none_open: bool,
+}
+
+impl StageStatus {
+    fn parse(manifest: &str) -> Self {
+        let line = manifest
+            .lines()
+            .find(|l| l.trim_start().starts_with("status = \"stage-"))
+            .expect("workspace.metadata.interweave.status is stage-<number>-<name>");
+        let rest = line.split("stage-").nth(1).expect("checked above");
+        let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
+        let number = digits.parse().expect("the status is stage-<number>-<name>");
+        let slug = rest.split('"').next().expect("split yields one item");
+        // The reserved form is the whole value `stage-<n>-none-open`, as
+        // check_stage_status.sh and check_domain_fns_are_called.sh match
+        // it; a longer name that merely ends in `-none-open` is an open
+        // stage to them, and so to this reader.
+        Self {
+            number,
+            none_open: slug.strip_prefix(digits.as_str()) == Some("-none-open"),
+        }
+    }
+
+    /// What is true of the stages now, as an expiry message states it.
+    /// Under `none-open` the number is the stage the next one would take,
+    /// not an open one, so it is never called open.
+    fn describe(&self) -> String {
+        if self.none_open {
+            format!(
+                "every stage below {} is closed and none is open",
+                self.number
+            )
+        } else {
+            format!("stage {} is open", self.number)
+        }
+    }
+}
+
+fn stage_status() -> StageStatus {
+    StageStatus::parse(&read("Cargo.toml"))
 }
 
 /// Lines of a document that name an error code, with their 1-based
@@ -1015,15 +1048,17 @@ fn every_prose_exception_still_quotes_the_contract() {
 /// expire is the failure mode, not the exception.
 #[test]
 fn no_clause_is_deferred_to_a_stage_that_has_already_passed() {
-    let open = open_stage();
+    let status = stage_status();
     let mut expired = Vec::new();
     for clause in MATRIX {
         if let Proof::Stage(stage, reason) = clause.proof
-            && stage < open
+            && stage < status.number
         {
             expired.push(format!(
-                "  {} — {:?}\n    deferred to stage {stage} ({reason}), but stage {open} is open",
-                clause.doc, clause.text
+                "  {} — {:?}\n    deferred to stage {stage} ({reason}), but {}",
+                clause.doc,
+                clause.text,
+                status.describe()
             ));
         }
     }
@@ -1033,6 +1068,38 @@ fn no_clause_is_deferred_to_a_stage_that_has_already_passed() {
          Prove them or move the deadline deliberately:\n{}",
         expired.join("\n")
     );
+}
+
+/// The expiry message never calls the status number open under
+/// `none-open`, and an open stage's slug still reads as open (the
+/// positive control beside it).
+#[test]
+fn the_stage_status_reads_none_open_and_an_open_stage_apart() {
+    let closed = StageStatus::parse("status = \"stage-23-none-open\"\n");
+    assert_eq!(closed.number, 23);
+    assert!(closed.none_open);
+    assert!(
+        !closed.describe().contains("stage 23 is open"),
+        "{}",
+        closed.describe()
+    );
+    assert!(
+        closed.describe().contains("below 23"),
+        "{}",
+        closed.describe()
+    );
+
+    let open = StageStatus::parse("status = \"stage-22-several-user-identities\"\n");
+    assert_eq!(open.number, 22);
+    assert!(!open.none_open);
+    assert_eq!(open.describe(), "stage 22 is open");
+
+    // Only the whole value is reserved: a stage whose name ends in
+    // `-none-open` is open, as the two shell guards read it.
+    let suffixed = StageStatus::parse("status = \"stage-23-foo-none-open\"\n");
+    assert_eq!(suffixed.number, 23);
+    assert!(!suffixed.none_open);
+    assert_eq!(suffixed.describe(), "stage 23 is open");
 }
 
 /// No two rows claim the same clause, and none is dead.

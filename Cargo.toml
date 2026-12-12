@@ -696,7 +696,8 @@ overflow-checks = true
 
 [workspace.metadata.interweave]
 # The open stage of the canonical plan, and the ONE machine-readable place
-# it is recorded. Every human-facing status sentence — README.md,
+# it is recorded; `stage-<N>-none-open` when none is, N being the number
+# the next stage would take (the plan's section 26). Every human-facing status sentence — README.md,
 # IMPLEMENTATION.md, AGENTS.md §1 — is checked against this value by
 # tools/checks/check_stage_status.sh, because three prose copies of one
 # fact drifted apart twice before the check existed.
@@ -748,11 +749,13 @@ overflow-checks = true
 # macOS and Windows postponed by name. STAGE 21 CLOSED on 2026-10-25
 # (the plan's section 29 closing record, on the owner's word): contacts,
 # cards and the encrypted store, in the human crates, with what it did
-# not prove carried by name. STAGE 22 IS OPEN by this status (the
-# plan's section 30 opening record, 2026-11-19, on the owner's word):
-# several user identities in one client, no new crate. This value names
-# the lowest open stage because the guards read it as one number.
-status = "stage-22-several-user-identities"
+# not prove carried by name. STAGE 22 CLOSED (the plan's section 30
+# closing record, on the owner's word; opened 2026-11-19): several user
+# identities in one client, no new crate, with what it did not prove
+# carried by name. NO STAGE IS OPEN by this status. The value keeps a
+# number because the guards read it as one: every deferral and
+# exemption naming a stage below it has expired.
+status = "stage-23-none-open"
 architecture_root = "architecture"
 
 planned_members = [

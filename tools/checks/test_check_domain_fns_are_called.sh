@@ -124,6 +124,24 @@ run_against "$UNCALLED" "$BACKEND_IDLE" \
 assert_rc   "an exemption whose stage has passed fails" 1
 assert_says "  and it says the deadline passed" 'deadline passed'
 
+# Under the reserved none-open slug the number is the next stage's, and
+# no stage is open: the message says so rather than naming one open.
+run_against "$UNCALLED" "$BACKEND_IDLE" \
+    'authorize_outbound stage-3 should have been wired long ago' "stage-23-none-open"
+assert_rc   "under stage-23-none-open, a passed deadline still fails" 1
+assert_says "  and it says no stage is open" 'but no stage is open (every stage below 23 closed)'
+if grep -qF 'stage 23 is open' <<<"$RUN_OUT"; then fail "  and it never calls stage 23 open" "$RUN_OUT"
+else pass "  and it never calls stage 23 open"; fi
+run_against 'impl Ghost {
+    pub fn new() -> Self { Ghost }
+    pub fn len(&self) -> usize { 0 }
+}' "$BACKEND_IDLE" 'Ghost stage-3 a type left unwired' "stage-23-none-open"
+assert_rc   "under stage-23-none-open, a passed type deadline fails" 1
+assert_says "  and it says no stage is open" 'but no stage is open (every stage below 23 closed)'
+run_against "$UNCALLED" "$BACKEND_IDLE" \
+    'authorize_outbound stage-3 should have been wired long ago' "stage-23-none-open-later"
+assert_says "  the control: an ordinary slug starting none-open names its stage open" 'but stage 23 is open'
+
 run_against "$UNCALLED" "$BACKEND_IDLE" \
     'authorize_outbound stage-6 the open stage is not yet past' ""
 assert_rc   "an exemption for the OPEN stage still passes" 0
