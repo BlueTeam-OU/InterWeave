@@ -27,6 +27,31 @@ use crate::common::PATIENCE;
 /// The registry every application on the bus is listed under.
 const REGISTRY: &str = "org.a11y.atspi.Registry";
 
+/// How long one AT-SPI or bus method call waits for its reply. zbus waits
+/// forever by default, and every wait here asks its deadline ([`PATIENCE`])
+/// only between calls, so a peer that is connected and never answers would
+/// hold one call, and the case with it, past the deadline. One call ending
+/// well inside `PATIENCE` is what lets the deadline be asked: a silent
+/// adapter fails the call, and the case, instead of hanging it.
+/// `method_timeout_ends_a_silent_call` fails if the connection stops
+/// carrying it.
+const CALL_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// `reply` as the tree is read: a call that failed because the element
+/// went away is `None`, a call that went unanswered for [`CALL_TIMEOUT`]
+/// fails the case. Read as "gone" it would be a silent pass for every case
+/// that asserts a control is absent from a tree that a silent adapter left
+/// short.
+fn answered<T>(reply: zbus::Result<T>, call: &str) -> Option<T> {
+    match reply {
+        Ok(value) => Some(value),
+        Err(zbus::Error::InputOutput(e)) if e.kind() == std::io::ErrorKind::TimedOut => {
+            panic!("the AT-SPI adapter never answered {call} within {CALL_TIMEOUT:?}")
+        }
+        Err(_) => None,
+    }
+}
+
 /// One element of the tree, as read at one moment.
 #[derive(Debug, Clone)]
 pub(crate) struct Element {
@@ -41,6 +66,7 @@ pub(crate) struct Element {
 /// The accessibility bus, connected.
 pub(crate) struct Bus {
     conn: zbus::Connection,
+    address: String,
 }
 
 impl Bus {
@@ -54,19 +80,25 @@ impl Bus {
         };
         let conn = zbus::connection::Builder::address(address.as_str())
             .expect("an AT-SPI bus address")
+            .method_timeout(CALL_TIMEOUT)
             .build()
             .await
             .expect("the AT-SPI bus answers");
-        Self { conn }
+        Self { conn, address }
     }
 
     async fn from_session() -> String {
-        let session = zbus::Connection::session().await.unwrap_or_else(|e| {
-            panic!(
-                "no session bus ({e}): the accessibility cases read the window over \
+        let session = zbus::connection::Builder::session()
+            .expect("a session bus address")
+            .method_timeout(CALL_TIMEOUT)
+            .build()
+            .await
+            .unwrap_or_else(|e| {
+                panic!(
+                    "no session bus ({e}): the accessibility cases read the window over \
                  AT-SPI (run under tools/ci/with_display.sh)"
-            )
-        });
+                )
+            });
         let reply = session
             .call_method(
                 Some("org.a11y.Bus"),
@@ -255,7 +287,7 @@ impl Window<'_> {
             let Ok(node) = at.as_accessible_proxy(&self.bus.conn).await else {
                 continue;
             };
-            let Ok(children) = node.get_children().await else {
+            let Some(children) = answered(node.get_children().await, "GetChildren") else {
                 continue;
             };
             if let Some(element) = self.element(&node, at.clone()).await {
@@ -271,10 +303,12 @@ impl Window<'_> {
         Some(Element {
             // The role's name as a screen reader computes it: the adapter
             // answers GetRole and not GetRoleName.
-            role: node.get_role().await.ok()?.name().to_owned(),
-            name: node.name().await.ok()?,
-            description: node.description().await.unwrap_or_default(),
-            attributes: node.get_attributes().await.unwrap_or_default(),
+            role: answered(node.get_role().await, "GetRole")?
+                .name()
+                .to_owned(),
+            name: answered(node.name().await, "Name")?,
+            description: answered(node.description().await, "Description").unwrap_or_default(),
+            attributes: answered(node.get_attributes().await, "GetAttributes").unwrap_or_default(),
             actions,
             at,
         })
@@ -355,7 +389,7 @@ impl Window<'_> {
     /// read: the tree is live, and a wait that reads it again asks again.
     pub(crate) async fn focused_now(&self, element: &Element) -> Option<bool> {
         let node = element.at.as_accessible_proxy(&self.bus.conn).await.ok()?;
-        Some(node.get_state().await.ok()?.contains(State::Focused))
+        Some(answered(node.get_state().await, "GetState")?.contains(State::Focused))
     }
 
     /// Press `element` through its named accessible action, as a screen
@@ -427,9 +461,7 @@ impl Window<'_> {
         else {
             return Vec::new();
         };
-        proxy
-            .get_actions()
-            .await
+        answered(proxy.get_actions().await, "GetActions")
             .unwrap_or_default()
             .into_iter()
             .map(|a| a.name)
@@ -448,4 +480,67 @@ pub(crate) fn describe(tree: &[Element]) -> String {
         })
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// An object whose method is called and never answered: the adapter
+    /// that is connected and silent.
+    struct Silent;
+
+    #[zbus::interface(name = "org.interweave.test.Silent")]
+    impl Silent {
+        async fn never(&self) {
+            std::future::pending::<()>().await;
+        }
+    }
+
+    /// A call to a peer on the AT-SPI bus that never replies ends in an
+    /// error at [`CALL_TIMEOUT`], not at the end of the world: the timeout
+    /// is on the connection [`Bus::connect`] makes. Without it the call
+    /// waits for ever, and the outer bound here is what fails the test.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn method_timeout_ends_a_silent_call() {
+        let bus = Bus::connect().await;
+        let peer = zbus::connection::Builder::address(bus.address.as_str())
+            .expect("an AT-SPI bus address")
+            .serve_at("/silent", Silent)
+            .expect("the object is served")
+            .build()
+            .await
+            .expect("a second connection on the AT-SPI bus");
+        let to = peer.unique_name().expect("a bus name").to_owned();
+
+        let margin = Duration::from_secs(3);
+        let started = tokio::time::Instant::now();
+        let outcome = tokio::time::timeout(
+            CALL_TIMEOUT * 2,
+            bus.conn.call_method(
+                Some(to.as_str()),
+                "/silent",
+                Some("org.interweave.test.Silent"),
+                "Never",
+                &(),
+            ),
+        )
+        .await
+        .expect("the call ended on its own, at the connection's method timeout");
+        let took = started.elapsed();
+
+        let error = outcome.expect_err("a silent peer answers nothing");
+        assert!(
+            matches!(&error, zbus::Error::InputOutput(e) if e.kind() == std::io::ErrorKind::TimedOut),
+            "the call failed as a timeout: {error:?}"
+        );
+        assert!(
+            took + Duration::from_secs(1) >= CALL_TIMEOUT && took < CALL_TIMEOUT + margin,
+            "ended after {took:?}, not near {CALL_TIMEOUT:?}"
+        );
+        assert!(
+            CALL_TIMEOUT * 2 < PATIENCE,
+            "one call ends well before PATIENCE"
+        );
+    }
 }
