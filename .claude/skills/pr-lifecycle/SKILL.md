@@ -1,6 +1,6 @@
 ---
 name: pr-lifecycle
-description: Taking a change from a fresh branch to a merged PR in the InterWeave repository — the working, integration, opening, landing and follow-up phases, plus concurrent-session and subagent-dispatch rules. Use whenever you are about to commit, push, open a PR, arm a merge, or answer review findings. Where a task starts, what a commit contains and why the review rules are what they are stand here too; the arming numbers and the review gate are the repository's git rules (`fabric-git-rules`) and the fleet's `pull-requests` skill.
+description: Taking a change from a fresh branch to a merged PR in the InterWeave repository — the working, integration, opening, landing and follow-up phases, plus concurrent-session and subagent-dispatch rules. Use whenever you start a task in this repository, before the first checkout, reset or commit, and whenever you are about to commit, push, open a PR, arm a merge, or answer review findings. Where a task starts, what a commit contains and why the review rules are what they are stand here too; the arming numbers and the review gate are the repository's git rules (`fabric-git-rules`) and the fleet's `pull-requests` skill.
 ---
 
 # Landing a change
@@ -26,7 +26,7 @@ is what to check before the first commit.
 - Branch name `<hostname -s>/<login>/<type>/<short-desc>`, the login being the agent (`fabric-whoami`), e.g. `develop-qzapp/architect-cto-01/docs/dial-admission-gate`, so every branch traces to its session by host and agent.
 - **Check where you are BEFORE the first commit of a new task**, not after a push is rejected. The default state at the start of a task is standing on the *previous* task's branch, which by then is pushed, queued, or merged — and every one of those failure modes is silent.
 - Scan for the work before doing the work: `git fetch` and read `origin/main` for the same change already landed or in flight. Adopt or coordinate instead of racing.
-- **Check what EVERY open PR touches before choosing this task — other sessions' as well as your own.** `fabric-pr sessions /all /OPEN` lists them; `gh pr view <n> --json files` says what each one holds. Steps 2 and 3 below do not answer this: step 2 asks only about the branch you are standing on, and step 3 sees `origin/main`, where work sitting in an unmerged PR by definition is not. Partition by FILE SET, not by intent: two open PRs touching the same file will conflict, and the second to land pays for it with an unplanned rebase and a re-review of a tree neither review saw. A refactor of a file is a hard exclusion — nothing else may touch that file until it lands. And a task that depends on another being **merged** waits for the merge, not for it to be written; building on an unmerged branch means duplicating its commits or standing on a base nobody reviewed. Whose PR it is changes the RESPONSE, never the check: around your own you re-plan freely, around another session's you partition or coordinate — never push to its branch, rebase it, or answer its reviews. These are start-of-task decisions, which is why they are here and not in the lifecycle skill.
+- **Check what EVERY open PR touches before choosing this task — other sessions' as well as your own.** `fabric-pr sessions /all /OPEN` lists them; `gh pr view <n> --json files` says what each one holds. Steps 2 and 3 below do not answer this: step 2 asks only about the branch you are standing on, and step 3 sees `origin/main`, where work sitting in an unmerged PR by definition is not. Partition by FILE SET, not by intent: two open PRs touching the same file will conflict, and the second to land pays for it with an unplanned rebase and a re-review of a tree neither review saw. A refactor of a file is a hard exclusion — nothing else may touch that file until it lands. And a task that depends on another being **merged** waits for the merge, not for it to be written; building on an unmerged branch means duplicating its commits or standing on a base nobody reviewed. Whose PR it is changes the RESPONSE, never the check: around your own you re-plan freely, around another session's you partition or coordinate — never push to its branch, rebase it, or answer its reviews. These are start-of-task decisions, which is why they stand in Phase 1.
 
 ```
 1. git rev-parse --abbrev-ref HEAD            # where am I?
@@ -36,10 +36,10 @@ is what to check before the first commit.
 5. git checkout -b <host>/<login>/<type>/<short-desc>     # login = fabric-whoami
 ```
 
-Steps 4–5 are **unconditional**: the step-2 lookup only speaks when a PR already exists.
+Steps 4–5 are for a session with no open pull request of its own in this repository, or whose branch is no longer addable (the git rules say when). With an addable one open, the work is another commit on that branch: check it out, fetch, and do not cut a second. Where steps 4–5 apply they do not wait on step 2, whose lookup only speaks when a PR already exists.
 
-**Step 4 destroys uncommitted work, so the rule that guards it is here and
-not in a skill.** Your starting directory is yours exclusively: assume sole
+**Step 4 destroys uncommitted work, and so does any checkout or reset onto
+`origin/main`; this is the rule that guards them.** Your starting directory is yours exclusively: assume sole
 ownership, and `git add -A`, builds and tests are all trustworthy. If you
 observe changes you did not make — a dirty tree at start, foreign edits, or
 files you did not create — that is a launcher misconfiguration, two
@@ -120,10 +120,11 @@ Phase 6 is not optional and nothing reminds you: no red check, no blocked
 merge. A PR can and does merge with findings outstanding.
 
 **Answering findings is a TASK, so it starts at Phase 1 like any other** —
-fetch, check where you are, cut a fresh branch. The findings arrived on a
-branch that is already merged and deleted, so whatever you are standing on
-is by definition the wrong place. Any code fix lands on a new branch; only
-the replies go to the old PR.
+fetch, check where you are. The findings arrived on a branch that is
+already merged and deleted, so a code fix cannot go there: it is another
+commit on your open pull request's branch while that is addable, and
+otherwise a fresh branch off `origin/main`. Only the replies go to the
+old PR.
 
 Never post a reply body through `gh api -f body="…"`: replies quote code,
 and a double-quoted body has its backticks command-substituted and its
@@ -245,7 +246,7 @@ Do not bundle "while I'm here" cleanups into a fix commit. Note the drift and de
 
 When a single prompt's work spans more than one package under `apps/` or `crates/`, do not bundle it into a single commit even when it is one coherent feature. One commit per package, each with its own tests run before it lands.
 
-Shared contract or documentation edits that enable **one** package's commit may ride with it. Shared edits that enable **more than one** go into their own preceding commit, so each package commit depends on it cleanly. Order by the authority direction: neutral API contracts before the backends and clients that consume them (§4).
+Shared contract or documentation edits that enable **one** package's commit may ride with it. Shared edits that enable **more than one** go into their own preceding commit, so each package commit depends on it cleanly. Order by the authority direction: neutral API contracts before the backends and clients that consume them (`AGENTS.md` §4).
 
 ### Debugging hygiene
 
@@ -557,9 +558,9 @@ incidents that produced them are here.
   2026-09-27 ("over 8 commits a PR can be armed without my
   authorization, just complete the job") and of 2026-10-05 ("over 16
   commits don't require my authorization"), ruled on 2026-10-05 to cover
-  a boundary PR; under eight the tool asks the phrase on every PR since
-  agent-fabric #99 (2026-10-06), before which it asked it on every
-  boundary PR. The waiver is architect-cto's and never taken alone by
+  a boundary PR; under the minimum, then eight, the tool has asked the phrase on every
+  PR since agent-fabric #99 (2026-10-06), before which it asked it on
+  every boundary PR. The waiver is architect-cto's and never taken alone by
   the owner's ruling of 2026-10-04 (agent-fabric #92); `fabric-pr arm`
   compares its line with the repository `GH_REPO` or, unset, `origin`
   names.
