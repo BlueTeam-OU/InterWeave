@@ -515,9 +515,14 @@ async fn a_hostile_clipboard_owner_is_given_up_at_the_deadline() {
     const IN_TIME: Duration = Duration::from_secs(25);
     // ui-slint's code::MAX_IMAGE_BYTES, which no dependency of this suite
     // exports. A change of it fails the count below and says so, unless it
-    // lowers the bound by at most 4 bytes or raises it by at most 128 KiB
-    // less 5: the client asks in 4-byte units, rounded up.
+    // lowers the bound by at most 4 bytes or raises it by at most one of
+    // the owner's chunks (`clipboard::CHUNK`, 4 MiB) less 5: the client
+    // asks in 4-byte units, rounded up.
     const BOUND: usize = 32 * 1024 * 1024;
+    const _: () = assert!(
+        BOUND.is_multiple_of(clipboard::CHUNK),
+        "a whole number of chunks"
+    );
     let _focus = display::exclusive().await;
     let world = two_daemons().await;
     let bus = Bus::connect().await;
@@ -598,8 +603,16 @@ async fn a_hostile_clipboard_owner_is_given_up_at_the_deadline() {
     // client's window destroyed, after every deletion it made; the
     // destruction itself adds nothing (measured: the count was the same
     // two seconds later).
+    // Short of the bound, the read ended before it: the paste deadline,
+    // which the owner's chunk keeps out of reach (`clipboard::CHUNK`), or
+    // a lowered bound.
     let took = big.taken_when_gone().await;
-    assert_eq!(took, BOUND, "took {took} bytes of {}", 2 * BOUND);
+    assert_eq!(
+        took,
+        BOUND,
+        "took {took} bytes of {}; fewer: ended short, by the paste deadline or a lowered bound",
+        2 * BOUND
+    );
     drop(big);
 
     // The page is still usable: the next paste is read.

@@ -16,7 +16,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use x11rb::connection::Connection as _;
+use x11rb::connection::{Connection as _, RequestConnection as _};
 use x11rb::protocol::Event;
 use x11rb::protocol::xproto::{
     Atom, AtomEnum, ChangeWindowAttributesAux, ConnectionExt as _, CreateWindowAux, EventMask,
@@ -43,9 +43,14 @@ pub(crate) enum Holding {
     Chunked { total: usize },
 }
 
-/// The incremental chunk [`Holding::Chunked`] sends, well inside one
-/// request without the big-requests extension.
-const CHUNK: usize = 128 * 1024;
+/// The incremental chunk [`Holding::Chunked`] sends: few round trips to
+/// the client's byte bound, so its paste deadline does not end the read
+/// first on a loaded host. At 128 KiB the 32 MiB bound took 256 round
+/// trips and the deadline came after 230 of them under a full `human_app`
+/// run (2026-12-03); 4 MiB takes 8. A request this large needs the
+/// big-requests extension, which x11rb enables when a request needs it
+/// and [`Owner::hold`] asserts the server has.
+pub(crate) const CHUNK: usize = 4 * 1024 * 1024;
 
 /// The clipboard, owned until this is dropped.
 pub(crate) struct Owner {
@@ -68,6 +73,15 @@ impl Owner {
                 .expect("an atom")
                 .atom
         };
+        // Asked here, on the case's thread: a chunk the server cannot take
+        // would end the transfer quietly in the owner's, and the count
+        // would read as a client that stopped short.
+        if matches!(holding, Holding::Chunked { .. }) {
+            assert!(
+                conn.maximum_request_bytes() >= CHUNK + 32,
+                "the test display takes a request of one chunk"
+            );
+        }
         let clipboard = atom(b"CLIPBOARD");
         let atoms = Atoms {
             targets: atom(b"TARGETS"),
