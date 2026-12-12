@@ -596,7 +596,7 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
         self.faults = Some(faults);
     }
 
-    /// TEST BUILDS ONLY: while a file exists at `file`, this side's turns
+    /// TEST/DEBUG BUILDS ONLY: while a file exists at `file`, this side's turns
     /// attempt no pending post; `None` lifts it. What
     /// [`crate::test_hooks::SEND_HOLD_FILE_VARIABLE`], or
     /// [`crate::test_hooks::name_send_hold_file`], sets when the side is
