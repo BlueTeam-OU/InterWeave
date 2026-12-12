@@ -596,10 +596,11 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
         self.faults = Some(faults);
     }
 
-    /// TEST BUILDS ONLY: while a file exists at `file`, this side's turns
+    /// TEST/DEBUG BUILDS ONLY: while a file exists at `file`, this side's turns
     /// attempt no pending post; `None` lifts it. What
-    /// [`crate::test_hooks::SEND_HOLD_FILE_VARIABLE`] sets when the side
-    /// is built.
+    /// [`crate::test_hooks::SEND_HOLD_FILE_VARIABLE`], or
+    /// [`crate::test_hooks::name_send_hold_file`], sets when the side is
+    /// built.
     #[cfg(feature = "test-hooks")]
     pub fn hold_attempts_while(&mut self, file: Option<std::path::PathBuf>) {
         self.client.hold_attempts_while(file);
@@ -1230,10 +1231,15 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
         let store = self.client.store_mut();
         match command {
             WindowCommand::FetchPage(ask) => {
-                let (rows, read) =
+                let (rows, read, set_aside) =
                     listing::page(store, (**ask).clone()).map_err(|e| store_failure(&e))?;
                 self.rows_read += read;
                 updates.push(Update::Page(Box::new(rows)));
+                // A card the page set aside stays unread and unshown: told
+                // as an arriving card's failure is.
+                if let Some(e) = set_aside {
+                    updates.push(Update::UnreadNotListed(store_failure(&e)));
+                }
             }
             WindowCommand::ReadReplyTarget(ask) => updates.push(Update::ReplyTarget {
                 stored: listing::reply_target(store, ask).map_err(|e| store_failure(&e))?,

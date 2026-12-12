@@ -1128,7 +1128,10 @@ fn relay_of(circuit: &Multiaddr) -> Multiaddr {
 /// accepted too. The crate fills its CONNECT from the candidates it
 /// holds when the relayed connection comes up, and the relay's Identify
 /// is where the bare peer learns its own address; nothing orders that
-/// round trip before the circuit. A bare peer that loses the race sends
+/// round trip before the circuit. (The production runtime orders it,
+/// `DCUTR.md` section 2, A 2026-12-12, in `circuit_hold`; a bare peer
+/// is the crate's own client, which does not, so this wait stays.) A
+/// bare peer that loses the race sends
 /// a CONNECT without it: with no candidate at all, a protocol error at
 /// the subject; with a scripted loopback candidate alone, a punch
 /// refused whole, which counts no removal. Both were seen in one full

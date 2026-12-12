@@ -28,7 +28,16 @@
 #
 #   OPEN     — each file states the CURRENT stage as open. A file that
 #              names a different stage as open fails, whichever direction
-#              it drifted.
+#              it drifted, and so does one that says no stage is open.
+#              With the reserved slug `none-open` (`stage-<N>-none-open`,
+#              N the number the next stage would take; plan §26) the
+#              check turns over: each file must carry the sentence
+#              "No stage is open." (any case), and naming ANY stage as
+#              open fails. Quoting the value in backticks does not stand
+#              in for the sentence.
+#              In either form, a status value quoted in backticks
+#              (`stage-<N>-<slug>`) must be the manifest's own: quoting
+#              any other, a closed stage's or the next one's, fails.
 #   ROSTER   — no file restates the workspace member list in prose. The
 #              manifest is the roster; a sentence enumerating it goes
 #              stale the moment a stage opens, which is exactly how the
@@ -82,6 +91,23 @@ STATUS="$(sed -n 's/^status = "\(stage-[0-9][0-9]*-[a-z0-9-]*\)"$/\1/p' "$MANIFE
 STAGE="$(printf '%s' "$STATUS" | sed 's/^stage-\([0-9][0-9]*\)-.*$/\1/')"
 [ -n "$STAGE" ] || die "check_stage_status: cannot read a stage number from '$STATUS'"
 
+# The reserved slug for "every stage up to N-1 closed, none opened yet".
+# It keeps the stage-<N>-<slug> shape because the other readers of the
+# value (error_contract_matrix.rs StageStatus::parse,
+# check_domain_fns_are_called.sh) read the slug only to word their
+# message and compare a deferral's stage against the number alone, and
+# for them a deferral naming a stage below N expiring is right once
+# those stages are all closed. Exact
+# match: `none-open-x` is an ordinary slug and wants "Stage N is open".
+NONE_OPEN=0
+case "$STATUS" in
+  "stage-$STAGE-none-open") NONE_OPEN=1 ;;
+esac
+# The one sentence that states the none-open form. Fixed-string match:
+# the period is part of it, so "no stage is opened" or a sentence that
+# runs on ("no stage is open until …") does not satisfy it.
+NONE_SENTENCE='No stage is open.'
+
 problems=0
 report() { printf '%s\n' "$*"; problems=$((problems + 1)); }
 
@@ -92,27 +118,65 @@ for rel in $FILES; do
   f="$ROOT/$rel"
   [ -f "$f" ] || { report "$rel: missing, but it states the repository status"; continue; }
 
-  # OPEN — the file must name THIS stage as open.
-  if ! grep -Eqi "stage $STAGE is open|stage $STAGE open|\`stage-$STAGE-" "$f"; then
-    report "$rel: does not state that Stage $STAGE is open (manifest says $STATUS)"
+  if [ "$NONE_OPEN" = 1 ]; then
+    # OPEN, none-open form — the sentence, and no stage named as open.
+    # The backtick form the open check accepts is NOT accepted here: a
+    # file quoting `stage-23-none-open` says nothing about whether a
+    # stage is open, so only the sentence satisfies it.
+    if ! grep -Fqi -- "$NONE_SENTENCE" "$f"; then
+      report "$rel: does not say \"$NONE_SENTENCE\" (manifest says $STATUS)"
+    fi
+    named="$(grep -Eoi "stage [0-9]+ (is )?open\b" "$f" | sort -u || true)"
+    if [ -n "$named" ]; then
+      while IFS= read -r line; do
+        [ -n "$line" ] && report "$rel: says \"$line\" but the manifest says no stage is open"
+      done <<< "$named"
+    fi
+  else
+    # OPEN — the file must name THIS stage as open.
+    if ! grep -Eqi "stage $STAGE is open|stage $STAGE open|\`stage-$STAGE-" "$f"; then
+      report "$rel: does not state that Stage $STAGE is open (manifest says $STATUS)"
+    fi
+
+    # And must not say that no stage is open: the sentence the none-open
+    # form requires, left behind when the next stage opens, contradicts the
+    # "Stage N is open" beside it and passed before this line.
+    if grep -Fqi -- "$NONE_SENTENCE" "$f"; then
+      report "$rel: says \"$NONE_SENTENCE\" but the manifest says Stage $STAGE is open"
+    fi
+
+    # And must not name any OTHER stage as open.
+    #
+    # BOTH PHRASINGS, matching what the positive check above accepts. The
+    # exclusion scan used to recognise only "stage N is open", so a file
+    # saying "Stage 4 open. Stage 1 open." passed while stating two
+    # different open stages — and the no-`is` form is the one the README
+    # actually uses, so the gap was over the common case.
+    #
+    # `\b` stops "stage 3 opened" being read as a claim that Stage 3 is
+    # open.
+    others="$(grep -Eoi "stage [0-9]+ (is )?open\b" "$f" \
+              | grep -Evi "stage $STAGE (is )?open\b" | sort -u || true)"
+    if [ -n "$others" ]; then
+      while IFS= read -r line; do
+        [ -n "$line" ] && report "$rel: says \"$line\" but the manifest says Stage $STAGE"
+      done <<< "$others"
+    fi
   fi
 
-  # And must not name any OTHER stage as open.
-  #
-  # BOTH PHRASINGS, matching what the positive check above accepts. The
-  # exclusion scan used to recognise only "stage N is open", so a file
-  # saying "Stage 4 open. Stage 1 open." passed while stating two
-  # different open stages — and the no-`is` form is the one the README
-  # actually uses, so the gap was over the common case.
-  #
-  # `\b` stops "stage 3 opened" being read as a claim that Stage 3 is
-  # open.
-  others="$(grep -Eoi "stage [0-9]+ (is )?open\b" "$f" \
-            | grep -Evi "stage $STAGE (is )?open\b" | sort -u || true)"
-  if [ -n "$others" ]; then
+  # QUOTED — a status value in backticks is the manifest's, or nothing.
+  # Both checks above read prose: a quoted `stage-22-...` beside
+  # "No stage is open." or "Stage 23 is open." passed while the file
+  # stated another value as the status. The positive check accepts a
+  # quote by its `stage-N-` prefix alone, so the quote is held to the
+  # whole value here. Only a closed quote: "`stage-N-…`" in prose
+  # describing the form is no value.
+  quoted="$(grep -Eo '`stage-[0-9]+-[a-z0-9-]*`' "$f" | tr -d '`' \
+            | grep -Fvx -- "$STATUS" | sort -u || true)"
+  if [ -n "$quoted" ]; then
     while IFS= read -r line; do
-      [ -n "$line" ] && report "$rel: says \"$line\" but the manifest says Stage $STAGE"
-    done <<< "$others"
+      [ -n "$line" ] && report "$rel: quotes \`$line\` but the manifest says $STATUS"
+    done <<< "$quoted"
   fi
 
   # ROSTER — prose must not enumerate the workspace members.

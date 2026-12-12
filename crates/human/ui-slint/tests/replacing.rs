@@ -4,6 +4,18 @@
 //! §5.1 to §5.4, §8, acceptance 21, 22, 23 and 40's page halves), through
 //! Slint's testing backend.
 //!
+//! Acceptance 44's page half (a Replace or Finish replacing refused
+//! before step 1) is served by
+//! `a_refusal_draws_its_line_under_the_action_and_focuses_it` (the first
+//! run's form and focus), `a_refusal_is_drawn_before_key_replace_unknown`
+//! (the kept-record run), `a_refusal_with_no_action_drawn_is_the_last_line`
+//! (the held-settle run on a block with no action),
+//! `at_a_phones_width_each_refusal_form_is_drawn_whole_and_focused_under_its_action`
+//! (both forms at 390 px) and
+//! `a_finish_refused_while_another_replacement_runs_steps_back_to_key_replace_unfinished`
+//! (the held-settle run on an unfinished replacement). What the press
+//! leaves in the store, the key file and the daemon is not proved here.
+//!
 //! These hand the model its identities and the root's tellings directly
 //! and apply the view's identity intents as a root would, app-core's
 //! model side apart (apps/human-desktop's `tests/replacing.rs` drives the

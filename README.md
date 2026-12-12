@@ -4,7 +4,7 @@
 
 **InterWeave** is a peer-to-peer transport for agent harnesses that speak MCP and for first-party human clients: the agent bridge delivers by Claude Code's channel extension, or to any MCP host through a `receive` tool. One configured profile owns one persistent peer identity; many local applications share it through configured endpoints. On the wire it combines signed GossipSub broadcast, a dedicated directed-message protocol, an endpoint directory, replaceable discovery, Kademlia peer routing, and mandatory Internet reachability through AutoNAT v2, Circuit Relay v2 and DCUtR. The design is under [`architecture/`](./architecture/); the code is built one stage at a time in the order that design fixes.
 
-> **Repository status: Stage 22 open** (`stage-22-several-user-identities`: several user identities in one client, plan §30, ADR-0061 and ADR-0067, open since the owner's word of 2026-11-19). Stages 0–21 are complete: Stage 17, the Android human client, closed 2026-10-22 on the plan's §20 record; Stage 20 (automated clients and the one-host deployment, plan §28, ADR-0055) closed 2026-10-19; Stage 21 (contacts, cards and the encrypted store, plan §29) closed 2026-10-25; Stage 18 (the adversarial and security gate, plan §21) and Stage 19 (packaging, migration and release, plan §22) closed 2026-11-21 on their records, with what they did not prove carried by name. The status value names the lowest open stage.
+> **Repository status: Stages 0–22 are complete. No stage is open.** (`stage-23-none-open`; the plan's §26 says what that authorises.) Stage 22 (several user identities in one client, plan §30, ADR-0061 and ADR-0067, opened on the owner's word of 2026-11-19) closed on the plan's §30 record, on the owner's word; Stage 17, the Android human client, closed 2026-10-22 on the plan's §20 record; Stage 20 (automated clients and the one-host deployment, plan §28, ADR-0055) closed 2026-10-19; Stage 21 (contacts, cards and the encrypted store, plan §29) closed 2026-10-25; Stage 18 (the adversarial and security gate, plan §21) and Stage 19 (packaging, migration and release, plan §22) closed 2026-11-21 on their records, with what they did not prove carried by name.
 
 ## Where the work stands
 
@@ -27,8 +27,9 @@ Every closed stage has a closing record in the [implementation plan](./architect
 | 19 | 2026-11-21 | packaging, migration and release (ran beside Stages 17 and 18): the Linux archive and user units, the Android release run, four releases from `v0.1.0` to `v0.4.0`, every tag signed, and from `v0.2.0` by the pinned tag key with the archive signed too (ADR-0066); macOS and Windows postponed by name | plan §22 |
 | 20 | 2026-10-19 | automated clients as first-party consumers (ran beside Stage 17, ADR-0055): the conformance suite for what the transport promises an automated client, `transportctl`'s identity verbs and the Linux user units; the client program itself is the deployment's | plan §28 |
 | 21 | 2026-10-25 | contacts, cards and the encrypted store (ran beside Stages 17, 18 and 19): a contact built from a card the counterparty sends and the person accepts, signed by its identity's key; the human store ciphertext at rest under a platform-sealed key; a peer added by address and one's own shown as a QR; the command-line human client | plan §29 |
+| 22 | on the owner's word (§30) | several user identities in one client (ran beside Stages 18 and 19, ADR-0061 and ADR-0067): an identity per EndpointId, each with its own key, card, contacts, conversations and joined channels; added, removed, turned off, replaced, renamed and made the default on the desktop and on Android, and all but the replacement from the command line; no new crate | plan §30 |
 
-Stages 18 (the adversarial and security gate, plan §21), 19 (packaging, migration and release, plan §22) and 21 (contacts, cards and the encrypted store, plan §29) ran beside Stage 17 by the plan's records (§21 (0), decided 2026-10-11; §22, activated 2026-10-20; §29, the owner's word of 2026-10-21) and, since Stage 17 closed on 2026-10-22, Stages 19 and 21 ran beside Stage 18; Stage 21 closed 2026-10-25 on §29's closing record, and Stages 18 and 19 closed 2026-11-21 on §21's and §22's; Stage 22 (plan §30), which ran beside them from the owner's word of 2026-11-19, is the stage open now, and the status value names it.
+Stages 18 (the adversarial and security gate, plan §21), 19 (packaging, migration and release, plan §22) and 21 (contacts, cards and the encrypted store, plan §29) ran beside Stage 17 by the plan's records (§21 (0), decided 2026-10-11; §22, activated 2026-10-20; §29, the owner's word of 2026-10-21) and, since Stage 17 closed on 2026-10-22, Stages 19 and 21 ran beside Stage 18; Stage 21 closed 2026-10-25 on §29's closing record, and Stages 18 and 19 closed 2026-11-21 on §21's and §22's; Stage 22 (plan §30), which ran beside them from the owner's word of 2026-11-19, was the last to close, on §30's closing record.
 
 ## What runs today
 
@@ -110,7 +111,7 @@ The accepted details live in the contracts and ADRs; this README is an orientati
 | `.claude/` | Committed agent configuration and task-scoped skills; per-developer overrides stay untracked |
 | [`IMPLEMENTATION.md`](./IMPLEMENTATION.md) | Implementation landing-zone and activation rules |
 
-The root [`Cargo.toml`](./Cargo.toml) is a virtual workspace, and `[workspace].members` is the authoritative list of what builds. It is deliberately not repeated here: a list written in prose went stale across two stages while the manifest stayed correct. `workspace.metadata.interweave` records the remaining planned members without making them buildable, and its `.status` records the open stage. A crate or package is added only when its canonical implementation stage begins.
+The root [`Cargo.toml`](./Cargo.toml) is a virtual workspace, and `[workspace].members` is the authoritative list of what builds. It is deliberately not repeated here: a list written in prose went stale across two stages while the manifest stayed correct. `workspace.metadata.interweave` records the remaining planned members without making them buildable, and its `.status` records the open stage, or that none is. A crate or package is added only when its canonical implementation stage begins.
 
 ## Building and testing
 
@@ -156,7 +157,7 @@ Stage 18  adversarial/security gate
 Stage 19  packaging/release
 Stage 20  automated clients + one-host deployment (plan §28)
 Stage 21  contacts, cards, encrypted store (plan §29)
-Stage 22  several user identities (plan §30; opened 2026-11-19)
+Stage 22  several user identities (plan §30)
 ```
 
 In particular, Kademlia, AutoNAT, Relay, and DCUtR may not be activated before Stage 5's root dial/security funnel is implemented and green.
@@ -219,7 +220,7 @@ Useful focused documents:
 
 ## Development policy
 
-Implementation proceeds one canonical bottom-up stage at a time; `[workspace].members` in [`Cargo.toml`](./Cargo.toml) is the authoritative roster and `workspace.metadata.interweave.status` records the open stage. Contributors and coding agents follow [`AGENTS.md`](./AGENTS.md) and [`IMPLEMENTATION.md`](./IMPLEMENTATION.md).
+Implementation proceeds one canonical bottom-up stage at a time; `[workspace].members` in [`Cargo.toml`](./Cargo.toml) is the authoritative roster and `workspace.metadata.interweave.status` records the open stage, or that none is. Contributors and coding agents follow [`AGENTS.md`](./AGENTS.md) and [`IMPLEMENTATION.md`](./IMPLEMENTATION.md).
 
 In every stage:
 

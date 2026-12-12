@@ -854,6 +854,16 @@ impl Root {
         for class in self.side.take_change_classes() {
             log(&format!("identity change: {class}"));
         }
+        // DEBUG BUILDS ONLY: where the front's Move dialog stands now, told
+        // once per dialog and stage, after the turn's commands, so a race
+        // armed from adb acts on what the dialog shows (android-platform's
+        // race_hook; the desktop's pump does the same).
+        #[cfg(feature = "dev-stand-ins")]
+        if let Some((identity, moment)) = self.side.move_moment()
+            && !hub.race_move(identity, moment)
+        {
+            log("race hook: no running network service took the Move dialog's moment");
+        }
         if turned.started {
             #[cfg(feature = "ui-trace")]
             log(&interweave_human_ui_slint::start_line(

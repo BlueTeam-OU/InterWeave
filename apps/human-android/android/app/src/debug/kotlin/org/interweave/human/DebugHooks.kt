@@ -104,6 +104,38 @@ import android.util.Log
  *     adb shell am broadcast -a org.interweave.human.debug.SEED_CONTACTS -p org.interweave.human --es contacts 'Ada=<peer>,<peer>;Cee=<peer>'
  *     adb shell am broadcast -a org.interweave.human.debug.FORGET_CONTACTS -p org.interweave.human --es contacts 'Ada;Cee'
  *
+ * [LEAVE_RACE] arms what races the next Leave dialog's counts, once, as
+ * the desktop's `INTERWEAVE_TEST_LEAVE_RACE` does (channel join and leave
+ * acceptance 9d): `post` commits a pending post of the dialog's identity
+ * to the channel, `attempt` records an attempt on its oldest unattempted
+ * one, and `post-held` commits the post once the sends are held (below).
+ * [MOVE_RACE] arms what races the next Move dialog, once, at the first
+ * moment of its kind, as `INTERWEAVE_TEST_MOVE_RACE` does (identities
+ * F33 and acceptance 18): `delete-only-target` and `route-to-listed` as
+ * the picker opens, `delete-chosen`, `remove-route`, `remove-other-route`
+ * and `move-other-route-in` as the confirmation shows. A later arming of
+ * either replaces one not yet taken. The log says "race hook: " and what
+ * was armed, or that a value names no race and nothing was armed; when a
+ * Move race acts, "race hook: move race <value>: " and what it did, or
+ * "nothing: " and the state it needed, with nothing written:
+ *
+ *     adb shell am broadcast -a org.interweave.human.debug.LEAVE_RACE -p org.interweave.human --es race post
+ *     adb shell am broadcast -a org.interweave.human.debug.MOVE_RACE -p org.interweave.human --es race delete-chosen
+ *
+ * [HOLD_SENDS] holds every attempt of a pending post of every identity --
+ * neither a first attempt nor a retry is made; one already on the wire
+ * still lands -- until [RELEASE_SENDS], as the desktop's
+ * `INTERWEAVE_TEST_SEND_HOLD_FILE` does: it makes the file `debug-send-hold`
+ * in the app's data directory, which every start names before its
+ * identities are built, and [RELEASE_SENDS] removes it. The hold outlasts
+ * a restart and the process, until released or the app's data is
+ * cleared. Fire it once the service has started; before, the log says no
+ * start has named the file and nothing is done. The log says "send hook: "
+ * and what came of it:
+ *
+ *     adb shell am broadcast -a org.interweave.human.debug.HOLD_SENDS -p org.interweave.human
+ *     adb shell am broadcast -a org.interweave.human.debug.RELEASE_SENDS -p org.interweave.human
+ *
  * The Service registers the receiver while it runs, asking the sender for
  * DUMP, which adb's shell holds.
  *
@@ -157,8 +189,13 @@ internal object DebugHooks {
     const val ARRIVE = "org.interweave.human.debug.ARRIVE"
     const val SEED_CONTACTS = "org.interweave.human.debug.SEED_CONTACTS"
     const val FORGET_CONTACTS = "org.interweave.human.debug.FORGET_CONTACTS"
+    const val LEAVE_RACE = "org.interweave.human.debug.LEAVE_RACE"
+    const val MOVE_RACE = "org.interweave.human.debug.MOVE_RACE"
+    const val HOLD_SENDS = "org.interweave.human.debug.HOLD_SENDS"
+    const val RELEASE_SENDS = "org.interweave.human.debug.RELEASE_SENDS"
     const val IDENTITY = "identity"
     const val CONTACTS = "contacts"
+    const val RACE = "race"
     const val HOLD_READS_MS = "holdReadsMs"
     const val HOLD_START_MS = "holdStartMs"
     const val SEAL_ALREADY_PROVISIONED = "sealAlreadyProvisioned"
@@ -188,6 +225,15 @@ internal object DebugHooks {
 
     /** The native side of [FORGET_CONTACTS]: the debug library's alone. */
     @JvmStatic private external fun forgetContacts(contacts: String)
+
+    /** The native side of [LEAVE_RACE]: the debug library's alone. */
+    @JvmStatic private external fun armLeaveRace(race: String)
+
+    /** The native side of [MOVE_RACE]: the debug library's alone. */
+    @JvmStatic private external fun armMoveRace(race: String)
+
+    /** The native side of [HOLD_SENDS] and [RELEASE_SENDS]: the debug library's alone. */
+    @JvmStatic private external fun holdSends(hold: Boolean)
 
     /** The native side of [HOLD_READS_MS]: the debug library's alone. */
     @JvmStatic private external fun holdNextStartReads(ms: Int)
@@ -233,6 +279,10 @@ internal object DebugHooks {
                     ARRIVE -> arrive(intent.getStringExtra(IDENTITY) ?: "")
                     SEED_CONTACTS -> seedContacts(intent.getStringExtra(CONTACTS) ?: "")
                     FORGET_CONTACTS -> forgetContacts(intent.getStringExtra(CONTACTS) ?: "")
+                    LEAVE_RACE -> armLeaveRace(intent.getStringExtra(RACE) ?: "")
+                    MOVE_RACE -> armMoveRace(intent.getStringExtra(RACE) ?: "")
+                    HOLD_SENDS -> holdSends(true)
+                    RELEASE_SENDS -> holdSends(false)
                 }
             }
         }
@@ -249,6 +299,10 @@ internal object DebugHooks {
             addAction(ARRIVE)
             addAction(SEED_CONTACTS)
             addAction(FORGET_CONTACTS)
+            addAction(LEAVE_RACE)
+            addAction(MOVE_RACE)
+            addAction(HOLD_SENDS)
+            addAction(RELEASE_SENDS)
         }
         val main = Handler(Looper.getMainLooper())
         // Exported, since adb's shell is another uid; DUMP is a
@@ -258,7 +312,7 @@ internal object DebugHooks {
         } else {
             service.registerReceiver(receiver, filter, Manifest.permission.DUMP, main)
         }
-        Log.i(TAG, "debug hooks: listening for $RESTART, $STOP, $START, $HOLD_ADDS, $REFUSE_ADDS, $RELEASE_ADDS, $REFUSE_STORE, $REFUSE_STORE_KEY, $REFUSE_IDENTITY, $REFUSE_WRITES, $ARRIVE, $SEED_CONTACTS and $FORGET_CONTACTS")
+        Log.i(TAG, "debug hooks: listening for $RESTART, $STOP, $START, $HOLD_ADDS, $REFUSE_ADDS, $RELEASE_ADDS, $REFUSE_STORE, $REFUSE_STORE_KEY, $REFUSE_IDENTITY, $REFUSE_WRITES, $ARRIVE, $SEED_CONTACTS, $FORGET_CONTACTS, $LEAVE_RACE, $MOVE_RACE, $HOLD_SENDS and $RELEASE_SENDS")
         return { service.unregisterReceiver(receiver) }
     }
 }

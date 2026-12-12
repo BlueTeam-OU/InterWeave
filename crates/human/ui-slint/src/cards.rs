@@ -2635,9 +2635,16 @@ impl View {
                 let handle = i32::try_from(i).unwrap_or(i32::MAX);
                 ids.insert(handle, c.contact_id.clone());
                 let photo = self.photo_image(model, c, &mut live);
+                // Its title as its own row's rule gives it (contact-cards
+                // design 6.1): the name, with the same-name mark when
+                // another contact shares it.
+                let title = model.contact_row_title(c);
                 ContactListRow {
                     handle,
-                    name: isolated(&c.name).into(),
+                    name: title.text().into(),
+                    title_before: title.before.into(),
+                    title_name: title.name.into(),
+                    title_after: title.after.into(),
                     letters: initials(&c.name).into(),
                     hue: contact_hue(c),
                     has_photo: photo.is_some(),
@@ -2801,6 +2808,15 @@ impl View {
         let stored = model.contact_has_photo(&contact.contact_id);
         window.set_contact_has_photo(stored);
         self.render_routes(model, window, &contact);
+        // The title as the contact's own row gives it (contact-cards
+        // design 6.3), set on every render: its mark follows the other
+        // contacts, a same-name one listed or gone, while this one is
+        // unchanged.
+        let title = model.contact_row_title(&contact);
+        window.set_contact_title(title.text().into());
+        window.set_contact_title_before(title.before.into());
+        window.set_contact_title_name(title.name.into());
+        window.set_contact_title_after(title.after.into());
         if self.cards.contact_drawn.as_ref() == Some(&contact) {
             return;
         }
@@ -2819,7 +2835,6 @@ impl View {
             );
         }
         let name = isolated(&contact.name);
-        window.set_contact_title(name.as_str().into());
         window.set_delete_contact_confirm(
             fill(text(UiText::ContactDeleteConfirm), &[("name", &name)]).into(),
         );

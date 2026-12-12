@@ -59,9 +59,9 @@ android {
         // Not a version (ADR-0065 decision 5): the counter Android orders
         // installs by, raised by one in a commit for every APK published,
         // pre-releases included, never reused and never derived from
-        // versionName. 1 was v0.1.0's APK, 2 v0.2.0's, 3 v0.3.0's;
-        // 4 is v0.4.0's.
-        versionCode = 4
+        // versionName. 1 was v0.1.0's APK, 2 v0.2.0's, 3 v0.3.0's,
+        // 4 v0.4.0's; 5 is v0.5.0's.
+        versionCode = 5
         versionName = workspaceVersion
         // The android-e2e cases' runner (src/androidTest/, tests/android-e2e's
         // src/adb.rs): one case per `am instrument`, in the app's process.
@@ -183,6 +183,11 @@ val verifyReleaseNative = tasks.register("verifyReleaseNative") {
                 // says its lines with this; a library that could say it
                 // carries the seed.
                 "contacts hook: ",
+                // The Leave and Move races and the send hold
+                // (android-platform's race_hook) say their lines with
+                // these; a library that could say them carries the hooks.
+                "race hook: ",
+                "send hook: ",
             )) {
             check(!bytes.contains(name)) { "the release native library carries $name" }
         }
