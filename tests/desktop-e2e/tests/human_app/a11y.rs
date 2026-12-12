@@ -52,6 +52,15 @@ fn answered<T>(reply: zbus::Result<T>, call: &str) -> Option<T> {
     }
 }
 
+/// A bus-daemon call's error as [`answered`] reads it: a transport failure
+/// (a timeout among them) stays the `zbus::Error` it was.
+fn bus_error(e: zbus::fdo::Error) -> zbus::Error {
+    match e {
+        zbus::fdo::Error::ZBus(inner) => inner,
+        other => other.into(),
+    }
+}
+
 /// One element of the tree, as read at one moment.
 #[derive(Debug, Clone)]
 pub(crate) struct Element {
@@ -144,16 +153,19 @@ impl Bus {
             return Vec::new();
         };
         let mut out = Vec::new();
-        for app in root.get_children().await.unwrap_or_default() {
+        let apps = answered(root.get_children().await, "GetChildren").unwrap_or_default();
+        for app in apps {
             let name = match app.as_accessible_proxy(&self.conn).await {
-                Ok(proxy) => proxy.name().await.unwrap_or_default(),
+                Ok(proxy) => answered(proxy.name().await, "Name").unwrap_or_default(),
                 Err(e) => format!("({e})"),
             };
             let pid = match app.name() {
-                Some(owner) => dbus
-                    .get_connection_unix_process_id(zbus::names::BusName::from(owner.clone()))
-                    .await
-                    .ok(),
+                Some(owner) => answered(
+                    dbus.get_connection_unix_process_id(zbus::names::BusName::from(owner.clone()))
+                        .await
+                        .map_err(bus_error),
+                    "GetConnectionUnixProcessId",
+                ),
                 None => None,
             };
             out.push((name, pid));
@@ -171,11 +183,28 @@ impl Bus {
 
     async fn application(&self, pid: u32) -> Option<ObjectRefOwned> {
         let root = self.registry().await.ok()?;
+        self.application_under(&root, pid).await
+    }
+
+    /// `application` against a given registry root. An unanswered call
+    /// fails the case, as in [`Window::read`]: read as "not listed yet" it
+    /// would be retried until `PATIENCE` and blamed on the client.
+    async fn application_under(
+        &self,
+        root: &AccessibleProxy<'_>,
+        pid: u32,
+    ) -> Option<ObjectRefOwned> {
         let dbus = zbus::fdo::DBusProxy::new(&self.conn).await.ok()?;
-        for app in root.get_children().await.ok()? {
+        for app in answered(root.get_children().await, "GetChildren")? {
             let Some(name) = app.name() else { continue };
             let owner = zbus::names::BusName::from(name.clone());
-            if dbus.get_connection_unix_process_id(owner).await.ok() == Some(pid) {
+            let its_pid = answered(
+                dbus.get_connection_unix_process_id(owner)
+                    .await
+                    .map_err(bus_error),
+                "GetConnectionUnixProcessId",
+            );
+            if its_pid == Some(pid) {
                 return Some(app);
             }
         }
@@ -495,6 +524,41 @@ mod tests {
         async fn never(&self) {
             std::future::pending::<()>().await;
         }
+    }
+
+    /// A registry that is connected and silent: `GetChildren` never ends.
+    struct SilentRegistry;
+
+    #[zbus::interface(name = "org.a11y.atspi.Accessible")]
+    impl SilentRegistry {
+        async fn get_children(&self) -> Vec<(String, zbus::zvariant::OwnedObjectPath)> {
+            std::future::pending().await
+        }
+    }
+
+    /// `Bus::application` goes through `answered`: a silent registry fails
+    /// the case at the call, not at `PATIENCE` as a client that never
+    /// listed. Reading its `GetChildren` as "absent" fails this test.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[should_panic(expected = "never answered GetChildren")]
+    async fn a_silent_registry_fails_the_application_lookup() {
+        let bus = Bus::connect().await;
+        let peer = zbus::connection::Builder::address(bus.address.as_str())
+            .expect("an AT-SPI bus address")
+            .serve_at("/org/a11y/atspi/accessible/root", SilentRegistry)
+            .expect("the object is served")
+            .build()
+            .await
+            .expect("a second connection on the AT-SPI bus");
+        let to = peer.unique_name().expect("a bus name").to_owned();
+        let root = AccessibleProxy::builder(&bus.conn)
+            .destination(to)
+            .expect("a destination")
+            .cache_properties(zbus::proxy::CacheProperties::No)
+            .build()
+            .await
+            .expect("a proxy");
+        let _ = bus.application_under(&root, std::process::id()).await;
     }
 
     /// A call left unanswered fails the read; any other error is the
