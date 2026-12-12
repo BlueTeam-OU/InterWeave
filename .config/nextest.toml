@@ -61,3 +61,11 @@ slow-timeout = { period = "60s" }
 # was exactly four times its wall on #884 (5174 s / 1288 s), so it is
 # slot-bound, and its longest cases sleep. Not the proposal yet.
 test-threads = 8
+
+# MEASURING (j426), the second head: at eight threads the slint cases,
+# which draw in software and are cpu-bound, ran three to four times as
+# long (trace 132 s -> 446 s summed). Each takes two of the eight slots,
+# so at most four of them run at once, as before.
+[[profile.ci.overrides]]
+filter = 'package(interweave-human-ui-slint) | package(interweave-human-desktop)'
+threads-required = 2
