@@ -57,3 +57,7 @@ fail-fast = false
 # Say which tests are slow while they run, without ending any: the job's
 # timeout-minutes is what stops a hang.
 slow-timeout = { period = "60s" }
+# MEASURING (j426): twice the runner's four cpus. The suite's summed time
+# was exactly four times its wall on #884 (5174 s / 1288 s), so it is
+# slot-bound, and its longest cases sleep. Not the proposal yet.
+test-threads = 8
