@@ -947,7 +947,8 @@ async fn a_channel_whose_post_never_left_is_left_its_post_told_as_may_have_reach
     assert!(device.joined(&human()).is_empty(), "the row is gone");
 }
 
-// --- The Leave race (TEST/DEBUG BUILDS ONLY) ---------------------------------
+// --- The Leave race ----------------------------------------------------------
+// TEST/DEBUG BUILDS ONLY (tools/checks/check_shipped_test_hooks.sh)
 
 /// A side of `roster`'s first identity with `race` laid for its next
 /// Leave dialog: the faults that carry it.

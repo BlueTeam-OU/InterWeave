@@ -1,34 +1,34 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Andrea Benetton
-//! TEST/DEBUG BUILDS ONLY (the `test-hooks` feature): faults a test lays on the
-//! facade's windowed reads -- a page or the contacts failing or held, a
-//! photo slowed or unreadable -- and on four store reads and writes whose
-//! failure the desktop logs by class (the start's listing, the unread
-//! listing, the own card rows' read, a share's record), so the desktop's
-//! headless tests drive design/2026-10-27-start-window.md section 10's
-//! failure paths through the real facade thread and a real store; on a
-//! row's read or decline, so the command line's tests drive a store that
-//! refuses one after its page was read; and on the own view's read, so a
-//! Try again whose page cannot be told is driven
+//! TEST/DEBUG BUILDS ONLY (tools/checks/check_shipped_test_hooks.sh) (the
+//! `test-hooks` feature): faults a test lays on the facade's windowed reads --
+//! a page or the contacts failing or held, a photo slowed or unreadable -- and
+//! on four store reads and writes whose failure the desktop logs by class (the
+//! start's listing, the unread listing, the own card rows' read, a share's
+//! record), so the desktop's headless tests drive
+//! design/2026-10-27-start-window.md section 10's failure paths through the
+//! real facade thread and a real store; on a row's read or decline, so the
+//! command line's tests drive a store that refuses one after its page was read;
+//! and on the own view's read, so a Try again whose page cannot be told is
+//! driven
 //! (`a_try_again_whose_view_cannot_be_read_moves_the_row_with_the_next_turn`);
-//! and on the commit of a Join's stored join, so a Join the session made
-//! whose row does not commit is driven
+//! and on the commit of a Join's stored join, so a Join the session made whose
+//! row does not commit is driven
 //! (`a_join_whose_row_does_not_commit_is_left_and_told_failed`); and on a
 //! Leave's counts and its delete
 //! (`counts_that_cannot_be_read_refuse_the_leave`,
-//! `a_leave_the_store_refuses_changes_nothing`).
-//! It also holds a replacement's cut ([`REPLACE_CUT_VARIABLE`]): the
-//! process ends after a named point of the act, so a test reads what the
-//! next start finds. And a Leave dialog's race ([`LEAVE_RACE_VARIABLE`],
-//! [`SEND_HOLD_FILE_VARIABLE`]): a post committed, or an attempt
-//! recorded, once the dialog's counts are read, and the attempts held
-//! while a file exists, for design/2026-12-03-channel-join-leave.md
-//! acceptance 9d's runs, which no command line can drive while the
-//! graphical client holds the store. A client that cannot set the
-//! environment -- the debug APK, an app process forked from zygote --
-//! arms the same races and names the same file through
-//! [`arm_leave_race`], [`arm_move_race`] and [`name_send_hold_file`].
-//! Nothing that ships builds this module (architect-cto's A1 for j68).
+//! `a_leave_the_store_refuses_changes_nothing`). It also holds a replacement's
+//! cut ([`REPLACE_CUT_VARIABLE`]): the process ends after a named point of the
+//! act, so a test reads what the next start finds. And a Leave dialog's race
+//! ([`LEAVE_RACE_VARIABLE`], [`SEND_HOLD_FILE_VARIABLE`]): a post committed, or
+//! an attempt recorded, once the dialog's counts are read, and the attempts
+//! held while a file exists, for design/2026-12-03-channel-join-leave.md
+//! acceptance 9d's runs, which no command line can drive while the graphical
+//! client holds the store. A client that cannot set the environment -- the
+//! debug APK, an app process forked from zygote -- arms the same races and
+//! names the same file through [`arm_leave_race`], [`arm_move_race`] and
+//! [`name_send_hold_file`]. Nothing that ships builds this module
+//! (architect-cto's A1 for j68).
 
 use std::collections::HashSet;
 use std::path::PathBuf;

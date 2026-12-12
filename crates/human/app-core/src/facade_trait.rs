@@ -114,10 +114,10 @@ pub trait Facade {
     fn take_change_told(&mut self) -> Vec<IdentityTold> {
         Vec::new()
     }
-    /// TEST/DEBUG BUILDS ONLY: what races Move's dialog of `identity` at
-    /// `moment` ([`FacadeSide::race_move`]): its updates, routed, and the
-    /// line to say; `None` when nothing races then, and from a facade
-    /// with no store.
+    /// TEST/DEBUG BUILDS ONLY (tools/checks/check_shipped_test_hooks.sh): what
+    /// races Move's dialog of `identity` at `moment`
+    /// ([`FacadeSide::race_move`]): its updates, routed, and the line to say;
+    /// `None` when nothing races then, and from a facade with no store.
     #[cfg(feature = "test-hooks")]
     fn race_move(
         &mut self,
