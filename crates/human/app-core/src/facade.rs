@@ -315,16 +315,16 @@ pub struct FacadeSide<B: interweave_human_transport_client::SessionBinding, A: A
     /// What came of the identity acts this side carries out alone
     /// ([`crate::Facade::change`] on a side alone), until taken.
     change_told: Vec<crate::protocol::IdentityTold>,
-    /// TEST/DEBUG BUILDS ONLY (tools/checks/check_shipped_test_hooks.sh): the
+    /// TEST/DEBUG BUILDS ONLY (`check_shipped_test_hooks.sh`): the
     /// faults a test lays on the windowed reads.
     #[cfg(feature = "test-hooks")]
     faults: Option<std::sync::Arc<crate::test_hooks::StoreFaults>>,
-    /// TEST/DEBUG BUILDS ONLY (tools/checks/check_shipped_test_hooks.sh): the
+    /// TEST/DEBUG BUILDS ONLY (`check_shipped_test_hooks.sh`): the
     /// posts a Leave's race committed where nothing could be told
     /// ([`Self::change_alone`]), told by the next turn.
     #[cfg(feature = "test-hooks")]
     raced: Vec<Update>,
-    /// TEST/DEBUG BUILDS ONLY (tools/checks/check_shipped_test_hooks.sh): the
+    /// TEST/DEBUG BUILDS ONLY (`check_shipped_test_hooks.sh`): the
     /// channel a `post-held` race posts to at the first moment the attempts are
     /// held.
     #[cfg(feature = "test-hooks")]
@@ -582,7 +582,7 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
         self
     }
 
-    /// TEST/DEBUG BUILDS ONLY (tools/checks/check_shipped_test_hooks.sh): lay
+    /// TEST/DEBUG BUILDS ONLY (`check_shipped_test_hooks.sh`): lay
     /// `faults` on this side's windowed reads.
     #[cfg(feature = "test-hooks")]
     #[must_use]
@@ -594,14 +594,14 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
         self
     }
 
-    /// TEST/DEBUG BUILDS ONLY (tools/checks/check_shipped_test_hooks.sh): lay
+    /// TEST/DEBUG BUILDS ONLY (`check_shipped_test_hooks.sh`): lay
     /// `faults` on a side a roster already holds.
     #[cfg(feature = "test-hooks")]
     pub fn lay_store_faults(&mut self, faults: std::sync::Arc<crate::test_hooks::StoreFaults>) {
         self.faults = Some(faults);
     }
 
-    /// TEST/DEBUG BUILDS ONLY (tools/checks/check_shipped_test_hooks.sh): while
+    /// TEST/DEBUG BUILDS ONLY (`check_shipped_test_hooks.sh`): while
     /// a file exists at `file`, this side's turns attempt no pending post;
     /// `None` lifts it. What [`crate::test_hooks::SEND_HOLD_FILE_VARIABLE`], or
     /// [`crate::test_hooks::name_send_hold_file`], sets when the side is built.
@@ -610,7 +610,7 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
         self.client.hold_attempts_while(file);
     }
 
-    /// TEST/DEBUG BUILDS ONLY (tools/checks/check_shipped_test_hooks.sh): the
+    /// TEST/DEBUG BUILDS ONLY (`check_shipped_test_hooks.sh`): the
     /// race of Move's dialog at `moment` -- laid by the test's faults, else the
     /// environment's, once in the process, at a moment of its kind -- carried
     /// out through the store's own calls, then the contacts read again and the
@@ -800,7 +800,7 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
         }
     }
 
-    /// TEST/DEBUG BUILDS ONLY (tools/checks/check_shipped_test_hooks.sh): the
+    /// TEST/DEBUG BUILDS ONLY (`check_shipped_test_hooks.sh`): the
     /// race of a Leave dialog whose counts were just read for `channel` -- laid
     /// by the test's faults, else the environment's, once in the process --
     /// carried out
@@ -837,7 +837,7 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
         }
     }
 
-    /// TEST/DEBUG BUILDS ONLY (tools/checks/check_shipped_test_hooks.sh): a
+    /// TEST/DEBUG BUILDS ONLY (`check_shipped_test_hooks.sh`): a
     /// `post-held` race's post, committed once the attempts are held, and not
     /// before.
     #[cfg(feature = "test-hooks")]
@@ -850,7 +850,7 @@ impl<B: interweave_human_transport_client::SessionBinding, A: AdminBinding> Faca
         }
     }
 
-    /// TEST/DEBUG BUILDS ONLY (tools/checks/check_shipped_test_hooks.sh): one
+    /// TEST/DEBUG BUILDS ONLY (`check_shipped_test_hooks.sh`): one
     /// pending post to `channel`, committed as a Send commits one and told by
     /// the next turn as a Send's is.
     #[cfg(feature = "test-hooks")]

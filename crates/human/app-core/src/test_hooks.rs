@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Andrea Benetton
-//! TEST/DEBUG BUILDS ONLY (tools/checks/check_shipped_test_hooks.sh) (the
+//! TEST/DEBUG BUILDS ONLY (`check_shipped_test_hooks.sh`) (the
 //! `test-hooks` feature): faults a test lays on the facade's windowed reads --
 //! a page or the contacts failing or held, a photo slowed or unreadable -- and
 //! on four store reads and writes whose failure the desktop logs by class (the

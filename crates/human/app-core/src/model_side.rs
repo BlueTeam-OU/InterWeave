@@ -981,7 +981,7 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
         std::mem::take(&mut self.add.change_out)
     }
 
-    /// TEST/DEBUG BUILDS ONLY (tools/checks/check_shipped_test_hooks.sh): `act`
+    /// TEST/DEBUG BUILDS ONLY (`check_shipped_test_hooks.sh`): `act`
     /// sent to the facade side as if the person had made it, though no page
     /// offers it -- identity-key acceptance 44's seam for a Replace of the new
     /// identity of a kept record, which the client must answer with
@@ -2636,7 +2636,7 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
         }
     }
 
-    /// TEST/DEBUG BUILDS ONLY (tools/checks/check_shipped_test_hooks.sh): hold
+    /// TEST/DEBUG BUILDS ONLY (`check_shipped_test_hooks.sh`): hold
     /// the model to bounds below the published caps (ui-model's
     /// `set_bounds_for_test`).
     #[cfg(feature = "test-hooks")]
