@@ -73,7 +73,8 @@ no automated reviewer to summon (#114, 2026-09-25). The project's
 
 **Where the work is.** Not restated here: `workspace.metadata.interweave.status`
 in `Cargo.toml` is the one machine-readable statement of which stage is
-open, and the status sentences of the README, `IMPLEMENTATION.md` and
+open, or that none is (`AGENTS.md` §3 says what work goes on then),
+and the status sentences of the README, `IMPLEMENTATION.md` and
 `AGENTS.md` §1 are checked against it; the stage itself — what it activates, what to
 implement, the required suites, the exit gate, and the State line
 where there is one — is its section of

@@ -88,14 +88,15 @@ view never reaches past it to the transport, the daemon or IPC.
   change to the decoder's behaviour is a contract change before it is
   code.
 
-**Where the work is.** Read first, before any code: the open stage's
-section of `architecture/roadmap/BOTTOM-UP-IMPLEMENTATION-PLAN.md`
-against the tree; `architecture/docs/architecture/human-client-ui.md`;
+**Where the work is.** Read first, before any code: the section of
+`architecture/roadmap/BOTTOM-UP-IMPLEMENTATION-PLAN.md` for the open
+stage, or with none open the closing records' carries, against the
+tree; `architecture/docs/architecture/human-client-ui.md`;
 ADR-0039 (the toolkit) and ADR-0040 (the desktop IPC);
 `architecture/clients/human/` (HUMAN-CHAT.md, RETENTION.md, STATE.md);
-and the stage marker in `Cargo.toml`, which says which stage is open
-better than any list. A change to the facade's contract is agreed
-with a p2p-network-dev holder before it is built.
+and the stage marker in `Cargo.toml`, which says which stage is open,
+or that none is, better than any list. A change to the facade's
+contract is agreed with a p2p-network-dev holder before it is built.
 
 **The test phone.** The Pixel 9a is reached by wireless adb over the
 LAN (Wireless debugging, `adb connect`), not USB; it is paired with
