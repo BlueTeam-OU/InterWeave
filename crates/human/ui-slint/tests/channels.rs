@@ -1015,3 +1015,32 @@ fn the_overflow_offers_no_leave_while_a_try_again_leave_runs() {
     open_overflow(&view);
     one_labelled(&view, en(UiText::LeaveChannel));
 }
+
+/// A fresh model -- Android makes one at each change of the service's
+/// running state, here with the Join page open -- counts its channel ids
+/// from one again: Join opened from the app options under it asks the
+/// field's focus by the id the model before last asked by, and the field
+/// takes focus (F1; identities' `a_fresh_models_first_focus_request_is_carried_out`,
+/// j378). Mutation: `forget_window_reports` not forgetting the channels'
+/// request -- focus stays on the menu item.
+#[test]
+fn join_under_a_fresh_model_takes_focus_on_its_field() {
+    let mut before = one();
+    let mut view = view();
+    open_join(&mut view, &mut before);
+    assert_eq!(focus_id(&view), "join-field", "control: the first model");
+    let asked = before.channel_focus().map(|ask| ask.id);
+
+    let mut model = one();
+    view.render(&model);
+    view.forget_window_reports();
+    turn(&mut view, &mut model);
+    assert!(!view.window().get_join_page().open, "control: no page held");
+    open_join(&mut view, &mut model);
+    assert_eq!(
+        model.channel_focus().map(|ask| ask.id),
+        asked,
+        "the premise: the fresh model's id is the one the model before asked by"
+    );
+    assert_eq!(focus_id(&view), "join-field");
+}

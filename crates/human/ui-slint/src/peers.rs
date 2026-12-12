@@ -236,6 +236,9 @@ pub(crate) struct PeerLists {
     pub(crate) block_handles: crate::Handles<TransportIdentity>,
     /// The focus request last carried out, by the model's count.
     focus_seen: u64,
+    /// The model's count at the last render, carried out or not
+    /// ([`View::forget_peers_focus_seen`]).
+    focus_held: u64,
     /// The key that request was sent as, and whether `PeerRowGoneAfterAct`
     /// was said for it: a read before its deferred move may change the
     /// target (`a_row_gone_before_its_focus_moves_is_said_and_focus_follows`).
@@ -423,6 +426,7 @@ impl PeerLists {
             block_keys: Vec::new(),
             block_handles: crate::Handles::new(),
             focus_seen: 0,
+            focus_held: 0,
             focus_sent: String::new(),
             focus_gone_said: false,
             gone_move: None,
@@ -445,6 +449,14 @@ impl PeerLists {
 }
 
 impl View {
+    /// A fresh model counts Peers' focus requests from the start again:
+    /// the count it held at the last render is the one seen, as the
+    /// identities' request is ([`crate::identities::IdentityViews::forget_focus_seen`];
+    /// `peers_under_a_fresh_model_takes_focus_on_its_title`).
+    pub(crate) fn forget_peers_focus_seen(&mut self) {
+        self.peer_lists.focus_seen = self.peer_lists.focus_held;
+    }
+
     /// Peers and its add page, and Chats' no-reach notice: what changed
     /// is returned once, for the render's one announcement.
     pub(crate) fn render_peers(&mut self, model: &UiModel) -> Option<String> {
@@ -524,6 +536,7 @@ impl View {
         // taken the row it names (design section 8). A field's request is
         // not, since resolving it sets the field's selection.
         let (focus, focuses) = peers.focus();
+        self.peer_lists.focus_held = focuses;
         let fresh = focuses != self.peer_lists.focus_seen;
         let pending = !fresh
             && !self.peer_lists.focus_sent.is_empty()

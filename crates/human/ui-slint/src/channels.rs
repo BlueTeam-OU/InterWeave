@@ -100,6 +100,9 @@ pub(crate) fn wire(window: &AppWindow, shared: &Rc<RefCell<Shared>>) {
 pub(crate) struct ChannelViews {
     /// The model's focus request last carried out, by its id.
     focus_seen: Option<u64>,
+    /// The id of the request the model held at the last render, carried
+    /// out or not ([`View::forget_channel_focus_seen`]).
+    focus_held: Option<u64>,
     /// The model's open request last carried out, by its id.
     open_seen: Option<u64>,
     /// The channel snackbar whose timeout runs, by its id.
@@ -378,9 +381,18 @@ impl View {
         Some(snack.said.english())
     }
 
+    /// A fresh model counts its channel ids from the start again: the
+    /// request it held at the last render is the one seen, as the
+    /// identities' request is ([`crate::identities::IdentityViews::forget_focus_seen`];
+    /// `join_under_a_fresh_model_takes_focus_on_its_field`).
+    pub(crate) fn forget_channel_focus_seen(&mut self) {
+        self.channels.focus_seen = self.channels.focus_held;
+    }
+
     /// The model's focus request, once by its id: what it announces with
     /// it is returned.
     fn channel_focus(&mut self, model: &UiModel) -> Option<String> {
+        self.channels.focus_held = model.channel_focus().map(|ask| ask.id);
         let ChannelFocusAsk {
             id,
             target,

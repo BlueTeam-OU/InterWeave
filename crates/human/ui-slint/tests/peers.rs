@@ -3451,3 +3451,47 @@ fn decided_unasked(several: bool, held: Held2) {
     // as well; anywhere else it is the announcement.
     assert_eq!(first.state_live, held != Held2::Problem, "{held:?}");
 }
+
+/// Peers from the app options under a fresh model -- Android makes one at
+/// each change of the service's running state -- whose focus count
+/// starts again at the count the model before last asked by: the title
+/// takes focus as it does under the first model (identities'
+/// `a_fresh_models_first_focus_request_is_carried_out`, j378). Mutation:
+/// `forget_window_reports` not forgetting Peers' count.
+#[test]
+fn peers_under_a_fresh_model_takes_focus_on_its_title() {
+    let settle = || {
+        for _ in 0..12 {
+            i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(35));
+            slint::platform::update_timers_and_animations();
+        }
+    };
+    let mut view = view();
+    let mut before = UiModel::new();
+    let me = peer();
+    open_peers(&mut view, &mut before, &me, &[], &[]);
+    settle();
+    assert_eq!(
+        view.window().get_focus_id().as_str(),
+        "peers-title",
+        "control: the first model"
+    );
+    let asked = before.peers().focus().1;
+    view.window().invoke_close_peers();
+    let _ = intents(&mut view, &mut before);
+    settle();
+    assert!(!view.window().get_peers_page(), "control: Peers closed");
+
+    let mut model = UiModel::new();
+    view.render(&model);
+    view.forget_window_reports();
+    view.render(&model);
+    open_peers(&mut view, &mut model, &me, &[], &[]);
+    settle();
+    assert_eq!(
+        model.peers().focus().1,
+        asked,
+        "the premise: the fresh model's count is the one the model before asked by"
+    );
+    assert_eq!(view.window().get_focus_id().as_str(), "peers-title");
+}

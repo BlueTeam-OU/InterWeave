@@ -870,7 +870,19 @@ impl View {
     /// opened and every avatar in view as shown again, with no place, edge,
     /// press or failure carried over from a model that no longer reads
     /// them (`a_fresh_model_is_told_the_open_conversation_and_avatars_again`).
+    /// The focus requests a model counts -- the identities', Peers' and the
+    /// channels' -- start again with it: the request the model held at
+    /// the render before this call is taken as carried out, and its next
+    /// one is carried out whatever the model before it last asked
+    /// (`a_fresh_models_first_focus_request_is_carried_out`,
+    /// `peers_under_a_fresh_model_takes_focus_on_its_title`,
+    /// `join_under_a_fresh_model_takes_focus_on_its_field`). Called after
+    /// the new model's first render, as Android's surface calls it at the
+    /// take that follows the render.
     pub fn forget_window_reports(&mut self) {
+        self.identities.forget_focus_seen();
+        self.forget_peers_focus_seen();
+        self.forget_channel_focus_seen();
         self.marks.opened = None;
         self.marks.avatars.clear();
         self.marks.reached.clear();

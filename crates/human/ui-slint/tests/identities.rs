@@ -2517,3 +2517,88 @@ fn a_behind_identitys_press_reaches_no_row() {
         "a's conversation opens with a in front"
     );
 }
+
+/// Your identities from the app options' item, its title taking focus as
+/// the list opens (F4), with the endpoint list's answer to the opening
+/// drawn before that focus lands, as on the A40 (37 ms after the page).
+fn open_identities_from_menu(view: &mut View, model: &mut UiModel) {
+    one(view, &view.window().get_app_options_label()).invoke_accessible_default_action();
+    settle_focus();
+    assert!(
+        focus_id(view).starts_with("app-"),
+        "the premise: focus on the app options, not {:?}",
+        focus_id(view)
+    );
+    one(view, en(UiText::IdentitiesTitle)).invoke_accessible_default_action();
+    for intent in view.take_identity_intents() {
+        model.identities_mut().act(intent, false);
+    }
+    view.render(model);
+    assert!(list_drawn(view), "the premise: the list opened");
+    model
+        .identities_mut()
+        .profile_told(facts_of(&["a", "b"], &[], "a"))
+        .expect("told");
+    view.render(model);
+    settle_focus();
+}
+
+/// A fresh model reads the view -- Android makes one at each change of
+/// the service's running state -- and counts its focus requests from one
+/// again: Your identities opened from the app options under it asks its
+/// title as the request the model before last asked by, and focus lands
+/// on the title, not left on the menu item (j378: the A40 and the Pixel,
+/// 2026-12-10, after a service stop and start). A model made with the
+/// identities of the one before carries their count on, and the request
+/// it holds, carried out already, does not take focus back from where the
+/// person moved it. Mutations: `forget_window_reports` not forgetting the
+/// identities' request (focus stays on the menu); forgetting it to none
+/// (the carried request takes focus back to the title).
+#[test]
+fn a_fresh_models_first_focus_request_is_carried_out() {
+    let (mut before, _) = model_with(&["a", "b"]);
+    let mut view = view(400.0);
+    turn(&mut view, &mut before);
+    open_identities_from_menu(&mut view, &mut before);
+    assert_eq!(focus_id(&view), "cards-title", "control: the first model");
+    let asked = before.identities().focus_request().map(|(seq, _)| seq);
+    assert!(view.window().invoke_handle_back(), "Back is taken");
+    turn(&mut view, &mut before);
+    assert!(!list_drawn(&view), "control: the list closed");
+
+    // The service stopped and started: a fresh model is drawn, then the
+    // view is told, as Android's surface tells it at the take after the
+    // render.
+    let (mut model, _) = model_with(&["a", "b"]);
+    view.render(&model);
+    view.forget_window_reports();
+    turn(&mut view, &mut model);
+    open_identities_from_menu(&mut view, &mut model);
+    assert_eq!(
+        model.identities().focus_request().map(|(seq, _)| seq),
+        asked,
+        "the premise: the fresh model's request has the number the one before asked by"
+    );
+    assert_eq!(focus_id(&view), "cards-title", "F4 under the fresh model");
+
+    // A model made with these identities, their count carried on
+    // (app-core's `made_new`), focus moved by the person meanwhile.
+    press(&view, Key::Backtab);
+    assert_eq!(
+        focus_id(&view),
+        "close-cards",
+        "control: moved by the person"
+    );
+    let mut made = UiModel::new();
+    *made.identities_mut() = model.identities().clone();
+    view.render(&made);
+    view.forget_window_reports();
+    view.render(&made);
+    settle_focus();
+    assert!(list_drawn(&view), "control: the list still open");
+    assert_eq!(
+        focus_id(&view),
+        "close-cards",
+        "the carried request not again"
+    );
+}

@@ -129,6 +129,9 @@ pub(crate) struct IdentityViews {
     composer: Rc<RefCell<Option<IdentityKey>>>,
     /// The model's focus request last carried out.
     focus_seen: Option<u64>,
+    /// The request the model held at the last render, carried out or not,
+    /// which [`Self::forget_focus_seen`] makes the one seen.
+    focus_held: Option<u64>,
     /// The switch's snackbar whose time runs, by id.
     snack_timed: Option<u64>,
     /// The switch's snackbar last announced, by id.
@@ -354,6 +357,7 @@ impl IdentityViews {
             rows,
             composer,
             focus_seen: None,
+            focus_held: None,
             snack_timed: None,
             snack_announced: None,
             model_snack_seen: None,
@@ -712,6 +716,21 @@ impl IdentityViews {
         }
     }
 
+    /// A fresh model reads the view ([`crate::View::forget_window_reports`]):
+    /// its requests are counted from one again, so the request carried out
+    /// for the model before it says nothing of the new one's -- Your
+    /// identities opened from the app options after a service stop and
+    /// start asked its title by the number the model before had last
+    /// asked by, and focus stayed on the menu item (j378, the A40 and the
+    /// Pixel, 2026-12-10). The request the new model held at the
+    /// render before is taken as seen rather than none: a model made with
+    /// the identities of the one before carries their count on, and its
+    /// request was carried out already
+    /// (`a_fresh_models_first_focus_request_is_carried_out`).
+    pub(crate) fn forget_focus_seen(&mut self) {
+        self.focus_seen = self.focus_held;
+    }
+
     /// Draw the model's identities: the switch, the switcher, the switch's
     /// snackbar, the composer's line and Your identities. Returns what to
     /// announce -- the switch's snackbar as it opens -- and where to move
@@ -936,6 +955,7 @@ impl IdentityViews {
         // The model's focus request, once: the switcher's title takes focus
         // as it opens on its own (F1), so it is not asked here.
         let mut appears = page_focus.is_some();
+        self.focus_held = ids.focus_request().map(|(seq, _)| seq);
         if let Some((seq, to)) = ids.focus_request()
             && self.focus_seen != Some(seq)
         {
