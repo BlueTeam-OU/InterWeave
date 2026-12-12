@@ -44,10 +44,13 @@ pub(crate) enum Holding {
 }
 
 /// The incremental chunk [`Holding::Chunked`] sends: few round trips to
-/// the client's byte bound, so its paste deadline does not end the read
-/// first on a loaded host. At 128 KiB the 32 MiB bound took 256 round
-/// trips and the deadline came after 230 of them under a full `human_app`
-/// run (2026-12-03); 4 MiB takes 8. A request this large needs the
+/// the client's byte bound, which narrows the race with its paste
+/// deadline and does not remove it: a read of 8 round trips that takes
+/// longer than the deadline still ends short. At 128 KiB the 32 MiB bound
+/// took 256 round trips and the deadline came after 230 of them under a
+/// full `human_app` run (2026-12-03), and 2 of 2 runs under one CPU burner
+/// per core took 20185088 and 23461888 bytes; at 4 MiB (8 round trips) 3
+/// of 3 such runs reached the bound. A request this large needs the
 /// big-requests extension, which x11rb enables when a request needs it
 /// and [`Owner::hold`] asserts the server has.
 pub(crate) const CHUNK: usize = 4 * 1024 * 1024;

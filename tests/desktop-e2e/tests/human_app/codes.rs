@@ -604,8 +604,9 @@ async fn a_hostile_clipboard_owner_is_given_up_at_the_deadline() {
     // destruction itself adds nothing (measured: the count was the same
     // two seconds later).
     // Short of the bound, the read ended before it: the paste deadline,
-    // which the owner's chunk keeps out of reach (`clipboard::CHUNK`), or
-    // a lowered bound.
+    // which the owner's chunk makes less likely, 8 round trips to the
+    // bound, and does not rule out (`clipboard::CHUNK`), or a lowered
+    // bound.
     let took = big.taken_when_gone().await;
     assert_eq!(
         took,
