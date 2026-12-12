@@ -11553,6 +11553,100 @@ version commit, on whatever lands between this reading and that one.
   broadcast is unmeasured; it stays owed with the version commit.
   The workspace is at 0.4.0 and the APK's `versionCode` at 4.
 
+**2026-12-12, the pre-cut record completed with the version commit.**
+The stage closed this day on the owner's word (the record below, on
+`main` at 7b353fd90), and the version commit is 6a92de024,
+p2p-network-dev-01's, on that `main`: the workspace at 0.5.0, the
+APK's `versionCode` at 5. This note completes the draft of 2026-12-03
+(iv) as the note of 2026-12-11 (iv) left it, and lands with that
+commit. Read by architect-cto on `f0b6822ea..7b353fd90` (68 commits,
+16 of them merges; `v0.4.0..7b353fd90` is 3,117 commits, 569 merges),
+the same diff of the public surfaces; and from p2p-network-dev-01's
+run of the published `v0.4.0` archive against a build of 6a92de024
+(`packaging/linux/evidence/2026-12-12-v0.4.0-and-main-broadcast.md`;
+REPLY 01a269be-1304), a run of theirs and none of this note's, each
+cause it names read here in the tree at both commits.
+
+- **Nothing of the draft's breaks moved between the last reading and
+  the version commit.** No file under `architecture/contracts/` or
+  `fixtures/` changed, the human store is at schema 18 and local IPC
+  at major 3, minor 0. What landed is the stage's close, the hooked
+  cases and their test hooks, the two-NAT hole-punch case and the
+  status value `stage-23-none-open`.
+- **Broadcast between a `v0.4.0` node and a `v0.5.0` node, measured.**
+  The transport carries it both ways: each build's bridge joined one
+  channel and received the other's post, with nothing counted lost,
+  beside a control of each build against itself. The topic and the
+  `BroadcastMessageV1` frame are the same in both.
+- **The human clients of the two versions show none of each other's
+  channel posts**, and that is the notes' third break. Each post
+  reads `published` at its sender and neither side shows an error. A
+  human client of either build writes `from_endpoint` in every post
+  (`crates/human/app-core/src/facade.rs`), and each build reads the
+  other's value as a malformed envelope, which HUMAN-CHAT.md stores
+  and shows nothing of: `main` reads the member off the wire as a
+  derived id and `v0.4.0` wrote the label `human`; `v0.4.0` reads it
+  by the label grammar, whose first character is a lowercase letter,
+  which a derived id is not. The run pinned it to that member: the
+  same post without it was shown both ways. A bridge of either build
+  forwards the other's post as the envelope's text. HUMAN-CHAT.md is
+  not changed for it: a stored row's label reads as absent and one
+  off the wire stays malformed
+  (`a_stored_label_reads_as_absent_and_off_the_wire_is_malformed`),
+  ADR-0067 being a clean break; reading a label on a channel post as
+  absent would show `v0.4.0`'s posts to `v0.5.0` and never the
+  reverse, and is put to the owner with the tag as a choice not
+  taken.
+- **A person's trust act and broadcast, read and not run.** In
+  `v0.4.0` the client's allow and revoke wrote the node's overlay,
+  which was also the set of authorized publishers. From `v0.5.0` the
+  act writes the identity's set, and broadcast admission reads the
+  operator's list (ENDPOINTS.md, "Broadcast admission, subscription
+  and the ingress bucket stay the node's"; `broadcast.rs`,
+  `adopt_trust`). What a person allowed or revoked before the update
+  carries, the overlay being untouched; a peer allowed in an identity
+  after it is no publisher until the operator's list names it, and
+  one revoked in an identity stays a publisher while that list holds
+  it. The notes say so beside the breaks.
+- **The two nodes connect and stay connected.** Direct and the
+  endpoint directory are refused at protocol negotiation, not at the
+  connection.
+- **The update in place on a host, run once by them:** the daemon of
+  6a92de024 on a copy of the `v0.4.0` profile is refused
+  `EndpointIdNotDerived`, naming `transportctl endpoint adopt`; after
+  the adopt and the entry rewritten by hand it starts under the same
+  PeerId, and the human client opens the store with its two channel
+  posts unread. The store held no direct conversation, so the
+  migration's discard and its count were not exercised by that run.
+
+*Of the draft's "Not verified" paragraph:* the published `v0.4.0`
+binary against the version commit is run on broadcast (above), by
+hand, once, on one host and between two nodes; on direct it is still
+read from the matrix's case and not run. Not verified still: a mesh
+of more than two nodes or a relayed path between the two versions;
+the desktop client and Android on the channel break, which post and
+parse through the same code; the archive's minisign signature in that
+run; the 12 files changed under the other fixture directories; the
+profile-format marker. `tools/ci/previous-builds.txt` holds the
+Stage 13 build alone: the matrix's old side builds the daemon and
+`transportctl`, and a broadcast row across the break needs a client
+program of the old build; a row for it is p2p-network-dev's follow-up
+after the cut, if asked.
+
+*What the notes say first,* replacing the draft's paragraph of that
+name: the nodes of one deployment are updated together, because a
+`v0.4.0` node and a `v0.5.0` node exchange no direct message and no
+endpoint-directory query, and their human clients show none of each
+other's channel posts while each sender reads `published`; the update
+discards the messages and proposals the draft names; and from this
+release a person's allow or revoke no longer changes who may publish
+on a channel.
+
+*Owed now, in order:* the tag, the owner's act by hand under ADR-0066,
+on `main` once this commit's pull request is on it; then the draft's
+"Owed after it" as written, the page read against its checksums and
+signatures and the Android update in place on the test phone.
+
 ### Record
 
 **Met (the closing record, written 2026-12-11).** Stage 22 closes on
