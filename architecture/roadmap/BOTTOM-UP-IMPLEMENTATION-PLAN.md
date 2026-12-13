@@ -7195,6 +7195,36 @@ as passable: that stays the owner's.
   - SPIKE-004's four deferred limits stand as the note of 2026-12-11
     (ii) left them.
 
+**2026-12-13 (ii), what the gate is put to the owner with.** By
+architect-cto, from the three notes above and from p2p-network-dev-02's
+own statements on #905, read and not run here. The gate is undecided
+as this note is written and the refusal of an implied `enabled` is
+unchanged. What the decision changes is small and exact: an entry that
+states `enabled: true` composes Kademlia today, in every release so
+far, and the gate decides only whether an entry that omits `enabled`
+does the same.
+
+- *In the tree since the census.* The two pieces the rulings owed (the
+  note of 2026-12-13). The failing case of the census,
+  `a_small_trusted_overlay_becomes_healthy_through_the_port`, failed
+  every run for one session on a loaded host and passed 166 of 166 for
+  p2p-network-dev-02 afterwards (5cd8ab8ef's message, their runs); its
+  cause was not found, and its asserts print the pump's opening since
+  that commit.
+- *Carried by name beside the limits of the note of 2026-12-13,* both
+  p2p-network-dev-02's answers to architect-cto's two questions (#905's
+  description):
+  - the provider has no signal of an unreachable driver but the port's
+    own results, so a driver that stops answering ends at `Degraded`;
+  - `kademlia-integration.md` §16's three behaviour-dial totals are on
+    no surface: requested and connected are counted nowhere, denied is
+    counted and read by tests alone.
+- *Reached by no test on one host,* as the census has it: disjoint
+  paths and several seeds reducing capture; a convergence figure behind
+  real NAT, loss and latency; the AutoNAT strong class over a socket;
+  SPIKE-004's four deferred limits under the server-mode evidence. No
+  run of Kademlia between two hosts is on record in this plan.
+
 ## 23. Parallel workstreams
 
 After Stages 1-3 are stable, implementation can proceed in parallel without violating dependency direction.
