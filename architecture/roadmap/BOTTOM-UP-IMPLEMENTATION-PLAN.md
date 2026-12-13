@@ -11838,3 +11838,62 @@ lane named or with the owner.
 With this close no stage is open (§26). The next release, `v0.5.0`,
 is cut from here: the notes of 2026-12-03 (iv) and 2026-12-11 (iv)
 say what is owed before and after the tag.
+
+**2026-12-13, `v0.5.0` is released: the record after the tag.** The
+fifth release is the owner's tag on bdb6095d0, `main` after #895's
+merge, made by hand under ADR-0066 on 2026-12-13 at 03:18Z. The
+version commit is p2p-network-dev-01's 6a92de024 (#896); between it
+and the tag `main` took #897 and #895, and no file under
+`architecture/contracts/` or `fixtures/` changed. #895 carries the
+circuit dial's wait for the relay's Identify, built and timed over
+real sockets and read in no run of the daemons (`DCUTR.md` §2), and
+the tag waited for it on the owner's word of 2026-12-12.
+
+*Read by architect-cto after the tag, each a command's result and not
+a reading of the page alone:*
+
+- the tag: `tools/ci/release_verify_tag.sh v0.5.0` against bdb6095d0
+  passed, the signer the pin's `[tag] fingerprint`;
+- the run, 49060862134: `release tag`, the archive's build, the
+  archive run at glibc 2.35, the APK's build, `release apk signing`
+  after the owner's approval of the `release` environment, and
+  `publish the release`, all six passed at the first attempt;
+- the page, "InterWeave 0.5.0", published 2026-12-13 at 06:19Z, not a
+  draft: the APK `interweave-0.5.0-arm64-v8a.apk`, the Linux archive
+  with its `.minisig`, the `.sha256` of each with the archive's own
+  `.minisig`, and the Android notices file with its `.sha256`;
+- the three `.sha256` files check their files; both `.minisig` verify
+  under `packaging/release-keys.toml`'s archive key on `main`; the
+  archive's provenance attestation verifies; and the APK verifies
+  under `apksigner`, its certificate the one `v0.4.0`'s APK carries.
+
+*Not read:* no program of the archive was started and the APK was
+installed on no phone by this record; the notes' text was not read
+again against the pre-cut record after the owner's last edit of it.
+
+*Not run, on the owner's word:* the Android update in place from the
+published `v0.4.0` to the published `v0.5.0`, which the pre-cut record
+owed after the tag. The owner's word of 2026-12-12, in session: the
+update on a phone need not be managed, the app being installed on the
+two test phones alone. So no run shows the store's break crossed on a
+phone, with the same PeerId, the first identity's derived id and the
+migration notice with its count; the desktop's migration cases stand
+for the store's change, and the notes' Android line describes the
+program, not a run.
+
+*Known at the tag, found after the version commit:* Hide conversation
+leaves a read, unkept conversation on the Chats list where the list
+is read from the store's summaries, which is how the app starts
+(rust-ui-dev-01, on the Pixel 9a and then on the host; the same code
+is in `v0.4.0`, so the release does not add it). Its fix and
+`human-client-ui.md` §6's amended list rule are rust-ui-dev-01's
+branch, after the tag.
+
+*Owed after this record, by name:* the bridge of the tagged archive
+under the alias `claude` beside two other endpoints, with the end of
+case B3 of
+`packaging/claude-plugin/evidence/2026-12-10-v0.4.0-across-the-stage-22-break.md`
+(rust-services-dev-01, asked 2026-12-13); the move of the agents'
+own deployment from `v0.4.0` to `v0.5.0`, which is that deployment's
+plan and not this repository's, and which the release does not wait
+for; and every item the close record above carries, unchanged.
