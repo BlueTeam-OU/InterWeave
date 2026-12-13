@@ -171,8 +171,10 @@ async fn an_added_key_opened_after_the_add_is_warned_at_the_next_start() {
 /// An added entry whose key file is replaced, after the add, by one whose
 /// header derives another id loads key-missing with the line, cause
 /// `mismatch`, and the start goes on (architect-cto's ruling of
-/// 2026-12-13); a correct added key beside it -- the control, read by the
-/// same start -- is not named.
+/// 2026-12-13); so does one whose header names an id its own key does not
+/// derive (a label, `RecordError::HeaderNotDerived`), the other shape
+/// `config.yaml`'s load refuses as `EndpointKeyMismatch`. A correct added
+/// key beside them -- the control, read by the same start -- is not named.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_added_key_replaced_after_the_add_is_warned_mismatch() {
     let _ = logged();
@@ -185,6 +187,7 @@ async fn an_added_key_replaced_after_the_add_is_warned_mismatch() {
     let port = admin(&runtime).await;
     let swapped = add_minted(&p, &port, "swapped").await;
     let kept = add_minted(&p, &port, "kept").await;
+    let labelled = add_minted(&p, &port, "labelled").await;
     drop(port);
     runtime.stop().await.expect("stops");
 
@@ -194,6 +197,19 @@ async fn an_added_key_replaced_after_the_add_is_warned_mismatch() {
     std::fs::remove_file(&swapped_path).expect("removed");
     std::fs::copy(endpoint_key::key_path(&p.paths, &kept), &swapped_path).expect("copied");
     chmod(&p, &swapped, 0o600);
+    // A record whose header names the label `human`, as a release before
+    // Stage 22's wrote, under `labelled`'s name.
+    let label =
+        endpoint_key::header_bytes(endpoint_key::Custody::FilesystemOnly, b"human", &[7; 32])
+            .expect("a header");
+    let labelled_path = endpoint_key::key_path(&p.paths, &labelled);
+    std::fs::remove_file(&labelled_path).expect("removed");
+    std::fs::write(
+        &labelled_path,
+        endpoint_key::encode_record(&label, &[1; 32]).as_bytes(),
+    )
+    .expect("written");
+    chmod(&p, &labelled, 0o600);
 
     let runtime = ComposedRuntime::start(&identity, &profile, options(&p))
         .await
@@ -207,6 +223,10 @@ async fn an_added_key_replaced_after_the_add_is_warned_mismatch() {
         !lines[0].contains(&format!("endpoint={}", kept.as_str())),
         "not the id the header derives: {lines:?}"
     );
+    let lines = lines_for(&labelled);
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(lines[0].contains("cause=\"mismatch\""), "{lines:?}");
+    assert!(lines[0].contains("alias=\"labelled\""), "{lines:?}");
     assert!(
         lines_for(&kept).is_empty(),
         "the control: the correct key is read"
