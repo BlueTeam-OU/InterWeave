@@ -85,7 +85,7 @@ KadDriverEvent
   DriverError { class }
 ```
 
-The driver's bounded diagnostic state is not a command on this port (ADR-0009 A 2026-12-11): the runtime's status read answers it, from the Swarm task that owns the behaviour, as a Kademlia block that is absent with Kademlia off. The block is design owed by the code: it was not on the status surface when that amendment was written, and no test held it (plan §22, note of 2026-12-11 (ii)). Its fields:
+The driver's bounded diagnostic state is not a command on this port (ADR-0009 A 2026-12-11): the runtime's status read answers it, from the Swarm task that owns the behaviour, as a Kademlia block that is absent with Kademlia off. The block is built (ADR-0009 A 2026-12-13): `crates/transport/libp2p/tests/kademlia_status.rs` holds it absent with Kademlia off and present in both modes with it on, its two routing counts, and its queries and held dials in flight and then at zero (plan §22, note of 2026-12-13). Its fields:
 
 ```text
 mode
@@ -486,6 +486,13 @@ Server mode with neither strong class is `degraded` with reason `server_reachabi
 A relay-derived Kademlia address is usable only while its reservation is active and advertised by the shared address registry. Kademlia does not create relay records, discover relays through provider records, or bypass ADR-0036 authorization.
 
 SPIKE-004 validates the exact AutoNAT/relay evidence transition and relay-address usability on the pinned rust-libp2p version.
+
+As built (plan §22, note of 2026-12-13), the provider's health reads the two strong classes from `ConnectivitySummary`, which composition hands it on every edge of that summary, so evidence that lapses returns a server-mode provider to `degraded`; the mode is not touched. Two limits of that build, each narrower than the text above:
+
+- **The reason has no carrier.** `ProviderHealth` is a state with no reason field, so a server-mode provider with neither strong class reports `degraded` and `server_reachability_unverified` is shown nowhere. An operator tells this degradation from another by reading the connectivity summary beside it.
+- **"Advertised" is not read.** The relay class is the summary's count of active reservations. A reservation that is active while the address registry advertises no address for it counts as strong.
+
+The relay class is held over real sockets, gain and loss, in `crates/transport/composition/tests/kademlia_reachability.rs`. The AutoNAT class is held at unit level alone (`crates/discovery/kademlia/src/health.rs`): on one host a probe refuses loopback and private addresses as public, so no case there reaches `verified_public` over a socket.
 
 ### healthy
 

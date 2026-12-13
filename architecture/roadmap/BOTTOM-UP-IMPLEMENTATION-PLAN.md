@@ -7082,12 +7082,14 @@ is brought with. The requirements are SPIKE-003's expected evidence
   (`tests/kademlia/tests/overlay_health.rs`), 50 of 50 there and
   green in CI, unchanged since 2026-09-25; the cause is not found
   (their j169).
-- *Not implemented:* the `Snapshot` command and response (no such
-  command in `kademlia-control-api` or the driver); server mode
-  consuming AutoNAT or relay evidence
-  (`crates/discovery/kademlia/src/health.rs` caps server mode at
-  `Degraded` "before Stage 11", and nothing feeds a verdict or a
-  reservation into Kademlia's mode or health).
+- *Not implemented when the census was taken, and since changed (the
+  note of 2026-12-13):* the `Snapshot` command and response (no such
+  command in `kademlia-control-api` or the driver; it stays absent,
+  the status block answering it); server mode consuming AutoNAT or
+  relay evidence (`crates/discovery/kademlia/src/health.rs` then
+  capped server mode at `Degraded` "before Stage 11", and nothing fed
+  a verdict or a reservation into Kademlia's mode or health; it now
+  reads both strong classes).
 - *No test, and none buildable on one host today:* disjoint paths and
   several seeds reducing capture, which needs a router that lies in a
   topology where capture happens without them (SPIKE-003 found none
@@ -7103,15 +7105,15 @@ is owed; and the go for server mode to consume Stage 11's evidence,
 which changes behaviour and rests on SPIKE-004's four deferred limits.
 
 **2026-12-11 (ii), the three ruled by architect-cto.** The first and
-the third owe code, not built as this note is written and
-p2p-network-dev's to build after the `v0.5.0` cut; the second owes
-none. None moves the refusal of an implied `enabled`.
+the third owed code, not built as this note was written and
+p2p-network-dev's to build after the `v0.5.0` cut (both built since,
+the note of 2026-12-13); the second owes none. None moves the refusal of an implied `enabled`.
 
 - *`Snapshot`.* The status surface as built did not stand in: it
   carried one Kademlia value, the count of dropped record writes. The
   carrier is ruled to be the status read all the same, and the command
   is withdrawn (ADR-0009 A 2026-12-11, `kademlia-integration.md` §3):
-  the seven fields are owed as a Kademlia block of that read, absent
+  the seven fields were owed as a Kademlia block of that read, absent
   with Kademlia off, and owed before the gate is put as passable.
 - *Dial volume by query class.* No production counter is owed. The
   item is SPIKE-003's expected evidence and the spike met it (K23),
@@ -7135,6 +7137,49 @@ none. None moves the refusal of an implied `enabled`.
   discharged by it: they bound what a strong class means outside the
   measured matrix, and whether that is enough for the default is the
   owner's at the gate (ADR-0034 rule 7).
+
+**2026-12-13, the two pieces built (p2p-network-dev's j170).** Both
+pieces the note of 2026-12-11 (ii) left owed are in the code. Neither
+moves the refusal of an implied `enabled`, and neither puts the gate
+as passable: that stays the owner's.
+
+- *The Kademlia block.* The runtime's status read carries the seven
+  fields and the admin socket serves them as `admin.status`'s
+  `kademlia` member at IPC 3.1 (ADR-0009 A 2026-12-13, `LOCAL-IPC.md`
+  A 2026-12-13). Held by
+  `crates/transport/libp2p/tests/kademlia_status.rs` (the block absent
+  with Kademlia off and present in both modes with it on; the routing
+  counts; queries and held dials in flight, then zero), by the
+  composition case
+  `the_admin_status_carries_the_kademlia_block_at_three_one`
+  (`crates/transport/composition/tests/admin.rs`), and for 3.0 against
+  3.1 by `the_kademlia_block_is_served_at_three_one_only`
+  (`ipc-protocol`) and
+  `a_status_carries_the_kademlia_block_at_three_one_only`
+  (`ipc-server`). The `Snapshot` command stays absent, as ruled.
+- *Server mode and Stage 11's evidence.* `health.rs` no longer caps
+  server mode. It reads the two strong classes from
+  `ConnectivitySummary`, `direct_inbound` verified public or one
+  active reservation, which composition hands the provider on every
+  edge of the summary, so a lapse returns the provider to `Degraded`.
+  The mode is not touched. Held over real sockets for the relay
+  class, gain and loss, by
+  `a_relay_reservation_makes_a_server_mode_kademlia_healthy_and_its_loss_degraded`,
+  with
+  `without_evidence_a_server_mode_kademlia_stays_degraded_where_a_client_is_healthy`
+  beside it (`crates/transport/composition/tests/kademlia_reachability.rs`).
+- *Limits carried by name.*
+  - §14's reason `server_reachability_unverified` has no carrier:
+    `ProviderHealth` has no reason field, so the state is `Degraded`
+    and no reason is shown.
+  - An active relay reservation with no advertised address counts as
+    strong: the summary counts active reservations, and §14's
+    "advertised" is not read.
+  - The AutoNAT strong class is held at unit level alone
+    (`health.rs`): one host refuses loopback and private addresses as
+    public, so no case reaches `verified_public` over a socket.
+  - SPIKE-004's four deferred limits stand as the note of 2026-12-11
+    (ii) left them.
 
 ## 23. Parallel workstreams
 
