@@ -774,9 +774,6 @@ fn back_from_a_leave_failed_try_again_goes_to_the_channels_row() {
 
 // --- item 24, channel rows that go -------------------------------------
 
-/// A channel the conversation of which is open and left (its Leave done),
-/// with nothing unread or kept, in the root's windowed mode, where the
-/// open conversation keeps its row until it is closed.
 /// The store's summaries of `peers`' read conversations, the later peer
 /// the newer.
 fn direct_summaries(peers: &[TransportIdentity]) -> Vec<StoredSummary> {
@@ -800,6 +797,10 @@ fn direct_summaries(peers: &[TransportIdentity]) -> Vec<StoredSummary> {
         .collect()
 }
 
+/// A model with channel `name` and `others` read direct conversations,
+/// for a channel whose conversation is open and left (its Leave done)
+/// with nothing unread or kept, in the root's windowed mode, where the
+/// open conversation keeps its row until it is closed.
 fn windowed_with_channel(name: &str, others: usize) -> (UiModel, Vec<TransportIdentity>) {
     let mut model = UiModel::new();
     let peers: Vec<_> = (0..others).map(|_| peer()).collect();
