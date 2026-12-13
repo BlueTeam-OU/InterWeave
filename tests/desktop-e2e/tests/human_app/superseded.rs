@@ -429,56 +429,61 @@ struct App {
 }
 
 impl App {
-    async fn on(world: &World) -> Self {
-        let hold = Hold::default();
-        let store_dir = tempfile::tempdir().expect("a store directory");
-        let store = HumanStore::open(
-            &store_dir.path().join("state/human.sqlite"),
-            &interweave_test_support::endpoint_keys::endpoint_id("human"),
-            StoreOptions::default(),
-        )
-        .expect("a store");
-        let client = TransportClient::new(
-            world.a.binding(),
-            Holding {
-                inner: world.a.binding(),
-                hold: hold.clone(),
-            },
-            store,
-            ClientConfig {
-                client_kind: "human-client".to_owned(),
-                endpoints: vec![human()],
-                channels: Vec::new(),
-                max_payload_bytes: MAX_PAYLOAD_BYTES,
-            },
-            Box::new(wall_ms),
-            0,
-        )
-        .expect("an empty store's pending rows")
-        // As the window composes it: the first identity seeded on each
-        // trust connection.
-        .seeding(FirstSeed::new(human()));
-        let mut facade = FacadeSide::new(client, wall_ms);
-        let person = Scripted::default();
-        let mut model = ModelSide::new(person.clone(), Nothing);
-        model.apply(Update::Started(Box::new(
-            facade.start().expect("an empty store's start"),
-        )));
-        let mut app = Self {
-            model,
-            facade,
-            person,
-            hold,
-            commands: Vec::new(),
-            start: Instant::now(),
-            _store: store_dir,
-        };
-        app.act(PeersInput::Opened).await;
-        assert!(
-            app.seen().peers.list().is_some(),
-            "the control: the page read the daemon's list"
-        );
-        app
+    /// Boxed here, once, for every caller: `App` holds both root halves by
+    /// value, so the future building one sits on clippy's `large_futures`
+    /// line and crosses it whenever either half gains a field.
+    fn on(world: &World) -> std::pin::Pin<Box<impl Future<Output = Self> + '_>> {
+        Box::pin(async move {
+            let hold = Hold::default();
+            let store_dir = tempfile::tempdir().expect("a store directory");
+            let store = HumanStore::open(
+                &store_dir.path().join("state/human.sqlite"),
+                &interweave_test_support::endpoint_keys::endpoint_id("human"),
+                StoreOptions::default(),
+            )
+            .expect("a store");
+            let client = TransportClient::new(
+                world.a.binding(),
+                Holding {
+                    inner: world.a.binding(),
+                    hold: hold.clone(),
+                },
+                store,
+                ClientConfig {
+                    client_kind: "human-client".to_owned(),
+                    endpoints: vec![human()],
+                    channels: Vec::new(),
+                    max_payload_bytes: MAX_PAYLOAD_BYTES,
+                },
+                Box::new(wall_ms),
+                0,
+            )
+            .expect("an empty store's pending rows")
+            // As the window composes it: the first identity seeded on each
+            // trust connection.
+            .seeding(FirstSeed::new(human()));
+            let mut facade = FacadeSide::new(client, wall_ms);
+            let person = Scripted::default();
+            let mut model = ModelSide::new(person.clone(), Nothing);
+            model.apply(Update::Started(Box::new(
+                facade.start().expect("an empty store's start"),
+            )));
+            let mut app = Self {
+                model,
+                facade,
+                person,
+                hold,
+                commands: Vec::new(),
+                start: Instant::now(),
+                _store: store_dir,
+            };
+            app.act(PeersInput::Opened).await;
+            assert!(
+                app.seen().peers.list().is_some(),
+                "the control: the page read the daemon's list"
+            );
+            app
+        })
     }
 
     fn seen(&self) -> Seen {

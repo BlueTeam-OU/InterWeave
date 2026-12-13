@@ -8,6 +8,7 @@ use std::collections::{HashSet, VecDeque};
 
 use interweave_human_chat_protocol::is_allowed_link_scheme;
 use interweave_human_client_api::{ClientEvent, SessionState};
+use interweave_human_store::RowId;
 use interweave_human_transport_client::AddOutcome;
 use interweave_human_ui_model::{
     AddDone, AddEnding, AddForm, AddIntent, AddValues, ChannelAct, ConnectGate, ConversationKey,
@@ -321,6 +322,7 @@ struct Behind {
     in_flight: HashSet<InFlight>,
     hidden_unread: usize,
     hidden_other: usize,
+    set_aside: Vec<(ConversationKey, RowId)>,
     kept: usize,
     reads_owed: bool,
 }
@@ -332,6 +334,7 @@ impl Behind {
             in_flight: HashSet::new(),
             hidden_unread: 0,
             hidden_other: 0,
+            set_aside: Vec::new(),
             kept: 0,
             reads_owed: false,
         }
@@ -438,6 +441,14 @@ pub struct ModelSide<S: Surface, O: Opener> {
     problems_dropped: u64,
     hidden_unread: usize,
     hidden_other: usize,
+    /// The unread cards this session's pages set aside as corrupt, each
+    /// taken out of its conversation's unread count and counted among the
+    /// rows not shown, until the session ends: the store still counts them
+    /// as cards, so every listing of the counts has them applied again
+    /// ([`Self::reapply_set_aside`]). At most
+    /// [`crate::facade::TOLD_SET_ASIDE_CAP`], which the facade's own memory
+    /// keeps and this checks again.
+    set_aside: Vec<(ConversationKey, RowId)>,
     kept: usize,
     /// The trust and address lists are to be read: a session became
     /// ready with either unread, which is the start for a runtime that is
@@ -530,6 +541,7 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
             problems_dropped: 0,
             hidden_unread: 0,
             hidden_other: 0,
+            set_aside: Vec::new(),
             kept: 0,
             reads_owed: false,
             identity: None,
@@ -1534,6 +1546,7 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
             in_flight,
             hidden_unread,
             hidden_other,
+            set_aside,
             kept,
             reads_owed,
         } = behind;
@@ -1541,6 +1554,7 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
         std::mem::swap(&mut self.in_flight, in_flight);
         std::mem::swap(&mut self.hidden_unread, hidden_unread);
         std::mem::swap(&mut self.hidden_other, hidden_other);
+        std::mem::swap(&mut self.set_aside, set_aside);
         std::mem::swap(&mut self.kept, kept);
         std::mem::swap(&mut self.reads_owed, reads_owed);
     }
@@ -1964,11 +1978,14 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
         self.problems_dropped
     }
 
-    /// How many stored rows the last listings could not decode for
-    /// display: held in the store, never shown. The root says so.
+    /// How many stored rows are held in the store and never shown: those
+    /// the last listings could not decode for display, and the unread cards
+    /// a page set aside as corrupt this process
+    /// (`a_card_set_aside_moves_once_out_of_the_count_and_into_the_hidden_rows`,
+    /// `tests/window.rs`). The root says so.
     #[must_use]
     pub const fn hidden_rows(&self) -> usize {
-        self.hidden_unread + self.hidden_other
+        self.hidden_unread + self.hidden_other + self.set_aside.len()
     }
 
     /// How many kept rows of a kind this build shows the store held at
@@ -1987,6 +2004,7 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
             counted_through,
             undecodable_unread,
             undecodable_other,
+            set_aside,
             kept,
             contacts,
             identity,
@@ -2008,6 +2026,11 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
         self.model.channels_refused(channels.refused);
         self.hidden_unread = undecodable_unread;
         self.hidden_other = undecodable_other;
+        // What the facade holds as set aside is the session's, however
+        // many models were made over it.
+        self.set_aside = set_aside;
+        self.set_aside.truncate(crate::facade::TOLD_SET_ASIDE_CAP);
+        self.reapply_set_aside();
         self.kept = kept;
         self.model.contacts_directory(contacts.map_err(|_| ()));
         if let Some(identity) = identity {
@@ -2038,6 +2061,18 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
     /// The surface, to drive the platform's half of it (window focus).
     pub const fn surface_mut(&mut self) -> &mut S {
         &mut self.surface
+    }
+
+    /// Take the session's set-aside cards off the counts again: a start or
+    /// a relist has just replaced the counts with the store's, which holds
+    /// each of them as a card, and `hidden_unread` with the store's
+    /// undecodable rows. A conversation not listed has no count to lower
+    /// ([`UiModel::card_set_aside`]); the row is counted among the rows not
+    /// shown through [`Self::hidden_rows`] either way.
+    fn reapply_set_aside(&mut self) {
+        for (conversation, row) in &self.set_aside {
+            self.model.card_set_aside(conversation, *row);
+        }
     }
 
     /// Apply what the facade side did.
@@ -2106,12 +2141,20 @@ impl<S: Surface, O: Opener> ModelSide<S, O> {
                 kept,
             } => {
                 self.model.summaries_listed(summaries, counted_through);
+                self.reapply_set_aside();
                 // A relist counts the unread rows it cannot show: their
                 // count is replaced, the start's count of the others stands.
                 self.hidden_unread = undecodable;
                 self.kept = kept;
             }
             Update::UnreadNotListed(why) => self.problem(Problem::UnreadNotListed(why)),
+            Update::CardSetAside { conversation, row } => {
+                let held = self.set_aside.iter().any(|(_, r)| *r == row);
+                if !held && self.set_aside.len() < crate::facade::TOLD_SET_ASIDE_CAP {
+                    self.model.card_set_aside(&conversation, row);
+                    self.set_aside.push((conversation, row));
+                }
+            }
             Update::Received(received) => self.model.received(received),
             // Committed by the drain: new to the counts unless they hold
             // it already.
@@ -2887,8 +2930,6 @@ mod tests {
     use super::*;
     use interweave_test_support::endpoint_keys::endpoint_id;
 
-    use interweave_human_store::RowId;
-
     struct Nothing;
 
     impl Surface for Nothing {
@@ -3279,6 +3320,7 @@ mod tests {
             counted_through: None,
             undecodable_unread,
             undecodable_other,
+            set_aside: Vec::new(),
             kept: 0,
             contacts: Ok(Vec::new()),
             identity: None,
@@ -3432,6 +3474,71 @@ mod tests {
         assert_eq!(side.hidden_rows(), 5, "replaced, not added");
     }
 
+    /// A card set aside is moved once and the move survives a relist, which
+    /// counts it as a card again: the conversation's count is the store's
+    /// less the moved rows, the rows not shown the store's and the moved
+    /// ones. The move announces nothing, a card above the mark the counts
+    /// were read at takes nothing off them, and past the cap a new row is
+    /// not moved. Mutations: the re-apply after a relist removed -- the
+    /// count returns; the held-row check removed -- a row is moved twice;
+    /// the mark ignored -- the card above it lowers the count; the cap
+    /// check removed -- the rows grow past it.
+    #[test]
+    fn a_set_aside_card_is_moved_once_and_a_relist_keeps_the_move() {
+        let listing = |unread, mark| Update::SummariesListed {
+            summaries: vec![interweave_human_ui_model::StoredSummary {
+                conversation: general(),
+                unread,
+                kept: 0,
+                newest: Some(interweave_human_ui_model::NewestRow::message(
+                    interweave_human_ui_model::Table::Unread,
+                    RowId::from_stored(9),
+                    5,
+                    "hello",
+                )),
+            }],
+            counted_through: Some(RowId::from_stored(mark)),
+            undecodable: 0,
+            kept: 0,
+        };
+        let count = |side: &ModelSide<Nothing, Nothing>| {
+            side.model()
+                .conversations()
+                .into_iter()
+                .find(|c| c.key == general())
+                .map(|c| c.unread)
+        };
+        let moves = |row| Update::CardSetAside {
+            conversation: general(),
+            row: RowId::from_stored(row),
+        };
+        let mut side = ModelSide::new(Nothing, Nothing);
+        side.apply(started(0, 0));
+        side.apply(listing(3, 9));
+        side.apply(moves(1));
+        side.apply(moves(1));
+        assert_eq!(count(&side), Some(2), "moved once");
+        assert_eq!(side.hidden_rows(), 1);
+        assert!(side.take_problems().is_empty(), "announces nothing");
+        side.apply(listing(3, 9));
+        assert_eq!(count(&side), Some(2), "the relist kept the move");
+        assert_eq!(side.hidden_rows(), 1);
+        // A damaged card committed after the counts were read was never in
+        // them: it is a row not shown, and the count stands.
+        side.apply(moves(50));
+        assert_eq!(count(&side), Some(2), "above the mark: nothing to move");
+        assert_eq!(side.hidden_rows(), 2);
+        // A relist read after it counts it, as a card: moved off again.
+        side.apply(listing(4, 50));
+        assert_eq!(count(&side), Some(2), "the relist that counts it moves it");
+
+        let cap = i64::try_from(crate::facade::TOLD_SET_ASIDE_CAP).unwrap();
+        for row in 2..=cap + 5 {
+            side.apply(moves(row));
+        }
+        assert_eq!(side.hidden_rows(), crate::facade::TOLD_SET_ASIDE_CAP);
+    }
+
     /// The kept count is the start's, then each relist's, replaced.
     /// Mutation: the relist's count not applied.
     #[test]
@@ -3443,6 +3550,7 @@ mod tests {
             counted_through: None,
             undecodable_unread: 0,
             undecodable_other: 0,
+            set_aside: Vec::new(),
             kept: 3,
             contacts: Ok(Vec::new()),
             identity: None,

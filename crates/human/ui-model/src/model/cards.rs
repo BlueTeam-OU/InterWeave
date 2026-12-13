@@ -3680,6 +3680,20 @@ mod tests {
             "nothing awaited any more"
         );
 
+        // A refused Undo of Delete contact: F16, the title of the page
+        // shown, not the list's first row.
+        model.contact_changed("c5".to_owned(), ContactChange::Deleted, 5);
+        let undo = model
+            .undo(model.snackbar().expect("up").id)
+            .expect("raised");
+        model.intent_refused(&undo);
+        assert_eq!(model.take_released().contacts, vec![5]);
+        assert_eq!(
+            model.outcome().and_then(|o| o.focus.clone()),
+            Some(FocusTarget::CardsTitle),
+            "mutation: the refusal path sending it to Contacts"
+        );
+
         // Closed with no Undo: let go, focus on the list if it held it.
         model.contact_changed("c3".to_owned(), ContactChange::Deleted, 3);
         let id = model.snackbar().expect("up").id;

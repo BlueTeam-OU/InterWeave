@@ -12,7 +12,10 @@
 # The test-only features, held as one set (FEATURES below):
 #
 #   test-hooks  declared in a crate's manifest, turned on by a self
-#               dev-dependency or a test crate;
+#               dev-dependency or a test crate, and by the debug app
+#               builds: the desktop's own `test-hooks` and the debug
+#               APK's `dev-stand-ins` (android-platform) turn on
+#               app-core's;
 #   ui-trace    ui-slint's window trace for an end-to-end driver, turned
 #               on by a test crate and by an app's own `ui-trace`, which
 #               only a debug or end-to-end build asks for.

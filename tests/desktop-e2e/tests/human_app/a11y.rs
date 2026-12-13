@@ -21,6 +21,7 @@ use atspi::proxy::action::ActionProxy;
 use atspi::proxy::component::ComponentProxy;
 use atspi::proxy::text::TextProxy;
 use atspi::{CoordType, State};
+use futures_util::future::{LocalBoxFuture, join, join_all, join5};
 
 use crate::common::PATIENCE;
 
@@ -60,6 +61,9 @@ fn bus_error(e: zbus::fdo::Error) -> zbus::Error {
         other => other.into(),
     }
 }
+
+/// A control [`Window::until_all`] waits for: what it is called in a failure, and the test for it.
+pub(crate) type Wanted<'a> = (&'a str, &'a dyn Fn(&Element) -> bool);
 
 /// One element of the tree, as read at one moment.
 #[derive(Debug, Clone)]
@@ -231,6 +235,23 @@ pub(crate) struct Announcements {
 }
 
 impl Announcements {
+    /// What `message` tells a screen reader to say, when it is this
+    /// client's and says something. The app speaks through two live
+    /// regions and empties the one it is not using each time it speaks
+    /// (`announce_in` in ui-slint), and that empty text is raised as an
+    /// announcement too, which a listener can hear without the text beside
+    /// it (#898's CI heard `[""]` alone, its listener started just after
+    /// the app's start). A screen reader says nothing for it, so neither
+    /// does this.
+    fn said(&self, message: &zbus::Message) -> Option<String> {
+        let header = message.header();
+        if header.sender().map(zbus::names::UniqueName::as_str) != Some(self.from.as_str()) {
+            return None;
+        }
+        let (_, _, _, said, _) = message.body().deserialize::<Event>().ok()?;
+        String::try_from(said).ok().filter(|said| !said.is_empty())
+    }
+
     /// Wait until `text` is announced, and return everything heard so far.
     pub(crate) async fn until(&mut self, text: &str, log: impl Fn() -> String) -> Vec<String> {
         use futures_util::StreamExt as _;
@@ -244,13 +265,7 @@ impl Announcements {
                     log()
                 );
             };
-            let header = message.header();
-            if header.sender().map(zbus::names::UniqueName::as_str) != Some(self.from.as_str()) {
-                continue;
-            }
-            if let Ok((_, _, _, said, _)) = message.body().deserialize::<Event>()
-                && let Ok(said) = String::try_from(said)
-            {
+            if let Some(said) = self.said(&message) {
                 self.heard.push(said);
             }
         }
@@ -266,13 +281,7 @@ impl Announcements {
         while let Ok(Some(Ok(message))) =
             tokio::time::timeout_at(deadline, self.stream.next()).await
         {
-            let header = message.header();
-            if header.sender().map(zbus::names::UniqueName::as_str) != Some(self.from.as_str()) {
-                continue;
-            }
-            if let Ok((_, _, _, said, _)) = message.body().deserialize::<Event>()
-                && let Ok(said) = String::try_from(said)
-            {
+            if let Some(said) = self.said(&message) {
                 self.heard.push(said);
             }
         }
@@ -307,40 +316,95 @@ impl Window<'_> {
         }
     }
 
-    /// Every element under the application, depth first. An element that
-    /// goes away while it is read is left out: the tree is live.
+    /// Every element under the application, depth first (pre-order). An
+    /// element that goes away while it is read is left out, and its
+    /// subtree with it: the tree is live.
+    ///
+    /// The D-Bus calls run concurrently: one element's properties
+    /// together, and sibling subtrees together. A read is the cost of every
+    /// wait and check in a case, and on a loaded host the sequential walk
+    /// took about 120 ms per element, seconds for a window, which a timed
+    /// control (the snackbar, up for 6 s) has to fit within. The order
+    /// does not depend on which call answers first: each subtree is
+    /// collected in child order and the subtrees are concatenated in it.
     pub(crate) async fn read(&self) -> Vec<Element> {
-        let mut out = Vec::new();
-        let mut stack = vec![self.app.clone()];
-        while let Some(at) = stack.pop() {
+        self.subtree(self.app.clone()).await
+    }
+
+    fn subtree(&self, at: ObjectRefOwned) -> LocalBoxFuture<'_, Vec<Element>> {
+        Box::pin(async move {
             let Ok(node) = at.as_accessible_proxy(&self.bus.conn).await else {
-                continue;
+                return Vec::new();
             };
-            let Some(children) = answered(node.get_children().await, "GetChildren") else {
-                continue;
+            let (children, element) =
+                join(node.get_children(), self.element(&node, at.clone())).await;
+            let Some(children) = answered(children, "GetChildren") else {
+                return Vec::new();
             };
-            if let Some(element) = self.element(&node, at.clone()).await {
-                out.push(element);
-            }
-            stack.extend(children.into_iter().rev());
-        }
-        out
+            let below = join_all(children.into_iter().map(|child| self.subtree(child)));
+            element
+                .into_iter()
+                .chain(below.await.into_iter().flatten())
+                .collect()
+        })
     }
 
     async fn element(&self, node: &AccessibleProxy<'_>, at: ObjectRefOwned) -> Option<Element> {
-        let actions = self.actions_at(&at).await;
+        let (role, name, description, attributes, actions) = join5(
+            node.get_role(),
+            node.name(),
+            node.description(),
+            node.get_attributes(),
+            self.actions_at(&at),
+        )
+        .await;
         Some(Element {
             // The role's name as a screen reader computes it: the adapter
             // answers GetRole and not GetRoleName.
-            role: answered(node.get_role().await, "GetRole")?
-                .name()
-                .to_owned(),
-            name: answered(node.name().await, "Name")?,
-            description: answered(node.description().await, "Description").unwrap_or_default(),
-            attributes: answered(node.get_attributes().await, "GetAttributes").unwrap_or_default(),
+            role: answered(role, "GetRole")?.name().to_owned(),
+            name: answered(name, "Name")?,
+            description: answered(description, "Description").unwrap_or_default(),
+            attributes: answered(attributes, "GetAttributes").unwrap_or_default(),
             actions,
             at,
         })
+    }
+
+    /// Wait until one read holds, for each of `wanted`, an element its
+    /// predicate accepts, and return them in that order. For controls that
+    /// are up for a few seconds: a second read for the second control would
+    /// find the first one gone.
+    pub(crate) async fn until_all(
+        &self,
+        wanted: &[Wanted<'_>],
+        log: impl Fn() -> String,
+    ) -> Vec<Element> {
+        let deadline = tokio::time::Instant::now() + PATIENCE;
+        loop {
+            let tree = self.read().await;
+            let found: Vec<Option<Element>> = wanted
+                .iter()
+                .map(|(_, f)| tree.iter().find(|e| f(e)).cloned())
+                .collect();
+            if found.iter().all(Option::is_some) {
+                return found.into_iter().flatten().collect();
+            }
+            // Only what this read lacked: the rest it showed.
+            let missing: Vec<&str> = wanted
+                .iter()
+                .zip(&found)
+                .filter(|(_, e)| e.is_none())
+                .map(|((n, _), _)| *n)
+                .collect();
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "never in one read of the tree: {}\n{}\n{}",
+                missing.join(" and "),
+                describe(&tree),
+                log()
+            );
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
     }
 
     /// Wait until the tree holds an element `found` accepts, and return it.

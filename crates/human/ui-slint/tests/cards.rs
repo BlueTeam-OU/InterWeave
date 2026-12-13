@@ -1801,32 +1801,50 @@ fn closing_without_saving_after_a_pick_opens_no_share_sheet() {
     assert!(!view.window().get_share_open(), "no share sheet over it");
 }
 
-/// #463 F3: Escape and Back do the same on the card pages (design
-/// section 4): with Delete contact's confirmation showing, Escape cancels
-/// it and the contact's page stays, as Back does. Mutation: Escape closing
-/// the page whatever is open over it.
+/// #463 F3 on a contact's overflow (contact-cards design sections 4 and
+/// 6.3, identities section 11's keys): Escape, Back and a press outside
+/// close its menu with nothing chosen, the contact's page stays, and focus
+/// goes back to the overflow button. Mutations: Back closing the page
+/// under the open menu; Escape leaving focus in the closed menu; the
+/// scrim's press not closing it.
 #[test]
-fn escape_on_a_contacts_delete_confirmation_cancels_it() {
+fn a_contacts_overflow_menu_closes_on_escape_back_and_a_press_outside() {
     let mut view = view();
     let mut model = UiModel::new();
     model.contacts_listed(vec![contact("c1", "Ada", P)]);
     view.render(&model);
     open_contact(&mut view, &mut model, "Ada");
-    press(&view, text(UiText::DeleteContact));
-    settle();
-    assert!(
-        view.window().get_contact_confirming_delete(),
-        "control: asked"
-    );
-    key(&view, slint::platform::Key::Escape);
-    let _ = intents(&mut view, &mut model);
-    settle();
-    assert!(!view.window().get_contact_confirming_delete(), "cancelled");
-    assert_eq!(
-        view.window().get_cards_page(),
-        interweave_human_ui_slint::CardsPage::Contact,
-        "the contact's page stays"
-    );
+    for how in ["escape", "back", "a press outside"] {
+        press(&view, text(UiText::ContactOptions));
+        settle();
+        assert!(
+            view.window().get_contact_menu_open(),
+            "{how}: control: open"
+        );
+        assert_eq!(focus(&view), "contact-delete", "{how}: its first item");
+        match how {
+            "escape" => key(&view, slint::platform::Key::Escape),
+            "back" => assert!(view.window().invoke_handle_back()),
+            // Beside the menu, over the page: the scrim takes it.
+            _ => tap_at(&view, (4.0, 200.0)),
+        }
+        assert!(
+            intents(&mut view, &mut model).is_empty(),
+            "{how}: nothing done"
+        );
+        settle();
+        assert!(!view.window().get_contact_menu_open(), "{how}: closed");
+        assert!(
+            !shows(&view, text(UiText::DeleteContact)),
+            "{how}: its item gone"
+        );
+        assert_eq!(
+            view.window().get_cards_page(),
+            interweave_human_ui_slint::CardsPage::Contact,
+            "{how}: the contact's page stays"
+        );
+        assert_eq!(focus(&view), "contact-options", "{how}: on its button");
+    }
 }
 
 /// #463 F2: the no-reach notice's Peers action asks too, and Continue
@@ -2133,49 +2151,199 @@ fn the_own_card_refuses_an_empty_name_in_place_and_saves_a_valid_one() {
     );
 }
 
-/// Delete contact asks first, with focus on Cancel, deletes only on its
-/// confirmation, and the page goes back to the list.
-/// Mutation: the delete sent on the first press.
+/// Contact-cards design section 6.3: Delete contact is the contact
+/// page's app-bar overflow, and acts at once with Undo. The page itself
+/// holds no Delete contact; the overflow button comes right after the
+/// title in Tab order (the app bar before the page, identities section
+/// 11's "as cards section 6.3") and is a 48 px target on a narrow window;
+/// its menu holds Delete contact, 48 px tall, which raises the delete
+/// with no confirmation and closes the page to the list. As the facade
+/// answers -- the change, then the list read without the contact -- the
+/// snackbar says `ConfirmContactDeleted` with its Undo and focus is on
+/// the list's first row; Undo raises the contact's Undo, and once the
+/// facade has read the list back and answered the restore, focus is on
+/// the restored contact's row. Mutations: Delete contact drawn back in
+/// the page; the menu's Delete asking first; the overflow declared after
+/// the page.
 #[test]
-fn delete_contact_asks_first_and_deletes_only_on_its_confirmation() {
+fn delete_contact_is_in_the_overflow_and_deletes_at_once_with_undo() {
+    use interweave_human_ui_model::ContactChange;
     let mut view = view();
+    view.window()
+        .window()
+        .set_size(slint::PhysicalSize::new(360, 720));
     let mut model = UiModel::new();
-    model.contacts_listed(vec![contact("c1", "Ada", P)]);
+    let ada = contact("c1", "Ada", P);
+    let bob = contact("c2", "Bob", Q);
+    model.contacts_listed(vec![ada.clone(), bob.clone()]);
     view.render(&model);
     open_contact(&mut view, &mut model, "Ada");
-    press(&view, text(UiText::DeleteContact));
-    assert!(intents(&mut view, &mut model).is_empty(), "asked, not done");
-    let confirm = fill(
-        text(UiText::ContactDeleteConfirm),
-        &[("name", &isolated("Ada"))],
+    assert!(
+        !shows(&view, text(UiText::DeleteContact)),
+        "no Delete contact in the page"
     );
-    assert!(shows(&view, &confirm));
+    let window = view.window();
+    window.set_focus_target("close-cards".into());
+    window.set_focus_seq(window.get_focus_seq() + 1);
     settle();
-    assert_eq!(view.window().get_focus_id(), "contact-delete-cancel");
-    press(&view, text(UiText::Cancel));
-    assert!(intents(&mut view, &mut model).is_empty());
-    settle();
+    assert_eq!(focus(&view), "close-cards", "control: from the back arrow");
     assert_eq!(
-        view.window().get_focus_id(),
-        "contact-delete",
-        "focus back on Delete"
+        tab_stops(&view, 2),
+        ["cards-title", "contact-options"],
+        "the app bar, its overflow last, before the page"
+    );
+    let button = labelled(&view, text(UiText::ContactOptions));
+    assert_eq!(button.len(), 1, "one overflow button");
+    let size = button[0].size();
+    assert!(size.width >= 48.0 && size.height >= 48.0, "{size:?}");
+
+    press(&view, text(UiText::ContactOptions));
+    settle();
+    assert!(
+        intents(&mut view, &mut model).is_empty(),
+        "opening does nothing"
+    );
+    assert_eq!(focus(&view), "contact-delete", "focus on its item");
+    let item = labelled(&view, text(UiText::DeleteContact));
+    assert_eq!(item.len(), 1, "the menu's Delete contact");
+    let (at, size) = (item[0].absolute_position(), item[0].size());
+    assert!(size.height >= 48.0, "{size:?}");
+    assert!(
+        at.x >= 0.0 && at.x + size.width <= 360.0,
+        "the menu in the window: {at:?} {size:?}"
     );
 
-    press(&view, text(UiText::DeleteContact));
-    let _ = intents(&mut view, &mut model);
-    let buttons = labelled(&view, text(UiText::DeleteContact));
-    assert_eq!(buttons.len(), 1, "the confirmation's own Delete");
-    buttons[0].invoke_accessible_default_action();
+    item[0].invoke_accessible_default_action();
+    slint::platform::update_timers_and_animations();
     assert_eq!(
         intents(&mut view, &mut model),
         vec![Intent::DeleteContact {
             contact_id: "c1".to_owned()
+        }],
+        "deleted at once, nothing asked"
+    );
+    assert!(!view.window().get_contact_menu_open(), "the menu closed");
+    assert_eq!(
+        view.window().get_cards_page(),
+        interweave_human_ui_slint::CardsPage::Contacts,
+        "the page closed to the list"
+    );
+
+    // As the facade answers a delete: the change, then the list.
+    model.contact_changed("c1".to_owned(), ContactChange::Deleted, 1);
+    model.contacts_listed(vec![bob.clone()]);
+    let _ = intents(&mut view, &mut model);
+    settle();
+    assert!(shows(&view, text(UiText::ConfirmContactDeleted)));
+    assert!(shows(&view, text(UiText::Undo)), "with its Undo");
+    assert_eq!(focus(&view), "contact:0", "the list's first row, Bob's");
+
+    press(&view, text(UiText::Undo));
+    assert_eq!(
+        intents(&mut view, &mut model),
+        vec![Intent::UndoContact {
+            contact_id: "c1".to_owned(),
+            change: ContactChange::Deleted,
+            hold: 1,
         }]
     );
+    // As the facade answers the Undo: the list read back, then the
+    // restore.
+    model.contacts_listed(vec![ada, bob]);
+    model.contact_restored("c1", ContactChange::Deleted);
+    let _ = intents(&mut view, &mut model);
+    settle();
+    assert!(!shows(&view, text(UiText::ConfirmContactDeleted)), "closed");
+    assert_eq!(focus(&view), "contact:0", "Ada's row, back first");
+}
+
+/// Delete contact, then its Undo pressed with another contact's page shown
+/// (contact-cards section 9, "Undo of Delete contact"): the page does not
+/// change and focus goes to its title.
+#[test]
+fn undo_of_delete_contact_on_another_contacts_page_focuses_that_pages_title() {
+    use interweave_human_ui_model::ContactChange;
+    let mut view = view();
+    let mut model = UiModel::new();
+    let ada = contact("c1", "Ada", P);
+    let bob = contact("c2", "Bob", Q);
+    model.contacts_listed(vec![ada.clone(), bob.clone()]);
+    view.render(&model);
+    open_contact(&mut view, &mut model, "Ada");
+    press(&view, text(UiText::ContactOptions));
+    settle();
+    labelled(&view, text(UiText::DeleteContact))[0].invoke_accessible_default_action();
+    slint::platform::update_timers_and_animations();
+    let _ = intents(&mut view, &mut model);
+    model.contact_changed("c1".to_owned(), ContactChange::Deleted, 1);
+    model.contacts_listed(vec![bob.clone()]);
+    let _ = intents(&mut view, &mut model);
+    settle();
+    assert!(shows(&view, text(UiText::Undo)), "the snackbar is up");
+
+    press(&view, &spoken(&isolated("Bob")));
+    let _ = intents(&mut view, &mut model);
+    settle();
+    assert_eq!(
+        view.window().get_cards_page(),
+        interweave_human_ui_slint::CardsPage::Contact,
+        "Bob's page is shown"
+    );
+    assert!(shows(&view, text(UiText::Undo)), "the snackbar lives on it");
+    press(&view, text(UiText::Undo));
+    assert_eq!(
+        intents(&mut view, &mut model),
+        vec![Intent::UndoContact {
+            contact_id: "c1".to_owned(),
+            change: ContactChange::Deleted,
+            hold: 1,
+        }]
+    );
+    model.contacts_listed(vec![ada, bob]);
+    model.contact_restored("c1", ContactChange::Deleted);
+    let _ = intents(&mut view, &mut model);
+    settle();
+    assert_eq!(
+        view.window().get_cards_page(),
+        interweave_human_ui_slint::CardsPage::Contact,
+        "the page shown does not change"
+    );
+    assert_eq!(focus(&view), "cards-title", "the title of Bob's page");
+}
+
+/// An Undo of Delete contact the store refuses, pressed on the Contacts
+/// list: focus goes to the list's title, identities F16.
+#[test]
+fn refused_undo_of_delete_contact_focuses_the_lists_title() {
+    use interweave_human_ui_model::ContactChange;
+    let mut view = view();
+    let mut model = UiModel::new();
+    let ada = contact("c1", "Ada", P);
+    let bob = contact("c2", "Bob", Q);
+    model.contacts_listed(vec![ada, bob.clone()]);
+    view.render(&model);
+    open_contact(&mut view, &mut model, "Ada");
+    press(&view, text(UiText::ContactOptions));
+    settle();
+    labelled(&view, text(UiText::DeleteContact))[0].invoke_accessible_default_action();
+    slint::platform::update_timers_and_animations();
+    let _ = intents(&mut view, &mut model);
+    model.contact_changed("c1".to_owned(), ContactChange::Deleted, 1);
+    model.contacts_listed(vec![bob]);
+    let _ = intents(&mut view, &mut model);
+    settle();
+    press(&view, text(UiText::Undo));
+    let undo = intents(&mut view, &mut model);
+    assert_eq!(undo.len(), 1);
+    // As the facade answers a refused Undo: the intent refused.
+    model.intent_refused(&undo[0]);
+    let _ = intents(&mut view, &mut model);
+    settle();
     assert_eq!(
         view.window().get_cards_page(),
         interweave_human_ui_slint::CardsPage::Contacts
     );
+    assert_eq!(focus(&view), "cards-title", "the list's title");
 }
 
 /// Contacts with none says how one is made; every row is a control
@@ -3152,10 +3320,9 @@ fn a_deleted_contact_leaves_focus_on_the_lists_first_row() {
     view.render(&model);
     let delete = |view: &mut View, model: &mut UiModel, name: &str, id: &str| {
         open_contact(view, model, name);
+        press(view, text(UiText::ContactOptions));
+        settle();
         press(view, text(UiText::DeleteContact));
-        let _ = intents(view, model);
-        let buttons = labelled(view, text(UiText::DeleteContact));
-        buttons[0].invoke_accessible_default_action();
         assert_eq!(
             intents(view, model),
             vec![Intent::DeleteContact {

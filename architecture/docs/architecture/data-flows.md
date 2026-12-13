@@ -84,13 +84,13 @@ Directory data never grants trust and never carries app/human identity assertion
 
 ## Direct reply route
 
-Inbound at local endpoint `claude` from `RemotePeer/human` yields:
+Inbound at local endpoint `claude` from `RemotePeer/human` yields (`claude` here, and `human` and `claude` in the diagram under "Human vs Claude under one PeerId", are this node's local aliases; `human` in `RemotePeer/human` is this node's own label for the remote endpoint's id; `source_endpoint`, `destination_endpoint` and the route carry the derived EndpointId and not an alias, ADR-0067, `contracts/ENDPOINTS.md`):
 
 ```text
 reply route:
   remote_peer = RemotePeer
-  remote_endpoint = human
-  local_endpoint = claude
+  remote_endpoint = <EndpointId of RemotePeer's endpoint (this node's label: human)>
+  local_endpoint = <EndpointId of this node's claude endpoint>
   local_lease_epoch = E
 ```
 

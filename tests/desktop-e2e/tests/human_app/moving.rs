@@ -312,13 +312,26 @@ async fn remove_and_undo(other_first: bool) {
         text(UiText::ConfirmRouteRemovedTrusted),
         &[("contact", "Ada"), ("peer", &short_peer(b.as_str()))],
     ));
-    window
-        .until(
-            "the snackbar's trusted form",
-            move |e: &Element| plain(&e.name) == said,
+    // The Undo is taken from the read that shows the snackbar: a read costs
+    // seconds on a loaded host and the snackbar is up for 6 s, so a later
+    // read for the Undo may find it gone. The focus and trust checks that
+    // follow still run while the snackbar is up.
+    let [_, undo] = &window
+        .until_all(
+            &[
+                ("the snackbar's trusted form", &move |e: &Element| {
+                    plain(&e.name) == said
+                }),
+                ("the snackbar's Undo", &|e: &Element| {
+                    e.role == "button" && e.name == text(UiText::Undo)
+                }),
+            ],
             &log,
         )
-        .await;
+        .await[..]
+    else {
+        unreachable!("one element per predicate")
+    };
     until_focused(
         &window,
         "the other row's Open conversation (F14)",
@@ -328,13 +341,7 @@ async fn remove_and_undo(other_first: bool) {
     .await;
     assert_eq!(trust().await, trust_before, "trust is not touched");
 
-    press(
-        &window,
-        "the snackbar's Undo",
-        |e: &Element| e.role == "button" && e.name == text(UiText::Undo),
-        &log,
-    )
-    .await;
+    window.activate(undo, "click").await;
     until_routes(&world.a, &ada, &both, &log).await;
     until_focused(
         &window,
@@ -664,20 +671,25 @@ async fn a_move_lands_on_the_target_page_and_its_undo_restores_the_source() {
     )
     .await;
     let moved = plain(&fill(text(UiText::ConfirmRouteMoved), &[("other", "Cee")]));
-    window
-        .until(
-            "ConfirmRouteMoved",
-            move |e: &Element| plain(&e.name) == moved,
+    // The Undo comes from the read that shows the snackbar: a read costs
+    // seconds on a loaded host and the snackbar is up for 6 s.
+    let [_, undo] = &window
+        .until_all(
+            &[
+                ("ConfirmRouteMoved", &move |e: &Element| {
+                    plain(&e.name) == moved
+                }),
+                ("the snackbar's Undo", &|e: &Element| {
+                    e.role == "button" && e.name == text(UiText::Undo)
+                }),
+            ],
             &log,
         )
-        .await;
-    press(
-        &window,
-        "the snackbar's Undo",
-        |e: &Element| e.role == "button" && e.name == text(UiText::Undo),
-        &log,
-    )
-    .await;
+        .await[..]
+    else {
+        unreachable!("one element per predicate")
+    };
+    window.activate(undo, "click").await;
     let deadline = tokio::time::Instant::now() + PATIENCE;
     while all_routes(&world.a) != before {
         assert!(

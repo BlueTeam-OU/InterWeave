@@ -25,6 +25,8 @@ Support first-party desktop and Android human clients while preserving Model B e
        Human client UI       Claude bridge
 ```
 
+`human` and `claude`, here and below, are the local aliases under which a profile names its own endpoints; where another peer's UI shows them, in the directory and trust examples, they are that UI's own labels for the ids it was given. Since ADR-0067 an EndpointId is the derived name of the endpoint's own key, and that id, not the alias, is what `source_endpoint`, `destination_endpoint`, and the directory carry; a client's `--endpoint` and `default_direct_endpoint` take either (`contracts/ENDPOINTS.md`).
+
 On desktop the daemon owns the key/runtime. On Android the foreground-service-owned embedded `TransportRuntime` owns them. In both cases the human UI/domain layer does not own libp2p policy directly.
 
 ## Human-client process boundary
@@ -33,7 +35,7 @@ A human client has two conceptual authority surfaces, with platform-specific bin
 
 ### Data-plane session
 
-Desktop uses ordinary IPC v2; Android uses the equivalent in-process `LocalDataSession`:
+Desktop uses the ordinary local IPC data socket, at IPC major version 3 since ADR-0067 (`contracts/LOCAL-IPC.md`); Android uses the equivalent in-process `LocalDataSession`:
 
 - claims configured endpoint `human`;
 - receives direct messages addressed to `human` or to a default route that resolves to `human`;
@@ -80,18 +82,18 @@ The human client persists message content only under ADR-0044: pending outbound,
 
 ## Direct conversation flow
 
-Alice runs one PeerId with `human` and `claude` endpoints. Bob's human UI targets Alice's `human` endpoint (superseded in one respect by ADR-0061 decision 5, A 2026-10-21: a human identity's endpoint is not advertised, so Bob learns the label from Alice, not from the directory, and the directory examples and the suggested profile below predate that rule):
+Alice runs one PeerId with `human` and `claude` endpoints. Bob's human UI targets Alice's `human` endpoint (superseded in one respect by ADR-0061 decision 5, A 2026-10-21: a human identity's endpoint is not advertised, so Bob learns the EndpointId from Alice, not from the directory, and the directory examples below predate that rule):
 
 ```text
 Bob Human UI
   |
-  | send(peer=Alice, endpoint=human, payload)
+  | send(peer=Alice, endpoint=<EndpointId of Alice's human endpoint>, payload)
   v
 Bob daemon
   |
   | DirectMessageV2
-  | source_endpoint=human
-  | destination_endpoint=human
+  | source_endpoint=<EndpointId of Bob's human endpoint>
+  | destination_endpoint=<EndpointId of Alice's human endpoint>
   v
 Alice daemon
   |
@@ -102,7 +104,7 @@ Alice Human UI
 
 Alice's Claude bridge does not receive that message.
 
-If Bob instead targets `claude`, only Alice's active `claude` endpoint receives it.
+If Bob instead targets the EndpointId of Alice's `claude` endpoint, only that endpoint, while active, receives it.
 
 ## Peer-only direct flow
 
@@ -128,15 +130,15 @@ For an inbound direct event at Alice `human`:
 
 ```text
 source_peer = Bob
-source_endpoint = human
-destination_endpoint = human
+source_endpoint = <EndpointId of Bob's human endpoint>
+destination_endpoint = <EndpointId of Alice's human endpoint>
 ```
 
 The local reply route becomes:
 
 ```text
-source = Alice/human
-destination = Bob/human
+source = Alice / <EndpointId of Alice's human endpoint>
+destination = Bob / <EndpointId of Bob's human endpoint>
 ```
 
 If Alice's `human` IPC lease disappears, a stale local reply route fails; it never switches to `claude` or the profile default.
@@ -148,8 +150,8 @@ The human UI can ask the daemon for a trusted peer's currently advertised endpoi
 ```text
 Peer Alice
   available routes:
-    human
-    claude
+    <EndpointId>   (shown under this UI's label "human")
+    <EndpointId>   (shown under this UI's label "claude")
 ```
 
 The transport returns only EndpointIds. The UI may map them to locally configured labels/icons, but those labels are application-owned.
@@ -158,19 +160,19 @@ Directory absence or stale data is normal. The user may enter an EndpointId manu
 
 ## Trust UX
 
-Peer trust remains profile-level and distinct from endpoint routing.
+Trust is per endpoint and distinct from endpoint routing (ADR-0067 decision 6, `contracts/ENDPOINTS.md`). A peer may connect when the node's admission set holds it, the union the transport derives from the operator's list and every endpoint's own set, and each endpoint's effective set decides at its route.
 
 A human UI may show:
 
 ```text
 PeerId: 12D3...
 Trusted: yes
-Routes currently advertised: human, claude
+Routes currently advertised: 1 (this UI's label: claude)
 ```
 
 It must not render `claude` as cryptographic evidence that the remote process is Claude, nor `human` as proof that a particular person is present.
 
-Endpoint-specific inbound/outbound ACLs can narrow which trusted peers may use the human endpoint. They never bypass profile trust.
+An authored `static_subset` narrows the operator's list for its endpoint and admits nothing beyond it; an identity's own set, kept in the endpoint overlay, is an admission source of its own. An endpoint that does not trust a connected peer refuses its route with the coarse `no_route` rejection.
 
 ## Broadcast UX
 
@@ -198,11 +200,11 @@ That application protocol must remain above this project. In particular, this tr
 ## Local endpoint lifecycle
 
 1. profile daemon starts and loads endpoint configuration;
-2. human UI connects to IPC v2 and requests endpoint `human`;
+2. human UI connects to the local IPC and claims its endpoint by EndpointId in `ipc/hello`, having resolved the alias `human` from the profile's configuration;
 3. daemon validates configured/enabled endpoint and grants exclusive lease;
 4. `human` becomes locally routable and, if configured, remotely advertised;
 5. UI disconnect/restart removes lease immediately; EndpointId leases require negotiated IPC keepalive by default, so a half-open/wedged first-party client is closed and its lease released after bounded missed probes;
-6. remote directory stops listing `human` after fresh query/cache expiry;
+6. where the endpoint was advertised, the remote directory stops listing its EndpointId after fresh query/cache expiry;
 7. direct requests during downtime receive `no_route`;
 8. reconnect obtains a new lease and routing resumes without changing PeerId.
 
@@ -242,19 +244,23 @@ endpoints:
   directory:
     enabled: true
   entries:
-    - id: human
+    - key: <EndpointId of the human endpoint>.key
+      alias: human
       enabled: true
-      advertise: true
+      advertise: false
       allowed_client_kinds: [human-client]
-      inbound: { policy: inherit-profile-trust }
-      outbound: { policy: inherit-profile-trust }
-    - id: claude
+      inbound: inherit_profile_trust
+      outbound: inherit_profile_trust
+    - key: <EndpointId of the claude endpoint>.key
+      alias: claude
       enabled: true
       advertise: true
       allowed_client_kinds: [claude-channel]
-      inbound: { policy: inherit-profile-trust }
-      outbound: { policy: inherit-profile-trust }
+      inbound: inherit_profile_trust
+      outbound: inherit_profile_trust
 ```
+
+Each entry names its endpoint's key file, which `transportctl endpoint init` mints, and the EndpointId is derived from that file at load or, with the file absent or unreadable, taken from the name, the entry loading in the key-missing state; an entry written by `id` is refused (ADR-0067, `contracts/ENDPOINTS.md`). `config/examples/human-desktop.yaml` is this profile in full, and the human entry is not advertised (ADR-0061 decision 5).
 
 `allowed_client_kinds` is for configuration hygiene, not strong local authentication.
 

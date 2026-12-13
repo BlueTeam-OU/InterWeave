@@ -1901,6 +1901,35 @@ fn a_windowed_conversation_the_store_holds_unread_or_kept_rows_of_is_not_offered
     }
 }
 
+/// A card a page set aside leaves the badge, but its row is still unread
+/// in the store: Hide stays refused, the last shown message's own hide
+/// keeps the conversation listed, and a relist that re-applies the card
+/// keeps it so (review of #898 round 1, F1). Mutation: `card_set_aside`
+/// lowering the store's count -- Hide is offered and the hide takes the
+/// conversation off the list.
+#[test]
+fn a_set_aside_card_leaves_the_badge_and_still_refuses_the_hide() {
+    let q = peer();
+    let mut model = UiModel::new();
+    model.started(Vec::new(), vec![summary_of(&q, 2, 0, 2)], Some(row(9)));
+    let shown = read(&mut model, &q, 2, 2);
+    model.card_set_aside(&key(&q), row(1));
+    assert_eq!(
+        model.conversations()[0].unread,
+        0,
+        "the badge leaves it out"
+    );
+    assert!(!model.conversation_hide_offered(&key(&q)));
+    model.hide_conversation(&key(&q));
+    assert_eq!(listed(&model), [key(&q)], "refused: nothing hidden");
+    model.hide(shown);
+    assert_eq!(listed(&model), [key(&q)], "the store holds its unread row");
+    model.summaries_listed(vec![summary_of(&q, 1, 0, 2)], Some(row(9)));
+    model.card_set_aside(&key(&q), row(1));
+    assert_eq!(model.conversations()[0].unread, 0);
+    assert!(!model.conversation_hide_offered(&key(&q)));
+}
+
 /// Single-message Hide of the last shown message of a windowed
 /// conversation.
 #[test]

@@ -813,6 +813,10 @@ impl AdminPort for InProcessAdmin {
         let events_dropped = substrate.broadcast_queue_overflow_total;
         let events_refused = substrate.broadcast_ingress_refused_total;
         let relay_server = substrate.relay_server.map(relay_server_view);
+        // The driver's block as the Swarm task read it, `None` with
+        // Kademlia off; which connection is shown it is the IPC
+        // binding's to decide (3.1, `AdminStatusResult::new`).
+        let kademlia = substrate.kademlia;
         // Not held past the driver's answers: a strong sender outliving
         // them would keep a dropped runtime's driver alive.
         drop(driver);
@@ -840,6 +844,7 @@ impl AdminPort for InProcessAdmin {
             events_dropped: Some(events_dropped),
             events_refused: Some(events_refused),
             relay_server,
+            kademlia,
         })
     }
 
