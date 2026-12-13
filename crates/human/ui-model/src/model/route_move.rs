@@ -11,7 +11,7 @@
 use interweave_transport_api::{EndpointId, TransportIdentity};
 
 use super::{Intent, UiModel};
-use crate::labels::{UiText, fill, isolated, placeholder_en, short_peer};
+use crate::labels::{UiText, isolated, short_peer};
 use crate::{ContactView, Said};
 
 /// What the person did with Move's picker or confirmation, judged by
@@ -281,29 +281,17 @@ impl UiModel {
         }));
     }
 
-    /// A contact's own row's title (contact-cards section 6.1): its name,
-    /// isolated; with `ContactTitle`'s short `PeerId` of its first route in
-    /// the list's order when another contact has the same name. The
-    /// same-`PeerId` twin's route mark is not built (architect-cto's ruling
-    /// of 2026-12-08 on the Move plan's Q1), as for titles elsewhere.
+    /// A contact's own row's title: [`UiModel::contact_row_title`], the
+    /// Contacts list's rule, as one line.
     fn row_title(&self, c: &ContactView) -> String {
-        let name = isolated(&c.name);
-        let first = c.routes.iter().min_by(|a, b| {
-            (a.peer.as_str(), a.endpoint.as_str()).cmp(&(b.peer.as_str(), b.endpoint.as_str()))
-        });
-        match first {
-            Some(r) if self.cards.name_is_shared(&c.contact_id, &c.name) => fill(
-                placeholder_en::text(UiText::ContactTitle),
-                &[("name", &name), ("peer", &short_peer(r.peer.as_str()))],
-            ),
-            _ => name,
-        }
+        self.contact_row_title(c).text()
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::labels::{fill, placeholder_en};
     use crate::{Confirmation, FocusTarget, RouteView};
     use interweave_test_support::endpoint_keys::endpoint_id;
 

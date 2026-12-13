@@ -200,11 +200,20 @@ pub(crate) fn reply_target(store: &HumanStore, ask: &ReplyAsk) -> Result<bool, S
 /// One page of the open conversation as `ask` names it: its rows decoded,
 /// each table apart, its cards as proposals, and whether more remain -- at
 /// the unread room said apart, since the limit row shows only then -- with
-/// how many rows the store gave.
+/// how many rows the store gave, and the first failure of the cards it set
+/// aside, if any.
 ///
 /// # Errors
-/// The store's, when the page or a proposal's context cannot be read.
-pub(crate) fn page(store: &HumanStore, ask: PageAsk) -> Result<(PageRows, u64), StoreError> {
+/// The store's, when the page or a proposal's context cannot be read; a
+/// card whose context the store refuses as corrupt ([`StoreError::Corrupt`]:
+/// a route whose recorded key differs, or any other damaged row of its
+/// contact) is left out of the page instead, and its failure handed back
+/// for the caller to tell (`a_damaged_route_key_sets_its_proposal_aside_not_the_page`,
+/// `a_damaged_contact_row_sets_its_proposal_aside_and_is_told`).
+pub(crate) fn page(
+    store: &HumanStore,
+    ask: PageAsk,
+) -> Result<(PageRows, u64, Option<StoreError>), StoreError> {
     let mut rows = PageRows {
         ask,
         unread: Vec::new(),
@@ -213,7 +222,7 @@ pub(crate) fn page(store: &HumanStore, ask: PageAsk) -> Result<(PageRows, u64), 
         end: PageEnd::Exhausted,
     };
     let Some(conversation) = stored_conversation(&rows.ask.conversation) else {
-        return Ok((rows, 0));
+        return Ok((rows, 0, None));
     };
     let cursor = |m: PageMark| WindowCursor::at(m.received_at, m.kept, m.row);
     let window = store.conversation_window(
@@ -239,17 +248,32 @@ pub(crate) fn page(store: &HumanStore, ask: PageAsk) -> Result<(PageRows, u64), 
     };
     // A page holds the kinds this build shows, by the same steps as these
     // (`kind_of`, classified again at the start when another build made
-    // them), so no row of it is left out here.
+    // them), so no row of it is left out here but a card whose context the
+    // store refuses as corrupt (below), whose failure the page hands back.
+    let mut set_aside = None;
     for row in window.page.items {
         if row.kept_at.is_some() {
             rows.kept.extend(inbound(&row));
         } else if let Some(message) = inbound(&row) {
             rows.unread.push(message);
         } else if let Some(card) = card(&row) {
-            rows.proposals.push(crate::cards::proposal(store, card)?);
+            match crate::cards::proposal(store, card) {
+                Ok(proposal) => rows.proposals.push(proposal),
+                // A route whose recorded key differs from its card's is a
+                // damaged row (STATE.md, `contact_routes`), as is any other
+                // corrupt row of the card's contact: the one card is set
+                // aside, the rest of the page opens, and the failure is
+                // handed back to be told as unread content not listed, as
+                // an arriving card's is. Any other store failure is the
+                // page's.
+                Err(corrupt @ StoreError::Corrupt(_)) => {
+                    set_aside.get_or_insert(corrupt);
+                }
+                Err(other) => return Err(other),
+            }
         }
     }
-    Ok((rows, read))
+    Ok((rows, read, set_aside))
 }
 
 /// Every unread card, verified on its route, read by the store's kind

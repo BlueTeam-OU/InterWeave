@@ -944,6 +944,9 @@ impl ServiceHost {
     where
         B: interweave_human_transport_client::SessionBinding + Clone + Send + 'static,
     {
+        // Before the roster's sides are built, which read it.
+        #[cfg(feature = "dev-stand-ins")]
+        crate::race_hook::name_hold_file(&launch.app_data_dir);
         first_identity(&launch)?;
         let host = EmbeddedHost::start(EmbeddedLaunch {
             app_data_dir: launch.app_data_dir,
@@ -1081,6 +1084,9 @@ impl ServiceHost {
         profile: &str,
         store_cipher: Arc<dyn KeyCipher + Send + Sync>,
     ) -> Result<(), StartRefused> {
+        // Before the roster's sides are built, which read it.
+        #[cfg(feature = "dev-stand-ins")]
+        crate::race_hook::name_hold_file(app_data_dir);
         crate::first_identity::at_start(app_data_dir, profile, &*store_cipher)
             .map_err(StartRefused::FirstIdentity)?;
         let refused = |e: EmbeddedRefused| StartRefused::Runtime(e);

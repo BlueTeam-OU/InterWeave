@@ -27,7 +27,7 @@ use interweave_transport_api::{EndpointId, TransportIdentity};
 
 use super::swipe::{Confirmation, FocusTarget};
 use super::{ConversationKey, Intent, RouteLabel, UiModel};
-use crate::labels::UiText;
+use crate::labels::{UiText, fill, isolated, placeholder_en, short_peer};
 use unicode_normalization::UnicodeNormalization as _;
 
 /// A photo decoded for display, after Accept or from the person's own
@@ -481,6 +481,51 @@ pub struct ContactView {
     pub photo: Option<Photo>,
     /// Its routes.
     pub routes: Vec<RouteView>,
+}
+
+/// A contact's title on its own row and on its page
+/// ([`UiModel::contact_row_title`]), in its three parts: the template's
+/// words before the name, the name, and the mark after it. A view draws
+/// the name ellipsised and the parts around it whole, so a long name at
+/// a phone's width never cuts the mark away (contact-cards design 6.1,
+/// "Long names"; ui-slint's `tests/cards.rs`
+/// `a_long_twin_names_mark_stays_whole_at_a_phones_width`); a screen
+/// reader is given [`ContactRowTitle::text`], the whole title.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ContactRowTitle {
+    /// The template's text before the name: empty in English.
+    pub before: String,
+    /// The name, isolated.
+    pub name: String,
+    /// The template's text after the name, the mark in it: empty when
+    /// the title is the name alone.
+    pub after: String,
+}
+
+impl ContactRowTitle {
+    /// The whole title, as one line: what the row and the page's title
+    /// are labelled with.
+    #[must_use]
+    pub fn text(&self) -> String {
+        format!("{}{}{}", self.before, self.name, self.after)
+    }
+
+    /// `template` filled with `values`, split around its `{name}`, which
+    /// takes `name`. A template without `{name}` is the whole of
+    /// `before`, so the title still reads it whole.
+    fn around(template: &str, name: String, values: &[(&str, &str)]) -> Self {
+        match template.split_once("{name}") {
+            Some((before, after)) => Self {
+                before: fill(before, values),
+                name,
+                after: fill(after, values),
+            },
+            None => Self {
+                before: fill(template, values),
+                ..Self::default()
+            },
+        }
+    }
 }
 
 /// The identity in front, for its page.
@@ -1644,6 +1689,43 @@ impl UiModel {
             .find(|c| c.contact_id == contact_id)
     }
 
+    /// A contact's title on its own row -- the Contacts list, Move's
+    /// picker -- and as its contact page's title (contact-cards design 6.1
+    /// and 6.3; `human-client-ui.md` §13, A 2026-12-05): its name,
+    /// isolated, with `ContactTitle`'s short `PeerId` of its first route,
+    /// in the list's order of routes, when another contact of the identity
+    /// in front has the same name by the same-name rule, a lookalike
+    /// included. Never a mark for the routes it holds: a contact with two
+    /// routes and no same-name contact is its name alone
+    /// (`a_contacts_own_row_title_is_marked_for_a_same_name_contact_and_never_for_its_routes`).
+    /// The same-`PeerId` twin's route mark is not built (architect-cto's
+    /// ruling of 2026-12-08 on the Move plan's Q1), as for the titles
+    /// elsewhere.
+    #[must_use]
+    pub fn contact_row_title(&self, contact: &ContactView) -> ContactRowTitle {
+        let name = isolated(&contact.name);
+        let first = contact.routes.iter().min_by(|a, b| {
+            (a.peer.as_str(), a.endpoint.as_str()).cmp(&(b.peer.as_str(), b.endpoint.as_str()))
+        });
+        match first {
+            Some(r)
+                if self
+                    .cards
+                    .name_is_shared(&contact.contact_id, &contact.name) =>
+            {
+                ContactRowTitle::around(
+                    placeholder_en::text(UiText::ContactTitle),
+                    name,
+                    &[("peer", &short_peer(r.peer.as_str()))],
+                )
+            }
+            _ => ContactRowTitle {
+                name,
+                ..ContactRowTitle::default()
+            },
+        }
+    }
+
     /// The identity in front.
     #[must_use]
     pub const fn identity(&self) -> Option<&IdentityView> {
@@ -2123,6 +2205,65 @@ mod tests {
     /// The untitled form of a conversation on `p` with no contact.
     fn short_title(p: &str) -> String {
         UiModel::new().title(&direct(p, "human"))
+    }
+
+    /// Contact-cards design 6.1 and 6.3, `human-client-ui.md` §13 (A
+    /// 2026-12-05): a contact's own row and its page's title carry the
+    /// short `PeerId` of its first route in the list's order of routes
+    /// when another contact has the same name, a lookalike included, and
+    /// never a mark for holding several routes. The name is its own part,
+    /// isolated, and the mark is after it, so a view can ellipsise the
+    /// name alone. Mutations: the mark given for two routes too (the
+    /// two-route contact alone is marked); the first route taken in the
+    /// order held, not the list's (`Q` in place of `R`); the mark given
+    /// whatever the names (the controls are marked).
+    #[test]
+    fn a_contacts_own_row_title_is_marked_for_a_same_name_contact_and_never_for_its_routes() {
+        const R: &str = "12D3KooW9tHTtS3inCZiYykw4u5G4frbjVFqhkmJX12gSNCVeH3e";
+        let isolated = crate::labels::isolated;
+        let short = crate::labels::short_peer;
+        let mut model = UiModel::new();
+        // Two routes, held in an order that is not the list's: R sorts
+        // before Q.
+        let two_routes = contact_on("c1", "Ada", &[Q, R]);
+        model.contacts_listed(vec![two_routes.clone(), contact("c2", "Max", P)]);
+        let alone = model.contact_row_title(&two_routes);
+        assert_eq!(alone.text(), isolated("Ada"), "two routes, no mark");
+        assert_eq!((alone.before.as_str(), alone.after.as_str()), ("", ""));
+
+        model.contacts_listed(vec![two_routes.clone(), contact("c2", "Ada", P)]);
+        let title = model.contact_row_title(&two_routes);
+        assert_eq!(
+            title.text(),
+            marked(&isolated("Ada"), R),
+            "its first route's"
+        );
+        assert_eq!(title.name, isolated("Ada"), "the name, its own part");
+        assert!(title.after.contains(&short(R)), "the mark after the name");
+        assert!(
+            !title.text().contains(&short(Q)),
+            "one mark, never a route's each"
+        );
+        let twin = model.contact("c2").expect("listed").clone();
+        assert_eq!(
+            model.contact_row_title(&twin).text(),
+            marked(&isolated("Ada"), P)
+        );
+
+        for (a, b) in [("\u{392}ob", "Bob"), ("Mia", "Max")] {
+            let mut model = UiModel::new();
+            model.contacts_listed(vec![contact("c1", a, P), contact("c2", b, Q)]);
+            let shared = a != "Mia";
+            for (id, name, p) in [("c1", a, P), ("c2", b, Q)] {
+                let c = model.contact(id).expect("listed").clone();
+                let want = if shared {
+                    marked(&isolated(name), p)
+                } else {
+                    isolated(name)
+                };
+                assert_eq!(model.contact_row_title(&c).text(), want, "{name:?}");
+            }
+        }
     }
 
     /// `human-client-ui.md` §13: where a two-route contact's name is

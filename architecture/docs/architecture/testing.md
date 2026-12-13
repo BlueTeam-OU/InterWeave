@@ -197,7 +197,7 @@ These tests are a standard-v1 release gate before shipping configured Kademlia e
 - query budgets deterministic under fake time;
 - PeerInfo normalization applies limits/TTL;
 - peer-cache server-capability observations survive restart within TTL;
-- KadCommand::Snapshot returns bounded correlated SnapshotResult.
+- the status read's Kademlia block has its specified shape and bound, and is absent with Kademlia off (ADR-0009 A 2026-12-11).
 
 ### Multi-peer integration
 

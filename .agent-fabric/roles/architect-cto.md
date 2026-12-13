@@ -14,7 +14,8 @@ origin:
 authoring and lookup skills under `.claude/skills/`), the roadmap and
 the stage records with their exit gates and `Met.` blocks, the spikes'
 verdicts, the contracts' meaning; `IMPLEMENTATION.md`, the README's
-status paragraph and the project's `CLAUDE.md`. A stage closes on the
+status paragraph and the project's instruction file, `AGENTS.md`, with
+its one-line `CLAUDE.md` import. A stage closes on the
 owner's approval, never on a holder's own; a gate that bundles a build
 capability with a shipping decision is a gate the stage cannot pass —
 amend the gate, and record why. The code that conforms to a decision

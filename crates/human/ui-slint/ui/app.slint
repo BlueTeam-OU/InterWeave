@@ -291,7 +291,14 @@ export struct ProposalRow {
 // A contact in the Contacts list.
 export struct ContactListRow {
     handle: int,
+    // Its title whole, as a screen reader is given it (contact-cards
+    // design 6.1): the name, with the same-name mark when one stands.
     name: string,
+    // The same title in its three parts, as the row draws it: the name
+    // ellipsised and the words around it, the mark among them, whole.
+    title-before: string,
+    title-name: string,
+    title-after: string,
     letters: string,
     hue: int,
     has-photo: bool,
@@ -1304,6 +1311,69 @@ component OneLine inherits Rectangle {
     }
 }
 
+// A one-line title with a mark beside the name (contact-cards design
+// 6.1): the name ellipsised, the words before and after it whole, so a
+// long name at a phone's width never cuts the same-name mark away
+// (tests/cards.rs a_long_twin_names_mark_stays_whole_at_a_phones_width).
+// In the reading direction: `before`, the name, `after`. Drawn only:
+// whoever holds it is labelled with the whole title.
+component MarkedLine inherits Rectangle {
+    in property <string> before;
+    in property <string> name;
+    in property <string> after;
+    in property <length> font-size: Type.body-large;
+    in property <int> font-weight: 400;
+    in property <brush> ink: Palette.on-surface;
+    in property <bool> rtl;
+    in property <TextVerticalAlignment> vertical-alignment: top;
+    // Clipped as OneLine is, for an elided name's marks.
+    clip: true;
+    HorizontalLayout {
+        alignment: root.rtl ? LayoutAlignment.end : LayoutAlignment.start;
+        // Left to right on the screen: the reading order turned round
+        // for a right-to-left layout.
+        if (root.rtl ? root.after : root.before) != "": left-text := Text {
+            text: root.rtl ? root.after : root.before;
+            font-size: root.font-size;
+            font-weight: root.font-weight;
+            color: root.ink;
+            min-width: self.preferred-width;
+            vertical-alignment: root.vertical-alignment;
+            accessible-role: none;
+        }
+        // The name takes what width is left, up to its own, and no less
+        // than nothing: past it, it is ellipsised.
+        Rectangle {
+            clip: true;
+            horizontal-stretch: 1;
+            min-width: 0px;
+            max-width: name-text.preferred-width;
+            HorizontalLayout {
+                name-text := Text {
+                    text: root.name;
+                    font-size: root.font-size;
+                    font-weight: root.font-weight;
+                    color: root.ink;
+                    min-width: 0px;
+                    overflow: elide;
+                    horizontal-alignment: root.rtl ? TextHorizontalAlignment.right : TextHorizontalAlignment.left;
+                    vertical-alignment: root.vertical-alignment;
+                    accessible-role: none;
+                }
+            }
+        }
+        if (root.rtl ? root.before : root.after) != "": right-text := Text {
+            text: root.rtl ? root.before : root.after;
+            font-size: root.font-size;
+            font-weight: root.font-weight;
+            color: root.ink;
+            min-width: self.preferred-width;
+            vertical-alignment: root.vertical-alignment;
+            accessible-role: none;
+        }
+    }
+}
+
 // A heading that takes keyboard and screen-reader focus and does
 // nothing when activated (swipe spec section 7): where focus goes once
 // the rows below it are gone, so focus is never lost.
@@ -1321,6 +1391,13 @@ component FocusHeading inherits FocusScope {
     // A heading alone on its line wraps rather than elide: a full-screen
     // step's title at 200 % is wider than a phone.
     in property <bool> wraps;
+    // A one-line heading with a mark beside a name (a contact's page,
+    // contact-cards design 6.3): `text` in its three parts, drawn by
+    // MarkedLine; `text` is still what it is labelled with. Empty
+    // `mark-name`, the heading draws `text`.
+    in property <string> mark-before;
+    in property <string> mark-name;
+    in property <string> mark-after;
     in property <int> focus-seq;
     in property <bool> focus-wanted;
     changed focus-seq => {
@@ -1336,8 +1413,16 @@ component FocusHeading inherits FocusScope {
     // The layout is the only child counted for the heading's size, so it
     // takes its text's height; the ring is placed, and not counted.
     VerticalLayout {
+        if root.mark-name != "": MarkedLine {
+            before: root.mark-before;
+            name: root.mark-name;
+            after: root.mark-after;
+            font-weight: root.font-weight;
+            font-size: root.font-size;
+            rtl: root.rtl;
+        }
         // Clipped as OneLine is, for the one-line heading's elided text.
-        Rectangle {
+        if root.mark-name == "": Rectangle {
             clip: true;
             HorizontalLayout {
                 Text {
@@ -4963,6 +5048,13 @@ component OpenRow inherits FocusScope {
     // A second line under the title, read after it (Move's picker:
     // `ContactRoutes`); empty, none.
     in property <string> detail;
+    // A title with a mark beside a name (the Contacts list, contact-cards
+    // design 6.1): `text` in its three parts, drawn by MarkedLine; `text`
+    // is still what the row is labelled with. Empty `mark-name`, the row
+    // draws `text`.
+    in property <string> mark-before;
+    in property <string> mark-name;
+    in property <string> mark-after;
     callback pressed();
     callback focused(string);
     accessible-role: button;
@@ -4992,7 +5084,17 @@ component OpenRow inherits FocusScope {
                 hue: root.hue;
             }
         }
-        if root.detail == "": OneLine {
+        if root.detail == "" && root.mark-name != "": MarkedLine {
+            horizontal-stretch: 1;
+            before: root.mark-before;
+            name: root.mark-name;
+            after: root.mark-after;
+            font-size: Type.body-large;
+            ink: Palette.on-surface;
+            vertical-alignment: center;
+            rtl: root.rtl;
+        }
+        if root.detail == "" && root.mark-name == "": OneLine {
             horizontal-stretch: 1;
             text: root.text;
             font-size: Type.body-large;
@@ -6187,8 +6289,14 @@ export component AppWindow inherits Window {
     // saving after a pick or a menu item): without their way back.
     callback close-cards-onward();
     callback contact-chosen(int);
-    // A contact's page.
+    // A contact's page. Its title whole, as a screen reader is given it:
+    // the name, with the same-name mark when one stands (contact-cards
+    // design 6.1, 6.3).
     in property <string> contact-title;
+    // The same title in its three parts, as the app bar draws it.
+    in property <string> contact-title-before;
+    in property <string> contact-title-name;
+    in property <string> contact-title-after;
     // The contact holds a photo, read or not: Remove photo is offered.
     in property <bool> contact-has-photo;
     // Its photo is drawn: read, and readable.
@@ -8511,6 +8619,11 @@ export component AppWindow inherits Window {
                                 : root.cards-page == CardsPage.identities ? root.identities-title
                                 : root.cards-page == CardsPage.add-identity ? root.add-form.title
                                 : root.own-card-title;
+                            // A contact's title as its row's (contact-cards
+                            // design 6.3): the name ellipsised, the mark whole.
+                            mark-before: root.cards-page == CardsPage.contact ? root.contact-title-before : "";
+                            mark-name: root.cards-page == CardsPage.contact ? root.contact-title-name : "";
+                            mark-after: root.cards-page == CardsPage.contact ? root.contact-title-after : "";
                             wraps: root.cards-page == CardsPage.identities
                                 || root.cards-page == CardsPage.add-identity;
                             // An identity's page names whose it is.
@@ -8633,6 +8746,9 @@ export component AppWindow inherits Window {
                                     if (self.in-view) { root.contact-in-view(row.handle, true); }
                                 }
                                 text: row.name;
+                                mark-before: row.title-before;
+                                mark-name: row.title-name;
+                                mark-after: row.title-after;
                                 has-photo: row.has-photo;
                                 photo: row.photo;
                                 letters: row.letters;

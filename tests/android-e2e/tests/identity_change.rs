@@ -953,7 +953,7 @@ fn a_post_that_does_not_alert_stays_silent_across_a_service_stop_and_start() {
 
     let shade = Shade::open();
     until("the window giving up focus", PATIENCE, || !app_focused());
-    let mark = log_mark();
+    let mark = alert_mark();
     arrive(&mut s, &a2, 1);
     until("A2's child", PATIENCE, || {
         notices().iter().any(|n| n.tag == a2)
@@ -961,10 +961,11 @@ fn a_post_that_does_not_alert_stays_silent_across_a_service_stop_and_start() {
     until("the arrival's alert in the log", PATIENCE, || {
         alerts_since(&mark) > 0
     });
+    record_control(&mark, &a2);
 
     // A second window, from a new mark: the restart's posts alert none.
     stop_service(&mut s);
-    let mark = log_mark();
+    let mark = alert_mark();
     start_service(&mut s);
     until("A2's child posted again", LONG, || {
         notices().iter().any(|n| n.tag == a2)
@@ -972,6 +973,24 @@ fn a_post_that_does_not_alert_stays_silent_across_a_service_stop_and_start() {
     std::thread::sleep(QUIET);
     let after = alerts_since(&mark);
     assert_eq!(after, 0, "a post after the restart alerted {after} times");
+    if alert_form() == AlertForm::Records {
+        // No record is a failure, not silence: each post the restart made
+        // (the summary's; A2's child, still shown as drawn, is not posted
+        // again) has a record of what the platform did with it, read by
+        // the post's key. Measured on the Pixel 9a, 2026-12-10: two
+        // summary posts, each recorded 0,0,0 with a mute reason.
+        let window = events_since(&mark);
+        let posted = enqueued_tags_in(&window, PACKAGE);
+        let records = alert_records_in(&window, PACKAGE).unwrap_or_else(|line| {
+            panic!("an alert record not of the form read: {line}");
+        });
+        assert!(!posted.is_empty(), "control: the restart posted nothing");
+        let missing = posts_without_records(&posted, &records);
+        assert!(
+            missing.is_empty(),
+            "posts of the restart with no alert record, as (tag, posts, records): {missing:?}\n{window}"
+        );
+    }
 
     drop(shade);
     until("the window taking focus", PATIENCE, app_focused);
@@ -1008,7 +1027,7 @@ fn an_arrival_while_the_service_is_recreated_alerts_once() {
     until("the window giving up focus", PATIENCE, || !app_focused());
     stop_service(&mut s);
     start_service(&mut s);
-    let mark = log_mark();
+    let mark = alert_mark();
     arrive(&mut s, &a2, 1);
     until_some("the child and the summary", LONG, || {
         let n = notices();
@@ -1017,6 +1036,7 @@ fn an_arrival_while_the_service_is_recreated_alerts_once() {
     until("the arrival's alert in the log", PATIENCE, || {
         alerts_since(&mark) > 0
     });
+    record_control(&mark, &a2);
     std::thread::sleep(QUIET);
     assert_eq!(alerts_since(&mark), 1, "one alert for the arrival");
 
@@ -1243,9 +1263,19 @@ fn a_dismissed_childs_identity_stays_dismissed_until_its_own_news() {
         shade_nodes().into_iter().find(|n| n.id == "expand_button")
     });
     tap(&expand);
-    let row = until_some("A2's row by its sub-text", PATIENCE, || {
-        find_text(&shade_nodes(), &name)
-    });
+    // The place read twice and the same: the expanding group moves its
+    // rows while it animates, and a swipe at a place read mid-way finds
+    // no row (the Pixel 9a's SystemUI: "on a null swiped listener",
+    // 2026-12-10).
+    let row = until_some(
+        "A2's row by its sub-text, its place settled",
+        PATIENCE,
+        || {
+            let first = find_text(&shade_nodes(), &name)?;
+            let again = find_text(&shade_nodes(), &name)?;
+            (first == again).then_some(again)
+        },
+    );
     let width = shade_nodes().iter().map(|n| n.right).max().unwrap_or(0);
     swipe_row_away(&row, width);
     until(
@@ -1579,7 +1609,10 @@ fn swipe_away(node: &UiNode) {
 }
 
 /// A swipe along the row of `node` across the shade's whole `width`: for
-/// a node (a sub-text) too narrow to be swiped on its own.
+/// a node (a sub-text) too narrow to be swiped on its own. Made over
+/// 600 ms: one of 250 ms dismissed the row on One UI (2026-12-05) and
+/// nothing on the Pixel 9a (2026-12-10), a slower drag being the
+/// gesture a person makes.
 fn swipe_row_away(node: &UiNode, width: i32) {
     let (_, y) = node.center();
     platform::shell(&[
@@ -1589,7 +1622,7 @@ fn swipe_row_away(node: &UiNode, width: i32) {
         &y.to_string(),
         &(width - 10).to_string(),
         &y.to_string(),
-        "250",
+        "600",
     ]);
 }
 
@@ -1598,8 +1631,12 @@ fn swipe_row_away(node: &UiNode, width: i32) {
 /// from the same log, and a clear loses its place (a cleared log hid the
 /// ARRIVE hook's line from the cases on the A40, 2026-12-05).
 fn log_mark() -> String {
-    logcat()
-        .lines()
+    last_line(&logcat())
+}
+
+/// A log's last line, past the `---------` buffer headers.
+fn last_line(log: &str) -> String {
+    log.lines()
         .rev()
         .find(|l| !l.starts_with("---------"))
         .unwrap_or_default()
@@ -1624,16 +1661,202 @@ fn after_mark<'a>(log: &'a str, mark: &str) -> Option<&'a str> {
     end.map(|e| &log[e..])
 }
 
-/// This app's alerts in the log since `mark` ([`log_mark`]); panics when
-/// the log rotated past the mark, and, naming the lines, on an alert that
-/// is not attributed to this app ([`alerts_in`]).
-fn alerts_since(mark: &str) -> usize {
-    let log = logcat();
-    let window = after_mark(&log, mark)
-        .unwrap_or_else(|| panic!("the log rotated past the window's start {mark:?}"));
-    alerts_in(window).unwrap_or_else(|other| {
-        panic!("an alert not attributed to {PACKAGE}: {other:#?}");
+/// What tells a phone's alert: One UI's flash line in the system log
+/// ([`alerts_in`]), or, on a phone without One UI, the platform's own
+/// alert record in the events buffer ([`alert_records_in`]). The Pixel 9a
+/// prints no flash line; the A40's events buffer has a record of
+/// another form (three numbers after the key, 2026-12-10), so the A40
+/// keeps its flash line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AlertForm {
+    Flash,
+    Records,
+}
+
+fn alert_form() -> AlertForm {
+    static FORM: std::sync::OnceLock<AlertForm> = std::sync::OnceLock::new();
+    *FORM.get_or_init(|| {
+        if platform::shell(&["getprop", "ro.build.version.oneui"])
+            .trim()
+            .is_empty()
+        {
+            AlertForm::Records
+        } else {
+            AlertForm::Flash
+        }
     })
+}
+
+/// Where an alert window starts: the system log's last line and the
+/// events buffer's.
+struct AlertMark {
+    main: String,
+    events: String,
+}
+
+fn alert_mark() -> AlertMark {
+    AlertMark {
+        main: log_mark(),
+        events: last_line(&events_log()),
+    }
+}
+
+/// This app's alerts since `mark`, by the phone's [`AlertForm`]; panics
+/// when a buffer rotated past the mark, on a flash line not attributed to
+/// this app ([`alerts_in`]), and on a record not of the form read
+/// ([`alert_records_in`]).
+fn alerts_since(mark: &AlertMark) -> usize {
+    match alert_form() {
+        AlertForm::Flash => {
+            let log = logcat();
+            let window = after_mark(&log, &mark.main).unwrap_or_else(|| {
+                panic!("the log rotated past the window's start {:?}", mark.main)
+            });
+            alerts_in(window).unwrap_or_else(|other| {
+                panic!("an alert not attributed to {PACKAGE}: {other:#?}");
+            })
+        }
+        AlertForm::Records => records_since(mark).iter().filter(|r| r.alerted()).count(),
+    }
+}
+
+/// This app's alert records since `mark` ([`alert_records_in`]).
+fn records_since(mark: &AlertMark) -> Vec<AlertRecord> {
+    alert_records_in(&events_since(mark), PACKAGE).unwrap_or_else(|line| {
+        panic!("an alert record not of the form read: {line}");
+    })
+}
+
+/// The events buffer since `mark`; panics when it rotated past it.
+fn events_since(mark: &AlertMark) -> String {
+    let log = events_log();
+    after_mark(&log, &mark.events)
+        .unwrap_or_else(|| {
+            panic!(
+                "the events buffer rotated past the window's start {:?}",
+                mark.events
+            )
+        })
+        .to_owned()
+}
+
+/// The field order's control, in each run on a phone read by records:
+/// the arrival's summary alerted (`GROUP_ALERT_SUMMARY` puts the alert on
+/// it) and A2's child, posted with it, was muted with a reason. A record
+/// read with its fields in another order fails one of the two.
+fn record_control(mark: &AlertMark, a2: &str) {
+    if alert_form() != AlertForm::Records {
+        return;
+    }
+    let records = records_since(mark);
+    assert!(
+        records.iter().any(|r| r.tag == SUMMARY_TAG && r.alerted()),
+        "control: the arrival's summary alerted: {records:#?}"
+    );
+    assert!(
+        records
+            .iter()
+            .any(|r| r.tag == a2 && !r.alerted() && r.mute_reason != 0),
+        "control: A2's child muted with a reason: {records:#?}"
+    );
+}
+
+/// One `notification_alert` record of the events buffer, as AOSP's
+/// `EventLogTags` names its fields: the notification's key
+/// (`<user>|<package>|<id>|<tag>|<uid>`), then buzz, beep, blink,
+/// politeness and `mute_reason`. Fields after those (two on the Pixel 9a's
+/// Android 17) are not read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct AlertRecord {
+    tag: String,
+    buzz: bool,
+    beep: bool,
+    blink: bool,
+    mute_reason: u32,
+}
+
+impl AlertRecord {
+    fn alerted(&self) -> bool {
+        self.buzz || self.beep || self.blink
+    }
+}
+
+/// `package`'s alert records in an events buffer `log`; `Err` holds the
+/// first of its records whose fields are not that form (fewer than five
+/// numbers after the key, or a buzz, beep or blink other than 0 or 1).
+/// Measured on the Pixel 9a, 2026-12-10.
+fn alert_records_in(log: &str, package: &str) -> Result<Vec<AlertRecord>, String> {
+    let mut records = Vec::new();
+    for line in log.lines() {
+        let Some((_, rest)) = line.split_once("notification_alert: [") else {
+            continue;
+        };
+        let inner = rest.trim_end().trim_end_matches(']');
+        let mut fields = inner.split(',');
+        let key: Vec<&str> = fields.next().unwrap_or_default().split('|').collect();
+        if key.get(1) != Some(&package) {
+            continue;
+        }
+        let numbers: Vec<u32> = fields.filter_map(|f| f.trim().parse().ok()).collect();
+        let flag = |at: usize| match numbers.get(at) {
+            Some(0) => Some(false),
+            Some(1) => Some(true),
+            _ => None,
+        };
+        let (Some(buzz), Some(beep), Some(blink), Some(&mute_reason), Some(tag)) =
+            (flag(0), flag(1), flag(2), numbers.get(4), key.get(3))
+        else {
+            return Err(line.to_owned());
+        };
+        records.push(AlertRecord {
+            tag: (*tag).to_owned(),
+            buzz,
+            beep,
+            blink,
+            mute_reason,
+        });
+    }
+    Ok(records)
+}
+
+/// The tags of `package`'s posts in an events buffer `log`: its
+/// `notification_enqueue` records, `[<uid>,<pid>,<package>,<id>,<tag>,...]`
+/// (measured on the Pixel 9a, 2026-12-10).
+fn enqueued_tags_in(log: &str, package: &str) -> Vec<String> {
+    log.lines()
+        .filter_map(|l| l.split_once("notification_enqueue: [").map(|(_, r)| r))
+        .filter_map(|r| {
+            let fields: Vec<&str> = r.splitn(6, ',').collect();
+            (fields.get(2) == Some(&package)).then(|| fields.get(4).map(|t| (*t).to_owned()))?
+        })
+        .collect()
+}
+
+/// The tags whose posts outnumber their alert records, each as (tag,
+/// posts, records): a post with no record of what the platform did with
+/// it. Counted per tag, so two posts of one tag need two records.
+fn posts_without_records(
+    posted: &[String],
+    records: &[AlertRecord],
+) -> Vec<(String, usize, usize)> {
+    let mut tags: Vec<&String> = posted.iter().collect();
+    tags.sort();
+    tags.dedup();
+    tags.into_iter()
+        .filter_map(|tag| {
+            let posts = posted.iter().filter(|t| *t == tag).count();
+            let recorded = records.iter().filter(|r| &r.tag == tag).count();
+            (recorded < posts).then(|| (tag.clone(), posts, recorded))
+        })
+        .collect()
+}
+
+fn events_log() -> String {
+    let out = platform::adb()
+        .args(["logcat", "-b", "events", "-d"])
+        .output()
+        .expect("adb");
+    String::from_utf8_lossy(&out.stdout).into_owned()
 }
 
 fn logcat() -> String {
@@ -2364,6 +2587,65 @@ fn a_window_is_the_log_after_its_mark_and_none_once_the_mark_rotated_out() {
     );
     assert_eq!(after_mark("xy", "y"), None, "a mark matches a whole line");
     assert_eq!(after_mark("xb\nc\n", "b"), None, "not a line's end");
+}
+
+/// The Pixel 9a's events buffer (2026-12-10, measured): a summary that
+/// alerted (buzz 1), a child muted with a reason, another package's
+/// record skipped; the A40's record of three numbers is not the form read.
+#[test]
+fn an_alert_record_reads_buzz_beep_blink_and_the_mute_reason() {
+    let pixel = "12-10 20:35:35.389  1525  1525 I notification_alert: [0|org.interweave.human|2|12D3KooWJ1Fx6XM7Vm3p3muDUBqTZSXkgiYB7feM2EV3vQgW4hTG|10292,0,0,0,0,1024,1,1]\n12-10 20:35:35.399  1525  1525 I notification_alert: [0|org.interweave.human|2|summary|10292,1,0,0,0,0,1,1]\n12-10 20:35:19.181  1525  1525 I notification_alert: [0|other.app|-496292409|null|10200,1,0,0,0,0,1,1]\n";
+    let records = alert_records_in(pixel, PACKAGE).expect("the Pixel's form");
+    assert_eq!(records.len(), 2, "another package's record skipped");
+    assert_eq!(
+        records[0].tag,
+        "12D3KooWJ1Fx6XM7Vm3p3muDUBqTZSXkgiYB7feM2EV3vQgW4hTG"
+    );
+    assert!(!records[0].alerted());
+    assert_eq!(records[0].mute_reason, 1024);
+    assert_eq!(records[1].tag, SUMMARY_TAG);
+    assert!(records[1].buzz && records[1].alerted());
+    assert_eq!(records[1].mute_reason, 0);
+    let a40 = "12-10 21:22:53.046  4260  4260 I notification_alert: [0|org.interweave.human|2|summary|10446,13,13,0]\n";
+    assert_eq!(
+        alert_records_in(a40, PACKAGE),
+        Err(a40.trim_end().to_owned())
+    );
+    assert_eq!(alert_records_in("", PACKAGE), Ok(Vec::new()));
+    let enqueued = "12-10 21:56:21.958  1525  1525 I notification_enqueue: [10292,28998,org.interweave.human,2,summary,0,Notification(channel=messages.locked-public shortcut=null contentView=null)]\n12-10 21:56:22.000  1525  1525 I notification_enqueue: [10200,1,other.app,5,x,0,Notification(channel=y)]\n";
+    assert_eq!(
+        enqueued_tags_in(enqueued, PACKAGE),
+        vec![SUMMARY_TAG.to_owned()]
+    );
+}
+
+/// Each post needs its own record: two summary posts (the restart's, as
+/// measured on the Pixel 9a) with one summary record leave one post
+/// unrecorded, and two records cover both. Mutation: a tag counted as
+/// recorded when any record has it -- the first assert fails.
+#[test]
+fn two_posts_of_one_tag_need_two_alert_records() {
+    let record = |tag: &str| AlertRecord {
+        tag: tag.to_owned(),
+        buzz: false,
+        beep: false,
+        blink: false,
+        mute_reason: 1024,
+    };
+    let posted = vec![SUMMARY_TAG.to_owned(), SUMMARY_TAG.to_owned()];
+    assert_eq!(
+        posts_without_records(&posted, &[record(SUMMARY_TAG)]),
+        vec![(SUMMARY_TAG.to_owned(), 2, 1)]
+    );
+    assert_eq!(
+        posts_without_records(&posted, &[record(SUMMARY_TAG), record(SUMMARY_TAG)]),
+        Vec::new()
+    );
+    assert_eq!(
+        posts_without_records(&posted, &[record("other"), record("other")]),
+        vec![(SUMMARY_TAG.to_owned(), 2, 0)],
+        "another tag's records are not the summary's"
+    );
 }
 
 /// The A40's system log around ARRIVEs (2026-12-05, measured): this

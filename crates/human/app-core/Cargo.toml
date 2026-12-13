@@ -35,15 +35,19 @@ rand = { workspace = true }
 image = { workspace = true }
 
 [features]
-# TEST BUILDS ONLY: `test_hooks` -- faults laid on the facade's windowed
-# reads (a page or the contacts failing or held, a photo slowed or
+# TEST/DEBUG BUILDS ONLY: `test_hooks` -- faults laid on the facade's
+# windowed reads (a page or the contacts failing or held, a photo slowed or
 # unreadable) through `FacadeSide::with_store_faults`, and the model's
 # lower bounds through `ModelSide::set_bounds_for_test` (ui-model's own
-# `test-hooks`), and the Leave race and the attempts' hold read from the
-# environment (`INTERWEAVE_TEST_LEAVE_RACE`,
-# `INTERWEAVE_TEST_SEND_HOLD_FILE`; transport-client's own `test-hooks`).
-# Enabled by test crates as a dev-dependency feature; nothing that ships
-# turns it on (architect-cto's A1 for j68).
+# `test-hooks`), and the Leave race, the Move race and the attempts' hold
+# read from the environment (`INTERWEAVE_TEST_LEAVE_RACE`,
+# `INTERWEAVE_TEST_MOVE_RACE`, `INTERWEAVE_TEST_SEND_HOLD_FILE`;
+# transport-client's own `test-hooks`) or armed by the process itself
+# (`test_hooks::arm_leave_race`, `arm_move_race`, `name_send_hold_file`).
+# Enabled by test crates as a dev-dependency feature, by the debug
+# desktop build's `test-hooks` (apps/human-desktop) and by the debug
+# APK's `dev-stand-ins` (android-platform); nothing that ships turns it
+# on (architect-cto's A1 for j68; tools/checks/check_shipped_test_hooks.sh).
 test-hooks = [
     "interweave-human-ui-model/test-hooks",
     "interweave-human-transport-client/test-hooks",

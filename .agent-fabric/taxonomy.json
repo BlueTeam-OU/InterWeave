@@ -35,7 +35,7 @@
     },
     {
       "id": "architect-cto",
-      "paths": ["architecture/", "IMPLEMENTATION.md", "README.md", "CLAUDE.md"],
+      "paths": ["architecture/", "IMPLEMENTATION.md", "README.md", "AGENTS.md", "CLAUDE.md"],
       "keywords": ["adr", "stage", "gate", "exit criteria", "spike", "roadmap", "invariant", "model b", "contract"],
       "types": ["decision", "project"]
     },

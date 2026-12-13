@@ -51,6 +51,9 @@ tokio = { workspace = true, features = ["time"] }
 # sender's own encoder takes.
 interweave-human-chat-protocol = { path = "../../crates/human/chat-protocol" }
 
+# counterparty.rs and cluster_bound.rs: a card signed with a test-only key.
+ed25519-dalek = { workspace = true }
+
 [dev-dependencies]
 # human_chat.rs: the app's own service host on the host's stand-in for
 # the app's process, with the cases' recorder and client handle -- the
@@ -66,6 +69,4 @@ interweave-human-ui-model = { path = "../../crates/human/ui-model" }
 interweave-human-app-core = { path = "../../crates/human/app-core" }
 # paths.rs: the relay's PeerIds, read back, and the cases' runtime.
 libp2p = { workspace = true }
-# cluster_bound.rs: D's person's card, signed with a test-only key.
-ed25519-dalek = { workspace = true }
 tokio = { workspace = true }

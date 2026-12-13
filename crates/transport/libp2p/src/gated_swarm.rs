@@ -681,6 +681,16 @@ impl GatedSwarm {
         &mut self.inner.behaviour_mut().inner_mut().dcutr
     }
 
+    /// The relay's Identify arrived on `connection`: release the relay
+    /// client's hop requests held on it (`crate::circuit_hold`). Nothing
+    /// without a relay client, nothing for a connection it is not
+    /// holding.
+    pub(crate) fn relay_client_identified(&mut self, connection: ConnectionId) {
+        if let Some(client) = self.inner.behaviour_mut().inner_mut().relay_client.as_mut() {
+            client.inner_mut().inner_mut().identify_received(connection);
+        }
+    }
+
     /// The relay keepalive field, for the relay driver's switch.
     pub(crate) fn relay_keepalive_mut(&mut self) -> &mut crate::relay_keepalive::KeepaliveField {
         &mut self.inner.behaviour_mut().inner_mut().relay_keepalive
