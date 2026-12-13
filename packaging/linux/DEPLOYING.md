@@ -85,8 +85,12 @@ for an account set up otherwise:
   owned by another uid, stops the daemon. The exception is an endpoint
   key under `endpoint-keys/` (step 2). The daemon starts without
   reading it, and that endpoint loads in the key-missing state: its row
-  is kept, and nothing is signed under it. Nothing is logged at `info`
-  (`evidence/2026-12-13-endpoint-key-steps.md`).
+  is kept, and nothing is signed under it. The daemon writes one line
+  at `warn` for it, naming the EndpointId, the alias and the cause,
+  `not_private` for a key another account could read
+  (`architecture/contracts/ENDPOINTS.md` §Configured endpoint set); the
+  run in `evidence/2026-12-13-endpoint-key-steps.md` predates that line
+  and found nothing logged.
 - **`$XDG_RUNTIME_DIR/interweave`**, the sockets' directory, is the
   account's and exactly 0700; the daemon creates it so.
 - **A profile name** is 1 to 64 characters of `A-Z a-z 0-9 _ -`, not

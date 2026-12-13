@@ -669,7 +669,7 @@ fn added_entries_get_the_loaders_key_states() {
             .added()
             .all(|e| e.key_state == EndpointKeyState::NotRead)
     );
-    assert!(overlay.read_added_keys(&paths).is_empty());
+    overlay.read_added_keys(&paths);
     let composed = overlay.apply(&config());
     let state_of = |i: &EndpointId| {
         composed
