@@ -74,15 +74,22 @@ fail-fast = false
 # Say which tests are slow while they run, without ending any: the job's
 # timeout-minutes is what stops a hang.
 slow-timeout = { period = "60s" }
-# MEASURING (j426): twice the runner's four cpus. The suite's summed time
-# was exactly four times its wall on #884 (5174 s / 1288 s), so it is
-# slot-bound, and its longest cases sleep. Not the proposal yet.
+# Twice the runner's four cpus. At four threads the suite's summed time
+# was exactly four times its wall (5174 s / 1288 s on PR 884's a03f2da2f),
+# so it was slot-bound, and its longest cases (the netns hole-punch ones,
+# 100 to 167 s each) sleep rather than compute. Measured on the same 7618
+# tests (PR 893, 2026-12-13): four re-runs of one head at eight took
+# 747 to 882 s of nextest wall, all passing; main at four took 1194 and
+# 1297 s. Oversubscription shows timing asserts that read their clock in
+# the wrong order (silent_daemon's, fixed in 49c78906e before these runs):
+# a new flake that only fails here is that shape first, not a reason to
+# drop back to four.
 test-threads = 8
 
-# MEASURING (j426), the second head: at eight threads the slint cases,
-# which draw in software and are cpu-bound, ran three to four times as
-# long (trace 132 s -> 446 s summed). Each takes two of the eight slots,
-# so at most four of them run at once, as before.
+# At eight threads the slint cases, which draw in software and are
+# cpu-bound, ran three to four times as long (trace 132 s -> 446 s
+# summed). Each takes two of the eight slots, so at most four of them run
+# at once, as at four threads.
 [[profile.ci.overrides]]
 filter = 'package(interweave-human-ui-slint) | package(interweave-human-desktop)'
 threads-required = 2

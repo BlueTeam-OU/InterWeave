@@ -121,8 +121,10 @@ jobs:
     # tests 1288 s; clippy 129 s and its own-features step 125 s), and
     # main ran 27 to 31 minutes that week. The tests' summed time was
     # 5174 s, 4.0 times the wall time, the runner's four CPUs: the run
-    # is bound by slots, so each slow case (#884's netns cases, 100 to
-    # 167 s each) lengthens the job. A cold cache and a previous-builds
+    # was bound by slots, so each slow case (#884's netns cases, 100 to
+    # 167 s each) lengthened the job. PR 893 runs the suite at eight
+    # test threads (.config/nextest.toml says why): on 7618 tests the
+    # job took 26 to 29 minutes against main's 35 at four. A cold cache and a previous-builds
     # miss add about 12 minutes to a warm run by the figures above (4m26s
     # and 7m38s, the second not yet timed on a runner), hence 50.
     timeout-minutes: 50
