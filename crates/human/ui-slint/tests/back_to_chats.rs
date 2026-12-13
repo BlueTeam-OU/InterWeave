@@ -1238,3 +1238,28 @@ fn a_front_notification_then_back_in_one_take_focuses_the_row() {
     assert_list_shown(&view);
     assert_on_row(&view, &model, &key);
 }
+
+// --- a page open in a wide window ---------------------------------------
+
+/// Wide, a page (Trust) open under the identity page and a notification
+/// of the identity in front waiting behind it: the page's close puts
+/// focus on Chats' heading, as it does for the root's Chats. Mutation:
+/// `chats_queued` counting the notification only in a narrow window --
+/// focus stays on the identity page's control that went.
+#[test]
+fn a_front_notification_behind_a_page_and_the_identity_page_focuses_the_heading() {
+    let mut view = view_of(RuntimeHost::Daemon, 1000.0);
+    let (mut model, _peers) = chats(5);
+    view.render(&model);
+    let _ = turn(&mut view, &mut model);
+    labelled(&view, text(UiText::AppOptions))[0].invoke_accessible_default_action();
+    labelled(&view, text(UiText::TrustHeading))[0].invoke_accessible_default_action();
+    let _ = turn(&mut view, &mut model);
+    view.show_identity(recovery_page());
+    settle();
+    focus_try_again(&view);
+    view.show_front_chats();
+    view.show_identity(None);
+    let _ = turn(&mut view, &mut model);
+    assert_on_heading(&view);
+}

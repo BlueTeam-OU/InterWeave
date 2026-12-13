@@ -2434,7 +2434,8 @@ impl View {
             let chats_queued = {
                 let shared = self.shared.borrow();
                 shared.inputs.contains(&Input::Chats)
-                    || shared.inputs.contains(&Input::FrontChats) && self.window.get_narrow()
+                    || shared.inputs.contains(&Input::FrontChats)
+                        && (self.window.get_narrow() || self.page != Page::Conversation)
             };
             if focused_on_it
                 && (chats_queued || self.page == Page::Conversation && self.reader.is_none())
