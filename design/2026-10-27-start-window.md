@@ -133,9 +133,10 @@ Evidence and hypotheses behind the choices below:
   conversation out. A conversation with no row the app can show,
   stored or held in the session, is not listed, as today; its
   undecodable rows are counted by §6.1's line. One exception: a
-  conversation whose only rows the app could show are cards a page
-  has set aside as damaged stays listed for the session, because the start listed it
-  and could not know that the cards are damaged (§6.1).
+  conversation that holds at least one card a page has set aside as
+  damaged, and no row that decodes other than such cards, stays
+  listed for the session, because the start listed it and could not
+  know that the cards are damaged (§6.1).
 - **Each Chats row's last message and time are those of the newest
   message the conversation has, held in the session or stored**. It
   is the newer of two rows: the newest row the session holds (a message
@@ -598,9 +599,10 @@ cannot be shown, and each is found at a different moment:
     layout, where the conversation is never closed. Its badge reads 0
     once the page that sets the card aside is fetched; its preview
     and time stay those of the summary the start read (§12). Because
-    the conversation stays listed, leaving it for Chats is as leaving
-    any listed conversation: this rule adds no focus case to §7, and
-    where focus goes on Chats then is not set by this note.
+    the conversation stays listed, returning from it to Chats is the
+    same as returning from any listed conversation: keeping it listed
+    adds no focus case to §7, and this note does not say where focus
+    goes on Chats after such a return.
     Opened, a direct conversation with no other row shows contact
     cards' empty-conversation offer (`ShareCardOffer`,
     `design/2026-10-21-contact-cards.md` §5.3), as any direct
